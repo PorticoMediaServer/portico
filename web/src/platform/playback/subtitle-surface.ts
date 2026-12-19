@@ -125,7 +125,7 @@ export class SubtitleSurface implements SubtitleTimeline {
     this.cues = null;
     this.render();
     this.disposed = true;
-    this.style?.remove(); this.host.removeAttribute?.('data-portico-caption-style'); this.host.removeAttribute?.('data-portico-caption-position');
+    this.style?.remove(); this.host.removeAttribute?.('data-portico-caption-style'); this.host.removeAttribute?.('data-portico-caption-position'); this.host.removeAttribute?.('data-portico-has-top-cues');
   }
 
   private own(): TextTrackLike {
@@ -142,21 +142,24 @@ export class SubtitleSurface implements SubtitleTimeline {
     if (track.cues) for (const cue of Array.from(track.cues)) track.removeCue(cue);
     track.mode = 'disabled';
     const cues = this.cues, offset = this.offset;
+    const styling = this.preferences?.keepStyling !== false;
+    const hasTopCues = styling && !!cues && cues.some(cue => cue.top);
+    if (hasTopCues) this.host.setAttribute?.('data-portico-has-top-cues', 'true');
+    else this.host.removeAttribute?.('data-portico-has-top-cues');
     if (!cues || offset === null || !Number.isFinite(offset)) return;
     const shift = this.delay + offset;
     for (const cue of cues) {
       const start = Number(cue.startUs) / 1e6 + shift, end = Number(cue.endUs) / 1e6 + shift;
       if (end <= 0) continue;
       const words = cue.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const styling = this.preferences?.keepStyling !== false;
       const vtt = this.makeCue(Math.max(0, start), end, styling && cue.italic ? '<i>' + words + '</i>' : words);
       vtt.align = 'center';
       // A cue authored at the top of the picture (a sign, a second speaker) stays there.
       if (styling && cue.top || !this.preferences?.useSystemCaptionStyle && this.preferences?.position === 'top') { vtt.snapToLines = true; vtt.line = 0; }
       else if (!this.preferences?.useSystemCaptionStyle && this.preferences?.position === 'raised') { vtt.snapToLines = true; vtt.line = -6; }
-      // Where the cue box cannot be lifted with CSS, cues sit a few lines up so the controls
-      // never cover them.
-      else if (this.lift) { vtt.snapToLines = true; vtt.line = -4; }
+      // Where the cue box cannot be lifted with CSS (Firefox, or a track containing top-aligned cues
+      // that would be clipped by container translateY), lift non-top cues directly via VTTCue.line.
+      else if (this.lift || hasTopCues) { vtt.snapToLines = true; vtt.line = -4; }
       track.addCue(vtt);
     }
     track.mode = 'showing';

@@ -585,10 +585,10 @@ export class V1ChannelControl implements ChannelPlayback {
     if (errorCode === 'ended' && s.kind === 'title' && end !== undefined) {
       const remaining = end - this.serverNow();
       if (remaining <= 0) this.retune(a, !this.atLive(a));
-      else if (this.wanted === 'playing' && remaining <= SLATE_RETRY_MAX_MS) {
-        // The media file reached EOF slightly before the scheduled boundary (e.g. schedule
-        // rounding or minor drift): wait until the boundary passes so Tune() returns the next
-        // programme rather than re-tuning the tail of the finished one.
+      else if (this.wanted === 'playing') {
+        // The media file reached EOF before the scheduled boundary (e.g. schedule rounding,
+        // drift, or a shorter file): wait until the boundary passes so Tune() returns the next
+        // programme rather than re-tuning the tail of the finished one or freezing silently.
         this.clearRetune(a);
         a.retune = setTimeout(() => {
           a.retune = undefined;

@@ -145,9 +145,11 @@ button.identity:hover .expandTip, button.identity:focus-visible .expandTip { dis
 .mediaSurface[data-native-video-active='true'] .surfacePicture { background: transparent; }
 .mediaSurface[data-native-video-active='true'] .surfacePicture > video { opacity: 0; }
 .surfacePicture > video { display: block; width: 100%; height: 100%; object-fit: contain; }
-/* Lift native WebKit/Chromium text-track cues clear of the bottom transport bar and dark player scrim. */
-.mediaSurface:not([data-docked]) .surfacePicture > video::-webkit-media-text-track-container { transform: translateY(max(-32px, -5%)); transition: transform var(--motion-standard) var(--ease-out); }
-.mediaSurface:not([data-docked]) .surfacePicture > video[data-controls-visible='true']::-webkit-media-text-track-container { transform: translateY(max(-196px, -28%)); }
+/* Lift native WebKit/Chromium text-track cues clear of the bottom transport bar and dark player scrim.
+   Tracks with top-aligned cues (\an7-\an9) opt out of container translateY so top cues are never clipped
+   by .surfacePicture's overflow:hidden, and SubtitleSurface lifts their bottom cues via VTTCue.line. */
+.mediaSurface:not([data-docked]) .surfacePicture > video:not([data-portico-has-top-cues='true'])::-webkit-media-text-track-container { transform: translateY(max(-32px, -5%)); transition: transform var(--motion-standard) var(--ease-out); }
+.mediaSurface:not([data-docked]) .surfacePicture > video:not([data-portico-has-top-cues='true'])[data-controls-visible='true']::-webkit-media-text-track-container { transform: translateY(max(-196px, -28%)); }
 .mediaSurface:not([data-docked]) .surfacePicture > video[data-portico-caption-position='top']::-webkit-media-text-track-container { transform: translateY(min(20px, 4%)); }
 .mediaSurface:not([data-docked]) .surfacePicture > video[data-portico-caption-position='top'][data-controls-visible='true']::-webkit-media-text-track-container { transform: translateY(min(88px, 16%)); }
 .mediaSurface[data-docked] { border-radius: 8px; }
