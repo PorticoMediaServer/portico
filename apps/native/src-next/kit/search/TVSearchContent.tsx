@@ -19,7 +19,7 @@ import type {useSearch} from '../../pages/shared/search/useSearch';
 import {Artwork} from '../artwork';
 import {Button, Chip, Focusable} from '../controls';
 import {Parts, Progress} from '../cards/primitives';
-import {FocusRegion, type FocusAddress, type FocusRegionProps} from '../focus';
+import {FocusItem, FocusRegion, type FocusAddress, type FocusRegionProps} from '../focus';
 import {Icon} from '../Icon';
 import {TopResult} from './Search';
 import {TVRow} from '../layout/TVRow';
@@ -129,9 +129,9 @@ export const TVSearchResults = memo(function TVSearchResults(props: Pick<NativeT
         {(!typed || emptyAll) && <>
           {!!genreTiles.length && <Text accessibilityRole="header" style={[theme.type.rowHeading, {color: theme.colors.text, marginBottom: frame.headingGap}]}>{t(emptyAll ? landing.emptyHeading : landing.initialHeading)}</Text>}
           {landing.phase === 'error' && <StateView testID="tv-search-landing-error" {...runtime.error(landing.error, () => run(explore.load()))}/>}
-          <FocusRegion id={ids.searchLanding} enabled={active.visible} grid={{columns: 2, count: genreTiles.length}} order={genreTiles.map(genre => `genre:${genre.id}`)}
-            edges={{left: keyboard, ...(genreTiles.length ? {down: allGenres} : !typed && state.recent.length ? {down: ids.searchRecent} : {})}} stops={{up: true, right: true, ...(genreTiles.length || !typed && state.recent.length ? {} : {down: true})}} style={{flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.md}}>{genreTiles.map(genre => <TVSearchGenre key={genre.id} genre={genre} width={(resultsWidth - theme.space.md) / 2}
-            disabled={!active.visible} runtime={runtime} onPress={() => explore.openGenre(genre)}/>)}</FocusRegion>
+          {!!genreTiles.length && <FocusRegion id={ids.searchLanding} enabled={active.visible} grid={{columns: 2, count: genreTiles.length}} order={genreTiles.map(genre => `genre:${genre.id}`)}
+            edges={{left: keyboard, down: allGenres}} stops={{up: true, right: true}} style={{flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.md}}>{genreTiles.map((genre, index) => <FocusItem key={genre.id} focusId={`genre:${genre.id}`} cell={{index}}><TVSearchGenre genre={genre} width={(resultsWidth - theme.space.md) / 2}
+            disabled={!active.visible} runtime={runtime} onPress={() => explore.openGenre(genre)}/></FocusItem>)}</FocusRegion>}
           {/* desktop-search's "All genres ›": on TV a stop of its own after the tiles. */}
           {!!genreTiles.length && <FocusRegion id={allGenres} enabled={active.visible} entry="all-genres" edges={{left: keyboard, up: ids.searchLanding, ...(!typed && state.recent.length ? {down: ids.searchRecent} : {})}}
             stops={{right: true, ...(!typed && state.recent.length ? {} : {down: true})}} style={{marginTop: theme.space.sm, alignSelf: 'flex-start'}}>
@@ -162,12 +162,12 @@ export const TVSearchResults = memo(function TVSearchResults(props: Pick<NativeT
 export function TVSearchGenre({genre, runtime, width, disabled, onPress}: {genre: NativeSearchGenre; runtime: NativeShellRuntime; width: number; disabled: boolean; onPress: () => void}) {
   const theme = useTheme(), gradient = useId();
   return <Focusable focusId={`genre:${genre.id}`} testID={`tv-search-genre-${encodeURIComponent(genre.id)}`} focusKind="card" disabled={disabled} onPress={onPress}
-    accessibilityLabel={genre.name} focusRadius={16} style={{width, height: 200, borderRadius: 16, backgroundColor: theme.colors.raised}}>
-    <View style={tvSearchR46.genreClip}>
+    accessibilityRole="button" accessibilityLabel={genre.name} focusRadius={16} style={{width, height: 200, borderRadius: 16, backgroundColor: theme.colors.raised}}>
+    <View pointerEvents="none" style={tvSearchR46.genreClip}>
       <Artwork source={runtime.artwork(genre.backdropPath)} width={width} height={200}/>
-      <Svg pointerEvents="none" width={width} height={200} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Defs><LinearGradient id={gradient} x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.88}/><Stop offset="0.55" stopColor={theme.colors.ink} stopOpacity={.5}/><Stop offset="1" stopColor={theme.colors.ink} stopOpacity={.15}/></LinearGradient></Defs><Rect width={width} height={200} fill={`url(#${gradient})`}/></Svg>
+      <Svg pointerEvents="none" accessible={false} width={width} height={200} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Defs><LinearGradient id={gradient} x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.88}/><Stop offset="0.55" stopColor={theme.colors.ink} stopOpacity={.5}/><Stop offset="1" stopColor={theme.colors.ink} stopOpacity={.15}/></LinearGradient></Defs><Rect width={width} height={200} fill={`url(#${gradient})`}/></Svg>
     </View>
-    <View style={tvSearchR46.genreCopy}><Text style={[theme.type.rowHeading, {color: theme.colors.text}]}>{genre.name}</Text>
+    <View pointerEvents="none" style={tvSearchR46.genreCopy}><Text style={[theme.type.rowHeading, {color: theme.colors.text}]}>{genre.name}</Text>
       <Text style={[theme.type.caption, {color: theme.colors.textSecondary, marginTop: 4}]}>{t('next.selection.titles', {count: genre.count})}</Text></View>
   </Focusable>;
 }

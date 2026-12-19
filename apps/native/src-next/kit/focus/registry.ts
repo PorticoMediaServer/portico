@@ -235,6 +235,7 @@ export function createFocusRegistry() {
         const host = childRegion?.children.get(r.descendant.childId)?.host;
         if (host) return {host, address: r.descendant};
       }
+      r.descendant = undefined;
     }
     if (allowGuide || enabledPath(id)) {
       const first = r.config.entryPolicy === 'entry' ? r.config.entry : r.remembered ?? r.config.entry;
@@ -245,8 +246,19 @@ export function createFocusRegistry() {
       }
     }
     const nested = r.config.entryRegion && regions.get(r.config.entryRegion);
-    if (!nested || nested.config.enabled === false) return;
-    return resolveEntry(nested.config.id, visited, allowGuide) ?? (allowGuide && nested.host ? {host: nested.host} : undefined);
+    if (nested && nested.config.enabled !== false) {
+      const resolved = resolveEntry(nested.config.id, visited, allowGuide);
+      if (resolved?.address) return resolved;
+    }
+    // If the preferred entryRegion has no live attached leaf yet (e.g. deferred Search results or
+    // genres still hydrating), fall back across enabled direct child regions that do have a live
+    // leaf before falling back to an empty guide host.
+    for (const [childId, child] of regions) {
+      if (child.config.parent !== id || child.config.enabled === false || visited.has(childId)) continue;
+      const resolved = resolveEntry(childId, visited, allowGuide);
+      if (resolved?.address) return resolved;
+    }
+    return nested && nested.config.enabled !== false && allowGuide && nested.host ? {host: nested.host} : undefined;
   };
   const entryTarget = (id: string, visited = new Set<string>()): FocusHost | undefined => resolveEntry(id, visited, true)?.host;
   const entryAddress = (id: string): FocusAddress | undefined => resolveEntry(id, new Set(), false)?.address;

@@ -25,6 +25,18 @@ internal object PorticoMpvSupport {
   val RATES = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
   const val MAX_SAFE_INTEGER = 9007199254740991.0
 
+  // --- hardware decoding policy -----------------------------------------------------------
+
+  /** Initial `hwdec` while `vo=null` (before a Surface attaches): always `"no"` so mpv never opens MediaCodec with a NULL surface. */
+  fun initialHwdecOption(): String = "no"
+
+  /** `hwdec-codecs` derived strictly from the eligible hardware decoders; empty stays empty rather than forcing `"h264"`. */
+  fun hwdecCodecsOption(hardwareCodecs: Collection<String>): String = hardwareCodecs.joinToString(",")
+
+  /** Whether a failed video track (`vid == "no"`) should retry once in FFmpeg software decoding (`hwdec=no`). */
+  fun shouldFallbackToSoftwareDecode(hasVideo: Boolean, vid: String, hwdecRefused: Boolean, currentHwdec: String): Boolean =
+      hasVideo && vid == "no" && !hwdecRefused && currentHwdec != "no"
+
   // --- values from JavaScript -------------------------------------------------------------
 
   /** A JSON boolean, and nothing that merely converts to one. */

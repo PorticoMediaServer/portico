@@ -137,20 +137,20 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
       <SectionCard label={t('next.settingsSpec.account.device.groups.1.title')}>
         {android && (
           <>
-            <NativeFrameRateRow context={ports.context} runtime={runtime}/>
+            <NativeFrameRateRow first context={ports.context} runtime={runtime}/>
             <NativePassthroughRow context={ports.context} runtime={runtime}/>
           </>
         )}
-        {showDynamicRange && <NativeDynamicRangeRow context={ports.context} runtime={runtime}/>}
-        <NativeLossNoticesRow context={ports.context} runtime={runtime}/>
+        {showDynamicRange && <NativeDynamicRangeRow first={!android} context={ports.context} runtime={runtime}/>}
+        <NativeLossNoticesRow first={!android && !showDynamicRange} context={ports.context} runtime={runtime}/>
       </SectionCard>
     )}
     {isTV && android && page.id === 'device' && advanced && section.id === 'about' && (
       <>
         <DeviceCapabilityRows/>
         <SectionCard label={t('next.settingsSpec.account.device.advanced.groups.1.title')}>
-          {passthroughFormats.map(format => (
-            <NativePassthroughRow key={format} format={format} context={ports.context} runtime={runtime}/>
+          {passthroughFormats.map((format, index) => (
+            <NativePassthroughRow key={format} first={index === 0} format={format} context={ports.context} runtime={runtime}/>
           ))}
         </SectionCard>
       </>

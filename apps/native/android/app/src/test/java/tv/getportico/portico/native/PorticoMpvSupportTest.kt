@@ -286,4 +286,18 @@ class PorticoMpvSupportTest {
       assertEquals("0.33", support.decimal(1.0 / 3, 2))
     } finally { java.util.Locale.setDefault(before) }
   }
+
+  @Test
+  fun hardwareDecodingStartsDisabledBeforeSurfaceAndFallsBackOnceToSoftware() {
+    assertEquals("no", support.initialHwdecOption())
+    assertEquals("", support.hwdecCodecsOption(emptyList()))
+    assertEquals("vp9,av1", support.hwdecCodecsOption(listOf("vp9", "av1")))
+
+    assertTrue(support.shouldFallbackToSoftwareDecode(hasVideo = true, vid = "no", hwdecRefused = false, currentHwdec = "mediacodec,mediacodec-copy"))
+    assertTrue(support.shouldFallbackToSoftwareDecode(hasVideo = true, vid = "no", hwdecRefused = false, currentHwdec = "mediacodec"))
+    assertFalse("already fell back once", support.shouldFallbackToSoftwareDecode(hasVideo = true, vid = "no", hwdecRefused = true, currentHwdec = "mediacodec"))
+    assertFalse("already decoding in software", support.shouldFallbackToSoftwareDecode(hasVideo = true, vid = "no", hwdecRefused = false, currentHwdec = "no"))
+    assertFalse("video track is active", support.shouldFallbackToSoftwareDecode(hasVideo = true, vid = "1", hwdecRefused = false, currentHwdec = "mediacodec"))
+    assertFalse("audio-only stream", support.shouldFallbackToSoftwareDecode(hasVideo = false, vid = "no", hwdecRefused = false, currentHwdec = "mediacodec"))
+  }
 }

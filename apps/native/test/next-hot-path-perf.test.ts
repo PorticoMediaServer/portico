@@ -347,7 +347,7 @@ test('TVSearchSection is React.memo and TVSearchResults skips viewport re-render
     '../../../../../packages/i18n/src': {defaultI18n},
     '../artwork': {Artwork: 'Artwork'}, '../controls': {Button: 'Button', Chip: 'Chip', Focusable: 'Focusable'},
     '../cards/primitives': {Parts: 'Parts', Progress: 'Progress'},
-    '../focus': {FocusRegion: 'FocusRegion'}, '../Icon': {Icon: 'Icon'}, './Search': {TopResult: 'TopResult'},
+    '../focus': {FocusItem: 'FocusItem', FocusRegion: 'FocusRegion'}, '../Icon': {Icon: 'Icon'}, './Search': {TopResult: 'TopResult'},
     '../layout/TVRow': {TVRow: ({children}: any) => children},
     '../layout/ListEdgeFade': {useWholeItems: () => ({scroll: {}, container: {}, pad: 0, focus() {}, item: () => ({})})},
     '../states': {StateView: 'StateView'}, '../browse/presentation': {alpha: () => ''},

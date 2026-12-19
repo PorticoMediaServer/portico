@@ -65,7 +65,7 @@ async function screen(react: unknown) {
       SEARCH_CHIPS: [{id: 'all', label: 'search.chip.all'}, {id: 'movies', label: 'search.chip.movies'}],
       searchGroupLabel: () => 'search.chip.movies', topResultKindLabel: () => 'search.kind.show'},
     '../../../../../packages/i18n/src': {defaultI18n}, '../artwork': {StandardBackdrop: 'StandardBackdrop', Artwork: 'Artwork', missingArt: () => undefined}, '../controls': {Chip: 'Chip', Focusable: 'Focusable'},
-    '../cards/primitives': {ArtFrame: 'ArtFrame', CardFrame: 'CardFrame', Parts: 'Parts', Progress: 'Progress'}, '../focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => createFocusRegistry()},
+    '../cards/primitives': {ArtFrame: 'ArtFrame', CardFrame: 'CardFrame', Parts: 'Parts', Progress: 'Progress'}, '../focus': {FocusItem: 'FocusItem', FocusRegion: 'FocusRegion', useFocusRegistry: () => createFocusRegistry()},
     './Search': {TopResult}, '../Icon': {Icon: 'Icon'}, '../states': {StateView: 'StateView'}, '../browse/presentation': presentation,
     '../theme': {useTheme: () => theme}, '../destinations/focus': {nativeDestinationFocusIds}, '../../screens/home/model': {homeSubject: (content: unknown) => content},
     '../../screens/search/model': {nativeSearchChipCount, nativeSearchEntryKey}, './TVSearchSection': {TVSearchSection: 'TVSearchSection'},

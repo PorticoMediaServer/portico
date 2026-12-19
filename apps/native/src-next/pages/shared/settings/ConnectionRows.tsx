@@ -1,7 +1,7 @@
 import React from 'react';
-import {Button, Select} from '../../../kit/controls';
+import {Button} from '../../../kit/controls';
 import {SettingsRow} from '../../../kit/shell';
-import {DeviceRowBlock} from '../../../kit/settings/DeviceRows';
+import {DeviceRowBlock, RowValueSelect} from '../../../kit/settings/DeviceRows';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeSettingsPanelDeps} from '../../../screens/settings-live/settings-panel-deps';
 // Named through pages/shared (not `./`) so the screen harness loads the hook for real when a test loads these rows.
@@ -37,7 +37,8 @@ export function NativeInsecureConnectionsRow({context, t, runtime}: NativeSettin
   const view = useInsecureConnections(context);
   if (!view.shown) return null;
   return <DeviceRowBlock error={view.error} onDismiss={view.clearError} runtime={runtime} errorContext="settings">
-    <Select testID={nativeInsecureConnectionsFocusId} focusId={nativeInsecureConnectionsFocusId} rowLabel={t(`${R}.3.label`)}
-      disabled={view.busy} value={view.value} options={view.options.map(option => ({value: option.value, label: t(option.labelKey)}))} onValueChange={view.choose}/>
+    <SettingsRow first testID={`${nativeInsecureConnectionsFocusId}-row`} label={t(`${R}.3.label`)}
+      control={<RowValueSelect testID={nativeInsecureConnectionsFocusId} focusId={nativeInsecureConnectionsFocusId} accessibilityLabel={t(`${R}.3.label`)}
+        disabled={view.busy} value={view.value} options={view.options.map(option => ({value: option.value, label: t(option.labelKey)}))} onValueChange={view.choose}/>}/>
   </DeviceRowBlock>;
 }
