@@ -58,7 +58,29 @@ node scripts/vega.mjs logs             # the app's recent log lines
 Metro; `node scripts/vega.mjs start` runs Metro for a Debug build.
 
 Checks: `npx tsc --noEmit` (this app and the shared sources together), `npx tsc -p test/tsconfig.json --noEmit`,
-`npm run lint:strings`, and `npm test` (about ten seconds; no device and no SDK tools needed).
+`npm run lint:strings`, and `npm test` (no device and no SDK tools needed).
+
+## Release packaging (`.vpkg`)
+
+CI (`.github/workflows/release.yml`, `vega` job) verifies `apps/vega/` on GitHub-hosted Ubuntu runners without requiring the proprietary Vega SDK: unit tests, TypeScript typechecks, string/raw-error lints, manifest/icon/release-flag/override/licence validation, and a full Metro production `kepler` JS bundle check (`python3 scripts/package-vega.py verify --bundle-check`).
+
+To cut a reproducible release `.vpkg` locally with the installed Vega SDK (default architecture `armv7` for physical Fire TV Stick HD / Fire TV Stick 4K Select hardware running Vega OS 1.2 / 2.0+):
+
+```bash
+# Run from the repository root (pick VERSION and BUILD from the release commit, e.g. git rev-list --count HEAD):
+python3 scripts/package-vega.py build \
+  --version 0.1.0 \
+  --build "$(git rev-list --count HEAD)" \
+  --arch armv7 \
+  --out-dir /tmp/portico-vega-release \
+  --clean-build
+```
+
+What `scripts/package-vega.py build` does:
+- Runs all `verify` checks (ensuring `manifest.toml` declares `icon = "@image/icon.png"` as a valid 512×512 PNG ≤ 1 MiB, `com.amazon.category.main` is present, `app.json` keeps `debugConsole: false` / empty `hostedUrl` / no `debugSink`, every file in `src/overrides/` maps to a live target, and `src/licences/vega.json` matches all recorded input hashes).
+- Stages all five Manrope font weights (`400`–`800`), temporarily stamps `[package].version` in `manifest.toml` and `version` in `package.json` (restoring both files in `finally:` so the working tree stays clean), and invokes `npx react-native build-vega --build-type Release --target armv7 --build-version <VERSION> --build-number <BUILD> --check-manifest true`.
+- Validates the resulting `.vpkg` with `vega exec vpt validate --validate-third-party`, `vpt info`, and `vpt show-contents` (checking `manifest.toml`, `assets/image/icon.png`, `bundle/index.hermes.bundle`, `bundle/index.bundle`, and all five `Manrope-*.ttf` faces), copies `Portico-FireTV-Vega-armv7.vpkg` to `--out-dir`, and writes `SHA256SUMS`.
+- **Signing & Amazon Appstore submission:** Amazon Appstore accepts the validated `armv7` release `.vpkg` on a Vega OS release track in the Amazon Developer Console (sharing the Fire TV listing ASIN) and applies Amazon's production Appstore signature on ingestion. For local developer-certificate signing (e.g., sideloading to a physical Fire TV in Developer Mode), pass `--privkey <key.pem> --cert <cert.pem>` (or set `PORTICO_VEGA_SIGNING_KEY` and `PORTICO_VEGA_SIGNING_CERT`) to re-sign the `.vpkg` digest via `vpt sign --resign`. Pass `--arch armv7,aarch64` if you also want an `aarch64` `.vpkg` for Apple-Silicon VVD testing.
 
 ## Things the SDK's tools need to be told
 

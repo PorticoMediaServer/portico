@@ -37,6 +37,7 @@ on:
       - scripts/package-macos.sh
       - scripts/package-desktop.py
       - scripts/package-roku.py
+      - scripts/package-vega.py
       - scripts/seal-macos-payload.py
       - scripts/seal-windows-payload.py
       - scripts/seal-release-artifacts.py
@@ -1269,9 +1270,49 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: {name: assets-roku, path: dist/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
+  vega:
+    # Release-readiness verification gate for Portico on Fire TV (Vega OS).
+    # Amazon's Vega SDK (vpt / Hermes / native toolchain) is a proprietary workstation toolchain
+    # installed outside hosted CI, so this job gates every release on full Vega validation
+    # (manifest, 512x512 icon, release-only app.json flags, override targets, open-source licence
+    # inventory, TypeScript typechecks, string/raw-error lints, unit tests, and the real Metro
+    # production `kepler` JS bundle). Maintainers build the `.vpkg` for Amazon Appstore submission
+    # locally via `scripts/package-vega.py build` (default target: `armv7`).
+    needs: identity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/vega/package-lock.json
+      - name: Dependencies
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          (cd apps/vega && npm ci --legacy-peer-deps --workspaces=false --no-audit --no-fund)
+          (cd packages/contracts && npm run build)
+      - name: Verify Vega release readiness, tests, licences, and production bundle
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD: ${{ needs.identity.outputs.build }}
+        run: |
+          set -euo pipefail
+          python3 scripts/test-release-version.py
+          python3 scripts/test-package-vega.py
+          python3 scripts/package-vega.py verify --version "$VERSION" --build "$BUILD" --bundle-check --max-workers 2
+          (cd apps/vega && npm run typecheck && npm run typecheck:test && npm run lint:strings && npm test)
+          node --experimental-transform-types --test apps/native/test/licences.test.ts
+          node --experimental-strip-types apps/native/scripts/licences.mts --client vega --check
+
   assemble:
     # Everything the draft will carry, checked against what this run was able to produce.
-    needs: [identity, server, server-seal, server-macos, server-macos-seal, server-windows-sign, server-windows-sign-unsealed, docker, android, apple, apple_testflight, desktop, roku]
+    needs: [identity, server, server-seal, server-macos, server-macos-seal, server-windows-sign, server-windows-sign-unsealed, docker, android, apple, apple_testflight, desktop, roku, vega]
     if: >-
       ${{
         !cancelled() &&
@@ -1282,7 +1323,8 @@ jobs:
         needs.apple.result == 'success' &&
         (needs.apple_testflight.result == 'success' || needs.apple_testflight.result == 'skipped') &&
         needs.desktop.result == 'success' &&
-        needs.roku.result == 'success'
+        needs.roku.result == 'success' &&
+        needs.vega.result == 'success'
       }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -1460,6 +1502,7 @@ jobs:
           - **iPhone, iPad and Apple TV:** $app_note. Corresponding LGPL-2.1+ source and third-party notices for the Apple subtitle engine are attached.
           - **Desktop:** $dsk_win_note, $dsk_mac_note, and Linux x64 \`.deb\`/\`.rpm\` packages. Corresponding GPL-2.0+ source archives for the pinned bundled \`mpv\` (+ MoltenVK on macOS) are attached.
           - **Roku:** deterministic release package (\`Portico-Roku.zip\`), ready for physical-Roku \`.pkg\` signing via \`apps/roku/tools/sign-pkg.py\`.
+          - **Fire TV (Vega OS):** CI-verified (tests, typecheck, manifest/icon/licence validation, and production \`kepler\` JS bundle); \`.vpkg\` packages for Amazon Appstore submission (\`armv7\`) are built locally with the Vega SDK via \`scripts/package-vega.py build\`.
           - **Container image:** attached as a multi-architecture OCI archive (\`portico-server-image.oci.tar\`, \`linux/amd64\` and \`linux/arm64\`); publishing this draft pushes \`ghcr.io/porticomediaserver/portico-server:$VERSION\`$latest_note.
           - **Verification:** \`SHA256SUMS\`, \`portico-release.spdx.json\`, and \`release-manifest.json\` / \`.sig\` (signed with the release key) cover every attached file.
           EOF
@@ -1482,6 +1525,7 @@ jobs:
           - **iPhone, iPad and Apple TV:** $app_note. Corresponding LGPL-2.1+ source and third-party notices for the Apple subtitle engine are attached.
           - **Desktop:** $dsk_win_note, $dsk_mac_note, and Linux x64 \`.deb\`/\`.rpm\` packages. Corresponding GPL-2.0+ source archives for the pinned bundled \`mpv\` (+ MoltenVK on macOS) are attached.
           - **Roku:** deterministic release package (\`Portico-Roku.zip\`), ready for physical-Roku \`.pkg\` signing via \`apps/roku/tools/sign-pkg.py\`.
+          - **Fire TV (Vega OS):** CI-verified (tests, typecheck, manifest/icon/licence validation, and production \`kepler\` JS bundle); \`.vpkg\` packages for Amazon Appstore submission (\`armv7\`) are built locally with the Vega SDK via \`scripts/package-vega.py build\`.
           - **Container image:** attached as an OCI archive; it is pushed to GHCR only when this draft is published.
           - \`release-manifest.json\` and \`.sig\` (the release key) list exactly these files. They don't make any server build trusted: each server build carries its own manifest, here marked unsealed.
           EOF

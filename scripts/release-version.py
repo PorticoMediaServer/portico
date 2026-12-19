@@ -115,6 +115,11 @@ def stamp(product, version, build, root=ROOT):
         if count != 1:
             fail(f'{path} has no [package] version')
         path.write_text(new)
+        pkg_path = root / 'apps/vega/package.json'
+        if pkg_path.is_file():
+            pkg = json.loads(pkg_path.read_text())
+            pkg['version'] = version
+            pkg_path.write_text(json.dumps(pkg, indent=2) + '\n')
     elif product == 'desktop':
         path = root / 'apps/desktop/src-tauri/tauri.conf.json'
         conf = json.loads(path.read_text())

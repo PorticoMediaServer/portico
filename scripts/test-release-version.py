@@ -125,7 +125,7 @@ class BuildNumber(unittest.TestCase):
 class Stamp(unittest.TestCase):
     def tree(self):
         d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for rel in ('apps/vega/manifest.toml', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/roku/manifest'):
+        for rel in ('apps/vega/manifest.toml', 'apps/vega/package.json', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/roku/manifest'):
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
             (d / rel).write_text((ROOT / rel).read_text())
         return d
@@ -138,6 +138,11 @@ class Stamp(unittest.TestCase):
         original = (ROOT / 'apps/vega/manifest.toml').read_text()
         self.assertEqual(text.count('version'), original.count('version'), 'no other version line moved')
         self.assertIn('[os.version]', text)
+        pkg = json.loads((d / 'apps/vega/package.json').read_text())
+        self.assertEqual(pkg['version'], '0.1.0')
+        before_pkg = json.loads((ROOT / 'apps/vega/package.json').read_text())
+        before_pkg['version'] = '0.1.0'
+        self.assertEqual(pkg, before_pkg, 'nothing else in apps/vega/package.json changed')
 
     def test_desktop_version(self):
         d = self.tree()
