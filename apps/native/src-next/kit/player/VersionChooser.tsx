@@ -21,7 +21,7 @@ export function NativeVersionChooser({value, choose, close, paintPermit}: {paint
   const destination = value.destination, rows = destination?.rows ?? [];
   const selected = rows.findIndex(row => row.id === destination?.selectedRowId);
   const entry = selected >= 0 ? selected : Math.min(1, rows.length - 1);
-  useOverlayLifecycle(theme.isTV, true, close, undefined, value.anchorRef, 0, 'watch-version-chooser');
+  const layer = useOverlayLifecycle(theme.isTV, true, close, undefined, value.anchorRef, 0, 'watch-version-chooser');
   React.useEffect(() => {if (theme.isTV && interactive) first.current?.requestTVFocus?.();}, [theme.isTV, interactive, entry]);
   const body = <ScrollView testID="watch-version-rows" contentContainerStyle={{paddingTop: theme.isTV ? 4 : 0}}>
     {/* The server is analyzing the chosen disc title: the existing neutral word, and
@@ -56,7 +56,7 @@ export function NativeVersionChooser({value, choose, close, paintPermit}: {paint
     return <Modal key={modal.key} transparent visible={modal.visible} onDismiss={modal.onDismiss} onShow={modal.onShow} animationType="none" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
       <View style={StyleSheet.absoluteFill} accessibilityViewIsModal><TVPanelScrim/>
         <View pointerEvents="box-none" testID="watch-versions-tv-canvas" style={{position: 'absolute', left: canvas.left, top: canvas.top, width: canvas.width, height: canvas.height, transformOrigin: 'top left', transform: [{scale: canvas.scale}]}}>
-          <TVPanelSlide width={760} style={StyleSheet.absoluteFill}><FocusBoundary modal testID="watch-versions-tv" style={{position: 'absolute', right: 0, top: 0, bottom: 0, width: 760, boxShadow: '-40px 0 80px -20px rgba(0,0,0,.7)', paddingTop: 60, paddingLeft: 56, paddingRight: 96, paddingBottom: 56}}>
+          <TVPanelSlide width={760} style={StyleSheet.absoluteFill}><FocusBoundary modal testID="watch-versions-tv" layer={layer} style={{position: 'absolute', right: 0, top: 0, bottom: 0, width: 760, boxShadow: '-40px 0 80px -20px rgba(0,0,0,.7)', paddingTop: 60, paddingLeft: 56, paddingRight: 96, paddingBottom: 56}}>
             <View pointerEvents="none" style={StyleSheet.absoluteFill}><Svg width="100%" height="100%" accessible={false}>
               <Defs><LinearGradient id="watch-versions-panel" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#132836"/><Stop offset="0.6" stopColor="#0d1c27"/><Stop offset="1" stopColor="#0b1822"/></LinearGradient></Defs>
               <Rect width="100%" height="100%" fill="url(#watch-versions-panel)"/>

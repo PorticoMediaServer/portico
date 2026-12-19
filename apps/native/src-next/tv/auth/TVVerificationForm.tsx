@@ -54,12 +54,17 @@ function VerificationForm(props: TVVerificationFormProps) {
   };
   const key = (value: string, span = 1) => {
     const recovery = props.recovery, label = value === 'delete' ? t('action.delete') : value === 'space' ? t('next.states.key.Space') : value === 'clear' ? t('filter.clear') : value;
+    const radius = recovery ? 14 : 20;
     return <Focusable key={value} focusId={value} testID={`${id}-${recovery ? 'keyboard' : 'pad'}-${value}`} disabled={props.busy}
-      accessibilityLabel={label} onPress={() => {if (recovery) recoveryKey(value); else digit(value);}} focusRadius={recovery ? 14 : 20}
+      accessibilityLabel={label} onPress={() => {if (recovery) recoveryKey(value); else digit(value);}} focusRadius={radius}
       style={{width: recovery ? (860 - 80) / 9 * span + 10 * (span - 1) : 148, height: recovery ? 72 : 118,
-        alignItems: 'center', justifyContent: 'center', borderRadius: recovery ? 14 : 20, backgroundColor: `${theme.colors.text}${recovery ? '0D' : '12'}`}}>
-      {value === 'delete' ? <Icon name="i-backspace" size={recovery ? 32 : 46} color={theme.colors.textSecondary}/>
-        : <Text style={[type(recovery ? span > 1 ? 22 : 28 : 48, 700), {color: recovery && /^\d$/.test(value) ? theme.colors.textTertiary : theme.colors.textSecondary}]}>{label}</Text>}
+        alignItems: 'center', justifyContent: 'center', borderRadius: radius, backgroundColor: `${theme.colors.text}${recovery ? '0D' : '12'}`}}>
+      {({focused}) => <>
+        {focused ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+          style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: radius, backgroundColor: theme.colors.text}}/> : null}
+        {value === 'delete' ? <Icon name="i-backspace" size={recovery ? 32 : 46} color={focused ? theme.colors.ink : theme.colors.textSecondary}/>
+          : <Text style={[type(recovery ? span > 1 ? 22 : 28 : 48, 700), {color: focused ? theme.colors.ink : recovery && /^\d$/.test(value) ? theme.colors.textTertiary : theme.colors.textSecondary}]}>{label}</Text>}
+      </>}
     </Focusable>;
   };
   const pad = !props.recovery && <TVNumericPad id={id} busy={props.busy} onDigit={digit} onDelete={remove}

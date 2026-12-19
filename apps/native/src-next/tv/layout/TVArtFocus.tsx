@@ -25,8 +25,8 @@ export function TVArtFocus({focused, width, faceSize, face, children}: {
   return <Animated.View style={[{width, alignItems: 'center'}, card]}>
     <View style={{width: faceSize, height: faceSize}}>
       {face}
-      <Animated.View pointerEvents="none" accessible={false} style={[{position: 'absolute', inset: -gap, borderRadius: faceSize / 2 + gap, borderWidth: gap, borderColor: colors.ink}, ring]}/>
-      <Animated.View pointerEvents="none" accessible={false} style={[{position: 'absolute', inset: -outer, borderRadius: faceSize / 2 + outer,
+      <Animated.View pointerEvents="none" accessible={false} style={[{position: 'absolute', top: -gap, right: -gap, bottom: -gap, left: -gap, borderRadius: faceSize / 2 + gap, borderWidth: gap, borderColor: colors.ink}, ring]}/>
+      <Animated.View pointerEvents="none" accessible={false} style={[{position: 'absolute', top: -outer, right: -outer, bottom: -outer, left: -outer, borderRadius: faceSize / 2 + outer,
         borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, boxShadow: tvFocusGlow(colors.accentStrong)}, ring]}/>
     </View>
     {children}

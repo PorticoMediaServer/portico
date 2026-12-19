@@ -2,7 +2,7 @@ import React, {useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {Modal, View} from 'react-native';
 import {createFocusRegistry, FocusProvider, holdTVPageModal, UncoveredWindow, type TVPageModalHold} from '../../kit/focus';
 import {useNativeDismissal} from '../../kit/overlays/native-dismissal';
-import {useOverlayLifecycle} from '../../kit/overlays/OverlayHost';
+import {OverlayLayer, useOverlayLifecycle} from '../../kit/overlays/OverlayHost';
 import {OVERLAY_PAINT_LIVE, OverlayPaintProvider} from '../../kit/overlays/OverlayPaintContext';
 import {Layer} from '../../kit/shell/Layer';
 
@@ -40,6 +40,6 @@ export function TVProfileSwitchPage({leave, onBack, onGone, children}: {
 }
 /** The opener's capture and return, and the Menu key on tvOS. The picker and the PIN page take their own starting focus. */
 function TVProfileSwitchLifecycle({onBack, children}: {onBack: () => void; children: React.ReactNode}) {
-  useOverlayLifecycle(true, true, onBack);
-  return <View style={{flex: 1}}>{children}</View>;
+  const layer = useOverlayLifecycle(true, true, onBack);
+  return <OverlayLayer.Provider value={layer}><View style={{flex: 1}}>{children}</View></OverlayLayer.Provider>;
 }

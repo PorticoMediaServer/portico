@@ -154,16 +154,16 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
     observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
     style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, animated]}>
     {(state: PressableStateCallbackType) => <>
-      {everFocused.current && inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, {inset: 0, borderRadius: focusRadius}, ring]}>
-        <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
-        <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
-        <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...(allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]}/>
+      {everFocused.current && inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, ringEdges(0), {borderRadius: focusRadius}, ring]}>
+        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
+        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
+        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...(allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]}/>
       </Animated.View> : null}
       {everFocused.current && focusTreatment === 'default' && isTV && !focusInset && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-        style={[styles.ring, {inset: -focusSpec.offsetOuter.tv, borderRadius: focusRadius + focusSpec.offsetOuter.tv,
+        style={[styles.ring, ringEdges(-focusSpec.offsetOuter.tv), {borderRadius: focusRadius + focusSpec.offsetOuter.tv,
           borderWidth: focusSpec.offsetOuter.tv, borderColor: colors.ink}, ring]} /> : null}
       {everFocused.current && focusTreatment === 'default' && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-        style={[styles.ring, {inset: -offset, borderRadius: focusRadius + offset,
+        style={[styles.ring, ringEdges(-offset), {borderRadius: focusRadius + offset,
           borderWidth: focusSpec.ringWidth[platform], borderColor: colors.focus,
           ...(allowGlow && (focusKind !== 'field' || fieldSpec.focusGlow) ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}, ring]} /> : null}
       {typeof children === 'function' ? children({...state, pressed: disabled || inert ? false : state.pressed, focused, hovered}) : children}
@@ -172,6 +172,11 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
 });
 
 const styles = StyleSheet.create({ring: {position: 'absolute'}});
+/** Explicit top/right/bottom/left edges (never CSS `inset:` shorthand) so Vega Kepler (RN 0.72) renders rings identically to tvOS and Android TV. */
+function ringEdges(value: number): ViewStyle {
+  const edge = value === 0 ? 0 : value;
+  return {top: edge, right: edge, bottom: edge, left: edge};
+}
 /** The TV focus glow from the token. `boxShadow` draws on tvOS, Android TV and Vega alike;
  * the iOS-only `shadow*` props left every Android-based TV without it. It sits on the ring
  * layer, so the ring's opacity fades ring and glow together. */

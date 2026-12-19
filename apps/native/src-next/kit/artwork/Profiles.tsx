@@ -59,7 +59,7 @@ export function ProfileFace({initial, color = 'blue', tint, source, size = 90, l
       </View>
       {!add && source ? <Artwork source={source} width={size} height={size} sized/> : null}
     </View>
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {inset: -offset, borderRadius: size / 2 + offset, borderWidth: isTV ? 5 : 3, borderColor: colors.focus,
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {top: -offset, right: -offset, bottom: -offset, left: -offset, borderRadius: size / 2 + offset, borderWidth: isTV ? 5 : 3, borderColor: colors.focus,
       // TV: boxShadow, not iOS-only shadow*, so Android TV and Vega draw the same centered glow.
       ...ringShadow}, ringStyle]}/>
     {locked && !add ? <View pointerEvents="none" style={{position: 'absolute', right: size * 0.04, bottom: size * 0.04, width: badge, height: badge, alignItems: 'center', justifyContent: 'center', borderRadius: badge / 2, backgroundColor: colors.raisedBright, borderWidth: size < 100 ? 3 : 4, borderColor: colors.ink}}><Icon name="i-lock" size={badge * 0.55} color={colors.text}/></View> : null}
