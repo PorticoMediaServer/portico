@@ -4,7 +4,7 @@ import {defaultI18n} from '../../../../packages/i18n/src';
 import {Layer} from '../kit/shell/Layer';
 import {FocusRegion, holdTVPageModal, type TVPageModalHold} from '../kit/focus';
 import {useNativeDismissal} from '../kit/overlays/native-dismissal';
-import {useOverlayLifecycle} from '../kit/overlays/OverlayHost';
+import {OverlayLayer, useOverlayLifecycle} from '../kit/overlays/OverlayHost';
 import {OVERLAY_PAINT_LIVE, OverlayPaintProvider} from '../kit/overlays/OverlayPaintContext';
 import {TVDesignCanvas} from '../kit/overlays/TVDesignCanvas';
 import {StateLayout, StateView} from '../kit/states';
@@ -74,11 +74,11 @@ export function TVContentLinkUnavailable({title, body, onHome}: {title: string; 
 }
 function TVContentLinkPage({title, body, close}: {title: string; body: string; close: () => void}) {
   // Back (and the Menu key), entry on Home, and the opener's capture and return.
-  useOverlayLifecycle(true, true, close, undefined, undefined, 0, TV_LINK_REGION);
+  const layer = useOverlayLifecycle(true, true, close, undefined, undefined, 0, TV_LINK_REGION);
   // A Modal is its own window, so it scales into the TV design canvas itself.
-  return <Layer testID="content-link-unavailable">
+  return <OverlayLayer.Provider value={layer}><Layer testID="content-link-unavailable">
     <TVDesignCanvas><FocusRegion id={TV_LINK_REGION} entry="home" hold style={{flex: 1}}>
       <StateLayout title={title} body={body} primaryAction={{id: 'home', label: defaultI18n.t('web.shell.home'), onPress: close}}/>
     </FocusRegion></TVDesignCanvas>
-  </Layer>;
+  </Layer></OverlayLayer.Provider>;
 }

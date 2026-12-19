@@ -45,7 +45,11 @@ function IdentityCodeForm({server, code, wrong, busy, onChange, onSubmit}: TVIde
       onPress={() => press(value)} focusRadius={14}
       style={{width: (860 - 80) / 9 * span + 10 * (span - 1), height: 72, alignItems: 'center', justifyContent: 'center',
         borderRadius: 14, backgroundColor: `${theme.colors.text}0D`}}>
-      <Text style={[type(span > 1 ? 22 : 28, 700), {color: /^\d$/.test(value) ? theme.colors.textTertiary : theme.colors.textSecondary}]}>{label}</Text>
+      {({focused}) => <>
+        {focused ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+          style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 14, backgroundColor: theme.colors.text}}/> : null}
+        <Text style={[type(span > 1 ? 22 : 28, 700), {color: focused ? theme.colors.ink : /^\d$/.test(value) ? theme.colors.textTertiary : theme.colors.textSecondary}]}>{label}</Text>
+      </>}
     </Focusable>;
   };
   const window = useWindowDimensions(), canvas = shellLayout(window.width, window.height, true);

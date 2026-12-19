@@ -37,7 +37,7 @@ export function NativeDiscTitlesSheet({controller, subject, close, renderError, 
   const first = useRef<View>(null);
   // One read per opening; a Retry or a stale refresh drives its own read.
   useEffect(() => {void controller.load();}, [controller]);
-  useOverlayLifecycle(theme.isTV, true, close, undefined, undefined, 0, 'watch-disc-titles');
+  const layer = useOverlayLifecycle(theme.isTV, true, close, undefined, undefined, 0, 'watch-disc-titles');
   useEffect(() => {if (theme.isTV && interactive) first.current?.requestTVFocus?.();}, [theme.isTV, interactive, mainIndex, state.phase]);
   const title = t('next.overlays.discTitles');
   const body = <ScrollView testID="watch-disc-titles-rows" contentContainerStyle={{paddingTop: theme.isTV ? 4 : 0}}>
@@ -79,7 +79,7 @@ export function NativeDiscTitlesSheet({controller, subject, close, renderError, 
   return <Modal key={modal.key} transparent visible={modal.visible} onDismiss={modal.onDismiss} onShow={modal.onShow} animationType="none" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal><TVPanelScrim/>
       <View pointerEvents="box-none" testID="watch-disc-titles-tv-canvas" style={{position: 'absolute', left: canvas.left, top: canvas.top, width: canvas.width, height: canvas.height, transformOrigin: 'top left', transform: [{scale: canvas.scale}]}}>
-        <TVPanelSlide width={760} style={StyleSheet.absoluteFill}><FocusBoundary modal testID="watch-disc-titles-tv" style={{position: 'absolute', right: 0, top: 0, bottom: 0, width: 760, boxShadow: '-40px 0 80px -20px rgba(0,0,0,.7)', paddingTop: 60, paddingLeft: 56, paddingRight: 96, paddingBottom: 56}}>
+        <TVPanelSlide width={760} style={StyleSheet.absoluteFill}><FocusBoundary modal testID="watch-disc-titles-tv" layer={layer} style={{position: 'absolute', right: 0, top: 0, bottom: 0, width: 760, boxShadow: '-40px 0 80px -20px rgba(0,0,0,.7)', paddingTop: 60, paddingLeft: 56, paddingRight: 96, paddingBottom: 56}}>
           <View pointerEvents="none" style={StyleSheet.absoluteFill}><Svg width="100%" height="100%" accessible={false}>
             <Defs><LinearGradient id="watch-disc-titles-panel" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#132836"/><Stop offset="0.6" stopColor="#0d1c27"/><Stop offset="1" stopColor="#0b1822"/></LinearGradient></Defs>
             <Rect width="100%" height="100%" fill="url(#watch-disc-titles-panel)"/>

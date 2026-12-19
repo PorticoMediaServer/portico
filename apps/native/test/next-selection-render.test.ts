@@ -622,11 +622,11 @@ test('Selection input uses real phone focus/blur/ref and default ring; TV draws 
     input = elements(field.tree).find(n => n.type === NativeInput)!;
     const face = elements(field.tree).find(n => flatten(n.props.style).borderWidth === 2)!;
     assert.equal(flatten(face.props.style).borderColor, state.theme.colors.focus); assert.equal(flatten(face.props.style).backgroundColor, state.theme.colors.ink);
-    assert.equal(flatten(input.props.style).minHeight, 42); assert.equal(elements(field.tree).filter(n => flatten(n.props.style).inset === -4).length, 0);
+    assert.equal(flatten(input.props.style).minHeight, 42); assert.equal(elements(field.tree).filter(n => {const s = flatten(n.props.style); return s.top === -4 && s.right === -4 && s.bottom === -4 && s.left === -4;}).length, 0);
     input.props.onBlur({}); await field.host.rerender(); assert.deepEqual(calls, ['native-focus', 'focus', 'blur']);
     await field.update({appearance: 'selection', value: '', error: 'Actual error', editable: false, multiline: true, ref: forwarded});
     input = elements(field.tree).find(n => n.type === NativeInput)!; assert.equal(input.props.editable, false); assert.equal(input.props.multiline, true); assert.equal(input.props.accessibilityState.disabled, true); assert.match(text(field.tree), /Actual error/);
-    await field.update({value: ''}); input = elements(field.tree).find(n => n.type === NativeInput)!; input.props.onFocus({}); await field.host.rerender(); assert.ok(elements(field.tree).some(n => flatten(n.props.style).inset === -4), 'default retains existing ring');
+    await field.update({value: ''}); input = elements(field.tree).find(n => n.type === NativeInput)!; input.props.onFocus({}); await field.host.rerender(); assert.ok(elements(field.tree).some(n => {const s = flatten(n.props.style); return s.top === -4 && s.right === -4 && s.bottom === -4 && s.left === -4 && s.inset === undefined;}), 'default retains existing ring');
   } finally {await field.host.unmount(); state.theme = previous;}
   assert.equal(forwarded.current, null);
   state.theme = createTheme({isTV: true, width: 1920});

@@ -29,8 +29,12 @@ export function TVNumericPad({id, busy, onDigit, onDelete, help, onHelp, helpTex
           accessibilityLabel={value === 'delete' ? defaultI18n.t('action.delete') : value}
           onPress={() => {if (!busy) {if (value === 'delete') onDelete(); else onDigit(value);}}}
           style={{width: 148, height: 118, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: `${theme.colors.text}12`}}>
-          {value === 'delete' ? <Icon name="i-backspace" size={46} color={theme.colors.textSecondary}/>
-            : <Text style={[nativeType({size: 48, weight: 700, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.textSecondary}]}>{value}</Text>}
+          {({focused}) => <>
+            {focused ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+              style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 20, backgroundColor: theme.colors.text}}/> : null}
+            {value === 'delete' ? <Icon name="i-backspace" size={46} color={focused ? theme.colors.ink : theme.colors.textSecondary}/>
+              : <Text style={[nativeType({size: 48, weight: 700, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: focused ? theme.colors.ink : theme.colors.textSecondary}]}>{value}</Text>}
+          </>}
         </Focusable></FocusItem>)}
       </View>)}
     </FocusRegion>

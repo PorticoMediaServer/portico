@@ -114,4 +114,4 @@ const NativeTextField = forwardRef<TextInput, TextFieldProps>(function NativeTex
   </View>;
 });
 
-const styles = StyleSheet.create({container: {gap: 8, alignSelf: 'stretch'}, field: {flexDirection: 'row', alignItems: 'center'}, input: {flex: 1, minWidth: 0, padding: 0}, ring: {position: 'absolute', inset: -4}});
+const styles = StyleSheet.create({container: {gap: 8, alignSelf: 'stretch'}, field: {flexDirection: 'row', alignItems: 'center'}, input: {flex: 1, minWidth: 0, padding: 0}, ring: {position: 'absolute', top: -4, right: -4, bottom: -4, left: -4}});

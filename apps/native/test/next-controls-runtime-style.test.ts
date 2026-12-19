@@ -252,8 +252,13 @@ test('focused TV Menu ownership, disabled native props, rings and cleanup surviv
     assert.deepEqual(handles[0]!.read().transform, [{scale: controlModel.focusScale('button', true)}]);
     const rings = elements(control.native().props.children({pressed: false, focused: true})).filter(node => node.type === 'AnimatedView');
     assert.equal(rings.length, 2);
-    assert.equal(flatten(rings[0]!.props.style).inset, -focusSpec.offsetOuter.tv);
-    assert.equal(flatten(rings[1]!.props.style).borderRadius, 14 + focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv);
+    const gapRing = flatten(rings[0]!.props.style);
+    assert.deepEqual([gapRing.top, gapRing.right, gapRing.bottom, gapRing.left], Array(4).fill(-focusSpec.offsetOuter.tv));
+    assert.equal(gapRing.inset, undefined, 'ring uses explicit top/right/bottom/left instead of CSS inset shorthand for Vega compatibility');
+    const outerRing = flatten(rings[1]!.props.style);
+    assert.equal(outerRing.borderRadius, 14 + focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv);
+    assert.deepEqual([outerRing.top, outerRing.right, outerRing.bottom, outerRing.left], Array(4).fill(-(focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv)));
+    assert.equal(outerRing.inset, undefined);
     await control.update({...props, onLongPressAction: () => calls.push('replacement')});
     assert.equal(menu(), true); assert.equal(calls.at(-1), 'replacement');
     await control.update({...props, disabled: true});
@@ -296,8 +301,10 @@ test('inset TV focus keeps one ring and custom faces retain caller geometry with
       const rings = elements(control.native().props.children({pressed: false, focused: true})).filter(node => node.type === 'AnimatedView');
       assert.equal(rings.length, focusTreatment === 'none' ? 0 : 1);
       if (rings.length) {
-        assert.ok(flatten(rings[0]!.props.style).inset === 0, 'the inset ring has exactly zero offset (including signed zero)');
-        assert.equal(flatten(rings[0]!.props.style).borderRadius, 12);
+        const insetRing = flatten(rings[0]!.props.style);
+        assert.deepEqual([insetRing.top, insetRing.right, insetRing.bottom, insetRing.left], [0, 0, 0, 0], 'the inset ring has explicit zero edges');
+        assert.equal(insetRing.inset, undefined);
+        assert.equal(insetRing.borderRadius, 12);
       }
       assert.deepEqual(handles[0]!.read().transform, [{scale: focusTreatment === 'none' ? 1 : controlModel.focusScale('button', true)}]);
       assert.equal(nativeStyle(control.native()).height, 64); assert.equal(nativeStyle(control.native()).flex, 1);
@@ -404,7 +411,9 @@ test('TV field focus keeps the outer ring without glow or scale', async () => {
     const rings = elements(control.native().props.children({pressed: false, focused: true})).filter(node => node.type === 'AnimatedView');
     assert.equal(rings.length, 2);
     assert.ok(rings.every(node => flatten(node.props.style).boxShadow === undefined));
-    assert.equal(flatten(rings[0]!.props.style).inset, -focusSpec.offsetOuter.tv);
+    const fieldGapRing = flatten(rings[0]!.props.style);
+    assert.deepEqual([fieldGapRing.top, fieldGapRing.right, fieldGapRing.bottom, fieldGapRing.left], Array(4).fill(-focusSpec.offsetOuter.tv));
+    assert.equal(fieldGapRing.inset, undefined);
     assert.deepEqual(handles[0]!.read().transform, [{scale: 1}]);
   } finally {await control.host.unmount();}
 });
