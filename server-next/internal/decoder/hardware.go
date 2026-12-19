@@ -613,6 +613,13 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		}
 		scaleArgs := probeArgs(scaleSpec, device, "")
 		for i := 0; i+1 < len(scaleArgs); i++ {
+			if scaleArgs[i] == "-i" && strings.Contains(scaleArgs[i+1], "size=160x120") {
+				// Scale down from a larger synthetic canvas to 160x120 so
+				// filters like scale_vaapi cannot bypass the hardware video
+				// processor as a same-size passthrough while keeping the
+				// encoder's proven 160x120 output size.
+				scaleArgs[i+1] = strings.Replace(scaleArgs[i+1], "size=160x120", "size=320x240", 1)
+			}
 			if scaleArgs[i] == "-vf" {
 				scaleArgs[i+1] += "," + spec.scale(120)
 			}
@@ -623,7 +630,7 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		out.ScaleFilters = runner.run(bounded, executable, scaleArgs) == nil
 		cancel()
 	}
-	if out.Available && spec.toneMap != nil && spec.scale != nil {
+	if out.Available && out.ScaleFilters && spec.toneMap != nil && spec.scale != nil {
 		chain := spec.toneMap(DefaultToneMapAlgorithm) + "," + spec.scale(120)
 		bounded, cancel = context.WithTimeout(ctx, timeout)
 		args := probeArgs(spec, device, chain)

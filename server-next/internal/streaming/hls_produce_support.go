@@ -3,12 +3,14 @@ package streaming
 import (
 	"context"
 	"errors"
+	"log"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
 	"github.com/PorticoMediaServer/portico/server-next/internal/processpool"
@@ -181,9 +183,34 @@ func (h *HLS) recordSoftwareFallback(ctx context.Context, id, backend, diagnosti
 		}
 		s.plan = &next
 	}
+	failure := h.rememberLocked(id, "hardware_encoder_failed:"+backend, diagnostic)
 	h.mu.Unlock()
-	h.rememberConversionFailure(id, "hardware_encoder_failed:"+backend, diagnostic)
 	h.hardwareFailures.Add(1)
+	why := conciseFallbackDiagnostic(failure.Diagnostic)
+	if why == "" {
+		why = "the hardware converter gave no reason"
+	}
+	log.Printf("Conversion %s: hardware backend %s failed, retrying in software: %s", id, backend, why)
+}
+
+func conciseFallbackDiagnostic(diagnostic string) string {
+	lines := strings.Split(diagnostic, "\n")
+	parts := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	joined := strings.Join(parts, " | ")
+	const maxLen = 512
+	if len(joined) <= maxLen {
+		return joined
+	}
+	cut := maxLen - 3
+	for cut > 0 && !utf8.RuneStart(joined[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(joined[:cut]) + "..."
 }
 
 func containsReason(codes []string, code string) bool {

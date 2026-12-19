@@ -168,6 +168,85 @@ func TestVAAPIGenericFailureDoesNotRetryCQP(t *testing.T) {
 	}
 }
 
+func TestScaleFilterProbeResizesSyntheticCanvas(t *testing.T) {
+	if !backendSpecs[BackendVAAPI].supported() {
+		t.Skip("VA-API requires Linux")
+	}
+	clearDeviceCircuit(BackendVAAPI, "/dev/dri/renderD131")
+	t.Cleanup(func() { clearDeviceCircuit(BackendVAAPI, "/dev/dri/renderD131") })
+
+	sawScaleProbe := false
+	sawToneMapProbe := false
+	d := &HardwareDetector{Run: func(_ context.Context, cmd *exec.Cmd) error {
+		args := confinedArguments(t, cmd)
+		vf := argValue(args, "-vf")
+		input := argValue(args, "-i")
+		enc := argValue(args, "-c:v")
+		if strings.Contains(vf, "tonemap_vaapi=") {
+			sawToneMapProbe = true
+		}
+		if strings.Contains(vf, "scale_vaapi=") {
+			sawScaleProbe = true
+			if !strings.Contains(input, "size=320x240") || !strings.Contains(vf, "scale_vaapi=w=-2:h=120") {
+				t.Fatalf("scale probe must resize synthetic canvas to prevent same-size passthrough: input=%q vf=%q", input, vf)
+			}
+			// Simulate FOSS intel-media-va-driver without VAEntrypointVideoProc:
+			// a real resize fails with VAProfileNone unsupported.
+			if cmd.Stderr != nil {
+				_, _ = cmd.Stderr.Write([]byte("[Parsed_scale_vaapi_2 @ 0x1] Failed to create processing pipeline config: 12 (the requested VAProfile is not supported).\n"))
+			}
+			return errors.New("exit status 251")
+		}
+		if enc == "h264_vaapi" && argValue(args, "-b:v") == "200k" {
+			if cmd.Stderr != nil {
+				_, _ = cmd.Stderr.Write([]byte("[h264_vaapi @ 0x1] Driver does not support any RC mode compatible with selected options (supported modes: CQP).\n"))
+			}
+			return errors.New("exit status 234")
+		}
+		if enc != "" && enc != "h264_vaapi" {
+			return errors.New("unsupported codec")
+		}
+		return nil
+	}}
+
+	probe := d.Probe(context.Background(), fakeFFmpeg(t), BackendVAAPI, "/dev/dri/renderD131")
+	if !sawScaleProbe {
+		t.Fatal("scale probe was not executed")
+	}
+	if sawToneMapProbe {
+		t.Fatal("tone-map probe should not run when hardware scaling is unavailable")
+	}
+	if !probe.Available || !probe.CQPOnly("h264", 8) {
+		t.Fatalf("expected available CQP-only VA-API probe: %+v", probe)
+	}
+	if probe.ScaleFilters || probe.NativeFilters || probe.ToneMapFilters {
+		t.Fatalf("expected hardware filter flags to be false when VAEntrypointVideoProc is absent: %+v", probe)
+	}
+
+	probe.DecodeCodecs = map[string]bool{"h264:8": true}
+	target := ConversionTarget{VideoCodec: "h264", BitDepth: 8, Width: 1280, Height: 720, FrameRate: 24, RateControl: "bitrate", VideoBitrateBPS: 3_000_000}
+	graph, err := BuildConversion(ConversionRequest{
+		SourceVideoCodec: "h264",
+		SourceBitDepth:   8,
+		Target:           &target,
+		ConvertVideo:     true,
+		Probe:            probe,
+	})
+	if err != nil {
+		t.Fatalf("BuildConversion: %v", err)
+	}
+	vf := argValue(graph.Video, "-vf")
+	if strings.Contains(vf, "scale_vaapi") {
+		t.Fatalf("conversion graph must not emit scale_vaapi when ScaleFilters is false: %q", vf)
+	}
+	if !strings.Contains(vf, "hwdownload,format=nv12") || !strings.Contains(vf, "scale=") || !strings.Contains(vf, "hwupload") {
+		t.Fatalf("expected hwdownload -> software scale -> hwupload chain, got: %q", vf)
+	}
+	if argValue(graph.Video, "-c:v") != "h264_vaapi" || argValue(graph.Video, "-rc_mode") != "CQP" || argValue(graph.Video, "-b:v") != "0" {
+		t.Fatalf("expected CQP h264_vaapi encode args, got: %v", graph.Video)
+	}
+}
+
 func TestVAAPICQPEncodeOnRealRenderNode(t *testing.T) {
 	if !backendSpecs[BackendVAAPI].supported() {
 		t.Skip("VA-API requires Linux")
