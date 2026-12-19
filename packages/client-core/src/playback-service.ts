@@ -299,10 +299,10 @@ export class PlaybackService {
     const before=this.snapshot,session=before.session;
     if(!session||next.id!==session.id||before.channel||!['starting','ready'].includes(before.phase))return false;
     if(!Number.isSafeInteger(next.generation)||next.generation<=session.generation)return next.generation===session.generation;
-    const position=before.pendingSeek?.positionSeconds??(this.hasObserved?before.positionSeconds:session.resumeSeconds);
+    const position=before.pendingSeek?.positionSeconds??before.failedSeek?.positionSeconds??(this.hasObserved?before.positionSeconds:session.resumeSeconds);
     this.clearStartup();this.bookmarkProtected=true;this.hasObserved=false;
     const intentId=before.intentId;
-    this.requestSeek(position,{session:{...next,duration:next.duration||session.duration,resumeSeconds:position},phase:'starting',audio:this.audioSelection.reset(),audioTracks:before.audioTracks?Object.freeze({...before.audioTracks,selected:before.audioTracks.pending??before.audioTracks.selected,pending:undefined}):undefined,error:undefined,recovering:undefined,
+    this.requestSeek(position,{positionSeconds:position,session:{...next,duration:next.duration||session.duration,resumeSeconds:position},phase:'starting',audio:this.audioSelection.reset(),audioTracks:before.audioTracks?Object.freeze({...before.audioTracks,selected:before.audioTracks.pending??before.audioTracks.selected,pending:undefined}):undefined,error:undefined,recovering:undefined,
       audioEffects:{...before.audioEffects,rendering:renderable(next)&&(audioEffectsEnabled(before.audioEffects.settings)||this.deviceAudioProcessing),prepared:undefined,committed:undefined}});
     this.audioPlanDiagnostic(next);
     this.armStartup(()=>{this.reportStalledStart(intentId);this.fail(intentId,'Playback did not become ready. Check the server and try again.');});
@@ -1220,15 +1220,16 @@ export class PlaybackService {
   }
   fail(intentId: number, message: string, extra: Partial<PlaybackSnapshot> = {}) {
     if (intentId === this.snapshot.intentId && this.snapshot.phase !== "idle") {
+      const savedPosition = this.snapshot.pendingSeek?.positionSeconds ?? this.snapshot.failedSeek?.positionSeconds ?? (this.hasObserved ? this.snapshot.positionSeconds : this.snapshot.session?.resumeSeconds ?? this.failedRecovery?.positionSeconds);
       if (this.snapshot.phase !== "error") {
         this.failedRecovery = {
-          positionSeconds: this.snapshot.pendingSeek?.positionSeconds ?? this.snapshot.failedSeek?.positionSeconds ?? (this.hasObserved ? this.snapshot.positionSeconds : this.snapshot.session?.resumeSeconds ?? this.failedRecovery?.positionSeconds),
+          positionSeconds: savedPosition,
           intent: this.snapshot.intent,
         };
       }
       this.clearStartup();
       this.clearSeek();
-      this.update({ audio: this.audioSelection.reset(), phase: "error", intent: "paused", error: message, pendingSeek: undefined, seekError: undefined, failedSeek: undefined, recovering: undefined, ...extra });
+      this.update({ audio: this.audioSelection.reset(), phase: "error", intent: "paused", error: message, pendingSeek: undefined, seekError: undefined, failedSeek: undefined, recovering: undefined, ...(!this.hasObserved && savedPosition !== undefined ? { positionSeconds: savedPosition } : {}), ...extra });
     }
   }
   leave(notifyQueue=true,preserveListeningDeadlines=false) {

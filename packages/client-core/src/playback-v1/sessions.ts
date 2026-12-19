@@ -567,7 +567,7 @@ export class PlaybackSessionController {
     const generation = this.gate.value;
     if (generation === undefined || !this.state.session || this.state.phase === 'ended') return;
     const o: PlayerObservation = Object.freeze({generation, state: reading.state, positionMs: Math.max(0, Math.round(reading.positionMs)), rate: reading.rate ?? 1, ...(reading.volume !== undefined ? {volume: reading.volume} : {}), ...(reading.muted !== undefined ? {muted: reading.muted} : {})});
-    if (o.state === 'playing' || o.state === 'paused' || o.state === 'buffering' || o.state === 'ended') {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
+    if (o.state === 'playing' || o.state === 'paused' || o.state === 'ended' || (o.state === 'buffering' && (o.positionMs > 0 || (this.heardMs ?? this.state.session?.presentation.startPositionMs ?? 0) === 0))) {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
     this.publish({observation: o});
     this.reporter?.observe(o, cause);
   }
@@ -598,7 +598,7 @@ export class PlaybackSessionController {
   private playerEvent(e: PlayerEvent) {
     const o = e.observation;
     if (!this.gate.accepts(o.generation)) return;
-    if (o.state === 'playing' || o.state === 'paused' || o.state === 'buffering' || o.state === 'ended') {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
+    if (o.state === 'playing' || o.state === 'paused' || o.state === 'ended' || (o.state === 'buffering' && (o.positionMs > 0 || (this.heardMs ?? this.state.session?.presentation.startPositionMs ?? 0) === 0))) {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
     this.publish({observation: o});
     if (e.type === 'error') { appLog.write('error','playback','error',{code:e.code,sessionId:this.state.session?.id}); this.reporter?.failed(o.generation); return; }
     // PiP or AirPlay can't show an overlay the app draws: ask for the same track in the manifest,
@@ -619,7 +619,7 @@ export class PlaybackSessionController {
     const check = () => {if (!owns()) throw new DOMException('Playback change retired', 'AbortError');};
     // A change that re-plans carries where the player is, so the new presentation starts there
     // and not at the last report (which can be a report interval old).
-    const at = this.heardMs ?? this.state.observation?.positionMs;
+    const at = this.heardMs ?? this.state.observation?.positionMs ?? this.state.session?.presentation.startPositionMs;
     if (replans(change) && change.positionMs === undefined && change.seek === undefined && at !== undefined) change = {...change, positionMs: Math.max(0, Math.round(at))};
     const serial = ++this.changeSerial;
     const run = async (): Promise<Session | undefined> => {
@@ -634,7 +634,7 @@ export class PlaybackSessionController {
         // The old stream kept playing while the server prepared the new one: the new one starts
         // where the picture is now, not where it was when the change was asked for.
         const now = this.player.observe();
-        const resume = !change.seek && this.gate.accepts(now.generation) && now.state !== 'idle' && now.state !== 'error' ? now.positionMs : undefined;
+        const resume = !change.seek && this.gate.accepts(now.generation) && now.state !== 'idle' && now.state !== 'error' && !(now.state === 'buffering' && now.positionMs === 0 && (this.heardMs ?? updated.presentation.startPositionMs) > 0) ? now.positionMs : undefined;
         this.adopt(updated, this.autoplay(updated), resume);
         return updated;
       } catch (e) {

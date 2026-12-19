@@ -30,12 +30,48 @@ func (h *HLS) sessionActiveLocked(id string) bool {
 }
 
 // startRendition uses the same process and restart budgets as video. Only an
-// explicitly requested track is admitted; all windows stop with their session.
+// explicitly requested track (or the default fMP4 audio track) is admitted; all
+// windows stop with their session.
 func (h *HLS) startRendition(ctx context.Context, id string, r AudioRenditionPlan, from int) error {
-	return h.startRenditionOwned(ctx, id, r, from)
+	return h.startRenditionWindow(ctx, id, r, from, true)
 }
 
-func (h *HLS) startRenditionOwned(ctx context.Context, id string, r AudioRenditionPlan, from int) error {
+// ensureRenditionProducer admits an audio rendition producer at the active
+// playback position only when none is already running, without relocating an
+// active, relocating, or throttled window. Non-segment artifacts such as
+// audio-N-init.mp4 need any active producer to publish them and must never
+// drag a seeked rendition producer back to slot 0.
+func (h *HLS) ensureRenditionProducer(ctx context.Context, id string, r AudioRenditionPlan) error {
+	return h.startRenditionWindow(ctx, id, r, -1, false)
+}
+
+func hlsGridIndex(positionSeconds, duration float64) int {
+	index := 0
+	if positionSeconds > 0 {
+		index = int(positionSeconds) / HLSSegmentSeconds
+	}
+	if count := hlsSegmentCount(duration); count > 0 && index >= count {
+		index = count - 1
+	}
+	if index < 0 || index >= HLSMaxSegments {
+		return 0
+	}
+	return index
+}
+
+func (h *HLS) renditionStartIndexLocked(id string, s *stream) int {
+	position := s.initialPosition
+	if vw := h.windows[id]; vw != nil && vw.start >= 0 {
+		if timeline := h.timelines[id]; timeline != nil && vw.start < len(timeline.Boundaries) {
+			position = timeline.Boundaries[vw.start]
+		} else if timeline == nil {
+			position = float64(vw.start * HLSSegmentSeconds)
+		}
+	}
+	return hlsGridIndex(position, s.duration)
+}
+
+func (h *HLS) startRenditionWindow(ctx context.Context, id string, r AudioRenditionPlan, from int, relocate bool) error {
 	if r.Failure != "" {
 		return ErrAudioRenditionUnavailable
 	}
@@ -60,6 +96,9 @@ func (h *HLS) startRenditionOwned(ctx context.Context, id string, r AudioRenditi
 		return ErrSegmentPreparing
 	}
 	if w := h.windows[key]; w != nil {
+		if !relocate {
+			return nil
+		}
 		if w.coversDemand(from) {
 			return nil
 		}
@@ -71,7 +110,7 @@ func (h *HLS) startRenditionOwned(ctx context.Context, id string, r AudioRenditi
 				h.mu.Lock()
 				return ctx.Err()
 			}
-			err := h.startRenditionOwned(ctx, id, r, from)
+			err := h.startRenditionWindow(ctx, id, r, from, relocate)
 			h.mu.Lock()
 			return err
 		}
@@ -88,12 +127,15 @@ func (h *HLS) startRenditionOwned(ctx context.Context, id string, r AudioRenditi
 			h.mu.Lock()
 			return ctx.Err()
 		}
-		err := h.startRenditionOwned(ctx, id, r, from)
+		err := h.startRenditionWindow(ctx, id, r, from, relocate)
 		h.mu.Lock()
 		return err
 	}
 	if h.windows[key] != nil {
 		return nil
+	}
+	if from < 0 {
+		from = h.renditionStartIndexLocked(id, s)
 	}
 	if !h.roomToProduce() {
 		return ErrConversionSpace
@@ -270,8 +312,9 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 	watchDone := make(chan struct{})
 	supervise.Go("playback.hls.watch-audio", func() {
 		defer close(watchDone)
-		tick := time.NewTicker(250 * time.Millisecond)
+		tick := time.NewTicker(firstSegmentPoll)
 		defer tick.Stop()
+		starting, startedAt := true, time.Now()
 		for {
 			select {
 			case <-run.Done():
@@ -321,14 +364,21 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 					return false
 				}
 				produced = min(produced, hlsSegmentCount(plan.Duration)-1)
+				if starting && (produced >= from || time.Since(startedAt) > firstSegmentPollFor) {
+					starting = false
+					tick.Reset(250 * time.Millisecond)
+				}
 
 				h.mu.Lock()
-				w.produced = produced
+				if produced > w.produced {
+					w.produced = produced
+					h.signalLocked(h.streams[id])
+				}
 				served := max(w.served, w.start-1)
 				h.mu.Unlock()
 				limit := max(12, h.configuration().ThrottleBufferSeconds)
-				edge := served + (limit+5)/6
-				if segmentReady(filepath.Join(dir, renditionSegmentFile(r, edge))) {
+				ahead := (produced - served) * HLSSegmentSeconds
+				if produced >= from && ahead >= limit {
 					h.mu.Lock()
 					w.throttled = true
 					h.mu.Unlock()
@@ -528,7 +578,7 @@ func (h *HLS) renditionFile(ctx context.Context, id, name string, p *DeliveryPla
 			if segmentReady(path) {
 				return path, nil
 			}
-			if err := h.startRendition(ctx, id, p.Renditions[ordinal], 0); err != nil {
+			if err := h.ensureRenditionProducer(ctx, id, p.Renditions[ordinal]); err != nil {
 				return "", err
 			}
 			key := renditionKey(id, ordinal)
@@ -544,10 +594,13 @@ func (h *HLS) renditionFile(ctx context.Context, id, name string, p *DeliveryPla
 						h.mu.Unlock()
 						return "", ErrGrantEnded
 					}
-					state, rendition, changed := s.state, s.plan.Renditions[ordinal], s.changed
+					state, status, rendition, changed := s.state, s.output, s.plan.Renditions[ordinal], s.changed
 					h.mu.Unlock()
 					if e := finishedStreamError(state); e != nil {
 						return "", e
+					}
+					if status == "failed" {
+						return "", errMediaConversionFailed
 					}
 					if rendition.Failure != "" {
 						return "", ErrAudioRenditionUnavailable
@@ -555,7 +608,7 @@ func (h *HLS) renditionFile(ctx context.Context, id, name string, p *DeliveryPla
 					current := filepath.Join(h.outputDir(id), name)
 					if current != path {
 						path = current
-						if err := h.startRendition(ctx, id, rendition, 0); err != nil {
+						if err := h.ensureRenditionProducer(ctx, id, rendition); err != nil {
 							return "", err
 						}
 					}
@@ -570,6 +623,12 @@ func (h *HLS) renditionFile(ctx context.Context, id, name string, p *DeliveryPla
 						return "", ErrSegmentPreparing
 					case <-changed:
 					case <-tick.C:
+					}
+					if segmentReady(path) {
+						continue
+					}
+					if err := h.ensureRenditionProducer(ctx, id, rendition); err != nil {
+						return "", err
 					}
 				}
 			})

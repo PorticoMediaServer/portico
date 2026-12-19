@@ -160,6 +160,17 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	// The playlists are published: whoever waits in Ready looks now, not on its next tick.
 	h.signalLocked(h.streams[id])
 	h.mu.Unlock()
+	// Pre-start the default fMP4 audio rendition alongside video so audio-0-init.mp4
+	// and initial audio segments are produced immediately at the stream's position
+	// instead of waiting for a separate client init request or racing video startup.
+	if delivery != nil && delivery.OutputContainer == "fmp4_hls" && h.execute == nil {
+		for _, r := range delivery.Renditions {
+			if r.Default && !segmentReady(filepath.Join(dir, renditionInitFile(r.Ordinal))) {
+				_ = h.ensureRenditionProducer(ctx, id, r)
+				break
+			}
+		}
+	}
 	position := float64(from) * HLSSegmentSeconds
 	staging := ""
 	if timeline != nil {
