@@ -62,8 +62,8 @@ import {viewerQueriesFor} from '../../shell/freshness';
 export {NATIVE_START_DRAWN_MS, NATIVE_START_DEADLINE_MS};
 
 const authorityKey = (value: PlaybackAuthority) => JSON.stringify([value.serverId, value.accountId, value.profileId, value.epoch, value.privacyFence ?? value.viewerFence]);
-const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook';
-const kindOf = (kind: string | undefined): 'video' | 'music' | 'audiobook' => kind === 'song' || kind === 'track' ? 'music' : kind === 'audiobook_file' || kind === 'audiobook' ? 'audiobook' : 'video';
+const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter';
+const kindOf = (kind: string | undefined): 'video' | 'music' | 'audiobook' => kind === 'song' || kind === 'track' ? 'music' : kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter' ? 'audiobook' : 'video';
 const subjectOf = (entry: ContentEntry, detail?: DetailProjection): PlaybackSubject => {
   const item = detail?.item, episode = item?.episode;
   const card: CardSubject = {
@@ -78,7 +78,7 @@ const subjectOf = (entry: ContentEntry, detail?: DetailProjection): PlaybackSubj
 type QueueViewItem = NonNullable<NativePlaybackRuntimeSnapshot['queue']['view']>['items'][number];
 const queueItemKind = (kind: string): CardSubject['kind'] =>
   kind === 'song' || kind === 'track' ? 'song'
-    : kind === 'audiobook' || kind === 'audiobook_file' ? 'audiobook_file'
+    : kind === 'audiobook' || kind === 'audiobook_file' || kind === 'book' || kind === 'chapter' ? 'audiobook_file'
     : kind === 'episode' ? 'episode'
     : kind === 'extra' ? 'extra'
     : 'movie';

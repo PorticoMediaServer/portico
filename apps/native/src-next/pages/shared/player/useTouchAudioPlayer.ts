@@ -94,7 +94,8 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
   const playingRow = wholeBook ? wholeBook.chapters[wholeBook.current] : undefined, playingChapter = playingRow && playingRow.itemId === wholeBook?.itemId ? playingRow : undefined;
   const chapter = wholeBook ? playingChapter && {id: playingChapter.id, index: playingChapter.number, title: playingChapter.title, startSeconds: playingChapter.startSeconds, endSeconds: playingChapter.endSeconds}
     : currentListeningChapter(bookSnapshot, position);
-  const chapterTotal = wholeBook ? wholeBook.chapters.length : chapterData?.totalCount, inWholeBook = !!wholeBook, hasChapter = !!chapter;
+  const rawChapterTotal = wholeBook ? wholeBook.chapters.length : chapterData?.status === 'available' ? chapterData.totalCount : undefined;
+  const chapterTotal = rawChapterTotal !== undefined && rawChapterTotal > 0 ? rawChapterTotal : undefined, inWholeBook = !!wholeBook, hasChapter = !!chapter;
   const fullBounds = seekBounds(occupant);
   const bounds = book && !wide && chapter && fullBounds ? {start: Math.max(fullBounds.start, chapter.startSeconds), end: Math.min(fullBounds.end, chapter.endSeconds)} : fullBounds;
   const span = bounds ? Math.max(0, bounds.end - bounds.start) : 0;

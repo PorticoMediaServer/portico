@@ -40,7 +40,8 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
   const paginateChapters = !!(bookFacts?.chapters.pagination.canPrevious || chapterData?.nextCursor);
   const chapterPane = <ChapterList testID={`${testID}-chapters`}
     status={wholeBook ? undefined : bookFacts?.chapters.phase === 'loading' ? t('status.loading') :
-      showChapterRetry || bookFacts?.chapters.phase === 'ready' && chapterData?.status !== 'available' ? t('player.opt.unavailable') : undefined}
+      showChapterRetry || bookFacts?.chapters.phase === 'ready' && chapterData?.status === 'unavailable' ? t('player.opt.unavailable') :
+      bookFacts?.chapters.phase === 'ready' && chapterData?.status === 'none' ? t('player.opt.noChapters') : undefined}
     retry={!wholeBook && showChapterRetry ? {label: t('action.tryAgain'), icon: 'i-retry',
       onPress: () => {if (bookReader?.current()) void bookReader.readChapters().catch(reportBookError);}} : undefined}
     chapters={wholeBook ? wholeBook.chapters.map((value, index) => ({
@@ -95,7 +96,9 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
       onPress: () => {if (song?.token) song.favorite(song.token, !favoritePaint.favorite);}} : undefined}
     device={playOn?.enabled ? {icon: 'i-cast', label: t('device.thisDevice'), anchorRef: playOnButton,
       onPress: () => playOn.open(playback.fence, playOnButton)} : undefined}
-    chapter={book ? {label: chapter?.title ?? '', of: wide && chapter ? t('player.clockOf', {position: clockText(Math.max(0, position - chapter.startSeconds)), duration: clockText(chapter.endSeconds - chapter.startSeconds)}) : chapterTotal === undefined ? '' : t('player.chapterTotal', {total: chapterTotal})} : undefined}
+    chapter={book ? {label: chapter?.title ?? '', of: wide
+      ? chapter ? t('player.clockOf', {position: clockText(Math.max(0, position - chapter.startSeconds)), duration: clockText(chapter.endSeconds - chapter.startSeconds)}) : ''
+      : chapterTotal !== undefined && chapter ? t('player.chapterTotal', {total: chapterTotal}) : ''} : undefined}
     panel={widePanel}
     signal={signal || retry?.enabled || notice ? <>
       {signal && <SignalLine path={signal.path} focusRef={signalRef} onPress={() => setPanel('signal')}/>}
@@ -127,7 +130,7 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
       active: sleepMinutes !== null, onPress: () => setPanel('sleep'), help: sleepEnd || sleepMinutes !== null ? sleepLabel(sleepEnd ?? sleepMinutes) : undefined,
       choices: bookSleepChoices.map(choice => ({label: sleepLabel(choice), selected: sleepSelected(choice), disabled: !bookReader || !audiobook?.setSleepTimer,
         onPress: () => {if (bookReader?.current() && (!paintPermit || paintPermit.current())) void audiobook?.setSleepTimer?.(playback.fence, choice).catch(reportBookError);}}))} : undefined}
-    chapters={book ? {icon: 'i-list', label: t('player.opt.chapters'), value: chapterTotal?.toString(), testID: `${testID}-chapters-toggle`, disabled: !bookReader,
+    chapters={book ? {icon: 'i-list', label: t('player.opt.chapters'), value: chapterTotal !== undefined ? String(chapterTotal) : undefined, testID: `${testID}-chapters-toggle`, disabled: !bookReader,
       active: sheet === 'chapters', onPress: () => setSheet(open => open === 'chapters' ? null : 'chapters')} : undefined}
   />;
   return <>
