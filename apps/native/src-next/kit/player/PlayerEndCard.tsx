@@ -44,13 +44,13 @@ export function PlayerEndCard({title, year, runtime, backdrop, rating, related, 
           <Icon name={star <= rating.stars ? 'i-star-f' : 'i-star'} size={compact ? 22 : 28} color={star <= rating.stars ? theme.colors.accentStrong : compact ? theme.colors.textTertiary : theme.colors.textSecondary}/>
         </Focusable>)}
       </View>;
-  return <View testID="watch-post-play" style={{position: 'absolute', inset: 0}}>
-    <Artwork source={backdrop} style={{position: 'absolute', inset: 0}}/>
+  return <View testID="watch-post-play" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
+    <Artwork source={backdrop} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
     {window.width > 0 && window.height > 0 && <Svg pointerEvents="none" width={window.width} height={window.height} viewBox={`0 0 ${window.width} ${window.height}`} style={{position: 'absolute', left: 0, top: 0}}><Defs>
       <LinearGradient id="post-scrim" x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor="#071018" stopOpacity={.94}/><Stop offset="0.55" stopColor="#071018" stopOpacity={.55}/><Stop offset="1" stopColor="#071018" stopOpacity={.2}/></LinearGradient>
       <LinearGradient id="post-foot" x1="0" y1="1" x2="0" y2="0"><Stop offset="0" stopColor="#071018" stopOpacity={.95}/><Stop offset="1" stopColor="#071018" stopOpacity={0}/></LinearGradient>
     </Defs><Rect width={window.width} height={window.height} fill="url(#post-scrim)"/><Rect width={window.width} height={window.height} fill="url(#post-foot)"/></Svg>}
-    <View pointerEvents="box-none" style={upright ? {position: 'absolute', inset: 0, justifyContent: 'center', paddingHorizontal: 24, gap: 32} : {position: 'absolute', inset: 0}}>
+    <View pointerEvents="box-none" style={upright ? {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'center', paddingHorizontal: 24, gap: 32} : {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     <FocusRegion id="watch-post" orientation="vertical" entry="watch-post-replay" edges={related.length ? {down: 'watch-post-related'} : undefined} style={upright ? undefined : compact
       ? {position: 'absolute', left: 60, width: 330, top: 0, bottom: 0, justifyContent: 'center'}
       : {position: 'absolute', left: 96, top: 84, width: 1000}}>

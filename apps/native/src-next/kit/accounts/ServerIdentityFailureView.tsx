@@ -29,7 +29,7 @@ export function ServerIdentityFailureView({failure, busy, confirm, onConfirmChan
       <View style={{marginTop: 64, height: 64, alignItems: 'center', justifyContent: 'center'}}><View style={{position: 'absolute', left: -16, top: 18, bottom: 18, width: 4, borderRadius: 2, backgroundColor: theme.colors.accent}}/><Icon name="i-home" size={30}/></View>
       <View style={{marginTop: 'auto', height: 64, alignItems: 'center', justifyContent: 'center'}}><Icon name="i-settings" size={30} color={theme.colors.textTertiary}/></View>
     </View> : <Image accessible accessibilityLabel={t('next.platform.appName')} source={require('../../../assets/wordmark.png')} resizeMode="contain" style={{position: 'absolute', left: 24, top: 64, width: 74, height: 17}}/>}
-    <View style={{position: 'absolute', inset: 0, justifyContent: 'center', paddingHorizontal: tv ? 200 : 30}}>
+    <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'center', paddingHorizontal: tv ? 200 : 30}}>
       {/* A phone's or tablet's page is one centred column, no wider than reads well on a tablet; its buttons fill it. */}
       <View style={{width: tv ? 1340 : undefined, maxWidth: tv ? undefined : 440, alignSelf: tv ? undefined : 'center', alignItems: tv ? 'flex-start' : 'center'}}>
         <View style={{width: tv ? 88 : 76, height: tv ? 88 : 76, borderRadius: tv ? 44 : 38, alignItems: 'center', justifyContent: 'center',

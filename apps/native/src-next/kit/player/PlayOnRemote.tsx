@@ -105,7 +105,7 @@ export function NativePlayOnPhoneRemote(props: NativePlayOnRemoteProps) {
   const action = (id: string, icon: IconName, label: string, onPress: () => void) => <Focusable key={id} testID={`remote-${id}`}
     accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{flex: 1, minHeight: 54, paddingHorizontal: 6, paddingVertical: 8,
       borderRadius: 12, overflow: 'hidden', gap: 2, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(237,245,250,.12)'}}>
-    <BlurView pointerEvents="none" style={{position: 'absolute', inset: 0}} blurType="dark" blurAmount={16} reducedTransparencyFallbackColor={theme.colors.raisedBright}/>
+    <BlurView pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}} blurType="dark" blurAmount={16} reducedTransparencyFallbackColor={theme.colors.raisedBright}/>
     <Icon name={icon} size={18} color={theme.colors.text}/>
     <Text style={[shellType(11.5, 700, 'normal', 0, theme.textScale), {color: theme.colors.textSecondary, textAlign: 'center'}]}>{label}</Text>
   </Focusable>;
@@ -114,7 +114,7 @@ export function NativePlayOnPhoneRemote(props: NativePlayOnRemoteProps) {
     statusBarTranslucent navigationBarTranslucent supportedOrientations={['portrait', 'landscape']} onRequestClose={props.close}>
     <Animated.View testID="play-on-remote" accessibilityViewIsModal onAccessibilityEscape={props.close}
       pointerEvents={open ? 'auto' : 'none'} style={[{flex: 1}, fade]}>
-      <Layer style={{position: 'absolute', inset: 0}}/>
+      <Layer style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
       <AmbientArt source={props.ambient} treatment="cover" width={viewport.width} height={viewport.height} visible={open}/>
       <ScrollView contentContainerStyle={{flexGrow: 1, alignItems: 'center', paddingTop: insets.top, paddingBottom: Math.max(40, insets.bottom), paddingHorizontal: 24}}>
         <View style={{width: '100%', maxWidth: 500, minHeight: 48, flexDirection: 'row', alignItems: 'center'}}>

@@ -161,7 +161,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     operation, account, preparedAuthSource, directoryRef, inspectRef, consume,
     setStage, setBusy, setError, setOptions, setPassword, setCode, setRecovery, setRecoveryCode, setRequiredSetup,
   });
-  const {tvState, tvKind, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode} = tvFlow;
+  const {tvState, tvKind, tvDeclined, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode} = tvFlow;
 
   // Member move flow.
   const memberMoveFlow = useMemberMove({
@@ -459,7 +459,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     ...invitationFlow,
     endedTarget,
     servers: directoryFlow.servers, target, retryIn: directoryFlow.retryIn, options, transaction, setTransaction,
-    tvState, tvKind, recovery, setRecovery, recoveryCode, setRecoveryCode, requiredSetup, setRequiredSetup,
+    tvState, tvKind, tvDeclined, recovery, setRecovery, recoveryCode, setRecoveryCode, requiredSetup, setRequiredSetup,
     directoryList: directoryFlow.directoryList,
     ...memberMoveFlow,
     pinRecovery, setPinRecovery,

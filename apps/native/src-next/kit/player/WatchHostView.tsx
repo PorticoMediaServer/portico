@@ -22,8 +22,8 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
   // wherever the viewer went). Its panes are opaque ink, as the shell is under its routes, so no page shows through (W3 F7, F8).
   const pagePane = (rect: Parameters<typeof positioned>[0]) => isTV ? positioned(rect) : {...positioned(rect), backgroundColor: ink};
   const content = <Animated.View testID="watch-panes" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted}
-    importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{position: 'absolute', inset: 0}, paneFadeStyle]}>
-    {postPlay ? <View testID="watch-post-play-pane" style={{position: 'absolute', inset: 0}}>{postPlay}</View> : <>
+    importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, paneFadeStyle]}>
+    {postPlay ? <View testID="watch-post-play-pane" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>{postPlay}</View> : <>
     {layout.content && <View testID="watch-content-pane" style={pagePane(layout.content)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.content?.(context)}</View>}
     {layout.details && <View testID="watch-details-pane" style={pagePane(layout.details)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.details?.(context)}</View>}
     {layout.episodes && <View testID="watch-episodes-pane" style={pagePane(layout.episodes)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.episodes?.(context)}</View>}
@@ -40,16 +40,16 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
     <View testID="watch-waiting-pane" pointerEvents="none" style={positioned(television ? {x: 0, y: 0, width: television.canvas.width, height: television.canvas.height} : surface)}>
       <PlaybackWaiting {...waiting} bottomInset={chromePane === surface ? waitingBottomInset : 0}/>
     </View>
-    {isTV ? <TVWatchPanel context={context} render={bindings.panel}/> : panelOpen && <View testID="watch-panel-pane" pointerEvents="box-none" style={context.renderer.panel ? positioned(context.renderer.panel) : {position: 'absolute', inset: 0}}>
+    {isTV ? <TVWatchPanel context={context} render={bindings.panel}/> : panelOpen && <View testID="watch-panel-pane" pointerEvents="box-none" style={context.renderer.panel ? positioned(context.renderer.panel) : {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
       {guideOpen && bindings.liveGuide ? <NativeHandheldMiniGuide key={JSON.stringify(fence)} context={context} guide={bindings.liveGuide} snapshot={liveGuide}/> : bindings.panel(context)}
     </View>}
-    {failed && <View testID="watch-failed-pane" pointerEvents="box-none" style={isTV ? {position: 'absolute', inset: 0} : positioned(surface)}>{failed}</View>}
+    {failed && <View testID="watch-failed-pane" pointerEvents="box-none" style={isTV ? {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0} : positioned(surface)}>{failed}</View>}
     </>}
   </Animated.View>;
-  return <View testID="watch-host" pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+  return <View testID="watch-host" pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     <NativeWatchPicture authority={authority} fence={fence} outlet={outlet} current={measuredCurrent} style={positioned(surface)}/>
     {/* phone-player 4: upright, the picture starts under the status bar, which sits on a black band of its own, solid from the first frame. */}
-    {layout.mode === 'watch' && !isTV && layout.surface && layout.surface.y > 0 && <Animated.View pointerEvents="none" style={[{position: 'absolute', inset: 0}, statusBandStyle]}>
+    {layout.mode === 'watch' && !isTV && layout.surface && layout.surface.y > 0 && <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, statusBandStyle]}>
       <View testID="watch-status-band" pointerEvents="none" style={{position: 'absolute', left: 0, top: 0, width: layout.surface.width, height: layout.surface.y, backgroundColor: '#000'}}/>
     </Animated.View>}
     {television ? <View testID="watch-tv-canvas" pointerEvents="box-none" style={{position: 'absolute', left: television.canvas.left, top: television.canvas.top,
@@ -66,7 +66,7 @@ function TVWatchPanel({context, render}: {context: NativeWatchHostContext; rende
   const pane = shown.renderer.panel;
   return <TVPanelTransition open={presence.open} onExited={() => {presence.exited(); context.panelExited();}}>
     <TVPanelScrim/>
-    <View testID="watch-panel-pane" pointerEvents="box-none" style={pane ? positioned(pane) : {position: 'absolute', inset: 0}}>
+    <View testID="watch-panel-pane" pointerEvents="box-none" style={pane ? positioned(pane) : {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
       <TVPanelSlide width={pane?.width ?? shown.renderer.width}>{render(shown)}</TVPanelSlide>
     </View>
   </TVPanelTransition>;

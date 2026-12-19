@@ -109,7 +109,7 @@ function fixture() {
 async function presenter(f: Awaited<ReturnType<typeof fixture>>, kind: TVCodeKind) {
   const entries: unknown[] = [];
   const {TVCodePresenter} = await screenModule(new URL('../src-next/tv/auth/TVCodePresenter.tsx', import.meta.url), {
-    react: {...React, default: React}, 'react-native': {Text: 'Text', View: 'View'}, 'react-native-qrcode-svg': {default: 'QR'},
+    react: {...React, default: React}, 'react-native': {ActivityIndicator: 'ActivityIndicator', Text: 'Text', View: 'View'}, 'react-native-qrcode-svg': {default: 'QR'},
     '../../../../../packages/i18n/src': {defaultI18n}, '../../kit/controls': {Button: 'Button'},
     '../../kit/focus': {FocusProvider: 'Provider', FocusRegion: 'Region'}, '../../kit/theme': {nativeType, useTheme: () => createTheme({isTV: true, width: 1920})},
     '../../screens/destinations/useEntryFocus': {useDestinationEntryFocus: (activation: unknown, address: unknown) => {entries.push({activation, address});}},
@@ -319,12 +319,29 @@ for (const kind of ['local', 'portico'] as const) {
 
   test(`${kind}: actual AccountEntry action/subscription stay with their rendered opening through Back and successor`, async t => {
     t.mock.timers.enable({apis: ['Date', 'setTimeout']});
-    const f = fixture(); const entry = await accountEntry(f);
+    const f = fixture();
+    const entry = await accountEntry(f, kind === 'portico' ? async () => {throw new Error('prepare unavailable');} : undefined);
     try {
-      await entry.enter(kind); t.mock.timers.tick(0); await settle(); t.mock.timers.tick(5000); await settle();
+      await entry.enter(kind); t.mock.timers.tick(0); await settle();
+      let expectedCancels = 1;
+      if (kind === 'portico') {
+        // Trigger an explicit error while a code is still displayed so manual onNewCode recovery is presented.
+        await act(() => {entry.tree().props.onTypeCredentials();}); await settle();
+      } else {
+        // Decline auto-replaces the code; fail its cancellation once so manual onNewCode recovery is presented.
+        const originalCancel = f.services[0].service.cancel;
+        let failAutoCancel = true;
+        f.services[0].service.cancel = async () => {
+          if (failAutoCancel) {failAutoCancel = false; f.services[0].cancels++; throw new Error('auto-refresh offline');}
+          return originalCancel();
+        };
+        t.mock.timers.tick(5000); await settle();
+        assert.equal(f.services[0].cancels, 1, 'declined code automatically attempted one cancellation/replacement');
+        expectedCancels = 2;
+      }
       assert.equal(typeof entry.tree().props.onNewCode, 'function');
       const old = entry.tree().props, hold = f.holdNext(); old.onNewCode(); old.onNewCode(); await settle();
-      assert.equal(f.services[0].cancels, 1);
+      assert.equal(f.services[0].cancels, expectedCancels);
       await act(() => {assert.equal([...entry.back][0](), true);});
       assert.equal(entry.tree().type, 'Front', 'hardware Back leaves the pending original synchronously');
       await entry.enter(kind === 'local' ? 'portico' : 'local'); t.mock.timers.tick(0); await settle();
@@ -454,7 +471,7 @@ async function approvedAccounts() {
 }
 async function approvalPresenter(entry: Awaited<ReturnType<typeof accountEntry>>) {
   const {TVCodePresenter} = await screenModule(new URL('../src-next/tv/auth/TVCodePresenter.tsx', import.meta.url), {
-    react: {...React, default: React}, 'react-native': {View: 'View', Text: 'Text'}, 'react-native-qrcode-svg': {default: 'QR'},
+    react: {...React, default: React}, 'react-native': {ActivityIndicator: 'ActivityIndicator', View: 'View', Text: 'Text'}, 'react-native-qrcode-svg': {default: 'QR'},
     '../../../../../packages/i18n/src': {defaultI18n}, '../../kit/controls': {Button: 'Button'}, '../../kit/focus': {FocusProvider: 'Provider', FocusRegion: 'Region'},
     '../../kit/theme': {useTheme: () => createTheme({isTV: true, width: 1920}), nativeType}, '../../screens/destinations/useEntryFocus': {useDestinationEntryFocus() {}},
     '../../platform/native-blur': {glassRecipe: () => ({nativeBlur: false}), BlurView: 'Blur'}, './entry-revision': {useTVBusyEntryRevision}, '../../kit/frames/TVAuthLayout': {TVAuthLayout: 'Layout', TVAccountFields: 'AccountFields', TVAccountCanvas: 'Canvas'},

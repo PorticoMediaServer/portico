@@ -26,7 +26,7 @@ export function StartingDock({title, icon, artwork, reason, onStop, frame, testI
   if (tv) {
     const artSize = 140;
     return <View testID={testID} accessibilityLabel={label} accessibilityState={{busy: true}}
-      style={{position: 'absolute', inset: 0, backgroundColor: theme.colors.ink, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 120}}>
+      style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: theme.colors.ink, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 120}}>
       <View style={[s.art, {width: artSize, height: artSize, borderRadius: 20, backgroundColor: theme.colors.shadow}]}>
         {artwork ? <Artwork source={artwork} width={artSize} height={artSize} priority imageStyle={{opacity: .55}}/>
           : icon ? <View style={[s.fill, s.center]}><Icon name={icon} size={52} color={theme.colors.textSecondary}/></View> : null}

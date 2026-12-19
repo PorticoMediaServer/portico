@@ -64,6 +64,6 @@ export function LoadingPaint({ready, skeleton, children, immediate = false, quie
   return <Animated.View testID={testID} style={[{flex: 1}, style]}>
     <Animated.View style={{flex: 1, opacity}}>{children}</Animated.View>
     {paintSkeletonVisible(ready, doneCycle, cycle) && <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{position: 'absolute', inset: 0}}>{skeleton}</Animated.View>}
+      style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>{skeleton}</Animated.View>}
   </Animated.View>;
 }

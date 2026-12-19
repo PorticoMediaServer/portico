@@ -348,7 +348,7 @@ export function RestoredShell() {
   if (isSecureRecordsLost(state.error) && renderedRoot?.attempt === attempt && renderedRoot.recoveryCurrent?.())
     return <SecureRecordsRecovery key={attempt} opening={renderedRoot}/>;
   if (renderedRoot && !renderedCurrent()) return null;
-  if (recovered && recovered.opening === renderedRoot && renderedCurrent()) return <StateLayout testID="native-secure-records-recovered"
+  if (recovered && recovered.opening === renderedRoot && renderedCurrent()) return <StateLayout standalone testID="native-secure-records-recovered"
     title={defaultI18n.t('web.hostedAccount.ended')} body={defaultI18n.t('web.hostedAccount.signInAgain')}
     primaryAction={{id: 'continue', label: defaultI18n.t('action.continue'), onPress: () => {
       if (!renderedCurrent()) return; acknowledgeSecureRecordsRecovered(recovered.notice);

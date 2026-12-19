@@ -1,7 +1,7 @@
 import React from 'react';
 import {defaultI18n} from '../../../../../../../packages/i18n/src';
 import {TVAuthLayout} from '../../../../kit/frames/TVAuthLayout';
-import {StateLayout} from '../../../../kit/states';
+import {StateLayout, type StateAction} from '../../../../kit/states';
 import {FormError, Switch, TextField} from '../../../../kit/controls';
 import {PhonePINEntry} from '../../../../kit/accounts/PhonePINEntry';
 import {AccountEntryEndedNotice, AccountEntryFields, AccountEntryLegal, AccountEntryPasswordToggle, AccountEntryStep} from '../../../../kit/accounts/AccountEntryParts';
@@ -95,15 +95,15 @@ export function createEntryPrimitives(view: AccountEntryView) {
 
   // Phone and tablet share the compact form column (auth.html frames 4 to 6).
   const FormLayout = theme.isTV ? TVAuthLayout : AccountForm;
-  // Pickers and directory/recovery states keep their authored centred composition.
-  const EntryLayout = theme.isTV ? TVAuthLayout : ['profiles', 'profile-pin', 'servers', 'account-sign-out', 'tv'].includes(stage) ? StateLayout : FormLayout;
+  // Pickers and directory/recovery states keep their authored centred composition; Choose a server uses SignInFrame (AccountForm) on touch.
+  const EntryLayout = theme.isTV ? TVAuthLayout : ['profiles', 'profile-pin', 'account-sign-out', 'tv'].includes(stage) ? StateLayout : FormLayout;
   const formStep = theme.platform === 'phone' && stage.startsWith('setup-')
     ? <AccountEntryStep>{t('accounts.setup.title')}</AccountEntryStep> : undefined;
 
-  const layout = (title: string, body?: string, before?: React.ReactNode, primary?: ReturnType<AccountEntryView['action']>, more?: React.ReactNode) => (
+  const layout = (title: string, body?: string, before?: React.ReactNode, primary?: ReturnType<AccountEntryView['action']>, more?: React.ReactNode, detailsAction?: StateAction) => (
     <EntryLayout testID="accounts-entry" title={title} body={body} kicker={formStep}
       beforeActions={theme.isTV ? <>{before}{status}</> : <>{status}{before}</>}
-      primaryAction={primary} secondaryAction={backAction} avoidKeyboard={stage === 'profile-pin'}>
+      primaryAction={primary} secondaryAction={backAction} detailsAction={detailsAction} avoidKeyboard={stage === 'profile-pin'}>
       {more}
     </EntryLayout>
   );

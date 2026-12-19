@@ -15,9 +15,9 @@ function useBrowseOpacity(browsing: boolean, inverted = false, slow = false) {
 /** The title owns the backdrop even while focus browses its rows. */
 export function TVTitleBackdrop({source, foreground, browsing}: {source?: AmbientArtSource; foreground?: ArtworkSource; browsing: boolean}) {
   const gradient = useId(), shade = useBrowseOpacity(browsing, false, true);
-  return <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>
-    <AmbientArt source={source} foreground={foreground} treatment="title" style={{position: 'absolute', inset: 0}}/>
-    <Animated.View style={[{position: 'absolute', inset: 0}, shade]}>
+  return <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
+    <AmbientArt source={source} foreground={foreground} treatment="title" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
+    <Animated.View style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, shade]}>
       <Svg width="100%" height="100%" accessible={false}>
         <Defs><LinearGradient id={gradient} x1="0" y1="0" x2="0" y2="100%">
           <Stop offset="0" stopColor="#071018" stopOpacity={.28}/><Stop offset="0.2" stopColor="#071018" stopOpacity={.7}/>

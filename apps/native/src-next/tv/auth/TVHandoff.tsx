@@ -41,8 +41,8 @@ function handoffCodeCard(theme: ReturnType<typeof useTheme>, address: ReturnType
   return <View style={{position: 'absolute', right: 140, top: 0, bottom: 0, width: 720, justifyContent: 'center'}}>
     <View testID={testID} style={{paddingTop: 52, paddingHorizontal: 56, paddingBottom: 48, borderRadius: 28,
       borderWidth: 1.5, borderColor: `${theme.colors.text}1A`, backgroundColor: '#0d1b25C7', alignItems: 'center'}}>
-      {nativeBlur && <View pointerEvents="none" style={{position: 'absolute', inset: 0, borderRadius: 28, overflow: 'hidden'}}>
-        <BlurView style={{position: 'absolute', inset: 0}} blurType="dark" blurAmount={30} reducedTransparencyFallbackColor="#0d1b25"/>
+      {nativeBlur && <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 28, overflow: 'hidden'}}>
+        <BlurView style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}} blurType="dark" blurAmount={30} reducedTransparencyFallbackColor="#0d1b25"/>
       </View>}
       <View style={{width: 300, height: 300, padding: 20, borderRadius: 20, backgroundColor: theme.colors.white, marginBottom: 34}}><QRCode value={address.url} size={260}/></View>
       <Text style={[nativeType({size: 30, weight: 700, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.textSecondary}]}>{address.display}</Text>

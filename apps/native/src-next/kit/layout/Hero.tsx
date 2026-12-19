@@ -119,7 +119,7 @@ function HeroLayer<T extends HeroCandidate>({entry, shown, pending, fade, ready,
   }, [drift, fade, motion, reduced, shown]);
   const layerStyle = useAnimatedStyle(() => ({opacity: opacity.value}));
   const foregroundStyle = useAnimatedStyle<ViewStyle>(() => ({transform: [{scale: drift.value}]}));
-  return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{position: 'absolute', inset: 0}, layerStyle]}>
+  return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, layerStyle]}>
     {renderArtwork(entry, {onReady: ready, onError: failed, visible, active: shown, foregroundStyle})}
   </Animated.View>;
 }
@@ -194,7 +194,7 @@ function OutgoingHeroWords<T extends HeroCandidate>({retire, ...props}: CopyProp
     return () => cancelAnimation(opacity);
   }, [motion, opacity, reduce, retire]);
   const style = useAnimatedStyle(() => ({opacity: opacity.value}));
-  return <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{position: 'absolute', inset: 0}, style]}>
+  return <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, style]}>
     <HeroCopy {...props} wordsOnly/>
   </Animated.View>;
 }

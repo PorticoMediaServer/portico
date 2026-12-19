@@ -151,7 +151,7 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
   const body = grid || (loading && toolbar)
     ? <View style={{flex: 1, marginTop: frameSpec.browse.gridGap[form]}}>
       {loading ? (showSkeleton ? <>{loadingMessage}<GridSkeleton/></> : loadingMessage) : <Animated.View style={[{flex: 1}, arrivalStyle]}>{grid}</Animated.View>}
-      {gridState && <View style={{position: 'absolute', inset: 0, backgroundColor: theme.colors.ink}}><PageStateFrame {...gridState}/></View>}
+      {gridState && <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: theme.colors.ink}}><PageStateFrame {...gridState}/></View>}
       {alphabet && !loading && <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}, arrivalStyle]}>{alphabet}</Animated.View>}
     </View>
     : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={!loading} scrollEventThrottle={16}
@@ -168,7 +168,7 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
     : tabsUpGuide ? <View style={{flex: 1}}>{body}{tabsUpGuide}</View> : body;
   const page = <View style={{flex: 1}}>
     {backdrop}
-    {header?.ambient && (form === 'phone' || !isLibrary) && <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>{header.ambient}</View>}
+    {header?.ambient && (form === 'phone' || !isLibrary) && <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>{header.ambient}</View>}
     {pinned && top}{toolbar}
     {pinnedStage && pinnedHero}
     {rowsViewport}</View>;

@@ -167,7 +167,7 @@ function EqualizerBand({target, value, height, disabled, horizontal = false, lab
     style={horizontal ? {alignSelf: 'stretch', opacity: disabled ? .35 : 1} : {flex: 1, minWidth: 0, opacity: disabled ? .35 : 1}}>
     <Animated.View style={[horizontal ? {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12} : {alignItems: 'center', width: '100%'}, focusFace]}>
       {theme.isTV && focused && <View pointerEvents="none" style={{position: 'absolute', left: -8, right: -8, top: -24, bottom: -22, borderRadius: 26, borderWidth: 4, borderColor: theme.colors.focus, boxShadow: [{offsetX: theme.spec.focus.glow.x, offsetY: theme.spec.focus.glow.y, blurRadius: theme.spec.focus.glow.blur, spreadDistance: theme.spec.focus.glow.spread, color: `${theme.colors.accentStrong}${Math.round(theme.spec.focus.glow.alpha * 255).toString(16).padStart(2, '0')}`}]}}>
-        <View style={{position: 'absolute', inset: 0, borderRadius: 22, borderWidth: 4, borderColor: theme.colors.ink, backgroundColor: '#1d384899'}}/>
+        <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 22, borderWidth: 4, borderColor: theme.colors.ink, backgroundColor: '#1d384899'}}/>
       </View>}
       {horizontal && <Text style={[browseType(theme, 15.5, 600), {color: theme.colors.text}]}>{label}</Text>}
       {!horizontal && <Text style={[browseType(theme, theme.isTV ? focused ? 22 : 20 : 10.5, focused ? 800 : 700), {height: theme.isTV ? 34 : 16, marginBottom: theme.isTV ? 22 : 4, color: focused || draggingNow || target === 'preamp' ? theme.colors.text : theme.colors.textSecondary}]}>{copy.gain(shown, false)}</Text>}

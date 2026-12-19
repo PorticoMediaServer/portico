@@ -55,7 +55,7 @@ function ListeningColumn({fence, source, playingFrom, header, identity, horizont
 export function ListeningPageBackground({fence, height, ambient, fallbackVisible = true}: {fallbackVisible?: boolean; fence: PlaybackFence; height: number; ambient: DockOccupant['presentation']['ambient']}) {
   const theme = useTheme(), reportHeight = useListeningPageHeight(), style = useListeningPageStyle(fence, height, fallbackVisible);
   return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={event => reportHeight(event.nativeEvent.layout.height)}
-    style={[{position: 'absolute', inset: 0, zIndex: theme.layers.player + 1}, style]}><Layer kind="audio" art={ambient} style={{position: 'absolute', inset: 0}}/>
+    style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player + 1}, style]}><Layer kind="audio" art={ambient} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
   </Animated.View>;
 }
 /** Paint only from the admitted mini descriptor. No full screen, queue/lyrics,
@@ -68,7 +68,7 @@ export function ListeningPagePreview({occupant, queue, sidePane = false, width, 
   const segment = nowPlayingSource(queue);
   const book = occupant.mode === 'audiobook', panelWidth = width >= 1024 ? 380 : QUEUE_WIDTH;
   const cover = book ? Math.min(wide ? 250 : 290, width - 48) : wide ? Math.max(160, Math.min(410, width - (side ? panelWidth + 40 : 0) - 56)) : width - 48;
-  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position: 'absolute', inset: 0, opacity: present ? 0 : 1}}>
+  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: present ? 0 : 1}}>
     <View style={{flex: 1, paddingTop: topInset, paddingBottom: bottomInset, flexDirection: side ? 'row' : 'column'}}>
       <ListeningColumn fence={occupant.playback.fence} source={occupant.presentation.artwork} playingFrom={wide ? segment : undefined} header={!wide ? <View style={{height: 70}}/> : undefined} cover={cover} wide={wide} height={height} horizontal={book && wide && width - (side ? panelWidth + 40 : 0) - 56 >= 560} measureOnly/>
       {side && <View style={{width: panelWidth + 40}}/>}
@@ -86,7 +86,7 @@ export function ListeningSurface({fence, testID, children, blocked = false}: {fe
   if (!mode.visible || !active) return null;
   return <ListeningChromeGate.Provider value={blocked}><Animated.View testID={testID} pointerEvents={mode.interactive ? 'box-none' : 'none'} accessible={false}
     accessibilityElementsHidden={!mode.interactive} importantForAccessibility={mode.interactive ? 'auto' : 'no-hide-descendants'}
-    style={[{position: 'absolute', inset: 0, zIndex: theme.layers.player}, surfaceStyle]}>{children}</Animated.View></ListeningChromeGate.Provider>;
+    style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player}, surfaceStyle]}>{children}</Animated.View></ListeningChromeGate.Provider>;
 }
 
 
@@ -108,7 +108,7 @@ function useListeningChromeGesture(fence: PlaybackFence, disabled: boolean) {
 
 export function ListeningPanel({children, opaque = false}: {children: React.ReactNode; opaque?: boolean}) {
   const theme = useTheme();
-  return <View style={{position: 'absolute', inset: 0, zIndex: theme.layers.player + 1, backgroundColor: opaque ? theme.colors.ink : undefined}}>{children}</View>;
+  return <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player + 1, backgroundColor: opaque ? theme.colors.ink : undefined}}>{children}</View>;
 }
 
 export function ListeningNoticeLine({text}: {text: string}) {

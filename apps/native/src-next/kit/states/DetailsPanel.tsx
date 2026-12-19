@@ -42,14 +42,14 @@ export function DetailsPanel(props: DetailsPanelProps) {
   const ownerSize = tv ? 21 : compact ? 12.5 : 13.5;
   const ownerStyle = nativeType({size: ownerSize, lineHeight: ownerSize * 1.55, weight: 400, tracking: 0}, theme.textScale);
   return <View testID={testID} style={[{alignSelf: 'stretch', borderRadius: theme.baseRadii.overlay, overflow: 'hidden', backgroundColor: compact ? `${theme.colors.ink}80` : `${theme.colors.raised}D1`, borderWidth: 1, borderColor: `${theme.colors.text}14`}, style]}>
-    {!compact && glass.nativeBlur && <BlurView pointerEvents="none" blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={theme.colors.raised} style={{position: 'absolute', inset: 0}} />}
+    {!compact && glass.nativeBlur && <BlurView pointerEvents="none" blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={theme.colors.raised} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}} />}
     {facts.map((fact, index) => <View key={fact.id} style={{flexDirection: 'row', alignItems: 'baseline', gap: tv ? 24 : compact ? 12 : 16, paddingHorizontal: tv ? 26 : compact ? 12 : 18, paddingVertical: tv ? 16 : compact ? 8 : 11, borderTopWidth: index ? 1 : 0, borderColor: `${theme.colors.text}0F`}}>
       <Text style={[labelStyle, {color: theme.colors.textTertiary, width: tv ? 190 : compact ? 112 : 150}]}>{fact.label}</Text>
       {fact.value != null && <Text selectable style={[labelStyle, {color: theme.colors.text, flex: 1, flexShrink: 1}]}>{fact.value}</Text>}
       {fact.status && <Text style={[nativeType({size: tv ? 21 : 13, lineHeight: 'normal', weight: 700, tracking: 0}, theme.textScale), {color: fact.status.tone === 'warning' ? theme.colors.amber : fact.status.tone === 'success' ? theme.colors.healthy : theme.colors.textTertiary}]}>{fact.status.label}</Text>}
     </View>)}
     {owner && <View testID={testID ? `${testID}-owner` : undefined} style={{paddingHorizontal: tv ? 26 : compact ? 12 : 18, paddingTop: tv ? 22 : compact ? 10 : 14, paddingBottom: tv ? 24 : compact ? 12 : 16, backgroundColor: `${theme.colors.ink}B3`, borderTopWidth: 1, borderColor: `${theme.colors.accentStrong}29`}}>
-      <Svg pointerEvents="none" accessible={false} width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={{position: 'absolute', inset: 0}}>
+      <Svg pointerEvents="none" accessible={false} width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         <Defs><RadialGradient id="state-owner-glow" gradientUnits="userSpaceOnUse" cx={1000} cy={0} rx={1200} ry={1400}><Stop offset={0} stopColor={theme.colors.accentDeep} stopOpacity={.2} /><Stop offset={.62} stopColor={theme.colors.accentDeep} stopOpacity={0} /></RadialGradient></Defs>
         <Rect width={1000} height={1000} fill="url(#state-owner-glow)" />
       </Svg>

@@ -53,8 +53,8 @@ export function TogetherNowCard({art, hostPresent, label, title, position, progr
   const theme = useTheme();
   return <View testID="together-now-card" style={{marginHorizontal: theme.space.sm, borderRadius: 16, overflow: 'hidden', minHeight: 196,
     justifyContent: 'flex-end', padding: theme.space.sm - 2, backgroundColor: theme.colors.raised}}>
-    {art && <View style={{position: 'absolute', inset: 0}}><Artwork source={art}/>
-      <View style={{position: 'absolute', inset: 0, backgroundColor: alpha(theme.colors.ink, .55)}}/></View>}
+    {art && <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Artwork source={art}/>
+      <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: alpha(theme.colors.ink, .55)}}/></View>}
     <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.tight}}>
       <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: hostPresent ? theme.colors.healthy : theme.colors.amber}}/>
       <Text style={[theme.type.captionStrong, {color: theme.colors.textSecondary}]}>{label}</Text>
