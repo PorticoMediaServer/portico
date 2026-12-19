@@ -123,19 +123,13 @@ async function fixture(isTV = false, owner = false, io?: {effects: (() => unknow
     body: (node: any) => {nested = true; try {return bodyHost.render(() => node.type(node.props));} finally {nested = false;}}};
 }
 
-test('Settings headings and search consume the current runtime translator after its confirmed replacement', async () => {
+test('Settings headings consume the current runtime translator after its confirmed replacement without rendering a native search box', async () => {
   const f = await fixture();
   let tree = f.render();
   assert.ok(nodes(tree).some(node => node.type === 'Text' && node.props.children.includes('CA/next.shell.settings')));
-  const search = nodes(tree).find(node => node.type === 'TextField');
-  assert.equal(search.props.placeholder, 'CA/next.shell.searchSettings');
+  assert.equal(nodes(tree).some(node => node.type === 'TextField'), false, 'native Settings omits Search settings');
   f.setLanguage('GB'); tree = f.render();
   assert.ok(nodes(tree).some(node => node.type === 'Text' && node.props.children.includes('GB/next.shell.settings')));
-  const nextSearch = nodes(tree).find(node => node.type === 'TextField');
-  assert.equal(nextSearch.props.placeholder, 'GB/next.shell.searchSettings');
-  nextSearch.props.onChangeText('GB/settings.page'); tree = f.render();
-  const results = nodes(tree).find(node => node.type === 'SettingsSearchResults');
-  assert.ok(results.props.matches.length > 0, 'the canonical search indexes the same translated page words');
 });
 
 test('Settings page body uses the same live translator for its own control and confirmation labels', async () => {
@@ -148,12 +142,13 @@ test('Settings page body uses the same live translator for its own control and c
   assert.ok(nodes(nodes(rendered).find(node => node.type === 'Dialog').props.footer).some(node => node.type === 'Button' && node.props.children.includes('GB/action.cancel')));
 });
 
-test('TV page column has an explicit Up crossing to Search and legible directional hints', async () => {
+test('TV page column stops Up at top without a Search region and shows legible directional hints', async () => {
   const f = await fixture(true), tree = f.render();
   const column = nodes(tree).find(node => node.type === 'FocusRegion' && node.props.id === 'settings.pages');
   const search = nodes(tree).find(node => node.type === 'FocusRegion' && node.props.id === 'settings.search');
-  assert.equal(column.props.edges.up, search.props.id);
-  assert.equal(search.props.edges.down, column.props.id);
+  assert.equal(search, undefined, 'TV Settings has no Search settings region');
+  assert.equal(column.props.edges.up, undefined);
+  assert.equal(column.props.stops.up, true);
   assert.ok(nodes(tree).some(node => node.props.testID === 'settings-key-hints'));
 });
 
@@ -172,27 +167,19 @@ test('W-14: on TV, Left from any page content lands on its page in the column, a
   assert.equal((f.focus.calls.at(-1) as {regionId: string}).regionId, 'settings.pages', 'Back from the panel returns to the page column');
 });
 
-test('N5-5: phone and tablet Settings search finds a Server page this owner has, and a result opens it', async () => {
+test('N5-5: phone and tablet Settings shows Server pages for an owner and opens them', async () => {
   const f = await fixture(false, true);
-  const general = structure.settingsStructure({owner: true, platform: 'phone', capabilities: {localAccount: true}} as never).headings
-    .find(heading => heading.id === 'server')!.pages.find(page => page.id === 'general')!;
   let tree = f.render();
-  nodes(tree).find(node => node.type === 'TextField').props.onChangeText(`CA/${general.title}`); tree = f.render();
-  const results = nodes(tree).find(node => node.type === 'SettingsSearchResults');
-  const match = results.props.matches.find((value: {address: string}) => value.address === 'server-general');
-  assert.ok(match, 'the Server page is in the results');
-  results.props.onNavigate(match.address); tree = f.render();
-  assert.ok(nodes(tree).some(node => node.type === 'ServerGeneralPage'), 'and its result opens that page');
+  const generalLink = nodes(tree).find(node => node.props.testID === 'settings-page-general');
+  assert.ok(generalLink, 'the Server General page is listed for an owner');
+  generalLink.props.onPress(); tree = f.render();
+  assert.ok(nodes(tree).some(node => node.type === 'ServerGeneralPage'), 'and pressing it opens that page');
 });
 
-test('N5-5: a member\'s search finds no Server page they can\'t open', async () => {
+test('N5-5: a member sees no Server pages in native Settings', async () => {
   const f = await fixture();
-  const general = structure.settingsStructure({owner: true, platform: 'phone', capabilities: {localAccount: true}} as never).headings
-    .find(heading => heading.id === 'server')!.pages.find(page => page.id === 'general')!;
-  let tree = f.render();
-  nodes(tree).find(node => node.type === 'TextField').props.onChangeText(`CA/${general.title}`); tree = f.render();
-  const results = nodes(tree).find(node => node.type === 'SettingsSearchResults');
-  assert.equal(results?.props.matches.some((value: {address: string}) => value.address === 'server-general') ?? false, false);
+  const tree = f.render();
+  assert.equal(nodes(tree).some(node => node.props.testID === 'settings-page-general'), false);
 });
 
 const streamingSettingsPath = serverPath('GET /v1/admin/settings/{name}', {id: 'streaming'});
@@ -234,7 +221,7 @@ test('#595 rule on native, through the real path: the owner\'s away-limit read g
   assert.ok(paths.includes(streamingSettingsPath), 'the away-limit read reached the server');
   assert.deepEqual(gate, [], 'its refusal never asked for the management PIN');
   tree = f.render();
-  assert.ok(nodes(tree).some(node => node.type === 'TextField'), 'the page is still drawn');
+  assert.ok(nodes(tree).some(node => node.props.testID === 'settings-page-quality'), 'the page is still drawn');
   const body = nodes(tree).find(node => node.props.page?.id === 'quality');
   assert.equal(nodes(f.body(body)).some(node => node.props.testID === 'settings-away-limit'), false, 'the refused away-limit row is left out');
   // Control: the same refusal to an ordinary read through this api does ask, so a dropped option would fail above.
