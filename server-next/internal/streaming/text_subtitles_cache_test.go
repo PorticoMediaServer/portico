@@ -53,3 +53,24 @@ func TestSubtitleDiskCacheRoundTripAndInvalidation(t *testing.T) {
 		t.Fatal("expected stream index change to produce distinct cache key")
 	}
 }
+
+func TestExtractSubtitleOriginalFallsBackFromStreamCopyToASSReencode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hls")
+	streams := &Streams{hls: &HLS{root: dir, binary: "/nonexistent/ffmpeg"}}
+	mod := time.Unix(1700000000, 0)
+	src := libraryFile{path: filepath.Join(dir, "abbott.mkv"), size: 2 << 30, modified: mod, roots: func() []string { return []string{dir} }}
+	// Seed only the re-encoded `-f ass` cache entry so `-c:s copy -f ass` fails
+	// (binary is nonexistent) and must fall back cleanly to `-f ass`.
+	reencodedKey := streams.subtitleCacheKey(src, 4, []string{"-f", "ass"})
+	payload := []byte("[Script Info]\nScriptType: v4.00+\n[Events]\nDialogue: 0,0:07:45.00,0:07:48.00,Default,,0,0,0,,Line\n")
+	streams.writeSubtitleCache(reencodedKey, payload)
+
+	st := &stream{source: src}
+	got, err := streams.extractSubtitleOriginal(context.Background(), st, TextRenditionPlan{Track: 4, Format: "ass"})
+	if err != nil {
+		t.Fatalf("expected fallback to -f ass to succeed, got err: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("fallback ASS mismatch: got %q, want %q", got, payload)
+	}
+}

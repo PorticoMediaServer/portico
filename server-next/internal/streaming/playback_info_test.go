@@ -36,6 +36,9 @@ func TestPlaybackComparisonKeepsOriginalAndRepackagedDistinct(t *testing.T) {
 				info.Basis != "committed_delivery_plan" {
 				t.Fatalf("comparison %+v plan=%+v", info, plan)
 			}
+			if container == "mkv" && (info.Reason.Kind != "container" || info.Reason.Container != "mkv") {
+				t.Fatalf("repackaged reason should name source container mkv, got %+v", info.Reason)
+			}
 			if info.Source.Video.Interlaced == nil || *info.Source.Video.Interlaced || info.Delivered.Video.Interlaced == nil || *info.Delivered.Video.Interlaced {
 				t.Fatal("actual progressive fact lost", info)
 			}

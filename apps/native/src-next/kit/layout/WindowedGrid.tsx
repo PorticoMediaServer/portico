@@ -9,7 +9,7 @@ import {captionItemHeight, captureGridAnchor, gridAnchorOffset, gridWindow, type
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {nativeSlotOwnerKey, projectNativeSlots, type NativeSlotProjection} from '../focus/windowed-slots';
 
-export type WindowedGridHandle = {scrollToIndex: (index: number) => void; scrollToLetter: (key: string) => void; scrollToOffset: (offset: number) => void};
+export type WindowedGridHandle = {scrollToIndex: (index: number) => void; scrollToLetter: (key: string) => void; scrollToOffset: (offset: number, options?: {restore?: boolean}) => void};
 export type NativeGridSlotContext = LayoutItemContext & Readonly<{focusId: string; entityId?: string; waiting: boolean; source: string}>;
 export type WindowedGridProps<T> = {
   collection: WindowedCollection<T>;
@@ -68,8 +68,21 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const paddingTop = contentPaddingTop + leadingHeight;
   const stickyOffset = contentStickyOffset + (stickyHeader ? toolbarHeight : 0);
   const initialScrollOffset = useRef(typeof initialOffset === 'number' && Number.isFinite(initialOffset) && initialOffset > 0 ? initialOffset : 0);
+  const initialContentOffset = useRef(initialScrollOffset.current > 0 ? {x: 0, y: initialScrollOffset.current} : undefined).current;
   const [scroll, setScroll] = useState(initialScrollOffset.current), [focused, setFocused] = useState<number>();
   const anchor = useFocusAnchor(false, focused !== undefined);
+  const reported = useSharedValue('');
+  const restoreGuard = useRef<{target: number; until: number; raf?: number; timers: ReturnType<typeof setTimeout>[]}>({target: 0, until: 0, timers: []});
+  const clearRestoreGuard = useCallback(() => {
+    const guard = restoreGuard.current;
+    if (guard.raf !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(guard.raf);
+    for (const timer of guard.timers) clearTimeout(timer);
+    guard.target = 0;
+    guard.until = 0;
+    guard.raf = undefined;
+    guard.timers = [];
+  }, []);
+  useEffect(() => clearRestoreGuard, [clearRestoreGuard]);
   // The last focused card keeps its page in memory until another card takes focus, so
   // a covered page, an interrupted scroll, Back or Undo always finds it (never on blur:
   // opening a title blurs the card it came from).
@@ -101,7 +114,15 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     onVisibleRange?.(window.first, window.last);
   }, [collection, onVisibleRange, viewport.height, window.first, window.last]);
   const height = paddingTop + Math.max(0, window.height - verticalGap) + paddingBottom;
+  const applyScrollOffset = useCallback((next: number) => {
+    anchor.offset.value = next;
+    reported.value = '';
+    anchor.move(next, true);
+    const node = anchor.scrollRef.current as unknown as {scrollTo?: (o: {x: number; y: number; animated: boolean}) => void} | null;
+    node?.scrollTo?.({x: 0, y: next, animated: false});
+  }, [anchor, reported]);
   const moveToIndex = useCallback((index: number) => {
+    clearRestoreGuard();
     const bounded = Math.max(0, Math.min(total - 1, Math.floor(index)));
     // An index/rail jump lands directly; traversing every intervening viewport
     // would ask the sparse collection for pages that the user never sees.
@@ -110,23 +131,41 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     const row = Math.floor(bounded / columns);
     const maxOffset = Math.max(0, height - viewport.height);
     const next = row === 0 ? 0 : Math.max(0, Math.min(maxOffset, paddingTop - ringRoom + row * stride - stickyOffset));
-    anchor.move(next, true);
+    applyScrollOffset(next);
     setScroll(next);
     onScrollOffset?.(next);
-  }, [anchor, columns, height, onScrollOffset, paddingTop, ringRoom, stickyOffset, stride, total, viewport.height]);
-  const moveToOffset = useCallback((offset: number) => {
+  }, [applyScrollOffset, clearRestoreGuard, columns, height, onScrollOffset, paddingTop, ringRoom, stickyOffset, stride, total, viewport.height]);
+  const moveToOffset = useCallback((offset: number, options?: {restore?: boolean}) => {
     if (!Number.isFinite(offset)) return;
-    const next = Math.max(0, offset);
-    anchor.move(next, true);
+    const maxOffset = viewport.height > 0 && height > viewport.height ? Math.max(0, height - viewport.height) : Infinity;
+    const next = Math.max(0, Math.min(maxOffset, offset));
+    clearRestoreGuard();
+    if (options?.restore && next > 0) {
+      const guard = restoreGuard.current;
+      guard.target = next;
+      guard.until = Date.now() + 600;
+      const reassert = () => {
+        if (restoreGuard.current.target !== next || Date.now() >= restoreGuard.current.until) return;
+        applyScrollOffset(next);
+        setScroll(next);
+      };
+      if (typeof requestAnimationFrame === 'function') guard.raf = requestAnimationFrame(reassert);
+      for (const delay of [120, 380]) {
+        const timer = setTimeout(reassert, delay);
+        (timer as unknown as {unref?: () => void}).unref?.();
+        guard.timers.push(timer);
+      }
+    }
+    applyScrollOffset(next);
     setScroll(next);
-  }, [anchor]);
+  }, [applyScrollOffset, clearRestoreGuard, height, viewport.height]);
   useImperativeHandle(ref, () => ({scrollToIndex: moveToIndex, scrollToOffset: moveToOffset, scrollToLetter(key) {
     const index = collection.indexOfLetter(key);
     if (index !== undefined) moveToIndex(index);
   }}), [collection, moveToIndex, moveToOffset]);
   const geometry = useRef<{collection: WindowedCollection<T>; generation: number; columns: number; stride: number; paddingTop: number; stickyOffset: number} | undefined>(undefined);
   const retained = useRef<{collection: WindowedCollection<T>; generation: number; anchor: GridAnchor; id?: string} | undefined>(undefined);
-  const moveAnchor = anchor.move, measuredOffset = anchor.offset;
+  const measuredOffset = anchor.offset;
   const captureBeforeLayout = () => {
     const previous = geometry.current;
     if (!previous) return;
@@ -146,7 +185,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
       const opening = initialScrollOffset.current > 0
         ? Math.max(0, Math.min(maxOffset, initialScrollOffset.current))
         : initialIndex === 0 ? 0 : Math.max(0, Math.min(maxOffset, paddingTop + Math.floor(initialIndex / columns) * stride - stickyOffset));
-      if (opening) {measuredOffset.value = opening; moveAnchor(opening, true); setScroll(opening);}
+      if (opening) {applyScrollOffset(opening); setScroll(opening);}
       return;
     }
     // A new result generation owns its own restoration. Never carry an old
@@ -161,19 +200,33 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
       if (current.kind !== 'item' || getKey(current.item) !== witness.id) return;
     }
     const next = gridAnchorOffset(captured, columns, stride, paddingTop, stickyOffset, height, viewport.height);
-    moveAnchor(next, true); setScroll(next); onScrollOffset?.(next);
-  }, [collection, columns, getKey, height, initialIndex, measuredOffset, moveAnchor, onScrollOffset, paddingTop, snapshot.generation, stickyOffset, stride, total, viewport.height, viewport.width]);
-  const reported = useSharedValue('');
+    applyScrollOffset(next); setScroll(next); onScrollOffset?.(next);
+  }, [applyScrollOffset, collection, columns, getKey, height, initialIndex, measuredOffset, onScrollOffset, paddingTop, snapshot.generation, stickyOffset, stride, total, viewport.height, viewport.width]);
   const scrollOffset = anchor.offset;
+  const ignoreSpuriousZero = useCallback((y: number) => {
+    const guard = restoreGuard.current;
+    if (guard.target > 20 && Date.now() < guard.until && y <= 2) {
+      applyScrollOffset(guard.target);
+      setScroll(guard.target);
+      return true;
+    }
+    return false;
+  }, [applyScrollOffset]);
   const reportScroll = useCallback((y: number) => {
+    if (ignoreSpuriousZero(y)) return;
     setScroll(y);
     onScrollOffset?.(y);
-  }, [onScrollOffset]);
+  }, [ignoreSpuriousZero, onScrollOffset]);
   const reportOffsetEnd = useCallback((event: {nativeEvent: {contentOffset: {y: number}}}) => {
     const y = event.nativeEvent.contentOffset.y;
+    if (ignoreSpuriousZero(y)) return;
     scrollOffset.value = y;
     onScrollOffset?.(y);
-  }, [onScrollOffset, scrollOffset]);
+  }, [ignoreSpuriousZero, onScrollOffset, scrollOffset]);
+  const stopForInteraction = useCallback(() => {
+    clearRestoreGuard();
+    anchor.stop();
+  }, [anchor, clearRestoreGuard]);
   const onScroll = useAnimatedScrollHandler(event => {
     const y = event.contentOffset.y;
     scrollOffset.value = y;
@@ -238,12 +291,13 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <Animated.ScrollView ref={anchor.scrollRef} testID={testID} style={[style, ringRoom ? {marginTop: -ringRoom} : undefined, anchor.scrollStyle]} refreshControl={theme.isTV ? undefined : refreshControl}
-    contentOffset={initialScrollOffset.current > 0 ? {x: 0, y: initialScrollOffset.current} : undefined}
+    contentOffset={initialContentOffset}
+    contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}
     onLayout={event => {captureBeforeLayout(); setViewport(event.nativeEvent.layout);}} onScroll={onScroll} scrollEventThrottle={16}
     onScrollEndDrag={onScrollOffset ? reportOffsetEnd : undefined}
     onMomentumScrollEnd={onScrollOffset ? reportOffsetEnd : undefined}
-    onScrollBeginDrag={anchor.stop} onTouchStart={anchor.stop} scrollAnimationEnabled={false} removeClippedSubviews={false}>
+    onScrollBeginDrag={stopForInteraction} onTouchStart={stopForInteraction} scrollAnimationEnabled={false} removeClippedSubviews={false}>
     {header && <View onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>{header}</View>}
     {stickyHeader && <View onLayout={event => setToolbarHeight(event.nativeEvent.layout.height)}>{stickyHeader}</View>}
     <View style={{height: Math.max(0, height - leadingHeight), position: 'relative'}}>

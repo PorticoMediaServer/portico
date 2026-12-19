@@ -328,10 +328,18 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     && waitingBottomInset > 0 && source.playback.phase !== 'error'
     && !(bindings.postPlay && showsOwnEnd(source.playback.phase, source.playback.itemId, source.queue.view))
     ? Math.round((waitingBottomInset + 16) * (television?.canvas.scale ?? 1)) : 0;
+  // Handheld top-positioned cues clear the visible top HUD icons (especially upright 16:9 portrait,
+  // where sheets sit below the picture so top icons remain over the top edge of the video pane).
+  const handheldHudTopInset = expanded && !isTV && state.visible && !state.panelReturning
+    && source.playback.phase !== 'error' && (layout?.mode === 'watch' || !panelOpen)
+    ? (layout?.mode === 'watch' ? 52 : 56) : 0;
   useEffect(() => {
     outlet.setSubtitleInset?.(tvHudSubtitleInset);
   }, [outlet, tvHudSubtitleInset]);
-  useEffect(() => () => {outlet.setSubtitleInset?.(0);}, [outlet]);
+  useEffect(() => {
+    outlet.setSubtitleTopInset?.(handheldHudTopInset);
+  }, [outlet, handheldHudTopInset]);
+  useEffect(() => () => {outlet.setSubtitleInset?.(0); outlet.setSubtitleTopInset?.(0);}, [outlet]);
   // states 11: one failure names one exact fence, session and place. The hook is
   // declared above every conditional return; it only ever captures with a valid fence.
   const failureRef = useRef<{key: string; failure: NativePlaybackFailure} | undefined>(undefined);

@@ -91,6 +91,68 @@ test('BUG-067: already-mounted Title Detail refreshes Play -> Resume on player e
   }
 });
 
+test('BUG-067 Wave 2: Title Detail waits for in-flight playback teardown before refreshing Resume CTA', async () => {
+  let positionMs = 0;
+  let itemReads = 0;
+  const fetcher = async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/items/movie-2') {
+      itemReads++;
+      return Response.json({
+        id: 'movie-2', kind: 'movie', title: 'Timecode Remux', libraryId: 'lib-1', durationMs: 180_000, available: true,
+        state: {watched: false, inList: false, favorite: false, positionMs, revision: itemReads},
+      });
+    }
+    if (url.pathname.includes('/recommendations')) return Response.json({rows: []});
+    return Response.json({});
+  };
+  const api = new HttpLocalApi('http://portico.test', 'tok', fetcher as typeof fetch);
+  const hostListeners = new Set<() => void>();
+  let expanded = false;
+  let cleanupPending = 0;
+  const entry = {id: 'movie-2', kind: 'movie' as const, title: 'Timecode Remux', libraryId: 'lib-1', available: true};
+  const controller = new NativeTitleController({
+    entry,
+    api,
+    scope,
+    authority,
+    current: () => authority,
+    subscribeCurrent: () => () => {},
+    requestId: async () => 'req-2',
+    playback: {start: async () => {}},
+    host: () => ({revision: 1}),
+    active: () => !expanded,
+    settling: () => cleanupPending > 0,
+    subscribeHost: listener => {hostListeners.add(listener); return () => hostListeners.delete(listener);},
+  });
+  try {
+    await controller.open();
+    assert.equal(controller.getSnapshot().detail?.data?.actions.find(a => a.id === 'resume'), undefined);
+    const readsAfterOpen = itemReads;
+
+    // Player opens, then exits while DELETE /v1/playback/sessions/{id} is still in flight.
+    expanded = true;
+    for (const listener of [...hostListeners]) listener();
+    expanded = false;
+    cleanupPending = 1;
+    for (const listener of [...hostListeners]) listener();
+    assert.equal(itemReads, readsAfterOpen, 'defers refresh while session teardown is still committing progress');
+
+    // Teardown finishes on server (committing 138s) and cleanupPending drops to 0.
+    positionMs = 138_000;
+    cleanupPending = 0;
+    for (const listener of [...hostListeners]) listener();
+    for (let i = 0; i < 40 && (controller.getSnapshot().detail?.data?.personal.progressSeconds ?? 0) === 0; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const refreshed = controller.getSnapshot().detail?.data;
+    assert.equal(refreshed?.personal.progressSeconds, 138);
+    assert.equal(refreshed?.actions.find(a => a.id === 'resume')?.playback?.startSeconds, 138);
+  } finally {
+    controller.dispose();
+  }
+});
+
 test('BUG-069: Saved My List refreshes immediately when another screen removes or adds a title in My List', async () => {
   let myListCount = 1;
   const legacy = legacySavedRequest((async (path: string) => {

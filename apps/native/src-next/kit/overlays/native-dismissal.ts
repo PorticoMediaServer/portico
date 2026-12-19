@@ -95,12 +95,16 @@ export function useNativeModalPresence(present: boolean, shown = present, wait =
   // and opens a picker does both in one commit, and the menu's leaving is registered in that commit's effects, after
   // this render. Asking at once presented the picker under the menu's dismissal: UIKit dropped it and its empty Modal
   // took every tap (iPhone, Search › ⋯ › Add to playlist…, a film's Add to collection…).
-  const wanted = shown && present && !state.leaving, [armed, setArmed] = useState(false);
+  // D16 (tvOS Menu): once UIKit has already dismissed the Modal natively (`state.gone`) and the
+  // overlay is closing, retire presence immediately instead of holding a ghost Modal for the exit
+  // duration while focus has already fallen back to the underlying Settings/page window.
+  const dismissedEarly = ios && state.gone && closing;
+  const wanted = shown && present && !state.leaving && !dismissedEarly, [armed, setArmed] = useState(false);
   useEffect(() => {if (wanted !== armed) setArmed(wanted);}, [wanted, armed]);
   const ask = wanted && (state.shown || !ios || armed && others === 0);
   if (ask !== state.shown) {
     now = ask ? {token: state.token + 1, shown: true, leaving: false, gone: false} // a new presentation
-      : {...state, shown: false, leaving: ios && !state.gone, gone: false}; // its dismissal starts
+      : {...state, shown: false, leaving: ios && !state.gone, gone: dismissedEarly}; // its dismissal starts
     setState(now);
   }
   const report = useCallback((token: number) => setState(current => current.token !== token ? current // an earlier presentation's
@@ -123,7 +127,7 @@ export function useNativeModalPresence(present: boolean, shown = present, wait =
     }, UNSEEN_MODAL_MS);
     return () => clearTimeout(timer);
   }, [ios, state.shown, state.seen, state.token]);
-  const holding = ios && (state.leaving || closing && state.shown);
+  const holding = ios && (state.leaving || closing && state.shown && !state.gone);
   // A Modal whose owner unmounts it while it is shown (a menu drawn only while its entry exists, closed by its own item)
   // never reports a dismissal, yet UIKit is still taking it down: it counts as leaving for a short while, so a picker the
   // item opens waits (iPhone, Search › ⋯ › Add to playlist…: #5012's wait alone was not enough).
@@ -146,5 +150,5 @@ export function useNativeModalPresence(present: boolean, shown = present, wait =
     const timer = setTimeout(() => setState(current => current.token === leaving && current.leaving ? {...current, leaving: false} : current), wait);
     return () => clearTimeout(timer);
   }, [state.leaving, state.token, wait]);
-  return {mounted: present || now.leaving, visible: now.shown, onDismiss, onShow, key: token};
+  return {mounted: (present && !dismissedEarly) || now.leaving, visible: now.shown, onDismiss, onShow, key: token};
 }

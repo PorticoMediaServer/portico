@@ -159,11 +159,34 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
       // Dispatch focus restoration before releasing the opener's region retention so an
       // `entryPolicy="entry"` region (like TV Settings rows) does not re-arm its top-row guide
       // ahead of the restored triggering row.
-      if (wasTop && restoring.current && originalCurrent && !coveredRef.current) {
-        if (restore.current?.current) focusTarget(restore.current.current);
+      const target = restore.current?.current;
+      const shouldRestore = wasTop && restoring.current && originalCurrent && !coveredRef.current;
+      if (shouldRestore) {
+        if (target) focusTarget(target);
         else registry?.restore(opener);
       }
       releaseOpener?.();
+      // On tvOS, native Menu dismissal can hand focus to the underlying region's entry row on the
+      // frame after Modal teardown; confirm opener focus on the next frames if it drifted away.
+      if (shouldRestore && (Platform as typeof Platform | undefined)?.OS === 'ios' && (Platform as typeof Platform | undefined)?.isTV
+        && typeof requestAnimationFrame === 'function') {
+        const confirm = (remaining: number) => {
+          requestAnimationFrame(() => {
+            if (stack.isOpen() || coveredRef.current) return;
+            let stillCurrent = !returnPermit.current;
+            try {if (returnPermit.current) stillCurrent = returnPermit.current();} catch {stillCurrent = false;}
+            if (!stillCurrent) return;
+            const focusedNow = registry?.capture();
+            const landed = !!opener && !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId;
+            if (!landed) {
+              if (target) focusTarget(target);
+              else registry?.restore(opener);
+              if (remaining > 0) confirm(remaining - 1);
+            }
+          });
+        };
+        confirm(2);
+      }
     };
   }, [open, modal, registry, regionId, layer]);
   // The overlay's layer id, for its `FocusBoundary` (only the top layer draws a ring); none while it is not open.

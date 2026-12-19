@@ -231,11 +231,12 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
       const nav = ports.navigation.getSnapshot(), source = ports.playback.getSnapshot();
       return nav.route.kind === 'title' && titleKey(nav.route.entry) === titleKey(entry) && source.dock.local?.expanded !== true;
     };
+    const settling = body ? undefined : () => ports.playback.getSnapshot().playback.cleanupPending > 0;
     const subscribeHost = (listener: () => void) => {
       const offRoute = ports.navigation.subscribe(listener), offSource = ports.playback.subscribe(listener);
       return () => {offRoute(); offSource();};
     };
-    owner = new NativeTitleController({...ports, entry, host, active, subscribeHost, playback: {start: async input => {
+    owner = new NativeTitleController({...ports, entry, host, active, settling, subscribeHost, playback: {start: async input => {
       if (host()) await starts.start(input, () => memberCurrent(input.entry));
     }}});
     controllers.set(key, owner); controllerSubscriptions.set(key, owner.subscribe(starts.invalidate));

@@ -64,27 +64,14 @@ func (s *Streams) serveSubtitleOriginal(w http.ResponseWriter, r *http.Request, 
 		mediaError(w, ErrHLSArtifactNotFound)
 		return
 	}
-	ctx, cancel := s.subtitleContext(st)
-	defer cancel()
 	var body []byte
 	var fontFile *os.File
 	contentType := "text/x-ssa; charset=utf-8"
 	if original {
-		if track.Path != "" {
-			source := track.Source
-			if source == nil {
-				source = libraryFile{path: track.Path, size: track.Size, modified: track.Modified, roots: s.libraries}
-			}
-			body, err = readSmallSource(ctx, source)
-			if err == nil {
-				body, err = subtitles.DecodeSubtitleText(body, track.Language)
-			}
-		} else if source, ok := st.source.(remoteFile); ok {
-			body, err = s.remoteSubtitleOriginal(ctx, source, track.Track, track.Format)
-		} else {
-			body, err = s.extractTrack(ctx, st.source, track.Track, subtitles.MaxInputBytes, "-c:s", "copy", "-f", "ass")
-		}
+		body, err = s.cachedSubtitleOriginal(st, *track)
 	} else {
+		ctx, cancel := s.subtitleContext(st)
+		defer cancel()
 		var names []string
 		names, err = s.subtitleFontNames(ctx, st)
 		if err == nil && len(parts) == 4 {
@@ -130,6 +117,61 @@ func (s *Streams) serveSubtitleOriginal(w http.ResponseWriter, r *http.Request, 
 		reader = fontFile
 	}
 	http.ServeContent(w, r, "", time.Time{}, &guardedReader{ReadSeeker: reader, check: func() error { _, err := s.grant(st.grant); return err }})
+}
+
+// cachedSubtitleOriginal deduplicates concurrent extractions of the same track
+// on a live stream (so client retries wait on the in-flight ffmpeg pass rather
+// than spawning competing full-container demuxes) and caches completed bytes
+// for the lifetime of the stream.
+func (s *Streams) cachedSubtitleOriginal(st *stream, track TextRenditionPlan) ([]byte, error) {
+	key := track.Resource + "/" + strconv.FormatInt(track.Revision, 10)
+	s.hls.mu.Lock()
+	if st.originalBodies == nil {
+		st.originalBodies = map[string]*textCues{}
+	}
+	entry := st.originalBodies[key]
+	if entry == nil {
+		entry = &textCues{}
+		st.originalBodies[key] = entry
+	}
+	s.hls.mu.Unlock()
+	entry.once.Do(func() {
+		ctx, cancel := s.subtitleContext(st)
+		defer cancel()
+		entry.document, entry.err = s.extractSubtitleOriginal(ctx, st, track)
+		if entry.err != nil {
+			s.hls.mu.Lock()
+			if st.originalBodies[key] == entry {
+				delete(st.originalBodies, key)
+			}
+			s.hls.mu.Unlock()
+		}
+	})
+	return entry.document, entry.err
+}
+
+func (s *Streams) extractSubtitleOriginal(ctx context.Context, st *stream, track TextRenditionPlan) ([]byte, error) {
+	if track.Path != "" {
+		source := track.Source
+		if source == nil {
+			source = libraryFile{path: track.Path, size: track.Size, modified: track.Modified, roots: s.libraries}
+		}
+		body, err := readSmallSource(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		return subtitles.DecodeSubtitleText(body, track.Language)
+	}
+	if source, ok := st.source.(remoteFile); ok {
+		return s.remoteSubtitleOriginal(ctx, source, track.Track, track.Format)
+	}
+	body, err := s.extractTrack(ctx, st.source, track.Track, subtitles.MaxInputBytes, "-c:s", "copy", "-f", "ass")
+	if err == nil && len(body) > 0 {
+		return body, nil
+	}
+	// Embedded SSA/ASS tracks in Matroska can fail stream-copy into the ASS muxer
+	// or produce empty output; fall back to decoding and re-serializing valid ASS.
+	return s.extractTrack(ctx, st.source, track.Track, subtitles.MaxInputBytes, "-f", "ass")
 }
 
 // subtitleExtractionTimeout scales the extraction budget with source size so

@@ -3,7 +3,7 @@ import {PlayerChromeFrame, type PlayerChromeFrameProps} from '../../../kit/frame
 import {PlayerControl, PlayerPill} from '../../../kit/player';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 
-type Props = Pick<PlayerChromeFrameProps, 'picture' | 'chromeVisible' | 'scrubber' | 'times' | 'tools' | 'transport' | 'prompts' | 'card' | 'scrubbing' | 'onControlsLayout'> & {
+type Props = Pick<PlayerChromeFrameProps, 'picture' | 'chromeVisible' | 'scrubber' | 'times' | 'tools' | 'transport' | 'prompts' | 'card' | 'scrubbing' | 'hideBottom' | 'onControlsLayout'> & {
   onMinimize: () => void;
   onQuality: () => void;
   quality: string;

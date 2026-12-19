@@ -67,6 +67,8 @@ type stream struct {
 	parts       []JoinedPart
 	// cues holds each text subtitle once it has been read, by Resource.
 	cues map[string]*textCues
+	// originalBodies deduplicates in-flight original subtitle extractions per stream.
+	originalBodies map[string]*textCues
 	// openInput replaces opening source as one file, and disc keeps the output on
 	// disk: both are for a disc title.
 	openInput inputOpener

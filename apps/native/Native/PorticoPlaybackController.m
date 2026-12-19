@@ -128,7 +128,7 @@ static void *PorticoExternalPlaybackContext=&PorticoExternalPlaybackContext;
  };
  _subtitleOverlay=[PorticoSubtitleOverlay new];_subtitleOverlay.onStatus=^(NSString *error){
   PorticoPlaybackController *view=weakSelf;if(!view)return;[view emit:@"subtitleStatus" error:error];
-  if(error.length&&[NSURL URLWithString:view->_source].isFileURL&&!view->_subtitleOverlay.active){
+  if(error.length&&!view->_subtitleOverlay.active){
    NSDictionary *subtitles=[view scopedAudio:view->_command[@"subtitles"] binding:view->_binding];
    if([subtitles[@"documentUrl"]isKindOfClass:NSString.class])[view->_subtitleSelection apply:subtitles item:view->_player.currentItem source:view->_source];
   }

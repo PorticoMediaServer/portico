@@ -24,7 +24,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
 @implementation PSFetch
 - (void)start:(NSURL *)url limit:(NSUInteger)limit done:(void (^)(NSData *,PSFetchFailure))done {
  self.limit=limit;self.done=done;self.bytes=[NSMutableData new];
- NSURLSessionConfiguration *c=NSURLSessionConfiguration.ephemeralSessionConfiguration;c.URLCache=nil;c.HTTPCookieStorage=nil;c.URLCredentialStorage=nil;c.HTTPShouldSetCookies=NO;c.timeoutIntervalForRequest=15;c.timeoutIntervalForResource=25;
+ NSURLSessionConfiguration *c=NSURLSessionConfiguration.ephemeralSessionConfiguration;c.URLCache=nil;c.HTTPCookieStorage=nil;c.URLCredentialStorage=nil;c.HTTPShouldSetCookies=NO;c.timeoutIntervalForRequest=90;c.timeoutIntervalForResource=180;
  self.session=[NSURLSession sessionWithConfiguration:c delegate:self delegateQueue:NSOperationQueue.mainQueue];
  self.task=[self.session dataTaskWithURL:url];[self.task resume];
 }
@@ -80,8 +80,8 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  if(!transient){
   // Fence both pending loads and queued images before clearing a revoked/invalid renderer.
   _epoch++;for(PSFetch *f in _fetches)[f cancel];[_fetches removeAllObjects];[self clearRenderer];
-  // A saved VTT reading can take over after a local original/font/companion fails.
-  if([NSURL URLWithString:_source].isFileURL)_active=NO;
+  // A saved or server-provided VTT reading can take over after a local or streamed original/font fails.
+  if([NSURL URLWithString:_source].isFileURL||[_command[@"documentUrl"] isKindOfClass:NSString.class])_active=NO;
  }else{
   // Never wipe an already-loaded subtitle track on a transient network glitch.
   if(!_loaded){
@@ -159,7 +159,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  uint32_t foreground=((uint32_t)lround(red*255)<<24)|((uint32_t)lround(green*255)<<16)|((uint32_t)lround(blue*255)<<8)|(uint32_t)lround((1-alpha)*255);
  red=green=blue=0;alpha=0;[appearance.backgroundColor getRed:&red green:&green blue:&blue alpha:&alpha];
  uint32_t background=((uint32_t)lround(red*255)<<24)|((uint32_t)lround(green*255)<<16)|((uint32_t)lround(blue*255)<<8)|(uint32_t)lround((1-alpha)*255);
- NSString *fontName=appearance.font.familyName;double fontSize=appearance.font.pointSize;
+ NSString *fontName=appearance.font.familyName;if(!fontName.length||[fontName hasPrefix:@"."])fontName=@"Helvetica Neue";double fontSize=appearance.font.pointSize;
  NSString *resource=[url.path stringByDeletingLastPathComponent];
  __weak PorticoSubtitleOverlay *weakSelf=self;
  [self fetch:url limit:64*1024*1024 epoch:epoch done:^(NSData *data){

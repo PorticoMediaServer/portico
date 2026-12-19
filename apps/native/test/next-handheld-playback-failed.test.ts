@@ -36,6 +36,8 @@ test('handheld failure paints Manrope and offers the supplied alternative indepe
   assert.equal(titleStyle.fontFamily, 'Manrope-Bold'); assert.equal(titleStyle.fontSize, 16);
   assert.equal(positionStyle.fontFamily, 'Manrope-Regular'); assert.equal(positionStyle.fontSize, 13);
   assert.equal(children[2].props.onPress, retry); assert.equal(children[3].props.onPress, differentVersion);
+  assert.equal(children[2].props.style?.alignSelf, 'center'); assert.equal(children[3].props.style?.alignSelf, 'center');
+  assert.equal(tree.props.children[0].props.style.backgroundColor, '#03080ce6');
   children[3].props.onPress(); assert.equal(versions, 1); assert.equal(retries, 0);
   const alternativeOnly = NativeHandheldPlaybackFailed({failure: {positionSeconds: 42}, differentVersion}).props.children[1].props.children;
   assert.equal(alternativeOnly[2], undefined); assert.equal(alternativeOnly[3].props.onPress, differentVersion);

@@ -9,7 +9,7 @@ import {PlayerControl, PlayerPill, PlayerTitle} from '../../../kit/player';
 export type SidewaysPill = Readonly<{id: string; icon: IconName; name: string; value?: string; open: boolean}>;
 
 type Props = Pick<PlayerChromeFrameProps, 'picture' | 'chromeVisible' | 'scrubber' | 'times' | 'transport' | 'prompts' | 'card'
-  | 'scrubbing' | 'onControlsLayout'> & {
+  | 'scrubbing' | 'hideBottom' | 'onControlsLayout'> & {
   identity?: ComponentProps<typeof PlayerTitle>;
   controlsEnabled: boolean;
   onMinimize: () => void;
