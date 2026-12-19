@@ -127,22 +127,29 @@ export function createFocusRegistry() {
         for (const listener of childListeners.get(key) ?? []) notify.add(listener);
       }
     }
-    if (kind === 'focus' && focused) {
-      // On Android TV / Vega (`entries=true`), only the newly focused child's outgoing `nextFocus*`
-      // edges can be read by the native engine. Refresh that child alone if any edge region's
-      // remembered entry changed since it last rendered, instead of waking 16-20 adjacent-row cards.
-      const key = childKey(focused.regionId, focused.childId);
+    const refreshChildEdges = (target: FocusAddress | undefined) => {
+      if (!target) return;
+      const key = childKey(target.regionId, target.childId);
       const deps = childEdgeDeps.get(key);
-      if (deps) {
-        let stale = false;
-        for (const dep of deps) {
-          const latest = maxEntryRevision(dep.edges);
-          if (latest > dep.seen) {dep.seen = latest; stale = true;}
-        }
-        if (stale) {
-          childRevisions.set(key, revision);
-          for (const listener of childListeners.get(key) ?? []) notify.add(listener);
-        }
+      if (!deps) return;
+      let stale = false;
+      for (const dep of deps) {
+        const latest = maxEntryRevision(dep.edges);
+        if (latest > dep.seen) {dep.seen = latest; stale = true;}
+      }
+      if (stale) {
+        childRevisions.set(key, revision);
+        for (const listener of childListeners.get(key) ?? []) notify.add(listener);
+      }
+    };
+    if (kind === 'focus') {
+      // On Android TV / Vega (`entries=true`), only the currently focused child's outgoing `nextFocus*`
+      // edges can be read by the native engine. Refresh that child alone (both on arrival via `focused`
+      // and if already focused via `active` when an adjacent region updates) instead of waking
+      // 16-20 unfocused sibling cards.
+      refreshChildEdges(focused);
+      if (active && (!focused || active.regionId !== focused.regionId || active.childId !== focused.childId)) {
+        refreshChildEdges(active);
       }
     }
     if (hostId !== undefined) {

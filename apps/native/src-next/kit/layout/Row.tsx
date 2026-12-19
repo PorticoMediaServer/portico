@@ -1,5 +1,5 @@
 import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
-import {Pressable, Text, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle} from 'react-native';
+import {Platform, Pressable, Text, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle} from 'react-native';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {Icon} from '../Icon';
@@ -265,7 +265,10 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     </View>}
     <RowRegion focus={theme.isTV ? focus : undefined} order={activeOrder} entry={activeEntry}
       enabled={isFocusable && activeOrder.length === 0 ? false : undefined}>
-    <TVRow><Animated.ScrollView horizontal ref={anchor.scrollRef} style={[framed ? {marginTop: -top, marginBottom: -bottom} : theme.isTV ? {marginTop: -top, marginBottom: kept - bottom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} onLayout={event => setWidth(event.nativeEvent.layout.width)}
+    <TVRow><Animated.ScrollView horizontal ref={anchor.scrollRef}
+      scrollEnabled={theme.isTV && Platform?.OS === 'android' ? false : undefined}
+      focusable={theme.isTV && Platform?.OS === 'android' ? false : undefined}
+      style={[framed ? {marginTop: -top, marginBottom: -bottom} : theme.isTV ? {marginTop: -top, marginBottom: kept - bottom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} onLayout={event => setWidth(event.nativeEvent.layout.width)}
       onScroll={onScroll} scrollEventThrottle={16} showsHorizontalScrollIndicator={false} onScrollBeginDrag={anchor.stop}
       contentOffset={scrollMemory ? {x: initialOffset.current, y: 0} : undefined}
       onScrollEndDrag={scrollMemory ? event => publishOffset(event.nativeEvent.contentOffset.x) : undefined}

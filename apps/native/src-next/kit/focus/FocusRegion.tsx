@@ -252,11 +252,12 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   const order = activeRegistry && regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
   const activeEdgeTargets: string[] = [];
   if (config && childId && !config.hold && !(config.grid || config.timeGrid)) {
+    const orderKnown = !!order && order.length > 0 && order.includes(childId);
     for (const direction of ['up', 'down', 'left', 'right'] as const) {
       const target = config.edges?.[direction] ?? (config.orientation === 'free' || config.stops?.[direction] ? undefined : inherited?.[direction]);
       if (!target) continue;
-      if (config.orientation === 'horizontal' && (direction === 'left' && order?.[0] !== childId || direction === 'right' && order?.at(-1) !== childId)) continue;
-      if (config.orientation === 'vertical' && (direction === 'up' && order?.[0] !== childId || direction === 'down' && order?.at(-1) !== childId)) continue;
+      if (orderKnown && config.orientation === 'horizontal' && (direction === 'left' && order[0] !== childId || direction === 'right' && order.at(-1) !== childId)) continue;
+      if (orderKnown && config.orientation === 'vertical' && (direction === 'up' && order[0] !== childId || direction === 'down' && order.at(-1) !== childId)) continue;
       activeEdgeTargets.push(target);
     }
   } else if (activeRegistry && regionId && !config?.hold) {
