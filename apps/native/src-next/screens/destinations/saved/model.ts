@@ -2,9 +2,11 @@ import {clearPersonalHistory} from '../../../../../../packages/client-core/src/p
 import type {SavedRoute, HistoryPeriod, PlaylistListFilter, SavedListFilter, SavedListSort, SavedProjection, SavedShapeCounts} from '../../../../../../packages/client-core/src/saved';
 import {savedListSorts} from '../../../../../../packages/client-core/src/saved';
 import {SavedService, fetchSavedSummary} from '../../../../../../packages/client-core/src/saved';
+import {dependsOn, type FreshDocument} from '../../../../../../packages/client-core/src/freshness-hub';
 import type {PersonalResource, PersonalSavedSnapshot} from '../../../../../../packages/client-core/src/personal-saved';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
+import {viewerQueriesFor} from '../../../shell/freshness';
 import type {NativeSavedViewDestination} from '../../saved/view-model';
 import {NativeSavedViewDestination as SavedView} from '../../saved/view-model';
 import {nativeDestinationLifetime} from '../lifetime';
@@ -33,10 +35,29 @@ export class NativeTVSavedController {
   private views = new Map<string, NativeSavedViewDestination>();
   private squares = new Map<string, SavedService>();
   private listeners = new Set<() => void>();
+  private freshness?: FreshDocument;
   private state: NativeTVSavedSnapshot = Object.freeze({phase: 'idle', tab: 'watchlist', resources: [], entries: []});
   private generation = 0;
   private disposed = false;
-  constructor(options: NativeTVSavedController['options']) {this.options = options;}
+  constructor(options: NativeTVSavedController['options']) {
+    this.options = options;
+    if (options.current()) {
+      try {
+        this.freshness = viewerQueriesFor(options.api, options.scope).keepCurrent({
+          dependencies: [dependsOn.libraries, dependsOn.personal(), dependsOn.progress(), dependsOn.content(), dependsOn.settings('preferences')],
+          hasContent: () => this.state.phase === 'ready',
+          revalidate: async context => {
+            if (!this.live() || this.state.phase !== 'ready') return;
+            const tab = this.state.tab;
+            if (tab === 'watchlist' || tab === 'favorites') {
+              await Promise.all([this.squares.get(tab)?.revalidate(context), this.summary()]);
+            }
+          },
+        });
+        this.freshness.setOpen(true);
+      } catch { /* Retired viewer scope */ }
+    }
+  }
   getSnapshot = (): NativeTVSavedSnapshot => this.state;
   contains = (entry: ContentEntry): boolean => {
     if (!this.live()) return false;
@@ -56,6 +77,9 @@ export class NativeTVSavedController {
     let view = this.views.get(key);
     if (!view) {
       view = new SavedView({api: this.options.api, scope: this.options.scope, current: () => this.live(), requestId: this.options.requestId});
+      view.subscribe(() => {
+        if (this.state.phase === 'ready') this.refresh();
+      });
       this.views.set(key, view);
     }
     return view;
@@ -152,6 +176,7 @@ export class NativeTVSavedController {
   dispose = (): void => {
     if (this.disposed) return;
     this.disposed = true; this.generation++;
+    this.freshness?.dispose(); this.freshness = undefined;
     for (const view of this.views.values()) view.dispose();
     for (const service of this.squares.values()) service.dispose();
     this.views.clear(); this.squares.clear(); this.listeners.clear();

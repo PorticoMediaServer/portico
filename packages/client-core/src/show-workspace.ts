@@ -139,7 +139,7 @@ export class ShowWorkspaceService{
   const key=JSON.stringify(op);if(this.pending&&this.key===key)return this.pending;
   this.stop();this.key=key;this.operation=op;const gen=this.generation,c=new AbortController();this.controller=c;
   const previous=this.state.data;
-  const retained=previous&&previous.scope.libraryId===op.route.libraryId&&(op.route.showId===previous.show.id||!!op.route.episodeId&&this.state.route?.episodeId===op.route.episodeId)?previous:null;
+  const retained=previous&&previous.scope.libraryId===op.route.libraryId&&(op.route.showId===previous.show.id||!!op.route.episodeId&&this.state.route?.episodeId===op.route.episodeId||!!op.route.seasonId&&this.state.route?.seasonId===op.route.seasonId)?previous:null;
   const options=showWorkspaceQuery(this.queries,op.route,op.cursor,op.seasonCursor,this.pageSize,this.seasonSize);
   // A place this viewer has had, with nothing owed, is shown at once: Back reads nothing. A return after playback or an owner's edit always reads the server.
   const held=op.returning||op.fresh?undefined:this.queries.client.getQueryData<ShowWorkspaceData>(options.queryKey);

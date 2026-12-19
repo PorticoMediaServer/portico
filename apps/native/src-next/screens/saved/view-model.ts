@@ -1,6 +1,8 @@
 import {PersonalSavedService, isPersonalSavedRoute, type PersonalResource, type PersonalSavedIntent, type PersonalSavedSnapshot} from '../../../../../packages/client-core/src/personal-saved';
 import {SavedService, fetchSavedSummary, type SavedApi, type SavedIntent, type SavedLandingSummary, type SavedRoute, type SavedScope, type SavedSnapshot} from '../../../../../packages/client-core/src/saved';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
+import {dependsOn, type FreshDocument, type RevalidateContext} from '../../../../../packages/client-core/src/freshness-hub';
+import {viewerQueriesFor} from '../../shell/freshness';
 import type {NativeSavedViewRenamePort} from './rename-view';
 
 export type NativeSavedViewSnapshot = Readonly<{
@@ -23,11 +25,24 @@ export class NativeSavedViewDestination {
   private saved?: SavedService;
   private personal?: PersonalSavedService;
   private unsubscribe?: () => void;
+  private freshness?: FreshDocument;
   private summaryRead?: AbortController;
   private disposed = false;
   private generation = 0;
   private pending?: Promise<void>;
-  constructor(options: NativeSavedViewDestination['options']) {this.options = options;}
+  constructor(options: NativeSavedViewDestination['options']) {
+    this.options = options;
+    if (options.current()) {
+      try {
+        this.freshness = viewerQueriesFor(options.api, options.scope).keepCurrent({
+          dependencies: [dependsOn.libraries, dependsOn.personal(), dependsOn.progress(), dependsOn.content(), dependsOn.settings('preferences')],
+          hasContent: () => this.state.phase === 'ready',
+          revalidate: context => this.revalidate(context),
+        });
+        this.freshness.setOpen(true);
+      } catch { /* Retired viewer scope */ }
+    }
+  }
   private current(): boolean {if (!this.disposed && !this.options.current()) this.dispose(); return !this.disposed;}
   getSnapshot = (): NativeSavedViewSnapshot => {this.current(); return this.state;};
   /** Borrowed entry actions require the actual current producer object, not a
@@ -86,6 +101,7 @@ export class NativeSavedViewDestination {
       if (this.state.phase === 'ready') return Promise.resolve();
     }
     this.retire(); const generation = ++this.generation;
+    this.freshness?.markCurrent();
     const live = () => this.current() && generation === this.generation;
     const isLive = () => live(), headers = this.options.api as Required<SavedApi>;
     const cancelled = () => Object.assign(new Error('native_saved_view_cancelled'), {code: 'cancelled'});
@@ -119,6 +135,7 @@ export class NativeSavedViewDestination {
         if (!live()) return;
         const error = this.personal?.getSnapshot().error ?? this.saved?.getSnapshot().error;
         this.publish({phase: error ? 'error' : 'ready', summary: totals, error: error ?? undefined});
+        if (!error) this.freshness?.check();
       } catch (error) {if (live() && !controller.signal.aborted) this.publish({phase: 'error', error});}
     })().finally(() => {if (this.pending === task) this.pending = undefined;});
     this.pending = task; return task;
@@ -160,10 +177,37 @@ export class NativeSavedViewDestination {
     this.current();
     return !this.disposed && this.personal ? this.personal.retry() : Promise.resolve(false);
   };
+  private revalidate = async (context?: Pick<RevalidateContext, 'signal' | 'settle'>): Promise<void> => {
+    if (!this.current() || this.state.phase !== 'ready' || this.pending) return;
+    const route = this.state.route;
+    if (!route) return;
+    if (this.personal) {
+      const [, summaryResult] = await Promise.all([
+        this.personal.revalidate(context),
+        route.view === 'collections' || route.view === 'views'
+          ? fetchSavedSummary(this.options.api, this.options.scope, context?.signal).then(
+              value => ({ok: true as const, value}),
+              () => ({ok: false as const}),
+            )
+          : Promise.resolve({ok: false as const}),
+      ]);
+      if (!this.current() || context?.signal?.aborted) return;
+      if (summaryResult.ok) this.publish({summary: summaryResult.value});
+    } else if (this.saved) {
+      await this.saved.revalidate(context);
+    }
+  };
+  /** Flush a pending stale revalidation immediately when this Saved subview becomes visible again. */
+  refreshIfStale = (): Promise<void> => {
+    if (!this.current() || this.state.phase !== 'ready' || !this.freshness?.getState().stale) return Promise.resolve();
+    this.freshness.markCurrent();
+    return this.revalidate();
+  };
   /** Re-read the current page in place after another Saved page changed it. */
   refresh = (): Promise<void> => {
     this.current();
     if (this.disposed) return Promise.resolve();
+    this.freshness?.markCurrent();
     if (this.personal) return this.personal.refresh();
     if (this.saved && this.state.route) return this.saved.refresh();
     return Promise.resolve();
@@ -176,7 +220,7 @@ export class NativeSavedViewDestination {
   };
   dispose = (): void => {
     if (this.disposed) return;
-    this.disposed = true; this.generation++; this.retire(); this.pending = undefined;
+    this.disposed = true; this.generation++; this.freshness?.dispose(); this.freshness = undefined; this.retire(); this.pending = undefined;
     this.state = Object.freeze({phase: 'idle'}); this.listeners.clear();
   };
 }

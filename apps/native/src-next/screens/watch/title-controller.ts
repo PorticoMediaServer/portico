@@ -26,6 +26,10 @@ export type NativeTitleControllerOptions = Readonly<{
    * the playing session's fence. A retained page whose host has moved refuses its
    * settings, season and filter writes. */
   host?: () => NativeTitlePageHost | undefined;
+  /** Whether this page is uncovered and visible on screen (not covered by the
+   * full-screen player or another route). Returning from covered refreshes
+   * watch progress and personal state in place. */
+  active?: () => boolean;
   /** Fires when the route or the playback source changes, so a write in flight
    * from a page that has left is aborted on the wire. */
   subscribeHost?: (listener: () => void) => () => void;
@@ -71,6 +75,7 @@ export class NativeTitleController {
   private showStateBusy = false;
   private snapshot: ReturnType<NativeTitleController['read']>;
   private opened = false;
+  private wasActive: boolean;
 
   constructor(options: NativeTitleControllerOptions) {
     this.options = options; this.entry = options.entry;
@@ -80,11 +85,26 @@ export class NativeTitleController {
     this.episode = new NativeTitleEpisodeDetails({api: options.api, scope: options.scope, requestId: options.requestId,
       current: () => this.current() && !this.retired, play: (entry, target, startIntent) => this.options.playback.start({entry, target, startIntent})});
     this.snapshot = this.read();
+    this.wasActive = options.active?.() ?? true;
     this.off = [this.detail.subscribe(this.changed), this.workspace.subscribe(this.changed), options.subscribeCurrent(() => {if (!this.current()) this.dispose();})];
     this.offHost = options.subscribeHost?.(() => {
       if (this.creditReadHost && !this.sameHost(this.creditReadHost)) this.credits?.cancel();
+      if (this.options.active) {
+        const nowActive = this.options.active();
+        const returned = nowActive && !this.wasActive;
+        this.wasActive = nowActive;
+        if (returned) this.refreshOnReturn();
+      }
     }) ?? (() => {});
   }
+  private refreshOnReturn = (): void => {
+    if (!this.opened || !this.current()) return;
+    const detail = this.detail.getSnapshot();
+    if (detail.target && detail.data) void this.detail.refresh().catch(() => {});
+    const workspace = this.workspace.getSnapshot();
+    if (workspace.route && workspace.data) void this.workspace.refresh().catch(() => {});
+    if (workspace.data?.show.id) void this.readShowState().catch(() => {});
+  };
   private current(): boolean {return !this.retired && sameAuthority(this.options.authority, this.options.current());}
   /** The exact page and host a control was drawn under, captured once. */
   pageLease = (): NativeTitlePageLease | undefined => {

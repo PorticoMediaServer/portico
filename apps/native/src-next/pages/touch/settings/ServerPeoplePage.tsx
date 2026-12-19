@@ -52,7 +52,12 @@ function PeoplePanel({source, ports, runtime, retry}: Props & {source: NativePeo
     </OverlayFootRow></PanelBlock>
     {state.error !== undefined && <StateView variant="inline" {...runtime.error(state.error, people.refresh, 'server-console')}/>}
     {page && <SettingsHelp>{i18n.number(page.matchedCount)} {t(state.tab === 'people'
-      ? 'next.settingsSpec.server.people.groups.0.rows.0.control.noun.1' : 'next.settingsSpec.server.people.groups.1.rows.0.control.noun.1')}</SettingsHelp>}
+      ? page.matchedCount === 1
+        ? 'next.settingsSpec.server.people.groups.0.rows.0.control.noun.0'
+        : 'next.settingsSpec.server.people.groups.0.rows.0.control.noun.1'
+      : page.matchedCount === 1
+        ? 'next.settingsSpec.server.people.groups.1.rows.0.control.noun.0'
+        : 'next.settingsSpec.server.people.groups.1.rows.0.control.noun.1')}</SettingsHelp>}
     {loading && <SectionCard><StateRow kind="loading"/></SectionCard>}
   </>;
 

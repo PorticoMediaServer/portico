@@ -1,21 +1,20 @@
 import type {I18n} from '@i18n';
-import {playbackInfoProjection, type PlaybackInfoWords} from '@core/playback-info-projection.ts';
+import {playbackContainerName, playbackInfoProjection, type PlaybackInfoWords} from '@core/playback-info-projection.ts';
 import {videoTrackWords} from '@core/video-track-labels.ts';
 import type {PlaybackInfo} from '@core/playback-v1/playback-info.ts';
 import type {ObservedPlayback} from '@core/playback-v1/observed-playback.ts';
 import type {PlaybackInfoCopy, PlaybackInfoProjection} from '../../kit/media';
 
-const CONTAINERS: Readonly<Record<string, string>> = {matroska: 'MKV', mkv: 'MKV', mp4: 'MP4', mov: 'MOV', webm: 'WebM', mpegts: 'MPEG-TS', avi: 'AVI'};
 const RANGES: Readonly<Record<string, string>> = {hdr10: 'HDR10', hdr10plus: 'HDR10+', hlg: 'HLG', dolby_vision: 'Dolby Vision'};
-const container = (value: string | undefined) => value ? CONTAINERS[value] ?? value.toUpperCase() : '';
 
 /** Frame copy for this device's panel; every value comes from the server's own
  * committed comparison facts or the renderer's own observation. */
 export function playbackInfoWords(i18n: I18n): PlaybackInfoWords {
   const t = i18n.t, range = (value: string | undefined) => value ? RANGES[value] ?? t('next.info.standardRange') : t('next.info.standardRange');
+  const hls = (value: string) => t('next.info.hls', {container: value});
   return {
     locale: i18n.locale, tracks: videoTrackWords(t, i18n.locale), standardRange: t('next.info.standardRange'),
-    hls: value => t('next.info.hls', {container: value}),
+    hls,
     bitDepth: bits => t('next.info.bitDepth', {bits}),
     frameRate: value => t('next.info.frameRate', {value}),
     sampleRate: khz => t('next.info.sampleRate', {value: khz}),
@@ -25,7 +24,10 @@ export function playbackInfoWords(i18n: I18n): PlaybackInfoWords {
       source: !enhancement ? t('next.info.dolbyVisionProfile', {profile}) : t('next.info.dolbyVisionProfileEnhancement', {profile, enhancement})}),
     reason: reason => {
       if (reason.kind === 'compatible') return t('next.info.reason.compatible');
-      if (reason.kind === 'container') return t('next.info.reason.container', {container: container(reason.container)});
+      if (reason.kind === 'container') {
+        const container = playbackContainerName(reason.container, hls);
+        return container ? t('next.info.reason.container', {container}) : t('next.kit.reason.container');
+      }
       if (reason.kind === 'quality') return t('next.info.reason.quality');
       if (reason.kind === 'subtitles') return t('next.info.reason.subtitles');
       const video = !!reason.videoCodec, audio = !!reason.audioCodec;

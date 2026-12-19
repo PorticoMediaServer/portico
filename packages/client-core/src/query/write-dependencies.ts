@@ -108,6 +108,13 @@ const table = {
     return libraryId ? [dependsOn.personal(libraryId), dependsOn.personal(), `personal:any:${libraryId}`, `personal:any:${ALL}`] : [];
   },
   // The profile's history, removed titles, Saved and pins.
+  stop_playback_session: (_write, context) => [
+    dependsOn.personal(),
+    dependsOn.progress(),
+    ...everyHeldLibrary(context),
+    `progress:any:${ALL}`,
+    ...context.libraries().flatMap(libraryId => [dependsOn.progress(libraryId), `progress:any:${libraryId}`]),
+  ],
   post_personal_history_actions: () => [dependsOn.personal(), `personal:any:${ALL}`, dependsOn.progress(), `progress:any:${ALL}`],
   delete_me_removed_titles_id: profileWide,
   post_me_recommendations_reset: () => [dependsOn.list('recommendations'), dependsOn.personal()],

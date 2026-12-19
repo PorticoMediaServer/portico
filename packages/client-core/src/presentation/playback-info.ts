@@ -1,4 +1,5 @@
 import type {MessageId, MessageValues} from '../../../i18n/src/index.ts';
+import {playbackContainerName} from '../playback-info-projection.ts';
 
 /**
  * Playback information (Justin, 2 Oct 2026): what the player says under More about the stream on
@@ -76,7 +77,7 @@ export function playbackInfoRows(facts: PlaybackInfoFacts, t: Translate): readon
   const audioFrom = codecName(s?.audioCodec);
   const audioTo = converting(d?.audio) ? [codecName(d?.audio?.to), d?.audio?.channels ? t('player.info.channels', {count: d.audio.channels}) : undefined].filter(Boolean).join(' · ') : '';
   add('audio', 'player.info.audio', audioTo && audioTo !== audioFrom ? t('player.info.fromTo', {from: audioFrom ?? t('player.info.unknown'), to: audioTo}) : audioFrom);
-  add('container', 'player.info.container', s?.container ? s.container.toUpperCase() : undefined);
+  add('container', 'player.info.container', playbackContainerName(s?.container, value => t('next.watch.info.hls', {container: value})));
   if (facts.bitrateKbps && facts.bitrateKbps > 0) add('bitrate', 'player.info.bitrate', t('player.info.mbps', {rate: (facts.bitrateKbps / 1000).toFixed(facts.bitrateKbps >= 10000 ? 0 : 1)}));
   if (!facts.audioOnly && facts.totalFrames !== undefined && facts.totalFrames > 0) add('dropped', 'player.info.dropped', t('player.info.droppedOf', {dropped: facts.droppedFrames ?? 0, total: facts.totalFrames}));
   if (facts.bufferSeconds !== undefined) add('buffer', 'player.info.buffer', t('player.info.seconds', {count: Math.max(0, Math.round(facts.bufferSeconds))}));

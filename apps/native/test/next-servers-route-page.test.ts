@@ -80,3 +80,37 @@ test('Link a TV with no way to approve (no local sign-in here, no Portico Accoun
   assert.deepEqual(nodes(tree).filter(node => node.type === 'Button').map(node => node.props.children), [], 'no choice that could only fail');
   await host.unmount();
 });
+
+test('BUG-072: Link a TV opened from Settings › This device pops back to This device instead of jumping to Switch server', async () => {
+  const theme = {isTV: false, colors: {}, type: {}};
+  const ServersRoutePage = await load(true, [], theme);
+  let backed = 0, tree: any;
+  const host = createFabricHookHost(() => {tree = ServersRoutePage({initialPanel: 'consent-kind', onBack() {backed++;}, context: {current: () => true, api: {}, session: () => undefined, account: {serverId: 'srv_a', account: {role: 'owner'}}}});});
+  await host.mount(); for (let index = 0; index < 4; index++) {await host.rerender(); await host.flush();}
+  assert.equal(tree.props.title, 'settings.linkTV');
+  tree.props.secondaryAction.onPress();
+  await host.rerender(); await host.flush();
+  assert.equal(backed, 1, 'Back leaves the route back to Settings › This device');
+  assert.equal(nodes(tree).some(node => node.type === 'Chooser'), false, 'never drops into Switch server');
+  await host.unmount();
+});
+
+test('Link a TV opened from Switch server still returns to Switch server on Back', async () => {
+  const theme = {isTV: false, colors: {}, type: {}};
+  const ServersRoutePage = await load(true, [], theme);
+  let backed = 0, tree: any;
+  const host = createFabricHookHost(() => {tree = ServersRoutePage({onBack() {backed++;}, context: {current: () => true, api: {}, session: () => undefined, account: {serverId: 'srv_a', account: {role: 'owner'}}}});});
+  await host.mount(); for (let index = 0; index < 4; index++) {await host.rerender(); await host.flush();}
+  const chooser = () => nodes(tree).find(node => node.type === 'Chooser');
+  assert.ok(chooser());
+  const linkButton = nodes(tree).find(node => node.type === 'Button' && node.props.children === 'settings.linkTV');
+  assert.ok(linkButton, 'Switch server offers Link a TV button');
+  linkButton.props.onPress();
+  for (let index = 0; index < 4; index++) {await host.rerender(); await host.flush();}
+  assert.equal(tree.props.title, 'settings.linkTV');
+  tree.props.secondaryAction.onPress();
+  for (let index = 0; index < 4; index++) {await host.rerender(); await host.flush();}
+  assert.equal(backed, 0, 'Back from chooser-opened Link a TV stays in the route');
+  assert.ok(chooser(), 'returns to the Switch server chooser');
+  await host.unmount();
+});

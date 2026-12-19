@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useSyncExternalStore, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useSyncExternalStore, type RefObject} from 'react';
 import type {View} from 'react-native';
 import {defaultI18n, type MessageId} from '../../../../../../packages/i18n/src';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
@@ -41,6 +41,12 @@ export function useSavedList({route, destination, activation, runtime, actions, 
   const active = useSyncExternalStore(activation.subscribe, activation.getSnapshot);
   const snapshot = useSyncExternalStore(destination.subscribe, destination.getSnapshot);
   useEffect(() => {void destination.select(route).catch(runtime.reportError);}, [destination, route, runtime]);
+  const shown = useRef(active.visible);
+  useEffect(() => {
+    const returned = active.visible && !shown.current;
+    shown.current = active.visible;
+    if (returned) void destination.refreshIfStale?.().catch(runtime.reportError);
+  }, [active.visible, destination, runtime]);
   const personal = snapshot.personal, saved = snapshot.saved;
   const projection = saved?.projection;
   const history = route.view === 'history' ? personal?.entries.filter((entry): entry is PersonalResourceEntry & {media: ContentEntry} => !entry.hidden && !!entry.media) ?? [] : undefined;

@@ -4,7 +4,7 @@ import {defaultI18n} from '../../../../../packages/i18n/src';
 import {sameFence, type PlaybackFence} from '../../../../../packages/player-core/src';
 import {videoTrackWords} from '../../../../../packages/client-core/src/video-track-labels';
 import {codecName} from '../../../../../packages/client-core/src/presentation/playback-info';
-import type {PlaybackInfoWords} from '../../../../../packages/client-core/src/playback-info-projection';
+import {playbackContainerName, type PlaybackInfoWords} from '../../../../../packages/client-core/src/playback-info-projection';
 import type {NativePlaybackReadLifetime} from '../../platform/playback/types';
 import {Button} from '../controls';
 import {useTVPanelInteractive} from '../overlays/TVPanelMotion';
@@ -20,18 +20,24 @@ const range = (value: string | undefined) => value === 'sdr' ? t('next.watch.inf
     : value === 'dolby_vision' ? t('next.kit.hdr.dolbyVision') : '';
 /** The one word port for the panel and the loss notice; no policy in it. */
 export function playbackInfoWords(): PlaybackInfoWords {
+  const hls = (container: string) => t('next.watch.info.hls', {container});
   return {tracks: videoTrackWords(t), standardRange: t('next.watch.info.sdr'),
-    hls: container => t('next.watch.info.hls', {container}), bitDepth: bits => t('next.kit.bitDepth', {bits}),
+    hls, bitDepth: bits => t('next.kit.bitDepth', {bits}),
     frameRate: rate => t('next.kit.fps', {rate}), sampleRate: rate => t('next.watch.info.khz', {rate}),
     dolbyVision: (profile, enhancement) => t('next.watch.info.dolbyVision', {details: [profile, enhancement].filter(Boolean).join(' ')}).trim(),
     convertedFromDolbyVision: (delivered, profile, enhancement) => t('next.watch.info.convertedVision', {delivered, profile, enhancement: enhancement ?? ''}).trim(),
     // The panel's own sentences; a format reason names the codecs the server moved.
-    reason: reason => reason.kind === 'compatible' ? t('next.info.reason.compatible')
-      : reason.kind === 'container' ? reason.container ? t('next.info.reason.container', {container: reason.container}) : t('next.kit.reason.container')
-        : reason.kind === 'subtitles' ? t('next.info.reason.subtitles')
-          : reason.kind === 'quality' ? t('next.info.reason.quality')
-            : reason.videoCodec && reason.audioCodec ? t('next.info.reason.both')
-              : reason.audioCodec ? t('next.info.reason.audio') : reason.videoCodec ? t('next.info.reason.video') : t('next.kit.reason.videoCodec'),
+    reason: reason => {
+      if (reason.kind === 'compatible') return t('next.info.reason.compatible');
+      if (reason.kind === 'container') {
+        const container = playbackContainerName(reason.container, hls);
+        return container ? t('next.info.reason.container', {container}) : t('next.kit.reason.container');
+      }
+      if (reason.kind === 'subtitles') return t('next.info.reason.subtitles');
+      if (reason.kind === 'quality') return t('next.info.reason.quality');
+      return reason.videoCodec && reason.audioCodec ? t('next.info.reason.both')
+        : reason.audioCodec ? t('next.info.reason.audio') : reason.videoCodec ? t('next.info.reason.video') : t('next.kit.reason.videoCodec');
+    },
     loss: loss => lossSentence(loss) ?? t('next.watch.info.lost', {feature: t(loss.feature === 'dolbyVision' ? 'next.kit.hdr.dolbyVision'
       : loss.feature === 'hdr10plus' ? 'next.kit.hdr.hdr10Plus' : loss.feature === 'hdr' ? 'next.kit.hdr' : loss.feature === 'atmos' ? 'next.kit.object.atmos' : 'next.kit.object.dtsx')}),
     network: (network, measured) => [network === 'home' ? t('next.kit.session.local') : network === 'away' ? t('next.kit.session.remote') : undefined,
