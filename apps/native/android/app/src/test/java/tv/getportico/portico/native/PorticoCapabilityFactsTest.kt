@@ -186,4 +186,17 @@ class PorticoCapabilityFactsTest {
     }
     assertFalse(PorticoCapabilityAudio.output(emptyList(), television = true, hdmi = null).digital)
   }
+
+  @Test
+  fun brokenAmlogicMpeg2HardwareDecodersAreExcludedWithoutAffectingSoftwareOrOtherCodecs() {
+    assertTrue(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.mpeg2.decoder", "video/mpeg2"))
+    assertTrue(PorticoVideoCodecs.isBrokenHardwareDecoder("C2.AMLOGIC.MPEG2.DECODER", "VIDEO/MPEG2"))
+    assertTrue(PorticoVideoCodecs.isBrokenHardwareDecoder("OMX.amlogic.mpeg2.decoder.awesome", "video/mpeg2"))
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.android.mpeg2.decoder", "video/mpeg2"))
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("OMX.google.mpeg2.decoder", "video/mpeg2"))
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.avc.decoder", "video/avc"))
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.hevc.decoder", "video/hevc"))
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.mpeg2.decoder", "video/avc"))
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder(null, "video/mpeg2"))
+  }
 }

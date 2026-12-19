@@ -299,3 +299,64 @@ test('a Library Channel viewer playing slightly behind wall-clock finishes remai
     assert.equal(starts, 2, 'retuned cleanly once programme reached its end');
   } finally {f.c.close();}
 });
+
+test('BUG-032: Library Channel programme rollover advances intentId for the new session and handles natural EOF without halting', async () => {
+  const start = Date.parse('2026-11-12T20:00:00Z'), durationMs = 180_000, end = start + durationMs;
+  let clock = end - 5_000, starts = 0;
+  const ses = (n: number) => ({
+    ...title(
+      new Date(start + (n - 1) * durationMs).toISOString(),
+      new Date(end + (n - 1) * durationMs).toISOString(),
+      'ses_' + n,
+    ),
+    presentation: {
+      ...title('', '').presentation,
+      url: '/v1/media/file-' + n,
+      startPositionMs: Math.max(0, clock - (start + (n - 1) * durationMs)),
+    },
+  });
+  const f = control(r => {
+    if (r.method === 'POST') {starts++; return {status: 201, body: ses(starts)};}
+    return {status: 204};
+  }, {serverNow: () => clock});
+  const service = new PlaybackService(
+    {createPlayback: async () => {throw new Error('Unexpected title start');}, stopPlayback: async () => {}, progressPlayback: async () => {}},
+    () => 'key',
+    {channels: f.c},
+  );
+  await service.playChannel(reference('library-channel', 'chn_lib'));
+  try {
+    const first = service.getSnapshot();
+    assert.equal(first.session?.id, 'ses_1');
+    const firstIntent = first.intentId, firstRun = first.playbackRun;
+    // Acknowledge initial join seek so progress/ended facts are admitted.
+    service.ready(firstIntent);
+    assert.equal(service.seekApplied(firstIntent, first.pendingSeek!.revision, first.pendingSeek!.positionSeconds, 'playing'), true);
+    await wait(20);
+    // Natural EOF arrives slightly before the scheduled boundary (e.g. 180.013s clip vs 180s slot with 120ms drift).
+    clock = end - 120;
+    service.fact(firstIntent, 180.018, 'ended');
+    assert.equal(service.getSnapshot().error, undefined, 'Library Channel EOF must not surface a channel stream-ended error');
+    assert.equal(service.getSnapshot().phase, 'ready');
+    // Clock crosses the programme boundary; deferred rollover retunes cleanly to ses_2.
+    clock = end + 100;
+    await wait(250);
+    const second = service.getSnapshot();
+    assert.equal(starts, 2, 'rolled over cleanly to the next programme');
+    assert.equal(second.session?.id, 'ses_2');
+    assert.equal(second.playbackRun, firstRun, 'same channel tune run');
+    assert.equal(second.intentId, firstIntent + 1, 'new server session advances intentId so native engines accept the binding');
+    assert.equal(second.error, undefined);
+    // Subsequent rollovers remain wired through the same playbackRun fence.
+    service.ready(second.intentId);
+    assert.equal(service.seekApplied(second.intentId, second.pendingSeek!.revision, second.pendingSeek!.positionSeconds, 'playing'), true);
+    await wait(20);
+    clock = end + durationMs + 100;
+    service.fact(second.intentId, 180.018, 'ended');
+    await wait(50);
+    const third = service.getSnapshot();
+    assert.equal(starts, 3, 'subsequent rollover also succeeds after intentId advanced');
+    assert.equal(third.session?.id, 'ses_3');
+    assert.equal(third.intentId, firstIntent + 2);
+  } finally {service.leave();}
+});

@@ -596,18 +596,18 @@ export class PlaybackService {
     if(options.signal?.aborted||options.isCurrent?.()===false)throw Object.assign(new Error('cancelled'),{name:'AbortError'});
     const oldVOD=this.snapshot.channel?undefined:this.snapshot.session?.id;
     this.leave();this.channelReference=reference;this.channelWantedState=state;
-    const intentId=this.snapshot.intentId;
+    const run=this.snapshot.playbackRun+1;
     this.channelSeekId=undefined;this.channelObservedSeek=undefined;this.channelSubmittedSeek=undefined;
-    this.update({channel:reference,phase:'starting',intent:state,itemId:reference.channelId,playbackRun:this.snapshot.playbackRun+1});
+    this.update({channel:reference,phase:'starting',intent:state,itemId:reference.channelId,playbackRun:run});
     if(!this.channels){this.update({phase:'error',error:'Channel playback is not configured on this client.'});return;}
     // Leave already enqueued VOD cleanup into the background cleanup journal; do not block
     // Live TV channel zaps on synchronous VOD teardown or fail the tune if cleanup is slow.
     if(oldVOD)void this.persist().then(()=>this.tryCleanup(oldVOD)).catch(()=>{});
-    if(this.snapshot.intentId!==intentId||!this.snapshot.channel||options.signal?.aborted||options.isCurrent?.()===false)return;
+    if(this.snapshot.playbackRun!==run||!this.snapshot.channel||options.signal?.aborted||options.isCurrent?.()===false)return;
     await this.channels.open(reference,{
-      state:value=>{if(this.snapshot.intentId===intentId&&this.snapshot.channel)this.applyChannel(value);},
-      preparation:value=>{if(this.snapshot.intentId===intentId&&this.snapshot.channel)this.reportStartPreparation(intentId,value);},
-      error:(message,terminal)=>{if(this.snapshot.intentId!==intentId||!this.snapshot.channel)return;this.update({error:message,...(terminal?{phase:'error' as const,session:undefined,pendingSeek:undefined}:{} )});}
+      state:value=>{if(this.snapshot.playbackRun===run&&this.snapshot.channel)this.applyChannel(value);},
+      preparation:value=>{if(this.snapshot.playbackRun===run&&this.snapshot.channel)this.reportStartPreparation(this.snapshot.intentId,value);},
+      error:(message,terminal)=>{if(this.snapshot.playbackRun!==run||!this.snapshot.channel)return;this.update({error:message,...(terminal?{phase:'error' as const,session:undefined,pendingSeek:undefined}:{} )});}
     },{...options,state});
   }
   /** Channels on v1 sessions (spec §18.6): the apps switch to this when the server offers them. */
@@ -617,8 +617,13 @@ export class PlaybackService {
     // B-11.27: the owner lets recordings take a watched tuner and this one's moment has come (or
     // the server already gave it away). Stop here, once, and say why; nothing retries.
     if(tunerHandedOver(m,this.options.now?.()??Date.now())){this.handTunerOver(linear);return;}
-    const changed=this.snapshot.session?.generation!==Number(m.bufferGeneration);
-    let patch:Partial<PlaybackSnapshot>={linear,channel:linear.channel,linearStalled:state.status==='recoverable',intent:this.channelWantedState==='paused'?'paused':linear.desired.state,error:m.errorCode?channelMessage(m.errorCode):undefined};
+    const sessionChanged=!!this.snapshot.session&&this.snapshot.session.id!==state.playbackId;
+    const changed=sessionChanged||this.snapshot.session?.generation!==Number(m.bufferGeneration);
+    // A Library Channel programme rollover creates a new server playback session while keeping the
+    // same channel playbackRun. Advance intentId so native engines accept the new session binding
+    // per ENGINE-CONTRACT.md instead of rejecting it as a stale binding on the old intentId.
+    const nextIntent=sessionChanged?this.snapshot.intentId+1:this.snapshot.intentId;
+    let patch:Partial<PlaybackSnapshot>={...(sessionChanged?{intentId:nextIntent}:{}),linear,channel:linear.channel,linearStalled:state.status==='recoverable',intent:this.channelWantedState==='paused'?'paused':linear.desired.state,error:m.errorCode?channelMessage(m.errorCode):undefined};
     if(m.streamUrl&&seek&&seek.bufferGeneration===m.bufferGeneration&&(seek.kind==='live'||seek.positionUs!==null)){
       const target=seek.positionUs===null?0:channelSeconds(seek.positionUs);
       if(!this.snapshot.session||changed){
@@ -630,9 +635,9 @@ export class PlaybackService {
         this.clearSeek();this.channelSeekId=seek.seekCommandId;this.channelSubmittedSeek=undefined;
         patch.pendingSeek=undefined;patch.failedSeek=undefined;patch.seekError=undefined;
         if(seek.kind==='position'){
-          const revision=this.snapshot.seekRevision+1,intent=this.snapshot.intentId;
+          const revision=this.snapshot.seekRevision+1;
           patch.seekRevision=revision;patch.pendingSeek=Object.freeze({revision,positionSeconds:target});
-          const deadline=this.visibleDeadline(this.options.seekTimeoutMs??15000,()=>this.seekFailed(intent,revision,'That position is no longer available. Choose Go Live or another position.'));
+          const deadline=this.visibleDeadline(this.options.seekTimeoutMs??15000,()=>this.seekFailed(nextIntent,revision,'That position is no longer available. Choose Go Live or another position.'));
           this.seekWait=deadline.clear;
         }
       }
@@ -1147,8 +1152,16 @@ export class PlaybackService {
   ) {
     if(this.snapshot.channel){
       if(intentId!==this.snapshot.intentId||!this.snapshot.session||this.snapshot.pendingSeek||this.snapshot.failedSeek||!Number.isFinite(positionSeconds)||positionSeconds>1e9)return;
-      if(state==='ended'){this.update({error:'The channel stream ended. Retry or choose Go Live.'});return;}
       const clamped=positionSeconds<0?0:positionSeconds;
+      if(state==='ended'){
+        // Library Channels play finite scheduled programmes: natural EOF on the current
+        // programme hands off to channel control so it rolls over cleanly to the next
+        // programme instead of halting with a fatal channel-ended error.
+        if(this.snapshot.channel.kind==='library-channel'){
+          this.update({positionSeconds:clamped});void this.channels?.observe(clamped,null,'ended');return;
+        }
+        this.update({error:'The channel stream ended. Retry or choose Go Live.'});return;
+      }
       this.update({positionSeconds:clamped});void this.channels?.observe(clamped);return;
     }
     if (

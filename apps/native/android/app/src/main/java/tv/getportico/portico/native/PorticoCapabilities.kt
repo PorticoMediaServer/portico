@@ -131,6 +131,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
     for (info in codecs) {
       for (type in info.supportedTypes) {
         val mime = type.lowercase()
+        if (PorticoVideoCodecs.isBrokenHardwareDecoder(info.name, mime)) continue
         val capabilities = try { info.getCapabilitiesForType(type) } catch (_: Exception) { continue }
         if (mime == "video/dolby-vision") {
           dolbyVision = dolbyVision + capabilities.profileLevels.mapNotNull { DOLBY_VISION[it.profile] }

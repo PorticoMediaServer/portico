@@ -188,7 +188,7 @@ export class NativeChannelRunner {
     const close = () => {signal.removeEventListener('abort', abort); control?.close(); scoped.close(); rejectStart?.(new Error('stale_selection_context')); rejectStart = undefined;};
     try {
       // DELETE cleanup stays bound to its original authority after a Home context expires.
-      control = new V1ChannelControl({events: this.host.events, key: this.host.requestId, http: {send: async request => {
+      control = new V1ChannelControl({events: this.host.events, key: this.host.requestId, serverNow, http: {send: async request => {
         if (request.method === 'DELETE') return this.host.sendHttp(request);
         if (!valid()) {control?.close(); throw new Error('stale_selection_context');}
         const response = await this.host.sendHttp(adopted ? request : {...request, signal: scoped.signal});

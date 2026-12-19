@@ -135,7 +135,13 @@ func sourceOriginManifest(raw []byte, root bool) ([]byte, error) {
 	if starts > 1 || (vod && !ended) || (vod && event) || (!event && !master && !vod) {
 		return nil, errors.New("unexpected generated HLS root playlist")
 	}
-	if starts == 1 {
+	// Multivariant playlists (#EXT-X-STREAM-INF) point to VOD media playlists
+	// that already declare #EXT-X-START:TIME-OFFSET=0,PRECISE=YES. Injecting
+	// #EXT-X-START into a multivariant master playlist triggers an FFmpeg hls
+	// demuxer bug (libavformat/hls.c creates an empty unfinished playlist 0 for
+	// master.m3u8, logging "Empty segment" and treating the stream as unseekable
+	// with unknown duration).
+	if starts == 1 || master {
 		return raw, nil
 	}
 	out := make([]byte, 0, len(raw)+len(hlsStartAtSourceOrigin)+1)
