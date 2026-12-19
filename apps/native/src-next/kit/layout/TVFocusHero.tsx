@@ -1,9 +1,10 @@
 import React, {useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
-import {Text, View, type StyleProp, type ViewStyle} from 'react-native';
+import {Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {heroSpec} from '@portico/design';
 import {textLines, useTheme} from '../theme';
+import {shellType} from '../shell/visual';
 import {useMotion} from '../useMotion';
 import {HeroMetadata} from './Hero';
 import {HeroTitleLogo} from './HeroTitleLogo';
@@ -23,7 +24,9 @@ export const tvFocusHeroSpec = {
   home: {
     height: 376,
     copyTop: 36,
+    copyBottom: 12,
     titleSize: 64,
+    compactTitleSize: 46,
     titleLineRatio: 1.06,
     titleGap: 14,
     eyebrowGap: 8,
@@ -37,13 +40,15 @@ export const tvFocusHeroSpec = {
   discover: {
     height: 272,
     copyTop: 8,
+    copyBottom: 12,
     titleSize: 52,
+    compactTitleSize: 38,
     titleLineRatio: 1.06,
     titleGap: 10,
     eyebrowGap: 6,
     factsGap: 10,
     synopsisSize: 21,
-    synopsisLineHeight: 28,
+    synopsisLineHeight: 29,
     synopsisGap: 14,
     copyWidth: 920,
     synopsisMaxWidth: 800,
@@ -53,6 +58,43 @@ export const tvFocusHeroSpec = {
   rowsTopBleed: 24,
   rowsBottomClear: 240,
 } as const;
+
+export type TVFocusHeroFit = Readonly<{compactTitle: boolean; synopsisLines: number}>;
+
+/** Estimates when a TV Focus-Stage Hero text title is long enough to wrap onto a second line at full size,
+ *  so it starts at the compact display step on frame 0 without vertical clipping or a post-layout flash. */
+export function tvFocusHeroCompactTitle(title: string, stage: TVFocusHeroStage, textScale = 1): boolean {
+  const spec = tvFocusHeroSpec[stage];
+  const scale = Number.isFinite(textScale) && textScale > 0 ? textScale : 1;
+  const approxSingleLineChars = Math.floor(spec.copyWidth / (spec.titleSize * scale * 0.52));
+  return [...title.trim()].length > approxSingleLineChars;
+}
+
+/** Bounded vertical fit transition when the laid-out copy stack still exceeds the hero stage's inner height
+ *  (e.g. wide CJK/uppercase glyphs, Large TV text scale, Discover with an eyebrow, or a tall clearlogo).
+ *  Steps the text title down before trimming synopsis lines so 2-line titles never clip behind metadata. */
+export function tvFocusHeroNextFit(
+  current: TVFocusHeroFit,
+  measuredHeight: number,
+  availableHeight: number,
+  options: Readonly<{hasLogo: boolean; hasOverview: boolean; synopsisLineHeight: number}>,
+): TVFocusHeroFit {
+  if (!Number.isFinite(measuredHeight) || !Number.isFinite(availableHeight) || measuredHeight <= availableHeight + 0.5) {
+    return current;
+  }
+  if (!current.compactTitle && !options.hasLogo) {
+    return {...current, compactTitle: true};
+  }
+  if (options.hasOverview && current.synopsisLines > 0) {
+    const rowStep = Math.max(1, options.synopsisLineHeight);
+    const drop = Math.max(1, Math.ceil((measuredHeight - availableHeight) / rowStep));
+    const nextLines = Math.max(0, current.synopsisLines - drop);
+    if (nextLines !== current.synopsisLines || !current.compactTitle) {
+      return {compactTitle: true, synopsisLines: nextLines};
+    }
+  }
+  return current;
+}
 
 export type TVFocusHeroStateOptions<T extends HeroCandidate> = Readonly<{
   focusedEntry?: T;
@@ -274,6 +316,25 @@ export function TVFocusHero<T extends HeroCandidate>({
     return () => cancelAnimation(opacity);
   }, [entry, motion, opacity, reduced, theme.motion.standard]);
   const copyFade = useAnimatedStyle(() => ({opacity: opacity.value}));
+  const fitKey = `${entry?.id ?? ''}|${entry?.title ?? ''}|${stage}|${stageHeight}|${theme.textScale}`;
+  const defaultCompactTitle = entry ? tvFocusHeroCompactTitle(entry.title, stage, theme.textScale) : false;
+  const [fitState, setFitState] = useState<Readonly<{key: string; fit: TVFocusHeroFit}>>();
+  const fit: TVFocusHeroFit = fitState?.key === fitKey ? fitState.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
+  const availableHeight = Math.max(0, stageHeight - spec.copyTop - spec.copyBottom);
+  const titleSize = fit.compactTitle ? spec.compactTitleSize : spec.titleSize;
+  const synopsisLineHeight = spec.synopsisLineHeight * theme.textScale;
+  const hasLogo = !!entry?.logo;
+  const hasOverview = !!entry?.overview;
+  const handleCopyLayout = useCallback((event: LayoutChangeEvent) => {
+    if (!entry) return;
+    const measured = event.nativeEvent.layout.height;
+    setFitState(previous => {
+      const base = previous?.key === fitKey ? previous.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
+      const next = tvFocusHeroNextFit(base, measured, availableHeight, {hasLogo, hasOverview, synopsisLineHeight});
+      if (next.compactTitle === base.compactTitle && next.synopsisLines === base.synopsisLines) return previous;
+      return {key: fitKey, fit: next};
+    });
+  }, [availableHeight, defaultCompactTitle, entry, fitKey, hasLogo, hasOverview, synopsisLineHeight]);
   const reason = entry ? (renderReason ? renderReason(entry) : entry.reason ? (
     <Text {...textLines(1)} style={[theme.type.eyebrow, {includeFontPadding: false, color: theme.colors.accentStrong}]}>
       {entry.reason}
@@ -289,28 +350,31 @@ export function TVFocusHero<T extends HeroCandidate>({
           left: theme.layout.gutter.tv,
           top: spec.copyTop,
           width: spec.copyWidth,
-          bottom: 12,
+          bottom: spec.copyBottom,
           justifyContent: 'flex-end',
         }, copyFade]}>
-          {reason ? <View style={{marginBottom: spec.eyebrowGap}}>{reason}</View> : null}
-          {entry.logo ? (
-            <HeroTitleLogo title={entry.title} logo={entry.logo} variant="tv" align="left" size={spec.titleSize}
-              lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 88}
-              style={{marginBottom: spec.titleGap}} lockupStyle={{textAlign: 'left'}}/>
-          ) : (
-            <Lockup title={entry.title} variant="tv" size={spec.titleSize} lineRatio={spec.titleLineRatio} lines={2}
-              style={{textAlign: 'left', marginBottom: spec.titleGap}}/>
-          )}
-          {metadata ? <View style={{marginBottom: spec.factsGap}}>{metadata}</View> : null}
-          {entry.overview ? (
-            <Text {...textLines(2)} style={[theme.type.synopsis, {
-              includeFontPadding: false,
-              color: theme.colors.textSecondary,
-              maxWidth: spec.synopsisMaxWidth,
-              marginBottom: spec.synopsisGap,
-            }]}>{entry.overview}</Text>
-          ) : null}
-          {hint ? <View style={{flexDirection: 'row', alignItems: 'center'}}>{hint}</View> : null}
+          <View onLayout={handleCopyLayout} style={{width: '100%', flexShrink: 0}}>
+            {reason ? <View style={{marginBottom: spec.eyebrowGap}}>{reason}</View> : null}
+            {entry.logo ? (
+              <HeroTitleLogo title={entry.title} logo={entry.logo} variant="tv" align="left" size={titleSize}
+                lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 88}
+                style={{flexShrink: 0, marginBottom: spec.titleGap}} lockupStyle={{textAlign: 'left', flexShrink: 0}}/>
+            ) : (
+              <Lockup title={entry.title} variant="tv" size={titleSize} lineRatio={spec.titleLineRatio} lines={2}
+                style={{textAlign: 'left', flexShrink: 0, marginBottom: spec.titleGap}}/>
+            )}
+            {metadata ? <View style={{marginBottom: spec.factsGap}}>{metadata}</View> : null}
+            {entry.overview && fit.synopsisLines > 0 ? (
+              <Text {...textLines(fit.synopsisLines)} style={[theme.type.synopsis, {
+                ...shellType(spec.synopsisSize, 400, spec.synopsisLineHeight, 0, theme.textScale),
+                includeFontPadding: false,
+                color: theme.colors.textSecondary,
+                maxWidth: spec.synopsisMaxWidth,
+                marginBottom: spec.synopsisGap,
+              }]}>{entry.overview}</Text>
+            ) : null}
+            {hint ? <View style={{flexDirection: 'row', alignItems: 'center'}}>{hint}</View> : null}
+          </View>
         </Animated.View>
       ) : null}
     </View>

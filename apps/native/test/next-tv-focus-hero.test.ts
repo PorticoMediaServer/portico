@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import {frameSpec, heroSpec} from '@portico/design';
 import {defaultI18n} from '../../../packages/i18n/src';
-import {createTheme} from '../src-next/kit/theme';
+import {createTheme, measuredLineFloor, nativeType, textLines} from '../src-next/kit/theme';
+const shellTypeStub = (size: number, weight: 400 | 500 | 600 | 700 | 800 = 600, lineHeight: number | 'normal' = 'normal', tracking = 0, textScale = 1) =>
+  nativeType({size, weight, lineHeight, tracking}, textScale);
+import {cardCaptionHeight} from '../src-next/kit/cards/caption-metrics';
 import {createFocusRegistry} from '../src-next/kit/focus/registry';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
@@ -28,7 +31,8 @@ test('TVFocusHero renders a fixed-height stage with 2-line title/overview clamps
     },
     'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'},
     '@portico/design': {frameSpec, heroSpec},
-    '../theme': {useTheme: () => theme},
+    '../theme': {useTheme: () => theme, textLines},
+    '../shell/visual': {shellType: shellTypeStub},
     '../useMotion': {useMotion: () => ({reduce: false, transforms: true, timing: () => ({duration: 200})})},
     './Hero': {HeroMetadata: 'HeroMetadata'},
     './Lockup': {Lockup: 'Lockup'},
@@ -50,10 +54,19 @@ test('TVFocusHero renders a fixed-height stage with 2-line title/overview clamps
   assert.equal(copyBox.props.style[0].justifyContent, 'flex-end', 'UX-24: hero copy is bottom-anchored');
   assert.equal(copyBox.props.style[0].bottom, 12, 'UX-24: hero copy rests consistently 12px above the bottom edge');
   assert.equal(copyBox.props.style[0].top, 36);
+  const shortLockup = descendants(shortHome).find(node => node.type === 'Lockup');
+  assert.equal(shortLockup.props.size, tvHeroMod.tvFocusHeroSpec.home.titleSize, 'single-line hero titles keep full 64px rhythm');
+  assert.equal(shortLockup.props.style.flexShrink, 0, 'hero title never shrinks vertically behind metadata');
   const lockup = descendants(longHome).find(node => node.type === 'Lockup');
   assert.equal(lockup.props.lines, 2, 'title clamps cleanly to 2 lines');
+  assert.equal(lockup.props.size, tvHeroMod.tvFocusHeroSpec.home.compactTitleSize, 'long 2-line hero titles step to compact display size on frame 0 so line 2 never clips');
+  assert.equal(lockup.props.style.flexShrink, 0, '2-line hero title never shrinks vertically');
   const overview = descendants(longHome).find(node => node.type === 'Text' && (node.props.children === longEntry.overview || node.props.children?.[0] === longEntry.overview));
   assert.equal(overview.props.numberOfLines, 2, 'overview clamps cleanly to 2 lines');
+  assert.equal(overview.props.style[1].fontSize, tvHeroMod.tvFocusHeroSpec.home.synopsisSize);
+  assert.equal(overview.props.style[1].lineHeight, tvHeroMod.tvFocusHeroSpec.home.synopsisLineHeight);
+  assert.ok(tvHeroMod.tvFocusHeroSpec.home.synopsisLineHeight >= Math.ceil(tvHeroMod.tvFocusHeroSpec.home.synopsisSize * measuredLineFloor), 'Home synopsis lineHeight clears measuredLineFloor');
+  assert.ok(tvHeroMod.tvFocusHeroSpec.discover.synopsisLineHeight >= Math.ceil(tvHeroMod.tvFocusHeroSpec.discover.synopsisSize * measuredLineFloor), 'Discover synopsis lineHeight clears measuredLineFloor');
 
   const discoverHero = h.render(() => tvHeroMod.TVFocusHero({entry: longEntry, stage: 'discover', testID: 'discover-hero'}));
   assert.equal(discoverHero.props.style[0].height, 272, 'UX-24: Discover hero uses its tightened 272px stage under the pinned LibraryHeader');
@@ -62,6 +75,9 @@ test('TVFocusHero renders a fixed-height stage with 2-line title/overview clamps
   assert.equal(discoverCopyBox.props.style[0].justifyContent, 'flex-end', 'UX-24: Discover hero copy is bottom-anchored');
   assert.equal(discoverCopyBox.props.style[0].bottom, 12);
   assert.equal(discoverCopyBox.props.style[0].top, 8);
+  const discoverLockup = descendants(discoverHero).find(node => node.type === 'Lockup');
+  assert.equal(discoverLockup.props.size, tvHeroMod.tvFocusHeroSpec.discover.compactTitleSize, 'long Discover 2-line titles step to compact display size');
+  assert.equal(discoverLockup.props.style.flexShrink, 0);
 
   // Verify useTVFocusHero keeps the last-focused media item when focus moves onto non-media chrome,
   // and resets cleanly when switching libraries (resetKey change).
@@ -75,7 +91,8 @@ test('TVFocusHero renders a fixed-height stage with 2-line title/overview clamps
     },
     'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'},
     '@portico/design': {frameSpec, heroSpec},
-    '../theme': {useTheme: () => theme},
+    '../theme': {useTheme: () => theme, textLines},
+    '../shell/visual': {shellType: shellTypeStub},
     '../useMotion': {useMotion: () => ({reduce: false, transforms: true, timing: () => ({duration: 200})})},
     './Hero': {HeroMetadata: 'HeroMetadata'},
     './Lockup': {Lockup: 'Lockup'},
@@ -113,7 +130,8 @@ test('BrowseFrame pins TVFocusHero outside the clipped ScrollView viewport with 
     '../controls': {Button: 'Button', Tabs: 'Tabs'},
     '../overlays': {BottomSheet: 'BottomSheet', SidePanel: 'SidePanel'},
     '../states/SkeletonBlock': {SkeletonBlock: 'SkeletonBlock'},
-    '../theme': {useTheme: () => theme},
+    '../theme': {useTheme: () => theme, textLines},
+    '../shell/visual': {shellType: shellTypeStub},
     './metrics': {FrameRhythm: {Provider: ({children}: any) => children}, useFrameMetrics: () => ({form: 'tv', width: 1920, gutter: 200, rightGutter: 96, headerGap: 28, titleTop: 64, rowSection: 44, rowHeadingGap: 22, bottomClear: 56})},
     './loading': {useFrameLoading: () => ({showSkeleton: false, arrivalStyle: {}})},
     './PageHeader': {PageHeader: 'PageHeader'},
@@ -252,4 +270,112 @@ test('useTVLibrary provides Discover Focus-Stage Hero with D-pad focus integrity
   } finally {
     globalThis.requestAnimationFrame = previousFrame;
   }
+});
+
+test('TVFocusHero fits overflowing copy deterministically without clipping 2-line titles or disturbing clearlogos (BUG-024)', async () => {
+  const h = hooks();
+  const theme = createTheme({isTV: true, width: 1920});
+  const shared = (value: unknown) => ({value});
+  const tvHeroMod = await screenModule(new URL('../src-next/kit/layout/TVFocusHero.tsx', import.meta.url), {
+    react: {...h.react, useLayoutEffect: h.react.useEffect},
+    'react-native': {Text: 'Text', View: 'View'},
+    'react-native-reanimated': {
+      default: {View: 'AnimatedView'},
+      cancelAnimation: () => {},
+      runOnJS: (fn: unknown) => fn,
+      useAnimatedStyle: (fn: () => unknown) => fn(),
+      useSharedValue: (value: unknown) => h.react.useRef(shared(value)).current,
+      withTiming: (value: unknown) => value,
+    },
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'},
+    '@portico/design': {frameSpec, heroSpec},
+    '../theme': {useTheme: () => theme, textLines},
+    '../shell/visual': {shellType: shellTypeStub},
+    '../useMotion': {useMotion: () => ({reduce: false, transforms: true, timing: () => ({duration: 200})})},
+    './Hero': {HeroMetadata: 'HeroMetadata'},
+    './HeroTitleLogo': {HeroTitleLogo: 'HeroTitleLogo'},
+    './Lockup': {Lockup: 'Lockup'},
+    './model': await import('../src-next/kit/layout/model.ts'),
+    './PreviewDebounce': {usePreviewDebounce: (entry: unknown) => entry},
+  });
+
+  // Preemptive compact title sizing distinguishes 1-line and 2-line titles cleanly on both stages.
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle('Hunter x Hunter', 'home', 1), false);
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle('The Shawshank Redemption', 'home', 1), false);
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle('Percy Jackson and the Olympians', 'home', 1), true);
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle("Harry Potter and the Philosopher's Stone", 'home', 1), true);
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle('Andor', 'discover', 1), false);
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle("Harry Potter and the Philosopher's Stone", 'discover', 1), true);
+  // Large TV text scale (1.2x) narrows the single-line budget proportionally.
+  assert.equal(tvHeroMod.tvFocusHeroCompactTitle('The Shawshank Redemption', 'home', 1.2), true);
+
+  // Pure fit state transitions: step title down first, then trim synopsis lines only if still overflowing.
+  assert.deepEqual(
+    tvHeroMod.tvFocusHeroNextFit({compactTitle: false, synopsisLines: 2}, 365, 328, {hasLogo: false, hasOverview: true, synopsisLineHeight: 30}),
+    {compactTitle: true, synopsisLines: 2},
+    'wide short title wrapping onto 2 lines steps title size down before sacrificing synopsis lines',
+  );
+  assert.deepEqual(
+    tvHeroMod.tvFocusHeroNextFit({compactTitle: true, synopsisLines: 2}, 354, 328, {hasLogo: false, hasOverview: true, synopsisLineHeight: 30}),
+    {compactTitle: true, synopsisLines: 1},
+    'small remaining overflow trims one synopsis line',
+  );
+  assert.deepEqual(
+    tvHeroMod.tvFocusHeroNextFit({compactTitle: true, synopsisLines: 2}, 291, 252, {hasLogo: false, hasOverview: true, synopsisLineHeight: 29}),
+    {compactTitle: true, synopsisLines: 0},
+    'larger Discover overflow with eyebrow drops synopsis lines in one pass so title and hints stay intact',
+  );
+  assert.deepEqual(
+    tvHeroMod.tvFocusHeroNextFit({compactTitle: false, synopsisLines: 2}, 337, 328, {hasLogo: true, hasOverview: true, synopsisLineHeight: 30}),
+    {compactTitle: true, synopsisLines: 1},
+    'tall clearlogo with eyebrow trims synopsis directly without touching logo placement',
+  );
+
+  // Verify live onLayout overflow reaction inside TVFocusHero and reset on entry change.
+  const wideShort = {id: 'wide', title: 'WWWWWWWWWWWWWWWWWWWW', overview: 'Wide uppercase glyphs wrap early.'};
+  let tree = h.render(() => tvHeroMod.TVFocusHero({entry: wideShort, stage: 'home'}));
+  assert.equal(descendants(tree).find(node => node.type === 'Lockup').props.size, 64);
+  const measureView = descendants(tree).find(node => node.type === 'View' && typeof node.props.onLayout === 'function');
+  assert.ok(measureView, 'inner copy container measures natural height');
+  assert.equal(measureView.props.style.flexShrink, 0, 'measurement container never shrinks vertically');
+  measureView.props.onLayout({nativeEvent: {layout: {height: 365}}});
+  tree = h.render(() => tvHeroMod.TVFocusHero({entry: wideShort, stage: 'home'}));
+  assert.equal(descendants(tree).find(node => node.type === 'Lockup').props.size, 46, 'post-layout overflow steps wide title to compact size');
+  assert.equal(descendants(tree).find(node => node.type === 'Text' && (node.props.children === wideShort.overview || node.props.children?.[0] === wideShort.overview)).props.numberOfLines, 2);
+
+  // Clearlogo entry keeps its exact bounds (560x120 on Home) and non-shrinking slot.
+  const logoEntry = {id: 'logo-item', title: 'Dune', logo: {uri: 'https://example.test/logo.png', cacheKey: 'dune-logo'}, overview: 'Desert planet.'};
+  const logoTree = h.render(() => tvHeroMod.TVFocusHero({entry: logoEntry, stage: 'home'}));
+  const logoNode = descendants(logoTree).find(node => node.type === 'HeroTitleLogo');
+  assert.ok(logoNode, 'clearlogo entry still renders HeroTitleLogo');
+  assert.equal(logoNode.props.maxWidth, 560);
+  assert.equal(logoNode.props.maxHeight, 120);
+  assert.equal(logoNode.props.style.flexShrink, 0);
+  assert.equal(logoNode.props.lockupStyle.flexShrink, 0);
+});
+
+test('TV Home poster row metrics reserve the full 2-line poster caption height so prior-row year text never peeks above lower rails (BUG-024)', async () => {
+  const {homeRowsSpec} = await import('@portico/design');
+  const tvTheme = createTheme({isTV: true, width: 1920});
+  const phoneTheme = createTheme({isTV: false, width: 390});
+  const {homeRowMetrics} = await screenModule(new URL('../src-next/kit/home/metrics.ts', import.meta.url), {
+    react: {default: React},
+    '@portico/design': {homeRowsSpec},
+    '../cards': {wideDetailHeight: () => 0},
+    '../cards/caption-metrics': await import('../src-next/kit/cards/caption-metrics.ts'),
+    './HomeRows': {booksCardSize: () => ({width: 500, height: 196})},
+  });
+
+  const tvPoster = homeRowMetrics(tvTheme, {id: 'tense', artworkShape: 'poster'}, {ranked: false, cardScale: 1});
+  const expectedTwoLineCaption = cardCaptionHeight(tvTheme, 2);
+  assert.equal(expectedTwoLineCaption, 112, 'TV 2-line poster caption slot is 15 + 32*2 + 29 + 4 = 112px');
+  assert.equal(tvPoster.captionHeight, expectedTwoLineCaption, 'TV Home poster rows reserve both title lines + year so year text stays inside itemHeight');
+  assert.equal(tvPoster.itemHeight, tvPoster.itemWidth / tvTheme.spec.card.aspect.poster + expectedTwoLineCaption);
+  assert.ok(frameSpec.rhythm.rowSection.tv > 24, 'rowSection (44px) cleanly clears rowsTopBleed (24px) once cards stay inside itemHeight');
+
+  const tvSquare = homeRowMetrics(tvTheme, {id: 'albums', artworkShape: 'square'}, {ranked: false, cardScale: 1});
+  assert.equal(tvSquare.captionHeight, homeRowsSpec.caption.square.tv, 'TV square rows retain their 1-line caption height');
+
+  const phonePoster = homeRowMetrics(phoneTheme, {id: 'tense', artworkShape: 'poster'}, {ranked: false, cardScale: 1});
+  assert.equal(phonePoster.captionHeight, homeRowsSpec.caption.poster.touch + Math.ceil((phoneTheme.type.cardTitle.fontSize ?? 13) * 1.35), 'touch poster caption metrics stay unchanged');
 });

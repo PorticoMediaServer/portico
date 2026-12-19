@@ -97,6 +97,7 @@ export function HeroTitleLogo({
     tracking,
     variant,
     style: [{
+      flexShrink: 0,
       textAlign: resolvedAlign,
       textShadowColor: `${theme.colors.ink}B8`,
       textShadowOffset: {width: 0, height: 2},

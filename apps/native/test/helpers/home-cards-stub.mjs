@@ -1,3 +1,4 @@
+import {cardCaptionHeight} from '../../src-next/kit/cards/caption-metrics.ts';
 import {screenModule} from './screen-harness.mjs';
 
 /**
@@ -8,7 +9,7 @@ import {screenModule} from './screen-harness.mjs';
  */
 const rekey = key => key.replace(/^\.\.\/\.\.\/kit\//, '../');
 const defaults = {
-  '../cards/caption-metrics': {cardTitleLine: () => 18}, '../../platform/ArtworkPipeline': {ArtworkPlacementContext: {Provider: 'Provider'}},
+  '../cards/caption-metrics': {cardCaptionHeight, cardTitleLine: () => 18}, '../../platform/ArtworkPipeline': {ArtworkPlacementContext: {Provider: 'Provider'}},
   '../../platform/home-action-diagnostics': {homeActionDiagnostics: {action() {}}}, '../../../../../packages/client-core/src/server-clock': {serverNow: () => Date.now()},
 };
 
@@ -41,8 +42,8 @@ export async function withHomeCards(stubs, actualSpotlight = false) {
   // The mixes row moved into the kit: a test's stub for it (keyed from screens/home) also answers the pages' kit path.
   const mixesStub = stubs['../destinations/music/MusicMixesRow'] ?? {MusicMixesRow: 'MusicMixesRow'};
   const tvFocusHeroSpec = {
-    home: {height: 376, copyTop: 36, titleSize: 64, titleLineRatio: 1.06, titleGap: 14, eyebrowGap: 8, factsGap: 12, synopsisSize: 22, synopsisLineHeight: 30, synopsisGap: 18, copyWidth: 920, synopsisMaxWidth: 800},
-    discover: {height: 272, copyTop: 8, titleSize: 52, titleLineRatio: 1.06, titleGap: 10, eyebrowGap: 6, factsGap: 10, synopsisSize: 21, synopsisLineHeight: 28, synopsisGap: 14, copyWidth: 920, synopsisMaxWidth: 800},
+    home: {height: 376, copyTop: 36, copyBottom: 12, titleSize: 64, compactTitleSize: 46, titleLineRatio: 1.06, titleGap: 14, eyebrowGap: 8, factsGap: 12, synopsisSize: 22, synopsisLineHeight: 30, synopsisGap: 18, copyWidth: 920, synopsisMaxWidth: 800},
+    discover: {height: 272, copyTop: 8, copyBottom: 12, titleSize: 52, compactTitleSize: 38, titleLineRatio: 1.06, titleGap: 10, eyebrowGap: 6, factsGap: 10, synopsisSize: 21, synopsisLineHeight: 29, synopsisGap: 14, copyWidth: 920, synopsisMaxWidth: 800},
     backdropHeight: design.heroSpec.tvHome.artwork,
     topScrimHeight: 180,
     rowsTopBleed: 24,
