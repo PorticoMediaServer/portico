@@ -539,7 +539,8 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 			!r.Probe.OutputQuality[target.VideoCodec+":"+strconv.Itoa(target.BitDepth)] {
 			rateTarget.RateControl = "bitrate"
 		}
-		out.Video = append(out.Video, videoRateArgs(rateTarget, encoder, preset, threads)...)
+		cqpOnly := backend != BackendSoftware && r.Probe.CQPOnly(target.VideoCodec, target.BitDepth)
+		out.Video = append(out.Video, videoRateArgs(rateTarget, encoder, preset, threads, cqpOnly)...)
 		colour := videoColorArgs(target)
 		if native && r.ToneMap && backend == BackendVAAPI {
 			// VA-API's tone mapper writes BT.709 itself (matrix=bt709). Asking the

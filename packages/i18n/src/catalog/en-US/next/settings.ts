@@ -226,6 +226,8 @@ export const settingsMessages = {
   'next.settings.streaming.spaceMap': 'Map /transcode to a fast disk.',
   'next.settings.hardware.device.inUse': 'In use',
   'next.settings.hardware.device.ready': 'Ready',
+  'next.settings.hardware.device.checking': 'Checking',
+  'next.settings.hardware.device.unavailable': 'Unavailable',
   'next.settings.hardware.method.quick_sync': 'Quick Sync',
   'next.settings.hardware.method.nvenc': 'NVENC',
   'next.settings.hardware.method.vaapi': 'VA-API',

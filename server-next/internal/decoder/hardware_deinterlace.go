@@ -14,7 +14,7 @@ func nativeDeinterlace(backend HardwareBackend) string {
 	}[backend]
 }
 
-func (d *HardwareDetector) probeDeinterlace(ctx context.Context, executable string, spec backendSpec, backend HardwareBackend, device string, timeout time.Duration) bool {
+func (d *HardwareDetector) probeDeinterlace(ctx context.Context, executable string, spec backendSpec, backend HardwareBackend, device string, timeout time.Duration, cqpOnly bool) bool {
 	filter := nativeDeinterlace(backend)
 	if filter == "" {
 		return false
@@ -35,6 +35,9 @@ func (d *HardwareDetector) probeDeinterlace(ctx context.Context, executable stri
 			// executes the filter rather than bypassing progressive input.
 			args[i+1] = "setfield=tff," + args[i+1] + "," + filter
 		}
+	}
+	if cqpOnly {
+		args = probeArgsWithQuality(args, probeSpec.encoder)
 	}
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

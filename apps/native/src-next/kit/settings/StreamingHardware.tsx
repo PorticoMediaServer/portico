@@ -1,6 +1,6 @@
 import React from 'react';
 import {Text, View} from 'react-native';
-import {hardwareFaultText, hardwareFormatName, hardwareMethodName, hardwareToneMapping, type OwnerStreamingHardware} from '../../../../../packages/client-core/src/server-admin/streaming-hardware';
+import {hardwareDeviceStatus, hardwareFaultText, hardwareFormatName, hardwareMethodName, hardwareToneMapping, type OwnerStreamingHardware} from '../../../../../packages/client-core/src/server-admin/streaming-hardware';
 import {settingsRowIndex} from '../../../../../packages/client-core/src/presentation/settings-spec';
 import {serverNow} from '../../../../../packages/client-core/src/server-clock';
 import {defaultI18n} from '../../../../../packages/i18n/src';
@@ -24,8 +24,11 @@ export function StreamingHardware({hardware, testing, tested, disabled, onTest, 
   return <SectionCard label={t('next.settingsSpec.server.streaming.groups.3.title')}>
     {fault && <Banner placement="inline" variant="notice" tone="warning" icon="i-warn" message={fault}/>}
     {!!hardware.devices.length && <SectionCard label={label('streaming.hwDevices')}>
-      {hardware.devices.map(device => <SettingsRow key={device.id} label={device.name}
-        description={[hardwareMethodName(device.method, t), t(device.inUse ? 'next.settings.hardware.device.inUse' : 'next.settings.hardware.device.ready')].filter((fact): fact is string => !!fact)}/>)}
+      {hardware.devices.map(device => {
+        const status = hardwareDeviceStatus(device, hardware.checking || testing);
+        return <SettingsRow key={device.id} label={device.name}
+          description={[hardwareMethodName(device.method, t), t(status.labelId)].filter((fact): fact is string => !!fact)}/>;
+      })}
     </SectionCard>}
     {!!hardware.formats.length && <SectionCard label={label('streaming.hwFormats')}>
       <View testID="server-streaming-formats" style={{paddingHorizontal: theme.space.sm, paddingVertical: theme.space.xs}}>

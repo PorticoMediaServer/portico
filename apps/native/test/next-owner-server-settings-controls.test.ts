@@ -67,10 +67,15 @@ test('the hardware group draws the rebuilt report in shared words and runs its t
     '../../../../../packages/client-core/src/presentation/settings-spec': specification, '../controls': {Button: 'Button'}, '../shell': {SettingsRow: 'SettingsRow'}, '../frames': {SectionCard: 'SectionCard'}, '../overlays': {Banner: 'Banner'}, '../shell/visual': {alpha: (color: string) => color},
     '../theme': {useTheme: () => ({...theme, space: {xs: 4, sm: 8, hairline: 1}, baseRadii: {control: 8}})},
   });
-  const hardware = {checking: false, devices: [{id: 'opaque1', name: 'Measured GPU', method: 'vaapi', inUse: true, toneMappingWithMasteringData: true, toneMappingWithoutMasteringData: true, formats: []}],
+  const hardware = {checking: false, devices: [
+    {id: 'opaque1', name: 'Measured GPU', method: 'vaapi', inUse: true, toneMappingWithMasteringData: true, toneMappingWithoutMasteringData: true, formats: []},
+    {id: 'opaque2', name: 'Refused GPU', inUse: false, problem: 'Driver does not support any RC mode', toneMappingWithMasteringData: false, toneMappingWithoutMasteringData: false, formats: []},
+  ],
     formats: [{format: 'h264', decode: true, encode: false}], toneMappingWithMasteringData: true, toneMappingWithoutMasteringData: false, lastError: {reason: 'opaque_failure'}};
   const tree = host.render(() => module.StreamingHardware({hardware, disabled: false, testing: false, onTest: () => {tests++;}, t}));
   assert.ok(nodes(tree).some((node: {props: {label?: string}}) => node.props.label === 'Measured GPU'));
+  const refused = nodes(tree).find((node: {props: {label?: string}}) => node.props.label === 'Refused GPU');
+  assert.deepEqual(refused?.props.description, [t('next.settings.hardware.device.unavailable')]);
   assert.doesNotMatch(JSON.stringify(nodes(tree)), /opaque_failure/);
   const matrix = nodes(tree).find((node: any) => node.props.testID === 'server-streaming-formats');
   assert.ok(matrix);

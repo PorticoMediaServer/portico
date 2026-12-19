@@ -1,22 +1,12 @@
 import {serverNow} from '@core/server-clock.ts';
 import {defaultI18n, type MessageId} from '@i18n';
 import {codecName} from '@core/presentation/playback-info.ts';
+import {hardwareDeviceStatus, hardwareMethodName as sharedHardwareMethodName} from '@core/server-admin/streaming-hardware.ts';
 import type {SettingsTableRow} from '../../../kit/settings/SettingsTable';
 import type {SettingPresentation} from '../../../kit/settings';
 import type {HardwareSnapshot} from './hardware-source';
 
 const t = defaultI18n.t;
-
-/** The stable method tokens the server publishes for one adapter, in the
- * frame's own wording. An unknown token names nothing rather than showing code. */
-const methodNames: Readonly<Record<string, MessageId>> = {
-  quick_sync: 'next.settings.hardware.method.quick_sync',
-  nvenc: 'next.settings.hardware.method.nvenc',
-  vaapi: 'next.settings.hardware.method.vaapi',
-  amf: 'next.settings.hardware.method.amf',
-  videotoolbox: 'next.settings.hardware.method.videotoolbox',
-  rkmpp: 'next.settings.hardware.method.rkmpp',
-};
 
 /** The server's format names that are not plain codec names (decoder/hardware_facts.go). */
 const formatNames: Readonly<Record<string, MessageId>> = {hevc8: 'next.settings.hardware.format.hevc8', hevc10: 'next.settings.hardware.format.hevc10', mpeg2: 'next.settings.hardware.format.mpeg2'};
@@ -32,9 +22,10 @@ const reasonNames: Readonly<Record<string, MessageId>> = {
 };
 
 export function hardwareMethodName(method: string | undefined): string | undefined {
-  const name = method && methodNames[method];
-  return name ? t(name) : undefined;
+  return sharedHardwareMethodName(method, t);
 }
+
+export {hardwareDeviceStatus};
 
 /** What went wrong in one plain sentence, then the server's own remedy for this kind of install (HW-7);
  * a screen never keeps a second copy of the remedy. */

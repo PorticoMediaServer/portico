@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SettingsHardwareSource} from '../src/screens/settings/hardware/hardware-source.ts';
-import {hardwareRowState} from '../src/screens/settings/hardware/hardware-rows.ts';
+import {hardwareDeviceStatus, hardwareRowState} from '../src/screens/settings/hardware/hardware-rows.ts';
 
 // Streaming › Hardware on the rebuilt server (W2 F1, 16 Nov walk: the page asked the old server's
 // /v1/admin/playback/hardware and /v1/admin/transcode/capacity). Definition 12 rules 31 to 34.
@@ -40,4 +40,13 @@ test('Test hardware waits until the server has finished checking, then says what
     assert.equal(state.tested, 'problem');
     assert.match(hardwareRowState('streaming.hwError', state)?.displayValue ?? '', /Pass \/dev\/dri to the container\./);
   } finally {source.dispose();}
+});
+
+test('Failed hardware device reports Unavailable warning status rather than Ready', () => {
+  const failedDevice = {id: 'intel-0', name: 'Intel UHD Graphics 630', inUse: false, formats: [], problem: 'Driver does not support any RC mode', toneMappingWithMasteringData: false, toneMappingWithoutMasteringData: false};
+  assert.deepEqual(hardwareDeviceStatus(failedDevice, false), {kind: 'unavailable', tone: 'warn', labelId: 'next.settings.hardware.device.unavailable'});
+  assert.deepEqual(hardwareDeviceStatus({id: 'intel-0', name: 'Intel UHD Graphics 630', inUse: false, formats: [], toneMappingWithMasteringData: false, toneMappingWithoutMasteringData: false}, true),
+    {kind: 'checking', tone: 'quiet', labelId: 'next.settings.hardware.device.checking'});
+  assert.deepEqual(hardwareDeviceStatus({...failedDevice, method: 'vaapi', problem: undefined}, false),
+    {kind: 'ready', tone: 'quiet', labelId: 'next.settings.hardware.device.ready'});
 });
