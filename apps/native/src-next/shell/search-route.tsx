@@ -122,7 +122,12 @@ function SearchHost({entry, runtime}: {entry: Root; runtime: NativeShellRuntime}
   useEffect(() => {if (active.visible) entry.search.seed();}, [active.visible, entry]);
   const page = <SearchPageFor focusScope={entry.focusScope} destination={entry.search.source} activation={entry.search.activation} explore={entry.explore} onNow={entry.onNow} actions={entry.actions} selection={entry.selection} runtime={runtime}
     tvCopy={tvSearchCopy}/>;
-  if (Platform.isTV) return place(<CoveredLayer covered={!active.visible} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: active.visible || stacked ? 'flex' : 'none'}}>{page}</CoveredLayer>);
+  if (Platform.isTV) return place(
+    <View pointerEvents={active.visible ? 'auto' : 'none'} accessibilityElementsHidden={!active.visible} importantForAccessibility={active.visible ? 'auto' : 'no-hide-descendants'}
+      style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: active.visible || stacked ? 1 : 0, display: active.visible || stacked ? 'flex' : 'none'}}>
+      <CoveredLayer covered={!active.visible} style={{flex: 1}}>{page}</CoveredLayer>
+    </View>,
+  );
   return place(<View pointerEvents={active.visible ? 'auto' : 'none'} accessibilityElementsHidden={!active.visible} importantForAccessibility={active.visible ? 'auto' : 'no-hide-descendants'}
     style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: active.visible || stacked ? 'flex' : 'none'}}>
     {page}
@@ -135,7 +140,12 @@ function AllHost({entry, runtime, navigation, back}: {entry: All; runtime: Nativ
   useSyncExternalStore(navigation.subscribe, navigation.getSnapshot);
   const live = entry.current(), placeAll = useNativeStackPlacement(entry.route), stackedAll = useNativeStackHosted();
   const page = <AllPage focusScope={entry.focusScope} explore={entry.explore} runtime={runtime} visible={live} current={entry.current} onBack={back}/>;
-  if (Platform.isTV) return placeAll(<CoveredLayer covered={!live} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: live || stackedAll ? 'flex' : 'none'}}>{page}</CoveredLayer>);
+  if (Platform.isTV) return placeAll(
+    <View pointerEvents={live ? 'auto' : 'none'} accessibilityElementsHidden={!live} importantForAccessibility={live ? 'auto' : 'no-hide-descendants'}
+      style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: live || stackedAll ? 1 : 0, display: live || stackedAll ? 'flex' : 'none'}}>
+      <CoveredLayer covered={!live} style={{flex: 1}}>{page}</CoveredLayer>
+    </View>,
+  );
   return placeAll(<View pointerEvents={live ? 'auto' : 'none'} accessibilityElementsHidden={!live} importantForAccessibility={live ? 'auto' : 'no-hide-descendants'}
     style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: live || stackedAll ? 'flex' : 'none'}}>
     {page}
@@ -154,7 +164,10 @@ nativeShellRoutes.registerRoute('search-genres', createNativeSearchModule);
 const GenrePage = Platform.isTV ? TVGenreHost : GenreHost;
 function TVGenreHost(props: GenreBrowseProps) {
   const active = useSyncExternalStore(props.activation.subscribe, props.activation.getSnapshot).visible;
-  return <CoveredLayer covered={!active} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: active ? 'flex' : 'none'}}><TVGenreBrowsePage {...props}/></CoveredLayer>;
+  return <View pointerEvents={active ? 'auto' : 'none'} accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: active ? 1 : 0, display: active ? 'flex' : 'none'}}>
+    <CoveredLayer covered={!active} style={{flex: 1}}><TVGenreBrowsePage {...props}/></CoveredLayer>
+  </View>;
 }
 function GenreHost(props: GenreBrowseProps) {
   const active = useSyncExternalStore(props.activation.subscribe, props.activation.getSnapshot).visible;
