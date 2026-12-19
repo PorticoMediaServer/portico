@@ -116,7 +116,7 @@ function PersonHost({entry, runtime, back}: {entry: Entry; runtime: NativeShellR
     return () => clearTimeout(timer);
   }, [state.phase]);
   return place(<View pointerEvents={active.visible ? 'auto' : 'none'} accessibilityElementsHidden={!active.visible} importantForAccessibility={active.visible ? 'auto' : 'no-hide-descendants'}
-    style={{position: 'absolute', inset: 0, display: active.visible || stacked ? 'flex' : 'none'}}>
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: active.visible || stacked ? 'flex' : 'none'}}>
     {state.phase === 'ready' && state.page && entry.window && entry.actions && 'role' in state.group ? // The rebuilt page: phones and tablets (pages/touch/person), TV (pages/tv/person); the selection bar drawn here as the old
       // screen drew it.
       <><Page total={entry.allTotal} focusScope={entry.focusScope} page={state.page} role={state.group.role} collection={entry.window.collection}

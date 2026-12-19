@@ -38,6 +38,39 @@ export function currentCanvas(): CanvasMetrics {
   return cachedMetrics;
 }
 
+const CANVAS_MEASURE = Symbol('porticoCanvasMeasure');
+
+/**
+ * Converts a native view's `measureInWindow` coordinates from scaled physical-window dp back into
+ * the 1920×1080 television design canvas, matching `Dimensions` and `useWindowDimensions`.
+ * Without this, views measured via `measureInWindow` (notably `NativeWatchPicture` -> `Surface`)
+ * report half-size coordinates on a 960×540@2x Fire TV Stick and get scaled down a second time
+ * by `Canvas` into the top-left 960×540 quadrant.
+ */
+export function wrapCanvasMeasure<T>(node: T): T {
+  if (!node || typeof node !== 'object') return node;
+  const host = node as Record<PropertyKey, unknown> & {
+    measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+  };
+  if (typeof host.measureInWindow !== 'function' || host[CANVAS_MEASURE]) return node;
+  const original = host.measureInWindow;
+  try {
+    host.measureInWindow = function measureInWindowCanvas(
+      callback: (x: number, y: number, width: number, height: number) => void,
+    ) {
+      return original.call(this, (x, y, width, height) => {
+        const factor = currentCanvas().factor;
+        if (factor > 0 && factor !== 1) callback(x / factor, y / factor, width / factor, height / factor);
+        else callback(x, y, width, height);
+      });
+    };
+    host[CANVAS_MEASURE] = true;
+  } catch {
+    // Frozen or non-extensible host stub in tests.
+  }
+  return node;
+}
+
 /** Lays its children out on the design canvas and scales the result to fill the window. */
 export function Canvas({children}: {children?: React.ReactNode}): React.ReactElement {
   const {width, height, factor} = canvasFor(Vega.useWindowDimensions());

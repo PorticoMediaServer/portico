@@ -26,6 +26,8 @@ export type NativeWatchControlContext = Readonly<{
   paused: boolean;
   scrubbing: boolean;
   focusHeld: boolean;
+  /** Playback is in its terminal error state: Back exits the failed player instead of hiding only the bottom bar. */
+  failed?: boolean;
 }>;
 export type NativeWatchControlClock = Readonly<{
   now: () => number;
@@ -79,7 +81,8 @@ export class NativeWatchControls {
     const changed = fence ? !sameFence(this.state.fence, fence) : !!this.state.fence;
     if (this.hasSource && !changed && this.context.expanded === context.expanded && this.context.autoHide === context.autoHide
       && this.context.hiddenByPanel === context.hiddenByPanel && this.context.paused === context.paused
-      && this.context.scrubbing === context.scrubbing && this.context.focusHeld === context.focusHeld) return;
+      && this.context.scrubbing === context.scrubbing && this.context.focusHeld === context.focusHeld
+      && !!this.context.failed === !!context.failed) return;
     this.hasSource = true;
     const unpinned = !this.pinned();
     this.context = context;
@@ -265,7 +268,7 @@ export class NativeWatchControls {
     if (this.closePanel(fence)) return 'panel';
     // Back restores the host's own orientation first, on the same fence and route.
     if (this.fullWindowRequest) {this.releaseFullWindow(); this.reveal(fence); return 'full-window';}
-    if (this.state.visible) {this.cancel(); this.deadline = 0; this.hiddenByBack = true; this.publish({visible: false, focus: 'surface', hideReason: 'input'}); return 'controls';}
+    if (this.state.visible && !this.context.failed) {this.cancel(); this.deadline = 0; this.hiddenByBack = true; this.publish({visible: false, focus: 'surface', hideReason: 'input'}); return 'controls';}
     return 'player';
   }
   dispose(): void {

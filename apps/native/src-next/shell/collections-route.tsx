@@ -56,7 +56,7 @@ function RetainedCollections({pages, subscribe, context, runtime}: {pages: Reado
 function RetainedCollection({route, active, context, runtime}: {route: CollectionRoute; active: boolean; context: NativeShellBootstrapContext; runtime: NativeShellRuntime}) {
   const place = useNativeStackPlacement(route), stacked = useNativeStackHosted();
   return place(<CoveredLayer covered={!active}
-    style={{position: 'absolute', inset: 0, opacity: active || stacked ? 1 : 0}}>
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: active || stacked ? 1 : 0}}>
     <CollectionHost route={route} active={active} context={context} runtime={runtime}/>
   </CoveredLayer>);
 }

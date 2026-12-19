@@ -149,3 +149,17 @@ test('TV nested panel Back restores the actual parent row and its scroll before 
   assert.equal(controls.getSnapshot().returnTarget, undefined); assert.equal(controls.getSnapshot().panelReturning, false);
   controls.dispose();
 });
+
+test('Back on a failed TV playback closes any open panel first, then exits the failed player directly (BUG-081)', () => {
+  const controls = new NativeWatchControls(true);
+  const current = fence(1);
+  controls.source(current, {expanded: true, autoHide: false, hiddenByPanel: false, paused: false, scrubbing: false, focusHeld: false, failed: true});
+  assert.equal(controls.getSnapshot().visible, true);
+  controls.open('quality', current);
+  assert.equal(controls.back(current), 'panel');
+  assert.equal(controls.getSnapshot().panel, undefined);
+  assert.equal(controls.getSnapshot().panelReturning, true);
+  controls.panelExited(current, controls.getSnapshot().panelExitRevision!);
+  assert.equal(controls.back(current), 'player', 'with no panel open, Back exits the failed player instead of hiding only the bottom bar');
+  controls.dispose();
+});

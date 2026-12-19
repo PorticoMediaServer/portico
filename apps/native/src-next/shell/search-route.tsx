@@ -121,7 +121,7 @@ function SearchHost({entry, runtime}: {entry: Root; runtime: NativeShellRuntime}
   // visible; the controller seeds the draft, never a render-created request.
   useEffect(() => {if (active.visible) entry.search.seed();}, [active.visible, entry]);
   return place(<View pointerEvents={active.visible ? 'auto' : 'none'} accessibilityElementsHidden={!active.visible} importantForAccessibility={active.visible ? 'auto' : 'no-hide-descendants'}
-    style={{position: 'absolute', inset: 0, display: active.visible || stacked ? 'flex' : 'none'}}>
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: active.visible || stacked ? 'flex' : 'none'}}>
     <SearchPageFor focusScope={entry.focusScope} destination={entry.search.source} activation={entry.search.activation} explore={entry.explore} onNow={entry.onNow} actions={entry.actions} selection={entry.selection} runtime={runtime}
       tvCopy={tvSearchCopy}/>
   </View>);
@@ -133,7 +133,7 @@ function AllHost({entry, runtime, navigation, back}: {entry: All; runtime: Nativ
   useSyncExternalStore(navigation.subscribe, navigation.getSnapshot);
   const live = entry.current(), placeAll = useNativeStackPlacement(entry.route), stackedAll = useNativeStackHosted();
   return placeAll(<View pointerEvents={live ? 'auto' : 'none'} accessibilityElementsHidden={!live} importantForAccessibility={live ? 'auto' : 'no-hide-descendants'}
-    style={{position: 'absolute', inset: 0, display: live || stackedAll ? 'flex' : 'none'}}>
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: live || stackedAll ? 'flex' : 'none'}}>
     <AllPage focusScope={entry.focusScope} explore={entry.explore} runtime={runtime} visible={live} current={entry.current} onBack={back}/>
   </View>);
 }
@@ -150,12 +150,12 @@ nativeShellRoutes.registerRoute('search-genres', createNativeSearchModule);
 const GenrePage = Platform.isTV ? TVGenreHost : GenreHost;
 function TVGenreHost(props: GenreBrowseProps) {
   const active = useSyncExternalStore(props.activation.subscribe, props.activation.getSnapshot).visible;
-  return <CoveredLayer covered={!active} style={{position: 'absolute', inset: 0, display: active ? 'flex' : 'none'}}><TVGenreBrowsePage {...props}/></CoveredLayer>;
+  return <CoveredLayer covered={!active} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: active ? 'flex' : 'none'}}><TVGenreBrowsePage {...props}/></CoveredLayer>;
 }
 function GenreHost(props: GenreBrowseProps) {
   const active = useSyncExternalStore(props.activation.subscribe, props.activation.getSnapshot).visible;
   const place = useNativeStackPlacement(props.stackRoute), stacked = useNativeStackHosted();
-  return <>{place(<CoveredLayer covered={!active} style={{position: 'absolute', inset: 0, opacity: active || stacked ? 1 : 0}}>
+  return <>{place(<CoveredLayer covered={!active} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: active || stacked ? 1 : 0}}>
     <GenreBrowsePage {...props}/>
   </CoveredLayer>)}</>;
 }

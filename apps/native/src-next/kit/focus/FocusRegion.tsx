@@ -6,14 +6,15 @@ import type {FocusCell} from './cell-navigation';
 import {useHostRef} from './useHostRef';
 import {useLayerCovered} from './CoveredLayer';
 
-deferStartFocus(Platform?.OS === 'android');
+const platformOS = (): string | undefined => Platform?.OS as string | undefined;
+deferStartFocus(platformOS() === 'android' || platformOS() === 'kepler');
 const nativeHandle = createFocusHandleResolver((host: FocusHost) => findNodeHandle(host as View));
 // R1: a declared edge is real on Android TV. Android drops a next-focus aimed at a region's TVFocusGuideView (the guide
 // is often not focusable natively, e.g. after react-native-tvos's focus recovery), and plain geometry decides instead. So
 // there an edge names the region's entry leaf, the same view the guide would hand focus to, with the guide as fallback.
 // The control re-reads the leaf when that region changes or focus moves within it (its remembered child), so Right from
 // the rail returns to where focus was on the page, as the guide's memory does. tvOS keeps the guide.
-const edgesToLeaves = () => Platform?.OS === 'android' && !!Platform.isTV;
+const edgesToLeaves = () => (platformOS() === 'android' || platformOS() === 'kepler') && !!Platform.isTV;
 
 const RegistryContext = createContext<FocusRegistry | null>(null);
 const RegionContext = createContext<string | undefined>(undefined);

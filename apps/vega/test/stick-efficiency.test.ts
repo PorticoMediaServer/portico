@@ -6,7 +6,7 @@ import {numberAt, parseMedia, segmentAtDate} from '../src/bridge/hls-playlist.ts
 import {displayAt, NOTHING, parseCueDocument} from '../src/bridge/subtitle-cues.ts';
 import {createRemoteEventMultiplexer, createRemoteEventTranslator, type RawRemoteEvent, type TVRemoteEvent} from '../src/shims/tv-events.ts';
 import {typingEnded, typingStarted} from '../src/shims/typing.ts';
-import {currentCanvas} from '../src/shims/canvas.tsx';
+import {currentCanvas, wrapCanvasMeasure} from '../src/shims/canvas.tsx';
 import {BackHandler, Dimensions} from './stubs/kepler.mjs';
 import {KeplerFileSystem} from './stubs/files.mjs';
 import {emitNetwork} from './stubs/netmgr.mjs';
@@ -445,6 +445,26 @@ test('currentCanvas caches metrics while window dimensions are unchanged and rec
   const third = currentCanvas();
   assert.notEqual(third, first);
   assert.equal(third.scale, 2);
+});
+
+test('wrapCanvasMeasure converts measureInWindow from scaled window dp back to 1920x1080 canvas points once', () => {
+  Dimensions.window = {width: 960, height: 540, scale: 2, fontScale: 1};
+  const host = {
+    measureInWindow(cb: (x: number, y: number, w: number, h: number) => void) {
+      cb(10, 20, 960, 540);
+    },
+  };
+  wrapCanvasMeasure(host);
+  // Wrapping the same host twice must remain idempotent (never double-divide).
+  wrapCanvasMeasure(host);
+  let measured: number[] = [];
+  host.measureInWindow((x, y, w, h) => { measured = [x, y, w, h]; });
+  assert.deepEqual(measured, [20, 40, 1920, 1080]);
+
+  // At 1:1 native 1080p window (factor === 1), coordinates pass through unchanged.
+  Dimensions.window = {width: 1920, height: 1080, scale: 1, fontScale: 1};
+  host.measureInWindow((x, y, w, h) => { measured = [x, y, w, h]; });
+  assert.deepEqual(measured, [10, 20, 960, 540]);
 });
 
 test('PorticoNetwork caches its path HMAC key across repeated NetInfo updates without re-reading storage', async () => {

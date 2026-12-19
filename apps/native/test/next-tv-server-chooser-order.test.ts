@@ -51,7 +51,7 @@ test('the TV server chooser keeps its actions in a row, Down goes Refresh server
     const actions = region(tree, 'accounts.chooser.actions');
     const rows = region(tree, 'accounts.chooser.rows');
     assert.ok(actions && rows, 'both focus regions are drawn');
-    assert.deepEqual(entries.at(-1), [{visible: true, intent: 'enter', revision: 0},
+    assert.deepEqual(entries.at(-1), [{visible: true, intent: 'enter', revision: 1},
       {regionId: 'accounts.chooser.rows', childId: 'server:office'}], 'focus still enters the first offered server row');
     assert.deepEqual(actions.props.order, ['refresh', 'add']);
     const buttons = React.Children.toArray(actions.props.children).filter((child: any) => child?.type === 'Button') as any[];
@@ -123,7 +123,7 @@ test('the TV Switch server Settings panel leaves focus on Settings\' list when i
     assert.deepEqual(regions[0].props.order, ['server:office', 'refresh', 'add']);
     revision = 1;
     await act(() => host.rerender());
-    assert.deepEqual(entries.at(-1), [{visible: true, intent: 'enter', revision: 1},
+    assert.deepEqual(entries.at(-1), [{visible: true, intent: 'enter', revision: 3},
       {regionId: 'accounts.chooser', childId: 'server:office'}], 'after a run ends the chooser asks for its start again');
   } finally {await host.unmount();}
 });

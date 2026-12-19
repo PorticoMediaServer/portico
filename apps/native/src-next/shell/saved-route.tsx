@@ -156,7 +156,7 @@ function SavedResourceHost({context, entry, route, runtime, libraries, back, cha
 
 function SavedRoutesCanvas({children}: {children: React.ReactNode}) {
   const theme = useTheme(), window = useWindowDimensions(), layout = shellLayout(window.width, window.height, theme.isTV);
-  return <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+  return <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     {theme.isTV ? <View pointerEvents="box-none" style={{position: 'absolute', left: layout.left, top: layout.top, width: layout.width, height: layout.height,
       transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>{children}</View> : children}
   </View>;
@@ -183,7 +183,7 @@ function SavedRouteHost({entry, runtime, libraries, open, back, changed, showOnH
       ? <SavedListPage {...common} route={route as NativeSavedListRoute} actions={entry.view.actions} back={back} selection={entry.view.selection}/>
       : <SavedResourceHost context={context} entry={entry} route={route} runtime={runtime} libraries={libraries} back={back} changed={changed} showOnHome={showOnHome} openInLibrary={openInLibrary}/>;
   return place(<View pointerEvents={active.visible ? 'auto' : 'none'} accessibilityElementsHidden={!active.visible} importantForAccessibility={active.visible ? 'auto' : 'no-hide-descendants'}
-    style={{position: 'absolute', inset: 0, backgroundColor: 'transparent'}}>{body}</View>);
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'transparent'}}>{body}</View>);
 }
 
 // The phone hub is the only destination this family registers; the TV landing

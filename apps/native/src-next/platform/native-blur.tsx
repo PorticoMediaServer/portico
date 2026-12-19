@@ -35,9 +35,9 @@ export function appleMaterialFor(amount: number | undefined, style: string | und
  *   the caller's style because the pinned 4.4.1 bridge gates system-material enums
  *   with `!TARGET_OS_TV` (`ios/BlurView.mm:142`). */
 export const BlurView = forwardRef<View, BlurViewProps>(function BlurView(props, ref) {
-  // Lite (performance) and Android draw a translucent surface instead of a live blur.
+  // Lite (performance) and non-Apple platforms (Android, Vega/Kepler, web) draw a translucent surface instead of a live blur.
   const lite = useSyncExternalStore(subscribeLiteEffects, getLiteEffects, getLiteEffects);
-  if (Platform.OS === 'android' || lite) {
+  if (Platform.OS !== 'ios' || lite) {
     const fallback = (props as {reducedTransparencyFallbackColor?: string}).reducedTransparencyFallbackColor || DEFAULT_TRANSLUCENT_FALLBACK;
     return <View ref={ref} pointerEvents={props.pointerEvents} style={[props.style, {backgroundColor: fallback}]}>{props.children}</View>;
   }

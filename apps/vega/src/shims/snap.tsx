@@ -1,6 +1,7 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {createContext, forwardRef, useCallback, useContext, useMemo, useRef} from 'react';
 import {animations} from './motion';
+import {wrapCanvasMeasure} from './canvas';
 
 /**
  * The Apple TV build's focus-following scroll, which the shared rows and pages ask for with
@@ -98,9 +99,10 @@ const SnapScroll = forwardRef<ScrollNode, ScrollProps>(function SnapScroll(
   }), [parent, along]);
   scroller.padding = snapToItemPadding ?? 0;
   const attach = useCallback((value: ScrollNode | null) => {
-    node.current = value;
-    if (typeof forwarded === 'function') forwarded(value);
-    else if (forwarded) forwarded.current = value;
+    const target = value ? wrapCanvasMeasure(value) : null;
+    node.current = target;
+    if (typeof forwarded === 'function') forwarded(target);
+    else if (forwarded) forwarded.current = target;
   }, [forwarded]);
   const laidOut = useCallback<NonNullable<ScrollProps['onLayout']>>(event => {
     const {width, height} = event.nativeEvent.layout;
@@ -121,7 +123,12 @@ const SnapScroll = forwardRef<ScrollNode, ScrollProps>(function SnapScroll(
 const snaps = (props: {snapToAlignment?: unknown}): boolean => props.snapToAlignment === 'item';
 
 const ScrollViewShim = forwardRef<ScrollNode, ScrollProps>(function ScrollView(props, ref) {
-  return snaps(props) ? <SnapScroll ref={ref} {...props} /> : <Vega.ScrollView ref={ref} {...(props as React.ComponentProps<typeof Vega.ScrollView>)} />;
+  const attach = useCallback((value: ScrollNode | null) => {
+    const target = value ? wrapCanvasMeasure(value) : null;
+    if (typeof ref === 'function') ref(target);
+    else if (ref) (ref as {current: ScrollNode | null}).current = target;
+  }, [ref]);
+  return snaps(props) ? <SnapScroll ref={ref} {...props} /> : <Vega.ScrollView ref={ref ? attach : undefined} {...(props as React.ComponentProps<typeof Vega.ScrollView>)} />;
 });
 export const ScrollView = ScrollViewShim as unknown as React.ForwardRefExoticComponent<ScrollProps & React.RefAttributes<Vega.ScrollView>>;
 export type ScrollView = Vega.ScrollView;
@@ -144,16 +151,22 @@ const Marked = forwardRef<ViewNode, ViewProps>(function Marked({scrollSnapOffset
   const node = useRef<Host | null>(null);
   const mark = useMemo<Mark>(() => ({parent, scroller, node, offset: scrollSnapOffset, align: scrollSnapAlign}), [parent, scroller, scrollSnapOffset, scrollSnapAlign]);
   const attach = useCallback((value: ViewNode | null) => {
-    node.current = value as unknown as Host | null;
-    if (typeof forwarded === 'function') forwarded(value);
-    else if (forwarded) forwarded.current = value;
+    const target = value ? wrapCanvasMeasure(value) : null;
+    node.current = target as unknown as Host | null;
+    if (typeof forwarded === 'function') forwarded(target);
+    else if (forwarded) forwarded.current = target;
   }, [forwarded]);
   // Not collapsable: the view has to exist to be measured, whatever its style.
   return <MarkContext.Provider value={mark}><Vega.View ref={attach} collapsable={false} {...props} /></MarkContext.Provider>;
 });
 
 const ViewShim = forwardRef<ViewNode, ViewProps>(function View(props, ref) {
-  return props.scrollSnapOffset === undefined && props.scrollSnapAlign === undefined ? <Vega.View ref={ref} {...props} /> : <Marked ref={ref} {...props} />;
+  const attach = useCallback((value: ViewNode | null) => {
+    const target = value ? wrapCanvasMeasure(value) : null;
+    if (typeof ref === 'function') ref(target);
+    else if (ref) (ref as {current: ViewNode | null}).current = target;
+  }, [ref]);
+  return props.scrollSnapOffset === undefined && props.scrollSnapAlign === undefined ? <Vega.View ref={ref ? attach : undefined} {...props} /> : <Marked ref={ref} {...props} />;
 });
 export const View = ViewShim as unknown as typeof Vega.View;
 export type View = Vega.View;

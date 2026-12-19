@@ -47,7 +47,7 @@ export function createNativeHomeSeeAllRenderer(context: NativeShellBootstrapCont
 function HomeRowsCanvas({children}: {children: React.ReactNode}) {
   const theme = useTheme(), window = useWindowDimensions();
   const layout = shellLayout(window.width, window.height, theme.isTV);
-  return <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+  return <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     {theme.isTV ? <View pointerEvents="box-none" style={{position: 'absolute', left: layout.left, top: layout.top, width: layout.width, height: layout.height,
       transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>{children}</View> : children}
   </View>;
@@ -180,7 +180,7 @@ function RetainedHomeRow({source, runtime, active, onBack, onPlay, onOpen, onPla
   useEffect(() => () => {toastOpening.current++;}, []);
   const [filters, setFilters] = useState(false);
   return place(<CoveredLayer covered={!active}
-    style={{position: 'absolute', inset: 0, opacity: active || stacked ? 1 : 0}}>
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: active || stacked ? 1 : 0}}>
     <Page libraryId={source.route.destination.libraryId} controller={source.controller} runtime={runtime} active={active && !filters} onBack={onBack} onPlay={onPlay} onOpen={onOpen} onPlayEntry={onPlayEntry}
       onMenu={(entry, anchor) => source.actions.menu(entry, anchor, undefined, recommendation ? [{id: 'not-interested', label: defaultI18n.t('entry.notInterested'), icon: 'i-eyeoff', onSelect: () => {
         const opening = ++toastOpening.current;
