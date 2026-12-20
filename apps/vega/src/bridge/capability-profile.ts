@@ -140,10 +140,10 @@ function vegaDocument(
       }
     : fallback;
   const settings = {engine: 'automatic' as const, overrides};
-  const baseDisplay = asked ? (probed?.display ?? {dynamicRanges: ['sdr']}) : {dynamicRanges: ['sdr']};
+  const baseDisplay = asked ? (probed?.display ?? {dynamicRanges: ['sdr' as const]}) : {dynamicRanges: ['sdr' as const]};
   const stamped = withViewerSettings({
     ...declared,
-    display: overrides?.disableHdr === true ? {...baseDisplay, dynamicRanges: ['sdr']} : baseDisplay,
+    display: overrides?.disableHdr === true ? {...baseDisplay, dynamicRanges: ['sdr' as const]} : baseDisplay,
     audioOutput: asked ? (probed?.audioOutput ?? {maxChannels: 2}) : {maxChannels: 2},
     ...(asked
       ? (typeof probed?.maxBitrateBps === 'number' ? {maxBitrateBps: probed.maxBitrateBps} : {})

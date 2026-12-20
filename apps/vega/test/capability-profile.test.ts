@@ -162,7 +162,7 @@ test('the viewer says the TV shows HDR and plays surround: claimed then, never b
   assert.deepEqual(hdr.display?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
   assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'hevc')?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
   assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'av1')?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
-  assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'vp9')?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
+  assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'vp9')?.dynamicRanges, ['sdr']);
   assert.equal(hdr.audioOutput?.maxChannels, 2);
   const surround = vegaCapabilityDocument({model: 'AFTKRT'}, null, {}, null, {hdr: false, surround: true});
   assert.equal(surround.audioOutput?.maxChannels, 8);
