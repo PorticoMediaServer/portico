@@ -8,15 +8,15 @@ import "log"
 const nearEOFTailSeconds = 2.0
 
 // isNearEOFSlot reports whether starting a producer window at from lands in the
-// terminal near-EOF slot of a multi-segment stream. Segment 0 is never treated as
-// near-EOF so genuinely unreadable short titles still fail normally.
+// terminal near-EOF slot of a multi-segment stream. Short clips (<3 segments) and
+// segment 0 are never treated as near-EOF so real failures are never hidden.
 func isNearEOFSlot(duration float64, from int, timeline *copyTimeline) bool {
 	if from <= 0 || duration <= 0 {
 		return false
 	}
 	if timeline != nil {
 		count := timeline.count()
-		if count <= 1 {
+		if count < 3 {
 			return false
 		}
 		if from >= count-1 {
@@ -25,7 +25,7 @@ func isNearEOFSlot(duration float64, from int, timeline *copyTimeline) bool {
 		return duration-timeline.Boundaries[from] <= HLSSegmentSeconds+nearEOFTailSeconds
 	}
 	count := hlsSegmentCount(duration)
-	if count <= 1 {
+	if count < 3 {
 		return false
 	}
 	if from >= count-1 {

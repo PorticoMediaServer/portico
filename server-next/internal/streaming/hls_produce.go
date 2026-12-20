@@ -771,7 +771,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		if refused := (*notStarted)(nil); errors.As(e, &refused) {
 			code = FailureNotStarted
 		}
-		if code == FailureConverter && grid && isNearEOFSlot(duration, from, timeline) && highestProducedSegment(dir, from) < from {
+		if code == FailureConverter && grid && isNearEOFSlot(duration, from, timeline) && highestProducedSegment(dir, from) < from && strings.TrimSpace(diagnostic) == "" {
 			if h.finishNearEOFEmptyRun(id, dir, owned, delivery, timeline, from) {
 				return
 			}

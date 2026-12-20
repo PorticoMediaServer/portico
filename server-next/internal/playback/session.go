@@ -457,10 +457,11 @@ func (s *Service) Report(ctx context.Context, id string, v db.Viewer, signInID i
 		s.Save(ctx, db.User, id)
 		return out, nil
 	}
-	// Guard against out-of-order / stale pre-EOF progress reports arriving right after
-	// natural EOF (StateEnded) and overwriting the completed position with an earlier spot.
+	// Guard against out-of-order / stale pre-EOF progress reports arriving within a short
+	// race window right after natural EOF (StateEnded) and overwriting the completed position.
 	if sess.endedReported && r.State != StateEnded {
-		if r.State != StatePlaying || (r.PositionMs < sess.PositionMs && r.PlayedMs <= sess.playedMs && now.Sub(sess.endedReportedAt) < 5*time.Second) {
+		withinGrace := now.Sub(sess.endedReportedAt) < 10*time.Second
+		if withinGrace && (r.State != StatePlaying || (r.PositionMs < sess.PositionMs && r.PlayedMs <= sess.playedMs)) {
 			sess.LeaseUntil = now.Add(lease)
 			out := sess.Session
 			s.mu.Unlock()
@@ -666,10 +667,11 @@ func (s *Service) Stop(ctx context.Context, id string, userID, signInID int64, p
 	}
 	if own && positionMs != nil {
 		pos := *positionMs
-		if sess.endedReported && pos < sess.PositionMs {
+		now := s.now()
+		if sess.endedReported && now.Sub(sess.endedReportedAt) < 10*time.Second && pos < sess.PositionMs {
 			pos = sess.PositionMs
 		}
-		s.sampleLocked(sess, pos, sess.playedMs, s.now())
+		s.sampleLocked(sess, pos, sess.playedMs, now)
 	}
 	s.endLocked(sess, reason, "")
 	s.mu.Unlock()
