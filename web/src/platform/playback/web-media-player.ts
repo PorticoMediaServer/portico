@@ -22,7 +22,7 @@
  * - Everything DOM- or hls.js-shaped is behind small interfaces so the port is tested with fakes.
  */
 import {airPlaySources, wirelessPlayback, type AirPlaySource} from './airplay.ts';
-import {probeMediaUrl, type MediaProbeInit, type MediaProbeResponse} from '@core/playback-v1/http.ts';
+import {probeMediaStatus, type MediaProbeInit, type MediaProbeResponse} from '@core/playback-v1/http.ts';
 import type {MediaPlayer, PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '@core/playback-v1/index.ts';
 import {channelMediaTime, channelSourceTime, type DatedFragment} from '@core/playback/channel-clock.ts';
 
@@ -998,8 +998,7 @@ export class WebMediaPlayer implements MediaPlayer {
     const serial = this.loadSerial;
     if (this.errorProbe?.serial === serial) return;
     const url = this.video.src || (this.source ? this.resolve(this.source.url) : '');
-    const fetcher: ProbeFetch | undefined = this.options.probeFetch ?? probeMediaUrl;
-    if (!url || !fetcher) { this.fail('source_not_supported', detail); return; }
+    if (!url) { this.fail('source_not_supported', detail); return; }
     this.abortErrorProbe();
     const abort = typeof AbortController === 'function' ? new AbortController() : undefined;
     let settled = false;
@@ -1022,19 +1021,8 @@ export class WebMediaPlayer implements MediaPlayer {
       finish(retryNetwork);
     }, CODE4_PROBE_TIMEOUT_MS);
     const isPlaylist = this.source?.mode !== 'direct' || /\.m3u8(?:$|\?)/i.test(url);
-    const init: Parameters<ProbeFetch>[1] = {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      ...(isPlaylist ? {} : {headers: {Range: 'bytes=0-1'}}),
-      ...(abort ? {signal: abort.signal} : {}),
-    };
-    let request: Promise<ProbeFetchResponse>;
-    try { request = Promise.resolve(fetcher(url, init)); } catch (err) { request = Promise.reject(err); }
-    void request.then(
-      response => {
-        try { void response.body?.cancel?.(); } catch { /* ignore body cancel errors */ }
-        const status = response.status;
+    void probeMediaStatus(url, {isPlaylist, signal: abort?.signal, transport: this.options.probeFetch}).then(
+      status => {
         finish(() => {
           if (status === 408 || status === 429 || status >= 500) { retryNetwork(); return; }
           if (REFUSED.includes(status)) { this.fail('stream_gone', `HTTP ${status}`); return; }
