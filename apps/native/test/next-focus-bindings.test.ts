@@ -490,3 +490,33 @@ test('BUG-063: tvOS entryPolicy=entry FocusRegion without destinations always se
     await vRoot.unmount();
   }
 });
+
+test('Wave 4 Android P1-2: horizontal shelf self-clamps unresolved/disabled vertical edges and bridges to live lower shelf instead of escaping to TVRail', async () => {
+  const {mod, contexts} = await focusModule(true, 'android'), registry = registryModule.createFocusRegistry();
+  contexts[0]!.current = registry;
+  contexts[1]!.current = 'row-popular';
+  registry.attachRegion('rail', {nativeTag: 201, requestTVFocus() {}} as Host);
+  registry.configure({id: 'row-popular', orientation: 'horizontal', order: ['card-0'], edges: {left: 'rail', down: 'row-recent'}});
+  const card0 = {nativeTag: 301, requestTVFocus() {}} as Host;
+  let bound: any;
+  const driver = createFabricHookHost(() => {bound = mod.useFocusTarget({focusId: 'card-0'});});
+  await driver.mount();
+  try {
+    bound.ref(card0); await driver.flush();
+    assert.equal(bound.nextFocusLeft, 201, 'Left still targets rail');
+    assert.equal(bound.nextFocusDown, 301, 'unmounted lower shelf self-clamps Down on Android TV instead of leaving View.NO_ID to escape to TVRail');
+
+    // Disabled lower shelf with a mounted guide host must NOT be targeted as nextFocusDown.
+    registry.configure({id: 'row-recent', orientation: 'horizontal', order: ['r-0'], enabled: false, edges: {down: 'customize'}});
+    registry.attachRegion('row-recent', {nativeTag: 401, requestTVFocus() {}} as Host);
+    await driver.flush();
+    assert.equal(bound.nextFocusDown, 301, 'disabled lower shelf is never targeted; stays self-clamped until enabled or bridged');
+
+    // Once row-recent mounts its enabled leaf, nextFocusDown binds directly to that leaf handle.
+    const recentCard = {nativeTag: 402, requestTVFocus() {}} as Host;
+    registry.configure({id: 'row-recent', orientation: 'horizontal', order: ['r-0'], enabled: true, edges: {down: 'customize'}});
+    registry.attach({regionId: 'row-recent', childId: 'r-0'}, recentCard);
+    await driver.flush();
+    assert.equal(bound.nextFocusDown, 402, 'enabled lower shelf leaf becomes nextFocusDown target');
+  } finally {await driver.unmount();}
+});

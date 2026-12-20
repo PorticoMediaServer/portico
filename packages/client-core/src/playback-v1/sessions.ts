@@ -491,7 +491,7 @@ export class PlaybackSessionController {
   }
 
   /** Adopt a server session (a start, a change, a re-read): load a new presentation's address. */
-  private adopt(session: Session, autoplay: boolean, startPositionMs?: number) {
+  private adopt(session: Session, autoplay?: boolean, startPositionMs?: number) {
     if (this.disposed || (this.gate.value !== undefined && session.presentation.generation < this.gate.value)) return;
     if (session.state === 'ended') { this.publish({session}); void this.serverEnded(session.end ?? {reason: 'stopped'}); return; }
     const fresh = this.gate.advance(session.presentation.generation);
@@ -499,7 +499,7 @@ export class PlaybackSessionController {
     this.publish({session, phase: 'active', ended: undefined, error: undefined});
     if (!fresh) return;
     this.reporter.setGeneration(session.presentation.generation);
-    this.loadMedia(session, autoplay, startPositionMs);
+    this.loadMedia(session, autoplay ?? this.autoplay(session), startPositionMs);
   }
 
   private loadMedia(session: Session, autoplay: boolean, startPositionMs?: number) {
@@ -697,7 +697,7 @@ export class PlaybackSessionController {
         // where the picture is now, not where it was when the change was asked for.
         const now = this.player.observe();
         const resume = !change.seek && this.gate.accepts(now.generation) && now.state !== 'idle' && now.state !== 'error' && !(now.state === 'buffering' && now.positionMs === 0 && (this.heardMs ?? updated.presentation.startPositionMs) > 0) ? now.positionMs : undefined;
-        this.adopt(updated, this.autoplay(updated), resume);
+        this.adopt(updated, undefined, resume);
         return updated;
       } catch (e) {
         if (!owns()) {if (context) check();return undefined;}

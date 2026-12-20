@@ -70,15 +70,27 @@ class PorticoLibassController(
 
   data class ParsedAssChunk(val chunk: ByteArray, val startTimeMs: Long, val durationMs: Long)
 
+  private data class ExtractedAssChunk(
+    val chunkId: Long,
+    val chunk: ByteArray,
+    val startMs: Long,
+    val durationMs: Long,
+    val contentHash: Int,
+  )
+
   private class EmbeddedTrackBuffer(
     val key: EmbeddedTrackKey,
     var codecPrivate: ByteArray?,
+    val extractedChunks: ArrayList<ExtractedAssChunk> = ArrayList(),
+    val extractedDedupeKeys: HashSet<Long> = HashSet(),
   )
 
   private data class PendingCueChunk(
+    val id: Long,
     val trackKey: EmbeddedTrackKey,
     val chunk: ByteArray,
     val durationMs: Long,
+    @Volatile var extractedStartMs: Long = C.TIME_UNSET,
   )
 
   private val ownedExecutor: ExecutorService? = if (workerExecutor == null) {
@@ -119,9 +131,23 @@ class PorticoLibassController(
   private var embeddedOrdinalCounter = 0
 
   // Bounded LRU-like map from parser-issued chunkId -> raw Matroska ASS chunk + duration.
-  // Entries are consumed at playback time when Media3 delivers CueGroup.presentationTimeUs.
+  // Populated at extraction time and timestamped synchronously when Media3 emits the transcoded
+  // sample's real `timeUs` (with `onPlaybackCues` as a fallback when no extractor wrapper is used).
   private val pendingCueChunks = LinkedHashMap<Long, PendingCueChunk>(256, 0.75f, false)
   private val nextCueChunkId = AtomicLong(1L)
+
+  // Per-active-track-epoch deduplication so overlapping cues never re-feed with shifted
+  // presentation times and MKVs with duplicate/zero ReadOrder never have cues dropped by libass.
+  private val fedChunkIds = HashSet<Long>()
+  private val usedReadOrders = HashSet<Int>()
+  private var nextSyntheticReadOrder = 0
+  private var activeCodecPrivateLoaded = false
+
+  // Thread-local staging queue connecting PorticoLibassSubtitleParser.parse() to the synchronous
+  // delegate TrackOutput.sampleMetadata(sampleTimeUs, ...) call inside SubtitleTranscodingTrackOutput.
+  private val stagedExtractedChunkIds = object : ThreadLocal<ArrayDeque<Long>>() {
+    override fun initialValue(): ArrayDeque<Long> = ArrayDeque(2)
+  }
 
   private val fetchGeneration = AtomicInteger(0)
 
@@ -353,6 +379,7 @@ class PorticoLibassController(
     val codecPrivate = extractCodecPrivate(format.initializationData)
     val result: Pair<EmbeddedTrackKey, Boolean> = synchronized(stateLock) {
       val existing = findMatchingRegisteredTrackLocked(format)
+      val hadCodecPrivate = existing?.codecPrivate?.isNotEmpty() == true
       val key = existing?.key ?: EmbeddedTrackKey.fromFormat(format, embeddedOrdinalCounter++)
       if (existing != null) {
         if (codecPrivate != null) existing.codecPrivate = codecPrivate
@@ -366,7 +393,7 @@ class PorticoLibassController(
         if (activeEmbeddedKey == null && pendingFormat != null && findEmbeddedBufferLocked(pendingFormat)?.key == key) {
           activeEmbeddedKey = key
         }
-        if (activeEmbeddedKey == key) {
+        if (activeEmbeddedKey == key && (!loaded || (!activeCodecPrivateLoaded && !hadCodecPrivate && codecPrivate != null && codecPrivate.isNotEmpty()))) {
           shouldInit = true
         }
       }
@@ -381,8 +408,7 @@ class PorticoLibassController(
 
   /**
    * Stores a raw Matroska ASS/SSA dialogue chunk parsed by [PorticoLibassSubtitleParser] and
-   * returns a unique ID carried inside Media3's cue pipeline until [onPlaybackCues] receives the
-   * sample's real presentation timestamp (`CueGroup.presentationTimeUs`).
+   * returns a unique ID carried inside Media3's cue pipeline.
    */
   fun registerPendingCueChunk(trackKey: EmbeddedTrackKey, chunk: ByteArray, durationMs: Long): Long {
     val id = nextCueChunkId.getAndIncrement()
@@ -394,9 +420,85 @@ class PorticoLibassController(
           oldest.remove()
         }
       }
-      pendingCueChunks[id] = PendingCueChunk(trackKey, chunk, durationMs)
+      pendingCueChunks[id] = PendingCueChunk(id, trackKey, chunk, durationMs)
     }
     return id
+  }
+
+  /**
+   * Stages [chunkId] on the current extractor thread immediately before
+   * `SubtitleTranscodingTrackOutput` writes the transcoded sample to its delegate `TrackOutput`.
+   */
+  fun stageExtractedChunk(chunkId: Long) {
+    stagedExtractedChunkIds.get()?.addLast(chunkId)
+  }
+
+  /** Removes [chunkId] from the current thread's staging queue if it was not consumed. */
+  fun unstageExtractedChunk(chunkId: Long) {
+    val queue = stagedExtractedChunkIds.get() ?: return
+    if (queue.isNotEmpty() && queue.last() == chunkId) {
+      queue.removeLast()
+    } else {
+      queue.remove(chunkId)
+    }
+  }
+
+  /**
+   * Captures Media3's real extraction-time [sampleTimeUs] for the ASS chunk(s) just emitted by
+   * [PorticoLibassSubtitleParser] on the current extractor thread, buffers them on the track, and
+   * feeds them directly into `libass` when that embedded track is active.
+   */
+  fun commitExtractedSampleTime(sampleTimeUs: Long) {
+    val queue = stagedExtractedChunkIds.get() ?: return
+    if (queue.isEmpty()) return
+    val chunkId = queue.removeFirst()
+    if (sampleTimeUs == C.TIME_UNSET) return
+    val startMs = (sampleTimeUs / 1000L).coerceAtLeast(0L)
+
+    val feedSpec: Pair<PendingCueChunk, Int>? = synchronized(stateLock) {
+      if (released) return
+      val pending = pendingCueChunks[chunkId] ?: return
+      pending.extractedStartMs = startMs
+      val buffer = embeddedTracks[pending.trackKey]
+      if (buffer != null && pending.chunk.isNotEmpty()) {
+        val contentHash = pending.chunk.contentHashCode()
+        val dedupeKey = (startMs shl 20) xor (pending.durationMs shl 8) xor contentHash.toLong()
+        if (buffer.extractedDedupeKeys.add(dedupeKey)) {
+          if (buffer.extractedChunks.size >= MAX_PENDING_CUE_CHUNKS) {
+            val removed = buffer.extractedChunks.removeAt(0)
+            val removedKey = (removed.startMs shl 20) xor (removed.durationMs shl 8) xor removed.contentHash.toLong()
+            buffer.extractedDedupeKeys.remove(removedKey)
+          }
+          buffer.extractedChunks.add(ExtractedAssChunk(chunkId, pending.chunk, startMs, pending.durationMs, contentHash))
+        }
+      }
+      if (!active || activeMode != Mode.EMBEDDED || !backend.isAvailable()) {
+        null
+      } else {
+        if (activeEmbeddedKey == null && activeEmbeddedFormat != null) {
+          val resolved = findEmbeddedBufferLocked(activeEmbeddedFormat!!)
+          if (resolved != null) activeEmbeddedKey = resolved.key
+        }
+        if ((activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey) && nativeHandle != 0L && loaded) {
+          pending to fetchGeneration.get()
+        } else {
+          null
+        }
+      }
+    }
+
+    if (feedSpec != null) {
+      val (pending, generation) = feedSpec
+      worker.execute {
+        val fed = synchronized(stateLock) {
+          if (released || fetchGeneration.get() != generation || !active || activeMode != Mode.EMBEDDED || nativeHandle == 0L || !loaded) {
+            return@synchronized false
+          }
+          feedChunkLocked(pending.id, pending.chunk, startMs, pending.durationMs)
+        }
+        if (fed) notifyStateChanged()
+      }
+    }
   }
 
   /**
@@ -414,6 +516,8 @@ class PorticoLibassController(
       activeEmbeddedFormat = format
       active = true
       loaded = false
+      activeCodecPrivateLoaded = false
+      resetTrackEpochLocked()
       val codecPrivate = buffer?.codecPrivate ?: extractCodecPrivate(format.initializationData)
       buffer?.key to codecPrivate
     }
@@ -444,8 +548,25 @@ class PorticoLibassController(
           loaded = false
           return@synchronized false
         }
-        if (codecPrivate != null && codecPrivate.isNotEmpty()) {
-          backend.processCodecPrivate(handle, codecPrivate)
+        resetTrackEpochLocked()
+        val effectiveKey = key ?: activeEmbeddedKey ?: activeEmbeddedFormat?.let { findEmbeddedBufferLocked(it)?.key }
+        if (effectiveKey != null && activeEmbeddedKey == null) {
+          activeEmbeddedKey = effectiveKey
+        }
+        val effectiveCodecPrivate = codecPrivate
+            ?: effectiveKey?.let { embeddedTracks[it]?.codecPrivate }
+            ?: activeEmbeddedFormat?.let { extractCodecPrivate(it.initializationData) }
+        if (effectiveCodecPrivate != null && effectiveCodecPrivate.isNotEmpty()) {
+          backend.processCodecPrivate(handle, effectiveCodecPrivate)
+          activeCodecPrivateLoaded = true
+        }
+        // Replay any chunks already extracted ahead of activation so playback at t=0 or after
+        // track switching renders immediately without waiting for the next cue boundary.
+        val buffer = effectiveKey?.let { embeddedTracks[it] }
+        if (buffer != null) {
+          for (chunk in buffer.extractedChunks) {
+            feedChunkLocked(chunk.chunkId, chunk.chunk, chunk.startMs, chunk.durationMs)
+          }
         }
         loaded = true
         true
@@ -458,9 +579,9 @@ class PorticoLibassController(
    * Processes a Media3 [CueGroup] at playback time:
    * - Strips all hidden `libass` marker cues (`\u0000PORTICO_ASS:<id>`) so they can never be drawn
    *   as plain text.
-   * - When `libass` is active in [Mode.EMBEDDED], feeds each marker's raw Matroska ASS chunk into
-   *   `libass` using Media3's true `cueGroup.presentationTimeUs / 1000L` start time, and returns
-   *   an empty list to suppress plain-text fallback cues (no double-rendering).
+   * - When `libass` is active in [Mode.EMBEDDED], feeds any marker chunk not already ingested at
+   *   extraction time using its extracted timestamp or `cueGroup.presentationTimeUs / 1000L`, and
+   *   returns an empty list to suppress plain-text fallback cues (no double-rendering).
    * - When `libass` is NOT active, returns the remaining visible plain-text/bitmap cues untouched.
    */
   fun onPlaybackCues(cueGroup: CueGroup): List<Cue> {
@@ -475,7 +596,7 @@ class PorticoLibassController(
       }
     }
 
-    val startMs = if (cueGroup.presentationTimeUs != C.TIME_UNSET) {
+    val fallbackStartMs = if (cueGroup.presentationTimeUs != C.TIME_UNSET) {
       (cueGroup.presentationTimeUs / 1000L).coerceAtLeast(0L)
     } else {
       0L
@@ -495,7 +616,7 @@ class PorticoLibassController(
             val resolved = findEmbeddedBufferLocked(activeEmbeddedFormat!!)
             if (resolved != null) activeEmbeddedKey = resolved.key
           }
-          if (activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey) {
+          if ((activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey) && !fedChunkIds.contains(pending.id)) {
             matched.add(pending)
           }
         }
@@ -512,12 +633,11 @@ class PorticoLibassController(
           }
           var any = false
           for (item in toFeed) {
-            if (item.chunk.isEmpty()) continue
-            val chunkText = String(item.chunk, Charsets.UTF_8)
-            maybeUpgradeFontForScriptLocked(chunkText)
-            backend.processChunk(nativeHandle, item.chunk, startMs, item.durationMs)
-            loaded = true
-            any = true
+            val startMs = if (item.extractedStartMs != C.TIME_UNSET) item.extractedStartMs else fallbackStartMs
+            if (feedChunkLocked(item.id, item.chunk, startMs, item.durationMs)) {
+              loaded = true
+              any = true
+            }
           }
           any
         }
@@ -528,7 +648,7 @@ class PorticoLibassController(
     return if (suppressPlainText) emptyList() else visible
   }
 
-  /** Flushes queued ASS dialogue events on seek or track reset. */
+  /** Flushes queued ASS dialogue events on seek or track reset and replays cached extracted chunks. */
   fun onEmbeddedReset(key: EmbeddedTrackKey? = null) {
     val shouldFlush = synchronized(stateLock) {
       if (released) return
@@ -536,10 +656,18 @@ class PorticoLibassController(
       active && activeMode == Mode.EMBEDDED && matches && nativeHandle != 0L
     }
     if (shouldFlush) {
+      val generation = fetchGeneration.get()
       worker.execute {
         val flushed = synchronized(stateLock) {
-          if (!released && active && activeMode == Mode.EMBEDDED && nativeHandle != 0L) {
+          if (!released && fetchGeneration.get() == generation && active && activeMode == Mode.EMBEDDED && nativeHandle != 0L) {
             backend.flushEvents(nativeHandle)
+            resetTrackEpochLocked()
+            val buffer = activeEmbeddedKey?.let { embeddedTracks[it] }
+            if (buffer != null) {
+              for (chunk in buffer.extractedChunks) {
+                feedChunkLocked(chunk.chunkId, chunk.chunk, chunk.startMs, chunk.durationMs)
+              }
+            }
             true
           } else {
             false
@@ -556,9 +684,62 @@ class PorticoLibassController(
       embeddedTracks.clear()
       embeddedOrdinalCounter = 0
       pendingCueChunks.clear()
+      resetTrackEpochLocked()
       activeEmbeddedKey = null
       activeEmbeddedFormat = null
+      activeCodecPrivateLoaded = false
     }
+  }
+
+  private fun resetTrackEpochLocked() {
+    fedChunkIds.clear()
+    usedReadOrders.clear()
+    nextSyntheticReadOrder = 0
+  }
+
+  private fun feedChunkLocked(chunkId: Long, chunk: ByteArray, startMs: Long, durationMs: Long): Boolean {
+    if (chunk.isEmpty() || nativeHandle == 0L) return false
+    if (!fedChunkIds.add(chunkId)) return false
+    val chunkText = String(chunk, Charsets.UTF_8)
+    maybeUpgradeFontForScriptLocked(chunkText)
+    val prepared = deduplicateMatroskaReadOrderLocked(chunk)
+    backend.processChunk(nativeHandle, prepared, startMs, durationMs)
+    return true
+  }
+
+  /**
+   * Ensures every Matroska ASS chunk fed to `ass_process_chunk` carries a unique `ReadOrder`
+   * within the current track epoch. `libass` silently drops any chunk whose `ReadOrder` matches
+   * an existing event in `track->events`, which breaks MKVs whose packets share a zero/duplicate
+   * `ReadOrder`. Distinct `ReadOrder` values are preserved verbatim.
+   */
+  private fun deduplicateMatroskaReadOrderLocked(chunk: ByteArray): ByteArray {
+    var commaIndex = -1
+    for (i in chunk.indices) {
+      if (chunk[i] == ','.code.toByte()) {
+        commaIndex = i
+        break
+      }
+    }
+    if (commaIndex <= 0) return chunk
+    val parsedOrder = String(chunk, 0, commaIndex, Charsets.UTF_8).trim().toIntOrNull() ?: return chunk
+    if (usedReadOrders.add(parsedOrder)) {
+      if (parsedOrder >= nextSyntheticReadOrder) {
+        nextSyntheticReadOrder = parsedOrder + 1
+      }
+      return chunk
+    }
+    while (usedReadOrders.contains(nextSyntheticReadOrder)) {
+      nextSyntheticReadOrder++
+    }
+    val replacement = nextSyntheticReadOrder++
+    usedReadOrders.add(replacement)
+    val prefix = replacement.toString().toByteArray(Charsets.UTF_8)
+    val tailLen = chunk.size - commaIndex
+    val rewritten = ByteArray(prefix.size + tailLen)
+    System.arraycopy(prefix, 0, rewritten, 0, prefix.size)
+    System.arraycopy(chunk, commaIndex, rewritten, prefix.size, tailLen)
+    return rewritten
   }
 
   /**
@@ -590,6 +771,8 @@ class PorticoLibassController(
       activeMode = Mode.NONE
       activeEmbeddedKey = null
       activeEmbeddedFormat = null
+      activeCodecPrivateLoaded = false
+      resetTrackEpochLocked()
       if (nativeHandle != 0L) {
         if (releaseNativeHandle) {
           val handle = nativeHandle
@@ -618,6 +801,8 @@ class PorticoLibassController(
       embeddedTracks.clear()
       embeddedOrdinalCounter = 0
       pendingCueChunks.clear()
+      resetTrackEpochLocked()
+      activeCodecPrivateLoaded = false
       val handle = nativeHandle
       nativeHandle = 0L
       configuredFontPath = null

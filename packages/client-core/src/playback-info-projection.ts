@@ -90,17 +90,20 @@ export function reconciledPlaybackLosses(info:PlaybackInfo,observed:ObservedPlay
 }
 export function playbackInfoProjection(info:PlaybackInfo,observed:ObservedPlayback|undefined,words:PlaybackInfoWords):PlaybackComparisonProjection {
  const number=new Intl.NumberFormat(words.locale,{maximumFractionDigits:3});
- const picture=(v:PlaybackPictureFacts|undefined):Partial<Record<PlaybackInfoField,string|undefined>>=>{
+ const picture=(v:PlaybackPictureFacts|undefined,fallbackProgressive?:boolean):Partial<Record<PlaybackInfoField,string|undefined>>=>{
   if(!v)return {};
   const rate=v.frameRateNumerator&&v.frameRateDenominator?v.frameRateNumerator/v.frameRateDenominator:v.frameRate;
-  return {container:container(v.container,words),codec:proper([VIDEO[v.codec]??proper(v.codec),proper(v.profile)].filter(Boolean).join(' ')),hdr:hdr(v,words),bitDepth:v.bitDepth?words.bitDepth(v.bitDepth):undefined,resolution:proper(videoPictureName({width:v.width,height:v.height,interlaced:v.interlaced},words.tracks)),frameRate:rate?words.frameRate(number.format(rate)):undefined};
+  const interlaced=v.interlaced??(fallbackProgressive?false:undefined);
+  const named=proper(videoPictureName({width:v.width,height:v.height,interlaced},words.tracks));
+  const dimensions=!named&&Number.isSafeInteger(v.width)&&v.width!>0&&Number.isSafeInteger(v.height)&&v.height!>0?`${v.width}×${v.height}`:undefined;
+  return {container:container(v.container,words),codec:proper([VIDEO[v.codec]??proper(v.codec),proper(v.profile)].filter(Boolean).join(' ')),hdr:hdr(v,words),bitDepth:v.bitDepth?words.bitDepth(v.bitDepth):undefined,resolution:named??dimensions,frameRate:rate?words.frameRate(number.format(rate)):undefined};
  };
  const sound=(v:PlaybackMediaFacts['audio']):Partial<Record<PlaybackInfoField,string|undefined>>=>v?{
   format:proper(videoAudioFormatName({codec:v.codec,profile:v.profile,variant:v.variant,objectAudio:v.objectAudio},words.tracks)),channels:videoAudioChannelName(v,words.tracks),sampleRate:v.sampleRate?words.sampleRate(number.format(v.sampleRate/1000)):undefined,
  }:{};
  const sections:PlaybackComparisonProjection['sections'][number][]=[];
  if(info.routes.picture){
-  const delivered=picture(info.delivered.video);
+  const delivered=picture(info.delivered.video,info.source.video?.interlaced===false);
   // A screen mode is a separate actual observation, never a source HDR label.
   if(observed?.screen)delivered.screen=words.screen(observed.screen);
   sections.push(Object.freeze({kind:'picture',route:info.routes.picture,rows:rows(picture(info.source.video),delivered,['container','codec','hdr','bitDepth','resolution','frameRate','screen']),losses:Object.freeze(info.losses.filter(loss=>loss.feature==='dolbyVision'||loss.feature==='hdr10plus'||loss.feature==='hdr').map(loss=>words.loss(loss)))}));

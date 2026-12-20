@@ -79,7 +79,7 @@ static void PorticoConfigureItem(AVPlayerItem *item) {
  PorticoSubtitleOverlay *_subtitleOverlay;
  AVPlayer *_player; id _timeObserver; id _subtitleTimeObserver; PorticoAudioSelection *_audioSelection; PorticoLocalAudioSelection *_localAudioSelection; PorticoSubtitleSelection *_subtitleSelection; NSString *_subtitleText;NSDictionary *_subtitleCue;
  NSDictionary *_binding; NSString *_lease; NSString *_owner; NSInteger _commandRevision; NSInteger _factSequence;
- BOOL _hasPlayed;double _previousProgress;
+ BOOL _hasPlayed;double _previousProgress;BOOL _firstFrameEmitted;BOOL _displayReady;
  BOOL _routeSuspended; BOOL _routeResume; BOOL _routeSeeking; BOOL _routeFailed; NSInteger _routeEpoch; double _routePosition;
  NSInteger _acceptedSeekRevision; double _acceptedSeekTarget; BOOL _seekRetired; BOOL _invalidated;
  NSString *_itemInstanceId; NSString *_source; NSString *_instanceId; NSInteger _intentId; NSInteger _seekRevision; BOOL _paused; BOOL _observing; BOOL _seeking; NSNumber *_timelineOriginMS;
@@ -220,7 +220,29 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(mediaServicesWereReset:) name:AVAudioSessionMediaServicesWereResetNotification object:nil];
  }return self;
 }
-- (void)displayReadyForLease:(NSString *)lease {if([_lease isEqual:lease]){_hasPlayed=YES;_decoderRetryCount=0;[self emit:@"firstFrame" error:nil];}}
+- (BOOL)currentItemHasVideo {
+ AVPlayerItem *item=_player.currentItem;
+ if(!item)return NO;
+ if(item.presentationSize.width>0&&item.presentationSize.height>0)return YES;
+ for(AVPlayerItemTrack *track in item.tracks){
+  if([track.assetTrack.mediaType isEqualToString:AVMediaTypeVideo]&&track.enabled)return YES;
+ }
+ return NO;
+}
+- (void)emitFirstFrameIfReady {
+ if(_firstFrameEmitted||!_source.length||!_player.currentItem)return;
+ if(_displayReady||(_player.currentItem.status==AVPlayerItemStatusReadyToPlay&&_hasPlayed&&[self currentItemHasVideo])){
+  _hasPlayed=YES;_decoderRetryCount=0;_firstFrameEmitted=YES;[self emit:@"firstFrame" error:nil];
+ }
+}
+- (void)displayReadyForLease:(NSString *)lease {
+ if(![_lease isEqual:lease])return;
+ _displayReady=YES;
+ [self emitFirstFrameIfReady];
+}
+- (void)displayNotReadyForLease:(NSString *)lease {
+ if([_lease isEqual:lease])_displayReady=NO;
+}
 - (NSDictionary *)testStaleCommands {
 #if DEBUG
  if(![NSProcessInfo.processInfo.environment[@"PORTICO_TEST_PLAYER_OWNERSHIP"] isEqualToString:@"1"]||!_command||_acceptedSeekRevision<1)return @{@"available":@NO};
@@ -314,8 +336,8 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  if(![_lease isEqual:lease])return;
  [_audioRender invalidate];
  [_subtitleSelection setPictureInPictureActive:NO style:nil];
- [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];
- _source=nil;_binding=nil;_command=nil;_timelineOriginMS=nil;_lease=nil;_owner=nil;_seeking=NO;_routeSuspended=NO;_routeResume=NO;_routeSeeking=NO;_routeFailed=NO;_routeEpoch++;
+ [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];_firstFrameEmitted=NO;_displayReady=NO;
+ _source=nil;_binding=nil;_command=nil;_timelineOriginMS=nil;_lease=nil;_owner=nil;_seeking=NO;_routeSuspended=NO;_routeResume=NO;_routeSeeking=NO;_routeFailed=NO;_firstFrameEmitted=NO;_displayReady=NO;_routeEpoch++;
  _subtitleStyle=nil;_displayWaiting=NO;_displayEpoch++;_pipState=PorticoPiPStateIdle;_pipStopTimeoutEpoch++;_interruptedBySystem=NO;_decoderRetryCount=0;
 #if TARGET_OS_TV
  [self endDisplayObservation];[self clearOwnedDisplayCriteria];
@@ -489,7 +511,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [_audioRender invalidate];
  [self pausePlayerInternally];[_player.currentItem cancelPendingSeeks];[self removeObservation];[_audioSelection invalidate];[_subtitleSelection invalidate];[_subtitleOverlay invalidate];
  [self detachPlayerObservers];
- _player=[AVPlayer new];[self attachPlayerObservers];_source=nil;_binding=nil;_command=nil;_seeking=NO;_seekRevision=-1;_acceptedSeekRevision=-1;_seekRetired=NO;
+ _player=[AVPlayer new];[self attachPlayerObservers];_source=nil;_binding=nil;_command=nil;_seeking=NO;_seekRevision=-1;_acceptedSeekRevision=-1;_seekRetired=NO;_firstFrameEmitted=NO;_displayReady=NO;
  [[NSNotificationCenter defaultCenter]postNotificationName:@"PorticoPlaybackAttachmentChanged" object:self];
 }
 - (void)listeningRoute:(NSString *)owner ready:(BOOL)ready revision:(NSInteger)revision {
@@ -544,7 +566,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 }
 - (void)openItem:(NSURL *)url {
  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];
- _seeking=NO; _localOpening=_localParts.count&&[_localParts[_localPart][@"startSeconds"]doubleValue]>0;
+ _seeking=NO; _firstFrameEmitted=NO; _localOpening=_localParts.count&&[_localParts[_localPart][@"startSeconds"]doubleValue]>0;
    [self configureVideoAudioSession];
    // Keep AVPlayer on its zero-copy YUV10/HDR/Dolby Vision hardware path; attach an
    // AVPlayerItemVideoOutput lazily only when an explicit frame capture is requested.
@@ -567,7 +589,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  BOOL verifying=[command[@"connectionState"] isEqual:@"verifying"];
  BOOL retrySource=[_command[@"connectionState"] isEqual:@"verifying"]&&_player.currentItem.status==AVPlayerItemStatusFailed;
  NSInteger nextId=[command[@"binding"][@"intentId"] integerValue];NSString *source=command[@"source"];
- if(!sameBinding){_routeResume=NO;_routeSeeking=NO;_routeSuspended=NO;_routeFailed=NO;_routeEpoch++;}
+ if(!sameBinding){_routeResume=NO;_routeSeeking=NO;_routeSuspended=NO;_routeFailed=NO;_routeEpoch++;_firstFrameEmitted=NO;}
  BOOL changed=![_source isEqualToString:source];
  if(sameBinding&&!verifying&&(retrySource||changed)&&!_routeResume&&!_routeSuspended){double position=_routeFailed?_routePosition:[self sourcePosition];if(isfinite(position)&&(_timelineOriginMS||position>=0)){_routePosition=position;_routeResume=YES;_routeFailed=NO;_routeEpoch++;}}
  BOOL matchingWasWaiting=_displayWaiting;
@@ -601,7 +623,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [_audioRender invalidate];
  BOOL reload=retrySource||_routeSuspended||nextId!=_intentId||changed||!_player.currentItem;_routeSuspended=NO;
  if(reload){
-  _hasPlayed=NO;_previousProgress=NAN;_decoderRetryCount=0;
+  _hasPlayed=NO;_previousProgress=NAN;_decoderRetryCount=0;_firstFrameEmitted=NO;_displayReady=NO;
   _routeEpoch++;
   _displayWaiting=NO;_displayEpoch++;
 #if TARGET_OS_TV
@@ -645,6 +667,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  }
 #endif
  [self applyRouteResume];[self applyPendingSeek];[self applyIntent];
+ if(!sameBinding&&!reload&&_player.currentItem.status==AVPlayerItemStatusReadyToPlay)[self emitFirstFrameIfReady];
 }
 static NSString *PorticoNormalizedLanguageBase(NSString *tag) {
  if(![tag isKindOfClass:NSString.class]||!tag.length)return @"";
@@ -972,8 +995,9 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  // being matched) is where this item opens: `ready` waits for it.
  if(!_routeResume&&!_routeFailed){if(_seeking)_readyAfterSeek=YES;else [self emit:@"ready" error:nil];}
  [self applyIntent];
+ [self emitFirstFrameIfReady];
 }
-- (void)announceReadyAfterSeek {if(_readyAfterSeek){_readyAfterSeek=NO;if(!_routeResume&&!_routeFailed)[self emit:@"ready" error:nil];}}
+- (void)announceReadyAfterSeek {if(_readyAfterSeek){_readyAfterSeek=NO;if(!_routeResume&&!_routeFailed){[self emit:@"ready" error:nil];[self emitFirstFrameIfReady];}}}
 #if TARGET_OS_TV
 - (AVDisplayManager *)displayManager {
  UIWindow *window=self.displayWindow;
@@ -1121,7 +1145,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  NSDictionary *observation=PorticoObservedVideoSize(size);
  return [binding isEqual:self.externalPresentationBinding]?observation:@{};
 }
-- (void)emit:(NSString *)type error:(NSString *)error{if(_audioRender.active)return;if(!self.onFact||!_source.length)return;double position=(_routeResume||_routeFailed)?_routePosition:[self sourcePosition];if([type isEqual:@"progress"]){if(_player.rate>0&&!_seeking&&!_routeResume&&isfinite(position)&&isfinite(_previousProgress)&&position>_previousProgress+0.05){_hasPlayed=YES;_decoderRetryCount=0;}_previousProgress=position;}if(_timelineOriginMS&&!isfinite(position)&&([type isEqual:@"progress"]||[type isEqual:@"ended"]))return;double reported=isfinite(position)&&position>=0?position:0;NSMutableDictionary *fact=[@{@"instanceId":_instanceId,@"type":type,@"intentId":@(_intentId),@"position":@(reported),@"paused":@((BOOL)(_player.timeControlStatus==AVPlayerTimeControlStatusPaused&&!_seeking&&!_routeResume)),@"error":error?:@""} mutableCopy];if([type isEqual:@"progress"]){[self addConnectionFacts:fact position:reported];fact[@"observedPlayback"]=[self observedPlayback];}if([type isEqual:@"externalPlayback"])fact[@"active"]=@(_player.externalPlaybackActive);[fact addEntriesFromDictionary:[self rateFacts]];[self publish:fact];}
+- (void)emit:(NSString *)type error:(NSString *)error{if(_audioRender.active)return;if(!self.onFact||!_source.length)return;double position=(_routeResume||_routeFailed)?_routePosition:[self sourcePosition];BOOL advancedProgress=NO;if([type isEqual:@"progress"]){if(_player.rate>0&&!_seeking&&!_routeResume&&isfinite(position)&&isfinite(_previousProgress)&&position>_previousProgress+0.05){_hasPlayed=YES;_decoderRetryCount=0;advancedProgress=YES;}_previousProgress=position;}if(_timelineOriginMS&&!isfinite(position)&&([type isEqual:@"progress"]||[type isEqual:@"ended"]))return;double reported=isfinite(position)&&position>=0?position:0;NSMutableDictionary *fact=[@{@"instanceId":_instanceId,@"type":type,@"intentId":@(_intentId),@"position":@(reported),@"paused":@((BOOL)(_player.timeControlStatus==AVPlayerTimeControlStatusPaused&&!_seeking&&!_routeResume)),@"error":error?:@""} mutableCopy];if([type isEqual:@"progress"]){[self addConnectionFacts:fact position:reported];fact[@"observedPlayback"]=[self observedPlayback];}if([type isEqual:@"externalPlayback"])fact[@"active"]=@(_player.externalPlaybackActive);[fact addEntriesFromDictionary:[self rateFacts]];[self publish:fact];if(advancedProgress&&!_firstFrameEmitted)[self emitFirstFrameIfReady];}
 /** What the player measured of the connection and how much it holds ahead of the picture, for
  * Automatic quality: the transfer rate of the stream's own downloads (a stream only; a file read
  * in place reports none), and the buffered media after the position. */

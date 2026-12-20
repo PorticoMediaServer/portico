@@ -44,11 +44,11 @@ export function PlayerUpNext({item, artwork, countdown, countdownTotal, sceneAft
   const minutes = item.durationMs && item.durationMs > 0 ? t('next.kit.duration.minutes', {minutes: Math.round(item.durationMs / 60_000)}) : undefined;
   const still = compact ? {width: 112, height: 63} : {width: 256, height: 144};
   const button = (id: string, variant: 'primary' | 'glass', icon: 'i-play' | 'i-next' | 'i-replay' | undefined, label: string, onPress: () => void) => <Button key={id} focusId={`watch-up-next-${id}`} testID={`watch-up-next-${id}`}
-    variant={variant} size={compact ? 'compact' : undefined} preferredFocus={false} {...(icon ? {icon} : {})} onPress={onPress}>{label}</Button>;
+    variant={variant} size={compact ? 'compact' : undefined} style={tight ? {paddingHorizontal: 14} : undefined} preferredFocus={false} {...(icon ? {icon} : {})} onPress={onPress}>{label}</Button>;
   // tv-player 5 draws the card as glass over the picture: a 24px backdrop blur with its own tint.
   const glass = glassRecipe();
   const radius = compact ? 16 : 22;
-  return <View testID="watch-up-next" style={{width: compact ? sceneAfter ? 424 : 360 : sceneAfter ? 780 : 680, maxWidth: '100%', padding: compact ? 14 : 26, borderRadius: radius,
+  return <View testID="watch-up-next" style={{width: tight ? undefined : compact ? sceneAfter ? 424 : 360 : sceneAfter ? 780 : 680, maxWidth: '100%', padding: compact ? 14 : 26, borderRadius: radius,
     boxShadow: compact ? 'inset 0 0 0 1px rgba(237,245,250,.12), 0 20px 40px -16px rgba(0,0,0,.9)' : '0 30px 80px -20px rgba(0,0,0,.85), inset 0 0 0 1px rgba(237,245,250,.1)'}}>
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, {borderRadius: radius, overflow: 'hidden'}]}>
       {theme.isTV && glass.nativeBlur && <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={theme.colors.ink}/>}
@@ -74,7 +74,7 @@ export function PlayerUpNext({item, artwork, countdown, countdownTotal, sceneAft
     {countdown?.automatic && <View style={{height: compact ? 3 : 4, borderRadius: 2, marginTop: compact ? 12 : 18, overflow: 'hidden', backgroundColor: 'rgba(237,245,250,.16)'}}>
       <View style={{height: compact ? 3 : 4, borderRadius: 2, backgroundColor: '#fff', width: `${Math.max(0, Math.min(1, countdown.seconds / Math.max(1, countdownTotal))) * 100}%`}}/>
     </View>}
-    <View style={{flexDirection: 'row', flexWrap: postPlay ? 'wrap' : undefined, gap: compact ? 8 : 18, marginTop: compact ? 12 : 24}}>
+    <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: compact ? 8 : 18, marginTop: compact ? 12 : 24}}>
       {button('play', 'primary', 'i-play', t('player.post.playNow'), onPlayNow)}
       {postPlay ? <>
         {countdown?.automatic && button('cancel', 'glass', undefined, t('action.cancel'), postPlay.onCancel)}

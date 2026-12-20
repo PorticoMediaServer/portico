@@ -471,3 +471,89 @@ test('TVMiniGuide sets FocusBoundary entry directly to the watching channel with
     await host.unmount();
   }
 });
+
+test('Wave 4 Android P2: nativeWatchTracks matches plain numeric Media3 audio track IDs and TV chrome forwards onControlsLayout', async () => {
+  const numericOptions = parseOptions({
+    itemId: 'item',
+    versions: [{id: 'v1', audio: [{id: '0', default: true}, {id: '1'}], subtitles: []}],
+    qualities: [{mode: 'original'}],
+  });
+  const baseSource: any = {
+    fence, retired: false, dock: {local: {fence, expanded: true}}, options: numericOptions,
+    session: {id: 'session', itemId: 'item', versionId: 'v1', queue: {entryId: 'entry'}, presentation: {generation: 1, audioTrackId: '1', quality: {mode: 'original'}}},
+    audioTrackSelection: {state: 'applied', command: {binding: {sessionId: 'session', generation: 1}, streamIndex: 1}},
+  };
+  assert.equal(nativeWatchTracks(baseSource).audio?.id, '1', 'plain numeric audio track ID matches applied streamIndex');
+  const prefixedOptions = parseOptions({
+    itemId: 'item',
+    versions: [{id: 'v1', audio: [{id: 'a0', default: true}, {id: 'a1'}], subtitles: []}],
+    qualities: [{mode: 'original'}],
+  });
+  assert.equal(nativeWatchTracks({...baseSource, options: prefixedOptions, session: {...baseSource.session, presentation: {...baseSource.session.presentation, audioTrackId: 'a1'}}}).audio?.id, 'a1', 'a-prefixed audio track ID still matches applied streamIndex');
+  const gesture = () => {const value: Record<string, unknown> = {}; for (const key of ['enabled', 'runOnJS', 'activeOffsetY', 'failOffsetX', 'onEnd']) value[key] = () => value; return value;};
+  const {NativeWatchChrome} = await loadWatchChrome({
+    '../../platform/tv-keys': {useTVKeyEvent() {}},
+    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined, usePublishedPlayerMorph: () => undefined},
+    react: {...React, default: React},
+    'react-native': {View: 'View', Text: 'Text', AccessibilityInfo: {announceForAccessibility() {}}, useTVEventHandler() {}},
+    'react-native-reanimated': {Easing: {linear: (value: number) => value}, default: {View: 'Animated'}, cancelAnimation() {}, useAnimatedStyle: (value: () => unknown) => value(), useSharedValue: (value: unknown) => React.useRef({value}).current, withTiming: (value: unknown) => value},
+    'react-native-gesture-handler': {Gesture: {Pan: gesture}, GestureDetector: 'GestureDetector'},
+    '../../../../../packages/client-core/src/playback/linear-protocol': {channelSeconds},
+    './useSkipPromptMotion': {useSkipPromptMotion: () => ({value: undefined, interactive: false, bodyStyle: {}, positionStyle: {}})},
+    '../../pages/touch/player/PlayerPage': {PlayerPage: 'PlayerPage'},
+    '../../pages/touch/player/SidewaysPlayerPage': {SidewaysPlayerPage: 'SidewaysPlayerPage'},
+    '../../pages/tv/player/PlayerPage': {TVPlayerPage: 'TVPlayerPage'},
+    '../../kit/player/TVControlLabel': {TVControlLabel: 'TVControlLabel'},
+    '../../pages/tv/player/GroupPillPage': {TVGroupPill: 'GroupPill'},
+    './live-guide': {noLiveGuideSubscription: () => () => {}, emptyLiveGuide: (() => {const snapshot = {}; return () => snapshot;})()},
+    './live-actions': {noLiveActionsSubscription: () => () => {}, emptyLiveActions: (() => {const snapshot = {}; return () => snapshot;})()},
+    '../../../../../packages/client-core/src/guide/now-next': {nowNext: () => ({})},
+    '../../../../../packages/client-core/src/playback-messages': {playbackUserMessage: String},
+    '../../kit/live/TVMiniGuide': {NativeMiniGuide: 'MiniGuide'},
+    '../../kit/player/PlayerLiveActions': {PlayerLiveActions: 'LiveActions'},
+    '../../kit/player/PlayerUpNext': {PlayerUpNext: 'UpNextCard'},
+    '../../kit/player/StillWatchingCard': {NativeStillWatchingCard: 'StillWatchingCard'},
+    '../../kit/artwork': {Artwork: 'Artwork'},
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'Gradient', Path: 'Path', Rect: 'Rect', Stop: 'Stop', Text: 'SvgText'},
+    '../../../../../packages/player-core/src': playerCore,
+    '../../../../../packages/client-core/src/presentation/kit-model': {playbackIdentity, channelTint},
+    '../../../../../packages/client-core/src/presentation/kit-model/text': {clockText: String, durationText: (seconds: number) => `${Math.round(seconds / 60)} min`},
+    '../../../../../packages/i18n/src': {defaultI18n},
+    '../../kit/controls': {Button: 'Button', Focusable: 'Focusable'},
+    '../../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => registryModule.createFocusRegistry()},
+    '../../kit/Icon': {Icon: 'Icon'},
+    '../../kit/theme': {nativeType: () => ({}), useTheme: () => ({isTV: true, colors: {}, space: {controlGap: 12}, type: {body: {}, bodyStrong: {}, caption: {}}})},
+    '../../kit/useMotion': {useMotion: () => ({duration: () => 0, timing: () => ({duration: 0})}), useReducedMotion: () => true},
+    './controls': {NativeWatchControls},
+    './landing-store': landingStoreModule,
+    '../../kit/player/WatchTimeline': {NativeWatchTimeline: 'Timeline'},
+    '../../kit/useScreenReader': {useScreenReader: () => false},
+    '../../platform/tv-play-pause': tvPlayPause,
+  });
+  const controls = new NativeWatchControls(true);
+  const onPictureControlsLayout = () => {};
+  const chromeSource: any = {
+    fence, retired: false, subject: {item: {kind: 'movie', title: 'Dune'}},
+    dock: {local: {fence, expanded: true}}, queue: {},
+    capabilities: {play: true, pause: true, seek: true, subtitleTrack: true, audioTrack: true},
+    playback: {intent: 'playing', positionSeconds: 75, duration: 3600},
+  };
+  controls.source(fence, {expanded: true, autoHide: true, hiddenByPanel: false, paused: false, scrubbing: false, focusHeld: false});
+  controls.reveal(fence);
+  let chromeTree: any;
+  const host = createFabricHookHost(() => {
+    chromeTree = NativeWatchChrome({
+      source: chromeSource, controls, playback: {getSnapshot: () => chromeSource}, text: {locale: 'en-US', t: defaultI18n.t},
+      quality: 'Original', width: 1920, height: 1080, compact: false, skipBackSeconds: 10, skipForwardSeconds: 30,
+      onMinimize() {}, onPanel() {}, onPictureControlsLayout, reportError: assert.fail,
+    });
+  });
+  await host.mount();
+  try {
+    const tvPage = descendants(chromeTree).find(node => node.type === 'TVPlayerPage');
+    assert.equal(tvPage.props.onControlsLayout, onPictureControlsLayout, 'TVPlayerPage forwards onControlsLayout so TV subtitles clear the transport bar');
+  } finally {
+    await host.unmount();
+    controls.dispose();
+  }
+});

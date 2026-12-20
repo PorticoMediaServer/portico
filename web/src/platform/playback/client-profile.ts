@@ -1,3 +1,4 @@
+import hlsPackage from 'hls.js/package.json' with {type: 'json'};
 import {playbackEnvironment} from './environment';
 import {configureDestination} from './audio/output';
 import {browserConfigCheck, probeAudioDecode} from './audio/capabilities';
@@ -13,6 +14,9 @@ import {declareSubtitleRendering} from './subtitle-declaration.ts';
  * The real browser behind the shared probe. Each answer has a safe "no": a browser that cannot
  * be asked is described as one that cannot, and the server converts for it.
  */
+
+/** The bundled hls.js version reported in the capability document (`engines.native.version`). */
+export const hlsEngineVersion = hlsPackage.version;
 
 function engine(): {engine: string; engineVersion: string; os: string} {
   const ua = navigator.userAgent;
@@ -68,7 +72,7 @@ function environment(): WebProbeEnvironment {
     // so Safari does not receive multi-audio direct files expecting unimplemented in-element switching.
     embeddedAudioTracks: false,
     tonemapsHdr: browserTonemapsHdr(browser),
-    identity: {platform: 'web', os: browser.os, app: 'Portico Web', appVersion: import.meta.env.VITE_APP_VERSION ?? '', engineVersion: browser.engineVersion, platformVersion: browser.engine},
+    identity: {platform: 'web', os: browser.os, app: 'Portico Web', appVersion: import.meta.env.VITE_APP_VERSION ?? '', engineVersion: hlsEngineVersion, platformVersion: browser.engine},
   };
 }
 

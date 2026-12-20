@@ -200,6 +200,7 @@ export class V1QueuePlayer implements QueueController {
   private readonly retainQueueIds?: () => readonly string[];
   /** The quality chosen in the player for this viewing: it stays while the queue plays on. */
   private qualityOverride?: QualityRequest;
+  private qualityOverrideFromRecovery = false;
   /** Queue moves run one at a time: a second Next waits for the first and moves on from there. */
   private moves: Promise<unknown> = Promise.resolve();
   /** The playing book's chapters across its parts, read once per book (MU-7). */
@@ -283,6 +284,7 @@ export class V1QueuePlayer implements QueueController {
           const prevRequest = prevQuality ? requestInForce(prevQuality) : undefined;
           if (!prevRequest || !sameQuality(prevRequest, nextQuality)) {
             this.qualityOverride = nextQuality;
+            this.qualityOverrideFromRecovery = true;
           }
         }
       }
@@ -629,7 +631,11 @@ export class V1QueuePlayer implements QueueController {
     const cancel = () => { if (generation === this.generation && !this.disposed) this.playback.leave(); };
     context?.signal?.addEventListener('abort', cancel, {once: true});
     this.listening.interact();
-    if (choices.quality) this.qualityOverride = choices.quality;
+    if (choices.quality) { this.qualityOverride = choices.quality; this.qualityOverrideFromRecovery = false; }
+    else if (this.playback.getSnapshot().phase === 'ended' && this.qualityOverrideFromRecovery) {
+      this.qualityOverride = undefined;
+      this.qualityOverrideFromRecovery = false;
+    }
     const intent = keepIntent ? this.playback.getSnapshot().intentId : this.playback.beginQueueIntent(entry?.itemId);
     this.publish({phase: 'preparing', error: null, completion: null});
     try {
@@ -661,7 +667,7 @@ export class V1QueuePlayer implements QueueController {
       return;
     }
     const sequence = ++this.changeSequence;
-    if (!context && choices.quality && !('step' in choices.quality && choices.quality.step)) this.qualityOverride = choices.quality;
+    if (!context && choices.quality && !('step' in choices.quality && choices.quality.step)) { this.qualityOverride = choices.quality; this.qualityOverrideFromRecovery = false; }
     const subtitleOffsetMs = choices.subtitleTrackId
       ? choices.subtitleOffsetMs !== undefined && Number.isFinite(choices.subtitleOffsetMs)
         ? Math.round(choices.subtitleOffsetMs)
@@ -691,7 +697,7 @@ export class V1QueuePlayer implements QueueController {
       if (context?.recoverEnded === false && r.session.state === 'ended') throw new PlaybackApiError(410, 'session_ended', 'never');
       this.session = r.session;
       // The quality the server put in force (the step Automatic is on) is what the next entry starts with.
-      if (choices.quality && r.session.presentation.quality) this.qualityOverride = requestInForce(r.session.presentation.quality);
+      if (choices.quality && r.session.presentation.quality) { this.qualityOverride = requestInForce(r.session.presentation.quality); this.qualityOverrideFromRecovery = false; }
       if (this.header) this.accept(this.header);
       this.playback.installPresentation(r.playback);
       return context ? this.session : undefined;
@@ -765,6 +771,7 @@ export class V1QueuePlayer implements QueueController {
     const generation = ++this.generation;
     ++this.epoch;
     this.qualityOverride = undefined;
+    this.qualityOverrideFromRecovery = false;
     this.session = undefined;
     const intent = this.playback.beginQueueIntent(undefined, true, 'paused');
     const controller = new AbortController();
@@ -822,6 +829,7 @@ export class V1QueuePlayer implements QueueController {
     options.signal?.addEventListener('abort', cancel, {once: true});
     // A new play starts from the viewer's saved default again, unless it names a quality itself.
     this.qualityOverride = choices.quality;
+    this.qualityOverrideFromRecovery = false;
     // A disc title without its version is refused before anything is sent.
     this.startChoices(choices);
     this.listening.interact();

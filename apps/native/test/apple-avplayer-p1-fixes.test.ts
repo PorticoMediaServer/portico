@@ -157,4 +157,118 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
     assert.match(src, /#if !TARGET_OS_TV[\s\S]*?AVAudioSessionInterruptionReasonKey[\s\S]*?#endif/);
     assert.doesNotMatch(src, /@available\(iOS 14\.5,\s*tvOS 14\.5/);
   }
+
+  // Wave 4 iOS P1-1: CoreMedia network/response timeout codes (-12889, -12888, -12884, -12883, -12645)
+  // classify as transient network weather rather than 7-day source_not_supported.
+  assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(NSInteger code\)/);
+  assert.match(failuresH, /code==-12889/);
+  assert.match(failuresH, /code==-12888/);
+  assert.match(failuresH, /code==-12884/);
+  assert.match(failuresH, /code==-12883/);
+  assert.match(failuresH, /code==-12645/);
+  assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(error\.code\)\)network=YES;/);
+  assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(logStatusCode\)\)/);
+
+  // Wave 4 iOS P1-2: firstFrame emission covers already-ready AVPlayerLayer (attachLayer / recoverPresentation /
+  // didMoveToWindow), binding updates, itemReady, and advancing video playback progress.
+  assert.match(controllerH, /displayNotReadyForLease:\(NSString \*\)lease;/);
+  assert.match(controllerM, /BOOL _firstFrameEmitted;BOOL _displayReady;/);
+  assert.match(controllerM, /- \(void\)emitFirstFrameIfReady/);
+  assert.match(controllerM, /if\(advancedProgress&&!_firstFrameEmitted\)\[self emitFirstFrameIfReady\];/);
+  assert.match(viewM, /if\(valid&&_layer\.readyForDisplay\)\[_controller displayReadyForLease:_lease\];/);
+  assert.match(viewM, /if\(next\.readyForDisplay\)\[_controller displayReadyForLease:_lease\];/);
+  assert.match(viewM, /displayNotReadyForLease:_lease/);
+});
+
+test('Wave 4 iOS P1-3: in-watch episode switch transitions in-place without unmounting Watch and preserves show title seed', async () => {
+  const {startItemPlayback} = await import('../src-next/platform/playback/runtime-start.ts');
+  const titleViewSrc = read('src-next/kit/player/TitleScreenView.tsx');
+  const titleCtrlSrc = read('src-next/screens/watch/title-controller.ts');
+  const runtimeSrc = read('src-next/platform/playback/runtime.ts');
+
+  // Heading uses show.title before workspace loads, preventing episode-title flash.
+  assert.match(titleViewSrc, /snapshot\.entry\.kind === 'episode' \? snapshot\.entry\.show\?\.title/);
+  assert.match(titleCtrlSrc, /const seededEntry = showSeed \? \{\.\.\.entry, show: showSeed\} : entry;/);
+  // Replacing a live session defers clobbering entry/options until adoption so fence() stays live.
+  assert.match(runtimeSrc, /private pendingOfferedStart\?:/);
+  assert.match(runtimeSrc, /if \(replacingLive\)/);
+
+  // In-queue episode switch inside expanded Watch calls playEntry directly without queue.cancel().
+  let cancelCalls = 0;
+  let playEntryArgs: unknown[] | undefined;
+  let seededEntry: unknown;
+  const activeFence = {
+    kind: 'queue' as const,
+    playback: {scope: {serverId: 's1', viewerId: 'p1', controllerId: 'v1', controllerEpoch: 'v1', commandLaneId: 'v1'}, run: 1},
+    sessionId: 'sess-e2',
+    itemId: 'ep-2',
+    sourceId: 'ver-2',
+    entryId: 'qe-2',
+    generation: 1,
+  };
+  const host: any = {
+    api: {getRouteSnapshot: () => null, getRouteConnection: () => null, getCertificateSessionEpoch: () => 0, subscribeRoute: () => () => {}},
+    bound: {serverId: 's1', accountId: 'a1', profileId: 'p1', epoch: 1},
+    playback: {getSnapshot: () => ({phase: 'ready', itemId: 'ep-2'}), pause: () => {}},
+    queue: {
+      cancel: async () => {cancelCalls++;},
+      getSnapshot: () => ({
+        view: {
+          queue: {id: 'q-1', revision: 'rev-1'},
+          items: [
+            {entryId: 'qe-1', itemId: 'ep-1', kind: 'episode', available: true, title: 'Pilot'},
+            {entryId: 'qe-2', itemId: 'ep-2', kind: 'episode', available: true, title: 'Episode 2'},
+          ],
+        },
+      }),
+      playEntry: async (...args: unknown[]) => {playEntryArgs = args;},
+    },
+    dock: {getSnapshot: () => ({local: {expanded: true, kind: 'video', fence: activeFence}})},
+    optionsClient: {options: async () => {throw new Error('should not refetch options for in-queue jump');}},
+    session: () => undefined,
+    capabilitiesReady: async () => {},
+    subscribe: () => () => {},
+    subscribeAuthority: () => () => {},
+    connect: () => {},
+    active: () => true,
+    currentAuthority: () => true,
+    isRetired: () => false,
+    hasSnapshot: () => true,
+    startEpoch: () => 1,
+    startContext: () => undefined,
+    startOperationCurrent: () => true,
+    beginOperation: () => 1,
+    nextVersionMenuEpoch: () => 1,
+    versionMenuEpoch: () => 1,
+    setStartController: () => {},
+    selectionScope: (signal: AbortSignal) => ({signal, close: () => {}}),
+    request: async () => ({}),
+    beginStarting: () => ({stopWith: () => {}, accepted: () => {}, end: () => {}}),
+    retryStart: async () => {},
+    setInitialPresentation: () => {},
+    getInitialPresentation: () => undefined,
+    setServerCapabilities: () => {},
+    remember: () => {},
+    seedEntry: (entry: unknown) => {seededEntry = entry;},
+    prepareOfferedStart: () => {},
+    finishOfferedStart: () => {},
+    snapshotFence: () => activeFence,
+    fence: () => activeFence,
+    currentSession: () => undefined,
+    stop: async () => {},
+    publish: () => {},
+  };
+
+  const ep1: any = {
+    id: 'ep-1',
+    libraryId: 'lib-tv',
+    kind: 'episode',
+    title: 'I Accidentally Vaporize My Pre-Algebra Teacher',
+    show: {id: 'show-percy', title: 'Percy Jackson and the Olympians'},
+    playback: {itemId: 'ep-1'},
+  };
+  await startItemPlayback(host, {entry: ep1, target: {itemId: 'ep-1'}});
+  assert.equal(cancelCalls, 0, 'in-queue episode switch must NOT cancel the active queue');
+  assert.deepEqual(playEntryArgs, ['q-1', 'qe-1', 'rev-1', undefined]);
+  assert.equal((seededEntry as any)?.show?.title, 'Percy Jackson and the Olympians');
 });

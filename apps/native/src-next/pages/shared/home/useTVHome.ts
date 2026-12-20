@@ -222,12 +222,14 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     };
   }, [active, foreground, lite, liteRevealDelayMs, liteRevealStep, revealCount, rows.length]);
   const capturedRegion = registry.capture()?.regionId;
+  const focusedRowIndex = rows.findIndex(row => row.id === focus?.rowId);
+  const capturedRowIndex = rows.findIndex(row => ids.row(row.id) === capturedRegion);
   const mountedRows = homeMountedRows(
     rows.length,
     visibleRange[0],
     visibleRange[1],
-    [rows.findIndex(row => row.id === focus?.rowId), rows.findIndex(row => ids.row(row.id) === capturedRegion)],
-    lite ? liteOverscan : 2,
+    [focusedRowIndex, focusedRowIndex >= 0 ? focusedRowIndex + 1 : -1, capturedRowIndex],
+    lite && revealCount < rows.length ? liteOverscan : 2,
     lite && revealCount < rows.length ? revealCount : undefined,
   );
   // F04: only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.

@@ -14,7 +14,9 @@ import {useLiveChromePort} from '../live/use-live-chrome';
 import {sameFence} from '../../../../packages/player-core/src/index.ts';
 import {fenceKey} from '../../shell/playback-model';
 import type {DetailProjection} from '@core/detail.ts';
-import {watchEndCard} from './end-card';
+import {watchEndCard, watchEpisodeEndCard} from './end-card';
+import {playbackPolicyNext} from '../../platform/playback/policy.ts';
+import {durationText} from '@core/presentation/kit-model/text.ts';
 import {readCollectionNext, type WatchCollectionNext} from './collection-next';
 import {WatchQueueList} from './QueueList';
 import {watchEpisodes, type WatchEpisodeRow} from './episodes';
@@ -186,18 +188,44 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
     ...(nextData.actions.some(action => action.id === 'watchlist' && action.enabled) ? {myList: Object.freeze({listed: nextData.personal.watchlisted, pending: listPending === nextMember, set: setWatchlist})} : {}),
   } : undefined;
   const collectionForCard = collectionNext && nextFacts && ('genres' in nextFacts || 'myList' in nextFacts) ? {...collectionNext, ...nextFacts} : collectionNext;
-  const end = held && binding && detailBinding && detail?.data
+  const matches = !!held && !!target && held.key === watchBodyKey(target);
+  // desktop-player f6: the drawer reads the same retained title page the portrait body owns.
+  const showBinding = held && held.binding.body.kind === 'show' ? held.binding.body.binding : undefined;
+  const show = useSyncExternalStore(showBinding?.service.subscribe ?? noSubscribe, showBinding?.service.getSnapshot ?? noSnapshot, noSnapshot);
+  const showData = showBinding && show?.phase === 'ready' ? show.data : null;
+  const movieEnd = held && binding && detailBinding && detail?.data
     ? watchEndCard(detail.data, entry => binding.artwork.foreground(entry.posterUrl, 260, 2 / 3, {group: 'playback'}),
       id => router.navigate({to: '/item/$itemId', params: {itemId: id}}),
       value => detail.data ? detailBinding.mutate(detail.data, {action: 'rating', value}) : Promise.reject(new Error('rating_unavailable')),
       collectionForCard,
       url => binding.artwork.foreground(url, 1024, 16 / 9, {group: 'playback', priority: 'high'}))
     : undefined;
-  const matches = !!held && !!target && held.key === watchBodyKey(target);
-  // desktop-player f6: the drawer reads the same retained title page the portrait body owns.
-  const showBinding = held && held.binding.body.kind === 'show' ? held.binding.body.binding : undefined;
-  const show = useSyncExternalStore(showBinding?.service.subscribe ?? noSubscribe, showBinding?.service.getSnapshot ?? noSnapshot, noSnapshot);
-  const showData = showBinding && show?.phase === 'ready' ? show.data : null;
+  const finishedSubject = snapshot?.presentation?.finished && snapshot.presentation.subject.kind === 'video' && snapshot.presentation.subject.item.kind === 'episode'
+    ? snapshot.presentation.subject : undefined;
+  const episodeEnd = (() => {
+    if (!binding || !snapshot || !finishedSubject) return undefined;
+    const fence = snapshot.presentation?.fence;
+    const next = fence?.kind === 'queue' ? playbackPolicyNext(snapshot, fence) : null;
+    const episodeFacts = next ? [
+      next.episode ? binding.environment.t('next.kit.episodeCode', {season: next.episode.seasonNumber, episode: next.episode.number}) : undefined,
+      durationText(next.durationMs === undefined ? undefined : next.durationMs / 1000, binding.environment.t),
+    ].filter((fact): fact is string => !!fact) : [];
+    const backdropUrl = showData?.show.backdropUrl ?? snapshot.presentation?.backdropUrl;
+    const backItemId = finishedSubject.item.show?.id ?? showData?.show.id ?? finishedSubject.item.id;
+    return watchEpisodeEndCard({
+      title: finishedSubject.item.title,
+      backTitle: finishedSubject.item.show?.title ?? showData?.show.title ?? finishedSubject.item.title,
+      backdrop: backdropUrl ? binding.artwork.foreground(backdropUrl, 1024, 16 / 9, {group: 'playback', priority: 'high'}) : undefined,
+      upNext: next && fence?.kind === 'queue' ? {
+        title: next.title,
+        ...(episodeFacts.length ? {facts: episodeFacts} : {}),
+        ...(next.stillUrl ? {stillUrl: next.stillUrl} : {}),
+        play: () => binding.runtime.next(fence),
+      } : undefined,
+      back: () => router.navigate({to: '/item/$itemId', params: {itemId: backItemId}}),
+    });
+  })();
+  const end = movieEnd ?? episodeEnd;
   const hasEpisodes = !!(binding && held && showData && snapshot?.fence?.kind === 'queue' && matches);
   const playEpisode = (row: WatchEpisodeRow) => {
     if (!binding) return Promise.reject(new DOMException('Playback source retired', 'AbortError'));
@@ -228,7 +256,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
       myList: matches && list.available && typeof list.watchlisted === 'boolean' ? {selected: list.watchlisted, pending: list.busy,
         toggle: () => {const current = held.binding.myList.getSnapshot();if (typeof current.watchlisted !== 'boolean') throw new DOMException('Title state changed', 'AbortError');return held.binding.myList.set(!current.watchlisted);}} : undefined,
       ...(end ? {end} : {}),
-    } : panels} live={live} />
+    } : end ? {...panels, available: panels?.available ?? [], render: panels?.render ?? (() => null), end} : panels} live={live} />
     {owner && binding && <MemoTogetherOwner context={owner.context} playback={binding} />}
     {owner && binding && <MemoWatchVersionPresentationOwner context={owner.context} reportError={binding.reportError} />}
   </>;

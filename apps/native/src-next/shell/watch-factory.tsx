@@ -594,7 +594,13 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
       onPlay={next => {
         if (!next.playback) return;
         const operation = new AbortController();
-        void ports.playback.start({entry: next, target: next.playback,
+        const wsShow = controller.getSnapshot().workspace?.data?.show;
+        const showSeed = next.kind === 'episode' && !next.show?.title && (wsShow?.title || entry.show?.title)
+          ? (next.show?.id ? {...next.show, title: wsShow?.title ?? entry.show?.title}
+            : wsShow ? {id: wsShow.id, title: wsShow.title} : entry.show)
+          : undefined;
+        const seeded = showSeed ? {...next, show: showSeed} : next;
+        void ports.playback.start({entry: seeded, target: seeded.playback!,
           lifetime: {signal: operation.signal, isCurrent: () => alive() && ports.current() === ports.authority && host.fence.kind === 'queue'}}).catch(ports.title.reportError);
       }}/>;
   };

@@ -68,6 +68,12 @@ int main(void) {@autoreleasepool {
   expect(@"HTTP in description", classify(failure(AVFoundationErrorDomain, AVErrorUnknown, @{NSLocalizedDescriptionKey: @"The server returned HTTP error 403"})), NO, YES, 403, @"", NO);
   expect(@"CoreMedia 404", classify(failure(@"CoreMediaErrorDomain", -12938, nil)), NO, YES, 404, @"", NO);
   expect(@"CoreMedia 403", classify(failure(@"CoreMediaErrorDomain", -12660, nil)), NO, YES, 403, @"", NO);
+  // CoreMedia HTTP/media-file response timeouts are transient network weather, never 7-day source_not_supported.
+  for (NSNumber *code in @[@(-12889), @(-12888), @(-12884), @(-12883), @(-12645)]) {
+    expect([NSString stringWithFormat:@"CoreMedia timeout %@", code], classify(failure(@"CoreMediaErrorDomain", code.integerValue, nil)), YES, NO, 0, @"", NO);
+    expect([NSString stringWithFormat:@"Wrapped CoreMedia timeout %@", code], classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(@"CoreMediaErrorDomain", code.integerValue, nil))), YES, NO, 0, @"", NO);
+    expect([NSString stringWithFormat:@"Recent log CoreMedia timeout %@", code], PorticoPlaybackFailureFacts(failure(AVFoundationErrorDomain, AVErrorUnknown, nil), YES, @"CoreMediaErrorDomain", code.integerValue, @"No response for media file in 6s"), YES, NO, 0, @"", NO);
+  }
   // The outermost error that says anything decides; a deeper code never turns weather into the media.
   expect(@"decode over lost connection", classify(wrapped(AVFoundationErrorDomain, AVErrorDecodeFailed, failure(NSURLErrorDomain, NSURLErrorNetworkConnectionLost, nil))), YES, NO, 0, @"", NO);
   expect(@"lost connection over missing file", classify(wrapped(NSURLErrorDomain, NSURLErrorNetworkConnectionLost, failure(NSPOSIXErrorDomain, ENOENT, nil))), YES, NO, 0, @"", NO);

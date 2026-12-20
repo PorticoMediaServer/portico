@@ -828,3 +828,68 @@ test('PR-S3 review P1-3: in-flight failed(g) PUT resolving after setGeneration(g
   assert.deepEqual(sent[1], {state: 'playing', positionMs: 6000});
   reporter.stop();
 });
+
+test('Wave 4 Web P1-2: startup_timeout escalation preserves playing intent across 15s seekTimeoutMs and Replay clears temporary recovery qualityOverride', async t => {
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const posts: Record<string, unknown>[] = [];
+  const server = new FakePlaybackServer({maxFailures: 2});
+  const baseHttp = fakeHttp(server);
+  const http: V1Http = {
+    send: async req => {
+      if (req.method === 'POST' && req.path === '/v1/playback/sessions') posts.push(req.body as Record<string, unknown>);
+      return baseHttp.send(req);
+    },
+  };
+  const api = createControllerTransport(http, {timers: {setTimer: () => 0, clearTimer: () => {}}});
+  // Mirror real production defaults where seekTimeoutMs (15s) < startupTimeoutMs (24s).
+  const playback = new PlaybackService(api, () => 'req', {seekTimeoutMs: 15_000, startupTimeoutMs: 24_000});
+  const queue = new V1QueuePlayer({
+    http, api, playback,
+    viewer: {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile'},
+  });
+  try {
+    queue.connect();
+    await queue.playItem('movie-1', 0);
+    await settle();
+    assert.equal(playback.getSnapshot().phase, 'starting');
+    assert.equal(playback.getSnapshot().intent, 'playing');
+
+    // Past the 15s seek deadline, a starting session must NOT pause before the 24s startup_timeout.
+    t.mock.timers.tick(18_000);
+    assert.equal(playback.getSnapshot().phase, 'starting');
+    assert.equal(playback.getSnapshot().intent, 'playing', 'initial start must stay playing until startup_timeout');
+    assert.equal(playback.getSnapshot().seekError, undefined);
+
+    // At 24s startup_timeout fires and escalates to generation 2 while keeping playing intent.
+    t.mock.timers.tick(7_000);
+    await settle();
+    const afterEscalation = playback.getSnapshot();
+    assert.equal(afterEscalation.session?.generation, 2, 'startup_timeout escalated to generation 2');
+    assert.equal(afterEscalation.intent, 'playing', 'escalated fallback preserves playing intent');
+
+    // Also verify installPresentation restores playing intent if a prior failedSeek paused a playing start.
+    const loweredId = qualityLadder.at(-1)!.id;
+    await baseHttp.send({method: 'PATCH', path: `/v1/playback/sessions/${afterEscalation.session!.id}`, body: {quality: {mode: 'fixed', id: loweredId}}});
+    playback.ready(afterEscalation.intentId);
+    playback.seekFailed(afterEscalation.intentId, playback.getSnapshot().pendingSeek!.revision, 'Seek timed out');
+    assert.equal(playback.getSnapshot().intent, 'paused');
+    const res = await api.reportPlayerFailure!(afterEscalation.session!.id, 'decode_error', 'fallback', 0, 2);
+    assert.equal(res?.escalates, true);
+    assert.equal(playback.installPresentation({...res!.session!, duration: 120, resumeSeconds: 0}), true);
+    assert.equal(playback.getSnapshot().intent, 'playing', 'installPresentation restores playing intent after automatic failedSeek');
+    assert.deepEqual((queue as unknown as {qualityOverride?: unknown}).qualityOverride, {mode: 'fixed', id: loweredId});
+
+    // Finish playback and Replay: Replay must NOT carry the temporary recovery fallback quality cap.
+    const snap = playback.getSnapshot();
+    playback.ready(snap.intentId);
+    assert.equal(playback.seekApplied(snap.intentId, snap.pendingSeek!.revision, 0, 'playing'), true);
+    playback.fact(snap.intentId, 120, 'ended');
+    await settle();
+    assert.equal(playback.getSnapshot().phase, 'ended');
+
+    await queue.playItem('movie-1', 0);
+    await settle();
+    const replayPost = posts.at(-1)!;
+    assert.equal(replayPost.quality, undefined, 'Replay clears temporary startup/recovery fallback quality override');
+  } finally { queue.dispose(); playback.leave(); api.dispose(); }
+});

@@ -165,7 +165,7 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
       {gridState && <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: theme.colors.ink}}><PageStateFrame {...gridState}/></View>}
       {alphabet && !loading && <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}, arrivalStyle]}>{alphabet}</Animated.View>}
     </View>
-    : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={form === 'tv' ? false : !loading} scrollEventThrottle={16}
+    : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={form === 'tv' ? false : !loading} focusable={form === 'tv' && Platform.OS === 'android' ? false : undefined} removeClippedSubviews={form === 'tv' ? false : undefined} scrollEventThrottle={16}
       onContentSizeChange={scroll.onContentHeight && ((_width, height) => scroll.onContentHeight?.(height))}
       onScroll={scroll.onScroll as never} onScrollBeginDrag={scroll.onScrollBeginDrag} showsVerticalScrollIndicator={false}
       refreshControl={!loading && scroll.refresh ? <RefreshControl refreshing={scroll.refresh.refreshing} tintColor={theme.colors.text} onRefresh={scroll.refresh.onRefresh}/> : undefined}

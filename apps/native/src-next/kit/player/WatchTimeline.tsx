@@ -222,6 +222,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
     accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => {if (event.nativeEvent.actionName === 'increment') adjust(skipForwardSeconds); else if (event.nativeEvent.actionName === 'decrement') adjust(-skipBackSeconds);}}
     onPress={() => {if (!fence || !current()) return; const landing = previewRef.current ?? position;
       clearRemotePreview();
+      controls.reveal(fence);
       void playback.seek(fence, landing).then(() => {if (current() && playback.getSnapshot().playback.intent !== 'playing') return playback.toggle(fence);}).catch(reportError);}}
     style={{height: size, justifyContent: 'center'}}>
     {({focused: ring}) => <Animated.View pointerEvents="none" style={[tv ? trackScale : undefined, {height: track, backgroundColor: !hasLiveEdge ? 'rgba(237,245,250,.22)' : 'rgba(237,245,250,.1)', borderRadius: tv ? track / 2 : compact ? 0 : 4}]}>

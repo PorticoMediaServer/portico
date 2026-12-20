@@ -12,11 +12,12 @@ const t = defaultI18n.t;
 
 /** What the end card draws (the watch screen's `WatchEndCard` is one). */
 export type PlayerEndCardModel = Readonly<{
-  title: string; year?: number; genres?: readonly string[];
+  title: string; backTitle?: string; year?: number; genres?: readonly string[];
   related: readonly Readonly<{id: string; title: string; year?: number; poster?: ArtworkSource}>[];
   rating?: Readonly<{value: number | null; set(value: number | null): Promise<void>}>;
   collection?: Readonly<{collectionName: string; title: string; year?: number; posterUrl?: string; genres?: readonly string[]; play: () => Promise<void>;
     myList?: Readonly<{listed: boolean; pending: boolean; set(value: boolean): Promise<void>}>}>;
+  upNext?: Readonly<{title: string; facts?: readonly string[]; stillUrl?: string; play: () => void | Promise<void>}>;
   back: () => void | Promise<void>;
   openRelated: (id: string) => void | Promise<void>;
 }>;
@@ -56,9 +57,15 @@ export function PlayerEndCard({card, canReplay, onReplay, onClose, reportError, 
         {canReplay && <Button variant={layout === 'phone' ? 'primary' : 'glass'} size="small" icon={layout === 'phone' ? 'i-restart' : 'i-back'} onClick={onReplay}>{t('player.post.replay')}</Button>}
         {layout === 'phone'
           ? onClose && <Button variant="glass" size="small" onClick={onClose}>{t('player.close')}</Button>
-          : <Button size="small" onClick={() => act(card.back)}>{t('player.post.backTo', {title: card.title})}</Button>}
+          : <Button size="small" onClick={() => act(card.back)}>{t('player.post.backTo', {title: card.backTitle ?? card.title})}</Button>}
       </div>
     </div>
+    {card.upNext && <section className={styles.feature} aria-label={t('player.post.upNext')}>
+      <div className={styles.featureArt}><Artwork source={card.upNext.stillUrl ? artwork(card.upNext.stillUrl) : undefined} alt="" width="100%" height="100%" />
+        <span className={styles.featureText}><small>{t('player.post.upNext')}</small>
+          <b>{card.upNext.title}</b>{card.upNext.facts?.length ? <MetadataFacts parts={card.upNext.facts} /> : null}</span></div>
+      <div className={styles.actions}><Button variant="primary" size="small" icon="i-play" onClick={() => act(() => card.upNext!.play())}>{t('player.upNext.playNow')}</Button></div>
+    </section>}
     {card.collection && <section className={styles.feature} aria-label={t('player.collection.next', {collection: card.collection.collectionName})}>
       <div className={styles.featureArt}><Artwork source={card.collection.posterUrl ? artwork(card.collection.posterUrl) : undefined} alt="" width="100%" height="100%" />
         <span className={styles.featureText}><small>{t('player.collection.next', {collection: card.collection.collectionName})}</small>

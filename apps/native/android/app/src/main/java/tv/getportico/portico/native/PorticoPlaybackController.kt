@@ -40,6 +40,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import tv.getportico.portico.media.PorticoLibassController
+import tv.getportico.portico.media.PorticoLibassExtractorFactory
 import tv.getportico.portico.media.PorticoLibassSubtitleParserFactory
 
 /**
@@ -582,7 +583,10 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
     // A transport stream is searched further for the time asked for, so a seek in one lands.
     // MP3 and ADTS files whose seek index has been read are placed by it (PorticoSeekIndex).
-    val extractors = PorticoSeekIndex.Factory(DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE))
+    val extractors = PorticoLibassExtractorFactory(
+        PorticoSeekIndex.Factory(DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)),
+        libass,
+    )
     val gain = if (listening) PorticoAudioGain() else null
     val policy = effectivePassthroughPolicy()
     val renderers = if (gain != null) PorticoAudioRenderers(context, gain) else PorticoPassthroughRenderers(context, policy)
