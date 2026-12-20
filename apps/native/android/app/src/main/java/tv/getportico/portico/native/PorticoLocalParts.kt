@@ -29,9 +29,4 @@ internal object PorticoLocalParts {
     val part = parts.lastOrNull { seconds >= it.offset } ?: return seconds
     return (part.sourceOffset ?: part.offset) + seconds - part.offset
   }
-  /** mpv's EDL is built here from admitted files, never accepted as a caller supplied source. */
-  fun edl(parts: List<PorticoLocalPart>, path: (String) -> String): String = "edl://" + parts.joinToString(";") {
-    val file = path(it.url)
-    "%${file.toByteArray(Charsets.UTF_8).size}%$file,${it.start},${it.duration}"
-  }
 }

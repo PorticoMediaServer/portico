@@ -24,7 +24,7 @@ export type NativeAudioTrackStatus = Readonly<{command: NativeAudioTrackCommand;
  * not audio-list ordinals. Decode the accepted presentation immediately; an optional catalogue must agree.
  * The engine still verifies a unique actual stream and acknowledges its selection. */
 export function directAudioStreamIndex(engine: string, session: Session | undefined, options: PlaybackOptions | undefined): number | undefined {
-  if ((engine !== 'mpv' && engine !== 'native') || session?.kind !== 'vod' || session.role !== 'local' || session.presentation.mode !== 'direct') return;
+  if (engine !== 'native' || session?.kind !== 'vod' || session.role !== 'local' || session.presentation.mode !== 'direct') return;
   const id = session.presentation.audioTrackId;
   const match = id ? /^a?(0|[1-9]\d{0,4})$/.exec(id) : null;
   if (!match) return;

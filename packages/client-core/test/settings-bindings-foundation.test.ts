@@ -38,7 +38,7 @@ test('own address is independent of managed route and cannot smuggle credentials
 });
 
 test('retired hardware controls have no Settings binding',()=>{
- for(const retired of ['quality.playerEngine','audioSubtitles.burnIn','audioSubtitles.passthroughFormats','streaming.hardwareDevice'])assert.equal(settingsBinding(retired),undefined);
+ for(const retired of ['device.player','quality.playerEngine','audioSubtitles.burnIn','audioSubtitles.passthroughFormats','streaming.hardwareDevice'])assert.equal(settingsBinding(retired),undefined);
  // The revised selector writes its own opaque-id field, never the old method enum.
  assert.equal(settingsBinding('streaming.hardware')?.key,'hardwareSelection');
 });

@@ -93,7 +93,7 @@ test('each platform lists its own shipped native recipe without libdovi crates',
       assert.equal(listed, entry.platforms.includes(platform), `${client}: ${name}`);
     }
     assert.equal(data.components.some(c => c.id.startsWith('crate:') && c.group === 'engine'), false, client);
-    assert.ok(!data.components.some(c => /libdovi/i.test(c.id)), client);
+    assert.ok(!data.components.some(c => /mpv|libplacebo|libdovi/i.test(c.id)), client);
     if (platform === 'apple') {
       assert.deepEqual(data.components.filter(c => c.group === 'engine').map(c => c.id).sort(), Object.entries(lock.components).map(([name, entry]) => `engine:${name}@${entry.version}`).sort());
       assert.ok(!data.components.some(c => /mpv|moltenvk|glslang|libdovi/i.test(c.id)));

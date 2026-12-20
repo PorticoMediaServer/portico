@@ -866,10 +866,6 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
-      - name: The pinned Rust toolchain (the media engine refuses any other)
-        run: |
-          rust="$(python3 -c "import json;print(json.load(open('third_party/media-engine/sources.lock.json'))['tools']['rust']['version'])")"
-          rustup toolchain install "$rust" --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
       # Keyed on the whole recipe. A run on main never reads a cache made on another branch.
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
         id: media-engine

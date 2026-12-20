@@ -156,14 +156,14 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     if (subtitle.visibility != View.VISIBLE) return
     val line = (w * 0.9f).toInt()
     // Portico's caption style (size and background) on top of the system's own caption settings.
-    PorticoMpvSupport.styleCaptionLine(subtitle, context, controller?.subtitleStyle, Math.max(12 * density, Math.min(40 * density, w * 0.035f)), controller?.subtitleCue?.italic == true)
+    PorticoPlaybackSupport.styleCaptionLine(subtitle, context, controller?.subtitleStyle, Math.max(12 * density, Math.min(40 * density, w * 0.035f)), controller?.subtitleCue?.italic == true)
     subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
     val textHeight = subtitle.measuredHeight
     val x = left + (w - line) / 2
-    val bottomInset = PorticoMpvSupport.captionBottomClearance(
+    val bottomInset = PorticoPlaybackSupport.captionBottomClearance(
       controller?.subtitleStyle, height, top, h, textHeight, density, subtitleBottomInset
     )
-    val y = if (PorticoMpvSupport.captionAtTop(controller?.subtitleStyle, controller?.subtitleCue?.top == true)) top + (8 * density).toInt()
+    val y = if (PorticoPlaybackSupport.captionAtTop(controller?.subtitleStyle, controller?.subtitleCue?.top == true)) top + (8 * density).toInt()
       else top + h - bottomInset - textHeight
     subtitle.layout(x, y, x + line, y + textHeight)
   }

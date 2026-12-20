@@ -100,10 +100,7 @@ test('the four presets read from the rows they set and save through them; Custom
   assert.equal(exactPresetValue(presetRow('appearance.cardSize'), row => row === 'appearance.cardSizeExact' ? readSettingsBinding(binding(row), {preferences: saved({'appearance.cardSizePercent': 125})})?.current : undefined), 'large');
   // Device rows the presets also set.
   assert.deepEqual(settingsBindingPatch(binding('audioSubtitles.surround'), 'stereo').values, {forceStereo: true});
-  assert.deepEqual(settingsBindingPatch(binding('device.player'), 'auto').values, {playerEngine: 'automatic'});
-  assert.throws(() => settingsBindingPatch(binding('device.player'), 'automatic'));
   assert.deepEqual(settingsBindingPatch(binding('quality.tvSupports'), 'hdr-surround').values, {tvHdr: true, tvSurround: true});
-  assert.equal(readSettingsBinding(binding('device.player'), {device: {playerEngine: 'invented'}}), undefined);
   assert.equal(readSettingsBinding(binding('quality.disableHdr'), {device: {disableHdr: 'false'}}), undefined);
   assert.throws(() => settingsBindingPatch(binding('quality.disableHdr'), 'false'));
   assert.equal(readSettingsBinding(binding('quality.disableHdr'), {device: {disableHdr: false}, deviceDefaults: {disableHdr: true}})?.default, true);
@@ -144,7 +141,7 @@ test('Skipping and Still watching each save their settings together; unknown row
   assert.deepEqual(settingsBindingPatch(still, 0, {preferences}).values, {'playback.passoutProtection': false});
   assert.deepEqual(settingsBindingPatch(still, 4, {preferences}).values, {'playback.passoutProtection': true, 'playback.passoutAfterEpisodes': 4});
   assert.throws(() => settingsBindingPatch(still, '4', {preferences}));
-  for (const row of ['quality.playerEngine', 'audioSubtitles.burnIn', 'audioSubtitles.passthroughFormats', 'playback.introSkip', 'constructor', '__proto__', 'not.a.row']) assert.equal(settingsBinding(row), undefined, row);
+  for (const row of ['device.player', 'quality.playerEngine', 'audioSubtitles.burnIn', 'audioSubtitles.passthroughFormats', 'playback.introSkip', 'constructor', '__proto__', 'not.a.row']) assert.equal(settingsBinding(row), undefined, row);
   // Rewind on resume shows once the server publishes it, with the server's choices.
   assert.equal(readSettingsBinding(binding('playback.resumeRewindMs'), {preferences}), undefined);
   const rewind = parsePreferenceSnapshot({...answer, registry: {...answer.registry, fields: [...answer.registry.fields,

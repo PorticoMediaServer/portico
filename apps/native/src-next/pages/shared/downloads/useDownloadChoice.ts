@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore} from 'react';
-import {NativeModules, Platform} from 'react-native';
+import {Platform} from 'react-native';
 import {defaultI18n, type I18n} from '../../../../../../packages/i18n/src';
 import {downloadBytes, downloadReasonMessage, type DownloadOptionsView, type DownloadQualityChoice} from '../../../../../../packages/client-core/src/downloads';
 import type {DownloadEpisodes} from '../../../../../../packages/client-core/src/download-requests';
@@ -7,8 +7,6 @@ import type {ContainerDownloadPolicy} from '../../../../../../packages/client-co
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
 import {overlayPaintPermit} from '../../../kit/overlays/SurfacePaintHost';
 import {createNativeDownloadsDevice} from '../../../screens/downloads/device';
-import {nativeDeviceSettings} from '../../../platform/device-settings';
-import type {EngineSetting} from '../../../platform/playback/engine-choice';
 import {originalMayNotPlay} from '../../../screens/downloads/original-opens';
 import {closeNativeDownload, subscribeNativeDownload, type NativeDownloadRequest} from '../../../screens/downloads/request';
 
@@ -121,9 +119,7 @@ export function useDownloadChoice({context, request}: {context: NativeShellBoots
     }
     finally {if (opening.owns(ticket)) setBusy(''); opening.release(ticket);}
   };
-  const engine = ((): EngineSetting | undefined => {try {const value = nativeDeviceSettings(context).read('playerEngine'); return value === 'native' || value === 'mpv' ? value : 'automatic';} catch {return undefined;}})();
-  const cannotOpen = !!view && originalMayNotPlay(view.source.container, {platform: Platform.OS === 'ios' ? 'apple' : 'android',
-    mpv: Platform.OS === 'android' && (NativeModules.PorticoMpvPlaybackModule as undefined | {available?: boolean})?.available === true, player: engine ?? 'automatic'});
+  const cannotOpen = !!view && originalMayNotPlay(view.source.container, {platform: Platform.OS === 'ios' ? 'apple' : 'android'});
   const blocked = view && !view.policy.allowDownloads;
   const storage = view?.storage.remainingBytes;
   // The episode question belongs to real shows and seasons; an album asks only for its files and a smaller copy.

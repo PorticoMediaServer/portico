@@ -338,7 +338,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (command["paused"] !is Boolean) return "Invalid paused flag."
     val next = command["source"] as? String
     val nextParts = try { PorticoLocalParts.read(command["localParts"], next ?: "") { address ->
-      parse(address)?.let { PorticoMpvSupport.allowedLocalSource(context, it) } == true
+      parse(address)?.let { PorticoPlaybackSupport.allowedLocalSource(context, it) } == true
     } } catch (_: Exception) { return "Invalid downloaded files." }
     val rate = number(command["rate"])
     if (next == null || rate == null) return "Invalid playback command."
@@ -371,7 +371,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       val same = sameBinding && (sameSource || routeChange)
       // A channel's next window, or the session planned again in place, is a newer generation
       // of the same playback.
-      val replanned = PorticoMpvSupport.replannedInPlace(current, bound)
+      val replanned = PorticoPlaybackSupport.replannedInPlace(current, bound)
       if (intent < old || (intent == old && !same && !replanned)) return "Stale playback binding."
       if (same && ((timelineOriginMs != null) != linear || (linear && timelineOriginMs != number(clock)))) return "Channel clock changed within a binding."
     }
@@ -480,7 +480,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       val address = (plan?.get("url") as? String) ?: nextSource
       if (address.isNotEmpty()) {
         val url = parse(address)
-        if (url == null || !PorticoMpvSupport.allowedSource(context, url)) { emit("error", "Invalid media address."); return }
+        if (url == null || !PorticoPlaybackSupport.allowedSource(context, url)) { emit("error", "Invalid media address."); return }
         // A direct MP3 or ADTS file with a seek index from the server lands exactly (rendered or not).
         @Suppress("UNCHECKED_CAST") val indexed = PorticoSeekIndex.spec(plan ?: next["seekPlan"] as? Map<String, Any?>, url.toString())
         // N-A3: every source, not only a rendered audio plan, opens at its resume point, so
@@ -963,7 +963,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       if (libass.isAvailable()) {
         subtitles.invalidate()
         assSsaFallbackActive = false
-        val scale = PorticoMpvSupport.styleScale(subtitleStyle) * PorticoMpvSupport.captionScale(context, subtitleStyle)
+        val scale = PorticoPlaybackSupport.styleScale(subtitleStyle) * PorticoPlaybackSupport.captionScale(context, subtitleStyle)
         libass.setFontScale(scale)
         libass.setSubtitleOffsetMs(assRequest.offsetMs)
         if (appliedAssSubtitleKey == assRequest.key && libassSubtitleActive) {
@@ -1108,7 +1108,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun startSidecarAssSubtitle(request: PorticoMedia3AssSubtitles.Request) {
     val rawUrl = request.sidecarUrl
     val mediaUri = source?.let { parse(it) }
-    val targetUri = rawUrl?.let { if (mediaUri != null) PorticoMpvFontFetcher.resolve(it, mediaUri) else parse(it) }
+    val targetUri = rawUrl?.let { if (mediaUri != null) PorticoPlaybackSupport.resolveUri(it, mediaUri) else parse(it) }
     if (targetUri == null || mediaUri == null) {
       appliedAssSubtitleKey = request.key
       emit("subtitleStatus", "The subtitle address does not belong to this playback session.")
@@ -1148,14 +1148,14 @@ internal class PorticoPlaybackController(private val context: Context) {
       }, "portico-libass-local").start()
       return
     }
-    if (!PorticoMpvSupport.subtitleFileBelongs(targetUri, mediaUri)) {
+    if (!PorticoPlaybackSupport.subtitleFileBelongs(targetUri, mediaUri)) {
       appliedAssSubtitleKey = request.key
       emit("subtitleStatus", "The subtitle address does not belong to this playback session.")
       return
     }
     val validatedFonts = request.fonts.mapNotNull { ref ->
-      val fUri = PorticoMpvFontFetcher.resolve(ref.url, mediaUri)
-      if (fUri != null && PorticoMpvSupport.subtitleFileBelongs(fUri, mediaUri)) ref.name to fUri.toString() else null
+      val fUri = PorticoPlaybackSupport.resolveUri(ref.url, mediaUri)
+      if (fUri != null && PorticoPlaybackSupport.subtitleFileBelongs(fUri, mediaUri)) ref.name to fUri.toString() else null
     }
     appliedAssSubtitleKey = request.key
     libass.loadSidecarUrl(
@@ -2124,7 +2124,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     @Suppress("UNCHECKED_CAST") val plan = render?.get("plan") as? Map<String, Any?>
     val address = (plan?.get("url") as? String) ?: currentSource
     val url = parse(address)
-    if (url == null || !PorticoMpvSupport.allowedSource(context, url)) {
+    if (url == null || !PorticoPlaybackSupport.allowedSource(context, url)) {
       publishFailure(error, httpStatus = httpStatus, passthroughExhausted = true)
       return
     }

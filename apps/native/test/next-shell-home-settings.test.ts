@@ -19,8 +19,8 @@ const effective: PreferenceValues = {
 };
 
 test('the native engine receives the server effective settings and the actual device overrides', () => {
-  const result = nativePlaybackSettings(effective, {playerEngine: 'native', forceStereo: true, disableHdr: false});
-  assert.deepEqual(result, {engine: 'native', overrides: {forceStereo: true, disableHdr: false}, passthroughFormats: {},
+  const result = nativePlaybackSettings(effective, {forceStereo: true, disableHdr: false});
+  assert.deepEqual(result, {overrides: {forceStereo: true, disableHdr: false}, passthroughFormats: {},
     matchFrameRate: 'auto', matchDynamicRange: 'auto', videoRate: 1.25, audiobookRate: 1.5,
     skips: {intro: 'ask', recap: 'auto', credits: 'off'}, subtitles: {size: 'large', color: 'white', background: 'translucent', position: 'bottom', font: 'default', keepStyling: true, useSystemCaptionStyle: false}, autoPictureInPicture: true});
 });

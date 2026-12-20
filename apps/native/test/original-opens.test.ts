@@ -14,11 +14,10 @@ test('a container is read however the server names it', () => {
   assert.equal(devicePlayerOpens('', 'apple'), undefined, 'nothing is said about a file the server did not describe');
 });
 
-test('the note appears only where nothing on this device would play the file', () => {
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: false, player: 'automatic'}), true);
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: true, player: 'automatic'}), false, 'mpv plays it');
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: true, player: 'mpv'}), false);
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: true, player: 'native'}), true, 'the viewer chose the device’s player alone');
-  assert.equal(originalMayNotPlay('mp4', {platform: 'apple', mpv: false, player: 'automatic'}), false);
-  assert.equal(originalMayNotPlay('', {platform: 'apple', mpv: false, player: 'automatic'}), false);
+test('the note appears only where the device player cannot open the file', () => {
+  assert.equal(originalMayNotPlay('matroska', {platform: 'apple'}), true);
+  assert.equal(originalMayNotPlay('matroska', {platform: 'android'}), false, 'Media3 plays Matroska');
+  assert.equal(originalMayNotPlay('avi', {platform: 'android'}), true, 'Media3 cannot open AVI');
+  assert.equal(originalMayNotPlay('mp4', {platform: 'apple'}), false);
+  assert.equal(originalMayNotPlay('', {platform: 'apple'}), false);
 });

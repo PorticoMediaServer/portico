@@ -27,14 +27,6 @@ public final class PorticoIsoAudioIdentity {
     return identity(formatId);
   }
 
-  /** mpv's src-id is the MOV demuxer's tkhd ID, separately from its ff-index/user track ID. */
-  public Map<String, String> mpv(String fileFormat, Object sourceId, boolean external) {
-    if (external || !"mov,mp4,m4a,3gp,3g2,mj2".equals(fileFormat) || !(sourceId instanceof Number)) return null;
-    double value = ((Number) sourceId).doubleValue();
-    if (!Double.isFinite(value) || value < 1 || value > Integer.MAX_VALUE || value != Math.floor(value)) return null;
-    return identity(Long.toString((long) value));
-  }
-
   private Map<String, String> identity(String id) {
     if (!audio.contains(id)) return null;
     Map<String, String> result = new LinkedHashMap<>();

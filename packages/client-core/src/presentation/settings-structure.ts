@@ -61,8 +61,6 @@ export type SettingsCapabilities = Readonly<{
   sampleRateMatching?: boolean;
   /** This device has its own equalizer screen and device-local store. Absent: it has none. */
   equalizer?: boolean;
-  /** This build has mpv as a second player beside the device's own, so there is a player to choose (the capability document then has an `mpv` engine). Absent or false: there is not (the web never has). */
-  playerEngines?: boolean;
   /** This device can hand sound to a receiver undecoded (the capability document lists `audioPassthrough`). */
   audioPassthrough?: boolean;
   /** This device or its display can show HDR. Absent: it can. */
@@ -97,7 +95,7 @@ export type SettingsControl =
 export type CompositeId =
   | 'playbackMethod' | 'cardSize' | 'playback.stillWatching'
   // Kept by the device and published in its capability document (`withViewerSettings`).
-  | 'playerEngine' | 'forceStereo' | 'disablePassthrough' | 'disableHdr' | 'tvHdr' | 'tvSurround' | 'tvSupports' | 'music.sampleRateMatching'
+  | 'forceStereo' | 'disablePassthrough' | 'disableHdr' | 'tvHdr' | 'tvSurround' | 'tvSupports' | 'music.sampleRateMatching'
   | 'libraryView' | 'reduceMotion' | 'textSize' | 'receiveFromDevices' | 'autoPictureInPicture'
   // Kept by the device and read before the app draws anything (B-19.10).
   | 'layout';
@@ -170,10 +168,6 @@ export type SettingsTab = Readonly<{id: string; title: MessageId}>;
 export type SettingsPage = Readonly<{id: string; title: MessageId; icon: IconId; /** Sub-pages (Sources · Recording · Library Channels); each section names the one it is on. */ tabs?: readonly SettingsTab[]; sections: readonly SettingsSection[]}>;
 export type SettingsHeading = Readonly<{id: SettingsHeadingId; title: MessageId; pages: readonly SettingsPage[]}>;
 export type SettingsStructure = Readonly<{headings: readonly SettingsHeading[]}>;
-
-/** Runtime engine-setting values; authored controls live in the platform Settings spec. */
-export const PLAYER_ENGINES = ['automatic', 'native', 'mpv'] as const;
-export type PlayerEngineSetting = (typeof PLAYER_ENGINES)[number];
 
 // ── Authoring helpers ────────────────────────────────────────────────────────
 

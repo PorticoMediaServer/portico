@@ -100,7 +100,6 @@ class PorticoVideoSnapshot(context: ReactApplicationContext) : ReactContextBaseJ
       val view = try { UIManagerHelper.getUIManagerForReactTag(reactApplicationContext, tag.toInt())?.resolveView(tag.toInt()) } catch (_: Exception) { null }
       val target = try { when {
         source["engine"] == "native" && view is PorticoPlayerView -> view.snapshotTarget(expected)
-        source["engine"] == "mpv" && view is PorticoMpvPlayerView -> view.snapshotTarget(expected)
         else -> null
       } } catch (_: Exception) { null }
       if (target == null || !current(target) || !target.surface.holder.surface.isValid) {
@@ -199,7 +198,6 @@ class PorticoVideoSnapshot(context: ReactApplicationContext) : ReactContextBaseJ
         try { UIManagerHelper.getUIManagerForReactTag(reactApplicationContext, tag.toInt())?.resolveView(tag.toInt()) } catch (_: Exception) { null } else null
       val offered = try { when {
         expected?.get("engine") == "native" && view is PorticoPlayerView && full != null -> view.snapshotTarget(full)
-        expected?.get("engine") == "mpv" && view is PorticoMpvPlayerView && full != null -> view.snapshotTarget(full)
         else -> null
       } } catch (_: Exception) { null }
       if (work == null || work.id != id || expected != work.source || !work.settled || work.passive || work.cancelled.get() || work.file?.isFile != true || target == null ||

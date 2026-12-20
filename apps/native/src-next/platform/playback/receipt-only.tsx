@@ -7,7 +7,7 @@ import type {LocalPlaybackFence} from '../../../../../packages/player-core/src';
 import type {OfflineEntry} from '../offline-downloads';
 import type {RememberedDownloadsViewer} from '../../shell/remembered-downloads-viewer';
 import {nativeDynamicRangeMatchingAvailable} from './dynamic-range-matching';
-import {chooseEngine, localRuleFacts, parseEngineFeatures, type EngineFeatures, type EngineKind} from './engine-choice';
+import {parseEngineFeatures} from './engine-features';
 import {NativePlaybackCoordinator, type NativePlaybackTransport} from './NativePlaybackCoordinator';
 import {NativeOfflinePlayback, type NativeOfflinePlaybackDevice, type NativeOfflineSource} from './offline-playback';
 import type {NativePlaybackReadLifetime, NativePlaybackSettings} from './types';
@@ -22,8 +22,7 @@ type EngineModule = Readonly<{
   getConstants?: () => Readonly<{available?: boolean; features?: unknown}>; available?: boolean; features?: unknown;
 }>;
 type SurfaceProps = ViewProps & {lease: string; surfaceActive?: boolean};
-const names = {native: {module: 'PorticoPlaybackModule', event: 'PorticoPlaybackFact', view: 'PorticoPlayer'},
-  mpv: {module: 'PorticoMpvPlaybackModule', event: 'PorticoMpvPlaybackFact', view: 'PorticoMpvPlayer'}} as const;
+const nativeNames = {module: 'PorticoPlaybackModule', event: 'PorticoPlaybackFact', view: 'PorticoPlayer'} as const;
 const cancelled = () => Object.assign(new Error('receipt_playback_closed'), {name: 'AbortError', code: 'cancelled'});
 
 /** Receipt-owned local playback, with no server session, Home authority, queue,
@@ -40,23 +39,22 @@ export function createNativeReceiptOnlyPlayback(options: Readonly<{
   const current = () => {try {return !closed && options.isCurrent() && options.identity.current();} catch {return false;}};
   if (!current()) throw cancelled();
   const id = NativeModules.PorticoRuntime?.playbackRequestId as (() => string) | undefined;
-  const transports: Partial<Record<EngineKind, NativePlaybackTransport>> = {};
-  const features: Partial<Record<EngineKind, EngineFeatures>> = {};
-  for (const kind of ['native', 'mpv'] as const) {
-    const name = names[kind], module = NativeModules[name.module] as EngineModule | undefined;
-    if (!module || !UIManager.hasViewManagerConfig(name.view) || kind === 'mpv' && (module.getConstants?.() ?? module).available !== true) continue;
-    features[kind] = parseEngineFeatures((module.getConstants?.() ?? module).features);
-    const emitter = new NativeEventEmitter(module as never);
-    transports[kind] = {acquire: owner => module.acquire(owner), command: value => module.command(value), release: lease => module.release(lease),
-      subscribe: listener => {const subscription = emitter.addListener(name.event, listener); return () => subscription.remove();}};
-  }
-  if (!id || !transports.native) throw new Error('receipt_playback_unavailable');
+  const module = NativeModules[nativeNames.module] as EngineModule | undefined;
+  if (!id || !module || !UIManager.hasViewManagerConfig(nativeNames.view)) throw new Error('receipt_playback_unavailable');
+  const nativeFeatures = parseEngineFeatures((module.getConstants?.() ?? module).features);
+  const emitter = new NativeEventEmitter(module as never);
+  const nativeTransport: NativePlaybackTransport = {
+    acquire: owner => module.acquire(owner),
+    command: value => module.command(value),
+    release: lease => module.release(lease),
+    subscribe: listener => {const subscription = emitter.addListener(nativeNames.event, listener); return () => subscription.remove();},
+  };
   const admission = new NativeOfflinePlayback(options.identity, options.device);
   const playback = new PlaybackService(admission.localOnlyApi(), id, {deferRecovery: true});
   const listeners = new Set<() => void>();
   let snapshot = Object.freeze({...playback.getSnapshot(), localTracks: undefined as NativeLocalTracksSnapshot | undefined});
   const publish = () => {snapshot = Object.freeze({...playback.getSnapshot(), localTracks: tracks?.getSnapshot()}); listeners.forEach(listener => listener());};
-  const coordinator = new NativePlaybackCoordinator(playback, transports.native, id,
+  const coordinator = new NativePlaybackCoordinator(playback, nativeTransport, id,
     state => {try {
       const url = current() && state.session ? admission.mediaUrl(state.session) : undefined;
       if (!url || !state.session) return '';
@@ -81,11 +79,7 @@ export function createNativeReceiptOnlyPlayback(options: Readonly<{
       else if (fact.type === 'seekFailed') playback.seekFailed(state.intentId, fact.seekRevision, serviceText('queuePlayer.startFailed'));
       else if (fact.type === 'progress' || fact.type === 'ended') playback.fact(state.intentId, fact.position, fact.type === 'ended' ? 'ended' : fact.paused ? 'paused' : 'playing');
       else if (fact.type === 'error') playback.fail(state.intentId, serviceText('downloads.offline.notPlayableHere'));
-    }, {initial: 'native', transport: kind => transports[kind as EngineKind],
-      choose: () => chooseEngine({setting: options.settings().engine, mpvAvailable: !!transports.mpv,
-        nativeOnly: source?.metadata.kind === 'song' || source?.metadata.kind === 'audiobook_file',
-        requiredSubtitleRendering: tracks?.requiredRendering(), nativeSubtitleRendering: features.native?.subtitleRendering,
-        ...(source ? localRuleFacts({address: source.media.fileUrl, local: true, platform: Platform.OS === 'android' ? 'android' : 'apple', container: source.media.extras?.bundle?.media.container}) : {})})});
+    });
   let offIdentity = () => {}, offDevice = () => {}, offSettings = () => {}, offPlayback = () => {}, offCoordinator = () => {};
   const retirePlay = () => {
     const operation = ++epoch, previous = pending; pending = undefined; source = undefined; sourceEntry = undefined; tracks = undefined; previous?.abort();
@@ -107,16 +101,15 @@ export function createNativeReceiptOnlyPlayback(options: Readonly<{
       const previous = tracks?.getSnapshot().binding;
       if (!previous || previous.intentId !== state.intentId || previous.sessionId !== state.session.id || previous.generation !== state.session.generation)
         tracks = new NativeOfflineTracks(source.media, {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation});
-      const engine = coordinator.getEngine() as EngineKind, rendering = features[engine]?.subtitleRendering ?? ['text'];
-      const available = settings.engine !== 'native' && transports.mpv ? [...new Set([...rendering, ...(features.mpv?.subtitleRendering ?? [])])] : rendering;
-      tracks!.configure(engine, coordinator.getInstanceId(), rendering, available, true);
+      const rendering = nativeFeatures.subtitleRendering;
+      tracks!.configure('native', coordinator.getInstanceId(), rendering, rendering, true);
     } else tracks = undefined;
     coordinator.setAudioTrack(tracks?.audioCommand() ?? null); coordinator.setLocalAudioTrack(tracks?.localAudioCommand() ?? null);
     coordinator.setOptions(rate, null, tracks?.subtitleCommand(captionStyle(settings.subtitles), true)
       ?? (state.session ? {binding: {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation}, mode: 'off'} : null));
     coordinator.setPassthroughPolicy({disabled: settings.overrides?.disablePassthrough === true || settings.overrides?.forceStereo === true, formats: settings.passthroughFormats ?? {}});
     coordinator.setDisplayMatching(Platform.OS === 'android' ? settings.matchFrameRate : undefined);
-    coordinator.setDynamicRangeMatching(nativeDynamicRangeMatchingAvailable() ? settings.matchDynamicRange : undefined); coordinator.reconsiderEngine();
+    coordinator.setDynamicRangeMatching(nativeDynamicRangeMatchingAvailable() ? settings.matchDynamicRange : undefined);
   };
   function dispose() {
     if (closed) return; closed = true; retirePlay(); admission.dispose();
@@ -136,13 +129,12 @@ export function createNativeReceiptOnlyPlayback(options: Readonly<{
   function Surface() {
     const [ticket, setTicket] = useState<object>();
     const lease = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot, coordinator.getSnapshot);
-    const engine = coordinator.getEngine() as EngineKind;
     useLayoutEffect(() => {
       if (!current() || surface) return;
       const ticket = {}; surface = ticket; setTicket(ticket); coordinator.start();
       return () => {if (surface === ticket) {surface = undefined; retirePlay();}};
     }, []);
-    const View = nativePlaybackView<SurfaceProps>(names[engine].view);
+    const View = nativePlaybackView<SurfaceProps>(nativeNames.view);
     const ownsSurface = !!ticket && surface === ticket && current();
     return <View lease={ownsSurface ? lease : ''} pointerEvents="none" accessible={false} {...(Platform.OS === 'android' ? {surfaceActive: ownsSurface && !!lease} : {})} style={{flex: 1}} />;
   }

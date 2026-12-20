@@ -159,7 +159,7 @@ test('H-11: playback runtime and both native factories key on privacyFence ?? vi
       '../../../../../packages/client-core/src/playback-v1/options': {CapabilityPublisher: class {publish = async () => {};}},
       '../../../../../packages/client-core/src/playback-v1/local-http': {localV1Http: () => ({})},
       '../../../../../packages/client-core/src/presentation/service-text': {serviceText: (key: string) => key},
-      './engine-choice': {chooseEngine: () => 'native', parseEngineFeatures: () => ({})},
+      './engine-features': {parseEngineFeatures: () => ({})},
       './engine-media': {planEngineOf: () => 'native', requiredSubtitleRendering: () => false},
       './capability-document': {deviceCapabilityDocument: () => ({})},
       './capability-document.ios': {deviceCapabilityDocument: () => ({})},

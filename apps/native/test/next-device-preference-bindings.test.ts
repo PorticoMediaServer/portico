@@ -7,7 +7,7 @@ import {bindNativeDevicePreferences, readNativeDevicePreference, writeNativeDevi
 
 const key = 'preferences:v1';
 const deferred = () => {let resolve!: () => void; const promise = new Promise<void>(done => {resolve = done;}); return {promise, resolve};};
-const device = (extra: Record<string, unknown> = {}) => ({playerEngine: 'automatic', forceStereo: false, disableHdr: false, ...extra});
+const device = (extra: Record<string, unknown> = {}) => ({forceStereo: false, disableHdr: false, ...extra});
 type State = {raw: string | null; saves: number; loads: number; beforeSave?: () => Promise<void>; beforeRead?: () => Promise<void>};
 
 async function records(run: (state: State) => Promise<void>, raw = JSON.stringify(device())) {
@@ -32,27 +32,25 @@ const value = (current: unknown) => ({current, effective: current, default: unde
 test('canonical device rows decode through the one installed source', async () => {
   await records(async () => {
     const f = await fixture();
-    assert.deepEqual(readNativeDevicePreference('device.player', f.source), value('mpv'));
     assert.deepEqual(readNativeDevicePreference('audioSubtitles.surround', f.source), value('stereo'));
     assert.deepEqual(readNativeDevicePreference('quality.disableHdr', f.source), value(true));
-  }, JSON.stringify(device({playerEngine: 'mpv', forceStereo: true, disableHdr: true})));
+  }, JSON.stringify(device({forceStereo: true, disableHdr: true})));
 });
 
-test('automatic player, asis surround and HDR enabled decode without inventing a default', async () => {
+test('asis surround and HDR enabled decode without inventing a default', async () => {
   await records(async () => {
     const f = await fixture();
-    assert.deepEqual(readNativeDevicePreference('device.player', f.source), value('auto'));
     assert.deepEqual(readNativeDevicePreference('audioSubtitles.surround', f.source), value('asis'));
     assert.deepEqual(readNativeDevicePreference('quality.disableHdr', f.source), value(false));
   });
 });
 
-test('non-device, multi-key and unsupported rows are unavailable without reading the source', async () => {
+test('non-device, retired, multi-key and unsupported rows are unavailable without reading the source', async () => {
   await records(async state => {
     const f = await fixture(), original = f.source.read, reads: string[] = [], loads = state.loads;
     f.source.read = id => {reads.push(id); return original(id);};
     try {
-      for (const rowId of ['device.playerLink', 'playback.skipping', 'general.name', 'unknown.row']) {
+      for (const rowId of ['device.player', 'device.playerLink', 'playback.skipping', 'general.name', 'unknown.row']) {
         assert.equal(readNativeDevicePreference(rowId, f.source), undefined, rowId);
       }
       assert.deepEqual(reads, []);
@@ -66,9 +64,6 @@ test('device writes use canonical codecs and return the committed reread', async
   await records(async state => {
     const f = await fixture();
     for (const [rowId, asked, stored, raw] of [
-      ['device.player', 'auto', 'playerEngine', 'automatic'],
-      ['device.player', 'native', 'playerEngine', 'native'],
-      ['device.player', 'mpv', 'playerEngine', 'mpv'],
       ['audioSubtitles.surround', 'stereo', 'forceStereo', true],
       ['audioSubtitles.surround', 'asis', 'forceStereo', false],
       ['quality.disableHdr', true, 'disableHdr', true],
@@ -77,7 +72,7 @@ test('device writes use canonical codecs and return the committed reread', async
       assert.deepEqual(await writeNativeDevicePreference(rowId, asked, f.source), value(asked), rowId);
       assert.equal((JSON.parse(state.raw!) as Record<string, unknown>)[stored], raw, rowId);
     }
-    assert.deepEqual(JSON.parse(state.raw!), device({playerEngine: 'mpv'}));
+    assert.deepEqual(JSON.parse(state.raw!), device());
   });
 });
 
@@ -86,15 +81,15 @@ test('a device write resolves only after the same source saves and rereads, and 
     const f = await fixture(), begun = deferred(), durable = deferred();
     state.beforeSave = async () => {begun.resolve(); await durable.promise;};
     let settled = false;
-    const writing = writeNativeDevicePreference('device.player', 'mpv', f.source).then(result => {settled = true; return result;});
+    const writing = writeNativeDevicePreference('quality.disableHdr', true, f.source).then(result => {settled = true; return result;});
     await begun.promise;
     assert.equal(settled, false);
-    assert.equal(readNativeDevicePreference('device.player', f.source)!.current, 'auto');
-    assert.equal(JSON.parse(state.raw!).playerEngine, 'automatic');
+    assert.equal(readNativeDevicePreference('quality.disableHdr', f.source)!.current, false);
+    assert.equal(JSON.parse(state.raw!).disableHdr, false);
     durable.resolve();
-    assert.deepEqual(await writing, value('mpv'));
-    assert.equal(readNativeDevicePreference('device.player', f.source)!.current, 'mpv');
-    assert.deepEqual(JSON.parse(state.raw!), device({playerEngine: 'mpv', cardScale: 1.25, serverCache: {kept: true}}));
+    assert.deepEqual(await writing, value(true));
+    assert.equal(readNativeDevicePreference('quality.disableHdr', f.source)!.current, true);
+    assert.deepEqual(JSON.parse(state.raw!), device({disableHdr: true, cardScale: 1.25, serverCache: {kept: true}}));
     state.beforeSave = async () => {throw new Error('save refused');};
     await assert.rejects(writeNativeDevicePreference('audioSubtitles.surround', 'stereo', f.source), /save refused/);
     assert.equal(readNativeDevicePreference('audioSubtitles.surround', f.source)!.current, 'asis');
@@ -143,19 +138,19 @@ test('invalid values and unavailable rows never reach the device writer', async 
 test('two borrowers share the one bound source and unsubscribing never retires it', async () => {
   await records(async () => {
     const f = await fixture(), a = bindNativeDevicePreferences(f.owner), b = bindNativeDevicePreferences(f.owner), seen: string[] = [];
-    assert.deepEqual(a.read('device.player'), value('auto'));
-    assert.deepEqual(b.read('device.player'), value('auto'));
+    assert.deepEqual(a.read('audioSubtitles.surround'), value('asis'));
+    assert.deepEqual(b.read('audioSubtitles.surround'), value('asis'));
     const offA = a.subscribe(() => seen.push('a')), offB = b.subscribe(() => seen.push('b'));
-    await a.write('device.player', 'native');
+    await a.write('audioSubtitles.surround', 'stereo');
     assert.deepEqual(seen, ['a', 'b']);
     seen.length = 0; offA();
-    await b.write('audioSubtitles.surround', 'stereo');
+    await b.write('quality.disableHdr', true);
     assert.deepEqual(seen, ['b']);
     seen.length = 0; offB();
-    await a.write('quality.disableHdr', true);
+    await a.write('quality.disableHdr', false);
     assert.deepEqual(seen, []);
-    assert.equal(a.read('device.player')!.current, 'native');
-    assert.equal(b.read('quality.disableHdr')!.current, true);
+    assert.equal(a.read('audioSubtitles.surround')!.current, 'stereo');
+    assert.equal(b.read('quality.disableHdr')!.current, false);
     const c = bindNativeDevicePreferences(f.owner);
     assert.deepEqual(c.read('audioSubtitles.surround'), value('stereo'));
   });
@@ -167,15 +162,15 @@ test('source retirement blocks late writes, reads and notifications', async () =
     bound.subscribe(() => seen.push('late'));
     const begun = deferred(), release = deferred();
     state.beforeRead = async () => {begun.resolve(); await release.promise;};
-    const writing = bound.write('device.player', 'mpv');
+    const writing = bound.write('audioSubtitles.surround', 'stereo');
     await begun.promise;
     f.retire();
     release.resolve();
     await assert.rejects(writing, {name: 'AbortError'});
     assert.deepEqual(seen, []);
     assert.equal(state.saves, 0);
-    assert.equal(JSON.parse(state.raw!).playerEngine, 'automatic');
-    assert.throws(() => bound.read('device.player'), {name: 'AbortError'});
+    assert.equal(JSON.parse(state.raw!).forceStereo, false);
+    assert.throws(() => bound.read('audioSubtitles.surround'), {name: 'AbortError'});
     assert.throws(() => bound.subscribe(() => {}), {name: 'AbortError'});
     await assert.rejects(bound.write('quality.disableHdr', true), {name: 'AbortError'});
   });

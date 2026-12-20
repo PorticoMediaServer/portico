@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks a finished media engine build. The build scripts run it last; run it again any time:
+"""Checks a finished Android Media3 native audio/subtitle engine build.
 
     python3 verify.py android [--out DIR] [--abis "arm64-v8a ..."]
 
@@ -8,26 +8,24 @@ What it checks, for every library of every architecture:
   * FFmpeg is LGPL 2.1: its recorded configuration says "LGPL version 2.1 or later", has no
     --enable-gpl, --enable-version3 or --enable-nonfree, and every FFmpeg library carries that
     licence string (and no other).
-  * mpv was built with gpl=false (its config.h and the feature list compiled into libmpv).
-  * No forbidden library is linked or embedded: GnuTLS, Nettle, GMP, mbedTLS, x264, x265,
-    libbluray, libsmbclient, fdk-aac, libdovi (dependency names, symbol names and tell-tale strings),
-    and no forbidden patented software audio decoders (eac3, truehd, mlp, dca) are compiled into FFmpeg.
-  * Each component is its own dynamic library: exactly the expected libraries exist, each one
-    names itself correctly (Android SONAME), FFmpeg and OpenSSL are not
-    copied into libmpv or each other, and every dependency is either one of ours or an allowed
-    system library.
-  * Plain SONAMEs (no .so.N), 16 KB page alignment, stripped.
-  * The decoders, demuxers, parsers, protocols, filters and hardware decoders the app relies on
-    are present.
+  * No forbidden library is linked or embedded: libmpv, libplacebo, GnuTLS, Nettle, GMP, mbedTLS,
+    x264, x265, libbluray, libsmbclient, fdk-aac, libdovi (dependency names, symbol names and
+    tell-tale strings), and no forbidden patented software audio decoders (eac3, truehd, mlp, dca)
+    are compiled into FFmpeg.
+  * Each component is its own dynamic library: strictly the expected LGPL audio + libass libraries
+    exist (zero libmpv/libplacebo/OpenSSL/dav1d/lcms2/uchardet/libavformat/libavfilter/libswscale),
+    each names itself correctly (Android SONAME), and every dependency is either one of ours or an
+    allowed system library.
+  * Plain SONAMEs (no .so.N), 16 KB page alignment (0x4000), stripped.
+  * The patent-clean audio decoders the Media3 audio extension relies on are present, and no
+    encoders or muxers are built.
+  * All required C headers (libavcodec, libavutil, libswresample, ass) exist and no mpv headers exist.
   * The dependency graph matches the recorded manifest (manifest/<platform>.json).
   * The notices and the corresponding source bundle exist.
   * No library carries the build machine's folders: the work directory, the home folder, or any
-    /home/ or /Users/ path (file names in asserts, configuration strings, run paths).
+    /home/ or /Users/ path.
 
-Exit status 0 when everything passes, 1 otherwise. --write-manifest also writes
-out/<platform>/manifest.json (sizes and SHA-256 of every file). --update-expected rewrites
-manifest/<platform>.json from this build; use it only after reviewing why it changed.
-
+Exit status 0 when everything passes, 1 otherwise.
 Pure Python 3.8+: ELF files are read directly, no other tools are needed.
 """
 from __future__ import annotations
@@ -49,61 +47,50 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 # library stem -> component (Android file lib<stem>.so)
 LIBRARIES = {
-    "avcodec": "ffmpeg", "avformat": "ffmpeg", "avutil": "ffmpeg", "avfilter": "ffmpeg",
-    "swresample": "ffmpeg", "swscale": "ffmpeg",
-    "ssl": "openssl", "crypto": "openssl",
-    "mpv": "mpv", "ass": "libass", "freetype": "freetype", "harfbuzz": "harfbuzz",
-    "fribidi": "fribidi", "unibreak": "libunibreak", "dav1d": "dav1d", "placebo": "libplacebo",
-    "lcms2": "lcms2", "uchardet": "uchardet",
+    "avcodec": "ffmpeg",
+    "avutil": "ffmpeg",
+    "swresample": "ffmpeg",
+    "ass": "libass",
+    "freetype": "freetype",
+    "harfbuzz": "harfbuzz",
+    "fribidi": "fribidi",
+    "unibreak": "libunibreak",
 }
 ANDROID_ONLY = {"iconv": "libiconv"}
 
-FFMPEG_LIBS = ["avcodec", "avformat", "avutil", "avfilter", "swresample", "swscale"]
+FFMPEG_LIBS = ["avcodec", "avutil", "swresample"]
 
 REQUIRED = {
     "decoder": [
-        # video
-        "h264", "hevc", "av1", "libdav1d", "vp8", "vp9", "mpeg1video", "mpeg2video", "mpeg4",
-        "msmpeg4v3", "vc1", "wmv3", "flv", "mjpeg", "theora",
         # audio (expired-patent AC-3 and open/PCM codecs only; patented software Dolby/DTS decoders stay disabled)
-        "aac", "ac3", "flac", "opus", "vorbis", "mp3", "mp2",
-        "alac", "pcm_s16le", "pcm_s24le", "pcm_bluray", "pcm_dvd", "wmav2", "wmapro",
-        # subtitles
-        "subrip", "srt", "ass", "ssa", "webvtt", "movtext", "pgssub", "dvdsub", "dvbsub", "ccaption",
+        "aac", "ac3", "alac", "flac", "opus", "vorbis", "mp2", "mp3",
+        "pcm_s16le", "pcm_s24le", "pcm_bluray", "pcm_dvd",
     ],
-    "demuxer": [
-        "mov", "matroska", "mpegts", "hls", "flv", "avi", "asf", "ogg", "wav", "flac", "mp3",
-        "aac", "ac3", "eac3", "truehd", "dts", "srt", "ass", "webvtt", "vobsub", "mpegps",
-        "m4v", "h264", "hevc", "mpegvideo", "vc1", "concat",
-    ],
-    "parser": [
-        "h264", "hevc", "av1", "vp8", "vp9", "mpegvideo", "mpeg4video", "vc1", "aac", "ac3",
-        "dca", "mlp", "mpegaudio", "opus", "flac", "vorbis", "dvdsub", "dvbsub",
-    ],
-    "protocol": ["file", "http", "https", "tcp", "tls", "crypto"],
-    "filter": ["format", "scale", "bwdif", "yadif", "rotate", "vflip", "aresample", "hwdownload"],
-    "bsf": ["h264_mp4toannexb", "hevc_mp4toannexb", "extract_extradata", "vp9_superframe_split"],
 }
-REQUIRED_PLATFORM = {
-    "android": {"decoder": ["h264_mediacodec", "hevc_mediacodec", "vp9_mediacodec", "av1_mediacodec",
-                            "mpeg2_mediacodec", "vp8_mediacodec", "mpeg4_mediacodec"]},
+REQUIRED_PLATFORM: dict[str, dict[str, list[str]]] = {
+    "android": {},
 }
 # Components FFmpeg must never contain, whatever else changes.
-FORBIDDEN_FFMPEG_CONFIG = ["--enable-gpl", "--enable-version3", "--enable-nonfree", "--enable-gnutls",
-                           "--enable-mbedtls", "--enable-gmp", "--enable-libx264", "--enable-libx265",
-                           "--enable-libbluray", "--enable-libsmbclient", "--enable-libfdk-aac",
-                           "--enable-securetransport", "--enable-libxml2", "--enable-libdovi"]
+FORBIDDEN_FFMPEG_CONFIG = [
+    "--enable-gpl", "--enable-version3", "--enable-nonfree", "--enable-gnutls",
+    "--enable-mbedtls", "--enable-gmp", "--enable-libx264", "--enable-libx265",
+    "--enable-libbluray", "--enable-libsmbclient", "--enable-libfdk-aac",
+    "--enable-securetransport", "--enable-libxml2", "--enable-libdovi",
+    "--enable-openssl", "--enable-libdav1d",
+    "--enable-avformat", "--enable-avfilter", "--enable-swscale",
+]
 FORBIDDEN_FFMPEG_COMPONENTS = {
     "decoder": ["eac3", "truehd", "mlp", "dca"],
 }
 
 # (what, dependency-name regex, symbol regex, byte markers)
 FORBIDDEN = [
+    ("libmpv", r"(^|/)libmpv(\.so|$)", r"^_?mpv_", [b"mpv_create", b"libmpv"]),
+    ("libplacebo", r"(^|/)libplacebo(\.so|$)", r"^_?pl_renderer_", [b"pl_renderer_create"]),
     ("GnuTLS", r"gnutls", r"^_?gnutls_", [b"GnuTLS", b"gnutls_global_init"]),
     ("Nettle", r"nettle|hogweed", r"^_?nettle_", [b"nettle_sha256_init"]),
     ("GMP", r"(^|/)libgmp|gmp\.framework", r"^_?__gmp[zn]_", [b"__gmpz_init"]),
     ("mbedTLS", r"mbed(tls|crypto|x509)", r"^_?mbedtls_", [b"mbedtls_ssl_init", b"mbed TLS"]),
-    # (FFmpeg's H.264 decoder itself contains "x264 - core": it recognises x264-made streams.)
     ("x264", r"x264", r"^_?x264_", [b"x264_encoder_open"]),
     ("x265", r"x265", r"^_?x265_", [b"x265_encoder_open", b"x265 (build"]),
     ("libbluray", r"bluray", r"^_?bd_(open|get_titles)", [b"bd_get_title_info"]),
@@ -112,8 +99,7 @@ FORBIDDEN = [
     ("libdovi", r"(^|/)libdovi(\.so|$)|dovi\.framework", r"^_?dovi_(parse_rpu|rpu_)", [b"dovi_parse_rpu"]),
 ]
 
-ANDROID_SYSTEM = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libEGL.so",
-                  "libGLESv2.so", "libGLESv3.so", "libz.so", "libc++_shared.so", "libmediandk.so"}
+ANDROID_SYSTEM = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libz.so", "libc++_shared.so"}
 # ---------------------------------------------------------------------------------------------
 # ELF
 
@@ -135,17 +121,14 @@ class Elf:
         self.data = data
         # program headers
         self.load_aligns = []
-        dynamic = None
         for i in range(phnum):
             off = self.phoff + i * phentsize
             if self.is64:
-                p_type, _, p_offset, p_vaddr, _, p_filesz, _, p_align = struct.unpack_from(e + "IIQQQQQQ", data, off)
+                p_type, _, _p_offset, _p_vaddr, _, _p_filesz, _, p_align = struct.unpack_from(e + "IIQQQQQQ", data, off)
             else:
-                p_type, p_offset, p_vaddr, _, p_filesz, _, _, p_align = struct.unpack_from(e + "IIIIIIII", data, off)
+                p_type, _p_offset, _p_vaddr, _, _p_filesz, _, _, p_align = struct.unpack_from(e + "IIIIIIII", data, off)
             if p_type == 1:
                 self.load_aligns.append(p_align)
-            elif p_type == 2:
-                dynamic = (p_offset, p_filesz)
         # sections
         sections = []
         for i in range(shnum):
@@ -268,21 +251,6 @@ def check_ffmpeg_meta(r: Report, meta: pathlib.Path, platform: str, where: str, 
             f"{where}: FFmpeg contains encoders or muxers (a player needs none)")
 
 
-def check_mpv_meta(r: Report, meta: pathlib.Path, where: str, libmpv: bytes | None):
-    cfg = meta / "mpv-config.h"
-    if not r.check(cfg.is_file(), f"{where}: mpv's config.h was not recorded"):
-        return
-    r.check(define(cfg, "HAVE_GPL") == "0", f"{where}: mpv was not built with gpl=false")
-    features = define(cfg, "FULLCONFIG") or ""
-    r.check("gpl" not in features.split(), f"{where}: mpv's feature list includes gpl")
-    for needed in ("ffmpeg", "libass", "libplacebo", "uchardet", "iconv", "lcms2", "zlib"):
-        r.check(needed in features.split(), f"{where}: mpv was built without {needed}")
-    for unwanted in ("libbluray", "dvdnav", "cdda", "libarchive", "lua", "javascript", "rubberband", "vapoursynth"):
-        r.check(unwanted not in features.split(), f"{where}: mpv was built with {unwanted}")
-    if libmpv is not None:
-        r.check(features.encode() in libmpv, f"{where}: libmpv's built-in feature list differs from the recorded config.h")
-
-
 def check_forbidden(r: Report, where: str, name: str, deps: list, symbols: list, blob: bytes):
     for label, dep_re, sym_re, markers in FORBIDDEN:
         bad = [d for d in deps if re.search(dep_re, d, re.I)]
@@ -295,14 +263,14 @@ def check_forbidden(r: Report, where: str, name: str, deps: list, symbols: list,
 
 # Symbols that betray a component copied (statically) into another library.
 OWN_SYMBOLS = {
-    "avcodec": r"^_?avcodec_(open2|send_packet)$", "avformat": r"^_?avformat_open_input$",
-    "avutil": r"^_?av_frame_alloc$", "avfilter": r"^_?avfilter_graph_alloc$",
-    "swresample": r"^_?swr_alloc$", "swscale": r"^_?sws_scale$",
-    "ssl": r"^_?SSL_CTX_new$", "crypto": r"^_?EVP_DigestInit_ex$",
-    "ass": r"^_?ass_library_init$", "freetype": r"^_?FT_Init_FreeType$", "harfbuzz": r"^_?hb_shape$",
-    "fribidi": r"^_?fribidi_get_par_embedding_levels_ex$", "unibreak": r"^_?set_linebreaks_utf8$",
-    "dav1d": r"^_?dav1d_open$", "placebo": r"^_?pl_renderer_create$", "lcms2": r"^_?cmsCreateTransform$",
-    "uchardet": r"^_?uchardet_new$", "mpv": r"^_?mpv_create$",
+    "avcodec": r"^_?avcodec_(open2|send_packet)$",
+    "avutil": r"^_?av_frame_alloc$",
+    "swresample": r"^_?swr_alloc$",
+    "ass": r"^_?ass_library_init$",
+    "freetype": r"^_?FT_Init_FreeType$",
+    "harfbuzz": r"^_?hb_shape$",
+    "fribidi": r"^_?fribidi_get_par_embedding_levels_ex$",
+    "unibreak": r"^_?set_linebreaks_utf8$",
     "iconv": r"^_?(lib)?iconv_open$",
 }
 
@@ -380,7 +348,7 @@ def verify_android(args, r: Report) -> dict:
             system = sorted(d for d in elf.needed if d not in ours)
             bad = [d for d in system if d not in ANDROID_SYSTEM]
             r.check(not bad, f"{where}: {f} depends on libraries the app does not have ({', '.join(bad)})")
-            r.check(all(a >= 16384 for a in elf.load_aligns), f"{where}: {f} is not 16 KB aligned (LOAD alignments {[hex(a) for a in elf.load_aligns]})")
+            r.check(all(a >= 0x4000 for a in elf.load_aligns), f"{where}: {f} is not 16 KB aligned (LOAD alignments {[hex(a) for a in elf.load_aligns]})")
             r.check(not elf.has_symtab, f"{where}: {f} is not stripped")
             check_forbidden(r, where, f, elf.needed, elf.symbols, blob)
             check_paths(r, where, f, blob, needles)
@@ -389,16 +357,15 @@ def verify_android(args, r: Report) -> dict:
             inv[f] = {"needs": ours, "system": system, "size": path.stat().st_size,
                       "sha256": hashlib.sha256(blob).hexdigest()}
         check_ffmpeg_meta(r, root / "meta" / abi, "android", where, blobs)
-        check_mpv_meta(r, root / "meta" / abi, where, blobs.get("mpv"))
-        # libmpv must reach FFmpeg, libass and libplacebo as separate libraries.
-        mpv_needs = set(inv.get("libmpv.so", {}).get("needs", []))
-        for dep in ("libavcodec.so", "libavformat.so", "libavutil.so", "libavfilter.so", "libswresample.so",
-                    "libswscale.so", "libass.so", "libplacebo.so"):
-            r.check(dep in mpv_needs, f"{where}: libmpv.so does not load {dep} as a separate library")
-        r.check({"libssl.so", "libcrypto.so"} <= set(inv.get("libavformat.so", {}).get("needs", [])),
-                f"{where}: libavformat.so does not load OpenSSL as separate libraries")
+        ass_needs = set(inv.get("libass.so", {}).get("needs", []))
+        for dep in ("libfreetype.so", "libfribidi.so", "libharfbuzz.so", "libiconv.so", "libunibreak.so"):
+            r.check(dep in ass_needs, f"{where}: libass.so does not load {dep} as a separate library")
+        r.check("libavutil.so" in set(inv.get("libavcodec.so", {}).get("needs", [])),
+                f"{where}: libavcodec.so does not load libavutil.so as a separate library")
+        r.check("libavutil.so" in set(inv.get("libswresample.so", {}).get("needs", [])),
+                f"{where}: libswresample.so does not load libavutil.so as a separate library")
         inventory[abi] = inv
-    r.check((root / "include" / "mpv" / "client.h").is_file(), "android: libmpv's headers are missing")
+    r.check(not (root / "include" / "mpv").exists(), "android: retired libmpv headers must not be staged")
     for rel in (
         ("libavcodec", "avcodec.h"),
         ("libavutil", "frame.h"),

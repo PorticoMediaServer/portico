@@ -11,7 +11,7 @@ import {FakePlaybackServer, fakeHttp, type FakeAudioSource} from '../../../packa
 import type {V1Http} from '../../../packages/client-core/src/playback-v1/http.ts';
 
 const phone = {television: false, pad: false, osVersion: '26.4'};
-const document = (device: Parameters<typeof deviceCapabilityDocument>[0]['device'] = phone) => deviceCapabilityDocument({setting: 'automatic', native: null, mpv: null, mpvAvailable: false, appVersion: '1.0', device});
+const document = (device: Parameters<typeof deviceCapabilityDocument>[0]['device'] = phone) => deviceCapabilityDocument({native: null, appVersion: '1.0', device});
 
 test('the document says what kind of device this is, what its player plays and what the audio engine decodes', () => {
   const d = document();
@@ -33,7 +33,7 @@ test('the document says what kind of device this is, what its player plays and w
 test('Atmos requires both observed EAC3-JOC eligibility and an observed spatial output route', () => {
   type AudioFacts = NonNullable<import('../../../packages/client-core/src/client-profile.ts').AppleNativeFacts['audio']>;
   const eac3For = (audio: AudioFacts) => {
-    const d = deviceCapabilityDocument({setting: 'automatic', native: {audio}, mpv: null, mpvAvailable: false, appVersion: '1.0', device: phone});
+    const d = deviceCapabilityDocument({native: {audio}, appVersion: '1.0', device: phone});
     assert.equal(capabilityDocumentProblem(d), null);
     return d.engines.native.audio!.find(a => a.codec === 'eac3');
   };

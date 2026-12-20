@@ -15,8 +15,8 @@ import type {SubtitleSnapshot} from '../../../../../packages/client-core/src/sub
 import type {CapabilityOverrides} from '../../../../../packages/client-core/src/client-profile';
 import type {DockState, DockTransition, PlaybackDock, PlaybackFence, RemoteDock} from '../../../../../packages/player-core/src';
 import type {SkipMode} from '../../../../../packages/player-core/src';
-import type {EngineFeatures, EngineKind, EngineSetting} from './engine-choice';
-import type {EngineSelection, NativeBinding, NativePlaybackTransport} from './NativePlaybackCoordinator';
+import type {EngineFeatures, EngineKind} from './engine-features';
+import type {NativeBinding, NativePlaybackTransport} from './NativePlaybackCoordinator';
 import type {NativeListeningV1Control} from '../../../../../packages/client-core/src/playback/native-listening';
 import type {Timers} from '../../../../../packages/client-core/src/playback-v1/sessions';
 import type {HomeSelectionPlaybackPort} from '../../../../../packages/client-core/src/home-selection/types';
@@ -119,7 +119,7 @@ export type NativePlaybackSettings = Readonly<{
   postPlay?: import('../../../../../packages/client-core/src/playback-v1/post-play').PostPlaySettings;
   /** The profile's Music > Sound settings, as the listening engine renders them. */
   audioEffects?: import('../../../../../packages/client-core/src/audio-effects').AudioEffectsSettings;
-  engine: EngineSetting; overrides?: CapabilityOverrides;
+  overrides?: CapabilityOverrides;
   videoRate: number; audiobookRate: number;
   skips: Readonly<Record<'intro' | 'recap' | 'credits', SkipMode>>;
   subtitles: SubtitlePreferences;
@@ -148,7 +148,7 @@ export type NativePlaybackRuntimeSnapshot = Readonly<{
   seekWindow?: Readonly<{startSeconds: number; endSeconds: number}>;
   capabilities: NativePlaybackCapabilities; engine: EngineKind; lease: string;
   effectiveRate: number; supportedRates: readonly number[];
-  /** Present only for a current mpv image track with known mixed forced lines. */
+  /** Present only for a current image track with known mixed forced lines. */
   forcedOnly?: Readonly<{on: boolean}>;
   /** Actual native external source readiness. Absent=unknown; null=unready. Not PiP support. */
   externalPresentationBinding?: NativeBinding | null;
@@ -198,7 +198,6 @@ export type NativePlaybackRuntimeOptions = Readonly<{
   subscribeSettings: (listener: () => void) => () => void;
   requestId: () => string;
   transport: NativePlaybackTransport;
-  engines: EngineSelection;
   engineFeatures: (engine: EngineKind) => EngineFeatures;
   nativeListening?: NativeListeningV1Control;
   capabilitiesReady: () => Promise<void>;

@@ -24,10 +24,19 @@ import java.util.Locale
  */
 internal object PorticoMedia3BitmapSubtitles {
   val BITMAP_RENDERING_KINDS: Set<String> = setOf("pgs", "vobsub", "dvb")
-  // Keep advertised capabilities strictly at ["text"] until server-next's SubtitleNeedsBurnIn
-  // distinguishes embedded-only bitmap rendering (direct-play MKV & DVB-in-TS) from beside-stream
-  // HLS / .m2ts / .vob delivery; the embedded PGS/VobSub/DVB renderer stays active whenever delivered.
-  val CAPABILITY_RENDERING_KINDS: List<String> = listOf("text")
+  /**
+   * Native Media3 subtitle rendering capabilities: plain text plus embedded bitmap subtitles
+   * (`pgs`, `vobsub`, `dvb`). Server container/mode gating (`SubtitleNeedsBurnIn`) ensures
+   * bitmap tracks are only delivered for Direct Play MKV/TS and burned in on HLS/remux/.m2ts/.vob.
+   */
+  val CAPABILITY_RENDERING_KINDS: List<String> = listOf("text", "pgs", "vobsub", "dvb")
+
+  /**
+   * Full Media3 `subtitleRendering` capability tokens matching the server's `subtitleRenderingDomain`:
+   * always `["text", "pgs", "vobsub", "dvb"]`, plus `"ass"` when native `libass` is available.
+   */
+  fun capabilityRenderingKinds(libassAvailable: Boolean): List<String> =
+      if (libassAvailable) CAPABILITY_RENDERING_KINDS + "ass" else CAPABILITY_RENDERING_KINDS
 
   data class Request(
     val kind: String,

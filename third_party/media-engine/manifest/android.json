@@ -13,32 +13,10 @@
       "libavcodec.so": {
         "needs": [
           "libavutil.so",
-          "libdav1d.so",
           "libswresample.so"
         ]
       },
-      "libavfilter.so": {
-        "needs": [
-          "libavutil.so",
-          "libswresample.so",
-          "libswscale.so"
-        ]
-      },
-      "libavformat.so": {
-        "needs": [
-          "libavcodec.so",
-          "libavutil.so",
-          "libcrypto.so",
-          "libssl.so"
-        ]
-      },
       "libavutil.so": {
-        "needs": []
-      },
-      "libcrypto.so": {
-        "needs": []
-      },
-      "libdav1d.so": {
         "needs": []
       },
       "libfreetype.so": {
@@ -53,46 +31,10 @@
       "libiconv.so": {
         "needs": []
       },
-      "liblcms2.so": {
-        "needs": []
-      },
-      "libmpv.so": {
-        "needs": [
-          "libass.so",
-          "libavcodec.so",
-          "libavfilter.so",
-          "libavformat.so",
-          "libavutil.so",
-          "libiconv.so",
-          "liblcms2.so",
-          "libplacebo.so",
-          "libswresample.so",
-          "libswscale.so",
-          "libuchardet.so"
-        ]
-      },
-      "libplacebo.so": {
-        "needs": [
-          "liblcms2.so"
-        ]
-      },
-      "libssl.so": {
-        "needs": [
-          "libcrypto.so"
-        ]
-      },
       "libswresample.so": {
         "needs": [
           "libavutil.so"
         ]
-      },
-      "libswscale.so": {
-        "needs": [
-          "libavutil.so"
-        ]
-      },
-      "libuchardet.so": {
-        "needs": []
       },
       "libunibreak.so": {
         "needs": []
@@ -111,32 +53,10 @@
       "libavcodec.so": {
         "needs": [
           "libavutil.so",
-          "libdav1d.so",
           "libswresample.so"
         ]
       },
-      "libavfilter.so": {
-        "needs": [
-          "libavutil.so",
-          "libswresample.so",
-          "libswscale.so"
-        ]
-      },
-      "libavformat.so": {
-        "needs": [
-          "libavcodec.so",
-          "libavutil.so",
-          "libcrypto.so",
-          "libssl.so"
-        ]
-      },
       "libavutil.so": {
-        "needs": []
-      },
-      "libcrypto.so": {
-        "needs": []
-      },
-      "libdav1d.so": {
         "needs": []
       },
       "libfreetype.so": {
@@ -151,46 +71,10 @@
       "libiconv.so": {
         "needs": []
       },
-      "liblcms2.so": {
-        "needs": []
-      },
-      "libmpv.so": {
-        "needs": [
-          "libass.so",
-          "libavcodec.so",
-          "libavfilter.so",
-          "libavformat.so",
-          "libavutil.so",
-          "libiconv.so",
-          "liblcms2.so",
-          "libplacebo.so",
-          "libswresample.so",
-          "libswscale.so",
-          "libuchardet.so"
-        ]
-      },
-      "libplacebo.so": {
-        "needs": [
-          "liblcms2.so"
-        ]
-      },
-      "libssl.so": {
-        "needs": [
-          "libcrypto.so"
-        ]
-      },
       "libswresample.so": {
         "needs": [
           "libavutil.so"
         ]
-      },
-      "libswscale.so": {
-        "needs": [
-          "libavutil.so"
-        ]
-      },
-      "libuchardet.so": {
-        "needs": []
       },
       "libunibreak.so": {
         "needs": []
@@ -209,32 +93,10 @@
       "libavcodec.so": {
         "needs": [
           "libavutil.so",
-          "libdav1d.so",
           "libswresample.so"
         ]
       },
-      "libavfilter.so": {
-        "needs": [
-          "libavutil.so",
-          "libswresample.so",
-          "libswscale.so"
-        ]
-      },
-      "libavformat.so": {
-        "needs": [
-          "libavcodec.so",
-          "libavutil.so",
-          "libcrypto.so",
-          "libssl.so"
-        ]
-      },
       "libavutil.so": {
-        "needs": []
-      },
-      "libcrypto.so": {
-        "needs": []
-      },
-      "libdav1d.so": {
         "needs": []
       },
       "libfreetype.so": {
@@ -249,46 +111,10 @@
       "libiconv.so": {
         "needs": []
       },
-      "liblcms2.so": {
-        "needs": []
-      },
-      "libmpv.so": {
-        "needs": [
-          "libass.so",
-          "libavcodec.so",
-          "libavfilter.so",
-          "libavformat.so",
-          "libavutil.so",
-          "libiconv.so",
-          "liblcms2.so",
-          "libplacebo.so",
-          "libswresample.so",
-          "libswscale.so",
-          "libuchardet.so"
-        ]
-      },
-      "libplacebo.so": {
-        "needs": [
-          "liblcms2.so"
-        ]
-      },
-      "libssl.so": {
-        "needs": [
-          "libcrypto.so"
-        ]
-      },
       "libswresample.so": {
         "needs": [
           "libavutil.so"
         ]
-      },
-      "libswscale.so": {
-        "needs": [
-          "libavutil.so"
-        ]
-      },
-      "libuchardet.so": {
-        "needs": []
       },
       "libunibreak.so": {
         "needs": []
@@ -307,32 +133,10 @@
       "libavcodec.so": {
         "needs": [
           "libavutil.so",
-          "libdav1d.so",
           "libswresample.so"
         ]
       },
-      "libavfilter.so": {
-        "needs": [
-          "libavutil.so",
-          "libswresample.so",
-          "libswscale.so"
-        ]
-      },
-      "libavformat.so": {
-        "needs": [
-          "libavcodec.so",
-          "libavutil.so",
-          "libcrypto.so",
-          "libssl.so"
-        ]
-      },
       "libavutil.so": {
-        "needs": []
-      },
-      "libcrypto.so": {
-        "needs": []
-      },
-      "libdav1d.so": {
         "needs": []
       },
       "libfreetype.so": {
@@ -347,46 +151,10 @@
       "libiconv.so": {
         "needs": []
       },
-      "liblcms2.so": {
-        "needs": []
-      },
-      "libmpv.so": {
-        "needs": [
-          "libass.so",
-          "libavcodec.so",
-          "libavfilter.so",
-          "libavformat.so",
-          "libavutil.so",
-          "libiconv.so",
-          "liblcms2.so",
-          "libplacebo.so",
-          "libswresample.so",
-          "libswscale.so",
-          "libuchardet.so"
-        ]
-      },
-      "libplacebo.so": {
-        "needs": [
-          "liblcms2.so"
-        ]
-      },
-      "libssl.so": {
-        "needs": [
-          "libcrypto.so"
-        ]
-      },
       "libswresample.so": {
         "needs": [
           "libavutil.so"
         ]
-      },
-      "libswscale.so": {
-        "needs": [
-          "libavutil.so"
-        ]
-      },
-      "libuchardet.so": {
-        "needs": []
       },
       "libunibreak.so": {
         "needs": []

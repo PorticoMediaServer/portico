@@ -101,7 +101,7 @@ export async function fabricPlayback(runtime, tv = true, watch, withShell = fals
     '../../../../../packages/client-core/src/playback-v1/local-http': {localV1Http: () => ({})},
     '../../../../../packages/client-core/src/presentation/service-text': {serviceText: key => key},
     './dynamic-range-matching': dynamicRange, './capability-readiness': capabilityReadiness, './adapter-return': adapterReturn,
-    './engine-choice': {chooseEngine() {}, parseEngineFeatures: () => ({})}, './engine-media': {planEngineOf() {}, requiredSubtitleRendering() {}},
+    './engine-features': {parseEngineFeatures: () => ({})},
     './capability-document': {deviceCapabilityDocument: () => ({})}, './NativeListeningAdapter': {},
     '../offline-downloads': {offlineDownloads},
     './native-surface': {nativePlaybackView: () => NativeHost}, './runtime': {NativePlaybackRuntime: class {constructor() {return runtime;}}}, './scope-http': {PlaybackScopeHttp: class {}}});

@@ -91,10 +91,7 @@ class PatentCleanVerificationTest(unittest.TestCase):
         return {
             "avutil": b"LGPL version 2.1 or later --disable-gpl --disable-decoder=eac3,truehd,mlp,dca" + config_extra.encode(),
             "avcodec": b"LGPL version 2.1 or later",
-            "avformat": b"LGPL version 2.1 or later",
-            "avfilter": b"LGPL version 2.1 or later",
             "swresample": b"LGPL version 2.1 or later",
-            "swscale": b"LGPL version 2.1 or later",
         }
 
     def test_ffmpeg_accepts_patent_clean_decoder_set(self):
@@ -114,19 +111,39 @@ class PatentCleanVerificationTest(unittest.TestCase):
                 verify.check_ffmpeg_meta(report, meta, "android", "android/arm64-v8a", libs)
                 self.assertTrue(any(f"FFmpeg contains forbidden decoders {decoder}" in f for f in report.failures), report.failures)
 
-    def test_libdovi_is_forbidden_by_dependency_symbol_and_marker(self):
-        report = verify.Report()
-        verify.check_forbidden(report, "android/arm64-v8a", "libplacebo.so", ["libdovi.so"], [("dovi_parse_rpu", True)], b"dovi_parse_rpu")
-        self.assertEqual(3, len(report.failures))
-        self.assertTrue(all("libdovi" in f for f in report.failures))
+    def test_libdovi_libmpv_and_libplacebo_are_forbidden_by_dependency_symbol_and_marker(self):
+        for label, dep, sym, marker in (
+            ("libdovi", "libdovi.so", "dovi_parse_rpu", b"dovi_parse_rpu"),
+            ("libmpv", "libmpv.so", "mpv_create", b"mpv_create"),
+            ("libplacebo", "libplacebo.so", "pl_renderer_create", b"pl_renderer_create"),
+        ):
+            with self.subTest(label=label):
+                report = verify.Report()
+                verify.check_forbidden(report, "android/arm64-v8a", "libass.so", [dep], [(sym, True)], marker)
+                self.assertEqual(3, len(report.failures))
+                self.assertTrue(all(label in f for f in report.failures))
 
-    def test_manifest_and_lock_exclude_libdovi(self):
-        self.assertNotIn("libdovi", LOCK["components"])
-        self.assertNotIn("dovi", verify.LIBRARIES)
+    def test_manifest_and_lock_exclude_retired_mpv_stack_and_libdovi(self):
+        retired = ("mpv", "libplacebo", "openssl", "dav1d", "lcms2", "uchardet", "libdovi")
+        for comp in retired:
+            self.assertNotIn(comp, LOCK["components"])
+        for stem in ("mpv", "placebo", "ssl", "crypto", "dav1d", "lcms2", "uchardet", "dovi", "avformat", "avfilter", "swscale"):
+            self.assertNotIn(stem, verify.LIBRARIES)
         manifest = json.loads((HERE / "manifest/android.json").read_text())["libraries"]
+        retired_libs = {
+            "libmpv.so", "libplacebo.so", "libssl.so", "libcrypto.so", "libdav1d.so",
+            "liblcms2.so", "libuchardet.so", "libdovi.so", "libavformat.so", "libavfilter.so", "libswscale.so",
+        }
+        expected_libs = {
+            "libass.so", "libavcodec.so", "libavutil.so", "libswresample.so",
+            "libfreetype.so", "libfribidi.so", "libharfbuzz.so", "libiconv.so", "libunibreak.so",
+        }
         for abi, libs in manifest.items():
-            self.assertNotIn("libdovi.so", libs, abi)
-            self.assertNotIn("libdovi.so", libs["libplacebo.so"]["needs"], abi)
+            self.assertEqual(expected_libs, set(libs), abi)
+            for forbidden in retired_libs:
+                self.assertNotIn(forbidden, libs, abi)
+                for entry in libs.values():
+                    self.assertNotIn(forbidden, entry["needs"], abi)
 
 
 if __name__ == "__main__":

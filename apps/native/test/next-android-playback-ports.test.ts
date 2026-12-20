@@ -66,7 +66,7 @@ let onAppState: ((state: string) => void) | undefined;
 let capabilityPublishes = 0;
 const native = {
   Platform: {OS: 'android', isTV: false, Version: '34', constants: {}},
-  NativeModules: {PorticoPlaybackModule: engineModule, PorticoMpvPlaybackModule: engineModule, PorticoRuntime: {playbackRequestId: () => 'request', getConstants: () => ({pictureInPictureSupported: true})}},
+  NativeModules: {PorticoPlaybackModule: engineModule, PorticoRuntime: {playbackRequestId: () => 'request', getConstants: () => ({pictureInPictureSupported: true})}},
   NativeEventEmitter: class {addListener() {return {remove() {}};}},
   AppState: {addEventListener: (_: string, listener: (state: string) => void) => {onAppState = listener; return {remove() {onAppState = undefined;}}; }},
   UIManager: {hasViewManagerConfig: () => true},
@@ -79,8 +79,7 @@ const modules = {
   '../../../../../packages/client-core/src/playback-v1/options': {CapabilityPublisher: class {publish = async () => {capabilityPublishes++;}}},
   '../../../../../packages/client-core/src/playback-v1/local-http': {localV1Http: () => ({})},
   '../../../../../packages/client-core/src/presentation/service-text': {serviceText: (key: string) => key},
-  './engine-choice': {chooseEngine: () => 'native', parseEngineFeatures: () => ({})},
-  './engine-media': {planEngineOf: () => 'native', requiredSubtitleRendering: () => false},
+  './engine-features': {parseEngineFeatures: () => ({})},
   './capability-document': {deviceCapabilityDocument: () => ({})},
   './NativeListeningAdapter': {NativeListeningV1Adapter: class {}},
   './native-surface': {nativePlaybackView: () => 'PorticoPlayer'}, './runtime': {NativePlaybackRuntime: FakeRuntime},

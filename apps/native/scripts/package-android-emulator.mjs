@@ -16,7 +16,7 @@
  *
  * Usage:
  *   node scripts/package-android-emulator.mjs [--variant googleDebug] [--abi x86_64]
- *     [--output <dir>] [--reader-bundle <PorticoReader.bundle>] [--libmpv-dir <dir>] [--offline]
+ *     [--output <dir>] [--reader-bundle <PorticoReader.bundle>] [--media-engine-dir <dir>] [--offline]
  *     [--timeout <seconds>]
  *
  * The last line on stdout is a JSON summary; status lines go to stderr.
@@ -47,7 +47,7 @@ export function parseArguments(argv) {
     abi: 'x86_64',
     output: null,
     readerBundle: process.env.PORTICO_READER_BUNDLE_DIR || null,
-    libmpvDir: process.env.PORTICO_LIBMPV_DIR || null,
+    mediaEngineDir: process.env.PORTICO_MEDIA_ENGINE_DIR || null,
     offline: false,
     timeoutSeconds: 3600,
     help: false,
@@ -64,7 +64,7 @@ export function parseArguments(argv) {
       case '--abi': options.abi = value(); break;
       case '--output': options.output = value(); break;
       case '--reader-bundle': options.readerBundle = value(); break;
-      case '--libmpv-dir': options.libmpvDir = value(); break;
+      case '--media-engine-dir': options.mediaEngineDir = value(); break;
       case '--timeout': options.timeoutSeconds = Number(value()); break;
       case '--offline': options.offline = true; break;
       case '--help': case '-h': options.help = true; break;
@@ -302,7 +302,7 @@ export function gradleArguments(options, androidDir) {
   const task = `:app:assemble${options.variant[0].toUpperCase()}${options.variant.slice(1)}`;
   const command = [path.join(androidDir, 'gradlew'), task, '--console=plain', '--max-workers=1', '--no-daemon',
     `-PreactNativeArchitectures=${options.abi}`, '-PporticoEmbeddedJs=true'];
-  if (options.libmpvDir) command.push(`-PporticoLibmpvDir=${path.resolve(options.libmpvDir)}`);
+  if (options.mediaEngineDir) command.push(`-PporticoMediaEngineDir=${path.resolve(options.mediaEngineDir)}`);
   if (options.offline) command.push('--offline');
   return command;
 }
@@ -340,13 +340,13 @@ export async function packageAndroidEmulator(options, {log = line => console.err
   }
 
   const gradle = gradleArguments(options, androidDir);
-  let libmpvDir = null;
-  if (options.libmpvDir) {
-    libmpvDir = path.resolve(options.libmpvDir);
-    if (!fs.existsSync(path.join(libmpvDir, 'lib', options.abi, 'libmpv.so'))) {
-      throw new Error(`libmpv_missing ${path.join(libmpvDir, 'lib', options.abi)}`);
+  let mediaEngineDir = null;
+  if (options.mediaEngineDir) {
+    mediaEngineDir = path.resolve(options.mediaEngineDir);
+    if (!fs.existsSync(path.join(mediaEngineDir, 'lib', options.abi, 'libavcodec.so'))) {
+      throw new Error(`media_engine_missing ${path.join(mediaEngineDir, 'lib', options.abi)}`);
     }
-    log(`media engine: ${libmpvDir}`);
+    log(`media engine: ${mediaEngineDir}`);
   }
   const home = javaHome();
   const environment = {...process.env, CI: '1', NODE_BINARY: process.execPath};
@@ -386,7 +386,7 @@ export async function packageAndroidEmulator(options, {log = line => console.err
     hermes: verification.hermes,
     javascriptBytes: verification.javascriptBytes,
     reader: verification.reader,
-    libmpvDir,
+    mediaEngineDir,
     apk: artifact,
     bytes: apk.length,
     sha256,
@@ -409,7 +409,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     process.exit(error.message === 'gradle_lock_busy' ? 75 : 1);
   };
   if (options.help) {
-    process.stderr.write('usage: package-android-emulator.mjs [--variant googleDebug] [--abi x86_64] [--output <dir>] [--reader-bundle <dir>] [--libmpv-dir <dir>] [--offline] [--timeout <seconds>]\n');
+    process.stderr.write('usage: package-android-emulator.mjs [--variant googleDebug] [--abi x86_64] [--output <dir>] [--reader-bundle <dir>] [--media-engine-dir <dir>] [--offline] [--timeout <seconds>]\n');
     process.exit(0);
   }
   if (process.env[lockedEnvironment] === '1') {

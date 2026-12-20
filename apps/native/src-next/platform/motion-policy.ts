@@ -167,18 +167,11 @@ export function detectLiteEffects(): Promise<boolean> {
   }
 
   detectionPromise = (async () => {
-    const modules = NativeModules as {PorticoMpvPlaybackModule?: FactsModule; PorticoCapabilities?: FactsModule} | undefined;
-    const mpvFacts = await readFacts(modules?.PorticoMpvPlaybackModule);
-    let memoryBytes = finitePositive(mpvFacts?.memoryBytes);
-    let processorCount = finitePositive(mpvFacts?.processorCount);
-    let resolvedManufacturer = manufacturer ?? nonEmptyString(mpvFacts?.manufacturer);
-
-    if (memoryBytes === undefined || processorCount === undefined || (isTV && !resolvedManufacturer)) {
-      const capFacts = await readFacts(modules?.PorticoCapabilities);
-      memoryBytes ??= finitePositive(capFacts?.memoryBytes);
-      processorCount ??= finitePositive(capFacts?.processorCount);
-      resolvedManufacturer ??= nonEmptyString(capFacts?.manufacturer);
-    }
+    const modules = NativeModules as {PorticoCapabilities?: FactsModule} | undefined;
+    const capFacts = await readFacts(modules?.PorticoCapabilities);
+    const memoryBytes = finitePositive(capFacts?.memoryBytes);
+    const processorCount = finitePositive(capFacts?.processorCount);
+    const resolvedManufacturer = manufacturer ?? nonEmptyString(capFacts?.manufacturer);
 
     if (manualOverride || explicitGlobalTier() !== undefined) return liteEffects;
 

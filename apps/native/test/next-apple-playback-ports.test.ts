@@ -84,7 +84,7 @@ const modules = {
   '../../../../../packages/client-core/src/playback-v1/options': {CapabilityPublisher: class {publish = async () => {}}},
   '../../../../../packages/client-core/src/playback-v1/local-http': {localV1Http: () => ({})},
   '../../../../../packages/client-core/src/presentation/service-text': {serviceText: (key: string) => key},
-  './engine-choice': {parseEngineFeatures: () => ({})},
+  './engine-features': {parseEngineFeatures: () => ({})},
   './dynamic-range-matching': {nativeDynamicRangeMatchingAvailable: () => false}, './capability-readiness': capabilityReadiness, './adapter-return': adapterReturn,
   './capability-document.ios': {deviceCapabilityDocument: () => ({})},
   './NativeListeningAdapter': {NativeListeningV1Adapter: class {}},

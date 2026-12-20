@@ -126,29 +126,25 @@ The server runs these as separate programs. Portico builds them itself with [thi
 
 ## Media and subtitle engines in the apps
 
-The native apps no longer share a single mpv build, and neither client build is part of the Go server. Each app lists its shipped components under Settings › About › Open-source licenses. This section is a summary; it doesn't prove that any particular app release carries its notices and source.
+Neither native client build ships `libmpv` or is part of the Go server. Each app lists its shipped components under Settings › About › Open-source licenses. This section is a summary; it doesn't prove that any particular app release carries its notices and source.
 
 ### Android (`third_party/media-engine/`)
 
-Android phones, Android TV, and Fire TV ship a `libmpv` player engine alongside ExoPlayer / OS `MediaCodec`, built from pinned source in `third_party/media-engine/` (`sources.lock.json` records every source URL and SHA-256). Each library is its own replaceable dynamic `.so`. The whole engine is **LGPL-2.1-or-later**: FFmpeg is configured without `--enable-gpl`, `--enable-version3`, or `--enable-nonfree` (and with patented software `eac3`, `truehd`, `mlp`, and `dca` decoders disabled), `mpv` is built with `-Dgpl=false`, and `libplacebo` is built without `libdovi` (`-Ddovi=disabled -Dlibdovi=disabled`).
+Android phones, Android TV, and Fire TV use **AndroidX Media3 (ExoPlayer)** and OS `MediaCodec` as the sole playback engine. The older Android `libmpv` / `libplacebo` dual-engine stack is retired and no longer ships.
+
+For patent-clean software audio decoding (expired-patent AC-3 and open/PCM codecs) and native styled ASS/SSA subtitle rendering, Android ships lean **LGPL-2.1-or-later** shared libraries built from pinned source in `third_party/media-engine/` (`sources.lock.json` records every source URL and SHA-256). Each library is its own replaceable dynamic `.so`: FFmpeg is configured with `--disable-gpl --disable-version3 --disable-nonfree --disable-everything` and strictly excludes patented software Dolby/DTS decoders (`eac3`, `truehd`, `mlp`, `dca`).
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| FFmpeg (decoders, demuxers, parsers; no encoders, muxers, or software E-AC-3/TrueHD/MLP/DTS decoders) | 8.1.2 | LGPL-2.1-or-later |
-| OpenSSL | 3.5.9 | Apache-2.0 |
-| mpv (libmpv) | 0.41.0 | LGPL-2.1-or-later |
+| FFmpeg (`libavcodec`, `libswresample`, `libavutil`; patent-clean audio decoders only, no encoders/muxers/demuxers or software E-AC-3/TrueHD/MLP/DTS decoders) | 8.1.2 | LGPL-2.1-or-later |
 | libass | 0.17.5 | ISC |
 | FreeType | 2.15.0 | FTL |
 | HarfBuzz | 14.6.0 | MIT |
 | FriBidi | 1.0.17 | LGPL-2.1-or-later |
 | libunibreak | 8.0 | Zlib |
-| dav1d | 1.5.4 | BSD-2-Clause |
-| libplacebo (without `libdovi`) | 7.360.1 | LGPL-2.1-or-later |
-| Little CMS 2 | 2.19.1 | MIT |
-| uchardet | 0.0.8 | LGPL-2.1-or-later (tri-licence) |
 | libiconv | 1.19 | LGPL-2.1-or-later |
 
-zlib and the C++ runtime (`libc++_shared.so`) come from the Android NDK. The older media-kit `libmpv` and `libdovi` are gone, and `third_party/media-engine/verify.py` fails any build containing GnuTLS, Nettle, GMP, mbedTLS, libbluray, libsmbclient, uavs3d, `libdovi`, or software `eac3`/`truehd`/`mlp`/`dca` decoders. `third_party/media-engine/collect-notices.sh` produces the full licence texts and the matching source bundle each Android release carries.
+zlib and the C++ runtime (`libc++_shared.so`) come from the Android NDK. `third_party/media-engine/verify.py` fails any build containing `libmpv`, `libplacebo`, `libdovi`, GnuTLS, Nettle, GMP, mbedTLS, libbluray, libsmbclient, uavs3d, or software `eac3`/`truehd`/`mlp`/`dca` decoders. `third_party/media-engine/collect-notices.sh` produces the full licence texts and the matching source bundle each Android release carries.
 
 ### Apple (`third_party/apple-subtitles/`)
 

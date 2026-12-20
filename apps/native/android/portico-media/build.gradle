@@ -4,16 +4,13 @@
 //   2. Native libass styled ASS/SSA subtitle renderer.
 //
 // Libraries and headers are produced by third_party/media-engine/build-android.sh under
-// third_party/media-engine/out/android (override with -PporticoMediaEngineDir=... or
-// -PporticoLibmpvDir=...).
+// third_party/media-engine/out/android (override with -PporticoMediaEngineDir=...).
 //
-// Packaging coexistence with :portico-mpv:
-// While :portico-mpv is still part of the build, :portico-mpv stages the shared engine .so
-// files and THIRD-PARTY-NOTICES.txt. :portico-media dynamically links libportico_media_jni.so
-// against IMPORTED libavcodec.so, libswresample.so, libavutil.so and libass.so, and excludes
-// those shared engine .so files from its own AAR so :app never hits duplicate native-library
-// merge conflicts. Once :portico-mpv is retired, :portico-media stages the required runtime
-// dependencies and notices automatically.
+// CMake dynamically links libportico_media_jni.so against IMPORTED libavcodec.so,
+// libswresample.so, libavutil.so, and libass.so (which AGP packages automatically).
+// stageMediaEngine stages the transitive runtime libraries (libfreetype, libharfbuzz,
+// libfribidi, libunibreak, libiconv) into jniLibs/<abi> and THIRD-PARTY-NOTICES.txt into
+// assets/media-engine.
 apply plugin: "com.android.library"
 apply plugin: "org.jetbrains.kotlin.android"
 
@@ -23,6 +20,7 @@ def linkedEngineLibraries = [
 def runtimeDependencyLibraries = [
     "libfreetype.so", "libharfbuzz.so", "libfribidi.so", "libunibreak.so", "libiconv.so",
 ]
+def allEngineLibraries = linkedEngineLibraries + runtimeDependencyLibraries
 def requiredHeaders = [
     "include/libavcodec/avcodec.h",
     "include/libavutil/frame.h",
@@ -40,40 +38,36 @@ if (mediaAbis.isEmpty() || mediaAbis.any { !engineArchitectures.contains(it) }) 
 
 def engineDir = file(
     project.findProperty("porticoMediaEngineDir")?.toString()
-        ?: project.findProperty("porticoLibmpvDir")?.toString()
         ?: "${rootDir}/../../../third_party/media-engine/out/android"
 )
-def mpvCoexists = rootProject.findProject(":portico-mpv") != null
 def engineStage = layout.buildDirectory.dir("media-engine").get().asFile
 
 def missingEngineFiles = {
     def missing = []
-    def requiredLibs = mpvCoexists ? linkedEngineLibraries : (linkedEngineLibraries + runtimeDependencyLibraries)
     mediaAbis.each { abi ->
-        requiredLibs.each { lib ->
+        allEngineLibraries.each { lib ->
             if (!new File(engineDir, "lib/${abi}/${lib}").isFile()) missing << "lib/${abi}/${lib}"
         }
     }
     requiredHeaders.each { hdr ->
         if (!new File(engineDir, hdr).isFile()) missing << hdr
     }
-    if (!mpvCoexists && !new File(engineDir, "notices/THIRD-PARTY-NOTICES.txt").isFile()) {
+    if (!new File(engineDir, "notices/THIRD-PARTY-NOTICES.txt").isFile()) {
         missing << "notices/THIRD-PARTY-NOTICES.txt"
     }
     missing
 }
 
 def checkMediaEngine = tasks.register("checkMediaEngine") {
-    description = "Checks that the LGPL FFmpeg and libass libraries and headers are built for every architecture."
+    description = "Checks that the LGPL FFmpeg audio and libass libraries, headers, and notices are built for every architecture."
     inputs.property("abis", mediaAbis.join(","))
     inputs.property("dir", engineDir.absolutePath)
-    inputs.property("mpvCoexists", mpvCoexists)
     outputs.upToDateWhen { false }
     doLast {
         def missing = missingEngineFiles()
         if (!missing.isEmpty()) {
             throw new GradleException(
-                "The media engine (LGPL FFmpeg and libass) is not built in ${engineDir}.\n" +
+                "The media engine (LGPL FFmpeg audio and libass) is not built in ${engineDir}.\n" +
                 "Missing: ${missing.take(6).join(', ')}${missing.size() > 6 ? ', ...' : ''}\n" +
                 "Build it once from the repository root:\n" +
                 "    third_party/media-engine/build-android.sh\n" +
@@ -84,21 +78,21 @@ def checkMediaEngine = tasks.register("checkMediaEngine") {
     }
 }
 
+// Stage transitive runtime .so dependencies (CMake packages the IMPORTED linkedEngineLibraries)
+// and THIRD-PARTY-NOTICES.txt into this module's jniLibs and assets.
 def stageMediaEngine = tasks.register("stageMediaEngine", Sync) {
-    description = "Stages required media-engine runtime libraries and notices when :portico-mpv is not staging them."
+    description = "Stages required LGPL FFmpeg audio and libass runtime libraries and notices into this module's build."
     dependsOn(checkMediaEngine)
     into(engineStage)
-    if (!mpvCoexists) {
-        mediaAbis.each { abi ->
-            from(new File(engineDir, "lib/${abi}")) {
-                include(runtimeDependencyLibraries)
-                into("jniLibs/${abi}")
-            }
+    mediaAbis.each { abi ->
+        from(new File(engineDir, "lib/${abi}")) {
+            include(runtimeDependencyLibraries)
+            into("jniLibs/${abi}")
         }
-        from(new File(engineDir, "notices")) {
-            include("THIRD-PARTY-NOTICES.txt")
-            into("assets/media-engine")
-        }
+    }
+    from(new File(engineDir, "notices")) {
+        include("THIRD-PARTY-NOTICES.txt")
+        into("assets/media-engine")
     }
 }
 
@@ -126,22 +120,10 @@ android {
         }
     }
 
-    if (!mpvCoexists) {
-        sourceSets {
-            main {
-                jniLibs.srcDirs += new File(engineStage, "jniLibs")
-                assets.srcDirs += new File(engineStage, "assets")
-            }
-        }
-    }
-
-    packaging {
-        jniLibs {
-            // While :portico-mpv packages the shared engine libraries, keep only our own JNI
-            // bridge (libportico_media_jni.so) in this AAR to avoid duplicate .so merge errors.
-            if (mpvCoexists) {
-                excludes += linkedEngineLibraries.collect { "**/${it}" }
-            }
+    sourceSets {
+        main {
+            jniLibs.srcDirs += new File(engineStage, "jniLibs")
+            assets.srcDirs += new File(engineStage, "assets")
         }
     }
 

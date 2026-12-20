@@ -9,7 +9,7 @@ import {localPlainHttpHost} from '../src-next/platform/apple-plain-http';
 const key = 'preferences:v1';
 test('Insecure connections: On my network by default, Never or On my network on Apple, Always elsewhere; the race reads the committed value', async () => {
   const runtime = NativeModules.PorticoRuntime as Record<string, unknown>, old = {read: runtime.loadQueueRecord, write: runtime.saveQueueRecord};
-  let raw: string | null = JSON.stringify({playerEngine: 'automatic'});
+  let raw: string | null = JSON.stringify({});
   runtime.loadQueueRecord = async (recordKey: string) => {assert.equal(recordKey, key); return raw;};
   runtime.saveQueueRecord = async (_key: string, next: string) => {raw = next;};
   const platform = Platform as {OS: string};

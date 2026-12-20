@@ -1,35 +1,69 @@
 import {limitPassthroughFormats, type PassthroughFormats} from './passthrough-formats';
-import {androidProfile, appleProfile, capabilityDocumentProblem, withViewerSettings, type AndroidNativeFacts, type AppleNativeFacts, type CapabilityDocument, type CapabilityOverrides, type EngineCapabilities as DocumentEngine, type EngineSetting} from '../../../../../packages/client-core/src/client-profile';
+import {androidProfile, appleProfile, capabilityDocumentProblem, withViewerSettings, type AndroidNativeFacts, type AppleNativeFacts, type CapabilityDocument, type CapabilityOverrides, type EngineCapabilities as DocumentEngine} from '../../../../../packages/client-core/src/client-profile';
 import type {SubtitleRendering} from '../../../../../packages/client-core/src/subtitles';
 import {androidAudioDecodeFor, appleAudioDecode} from './audio-decode';
 import type {NativeFacts} from './device-profile';
-import {mpvDeviceClass, mpvDisplayRanges, mpvEngineCapabilities, softwareLimit, type EngineCapabilities, type MpvDeviceClass, type MpvDeviceFacts} from './mpv-profile';
 
 export type {CapabilityDocument};
 
-/** Subtitle kinds advertised for Android Media3 until server-next gates bitmap delivery by container/mode. */
-const androidNativeSubtitleRendering: readonly SubtitleRendering[] = Object.freeze(['text']);
+/** How much software video decoding an Android device can keep up with. */
+type SoftwareDeviceClass = 'light' | 'standard' | 'strong';
+type Limit = Readonly<{maxWidth: number; maxHeight: number; maxFrameRate: number}>;
+
+const GiB = 1024 ** 3;
+const hd60: Limit = {maxWidth: 1920, maxHeight: 1080, maxFrameRate: 60};
+const hd30: Limit = {maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30};
+const uhd30: Limit = {maxWidth: 4096, maxHeight: 2304, maxFrameRate: 30};
+const heavySoftware: Record<SoftwareDeviceClass, Limit | null> = {light: null, standard: hd30, strong: uhd30};
+const lightSoftware: Record<SoftwareDeviceClass, Limit> = {light: hd30, standard: hd60, strong: hd60};
+const heavyCodecs = new Set(['hevc', 'vp9', 'av1']);
+
+function softwareDeviceClass(facts: AndroidNativeFacts | null): SoftwareDeviceClass {
+  const memory = facts?.memoryBytes, cores = facts?.processorCount;
+  if (!memory || !Number.isFinite(memory) || memory <= 0) return 'light';
+  if (memory <= 2.5 * GiB || (!!cores && cores <= 2)) return 'light';
+  if (memory > 5 * GiB && (!cores || cores >= 6)) return 'strong';
+  return 'standard';
+}
+
+function softwareLimit(codec: string, tier: SoftwareDeviceClass): Limit | null {
+  if (heavyCodecs.has(codec)) return heavySoftware[tier];
+  if (codec === 'h264') return tier === 'strong' ? uhd30 : tier === 'standard' ? hd60 : hd30;
+  return lightSoftware[tier];
+}
+
+/** Native Media3 subtitle rendering baseline: text plus embedded bitmap subtitles (PGS/VobSub/DVB). */
+const androidBaseSubtitleRendering: readonly SubtitleRendering[] = Object.freeze(['text', 'pgs', 'vobsub', 'dvb']);
+const validSubtitleKinds = new Set<SubtitleRendering>(['text', 'ass', 'pgs', 'vobsub', 'dvb']);
+
+function androidSubtitleRendering(facts: AndroidNativeFacts | null): SubtitleRendering[] {
+  const kinds = new Set<SubtitleRendering>(androidBaseSubtitleRendering);
+  if (facts?.libassAvailable === true) kinds.add('ass');
+  if (Array.isArray(facts?.subtitleRendering)) {
+    for (const kind of facts.subtitleRendering) {
+      if (kind === 'ass' && facts.libassAvailable === false) continue;
+      if (validSubtitleKinds.has(kind)) kinds.add(kind);
+    }
+  }
+  return [...kinds];
+}
 
 /**
  * The device's capability document (`PUT /v1/me/devices/current/capabilities`): the one
- * description of what this device can play. It carries one profile per player engine
- * (`engines.native`, and `engines.mpv` where the build has mpv), the viewer's Player setting and
- * overrides, the screen and the audio output. The server plans every title from it and names the
- * engine in the plan.
+ * description of what this device can play on its native engine (Media3 on Android, AVPlayer on
+ * Apple), with the viewer's overrides, screen and audio output.
  *
- * The platform player's profile is the shared one for the platform (the declared table narrowed by
- * what the device reports), with what is true of this app's own engines stated on top:
- *
- * - Android Media3 draws plain text via Portico's cue overlay and native bitmap subtitles
- *   (`pgs`, `vobsub`, `dvb`) via Media3's bundled parsers (`PgsParser`, `VobsubParser`, `DvbParser`).
+ * - Android Media3 draws plain text via Portico's cue overlay, native bitmap subtitles (`pgs`,
+ *   `vobsub`, `dvb`) via Media3's bundled parsers (gated server-side to Direct Play MKV/TS),
+ *   and styled ASS/SSA (`ass`) dynamically when native `libass` is loaded.
  * - It switches between embedded audio tracks inside direct-played original files (verified by
  *   audio-ordinal and stream metadata on Android Media3, with server re-plan fallback on mismatch)
  *   as well as named tracks of a stream.
- * - Android: unprobed video codecs fall back conservatively to 1080p (never 4K60), `hdr10plus`
+ * - Android: unprobed video codecs fall back conservatively to 1080p30 (never 4K60), `hdr10plus`
  *   requires both display and codec support, and a codec with only a software decoder is held to
  *   what software keeps up with on this class of device, or left out where it does not keep up.
  */
-export function nativeEngineCapabilities(document: CapabilityDocument, android?: Readonly<{facts: AndroidNativeFacts | null; deviceClass: MpvDeviceClass}>): DocumentEngine {
+export function nativeEngineCapabilities(document: CapabilityDocument, android?: Readonly<{facts: AndroidNativeFacts | null}>): DocumentEngine {
   const base = document.engines.native;
   let video = base.video ?? [];
   let transports = base.transports ?? [];
@@ -65,9 +99,10 @@ export function nativeEngineCapabilities(document: CapabilityDocument, android?:
   }
   const software = new Set((android?.facts?.decoders ?? []).filter(d => d.hardware === false).map(d => d.codec));
   if (android && software.size) {
+    const tier = softwareDeviceClass(android.facts);
     video = video.flatMap(v => {
       if (!software.has(v.codec)) return [v];
-      const limit = softwareLimit(v.codec, android.deviceClass);
+      const limit = softwareLimit(v.codec, tier);
       if (!limit) return [];
       // The software estimate replaces the decoder's own operating points.
       const narrowed = {...v};
@@ -77,37 +112,15 @@ export function nativeEngineCapabilities(document: CapabilityDocument, android?:
     const names = new Set(video.map(v => v.codec));
     transports = transports.map(t => (t.video ? {...t, video: t.video.filter(name => names.has(name))} : t));
   }
-  const subtitleRendering: SubtitleRendering[] = android ? [...androidNativeSubtitleRendering] : ['text'];
+  const subtitleRendering: SubtitleRendering[] = android ? androidSubtitleRendering(android.facts) : ['text'];
   return {...base, video, transports, subtitleRendering, embeddedAudioSwitching: true};
 }
 
-/** The mpv profile in the document's own (plain) shape. */
-function documentEngine(engine: EngineCapabilities): DocumentEngine {
-  return {
-    name: engine.name, ...(engine.version ? {version: engine.version} : {}), evidence: engine.evidence,
-    video: engine.video.map(v => ({...v})), audio: engine.audio.map(a => ({...a})),
-    audioPassthrough: engine.audioPassthrough.map(a => ({
-      codec: a.codec,
-      ...(a.maxChannels !== undefined ? {maxChannels: a.maxChannels} : {}),
-      ...(a.variants?.length ? {variants: [...a.variants] as never} : {}),
-      ...(a.objectAudio?.length ? {objectAudio: [...a.objectAudio] as never} : {}),
-      ...(a.evidence ? {evidence: a.evidence} : {}),
-    })),
-    transports: engine.transports.map(t => ({...t})), subtitleRendering: [...engine.subtitleRendering],
-    toneMapsHdr: engine.toneMapsHdr, embeddedAudioSwitching: engine.embeddedAudioSwitching,
-    ...(engine.liveChannels ? {liveChannels: true} : {}),
-  };
-}
-
 export type CapabilityDocumentInput = Readonly<{
-  setting: EngineSetting;
   /** The viewer's overrides (force stereo, no passthrough, no HDR). Absent: none. */
   overrides?: CapabilityOverrides;
   /** `PorticoCapabilities.facts()`, or null when it could not be asked. */
   native: NativeFacts | null;
-  /** `PorticoMpvPlaybackModule.facts()`; null when this build has no mpv (no `engines.mpv`). */
-  mpv: MpvDeviceFacts | null;
-  mpvAvailable: boolean;
   appVersion: string;
   /** What kind of device this is. `family` is set on Android (and absent on Apple). */
   device: Readonly<{television: boolean; pad: boolean; family?: 'android' | 'androidtv' | 'firetv'; osVersion?: string}>;
@@ -125,14 +138,11 @@ function baseDeviceCapabilityDocument(input: CapabilityDocumentInput): Capabilit
   const shared = apple
     ? appleProfile({television: device.television, phone: !device.pad, osVersion, model: input.native?.model, appVersion: input.appVersion}, input.native as AppleNativeFacts | null)
     : androidProfile({family: device.family, television: device.television, tablet: device.pad, osVersion, model: input.native?.model}, input.native as AndroidNativeFacts | null);
-  const native = nativeEngineCapabilities(shared, apple ? undefined : {facts: input.native as AndroidNativeFacts | null, deviceClass: mpvDeviceClass(input.mpv)});
+  const native = nativeEngineCapabilities(shared, apple ? undefined : {facts: input.native as AndroidNativeFacts | null});
   const display = !apple && shared.display?.dynamicRanges?.includes('hdr10plus') && !native.video?.some(v => v.dynamicRanges?.includes('hdr10plus'))
     ? {...shared.display, dynamicRanges: shared.display.dynamicRanges.filter(r => r !== 'hdr10plus')}
     : shared.display;
-  const settings = {engine: input.setting, overrides: input.overrides ?? {}};
-  // The screen is one screen: what it shows is said once, for the platform player. Where mpv
-  // shows less (an Apple TV shows mpv's picture in standard range) its own tone mapping covers
-  // the difference, and `mpvDisplayRanges` is what a planner that weighs it would read.
+  const settings = {engine: 'automatic' as const, overrides: input.overrides ?? {}};
   const base: CapabilityDocument = {
     ...shared,
     ...(display ? {display} : {}),
@@ -140,30 +150,17 @@ function baseDeviceCapabilityDocument(input: CapabilityDocumentInput): Capabilit
     engines: {native},
     audioDecode: (apple ? appleAudioDecode : androidAudioDecodeFor(input.native as AndroidNativeFacts | null)).map(({sampleRates, ...d}) => ({...d, containers: [...d.containers], ...(sampleRates ? {sampleRates: [...sampleRates]} : {})})),
   };
-  const withoutMpv = withViewerSettings(base, settings);
-  if (!input.mpvAvailable) return capabilityDocumentProblem(withoutMpv) ? withViewerSettings(shared, settings) : withoutMpv;
-  // Never copy ExoPlayer's HDMI/optical `audioPassthrough` into `engines.mpv`: Android `portico-mpv`
-  // builds FFmpeg with `--disable-muxers` (no `spdif` muxer for `ad_spdif`) and
-  // `--disable-decoder=eac3,truehd,mlp,dca`, so advertising ExoPlayer's passthrough formats on
-  // `engines.mpv` causes the server to Direct Play `eac3`/Dolby/DTS streams that mpv fails to open
-  // at 0:00 (BUG-086). `engines.mpv` advertises passthrough only when `input.mpv.audioPassthrough`
-  // explicitly reports formats supported by the mpv build itself.
-  const both = withViewerSettings({...base, engines: {native, mpv: documentEngine(mpvEngineCapabilities(input.mpv))}}, settings);
-  // A document the server would refuse is never sent: the title would then be planned against
-  // nothing at all. The mpv profile is the newest part, so it is the part that is left out.
-  return capabilityDocumentProblem(both) ? (capabilityDocumentProblem(withoutMpv) ? withViewerSettings(shared, settings) : withoutMpv) : both;
+  const document = withViewerSettings(base, settings);
+  return capabilityDocumentProblem(document) ? withViewerSettings(shared, settings) : document;
 }
 
 /** What Settings needs to know of the document: whether there is a receiver to pass sound through
  * to, and whether this device shows or decodes HDR at all. */
 export function probedDevice(document: CapabilityDocument): Readonly<{audioPassthrough: boolean; hdr: boolean}> {
-  const engines = [document.engines.native, ...(document.engines.mpv ? [document.engines.mpv] : [])];
+  const native = document.engines.native;
   const hdr = (ranges: readonly string[] | undefined) => !!ranges?.some(r => r !== 'sdr');
   return {
-    audioPassthrough: engines.some(e => !!e.audioPassthrough?.length),
-    hdr: hdr(document.display?.dynamicRanges) || engines.some(e => !!e.video?.some(v => hdr(v.dynamicRanges))),
+    audioPassthrough: !!native.audioPassthrough?.length,
+    hdr: hdr(document.display?.dynamicRanges) || !!native.video?.some(v => hdr(v.dynamicRanges)),
   };
 }
-
-/** What the screen shows from the mpv engine, for diagnostics and for a planner that weighs it. */
-export {mpvDisplayRanges};

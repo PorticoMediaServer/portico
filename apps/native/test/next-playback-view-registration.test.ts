@@ -12,7 +12,5 @@ test('offline playback and the returning online shell reuse each engine view reg
   });
   const offline = nativePlaybackView('PorticoPlayer');
   assert.equal(nativePlaybackView('PorticoPlayer'), offline);
-  const mpv = nativePlaybackView('PorticoMpvPlayer');
-  assert.equal(nativePlaybackView('PorticoMpvPlayer'), mpv);
-  assert.notEqual(offline, mpv); assert.equal(registered.size, 2);
+  assert.equal(registered.size, 1);
 });

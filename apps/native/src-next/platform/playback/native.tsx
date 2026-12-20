@@ -6,11 +6,9 @@ import {CapabilityPublisher} from '../../../../../packages/client-core/src/playb
 import {NativeCapabilityReadiness} from './capability-readiness';
 import {localV1Http} from '../../../../../packages/client-core/src/playback-v1/local-http';
 import {serviceText} from '../../../../../packages/client-core/src/presentation/service-text';
-import {chooseEngine, localRuleFacts, parseEngineFeatures, type EngineKind} from './engine-choice';
-import {planEngineOf, requiredSubtitleRendering} from './engine-media';
+import {parseEngineFeatures} from './engine-features';
 import {deviceCapabilityDocument} from './capability-document';
 import type {NativeFacts} from './device-profile';
-import type {MpvDeviceFacts} from './mpv-profile';
 import {NativeListeningV1Adapter, type NativeListeningBridge} from './NativeListeningAdapter';
 import type {NativePlaybackTransport} from './NativePlaybackCoordinator';
 import {NativePlaybackRuntime} from './runtime';
@@ -20,7 +18,7 @@ import {createNativePlaybackAdapterReturn, type NativePlaybackAdapterReturn} fro
 import {nativeDynamicRangeMatchingAvailable} from './dynamic-range-matching';
 import {offlineDownloads} from '../offline-downloads';
 
-const names = {native: {module: 'PorticoPlaybackModule', fact: 'PorticoPlaybackFact', view: 'PorticoPlayer'}, mpv: {module: 'PorticoMpvPlaybackModule', fact: 'PorticoMpvPlaybackFact', view: 'PorticoMpvPlayer'}} as const;
+const names = {native: {module: 'PorticoPlaybackModule', fact: 'PorticoPlaybackFact', view: 'PorticoPlayer'}} as const;
 type EngineModule = NativeListeningBridge & {
   acquire(owner: string): Promise<Readonly<{lease: string; instanceId: string}>>;
   command(value: Record<string, unknown>): Promise<unknown>;
@@ -39,7 +37,7 @@ function transport(module: EngineModule, event: string): NativePlaybackTransport
   return {acquire: owner => module.acquire(owner), command: value => module.command(value), release: lease => module.release(lease),
     subscribe: listener => { const subscription = emitter.addListener(event, listener); return () => subscription.remove(); }};
 }
-export type NativePlaybackFactoryOptions = Omit<NativePlaybackRuntimeOptions, 'nativeDynamicRangeMatching' | 'androidDisplayMatching' | 'transport' | 'engines' | 'engineFeatures' | 'nativeListening' | 'requestId' | 'capabilitiesReady' | 'disposeCapabilities' | 'timers'> & Readonly<{appVersion: string}>;
+export type NativePlaybackFactoryOptions = Omit<NativePlaybackRuntimeOptions, 'nativeDynamicRangeMatching' | 'androidDisplayMatching' | 'transport' | 'engineFeatures' | 'nativeListening' | 'requestId' | 'capabilitiesReady' | 'disposeCapabilities' | 'timers'> & Readonly<{appVersion: string}>;
 
 /** Binds real platform modules. There is no alternate renderer/engine, demo session or URL. */
 export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryOptions): NativePlaybackAdapterReturn {
@@ -48,11 +46,8 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   // The real platform feature, not a form factor: a device without it never offers the tool.
   const pipSupported = (NativeModules.PorticoRuntime as {getConstants?: () => Record<string, unknown>} | undefined)?.getConstants?.().pictureInPictureSupported === true;
   if (!native || !requestId || !viewAvailable(names.native.view)) throw new Error(serviceText('player.nativeHandoverFailed'));
-  const mpv = NativeModules[names.mpv.module] as EngineModule | undefined;
-  const mpvAvailable = !!mpv && moduleConstants(mpv).available === true && viewAvailable(names.mpv.view);
   const nativeFeatures = parseEngineFeatures(moduleConstants(native).features);
-  const mpvFeatures = mpvAvailable ? parseEngineFeatures(moduleConstants(mpv!).features) : undefined;
-  const nativeTransport = transport(native, names.native.fact), mpvTransport = mpvAvailable ? transport(mpv!, names.mpv.fact) : undefined;
+  const nativeTransport = transport(native, names.native.fact);
   const viewer = options.session()?.viewer;
   if (!viewer || !['local', 'hosted'].includes(viewer.authority)) throw new Error('Invalid playback authority.');
   const initialAuthority = options.authority();
@@ -65,17 +60,13 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   const readiness = new NativeCapabilityReadiness(publisher, () => closed);
   const publishCapabilities = (): Promise<void> => readiness.publish(async () => {
     const settings = options.settings();
-    const [facts, mpvFacts] = await Promise.all([
-      (NativeModules.PorticoCapabilities?.facts?.() as Promise<NativeFacts | null> | undefined)?.catch(() => null) ?? Promise.resolve(null),
-      mpvAvailable ? (mpv!.facts?.() as Promise<MpvDeviceFacts> | undefined)?.catch(() => null) ?? Promise.resolve(null) : Promise.resolve(null),
-    ]);
+    const facts = await ((NativeModules.PorticoCapabilities?.facts?.() as Promise<NativeFacts | null> | undefined)?.catch(() => null) ?? Promise.resolve(null));
     if (closed) return undefined;
     const android = Platform.OS === 'android', amazon = android && String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon';
     const screen = Dimensions.get('screen');
     const pad = !Platform.isTV && (android ? Math.min(screen.width, screen.height) >= 600 : (Platform as {isPad?: boolean}).isPad === true);
-    const document = deviceCapabilityDocument({setting: settings.engine, passthroughFormats: settings.passthroughFormats, overrides: settings.overrides, native: facts, mpv: mpvFacts, mpvAvailable, appVersion: options.appVersion,
+    return deviceCapabilityDocument({passthroughFormats: settings.passthroughFormats, overrides: settings.overrides, native: facts, appVersion: options.appVersion,
       device: {television: Platform.isTV, pad, family: android ? Platform.isTV ? amazon ? 'firetv' : 'androidtv' : 'android' : undefined, osVersion: String(Platform.Version)}});
-    return document;
   });
   void publishCapabilities();
   const ready = readiness.ready;
@@ -89,26 +80,11 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
     bearer: () => options.session()?.accessToken ?? '', id: requestId,
     subscribe: sink => { const subscription = emitter.addListener('PorticoListeningSnapshot', sink); return () => subscription.remove(); },
   }) : undefined;
-  // The engine views emit the PiP state they answered; a television offers none.
   const pictureEvents: {remove: () => void}[] = [];
-  let runtime: NativePlaybackRuntime;
-  runtime = new NativePlaybackRuntime({...options, isTV: options.isTV ?? Platform.isTV, ...(Platform.OS === 'android' ? {androidDisplayMatching: true as const, nativeLocalSubtitleTiming: true as const} : {}), ...(nativeDynamicRangeMatchingAvailable() ? {nativeDynamicRangeMatching: true as const} : {}), ...(pipSupported ? {pictureInPictureControls: true as const} : {}), offlineDevice: options.offlineDevice ?? offlineDownloads, engineFeatures: kind => kind === 'mpv' && mpvFeatures ? mpvFeatures : nativeFeatures, requestId, transport: nativeTransport, nativeListening: listening, capabilitiesReady: ready,
-    disposeCapabilities: () => { closed = true; offSettings(); capabilitiesEvent?.remove(); for (const event of pictureEvents) event.remove(); capabilityHttp.dispose(); appState?.remove(); void native.purgeAudioCache?.().catch(() => {}); },
-    engines: {initial: 'native', transport: kind => kind === 'mpv' ? mpvTransport : nativeTransport, choose: state => {
-      const session = state.session, known = session && session.mode !== 'local' ? runtime.path.session(session.id) ?? runtime.queue.currentSession() : undefined;
-      const plan = planEngineOf(session, known), snapshot = runtime.getSnapshot();
-      const nativeOnly = !!state.nativeListening || !!session?.audio || known?.kind === 'audio';
-      if (plan.stale && !nativeOnly) return runtime.coordinator.getEngine();
-      return chooseEngine({setting: options.settings().engine, mpvAvailable, planEngine: plan.engine, nativeOnly,
-        ...(session?.mode === 'local' ? localRuleFacts({address: session.streamUrl, local: true, platform: Platform.OS === 'android' ? 'android' : 'apple', container: runtime.localContainer(session)}) : {}),
-        requiredSubtitleRendering: session?.mode === 'local' ? runtime.localSubtitleRendering() : requiredSubtitleRendering(snapshot.subtitles?.plan, known), nativeSubtitleRendering: nativeFeatures.subtitleRendering});
-    }}});
+  const runtime = new NativePlaybackRuntime({...options, isTV: options.isTV ?? Platform.isTV, ...(Platform.OS === 'android' ? {androidDisplayMatching: true as const, nativeLocalSubtitleTiming: true as const} : {}), ...(nativeDynamicRangeMatchingAvailable() ? {nativeDynamicRangeMatching: true as const} : {}), ...(pipSupported ? {pictureInPictureControls: true as const} : {}), offlineDevice: options.offlineDevice ?? offlineDownloads, engineFeatures: () => nativeFeatures, requestId, transport: nativeTransport, nativeListening: listening, capabilitiesReady: ready,
+    disposeCapabilities: () => { closed = true; offSettings(); capabilitiesEvent?.remove(); for (const event of pictureEvents) event.remove(); capabilityHttp.dispose(); appState?.remove(); void native.purgeAudioCache?.().catch(() => {}); }});
   if (pipSupported) {
-    // Each engine answers for itself: a producer that is not the active engine cannot
-    // speak for the current picture, even under the same lease.
-    const admitFrom = (engine: 'native' | 'mpv') => (fact: unknown) => {if (runtime.getSnapshot().engine === engine) runtime.admitPictureInPicture(fact);};
-    pictureEvents.push(new NativeEventEmitter(native as never).addListener('PorticoPictureInPicture', admitFrom('native')));
-    if (mpvAvailable) pictureEvents.push(new NativeEventEmitter(mpv as never).addListener('PorticoMpvPictureInPicture', admitFrom('mpv')));
+    pictureEvents.push(new NativeEventEmitter(native as never).addListener('PorticoPictureInPicture', (fact: unknown) => { runtime.admitPictureInPicture(fact); }));
   }
   const appState = AppState.addEventListener('change', state => { if (state === 'active') { void publishCapabilities(); void runtime.refreshAuthority().catch(() => {}); } else void runtime.flush().catch(() => {}); });
 
@@ -118,8 +94,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
     const state = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
     useEffect(() => runtime.attachSurface(owner.current), []);
     useEffect(() => { runtime.setSubtitleDisplay(subtitlesVisible && !docked); }, [subtitlesVisible, docked]);
-    const kind = state.engine;
-    const SurfaceView = nativePlaybackView<NativeSurfaceProps>(names[kind].view);
+    const SurfaceView = nativePlaybackView<NativeSurfaceProps>(names.native.view);
     const target = docked ? dockBounds : expandedBounds;
     const bounds = target && [target.x, target.y, target.width, target.height].every(Number.isFinite) && target.width > 0 && target.height > 0 ? target : undefined;
     const visible = !!bounds && !!state.fence && !!state.lease;

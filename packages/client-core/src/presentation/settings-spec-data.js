@@ -4283,42 +4283,6 @@ export default [
           "title": "next.settingsSpec.account.device.advanced.groups.3.title",
           "rows": [
             {
-              "id": "device.player",
-              "scope": "device",
-              "key": "playerEngine",
-              "platforms": [
-                "phone",
-                "tv"
-              ],
-              "label": "next.settingsSpec.account.device.advanced.groups.3.rows.0.label",
-              "control": {
-                "type": "select",
-                "default": "auto",
-                "options": [
-                  {
-                    "value": "auto",
-                    "label": "next.settingsSpec.account.device.advanced.groups.3.rows.0.control.options.0.label",
-                    "hint": "next.settingsSpec.account.device.advanced.groups.3.rows.0.control.options.0.hint"
-                  },
-                  {
-                    "value": "native",
-                    "label": "next.settingsSpec.account.device.advanced.groups.3.rows.0.control.options.1.label",
-                    "hint": "next.settingsSpec.account.device.advanced.groups.3.rows.0.control.options.1.hint"
-                  },
-                  {
-                    "value": "mpv",
-                    "label": "next.settingsSpec.account.device.advanced.groups.3.rows.0.control.options.2.label",
-                    "hint": "next.settingsSpec.account.device.advanced.groups.3.rows.0.control.options.2.hint"
-                  }
-                ]
-              },
-              "os": [
-                "android",
-                "androidtv",
-                "firetv"
-              ]
-            },
-            {
               "id": "device.playerLink",
               "scope": "device",
               "platforms": [

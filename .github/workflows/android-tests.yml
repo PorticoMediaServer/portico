@@ -72,11 +72,11 @@ jobs:
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
       - name: JVM tests for Android and Fire OS
         if: ${{ !cancelled() && steps.native-deps.outcome == 'success' && steps.robolectric-sdk.outcome == 'success' }}
-        # A unit-test JVM never links or packages libmpv. Keep production media
+        # A unit-test JVM never links or packages native .so libraries. Keep production media
         # checks unchanged and omit only its asset-staging prerequisite here.
         env:
           PORTICO_ROBOLECTRIC_SDK_DIR: ${{ runner.temp }}/robolectric-sdk
-        run: ./gradlew --no-daemon --continue --init-script "$GITHUB_WORKSPACE/ci/robolectric-offline.gradle" :app:testGoogleDebugUnitTest :app:testFiretvDebugUnitTest -x :portico-mpv:stageMediaEngine -x :portico-media:stageMediaEngine
+        run: ./gradlew --no-daemon --continue --init-script "$GITHUB_WORKSPACE/ci/robolectric-offline.gradle" :app:testGoogleDebugUnitTest :app:testFiretvDebugUnitTest -x :portico-media:stageMediaEngine
         working-directory: apps/native/android
       - name: Production Android transport, layout and URL-route harnesses
         if: ${{ !cancelled() && steps.native-deps.outcome == 'success' && steps.robolectric-sdk.outcome == 'success' }}
@@ -85,7 +85,7 @@ jobs:
         run: python3 scripts/run-android-harnesses.py
       - name: Compile debug only with qualified prebuilt engine
         # Existing Gradle checkMediaEngine validates the entire payload. Never build it here.
-        if: ${{ hashFiles('third_party/media-engine/out/android/lib/x86_64/libmpv.so') != '' }}
+        if: ${{ hashFiles('third_party/media-engine/out/android/lib/x86_64/libavcodec.so') != '' }}
         run: ./gradlew --no-daemon :app:assembleGoogleDebug :app:assembleFiretvDebug -PreactNativeArchitectures=x86_64
         working-directory: apps/native/android
       - name: Retain per-suite Android results

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the media engine for Android from the pinned sources in sources.lock.json.
+# Builds the lean LGPL-2.1 FFmpeg audio + libass native libraries for Android Media3 from the
+# pinned sources in sources.lock.json.
 #
 #   ./build-android.sh                      # all four ABIs the app ships
 #   ./build-android.sh --abis "arm64-v8a"   # a subset (an emulator build, say)
@@ -7,15 +8,15 @@
 #
 # Output (MEDIA_ENGINE_OUT_DIR, default ./out): out/android/
 #   lib/<abi>/lib*.so   one stripped shared library per component, plain SONAMEs, 16 KB pages
-#   include/            C headers for JNI bridges (mpv/, libavcodec/, libavutil/, libswresample/, ass/)
-#   meta/<abi>/         FFmpeg's configuration and component lists, mpv's feature list
+#   include/            C headers for JNI bridge (libavcodec/, libavutil/, libswresample/, ass/)
+#   meta/<abi>/         FFmpeg's configuration and component lists
 #   notices/, source/   licence texts and the corresponding source bundle (collect-notices.sh)
 #   manifest.json       what was built (verify.py checks it)
 #
-# Work files (sources, builds, tools; several GB) go to MEDIA_ENGINE_WORK_DIR, default ./work.
+# Work files (sources, builds, tools) go to MEDIA_ENGINE_WORK_DIR, default ./work.
 # Needs: Linux or macOS, the Android NDK named in the lock under $ANDROID_NDK_HOME or
-# $ANDROID_HOME/ndk/, python3, perl, pkg-config, make, curl. Everything else is installed
-# into the work directory at the pinned versions.
+# $ANDROID_HOME/ndk/, python3, pkg-config, make, curl. Everything else is installed into the
+# work directory at the pinned versions.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
 ABIS="arm64-v8a armeabi-v7a x86 x86_64"
@@ -46,7 +47,7 @@ for abi in $ABIS; do
     case "$abi" in arm64-v8a|armeabi-v7a|x86|x86_64) ;; *) me_die "Unknown ABI $abi" ;; esac
 done
 
-me_check_disk 20
+me_check_disk 10
 (( CLEAN )) && rm -rf "$ME_WORK/build/$PLATFORM" "$ME_WORK/prefix/$PLATFORM" "$ME_WORK/stamps/$PLATFORM" "$ME_OUT/$PLATFORM"
 mkdir -p "$ME_LOGS" "$ME_WORK/stamps/$PLATFORM"
 me_tools
@@ -57,10 +58,10 @@ me_tools
 set_abi() {
     ABI="$1"
     case "$ABI" in
-        arm64-v8a)   TRIPLE=aarch64-linux-android;    CLANG=aarch64-linux-android$API;     CPU_FAMILY=aarch64; CPU=armv8-a;  FF_ARCH=aarch64; FF_CPU=armv8-a; OSSL=android-arm64  ;;
-        armeabi-v7a) TRIPLE=arm-linux-androideabi;    CLANG=armv7a-linux-androideabi$API;  CPU_FAMILY=arm;     CPU=armv7;    FF_ARCH=arm;     FF_CPU=armv7-a; OSSL=android-arm    ;;
-        x86)         TRIPLE=i686-linux-android;       CLANG=i686-linux-android$API;        CPU_FAMILY=x86;     CPU=i686;     FF_ARCH=x86;     FF_CPU=i686;    OSSL=android-x86    ;;
-        x86_64)      TRIPLE=x86_64-linux-android;     CLANG=x86_64-linux-android$API;      CPU_FAMILY=x86_64;  CPU=x86_64;   FF_ARCH=x86_64;  FF_CPU=x86-64;  OSSL=android-x86_64 ;;
+        arm64-v8a)   TRIPLE=aarch64-linux-android;    CLANG=aarch64-linux-android$API;     CPU_FAMILY=aarch64; CPU=armv8-a;  FF_ARCH=aarch64; FF_CPU=armv8-a ;;
+        armeabi-v7a) TRIPLE=arm-linux-androideabi;    CLANG=armv7a-linux-androideabi$API;  CPU_FAMILY=arm;     CPU=armv7;    FF_ARCH=arm;     FF_CPU=armv7-a ;;
+        x86)         TRIPLE=i686-linux-android;       CLANG=i686-linux-android$API;        CPU_FAMILY=x86;     CPU=i686;     FF_ARCH=x86;     FF_CPU=i686    ;;
+        x86_64)      TRIPLE=x86_64-linux-android;     CLANG=x86_64-linux-android$API;      CPU_FAMILY=x86_64;  CPU=x86_64;   FF_ARCH=x86_64;  FF_CPU=x86-64  ;;
     esac
     PREFIX="$ME_WORK/prefix/$PLATFORM/$ABI"
     BUILD="$ME_WORK/build/$PLATFORM/$ABI"
@@ -116,7 +117,7 @@ endian = 'little'
 EOF
 }
 
-# zlib is the NDK's own (libz.so is a public Android library); a .pc file lets pkg-config users find it.
+# zlib is the NDK's own (libz.so is a public Android library); FreeType uses it for compressed fonts.
 write_zlib_pc() {
     local version
     version=$(sed -n 's/^#define ZLIB_VERSION "\([0-9.]*\).*/\1/p' "$SYSROOT/usr/include/zlib.h" | head -1)
@@ -136,7 +137,6 @@ meson_build() {
     meson setup "$dir" "$ME_WORK/src/$name" --cross-file "$BUILD/cross.ini" \
         --prefix "$PREFIX" --libdir lib --buildtype release --default-library shared \
         --wrap-mode nodownload "$@"
-    # mpv writes its configure command line and config folder into config.h.
     [[ -f "$dir/config.h" ]] && me_neutralize "$NDK" "$dir/config.h"
     ninja -C "$dir" -j "$ME_JOBS"
     ninja -C "$dir" install
@@ -144,25 +144,6 @@ meson_build() {
 
 # ---------------------------------------------------------------------------------------------
 # Components, in dependency order. Each runs in a subshell with its output in the log.
-
-build_openssl() {
-    cd "$ME_WORK/src/openssl"
-    make distclean >/dev/null 2>&1 || true
-    # OpenSSL's Android targets find the compiler through ANDROID_NDK_ROOT and PATH; its
-    # shared libraries are already named libcrypto.so and libssl.so with matching SONAMEs.
-    PATH="$TC/bin:$PATH" ANDROID_NDK_ROOT="$NDK" CC=clang CXX=clang++ \
-        ./Configure "$OSSL" -D__ANDROID_API__="$API" --prefix="$PREFIX" --libdir=lib \
-        --openssldir=/dev/null/portico-no-openssl-dir \
-        $(me_openssl_common_flags) $( (( ASM_OK )) || echo no-asm ) \
-        $CFLAGS_ABI $LDFLAGS_ABI
-    # Engines and modules are not built (no-engine, no-module); their folders must not name the
-    # work directory either. The "compiler:" line OpenSSL_version() reports is made neutral.
-    local dirs=(ENGINESDIR=/dev/null/portico-no-engines MODULESDIR=/dev/null/portico-no-modules)
-    PATH="$TC/bin:$PATH" make "${dirs[@]}" crypto/buildinf.h
-    me_neutralize "$NDK" crypto/buildinf.h
-    PATH="$TC/bin:$PATH" make -j"$ME_JOBS" "${dirs[@]}" build_libs
-    PATH="$TC/bin:$PATH" make "${dirs[@]}" install_dev
-}
 
 build_libiconv() {
     cd "$ME_WORK/src/libiconv"
@@ -203,32 +184,6 @@ build_libass() {
     meson_build libass $(me_libass_common_flags) -Dcoretext=disabled -Drequire-system-font-provider=false -Dasm=$asm
 }
 
-build_dav1d() {
-    local asm=true; (( ASM_OK )) || asm=false
-    meson_build dav1d $(me_dav1d_common_flags) -Denable_asm=$asm
-}
-
-build_lcms2() { meson_build lcms2 $(me_lcms2_common_flags) -Dversionedlibs=false; }
-
-build_uchardet() {
-    local dir="$BUILD/uchardet"
-    rm -rf "$dir"
-    cmake -S "$ME_WORK/src/uchardet" -B "$dir" -G Ninja \
-        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-        -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" -DANDROID_STL=c++_shared \
-        -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
-        -DCMAKE_C_FLAGS="$PATH_MAP" -DCMAKE_CXX_FLAGS="$PATH_MAP" \
-        -DCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS_ABI" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-        -DBUILD_BINARY=OFF -DBUILD_STATIC=OFF -DBUILD_SHARED_LIBS=ON
-    cmake --build "$dir" -j "$ME_JOBS"
-    cmake --install "$dir"
-}
-
-build_libplacebo() {
-    meson_build libplacebo $(me_libplacebo_common_flags) -Dvulkan=disabled -Dopengl=enabled -Dglslang=disabled
-}
-
 build_ffmpeg() {
     local dir="$BUILD/ffmpeg" asm=()
     rm -rf "$dir"; mkdir -p "$dir"; cd "$dir"
@@ -245,7 +200,6 @@ build_ffmpeg() {
         --pkg-config=pkg-config --host-cc=cc \
         --extra-cflags="$CFLAGS_ABI -I$PREFIX/include" --extra-ldflags="$LDFLAGS_ABI -L$PREFIX/lib" \
         $(me_ffmpeg_common_flags) \
-        --enable-jni --enable-mediacodec \
         ${asm[@]+"${asm[@]}"}
     # av*_configuration() reports this command line: neutral folders only.
     me_neutralize "$NDK" config.h
@@ -256,18 +210,9 @@ build_ffmpeg() {
     cp config_components.h "$META/ffmpeg-config_components.h"
 }
 
-build_mpv() {
-    meson_build mpv $(me_mpv_common_flags) \
-        -Daudiotrack=enabled -Daaudio=disabled -Dopensles=disabled \
-        -Dgl=enabled -Degl-android=enabled -Dplain-gl=enabled -Dvulkan=disabled \
-        -Dandroid-media-ndk=enabled
-    mkdir -p "$META"
-    cp "$BUILD/mpv/config.h" "$META/mpv-config.h"
-}
-
 # ---------------------------------------------------------------------------------------------
 
-ORDER="openssl libiconv fribidi freetype harfbuzz libunibreak libass dav1d lcms2 uchardet libplacebo ffmpeg mpv"
+ORDER="libiconv fribidi freetype harfbuzz libunibreak libass ffmpeg"
 for name in $ORDER; do
     me_components "$PLATFORM" | grep -qx "$name" || me_die "Component $name is not in sources.lock.json for $PLATFORM."
 done
@@ -288,9 +233,7 @@ component_key() {
         python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["components"][sys.argv[2]], sort_keys=True))' "$ME_LOCK" "$name"
         declare -f "build_$name" set_abi write_cross_file meson_build
         declare -f me_path_forms me_path_map_pairs me_path_map_cflags me_neutralize
-        declare -f me_ffmpeg_common_flags me_openssl_common_flags me_mpv_common_flags me_libplacebo_common_flags \
-            me_libass_common_flags me_harfbuzz_common_flags me_freetype_common_flags me_fribidi_common_flags \
-            me_dav1d_common_flags me_lcms2_common_flags
+        declare -f me_ffmpeg_common_flags me_libass_common_flags me_harfbuzz_common_flags me_freetype_common_flags me_fribidi_common_flags
         cat "$ME_ROOT/patches/$name"/*.patch 2>/dev/null || true
     } | if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1
 }
@@ -316,7 +259,7 @@ for abi in $ABIS; do
         fi
         rm -f "$stamp"
         prepare_source "$name"
-        me_check_disk 10
+        me_check_disk 5
         me_say "$ABI: building $name"
         log="$ME_LOGS/$PLATFORM-$ABI-$name.log"
         # Not inside an "if": bash would then ignore errexit within the subshell.
@@ -340,7 +283,7 @@ for abi in $ABIS; do
         "$STRIP" --strip-unneeded -o "$dest/$(basename "$lib")" "$lib"
     done
     mkdir -p "$ME_OUT/$PLATFORM/include"
-    for inc in mpv libavcodec libavutil libswresample ass; do
+    for inc in libavcodec libavutil libswresample ass; do
         if [[ ! -d "$ME_OUT/$PLATFORM/include/$inc" && -d "$PREFIX/include/$inc" ]]; then
             cp -R "$PREFIX/include/$inc" "$ME_OUT/$PLATFORM/include/"
         fi

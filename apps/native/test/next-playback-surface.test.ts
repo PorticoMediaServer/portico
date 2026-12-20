@@ -64,8 +64,7 @@ async function surfaceFixture(os = 'android') {
     '../../../../../packages/client-core/src/playback-v1/local-http': {localV1Http: () => ({})},
     '../../../../../packages/client-core/src/presentation/service-text': {serviceText: (key: string) => key},
     './dynamic-range-matching': dynamicRange, './capability-readiness': capabilityReadiness, './adapter-return': adapterReturn,
-    './engine-choice': {chooseEngine() {}, parseEngineFeatures: () => ({})},
-    './engine-media': {planEngineOf() {}, requiredSubtitleRendering() {}},
+    './engine-features': {parseEngineFeatures: () => ({})},
     './capability-document': {deviceCapabilityDocument: () => ({})},
     '../offline-downloads': {offlineDownloads},
     './NativeListeningAdapter': {}, './native-surface': surface, './runtime': {NativePlaybackRuntime: class {constructor(options: {offlineDevice: unknown}) {assert.equal(options.offlineDevice, offlineDownloads); return runtime;}}},
@@ -74,7 +73,7 @@ async function surfaceFixture(os = 'android') {
   const adapter = createNativeShellPlaybackAdapter({
     appVersion: 'test', api: {}, session: () => ({viewer: {authority: 'local', profileId: 'profile'}}),
     authority: () => ({serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'viewer'}),
-    subscribeSettings: () => () => {}, settings: () => ({engine: 'native'}),
+    subscribeSettings: () => () => {}, settings: () => ({}),
   });
   return {adapter, subtitles, requested, get attachments() {return attachments;}, get detachments() {return detachments;}, get subscriptions() {return subscriptions;},
     publish(next: any) {snapshot = next; for (const listener of listeners) listener();},
@@ -145,7 +144,7 @@ test('a leased native host stays hidden for missing or invalid target bounds', a
   } finally {await surface.unmount();}
 });
 
-for (const engine of ['native', 'mpv'] as const) {
+for (const engine of ['native'] as const) {
   test(`${engine} withholds unmeasured expanded bounds without replacing its host and keeps a measured dock active`, async () => {
     const d=await surfaceFixture();d.publish({engine,lease:'actual-lease',fence});
     const props={expandedBounds:frame,dockBounds:dockFrame,docked:false,subtitlesVisible:true,surfaceActive:true};

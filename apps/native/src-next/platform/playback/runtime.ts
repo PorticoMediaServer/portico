@@ -272,7 +272,7 @@ export class NativePlaybackRuntime {
         }
         try {return options.api.mediaUrl(state.session.streamUrl);}
         catch {this.playback.fail(state.intentId, serviceText('queuePlayer.startFailed')); return '';}
-      }, fact => this.acceptFact(fact), options.engines);
+      }, fact => this.acceptFact(fact));
     this.videoPolicy = new NativeVideoPlaybackPolicy({
       read: () => buildVideoPolicyFrame(this.queueActionsHost()),
       current: fence => this.videoPolicyCurrent(fence),
@@ -404,7 +404,7 @@ export class NativePlaybackRuntime {
         void Promise.resolve(bridge(effects.sampleRateMatching)).catch(error => {if (__DEV__) console.warn('[audio-sample-rate]', error);});
     };
     adoptAudioEffects();
-    this.offs.push(this.o.subscribeSettings(() => {if (this.active()) {adoptAudioEffects(); this.queue.listening.refreshAudiobookPreferences(); this.applyOptions(); this.coordinator.reconsiderEngine(); this.publish();}}));
+    this.offs.push(this.o.subscribeSettings(() => {if (this.active()) {adoptAudioEffects(); this.queue.listening.refreshAudiobookPreferences(); this.applyOptions(); this.publish();}}));
     this.offs.push(this.choices.subscribe(() => {
       // Source binding resets these choices while changed() is still selecting
       // the next source. That path applies once after the new source is ready.
@@ -538,7 +538,6 @@ export class NativePlaybackRuntime {
       choices: this.choices, subtitleStyles: this.subtitleStyles, audioTrackSelection: this.audioTrackSelection,
       localTracks: this.localTracks, options: this.options, subtitles: this.subtitleService?.getSnapshot(),
       api: this.o.api, settings: this.o.settings, engineFeatures: this.o.engineFeatures,
-      hasMpvTransport: () => !!this.o.engines.transport('mpv'),
       androidDisplayMatching: this.o.androidDisplayMatching, nativeDynamicRangeMatching: this.o.nativeDynamicRangeMatching,
       nativeLocalSubtitleTiming: this.o.nativeLocalSubtitleTiming,
       expanded: this.expanded, displaySubtitles: this.displaySubtitles,
@@ -1019,13 +1018,13 @@ export class NativePlaybackRuntime {
       startFailure: this.startFailure, capacityWait: this.capacityWait, firstVideoFrame, ...(this.startWatch?.fields(fence) ?? {}),
       initialPresentation: this.initialPresentation?.read(fence),
       ...(fence && forcedImageAvailable(this.optionsHost(), fence) ? {forcedOnly: Object.freeze({on: this.choices.get('forcedOnly', fence.playback, false)})} : {}),
-      options: this.options, subtitles: this.subtitleService?.getSnapshot(), ...(fence?.kind === 'queue' ? {subtitleStyle: this.subtitleStyles.read(fence, this.o.settings().subtitles)} : {}), localTracks, audioTrackSelection: this.audioTrackSelection.getSnapshot(), seekWindow, engine: this.coordinator.getEngine() === 'mpv' ? 'mpv' : 'native', lease: this.coordinator.getSnapshot(), effectiveRate: playback.nativeListening?.effectiveRate ?? (this.effectiveRate > 0 ? this.effectiveRate : this.chosenRate), supportedRates: playback.nativeListening?.supportedRates ?? this.supportedRates, ...externalFields, retired: this.retired,
+      options: this.options, subtitles: this.subtitleService?.getSnapshot(), ...(fence?.kind === 'queue' ? {subtitleStyle: this.subtitleStyles.read(fence, this.o.settings().subtitles)} : {}), localTracks, audioTrackSelection: this.audioTrackSelection.getSnapshot(), seekWindow, engine: 'native' as const, lease: this.coordinator.getSnapshot(), effectiveRate: playback.nativeListening?.effectiveRate ?? (this.effectiveRate > 0 ? this.effectiveRate : this.chosenRate), supportedRates: playback.nativeListening?.supportedRates ?? this.supportedRates, ...externalFields, retired: this.retired,
       bookChapters: fence?.kind === 'queue' ? this.queue.bookChaptersView() : null,
       capabilities: Object.freeze({queueSelection: queueSelectionReady, queueEdit: queueEditReady, queuePolicy: ready && fence?.kind === 'queue' && !!view && session?.queue?.queueId === view.queue.id && view.queue.currentEntryId === fence.entryId, retry: playback.phase === 'error' && !this.preparing && fence?.kind === 'queue' && session?.kind === 'vod' && session.presentation.subtitle?.delivery !== 'other' && view?.queue.currentEntryId === fence.entryId && view.queue.entries.some(entry => entry.id === fence.entryId && !entry.hidden && !entry.removed), play: ready && playback.intent === 'paused' || ended, pause: ready && playback.intent === 'playing', stop: !!fence, seek: (ready || ended) && (seekWindow ? seekWindow.endSeconds > seekWindow.startSeconds : playback.duration > 0),
         previous: ready && fence?.kind === 'queue' && (chapterPrevious !== undefined ? !!chapterPrevious : playback.positionSeconds > 3 || currentIndex > 0), next: ready && fence?.kind === 'queue' && (chapterNext !== undefined ? !!chapterNext : !!view && view.next.reason !== 'end'), cast: ready && fence?.kind === 'queue' && !!this.o.openDestinations,
         // The system route picker moves the retained player; Portico adds no second transport.
         airPlayVideo: ready && fence?.kind === 'queue' && localPicture?.kind === 'video' && !this.path.controller.getSnapshot().changing
-          && this.o.engineFeatures(this.coordinator.getEngine() === 'mpv' ? 'mpv' : 'native').airPlayVideo,
+          && this.o.engineFeatures('native').airPlayVideo,
         quality: ready && !playback.nativeListening && !!this.options?.qualities.length, version: ready && !playback.nativeListening && (this.options?.versions.length ?? 0) > 1,
         audioTrack: ready && !playback.nativeListening && (localTracks ? localTracks.audio.length > 1 : !!this.options?.versions.find(value => value.id === session?.versionId)?.audio.length),
         subtitleTrack: ready && !playback.nativeListening && (localTracks ? localTracks.subtitles.length > 0 : !!this.subtitleService?.getSnapshot().plan),

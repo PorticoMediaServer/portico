@@ -1,5 +1,6 @@
 package tv.getportico.portico.native
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -24,6 +25,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
+import tv.getportico.portico.TelevisionDisplay
 import tv.getportico.portico.media.PorticoFfmpegAudioLibrary
 import tv.getportico.portico.media.PorticoLibassNative
 
@@ -112,16 +114,19 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
       val probedVideo = probeVideoDecoders(codecs)
       val allowHdr10Plus = PorticoCapabilityHdr.allowHdr10Plus(rawDisplayHdr, probedVideo)
       val outputs = try { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
-      val output = PorticoCapabilityAudio.output(outputs, PorticoMpvDevice.isTelevision, hdmiPlug())
+      val output = PorticoCapabilityAudio.output(outputs, TelevisionDisplay.isTelevision, hdmiPlug())
       val ffmpegAudioAvailable = PorticoFfmpegAudioLibrary.isAvailable()
       val libassAvailable = PorticoLibassNative.isAvailable()
       result.putArray("decoders", videoDecodersArray(probedVideo, allowHdr10Plus))
       result.putArray("audioDecoders", audioDecoders(codecs, ffmpegAudioAvailable, output.channels))
       result.putArray("displayHdr", Arguments.fromList(PorticoCapabilityHdr.filterDisplayHdr(rawDisplayHdr, allowHdr10Plus)))
       result.putMap("screen", screen(display))
-      result.putArray("subtitleRendering", Arguments.fromList(PorticoMedia3BitmapSubtitles.CAPABILITY_RENDERING_KINDS))
+      result.putArray("subtitleRendering", Arguments.fromList(PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(libassAvailable)))
       result.putBoolean("ffmpegAudioAvailable", ffmpegAudioAvailable)
       result.putBoolean("libassAvailable", libassAvailable)
+      val memBytes = totalMemoryBytes(context)
+      if (memBytes > 0L) result.putDouble("memoryBytes", memBytes.toDouble())
+      result.putInt("processorCount", Runtime.getRuntime().availableProcessors())
       result.putArray("passthrough", passthrough(output))
       result.putMap("audio", Arguments.createMap().apply {
         putInt("maxOutputChannels", output.channels)
@@ -131,6 +136,14 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
     } catch (e: Exception) {
       promise.reject("capabilities", "This device's playback capabilities could not be read.", e)
     }
+  }
+
+  private fun totalMemoryBytes(context: Context): Long = try {
+    val info = ActivityManager.MemoryInfo()
+    (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(info)
+    info.totalMem
+  } catch (_: Exception) {
+    0L
   }
 
   // --- video -----------------------------------------------------------------------------
