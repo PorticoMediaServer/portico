@@ -64,10 +64,10 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   );
   const snapshot = useSyncExternalStore(adapter.subscribe, readSnapshot);
   const progressSource = useMemo(() => ({
-    subscribe: adapter.subscribe,
+    subscribe: adapter.subscribeTime ?? adapter.subscribe,
     getPositionSeconds: () => {
       const current = adapter.getSnapshot();
-      return current.dock.remote?.positionSeconds ?? current.dock.local?.positionSeconds ?? current.playback.positionSeconds ?? 0;
+      return current.dock.remote?.positionSeconds ?? adapter.getPositionSeconds?.() ?? current.dock.local?.positionSeconds ?? current.playback.positionSeconds ?? 0;
     },
   }), [adapter]);
   const {width, height} = useWindowDimensions(), theme = useTheme(), insets = useSafeAreaInsets();

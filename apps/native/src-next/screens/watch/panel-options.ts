@@ -31,6 +31,22 @@ export class NativeWatchPanelOptions {
       && sameFence(source.dock.local?.fence, fence) && source.dock.local?.expanded === true;
   }
   private publish(value: NativeWatchOptionsSnapshot): void {this.state = Object.freeze(value); for (const listener of [...this.listeners]) listener();}
+  private validOptions(fence: PlaybackFence, options: PlaybackOptions): boolean {
+    if (fence.kind !== 'queue') return false;
+    return options.itemId === fence.itemId
+      && new Set(options.versions.map(version => version.id)).size === options.versions.length
+      && options.versions.filter(version => version.id === fence.sourceId).length === 1;
+  }
+  /** Seeds cached choices directly from the playback runtime's already-loaded options for the same fence,
+   * avoiding a redundant `GET /playback-options` round-trip when a panel opens. */
+  seed = (fence: PlaybackFence, options: PlaybackOptions): boolean => {
+    if (!this.current(fence) || !this.validOptions(fence, options)) return false;
+    this.pending?.abort();
+    this.pending = undefined;
+    if (this.state.phase === 'ready' && sameFence(this.state.fence, fence) && this.state.options === options) return true;
+    this.publish({phase: 'ready', fence, options});
+    return true;
+  };
   load = async (fence: PlaybackFence): Promise<void> => {
     if (!this.current(fence) || fence.kind !== 'queue') return;
     this.pending?.abort();
@@ -39,12 +55,18 @@ export class NativeWatchPanelOptions {
     try {
       const options = await this.client.options(fence.itemId, {versionId: fence.sourceId}, request.signal);
       if (request.signal.aborted || this.pending !== request || !this.current(fence)) return;
-      if (options.itemId !== fence.itemId || new Set(options.versions.map(version => version.id)).size !== options.versions.length
-        || options.versions.filter(version => version.id === fence.sourceId).length !== 1) throw new Error('Invalid playback choices.');
+      if (!this.validOptions(fence, options)) throw new Error('Invalid playback choices.');
       this.publish({phase: 'ready', fence, options});
     } catch (error) {
       if (!request.signal.aborted && this.pending === request && this.current(fence)) this.publish({phase: 'failed', fence, error});
     } finally {if (this.pending === request) this.pending = undefined;}
+  };
+  /** Cancels any in-flight fetch on panel close while retaining already-loaded options for the active fence. */
+  abortPending = (): void => {
+    if (!this.pending) return;
+    this.pending.abort();
+    this.pending = undefined;
+    if (this.state.phase === 'loading') this.publish({phase: 'idle'});
   };
   clear = (): void => {this.pending?.abort(); this.pending = undefined; if (this.state.phase !== 'idle') this.publish({phase: 'idle'});};
   dispose = (): void => {if (this.disposed) return; this.clear(); this.disposed = true; this.off(); this.listeners.clear();};

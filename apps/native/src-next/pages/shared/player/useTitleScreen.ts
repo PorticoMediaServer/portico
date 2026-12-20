@@ -1,4 +1,4 @@
-import React, {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {ScrollView, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
@@ -6,7 +6,7 @@ import type {TextEnvironment} from '../../../../../../packages/client-core/src/p
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {AmbientArtSource, ArtworkSource} from '../../../kit/artwork';
 import type {EpisodeTileProps} from '../../../kit/cards';
-import {useOptionalFocusRegistry} from '../../../kit/focus';
+import {useCovered, useOptionalFocusRegistry} from '../../../kit/focus';
 import {tvFocusIds} from '../../../shell/tv-focus';
 import type {ShellAuthority} from '../../../shell/model';
 import {tvTitleRegionMap, tvTitleFocusSection} from '../../../screens/watch/tv-title-focus';
@@ -75,7 +75,7 @@ export type NativeTitleScreenProps = Readonly<{
 }>;
 const noMenuSubscribe = () => () => {};
 const noMenuSnapshot = () => undefined;
-const noFocusSnapshot = () => 0;
+const emptyFocusSectionKey = () => '';
 /** TV: while browsing, the focused row's top sits here, under the compact title and tabs (tv.html frame 6). Rows can always
  * reach it (the body leaves room under the last one), and what scrolls above it is hidden behind the header's ink band. */
 export const tvBrowseTop = 252;
@@ -98,9 +98,51 @@ export function useTitleScreen(props: NativeTitleScreenProps) {
     artMounted.current = true;
     return () => {artMounted.current = false;for (const listener of [...ownedArtListeners]) listener();};
   }, [controller]);
-  const posture = usePlatformPosture(), registry = useOptionalFocusRegistry();
-  useSyncExternalStore(registry?.subscribe ?? noMenuSubscribe, registry?.getSnapshot ?? noFocusSnapshot, registry?.getSnapshot ?? noFocusSnapshot);
-  const activeFocus = registry?.capture();
+  const posture = usePlatformPosture(), registry = useOptionalFocusRegistry(), covered = useCovered();
+  const detail = snapshot.detail?.data, workspace = snapshot.workspace?.data;
+  const focusScope = JSON.stringify([props.authority, snapshot.entry.kind, snapshot.entry.libraryId, snapshot.entry.id]);
+  // A title's related rows; a show or season page's are the show's recommendations.
+  const relatedRows = [...(detail?.related?.rows ?? []), ...(snapshot.recommendationRows ?? [])].filter(row => row.entries.length > 0);
+  const hasPeople = !!props.person && ((snapshot.credits?.credits ?? detail?.metadata.credits ?? []).some(credit => !!credit.personId) || !!snapshot.credits?.hasMore);
+  const regions = tvTitleRegionMap(focusScope, props.authority ? tvFocusIds(props.authority).rail : undefined,
+    ['show', 'season', 'episode'].includes(snapshot.entry.kind) && !!workspace, relatedRows.map(row => row.id), !!detail?.collections?.[0], hasPeople);
+  const watchedRegionKey = useMemo(() => {
+    if (!theme.isTV || covered || !registry) return '';
+    const ids = [regions.actions.id, regions.collection.id];
+    if (regions.episodes) ids.push(regions.episodes.id);
+    for (const region of regions.related.values()) ids.push(region.id);
+    if (regions.people) ids.push(regions.people.id);
+    return ids.join('\u0000');
+  }, [covered, registry, regions.actions.id, regions.collection.id, regions.episodes, regions.people, regions.related, theme.isTV]);
+  const subscribeTitleFocus = useCallback((listener: () => void) => {
+    if (!theme.isTV || covered || !registry || !watchedRegionKey) return noMenuSubscribe();
+    if (typeof registry.subscribeRegion === 'function') {
+      const releases = watchedRegionKey.split('\u0000').map(id => registry.subscribeRegion(id, listener));
+      return () => {for (const release of releases) release();};
+    }
+    return registry.subscribe(listener);
+  }, [covered, registry, theme.isTV, watchedRegionKey]);
+  const regionsRef = useRef(regions);
+  regionsRef.current = regions;
+  const readTitleFocusSectionKey = useCallback(() => {
+    if (!theme.isTV || covered || !registry) return '';
+    const section = tvTitleFocusSection(regionsRef.current, registry.capture()?.regionId);
+    return section ? `${section.browsing ? 1 : 0}:${section.tab ?? ''}:${section.anchor ?? ''}` : '';
+  }, [covered, registry, theme.isTV]);
+  const tvSectionKey = useSyncExternalStore(
+    theme.isTV && !covered && registry ? subscribeTitleFocus : noMenuSubscribe,
+    theme.isTV && !covered && registry ? readTitleFocusSectionKey : emptyFocusSectionKey,
+    emptyFocusSectionKey,
+  );
+  const tvSection = useMemo<ReturnType<typeof tvTitleFocusSection>>(() => {
+    if (!tvSectionKey) return undefined;
+    const [browsingFlag, tab, anchor] = tvSectionKey.split(':');
+    return {
+      browsing: browsingFlag === '1',
+      ...(tab ? {tab: tab as 'episodes' | 'related' | 'details'} : {}),
+      ...(anchor ? {anchor} : {}),
+    };
+  }, [tvSectionKey]);
   const fold = posture.status === 'available' && posture.window?.width === viewport.width && posture.window.height === viewport.height
     ? posture.folds.find(value => value.orientation === 'vertical' && value.bounds.left > 0 && value.bounds.left < viewport.width) : undefined;
   // N2-3: the page is drawn beside the rail on a tablet; its panes are measured from where it starts.
@@ -134,14 +176,6 @@ export function useTitleScreen(props: NativeTitleScreenProps) {
   const [continueBusy, setContinueBusy] = useState(false), [continueRemoved, setContinueRemoved] = useState(false);
   useEffect(() => () => continueController.current?.abort(), []);
   const pendingAnchor = useRef<ReturnType<NativeTitleController['memory']['getSnapshot']>['anchor'] | undefined>(controller.memory.getSnapshot().anchor);
-  const detail = snapshot.detail?.data, workspace = snapshot.workspace?.data;
-  const focusScope = JSON.stringify([props.authority, snapshot.entry.kind, snapshot.entry.libraryId, snapshot.entry.id]);
-  // A title's related rows; a show or season page's are the show's recommendations (N4-8).
-  const relatedRows = [...(detail?.related?.rows ?? []), ...(snapshot.recommendationRows ?? [])].filter(row => row.entries.length > 0);
-  const hasPeople = !!props.person && ((snapshot.credits?.credits ?? detail?.metadata.credits ?? []).some(credit => !!credit.personId) || !!snapshot.credits?.hasMore);
-  const regions = tvTitleRegionMap(focusScope, props.authority ? tvFocusIds(props.authority).rail : undefined,
-    ['show', 'season', 'episode'].includes(snapshot.entry.kind) && !!workspace, relatedRows.map(row => row.id), !!detail?.collections?.[0], hasPeople);
-  const tvSection = theme.isTV ? tvTitleFocusSection(regions, activeFocus?.regionId) : undefined;
   const alignTV = () => {
     if (!theme.isTV) return;
     const target = tvAnchor.current;

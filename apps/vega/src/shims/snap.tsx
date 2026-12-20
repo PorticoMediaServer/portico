@@ -31,7 +31,7 @@ type Scroller = {
   scrollTo(offset: number): void;
 };
 
-type Mark = {parent: Mark | null; scroller: Scroller | null; node: React.RefObject<Host | null>; offset?: number; align?: Align};
+type Mark = {parent: Mark | null; scroller: Scroller | null; node: React.RefObject<Host | null>; offset?: number; align?: Align; origin?: number; extent?: number};
 
 const ScrollerContext = createContext<Scroller | null>(null);
 const MarkContext = createContext<Mark | null>(null);
@@ -41,21 +41,37 @@ const within = (inner: Scroller | null, outer: Scroller): boolean => {
   return false;
 };
 
+function computeRestOffset(scroller: Scroller, mark: Mark, origin: number, extent: number): number | undefined {
+  let offset: number;
+  if (mark.offset !== undefined) offset = origin - mark.offset;
+  else if (mark.align === 'start') offset = origin - scroller.padding;
+  else if (mark.align === 'center') offset = origin + extent / 2 - scroller.viewport / 2 + scroller.padding / 2;
+  else if (mark.align === 'end') offset = origin + extent - scroller.viewport + scroller.padding;
+  else return undefined;
+  if (scroller.content > 0) offset = Math.min(offset, Math.max(scroller.content - scroller.viewport, 0));
+  return Math.max(0, offset);
+}
+
 export function rest(scroller: Scroller, mark: Mark): void {
+  // Fast path: when deterministic slot geometry is already known (e.g. direct-positioned shelf slots),
+  // scroll synchronously without an async measureLayout bridge round-trip.
+  if (mark.origin !== undefined && Number.isFinite(mark.origin)
+    && (mark.offset !== undefined || mark.align === 'start' || (mark.extent !== undefined && Number.isFinite(mark.extent)))) {
+    const next = computeRestOffset(scroller, mark, mark.origin, mark.extent ?? 0);
+    if (next !== undefined) {
+      ++scroller.seq;
+      scroller.scrollTo(next);
+      return;
+    }
+  }
   const node = mark.node.current, inner = scroller.inner();
   if (!node || !inner) return;
   const seq = ++scroller.seq;
   node.measureLayout(inner, (x, y, width, height) => {
     if (seq !== scroller.seq || !scroller.inner()) return;
     const origin = scroller.horizontal ? x : y, extent = scroller.horizontal ? width : height;
-    let offset: number;
-    if (mark.offset !== undefined) offset = origin - mark.offset;
-    else if (mark.align === 'start') offset = origin - scroller.padding;
-    else if (mark.align === 'center') offset = origin + extent / 2 - scroller.viewport / 2 + scroller.padding / 2;
-    else if (mark.align === 'end') offset = origin + extent - scroller.viewport + scroller.padding;
-    else return;
-    if (scroller.content > 0) offset = Math.min(offset, Math.max(scroller.content - scroller.viewport, 0));
-    scroller.scrollTo(Math.max(0, offset));
+    const next = computeRestOffset(scroller, mark, origin, extent);
+    if (next !== undefined) scroller.scrollTo(next);
   }, () => {});
 }
 
@@ -143,13 +159,21 @@ const FlatListShim = forwardRef<React.ComponentRef<typeof Vega.FlatList>, ListPr
 export const FlatList = FlatListShim as unknown as typeof Vega.FlatList;
 export type FlatList<Item = any> = Vega.FlatList<Item>;
 
-type ViewProps = React.ComponentProps<typeof Vega.View> & {scrollSnapOffset?: number; scrollSnapAlign?: Align};
+type ViewProps = React.ComponentProps<typeof Vega.View> & {scrollSnapOffset?: number; scrollSnapAlign?: Align; scrollSnapPosition?: number; scrollSnapExtent?: number};
 type ViewNode = React.ComponentRef<typeof Vega.View>;
 
-const Marked = forwardRef<ViewNode, ViewProps>(function Marked({scrollSnapOffset, scrollSnapAlign, ...props}, forwarded) {
+const Marked = forwardRef<ViewNode, ViewProps>(function Marked({scrollSnapOffset, scrollSnapAlign, scrollSnapPosition, scrollSnapExtent, ...props}, forwarded) {
   const parent = useContext(MarkContext), scroller = useContext(ScrollerContext);
   const node = useRef<Host | null>(null);
-  const mark = useMemo<Mark>(() => ({parent, scroller, node, offset: scrollSnapOffset, align: scrollSnapAlign}), [parent, scroller, scrollSnapOffset, scrollSnapAlign]);
+  const mark = useMemo<Mark>(() => ({
+    parent,
+    scroller,
+    node,
+    offset: scrollSnapOffset,
+    align: scrollSnapAlign,
+    origin: scrollSnapPosition,
+    extent: scrollSnapExtent,
+  }), [parent, scroller, scrollSnapOffset, scrollSnapAlign, scrollSnapPosition, scrollSnapExtent]);
   const attach = useCallback((value: ViewNode | null) => {
     const target = value ? wrapCanvasMeasure(value) : null;
     node.current = target as unknown as Host | null;

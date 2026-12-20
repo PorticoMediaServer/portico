@@ -100,6 +100,12 @@ export function emit(name, payload) {
   for (const handler of listeners.get(name) ?? []) handler(payload);
 }
 
+export const DeviceEventEmitter = {
+  addListener(name, handler) {
+    return new NativeEventEmitter().addListener(name, handler);
+  },
+};
+
 export const Platform = {OS: 'ios', isTV: false};
 
 const linkHandlers = new Set();

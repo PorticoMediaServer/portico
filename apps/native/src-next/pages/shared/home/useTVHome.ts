@@ -634,15 +634,68 @@ function sameTVRowOrder(a: HomeRow, b: HomeRow): boolean {
   return true;
 }
 
+function sameTVEntry(a: HomeRow['entries'][number], b: HomeRow['entries'][number]): boolean {
+  if (a === b) return true;
+  if (a.id !== b.id || a.kind !== b.kind || a.libraryId !== b.libraryId
+    || a.title !== b.title || a.subtitle !== b.subtitle || a.displayTitle !== b.displayTitle
+    || a.posterUrl !== b.posterUrl || a.backdropUrl !== b.backdropUrl || a.stillUrl !== b.stillUrl || a.logoUrl !== b.logoUrl
+    || a.watched !== b.watched || a.watchlisted !== b.watchlisted || a.favorite !== b.favorite
+    || a.progressSeconds !== b.progressSeconds || a.duration !== b.duration
+    || a.unwatchedCount !== b.unwatchedCount || a.watchedCount !== b.watchedCount || a.count !== b.count
+    || a.missing !== b.missing || a.available !== b.available || a.removed !== b.removed
+    || a.year !== b.year || a.seasonNumber !== b.seasonNumber || a.episodeNumber !== b.episodeNumber
+    || a.playback?.itemId !== b.playback?.itemId || a.playback?.startSeconds !== b.playback?.startSeconds
+    || a.readingProgress?.progression !== b.readingProgress?.progression
+    || a.readingProgress?.pageIndex !== b.readingProgress?.pageIndex
+    || a.bookProgress?.positionMs !== b.bookProgress?.positionMs) {
+    return false;
+  }
+  const aPaths = a.artworkPaths, bPaths = b.artworkPaths;
+  if (aPaths !== bPaths) {
+    if (!aPaths || !bPaths || aPaths.length !== bPaths.length) return false;
+    for (let i = 0; i < aPaths.length; i++) if (aPaths[i] !== bPaths[i]) return false;
+  }
+  return true;
+}
+
 function sameTVRowContent(a: HomeRow, b: HomeRow): boolean {
   if (sameTVRowOrder(a, b)) return true;
-  if (a.id !== b.id || a.kind !== b.kind || a.title !== b.title || a.artworkShape !== b.artworkShape || a.nextCursor !== b.nextCursor
-    || a.entries.length !== b.entries.length || Boolean(a.live) !== Boolean(b.live) || Boolean(a.collection) !== Boolean(b.collection)) {
+  if (a.id !== b.id || a.kind !== b.kind || a.title !== b.title || a.artworkShape !== b.artworkShape
+    || a.nextCursor !== b.nextCursor || a.total !== b.total || a.hasMore !== b.hasMore
+    || a.deferred !== b.deferred || a.explanation !== b.explanation || a.libraryId !== b.libraryId
+    || a.anchorId !== b.anchorId || a.entries.length !== b.entries.length
+    || Boolean(a.live) !== Boolean(b.live) || Boolean(a.collection) !== Boolean(b.collection)) {
     return false;
   }
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
+  for (let index = 0; index < a.entries.length; index++) {
+    if (!sameTVEntry(a.entries[index]!, b.entries[index]!)) return false;
   }
+  if (a.live && b.live && a.live !== b.live) {
+    if (a.live.revision !== b.live.revision || a.live.group !== b.live.group
+      || a.live.channels.length !== b.live.channels.length) return false;
+    for (let index = 0; index < a.live.channels.length; index++) {
+      const ac = a.live.channels[index]!, bc = b.live.channels[index]!;
+      if (ac === bc) continue;
+      if (ac.channel.id !== bc.channel.id || ac.channel.name !== bc.channel.name
+        || ac.channel.generation !== bc.channel.generation || ac.channel.favorite !== bc.channel.favorite
+        || ac.channel.preferenceRevision !== bc.channel.preferenceRevision
+        || ac.channel.programmes.length !== bc.channel.programmes.length) {
+        return false;
+      }
+      const ap = ac.channel.programmes[0], bp = bc.channel.programmes[0];
+      if (ap?.id !== bp?.id || ap?.title !== bp?.title || ap?.end !== bp?.end) return false;
+    }
+  }
+  if (a.collection && b.collection && a.collection !== b.collection) {
+    if (a.collection.collection.id !== b.collection.collection.id
+      || a.collection.collection.revision !== b.collection.collection.revision
+      || a.collection.collection.itemCount !== b.collection.collection.itemCount
+      || a.collection.members.length !== b.collection.members.length) {
+      return false;
+    }
+    for (let index = 0; index < a.collection.members.length; index++) {
+      if (!sameTVEntry(a.collection.members[index]!, b.collection.members[index]!)) return false;
+    }
+  }
+  return true;
 }

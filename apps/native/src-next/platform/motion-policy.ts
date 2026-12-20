@@ -1,5 +1,6 @@
 import {NativeModules, Platform} from 'react-native';
 import {easings, motion, motionRules, reducedMotion, springs} from '@portico/design';
+import {getCachedNativeFacts} from './capabilities-cache';
 
 export type MotionDuration = keyof typeof motion;
 export type MotionCurve = keyof typeof easings;
@@ -81,7 +82,7 @@ export function shouldUseLiteEffects(facts: LiteEffectsFacts | null | undefined)
 
 type GlobalEffectsTier = {__PORTICO_EFFECTS_TIER__?: string};
 type RawHardwareFacts = Readonly<{manufacturer?: unknown; memoryBytes?: unknown; processorCount?: unknown}>;
-type FactsModule = Readonly<{facts?: () => Promise<RawHardwareFacts | null | undefined> | RawHardwareFacts | null | undefined}>;
+type RuntimeConstantsModule = Readonly<{getConstants?: () => Record<string, unknown>; totalMemoryBytes?: unknown}>;
 
 function explicitGlobalTier(): boolean | undefined {
   const tier = (globalThis as GlobalEffectsTier).__PORTICO_EFFECTS_TIER__;
@@ -97,26 +98,46 @@ function readPlatformManufacturer(): string | undefined {
   return undefined;
 }
 
-async function readFacts(module: FactsModule | undefined): Promise<RawHardwareFacts | null> {
-  if (!module || typeof module.facts !== 'function') return null;
-  try {
-    const result = await module.facts();
-    return result && typeof result === 'object' ? result : null;
-  } catch {
-    return null;
-  }
-}
-
 const finitePositive = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 
 const nonEmptyString = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? value : undefined;
 
+/** Reads synchronous device RAM from `PorticoRuntime.getConstants().totalMemoryBytes` when exposed. */
+function readRuntimeMemoryBytes(): number | undefined {
+  const runtime = (NativeModules as {PorticoRuntime?: RuntimeConstantsModule} | undefined)?.PorticoRuntime;
+  if (!runtime) return undefined;
+  try {
+    const constants = typeof runtime.getConstants === 'function' ? runtime.getConstants() : undefined;
+    const fromConstants = finitePositive(constants?.totalMemoryBytes);
+    if (fromConstants !== undefined) return fromConstants;
+  } catch { /* runtime constants are optional */ }
+  return finitePositive(runtime.totalMemoryBytes);
+}
+
+async function readFacts(): Promise<RawHardwareFacts | null> {
+  try {
+    const result = await getCachedNativeFacts<RawHardwareFacts>();
+    return result && typeof result === 'object' ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 // The lite switch. Manual overrides (`globalThis.__PORTICO_EFFECTS_TIER__` or `setLiteEffects()`)
-// take permanent precedence over automatic hardware detection.
+// take permanent precedence over automatic hardware detection. When native exposes synchronous
+// `totalMemoryBytes` on `PorticoRuntime.getConstants()`, lite mode initializes on frame 0 without
+// waiting for async capability probes.
 const initialOverride = explicitGlobalTier();
-let liteEffects = initialOverride ?? false;
+const initialRuntimeMemory = readRuntimeMemoryBytes();
+const initialRuntimeLite = initialRuntimeMemory !== undefined && shouldUseLiteEffects({
+  os: typeof Platform?.OS === 'string' ? Platform.OS : undefined,
+  isTV: Platform?.isTV === true,
+  manufacturer: readPlatformManufacturer(),
+  memoryBytes: initialRuntimeMemory,
+});
+let liteEffects = initialOverride ?? initialRuntimeLite;
 let manualOverride = initialOverride !== undefined;
 let detectionPromise: Promise<boolean> | undefined;
 const liteListeners = new Set<() => void>();
@@ -153,10 +174,12 @@ export function detectLiteEffects(): Promise<boolean> {
   const os = typeof Platform?.OS === 'string' ? Platform.OS : undefined;
   const isTV = Platform?.isTV === true;
   const manufacturer = readPlatformManufacturer();
+  const runtimeMemoryBytes = readRuntimeMemoryBytes();
 
-  // Synchronous fast path: Fire TV is identifiable from Platform constants before native probes
-  // resolve, and non-Android platforms (iOS / iPadOS / tvOS) always stay on full effects.
-  if (shouldUseLiteEffects({os, isTV, manufacturer})) {
+  // Synchronous fast path: Fire TV, Vega OS, and low-RAM Android devices exposing
+  // `PorticoRuntime.getConstants().totalMemoryBytes` are identifiable before async native
+  // probes resolve, and non-Android platforms (iOS / iPadOS / tvOS) stay on full effects.
+  if (shouldUseLiteEffects({os, isTV, manufacturer, memoryBytes: runtimeMemoryBytes})) {
     applyLiteEffects(true);
     detectionPromise = Promise.resolve(liteEffects);
     return detectionPromise;
@@ -167,9 +190,8 @@ export function detectLiteEffects(): Promise<boolean> {
   }
 
   detectionPromise = (async () => {
-    const modules = NativeModules as {PorticoCapabilities?: FactsModule} | undefined;
-    const capFacts = await readFacts(modules?.PorticoCapabilities);
-    const memoryBytes = finitePositive(capFacts?.memoryBytes);
+    const capFacts = await readFacts();
+    const memoryBytes = runtimeMemoryBytes ?? finitePositive(capFacts?.memoryBytes);
     const processorCount = finitePositive(capFacts?.processorCount);
     const resolvedManufacturer = manufacturer ?? nonEmptyString(capFacts?.manufacturer);
 

@@ -64,6 +64,7 @@ export class NativeShellFreshness {
   attach(events: EventsClient): void {this.hub.attach(events);}
   setActive(active: boolean): void {this.hub.setActive(active);}
   setHomeOpen(open: boolean): void {this.home.setOpen(open);}
+  setQueriesPaused(paused: boolean): void {this.queries.setPaused(paused);}
   invalidateHome(): void {this.home.invalidate();}
   loadAuxiliary(): void {this.unread.invalidate(); this.guide.invalidate();}
   /** Read the library directory again now; a failure takes the hub's own backoff. */

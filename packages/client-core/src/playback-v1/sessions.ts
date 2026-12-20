@@ -92,12 +92,18 @@ export type StartContext = Readonly<{
   capturePreparing?: (session: PreparingSessionView) => (() => void | Promise<void>) | undefined;
 }>;
 const startRetired = () => Object.assign(new Error('Playback start retired'), {name: 'AbortError'});
-const freezeWire = <T,>(value: T): T => {
-  if (value !== null && typeof value === 'object') {
-    for (const child of Object.values(value)) freezeWire(child);
-    Object.freeze(value);
+/** Clones and freezes a plain wire payload directly without JSON stringify/parse round-trips. */
+const cloneAndFreezeWire = <T,>(value: T): T => {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(item => item === undefined ? null : cloneAndFreezeWire(item))) as unknown as T;
   }
-  return value;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    const child = (value as Record<string, unknown>)[key];
+    if (child !== undefined) copy[key] = cloneAndFreezeWire(child);
+  }
+  return Object.freeze(copy) as T;
 };
 
 /** A 202's wait and the session it names. */
@@ -374,8 +380,8 @@ export class PlaybackSessionController {
       this.publish({preparation: undefined});
       if (!admitted() || token !== this.startToken || this.disposed) return undefined;
     }
-    const originalTarget: StartTarget = freezeWire(JSON.parse(JSON.stringify(target)));
-    const originalOptions: StartOptions = freezeWire(JSON.parse(JSON.stringify(options)));
+    const originalTarget: StartTarget = cloneAndFreezeWire(target);
+    const originalOptions: StartOptions = cloneAndFreezeWire(options);
     if (!admitted() || token !== this.startToken || this.disposed) return undefined;
     const body: StartOptions = originalOptions;
     this.lastStart = {target: originalTarget, options: originalOptions};

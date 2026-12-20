@@ -25,7 +25,7 @@ import {emptyLiveActions, noLiveActionsSubscription, type NativeTVLiveActions} f
 export type NativeWatchChromeProps = Readonly<{
   source: NativePlaybackRuntimeSnapshot;
   controls: NativeWatchControls;
-  playback: Pick<NativePlaybackAdapter, 'getSnapshot' | 'toggle' | 'skip' | 'seek' | 'trickplay' | 'previous' | 'next' | 'goLive' | 'replay' | 'stop' | 'policyDismiss' | 'policySkip' | 'policyUndo' | 'policyAdvance' | 'policyCancelAutoplay'> & Partial<Pick<NativePlaybackAdapter, 'subscribe'>>;
+  playback: Pick<NativePlaybackAdapter, 'getSnapshot' | 'toggle' | 'skip' | 'seek' | 'trickplay' | 'previous' | 'next' | 'goLive' | 'replay' | 'stop' | 'policyDismiss' | 'policySkip' | 'policyUndo' | 'policyAdvance' | 'policyCancelAutoplay'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'subscribeTime' | 'getPositionSeconds'>>;
   text: TextEnvironment;
   /** Delivered by the current-fence producers, never the first/default offer or a policy ceiling. */
   quality: string;

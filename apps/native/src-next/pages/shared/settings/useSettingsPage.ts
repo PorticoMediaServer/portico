@@ -3,7 +3,8 @@ import {readServerUpdates, updatePillShown} from '../../../../../../packages/cli
 import {useTVVoiceSearch} from '../../../screens/settings-live/use-tv-voice-search';
 import {tvGroupEdges, tvSettingsResultGroups} from '../../../screens/settings-live/tv-settings-focus';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {AppState, Keyboard, NativeModules, Platform, type ScrollView, type View} from 'react-native';
+import {AppState, Keyboard, Platform, type ScrollView, type View} from 'react-native';
+import {getCachedNativeFacts} from '../../../platform/capabilities-cache';
 import {settingsStructure, settingsRowId, searchSettings, findSettingsPage, type SettingsPage} from '../../../../../../packages/client-core/src/presentation/settings-structure';
 import {defaultI18n, type MessageId} from '../../../../../../packages/i18n/src';
 import {useTheme} from '../../../kit/theme';
@@ -78,9 +79,9 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const [reportedOutputs, setReportedOutputs] = useState<Readonly<{hdr: boolean; surround: boolean}>>();
   useEffect(() => {
     let alive = true;
-    const read = async () => {
+    const read = async (refresh = false) => {
       try {
-        const facts = await (NativeModules.PorticoCapabilities?.facts?.() as Promise<Record<string, unknown>> | undefined);
+        const facts = await getCachedNativeFacts<Record<string, unknown>>({refresh});
         if (!alive || !facts) return;
         const modes = facts.hdrModes && typeof facts.hdrModes === 'object' ? facts.hdrModes as Record<string, unknown> : undefined;
         const display = facts.display && typeof facts.display === 'object' ? facts.display as Record<string, unknown> : undefined;
@@ -94,7 +95,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
       } catch {}
     };
     void read();
-    const subscription = AppState.addEventListener('change', value => {if (value === 'active') void read();});
+    const subscription = AppState.addEventListener('change', value => {if (value === 'active') void read(true);});
     return () => {alive = false; subscription.remove();};
   }, []);
   // The Streaming document supplies the owner's away limit. A refused optional read

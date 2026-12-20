@@ -1,7 +1,7 @@
 import {readLibraries, readLibraryDirectoryResponse} from '../../../../packages/client-core/src/query/catalogue-reads';
 import {readViewerIdentity} from '../../../../packages/client-core/src/query/connection-operations.ts';
 import type {RefObject} from 'react';
-import {AppState, Dimensions, Platform, NativeEventEmitter, NativeModules, type View} from 'react-native';
+import {AppState, DeviceEventEmitter, Dimensions, Platform, NativeEventEmitter, NativeModules, type View} from 'react-native';
 import type {PlaybackFence} from '../../../../packages/player-core/src';
 import {NativeScreenLifetime} from '../screens/settings-live/lifetime';
 import {sendNativeDeviceReport} from '../screens/settings-live/device-client-report';
@@ -612,7 +612,9 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     const updateHomeFreshness = () => {
       if (!current()) return;
       const state = bound.getState();
-      freshness.setHomeOpen(state.homeVisible && !shellMediaExpanded(playback!.getSnapshot(), Platform.isTV));
+      const mediaExpanded = shellMediaExpanded(playback!.getSnapshot(), Platform.isTV);
+      freshness.setHomeOpen(state.homeVisible && !mediaExpanded);
+      freshness.setQueriesPaused(mediaExpanded);
     };
     freshness.setActive(AppState.currentState === 'active'); updateHomeFreshness(); freshness.attach(events);
     // The directory did not answer at sign-in: one automatic try after a short wait; after that the
@@ -670,11 +672,15 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       }
       return artworkHeaders;
     };
-    const memoryWarning = AppState.addEventListener('memoryWarning', () => {
+    const onMemoryPressure = () => {
       clearArtworkCaches();
       void import('../platform/ArtworkPipeline').then(m => m.evictArtworkMemoryCaches?.()).catch(() => {});
-    });
-    cleanups.push(() => {memoryWarning?.remove?.(); clearArtworkCaches(); artworkToken = undefined; artworkBaseUrl = undefined; artworkHeaders = undefined;});
+    };
+    const memoryWarning = AppState.addEventListener('memoryWarning', onMemoryPressure);
+    const androidMemoryWarning = typeof DeviceEventEmitter?.addListener === 'function'
+      ? DeviceEventEmitter.addListener('portico.memoryWarning', onMemoryPressure)
+      : undefined;
+    cleanups.push(() => {memoryWarning?.remove?.(); androidMemoryWarning?.remove?.(); clearArtworkCaches(); artworkToken = undefined; artworkBaseUrl = undefined; artworkHeaders = undefined;});
     const skipBackMs = currentPreferences().effective['playback.skipBackMs'];
     if (typeof skipBackMs !== 'number' || !Number.isFinite(skipBackMs) || skipBackMs < 0) throw Object.assign(new Error('invalid_playback_preference'), {code: 'invalid_response'});
     const playbackSkipSeconds = (direction: 'back' | 'forward') => {

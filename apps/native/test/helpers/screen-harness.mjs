@@ -188,6 +188,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
       useTVBackdropStage: () => false,
     }
   : /(^|\/)TVBackdropStage$/.test(source) ? {TVBackdropStage: 'TVBackdropStage', KeplerRailScrim: 'KeplerRailScrim'}
+  : /(^|\/)useMotion(?:\.ts)?$/.test(source) ? {useLiteEffects: () => false, useReducedMotion: () => false, useMotion: () => ({lite: false, reduce: false, transforms: true, effects: {blur: true, glow: true, shadows: true, drift: true, enterFades: true}})}
   : /(^|\/)navigation\/back$/.test(source) ? {registerBack: (handler, options) => {
       const subscription = native?.BackHandler?.addEventListener('hardwareBackPress', () => (!options?.active || options.active()) && handler() === true);
       return () => subscription?.remove();
@@ -220,6 +221,16 @@ export async function screenModule(file, modules) {
   // and import-like text in a comment or string is never rewritten.
   const parsed = parseSync(file.pathname, transformed.code);
   if (parsed.errors.length) throw new Error(JSON.stringify(parsed.errors));
+  const capabilitiesCacheImports = parsed.program.body.filter(d => d.type === 'ImportDeclaration'
+    && /(?:^|\/)(?:platform\/)?capabilities-cache(?:\.ts)?$/.test(d.source.value)
+    && !Object.hasOwn(modules, d.source.value));
+  if (capabilitiesCacheImports.length) {
+    const cacheMod = await screenModule(new URL('../../src-next/platform/capabilities-cache.ts', import.meta.url), {
+      react: modules.react ?? {default: {}},
+      'react-native': modules['react-native'] ?? {},
+    });
+    modules = withModules(modules, Object.fromEntries(capabilitiesCacheImports.map(d => [d.source.value, cacheMod])));
+  }
   // Execute the real named core operations over the fixture's existing route and
   // installation doubles. The fixture's captured requester remains the authority.
   const connectionImports = parsed.program.body.filter(d => d.type === 'ImportDeclaration' && /client-core\/src\/query\/connection-operations(?:\.ts)?$/.test(d.source.value));

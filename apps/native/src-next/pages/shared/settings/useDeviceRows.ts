@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {AppState, NativeModules, Platform} from 'react-native';
+import {AppState, Platform} from 'react-native';
+import {getCachedNativeFacts} from '../../../platform/capabilities-cache';
 import {appleProfile, type AppleNativeFacts} from '../../../../../../packages/client-core/src/client-profile';
 import {installationIdentity} from '../../../../../../packages/client-core/src/installation';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
@@ -107,10 +108,10 @@ export function useApplePassthrough() {
   const generation = useRef(0);
   useEffect(() => {
     let alive = true;
-    const load = async () => {
+    const load = async (refresh = false) => {
       const read = ++generation.current;
       try {
-        const value = await (NativeModules.PorticoCapabilities?.facts?.() as Promise<unknown> | undefined);
+        const value = await getCachedNativeFacts({refresh});
         if (!alive || read !== generation.current) return;
         setFacts(readFacts(value) ?? null);
       } catch {
@@ -118,7 +119,7 @@ export function useApplePassthrough() {
       }
     };
     void load();
-    const subscription = AppState.addEventListener('change', value => {if (value === 'active') void load();});
+    const subscription = AppState.addEventListener('change', value => {if (value === 'active') void load(true);});
     return () => {alive = false; subscription.remove();};
   }, []);
   return facts;

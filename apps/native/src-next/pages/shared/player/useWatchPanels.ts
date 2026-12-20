@@ -161,7 +161,23 @@ export function useWatchPanels({context, options, playback, reportError}: Native
   // On TV, the panel owns its own focus entry once its slide lands (via FocusRegion entry + preferredFocus);
   // passing regionId here previously triggered a t=0ms focusRegion() jump to the first row before landing.
   const overlayLayer = useOverlayLifecycle(!!state.panel, true, back, theme.isTV ? undefined : first, undefined, 0, theme.isTV ? undefined : 'watch-panel', !theme.isTV);
-  useEffect(() => {const expected = latest.current.fence; if (expected.kind === 'queue') void options.load(expected); else options.clear(); return () => options.clear();}, [options, fenceKey]);
+  useEffect(() => {
+    const expected = latest.current.fence;
+    if (expected.kind !== 'queue') {
+      options.clear();
+      return () => options.clear();
+    }
+    const snapshot = options.getSnapshot();
+    if (snapshot.phase === 'ready' && sameFence(snapshot.fence, expected)) {
+      return () => {options.abortPending?.();};
+    }
+    const sourceOptions = latest.current.source.options;
+    if (sourceOptions && options.seed?.(expected, sourceOptions)) {
+      return () => {options.abortPending?.();};
+    }
+    void options.load(expected);
+    return () => {options.abortPending?.();};
+  }, [options, fenceKey]);
   useEffect(() => {const epoch = commandEpoch.current + 1; commandEpoch.current = epoch; busy.current = false; setPending(false);
     return () => {commandEpoch.current = epoch + 1;};}, [fenceKey, state.panel]);
   useEffect(() => {scroll.current?.scrollTo({y: state.panelOffset, animated: false});}, [state.panel, state.panelOffset]);

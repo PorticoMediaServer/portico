@@ -57,6 +57,7 @@ export class NativePlaybackCoordinator {
   private unsubscribe?: () => void;
   private unsubscribeFacts?: () => void;
   private queued = false;
+  private lastSyncKey?: readonly unknown[];
   private service: PlaybackService;
   private transport: NativePlaybackTransport;
   private ownerId: () => string;
@@ -95,7 +96,9 @@ export class NativePlaybackCoordinator {
     if (this.active) return;
     this.active = true;
     this.lifecycle++;
-    this.unsubscribe = this.service.subscribe(this.schedule);
+    this.unsubscribe = typeof this.service.subscribeStructural === 'function'
+      ? this.service.subscribeStructural(this.schedule)
+      : this.service.subscribe(this.schedule);
     this.unsubscribeFacts = this.transport.subscribe(this.fact);
     this.schedule();
   }
@@ -162,6 +165,7 @@ export class NativePlaybackCoordinator {
     this.lease = null;
     this.binding = null;
     this.lastSemantic = '';
+    this.lastSyncKey = undefined;
     this.routeSource=''; this.routeParts=undefined;
     this.acquiring = false;
     this.publish();
@@ -250,6 +254,24 @@ export class NativePlaybackCoordinator {
     // and streams without a positive origin seek and report in media time (null).
     const rawOrigin = state.linear?.media.clock === 'media' ? null : state.linear?.media.originMs;
     const timelineOriginMs = typeof rawOrigin === 'number' && Number.isSafeInteger(rawOrigin) && rawOrigin > 0 ? rawOrigin : null;
+    const paused =
+      state.intent === 'paused' ||
+      state.phase === 'error' ||
+      state.phase === 'ended' ||
+      !!state.failedSeek || !!state.seekError;
+    const connectionState = this.connected() ? 'ready' : 'verifying';
+    const rate = state.channel ? 1 : this.rate;
+    const pendingSeek = listening ? null : state.pendingSeek ?? null;
+    const syncKey = [
+      binding.lease, binding.intentId, binding.sessionId, binding.generation, binding.itemId,
+      this.matchFrameRate, this.matchDynamicRange, this.passthrough, listening?.owner ?? null,
+      this.routeSource, state.session.mode === 'local' ? this.routeParts : undefined,
+      connectionState, this.routeRevision, paused, rate, timelineOriginMs, pendingSeek,
+      audio, subtitles, this.audioTrack, this.localAudioTrack,
+    ] as const;
+    if (this.lastSyncKey && this.lastSyncKey.length === syncKey.length && syncKey.every((value, index) => Object.is(value, this.lastSyncKey![index]))) {
+      return;
+    }
     const semantic = {
       binding,
       ...(this.matchFrameRate ? {matchFrameRate: this.matchFrameRate} : {}),
@@ -258,16 +280,12 @@ export class NativePlaybackCoordinator {
       listeningOwner:listening?.owner??null,
       source: this.routeSource,
       ...(state.session.mode==='local' && this.routeParts?.length ? {localParts:this.routeParts} : {}),
-      connectionState:this.connected()?'ready':'verifying',
+      connectionState,
       routeRevision:this.routeRevision,
-      paused:
-        state.intent === 'paused' ||
-        state.phase === 'error' ||
-        state.phase === 'ended' ||
-        !!state.failedSeek || !!state.seekError,
-      rate: state.channel?1:this.rate,
+      paused,
+      rate,
       timelineOriginMs,
-      pendingSeek: listening?null:state.pendingSeek ?? null,
+      pendingSeek,
       audio,
       audioRender: null,
       subtitles,
@@ -276,6 +294,7 @@ export class NativePlaybackCoordinator {
       ...(audioTrack ? {audioTrack} : {}),
       ...(localAudioTrack ? {localAudioTrack} : {}),
     };
+    this.lastSyncKey = syncKey;
     const encoded = JSON.stringify(semantic);
     if (encoded === this.lastSemantic) return;
     this.lastSemantic = encoded;
@@ -341,6 +360,7 @@ export class NativePlaybackCoordinator {
       this.factSequence = 0;
       this.barrier = 0;
       this.lastSemantic = '';
+      this.lastSyncKey = undefined;
       this.publish();
       this.schedule();
     } catch (error) {

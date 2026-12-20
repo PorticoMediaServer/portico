@@ -1,5 +1,6 @@
 import {NativeModules} from 'react-native';
 import {installationIdentity, setInstallationIdentity, validInstallationId, type InstallationIdentity} from '../../../../packages/client-core/src/installation';
+import {getCachedNativeFacts} from './capabilities-cache';
 import {nativeSelectedConnectionEnvironment} from './server-connections';
 import {profileInstallation} from './profile-trust';
 import {readNativeSelectedViewer} from './app-session-storage';
@@ -19,6 +20,8 @@ const mismatch = () => Object.assign(new Error('installation_identity_mismatch')
 /** A host owns restore generations; platform adapters supply only validated device metadata. */
 export function createNativeInstallationHost(host: Readonly<{platform: () => string; description: (raw: unknown) => Pick<InstallationIdentity, 'name' | 'appVersion'>}>) {
   let generation = 0;
+  let lastFactsModule: unknown;
+  let hasReadFacts = false;
   /** Start synchronously, before awaiting secure storage, so a newer restore retires every old read.
    * No identity is generated here, and disposal never clears the installation shared by credential users. */
   return function beginNativeInstallation(signal?: AbortSignal) {
@@ -54,7 +57,16 @@ export function createNativeInstallationHost(host: Readonly<{platform: () => str
       for (const session of [saved.viewer?.session, connection?.session]) {
         if (session?.installationId !== undefined && session.installationId !== id) throw mismatch();
       }
-      const metadata = host.description(await NativeModules.PorticoCapabilities.facts()); assertCurrent();
+      const currentFactsModule = (NativeModules as {PorticoCapabilities?: unknown} | undefined)?.PorticoCapabilities;
+      if (currentFactsModule !== lastFactsModule) {
+        lastFactsModule = currentFactsModule;
+        hasReadFacts = false;
+      }
+      // First restore shares the boot-time cached native facts probe with app-log, error-capture,
+      // motion-policy, and playback; subsequent restore generations re-read fresh device facts.
+      const refreshFacts = hasReadFacts || claim !== undefined;
+      hasReadFacts = true;
+      const metadata = host.description(await getCachedNativeFacts({require: true, refresh: refreshFacts})); assertCurrent();
       const platform = host.platform();
       // Secure-record reset can happen while the native facts call is outstanding, even if the
       // canonical claim was initially absent. Its persisted identity must still be the one we read.

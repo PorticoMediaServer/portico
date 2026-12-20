@@ -8,6 +8,7 @@ import {localV1Http} from '../../../../../packages/client-core/src/playback-v1/l
 import {serviceText} from '../../../../../packages/client-core/src/presentation/service-text';
 import {parseEngineFeatures} from './engine-features';
 import {deviceCapabilityDocument} from './capability-document';
+import {getCachedNativeFacts, invalidateNativeFactsCache} from '../capabilities-cache';
 import type {NativeFacts} from './device-profile';
 import {NativeListeningV1Adapter, type NativeListeningBridge} from './NativeListeningAdapter';
 import type {NativePlaybackTransport} from './NativePlaybackCoordinator';
@@ -58,9 +59,9 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   const publisher = new CapabilityPublisher(capabilityHttp);
   let closed = false;
   const readiness = new NativeCapabilityReadiness(publisher, () => closed);
-  const publishCapabilities = (): Promise<void> => readiness.publish(async () => {
+  const publishCapabilities = (refresh = false): Promise<void> => readiness.publish(async () => {
     const settings = options.settings();
-    const facts = await ((NativeModules.PorticoCapabilities?.facts?.() as Promise<NativeFacts | null> | undefined)?.catch(() => null) ?? Promise.resolve(null));
+    const facts = await getCachedNativeFacts<NativeFacts>({refresh}).catch(() => null);
     if (closed) return undefined;
     const android = Platform.OS === 'android', amazon = android && String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon';
     const screen = Dimensions.get('screen');
@@ -72,7 +73,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   const ready = readiness.ready;
   const offSettings = options.subscribeSettings(() => { void publishCapabilities(); });
   const capabilitiesModule = NativeModules.PorticoCapabilities;
-  const capabilitiesEvent = capabilitiesModule ? new NativeEventEmitter(capabilitiesModule).addListener('portico.capabilities', () => { void publishCapabilities(); }) : undefined;
+  const capabilitiesEvent = capabilitiesModule ? new NativeEventEmitter(capabilitiesModule).addListener('portico.capabilities', () => { invalidateNativeFactsCache(); void publishCapabilities(true); }) : undefined;
   const emitter = new NativeEventEmitter(native as never);
   const listening = typeof native.adoptListeningSession === 'function' ? new NativeListeningV1Adapter({
     bridge: native, mutationScope: () => nativeStopScope(options.api.baseUrl, options.api.getOutboxSession()), route: options.api.getRouteConnection(),
@@ -86,7 +87,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   if (pipSupported) {
     pictureEvents.push(new NativeEventEmitter(native as never).addListener('PorticoPictureInPicture', (fact: unknown) => { runtime.admitPictureInPicture(fact); }));
   }
-  const appState = AppState.addEventListener('change', state => { if (state === 'active') { void publishCapabilities(); void runtime.refreshAuthority().catch(() => {}); } else void runtime.flush().catch(() => {}); });
+  const appState = AppState.addEventListener('change', state => { if (state === 'active') { invalidateNativeFactsCache(); void publishCapabilities(true); void runtime.refreshAuthority().catch(() => {}); } else void runtime.flush().catch(() => {}); });
 
   /** The only new component is a native-module view bridge; all player chrome belongs later. */
   function Surface({dockBounds, expandedBounds, docked, subtitlesVisible, subtitleBottomInset, surfaceActive}: NativePlaybackSurfaceProps) {

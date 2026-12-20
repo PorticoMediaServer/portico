@@ -212,6 +212,8 @@ export type NativeShellSurfaceProps = Readonly<{
 export interface NativeShellPlaybackAdapter {
   dock: PlaybackDock;
   subscribe: (listener: () => void) => () => void;
+  subscribeTime?: (listener: () => void) => () => void;
+  getPositionSeconds?: () => number;
   getSnapshot: () => NativeShellPlaybackSnapshot;
   start: (input: NativeShellPlaybackStart) => Promise<void>;
   /** The same authority-local queue owner, for screens that play a server-named group

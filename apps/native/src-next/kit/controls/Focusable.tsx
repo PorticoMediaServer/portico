@@ -253,8 +253,17 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
   </AnimatedPressable>;
 });
 
-/** The platform moves focus; this primitive only draws it and owns its Menu registration. */
-export const Focusable = (Platform as {OS?: string} | undefined)?.OS === 'kepler' ? LiteFocusable : FullFocusable;
+const isKepler = (Platform as {OS?: string} | undefined)?.OS === 'kepler';
+
+/** The platform moves focus; this primitive only draws it and owns its Menu registration.
+ * Lite-tier devices (Vega OS and low-RAM/low-core Android devices with `motion.lite`) render
+ * `LiteFocusable` directly to avoid Reanimated shared values and worklet overhead per control. */
+export const Focusable = isKepler
+  ? LiteFocusable
+  : forwardRef<View, FocusableProps>(function Focusable(props, ref) {
+      const motion = useMotion();
+      return motion.lite ? <LiteFocusable {...props} ref={ref}/> : <FullFocusable {...props} ref={ref}/>;
+    });
 
 const styles = StyleSheet.create({ring: {position: 'absolute'}});
 /** Explicit top/right/bottom/left edges (never CSS `inset:` shorthand) so Vega Kepler (RN 0.72) renders rings identically to tvOS and Android TV. */

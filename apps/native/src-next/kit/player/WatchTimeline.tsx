@@ -23,7 +23,7 @@ import type {TrickplaySet} from '../../../../../packages/client-core/src/trickpl
 type Props = Readonly<{
   source: NativePlaybackRuntimeSnapshot;
   controls: NativeWatchControls;
-  playback: Pick<NativeShellPlaybackAdapter, 'getSnapshot' | 'seek' | 'toggle'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'trickplay'>>;
+  playback: Pick<NativeShellPlaybackAdapter, 'getSnapshot' | 'seek' | 'toggle'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'subscribeTime' | 'getPositionSeconds' | 'trickplay'>>;
   /** The authority's image resolver for the TV strip's preview sheets. */
   artwork?: (path?: string) => ArtworkSource | undefined;
   compact: boolean;
@@ -52,12 +52,13 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const theme = useTheme(), fence = source.fence, width = useRef(0), dragging = useRef(false);
   // Subscribe directly to live position ticks ONLY while controls are visible/enabled, so hidden
   // timelines and their surrounding chrome/host tree incur zero 2-4 Hz re-renders.
-  const subscribePosition = enabled && playback.subscribe ? playback.subscribe : noTimelineSubscribe;
+  const timeSubscribe = playback.subscribeTime ?? playback.subscribe;
+  const subscribePosition = enabled && timeSubscribe ? timeSubscribe : noTimelineSubscribe;
   const readPosition = useCallback(() => {
-    if (!enabled || !playback.subscribe) return source.playback.positionSeconds;
-    const raw = playback.getSnapshot().playback?.positionSeconds;
+    if (!enabled || !timeSubscribe) return playback.getPositionSeconds?.() ?? source.playback.positionSeconds;
+    const raw = playback.getPositionSeconds?.() ?? playback.getSnapshot().playback?.positionSeconds;
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : source.playback.positionSeconds;
-  }, [enabled, playback, source.playback.positionSeconds]);
+  }, [enabled, playback, source.playback.positionSeconds, timeSubscribe]);
   const livePosition = useSyncExternalStore(subscribePosition, readPosition);
   const [preview, setPreview] = useState<number>();
   const previewRef = useRef<number | undefined>(undefined), seekRef = useRef<View>(null), mounted = useRef(false);

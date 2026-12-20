@@ -42,7 +42,7 @@ import {musicMessages} from './music.ts';
 import {deviceCapabilitiesMessages} from './device-capabilities.ts';
 import {playerMessages} from './player.ts';
 
-export const nextMessages = {
+export const nextCoreMessages = {
   ...platformMessages,
   ...controlsMessages,
   ...overlaysMessages,
@@ -74,7 +74,6 @@ export const nextMessages = {
   ...homeNativeMessages,
   ...dashboardMessages,
   ...settingsMessages,
-  ...settingsSpecMessages,
   ...readerMessages,
   'next.reading.savedOnlySettingsTitle': 'Reading settings',
   'next.reading.savedOnlySettingsBody': 'Reading settings aren’t available while viewing an offline copy.',
@@ -90,4 +89,48 @@ export const nextMessages = {
   ...accountPagesMessages,
 } as const satisfies Record<`next.${string}`, string>;
 
-export type NextMessageId = keyof typeof nextMessages;
+/** Deferred accessor so Metro inlineRequires keeps the 324 KB settings-spec catalog off cold boot. */
+export function getSettingsSpecMessages(): typeof settingsSpecMessages {
+  return settingsSpecMessages;
+}
+
+type FullNextMessages = typeof nextCoreMessages & typeof settingsSpecMessages;
+let mergedNextMessages: FullNextMessages | undefined;
+const materializeNextMessages = (): FullNextMessages =>
+  mergedNextMessages ??= {...nextCoreMessages, ...settingsSpecMessages};
+
+export const nextMessages: FullNextMessages = new Proxy(
+  {} as FullNextMessages,
+  {
+    get(_target, prop) {
+      if (typeof prop !== 'string') return undefined;
+      if (Object.prototype.hasOwnProperty.call(nextCoreMessages, prop)) {
+        return (nextCoreMessages as Record<string, string>)[prop];
+      }
+      if (prop.startsWith('next.settings')) {
+        return (settingsSpecMessages as Record<string, string>)[prop];
+      }
+      return undefined;
+    },
+    has(_target, prop) {
+      if (typeof prop !== 'string') return false;
+      if (Object.prototype.hasOwnProperty.call(nextCoreMessages, prop)) return true;
+      return prop.startsWith('next.settings') && Object.prototype.hasOwnProperty.call(settingsSpecMessages, prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(materializeNextMessages());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const value = typeof prop === 'string'
+        ? (Object.prototype.hasOwnProperty.call(nextCoreMessages, prop)
+            ? (nextCoreMessages as Record<string, string>)[prop]
+            : prop.startsWith('next.settings') && Object.prototype.hasOwnProperty.call(settingsSpecMessages, prop)
+              ? (settingsSpecMessages as Record<string, string>)[prop]
+              : undefined)
+        : undefined;
+      return value !== undefined ? {configurable: true, enumerable: true, writable: false, value} : undefined;
+    },
+  },
+);
+
+export type NextMessageId = keyof FullNextMessages;

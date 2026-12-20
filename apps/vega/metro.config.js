@@ -21,6 +21,8 @@ const bridge = path.join(app, 'src/bridge');
 const debugFile = path.join(app, 'src/debug.tsx');
 const overrides = path.join(app, 'src/overrides');
 const reactNativeShim = path.join(shims, 'react-native.ts');
+const svgLite = path.join(shared, 'metro/svg-lite.js');
+const svgCssStub = path.join(shared, 'metro/svg-css-stub.js');
 const nextSrc = path.join(shared, 'src-next');
 const sdkReactNative = '@amazon-devices/react-native-kepler';
 
@@ -75,6 +77,14 @@ function alias(moduleName) {
 
 module.exports = mergeConfig(getDefaultConfig(app), {
   watchFolders: [repoRoot],
+  transformer: {
+    getTransformOptions: async () => ({
+      transform: {
+        experimentalImportSupport: false,
+        inlineRequires: true,
+      },
+    }),
+  },
   resolver: {
     nodeModulesPaths: [modules, path.join(repoRoot, 'node_modules')],
     disableHierarchicalLookup: true,
@@ -83,6 +93,13 @@ module.exports = mergeConfig(getDefaultConfig(app), {
     blockList: [new RegExp(`^${shared.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(ios|tvos|android|Native|test|node_modules)/.*`)],
     resolveRequest: (context, requested, platform) => {
       const origin = context.originModulePath;
+      // Keep react-native-svg's CSS/XML parsers out of the Vega bundle (matching apps/native).
+      if (requested === 'react-native-svg' && !origin.includes(`${path.sep}react-native-svg${path.sep}`) && origin !== svgLite) {
+        return {type: 'sourceFile', filePath: svgLite};
+      }
+      if (requested === 'react-native-svg/css') {
+        return {type: 'sourceFile', filePath: svgCssStub};
+      }
       const moduleName = alias(sdkName(requested));
       // The shim and the bridge it serves are built on the SDK's package itself.
       if (moduleName === sdkReactNative && !inNodeModules(origin) && !within(shims, origin) && !within(bridge, origin) && origin !== debugFile) {

@@ -1,6 +1,7 @@
 import {AppState, NativeModules, Platform} from 'react-native';
 import {appLog} from '../../../../packages/client-core/src/app-log';
 import {systemScheduler} from '../../../../packages/client-core/src/timer';
+import {getCachedNativeFacts} from './capabilities-cache';
 
 let generation = 0, installed = false, timer: unknown;
 let ready: Promise<void> = Promise.resolve(), tail: Promise<unknown> = Promise.resolve();
@@ -24,5 +25,5 @@ export function installNativeAppLog() {
  AppState.addEventListener('change',state=>{if(state !== 'active') void flushNativeAppLog();});
  void ready.then(()=>flushNativeAppLog());
  appLog.write('info','app','started',{osVersion:String(Platform.Version)});
- try {void Promise.resolve(NativeModules.PorticoCapabilities?.facts?.()).then(value=>{if (opened === generation) appLog.write('info','app','started',{appVersion:value?.appVersion});},()=>{});} catch { /* facts are optional */ }
+ try {void getCachedNativeFacts<{appVersion?: unknown}>().then(value=>{if (opened === generation) appLog.write('info','app','started',{appVersion:value?.appVersion});},()=>{});} catch { /* facts are optional */ }
 }

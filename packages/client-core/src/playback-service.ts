@@ -173,6 +173,8 @@ export class PlaybackService {
     cleanupPending: 0,
   };
   private listeners = new Set<() => void>();
+  private structuralListeners = new Set<() => void>();
+  private timeListeners = new Set<() => void>();
   private adapter?: PlaybackAdapter;
   private sequence = 0;
   private endedSeekPosition?: number;
@@ -264,10 +266,25 @@ export class PlaybackService {
   }
 
   getSnapshot = () => this.snapshot;
+  getPositionSeconds = () => this.snapshot.positionSeconds;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+  /** Subscribes only to structural playback state changes, skipping pure high-frequency position ticks. */
+  subscribeStructural = (listener: () => void) => {
+    this.structuralListeners.add(listener);
+    return () => {
+      this.structuralListeners.delete(listener);
+    };
+  };
+  /** Subscribes specifically to playback position updates (including high-frequency progress ticks). */
+  subscribeTime = (listener: () => void) => {
+    this.timeListeners.add(listener);
+    return () => {
+      this.timeListeners.delete(listener);
     };
   };
   attachAdapter(adapter: PlaybackAdapter) {
@@ -277,7 +294,20 @@ export class PlaybackService {
       if (this.adapter === adapter) this.adapter = undefined;
     };
   }
+  /** Fast path for pure position ticks during steady playback without waking structural subscribers. */
+  private updatePosition(positionSeconds: number) {
+    if (this.snapshot.positionSeconds === positionSeconds) return;
+    this.snapshot = Object.freeze({
+      ...this.snapshot,
+      positionSeconds,
+      revision: this.snapshot.revision + 1,
+    });
+    this.adapter?.apply(this.snapshot);
+    for (const listener of this.timeListeners) listener();
+    for (const listener of this.listeners) listener();
+  }
   private update(patch: Partial<PlaybackSnapshot>) {
+    const previousPosition = this.snapshot.positionSeconds;
     if(patch.phase==='idle'||patch.phase==='error'||patch.phase==='ended'||'intentId' in patch&&patch.intentId!==this.snapshot.intentId)patch={...patch,preparation:undefined};
     if(patch.intent==='playing'||patch.phase==='idle'||patch.phase==='error'||patch.error||'intentId' in patch&&patch.intentId!==this.snapshot.intentId)patch={...patch,listeningNotice:undefined};
     // A fallback lasts for this song only: its own terminal and new-run resets, separate
@@ -298,6 +328,10 @@ export class PlaybackService {
       cleanupPending: this.cleanup.size + this.creates.size,
     });
     this.adapter?.apply(this.snapshot);
+    for (const listener of this.structuralListeners) listener();
+    if (this.snapshot.positionSeconds !== previousPosition) {
+      for (const listener of this.timeListeners) listener();
+    }
     for (const listener of this.listeners) listener();
   }
   /**
@@ -1243,7 +1277,7 @@ export class PlaybackService {
         this.update({error:'The channel stream ended. Retry or choose Go Live.'});return;
       }
       this.recordHealthyPlay(this.snapshot.session, state, clamped);
-      this.update({positionSeconds:clamped});void this.channels?.observe(clamped);return;
+      this.updatePosition(clamped);void this.channels?.observe(clamped);return;
     }
     if (
       state === "ended" &&
@@ -1287,13 +1321,18 @@ export class PlaybackService {
     // later event. Only the first report is a transition; later ones must not
     // pause an intent the queue has since set to playing for the next item.
     if (state === "ended" && this.snapshot.phase === "ended") return;
-    if (state === "ended") this.clearSeek();
-    this.update({
-      positionSeconds,
-      ...(state === "ended"
-        ? { phase: "ended" as const, intent: "paused" as const, pendingSeek: undefined, audio: this.audioSelection.reset() }
-        : {}),
-    });
+    if (state === "ended") {
+      this.clearSeek();
+      this.update({
+        positionSeconds,
+        phase: "ended" as const,
+        intent: "paused" as const,
+        pendingSeek: undefined,
+        audio: this.audioSelection.reset(),
+      });
+    } else {
+      this.updatePosition(positionSeconds);
+    }
     if (
       state !== "playing" ||
       Math.abs(positionSeconds - this.lastProgress) >= 3

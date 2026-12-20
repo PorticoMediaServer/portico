@@ -727,10 +727,11 @@ function WatchLiveTime({playback, active, fallback, format}: {
   fallback: number;
   format: (positionSeconds: number) => string;
 }) {
-  const subscribe = active && playback.subscribe ? playback.subscribe : noClockSubscribe;
+  const timeSubscribe = playback.subscribeTime ?? playback.subscribe;
+  const subscribe = active && timeSubscribe ? timeSubscribe : noClockSubscribe;
   const readSecond = () => {
-    if (!active || !playback.subscribe) return Math.floor(fallback);
-    const raw = playback.getSnapshot().playback?.positionSeconds;
+    if (!active || !timeSubscribe) return Math.floor(playback.getPositionSeconds?.() ?? fallback);
+    const raw = playback.getPositionSeconds?.() ?? playback.getSnapshot().playback?.positionSeconds;
     return typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : Math.floor(fallback);
   };
   const second = useSyncExternalStore(subscribe, readSecond, readSecond);

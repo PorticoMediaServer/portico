@@ -62,6 +62,8 @@ export type ViewerQueries = Readonly<{
   keepCurrent(options: FreshDocumentOptions): FreshDocument;
   /** The hub document that keeps a query current, while the query is in the cache. */
   documentFor(queryKey: QueryKey): FreshDocument | undefined;
+  /** Pause or resume automatic background freshness revalidation (e.g. while covered by full-screen playback). */
+  setPaused(paused: boolean): void;
   isDisposed(): boolean;
   dispose(): void;
 }>;
@@ -166,7 +168,8 @@ export function createViewerQueries(options: ViewerQueriesOptions): ViewerQuerie
   });
 
   const settles = new Map<string, RevalidateContext['settle']>();
-  const kept = new Set<FreshDocument>();
+  const kept = new Map<FreshDocument, {desiredOpen: boolean; applyOpen: (open: boolean) => void}>();
+  let paused = false;
   client.wrap = (fn: QueryFunction): QueryFunction => async (context: QueryFunctionContext) => {
     live();
     const value = await fn(context);
@@ -189,13 +192,25 @@ export function createViewerQueries(options: ViewerQueriesOptions): ViewerQuerie
     keepCurrent(options: FreshDocumentOptions) {
       const document = hub.document(options);
       if (disposed) { document.dispose(); return document; }
+      const rawSetOpen = document.setOpen.bind(document);
+      const entry = {desiredOpen: false, applyOpen: rawSetOpen};
+      document.setOpen = (open: boolean) => {
+        entry.desiredOpen = open;
+        rawSetOpen(!paused && open);
+      };
       // An owner that ends its document first leaves the cache's list too.
       const end = document.dispose.bind(document);
       document.dispose = () => { kept.delete(document); end(); };
-      kept.add(document);
+      kept.set(document, entry);
       return document;
     },
     documentFor(queryKey: QueryKey) { const query = client.getQueryCache().find({queryKey, exact: true}); return query ? freshness.document(query) : undefined; },
+    setPaused(nextPaused: boolean) {
+      if (disposed || paused === nextPaused) return;
+      paused = nextPaused;
+      freshness.setPaused(paused);
+      for (const entry of kept.values()) entry.applyOpen(!paused && entry.desiredOpen);
+    },
     isDisposed: () => disposed,
     dispose() {
       if (disposed) return;
@@ -216,7 +231,7 @@ export function createViewerQueries(options: ViewerQueriesOptions): ViewerQuerie
       client.getMutationCache().clear();
       client.unmount();
       settles.clear();
-      for (const document of [...kept]) document.dispose();
+      for (const document of [...kept.keys()]) document.dispose();
       kept.clear();
     },
   });
@@ -237,6 +252,7 @@ class QueryFreshness {
   private readonly held = new Map<Query, unknown>();
   private readonly stopCache: () => void;
   private shown = 0;
+  private paused = false;
   private readonly client: QueryClient;
   private readonly hub: FreshnessHub;
   private readonly settles: Map<string, RevalidateContext['settle']>;
@@ -288,6 +304,16 @@ class QueryFreshness {
     try { return declared(query.state.data); } catch { return []; }
   }
 
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    for (const [query, document] of this.documents) {
+      const open = !paused && query.isActive();
+      if (open) this.lastShown.set(query, ++this.shown);
+      document.setOpen(open);
+    }
+  }
+
   private sync(query: Query): void {
     if (!query.meta?.dependencies) return;
     let document = this.documents.get(query);
@@ -296,7 +322,7 @@ class QueryFreshness {
       document = this.hub.document({dependencies: () => this.dependencies(query) ?? [], revalidate: read, recover: read, hasContent: () => query.state.data !== undefined});
       this.documents.set(query, document);
     }
-    const open = query.isActive();
+    const open = !this.paused && query.isActive();
     if (open) this.lastShown.set(query, ++this.shown);
     document.setOpen(open);
   }

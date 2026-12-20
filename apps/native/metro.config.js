@@ -6,7 +6,15 @@ const svgCssStub = path.resolve(__dirname, 'metro/svg-css-stub.js');
 const defaults = getDefaultConfig(__dirname);
 module.exports = mergeConfig(defaults, {
   watchFolders: [repoRoot],
-  transformer: {unstable_allowRequireContext: true},
+  transformer: {
+    unstable_allowRequireContext: true,
+    getTransformOptions: async () => ({
+      transform: {
+        experimentalImportSupport: false,
+        inlineRequires: true,
+      },
+    }),
+  },
   resolver: {
     // CMake creates/removes temporary directories while Metro watches node_modules.
     blockList: [defaults.resolver.blockList].flat().filter(Boolean).concat(/[\\/]android[\\/](?:build|\.cxx)[\\/]/),

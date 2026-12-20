@@ -5,9 +5,11 @@ import {stubsFrom} from './stubs-from.mjs';
  * through it: shellType(size, weight, lineHeight, tracking, scale) is nativeType({size, weight, lineHeight, tracking}, scale). */
 function withViewType(stubs) {
   const theme = stubs['../../kit/theme'];
+  const focus = stubs['../../kit/focus'];
   const shellType = (size, weight = 600, lineHeight = 'normal', tracking = 0, scale = 1) => theme?.nativeType ? theme.nativeType({size, weight, lineHeight, tracking}, scale) : {};
   return {'../../kit/shell/visual': {shellType}, ...stubs,
-    ...(theme && !theme.textLines ? {'../../kit/theme': {...theme, textLines: lines => ({numberOfLines: lines})}} : {})};
+    ...(theme && !theme.textLines ? {'../../kit/theme': {...theme, textLines: lines => ({numberOfLines: lines})}} : {}),
+    ...(focus && !focus.useCovered ? {'../../kit/focus': {...focus, useCovered: () => false}} : {})};
 }
 
 /** The retained title route loaded with stubs keyed as they were for screens/watch/TitleScreen: the page drawn through
