@@ -375,8 +375,8 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       if (parentWave === lastParentWave.current) {
         const tag = resolveKeplerTag(node.current);
         if (latestEdgeState.current.active) syncEdges(true);
-        noteFocusableTagRearmed(tag);
-        return undefined;
+        // Defer the re-arm wake-up until the frame after the `focusable=true` commit applies in Volta.
+        return scheduleAfterCommit(() => noteFocusableTagRearmed(tag));
       }
     }
     const waveArrived = parentWave !== lastParentWave.current;
@@ -412,6 +412,15 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const tag = sanitizeKeplerNextFocusTag(raw, selfTag);
     return tag !== undefined && isPressableTagCommitted(tag) ? tag : undefined;
   };
+  // Re-check live focus right before emitting `focusable=false` so an in-flight focus retry
+  // that landed between the passive effect and this render is never cleared by Volta.
+  let suppressRearm = false;
+  if (rearming) {
+    const ownTagNow = resolveKeplerTag(node.current);
+    let focusedNow: number | undefined;
+    try { focusedNow = keplerFocusManager()?.getFocused?.(); } catch { focusedNow = undefined; }
+    suppressRearm = ownTagNow !== null && focusedNow === ownTagNow;
+  }
   return (
     <Vega.Pressable
       ref={attach}
@@ -423,7 +432,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       nextFocusDown={committedEdge(props.nextFocusDown)}
       nextFocusLeft={committedEdge(props.nextFocusLeft)}
       nextFocusRight={committedEdge(props.nextFocusRight)}
-      focusable={rearming || unreachable ? false : props.focusable}
+      focusable={(rearming && !suppressRearm) || unreachable ? false : props.focusable}
     />
   );
 });
