@@ -329,7 +329,7 @@ export const newFramesFixtureMessages = {
   'next.newframes.fixture.ready9of10': '9 of 10 ready',
   'next.newframes.fixture.couldNotPrepare': '1 couldn’t be prepared.',
   'next.newframes.fixture.showMore': 'Show more',
-  // Music and audiobooks (final3-desktop-12, desktop-listen, phone-app 15a and 15c).
+  // Music and audiobooks.
   'next.newframes.fixture.music': 'Music',
   'next.newframes.fixture.discover': 'Discover',
   'next.newframes.fixture.books': 'Books',

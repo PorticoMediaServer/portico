@@ -274,8 +274,8 @@ function PlayerInfoCase() {
  * 7): the kit dock's own bar over a page, drawn by the dock family's case with the reference artwork. */
 const dockArt = {video: asset('pool/tv/slow-horses--bd.jpg'), music: asset('pool/albums/after-hours.jpg'), tvMusic: asset('pool/albums/after-hours.jpg'), book: asset('pool/books/the-martian-unabridged.jpg')};
 
-/** The audio player (frame 8) with its full regions on every form: desktop-listen "now" and "book-player", tablet-play
- * 9, 10 and 12,. `panel` is the queue (or an audiobook's chapters, or Lyrics). */
+/** The audio player with its full regions on every form: desktop now-playing and book-player views, tablet
+ * layouts, and phone layouts. `panel` is the queue (or an audiobook's chapters, or Lyrics). */
 type AudioVariant = 'music' | 'missing' | 'book' | 'loading' | 'lyrics' | 'queue';
 function Audio({variant}: {variant: AudioVariant}) {
   const theme = useTheme(), frame = useFrameMetrics(), tv = frame.form === 'tv', phone = frame.form === 'phone', id = `frames-audio-${variant}`;

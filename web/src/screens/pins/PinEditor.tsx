@@ -11,7 +11,7 @@ const t = defaultI18n.t;
 type Library = Readonly<{id: string; name: string}>;
 type Row = Readonly<{id: string; name: string; pinned: boolean; moveable: boolean; toggle: () => void; move: (by: -1 | 1) => void}>;
 
-/** Edit pins (phone-app 4c "Edit pins", 4d's Libraries title): pinned libraries first in the order set here, then the
+/** Edit pins: pinned libraries first in the order set here, then the
  * pinned collections, saved views and playlists. The native pin editor's rows, with Move up / Move down for order. */
 export function PinEditor({open, onClose, api, serverId, libraries, isCurrent, returnFocusRef}: Readonly<{open: boolean; onClose: () => void; api: PinsApi; serverId: string;
   libraries: readonly Library[]; isCurrent: () => boolean; returnFocusRef?: RefObject<HTMLElement | null>}>) {
@@ -59,7 +59,7 @@ function Rows({rows, busy}: Readonly<{rows: readonly Row[]; busy: boolean}>) {
   })}</ul>;
 }
 
-/** A library screen's Edit pins (phone-app 4c ⋯): open() from the menu, and the editor element to mount. */
+/** A library screen's Edit pins: open from the menu, and the editor element to mount. */
 /** `onClosed` runs when the editor closes, so a screen showing pins reads them again. */
 export function usePinEditor(context: Readonly<{api: PinsApi; isCurrent: () => boolean; scope: {serverId: string}; identity?: {libraries: readonly Library[]}}>, onClosed?: () => void): Readonly<{open: () => void; element: ReactNode}> {
   const [open, setOpen] = useState(false), trigger = useRef<HTMLElement | null>(null);

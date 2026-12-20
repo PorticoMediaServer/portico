@@ -353,7 +353,7 @@ function Songs({count = 4}: {count?: number}) {
     row={{id: title, playing: index === 0, artwork: <ArtBox kind="square" icon="i-music" source={art(`pool/albums/${path}.jpg`)}/>, duration: fact('duration', f(duration)), text: {id: title, title: f(title), caption: [fact('artist', f(by))], detail: []}}}/>)}</div>;
 }
 /** Recently played: quick tiles two rows deep, as many across as tiles of about their own width fit, two to four
- * (final3-desktop-12, phone-app 15a; the native gallery's rule). */
+ *. */
 function RecentlyPlayed() {
   const art = useReferenceArtwork(), width = typeof window === 'undefined' ? 1440 : window.innerWidth;
   const columns = Math.min(4, Math.max(2, Math.round(width / frameSpec.quickTile.width[frameForm(width)])));
@@ -383,7 +383,7 @@ function Audiobooks() {
   const authors = [['iWeir', 'wWeir', 'twoBooks'], ['iHerbert', 'wHerbert', 'oneBook'], ['iRowling', 'wRowling', 'oneBook'], ['iTolkien', 'wTolkien', 'oneBook']] as const;
   const square = {width: 'var(--card-square-width)'};
   return <Page current="audiobooks"><BrowseFrame header={header}>
-    {/* Continue listening: the wide resume card from tablet width (desktop-listen books), square covers with time left on a phone (phone-app 15c). */}
+    {/* Continue listening: the wide resume card from tablet width, square covers with time left on a phone. */}
     <Shelf heading={f('continueListening')} platform={shelf} items={phone ? going : going.slice(0, 2)} getKey={item => item[0]}
       renderItem={([id, name, by, chapter, left, progress]) => phone
         ? <SquareCard variant="audiobook" model={{title: f(name), caption: [fact('left', f(left))], progress}} artwork={art(`pool/books/${id}.jpg`)} style={square} onNavigate={none}/>

@@ -96,7 +96,7 @@ function settingsPages() as object
                 {type: "action", id: "sendLog", label: "Send app log", help: "Sent to the server owner, without passwords.", control: "open"}
             ]}
         ]},
-        ' Switch server (connect.html frame 24): the server in use, the Portico Account's servers and
+        ' Switch server: the server in use, the Portico Account's servers and
         ' the local servers this TV is signed in to. No certificates group: a Roku trusts only the
         ' certificates its system trusts, so there is no certificate of its own to forget.
         {id: "servers", title: "Switch server", icon: "server", gapBefore: true, intro: "Choose where to watch from. Your profile and progress stay with each server.", sections: [

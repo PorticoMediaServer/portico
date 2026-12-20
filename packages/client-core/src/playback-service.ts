@@ -616,9 +616,9 @@ export class PlaybackService {
     this.startupWait = undefined;
   }
   /** Both media deadlines count foreground time, with the same progress-based rearm. While the
-   * server converts the stream neither runs out: a piece can take longer than either window to
-   * make (quality is never cut for speed), and the player shows "Getting ready" until it arrives
-   * . A conversion that fails ends the session or fails the media request. */
+   * server converts the stream neither runs out: a segment can take longer than either window to
+   * produce, and the player shows "Getting ready" until it arrives. A conversion that fails ends
+   * the session or fails the media request. */
   private visibleDeadline(ms: number, expire: () => void, converting?: () => boolean) {
     const visibility = this.options.pageVisibility, now = this.options.now ?? Date.now;
     let timer: ReturnType<typeof setTimeout> | undefined, off: (() => void) | undefined;

@@ -41,7 +41,7 @@ export function storageRowState(row: SettingsRow, facts: StorageRowFacts): Reado
   if (row.id === 'storage.backupKeysNote') return {present: facts.live && facts.backupsReadable === true};
   if (row.id === 'storage.networkNotice') return {present: facts.live && facts.dataDirectoryOnNetwork === true};
   if (pendingServerRows.has(row.id)) return {present: false};
-  // What's using space draws its own rows (owner-server 8: Total, then a row per part with its bar and size).
+  // What's using space draws its own rows.
   if (row.id === 'storage.usage') return facts.live ? {present: true, bare: true} : {present: false};
   if (factRows.has(row.id) || fileRestoreRows.has(row.id)) return {present: facts.live};
   if (backupRows.has(row.id)) return {present: facts.backups};

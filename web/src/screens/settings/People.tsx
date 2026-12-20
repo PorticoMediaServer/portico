@@ -170,7 +170,7 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
   const queryRead = useRef<AbortController | undefined>(undefined), detailRead = useRef<AbortController | undefined>(undefined), pagingRead = useRef<AbortController | undefined>(undefined);
   const quiet = useRef({page,query,personId,person,saving,loading,command,denied,live});
   const confirmOpener = useRef<HTMLElement | null>(null);
-  // Let back in: the owner's, on someone who left; one confirmation.
+  // Let back in: server owner action to reinstate someone who left; one confirmation.
   const [letBackIn, setLetBackIn] = useState<SettingsPersonRow>(), letBackInOpener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     quiet.current={page,query,personId,person,saving,loading,command,denied,live};

@@ -107,7 +107,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   const actionsRestoreProof = useMemo(() => props.liveActions?.restoreProof(liveActions) ?? (() => false), [props.liveActions, liveActions]);
   const miniReturn = useRef<{fence: PlaybackFence; current: () => boolean; target: 'guide' | 'more'} | undefined>(undefined);
   // A held scrub moves its landing time many times a second. The chrome keeps only whether a
-  // scrub is under way; the time lives in a store read by the one hint that prints it (P2-71-PERF).
+  // scrub is under way; the time lives in a store read by the one hint that prints it.
   const landingStore = useMemo(createLandingStore, []), [scrubbing, setScrubbing] = useState(false);
   const setLanding = useCallback((seconds: number | undefined) => {landingStore.set(seconds); setScrubbing(seconds !== undefined);}, [landingStore]);
   const [returnAt, setReturnAt] = useState(0), [now, setNow] = useState(() => Date.now());
@@ -189,7 +189,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   const promptScope = JSON.stringify(fence);
   const promptEnabled = current() && source.dock.local?.expanded === true && !state.panel && !liveOverlayOpen;
   const [dismissedUndo, setDismissedUndo] = useState<string>();
-  // JUSTIN-ANSWERS #29: with a screen reader the Undo note stays, announced, until
+  // With a screen reader active, keep the Undo notice announced until
   // used or dismissed. After the policy's own window it returns to the marker start.
   const [heldUndo, setHeldUndo] = useState<Readonly<{scope: string; marker: SegmentMarker}>>();
   const liveUndo = promptEnabled ? policy?.undo : undefined;
@@ -265,7 +265,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     return () => clearTimeout(timer);
   }, [theme.isTV, visible]);
   useEffect(() => {
-    // motion.html 2.6/4.5: controls enter standard, timer exit slow; no geometry animation here.
+    // Controls enter with standard timing and auto-hide slowly; no geometry animation here.
     // Only the entrance suppresses a duplicate visibility fade. An ordinary
     // hide/toggle always retains its own opacity clock, even while firstFrame
     // is slow and the original poster is still present.

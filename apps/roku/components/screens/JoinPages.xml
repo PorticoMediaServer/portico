@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A Portico Account with no server yet (connect.html frames 35 and 38): Join with an invitation and
+<!-- A Portico Account with no server yet: Join with an invitation and
      Set up your own server; and the invitation's own page (frame 36): the server's address, then the
      code typed with Portico's keyboard. Part of AccountPages, which sends the requests; this only
      draws and reports what was chosen. Placed from frames().signIn. -->

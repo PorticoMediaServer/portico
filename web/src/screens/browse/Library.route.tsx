@@ -140,7 +140,7 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
   // owner's library is read once (one get_admin_jobs read), not twice.
   const scan = useLibraryScan(context, library, life, !(search.view === 'browse' || search.query));
   const [linkToast, setLinkToast, copyLibraryLink] = useCopyLibraryLink(library.id);
-  // phone-app 4c: Edit pins in the library's ⋯.
+  // Edit pins in the library's ⋯.
   const pins = usePinEditor(context, () => {if (captured.context.isCurrent()) captured.context.retryLibraries?.();});
   type Attempt = {context: ProtectedLibraryScreen['context']; screen: ScreenContext; life: typeof life; libraryId: string; kind: string; controller: AbortController; active: boolean; phase: 'loading' | 'error' | 'ready'};
   const [retry, setRetry] = useState(0), attempt = useRef<Attempt | null>(null);
@@ -215,7 +215,7 @@ function LibraryShow({captured, libraryId, search}: {captured: ProtectedLibraryS
   return owned ? <Suspense fallback={<DetailLoading/>}><LazyShowBody binding={owned.binding} selection={owned.selection}/></Suspense> : <DetailLoading/>;
 }
 type ScanLease = Readonly<{context: ScreenContext; libraryId: string; life: {api: {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>}; current: () => boolean}; signal: AbortSignal; service: LibraryManagementService; pending: {current: boolean}}>;
-/** Every library's ⋯ (desktop-browse #grid, desktop-listen #music, phone-app 4c) draws only the rows whose ports this
+/** Every library's ⋯ draws only the rows whose ports this
  *  screen really holds: saving the current view, copying its link, and for the owner the library settings page, Scan for
  *  new files (from its own lease) and Unmatched items (an online library). Mark all read is the reading libraries'. */
 /** A library ⋯ menu with its own Copy link confirmation beside it. */
@@ -370,7 +370,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
   }) : undefined, [browse, controller, resources, context, library.id]);
   // The library's ⋯ copies its shareable address (this server's, on Hosted).
   const [linkToast, setLinkToast, copyLibraryLink] = useCopyLibraryLink(library.id);
-  // phone-app 4c: Edit pins in the library's ⋯.
+  // Edit pins in the library's ⋯.
   const pins = usePinEditor(context, () => {if (captured.context.isCurrent()) captured.context.retryLibraries?.();});
   const runtime = captured.binding.playback?.runtime;
   // Frame 7's Recently played mark belongs to the queue session this snapshot actually

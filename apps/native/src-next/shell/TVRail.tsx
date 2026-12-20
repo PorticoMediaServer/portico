@@ -129,7 +129,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // Without its live host, keep the region guide's normal memory/fallback path.
   const returnProps = returnHandle == null ? {} : {nextFocusRight: returnHandle};
   const syncMotion = useCallback((value: boolean) => {
-    // motion.html 4.2: panel/page share standard/out; labels use token delay.
+    // Panel/page share standard/out timing; labels use token delay.
     expanded.value = motion.transforms ? withTiming(value ? 1 : 0, motion.timing('standard')) : value ? 1 : 0;
     labelOpacity.value = value ? withDelay(motion.transforms ? motionRules.staggerMs[0] : 0, withTiming(1, motion.timing('standard'))) : withTiming(0, motion.timing('quick'));
   }, [expanded, labelOpacity, motion]);
@@ -158,9 +158,9 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // current page's item, as Android TV's nextFocusLeft does.
   const opened = useRef(false);
   // Track mounted native item nodes and their layout geometry for:
-  // 1) UX-9/UX-25 zero-flash native rail entry via TVFocusGuideView `destinations`,
-  // 2) UX-26 synchronous scroll reveal on focus (zero 120ms debounce lag), and
-  // 3) UX-26 explicit vertical `nextFocusUp` / `nextFocusDown` handles while open.
+  // 1) zero-flash native rail entry via TVFocusGuideView `destinations`,
+  // 2) synchronous scroll reveal on focus (zero 120ms debounce lag), and
+  // 3) explicit vertical `nextFocusUp` / `nextFocusDown` handles while open.
   const itemNodes = useRef(new Map<string, View>());
   const nodeKeys = useRef(new WeakMap<object, string>());
   const sectionTops = useRef<Record<'core' | 'libraries' | 'bottom', number>>({core: 0, libraries: 0, bottom: 0});
@@ -246,7 +246,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
       scrollToReveal(innerY, h, options);
     }, () => undefined);
   }, [scrollToReveal]);
-  // UX-26: when a server has many libraries, reveal the focused rail item immediately (no 120ms debounce) using
+  // When a server has many libraries, reveal the focused rail item immediately (no 120ms debounce) using
   // tracked onLayout positions so fast D-pad Down presses never outrun the scroll and escape diagonally to the page.
   const revealFocused = useCallback((focused: boolean, host: FocusHost | null) => {
     if (!focused) return;
@@ -326,7 +326,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     [activeEntryNode, enabled],
   );
   const allRailKeys = [...entries.map(entry => entry.key), 'settings', ids.profile];
-  // UX-26 / BUG-007: chain explicit native nextFocusUp/nextFocusDown handles between consecutive rail items,
+  // Chain explicit native nextFocusUp/nextFocusDown handles between consecutive rail items,
   // self-clamping top (Search Up), bottom (Profile Down), and Left on every item so rapid D-pad navigation stays
   // strictly inside the rail (including frame 0 on Android TV/Vega before `open` commits or during library updates,
   // and even when Android Fabric omits trapFocus* from getDiffProps). Fall back to `registry.child` and self-clamp

@@ -27,7 +27,8 @@ COMMENT_RULES: list[tuple[str, re.Pattern[str]]] = [
     (
         'personal-attribution',
         re.compile(
-            rf"\bowner(?:'s|’s)?\s+(?:ruling|decision)\b"
+            rf"\bowner(?:'s|’s)?\s+ruling\b"
+            rf"|\bowner(?:'s|’s)?\s+decision\s+(?-i:[A-Z]\d+)\b"
             rf"|\bowner,\s*{DATE}\b"
             rf"|\bowner\s+ruling\b"
             rf"|\bJustin(?:'s|’s)?\s+(?:rule|ruling|decision|says|said|confirmed|asked|wants|note|walk|follow-up|feedback|approves|raises)\b"
@@ -53,7 +54,7 @@ COMMENT_RULES: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"\bAudit\s+Decisions\b"
             r"|\barea\s+\d+\s+rules?\s+\d+"
-            r"|\bdefinition\s+(?:area\s+)?\d+"
+            r"|\bdefinition\s+area\s+\d+"
             r"|\bdefinition\s+rule\s+\d+"
             r"|\bplayback\s+rule\s+\d+"
             r"|\b(?:12-)?console\s+rule\s+\d+"
@@ -66,9 +67,13 @@ COMMENT_RULES: list[tuple[str, re.Pattern[str]]] = [
     (
         'private-mockup',
         re.compile(
-            r"\b(?:mock|tablet|auth|motion|states)\.html\b"
+            r"\b(?:mock|tablet|auth|motion|states|desktop-app|connect)\.html\b"
             r"|\bfinal3?-tv-\d+\b"
-            r"|\bphone-app\s+\d+\b"
+            r"|\bphone-app\s+(?:frame\s+)?\d+"
+            r"|\bphone-app\s+(?:notes|\.pg)\b"
+            r"|\bdesktop-settings\s+f\d+\b"
+            r"|\bowner-server\s+\d+\b"
+            r"|\bJ-30\b"
             r"|\bfinal-desktop-\d+\b",
             re.IGNORECASE,
         ),
@@ -81,7 +86,7 @@ INFRA_RULES: list[tuple[str, re.Pattern[str]]] = [
         'personal-path-or-host',
         re.compile(
             r"/home/justin\b"
-            r"|/Users/(?!owner\b|alice\b|bob\b|user\b|example\b|test\b|name\b|someone\b|username\b)[A-Za-z][A-Za-z0-9._-]*/"
+            r"|/Users/(?!owner\b|alice\b|bob\b|user\b|example\b|test\b|name\b|someone\b|username\b|Shared\b|runner\b)[A-Za-z][A-Za-z0-9._-]*/"
             r"|\behler-homelab\b"
             r"|\bportico-mac-build\b"
             r"|\bmini-1\b"
@@ -107,21 +112,11 @@ EXEMPT_FILES = {
 
 # Exact per-rule path exemptions where a product/protocol term matches a pattern legitimately.
 RULE_PATH_EXEMPTIONS: dict[str, set[str]] = {
-    # Product-domain "owner's decision" refers to the server owner's intro/credit marker override.
-    'personal-attribution': {'server-next/internal/db/segments.go'},
     # Jellyfin-compatible HTTP routes use `/Users/<id>/...` path syntax.
     'personal-path-or-host': {
         'server-next/internal/compat/',
         'docs/integration-qualification.md',
     },
-}
-
-# Temporary allowlist for files being modified concurrently by the Wave 4 focus/rotation PR.
-# Remove once that PR merges and its remaining comments are cleaned.
-TEMPORARY_PARALLEL_PR_ALLOWLIST = {
-    'apps/native/src-next/pages/shared/home/useTVHome.ts',
-    'apps/native/src-next/shell/TVRail.tsx',
-    'apps/native/src-next/pages/shared/player/useWatchChrome.ts',
 }
 
 C_STYLE_EXTS = {
@@ -138,8 +133,6 @@ COMMENT_SCANNED_EXTS = C_STYLE_EXTS | HASH_COMMENT_EXTS | SQL_EXTS | XML_EXTS | 
 
 def is_exempt(path: str, rule: str) -> bool:
     if path in EXEMPT_FILES:
-        return True
-    if rule != 'personal-path-or-host' and path in TEMPORARY_PARALLEL_PR_ALLOWLIST:
         return True
     for allowed in RULE_PATH_EXEMPTIONS.get(rule, ()):
         if path == allowed or (allowed.endswith('/') and path.startswith(allowed)):

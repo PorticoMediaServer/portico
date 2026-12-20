@@ -139,7 +139,7 @@ function SetupCode({invalid, onSubmit, back}: {invalid: boolean; onSubmit: (code
   </AuthStage>;
 }
 
-/** The address in use won't work once setup is complete (e panel 5): only the fixes that would let it in, and always
+/** Shown when the address in use won't work once setup is complete: offers only the fixes that would let it in, and always
  * a quiet Back to choose again, on its own where no fix applies (Remote access leaves this network out). */
 function Lockout({view, onFix, onBack}: {view: Extract<SetupView, {kind: 'lockout'}>; onFix: (fix: SetupLockoutFix) => void; onBack: () => void}) {
   const address = view.fixes.includes('address'), standard = view.fixes.includes('standard');

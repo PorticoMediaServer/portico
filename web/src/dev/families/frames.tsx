@@ -1,3 +1,4 @@
+import {devArtOrigin} from '../reference-origin';
 import {useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode} from 'react';
 import {formatMessage} from '@i18n';
 import {ArtworkScheduler} from '@core/artwork';
@@ -37,7 +38,7 @@ export function useReferenceArtwork() {
     // A loaded picture is shown even when headless Chrome rejects its early `decode()` (large art at 1440 under load).
     picture.onload = () => {void picture.decode().catch(() => undefined).then(() => {clear(); if (signal.aborted) reject(new DOMException('Aborted', 'AbortError')); else resolve({src: picture.src, width: picture.naturalWidth, height: picture.naturalHeight});});};
     picture.onerror = () => {clear(); reject(new Error('Reference artwork failed to decode.'));};
-    if (signal.aborted) abort(); else picture.src = new URL(`assets/${key}`, 'http://127.0.0.1:8787/').href;
+    if (signal.aborted) abort(); else picture.src = new URL(`assets/${key}`, `${devArtOrigin}/`).href;
   }), classify: () => ({retryable: false}), concurrency: 4, priorityExtra: 0, backoffMs: []}), []);
   useEffect(() => () => scheduler.dispose(), [scheduler]);
   return (key: string): ArtworkSource => ({scheduler, key});

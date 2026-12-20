@@ -14,7 +14,7 @@ export type LibrariesBindings = Readonly<{
   onOpen: (id: string) => void;
   /** One quiet line under the heading, such as counts that did not load. */
   notice?: ReactNode;
-  /** phone-app 4d: Edit pins at the right of the Libraries title. */
+  /** Edit pins at the right of the Libraries title. */
   action?: ReactNode;
 }>;
 /** The overview uses bounded library summaries, never reads their title catalogues. */

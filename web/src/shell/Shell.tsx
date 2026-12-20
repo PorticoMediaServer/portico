@@ -55,7 +55,7 @@ export type ShellProps = Readonly<{
   serverAway?: boolean;
   /** The connection line says the only route found is a plain-HTTP one this device could not confirm as at home. */
   insecureRefused?: boolean;
-  /** b: the shell's reads have failed for a while (the freshness hub's reachability, as on native).
+  /** Unreachable state: the shell's reads have failed for a while (the freshness hub's reachability, as on native).
    * A browser draws the same quiet line from it; the desktop host keeps its own `serverAway`. */
   reachability?: Readonly<{getSnapshot: () => 'reachable' | 'unreachable'; subscribe: (listener: () => void) => () => void}>;
   onSignOut: () => void; onSwitchProfile?:(profileId:string,pin:string,signal:AbortSignal)=>Promise<void>;

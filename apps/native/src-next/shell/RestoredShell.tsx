@@ -396,14 +396,14 @@ export function RestoredShell() {
   if (restoreError) {
     const error = presentError(restoreError, 'home', {deviceOnline: online});
     const recoveryWait = state.phase === 'loading' ? waiting : undefined;
-    // a: compact phones draw the connection and app-update composition.
+    // Compact phones draw the connection and app-update recovery composition.
     // Identity and sign-in failures were handled above and never reach this branch.
     if (theme.platform === 'phone' && (error.category === 'offline' || error.category === 'unreachable' || error.category === 'timeout'
       || error.category === 'unsupported-version')) {
       return withDownloads(<CompactRecovery presented={error} serverName={serverName} downloads={remembered} waiting={recoveryWait} titleRef={recoveryTitle} onRetry={retry} onChoose={chooseAccounts}/>, false);
     }
     // DESIGN "TV focus": a page's starting focus is its main action. The drawn state layout
-    // (connect.html 10) starts on Try again, so the recovery declares it instead of relying
+    // starts on Try again, so the recovery declares it instead of relying
     // on the platform's first focusable after a failed restore.
     const restore = error.action === 'try-again' || error.action === 'refresh';
     const connection = error.category === 'offline' || error.category === 'unreachable' || error.category === 'timeout';

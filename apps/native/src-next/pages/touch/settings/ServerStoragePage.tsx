@@ -18,7 +18,7 @@ import {useBackups, useBackupSchedule, useBackupsGroup, useEmptyCache, useEmptyC
 
 type Frame = Pick<React.ComponentProps<typeof SettingsPageFrame>, 'back' | 'server'>;
 
-/** Storage & backups (owner-server 8, 9 and 12, in the settings kit), in the shared list's three tabs: Space (where the
+/** Storage & backups, in the shared list's three tabs: Space (where the
  * server keeps its own files, what uses space, Empty cache), Limits and retention (how long notifications are kept, the
  * log settings), and Backups (folder, schedule, Back up now, the list, Restore from file; artwork and the passphrase
  * under Advanced). Missing titles belongs to Libraries. */

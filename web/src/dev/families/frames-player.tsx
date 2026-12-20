@@ -1,3 +1,4 @@
+import {devArtOrigin} from '../reference-origin';
 import {useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode} from 'react';
 import {defaultI18n, formatMessage} from '@i18n';
 import type {FactPart} from '@portico/client-core/kit-model';
@@ -30,7 +31,7 @@ const f = (name: FrameName) => formatMessage(framesFixtureMessages[`next.frames.
 const p = (name: PlayerName) => formatMessage(playerFixtureMessages[`next.player.fixture.${name}`]);
 const none = () => {};
 const fact = (text: string): FactPart[] => text.split(' · ').map((part, index) => ({id: index === 0 ? 'year' : `fact-${index}`, text: part, role: index === 0 ? 'identity' : 'context'}));
-const reference = (path: string) => new URL(`assets/${path}`, 'http://127.0.0.1:8787/').href;
+const reference = (path: string) => new URL(`assets/${path}`, `${devArtOrigin}/`).href;
 
 function useQuery(query: string) {
   const [on, setOn] = useState(() => window.matchMedia(query).matches);

@@ -1,6 +1,6 @@
 .page { display: flex; flex-direction: column; gap: 44px; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-/* A tab's first heading sits as far under the tabs as the Assistants tab's does (owner-server 16). */
+/* A tab's first heading sits as far under the tabs as the Assistants tab's does. */
 section > .heading:first-child { margin-top: 28px; }
 .heading h3 { margin: 0; font-size: var(--type-report-section-size); font-weight: var(--type-report-section-weight); letter-spacing: var(--type-report-section-tracking); }
 .lede { margin: 0 0 14px; max-width: 660px; font-size: var(--type-troubleshooting-messages-lede-size); line-height: var(--type-troubleshooting-messages-lede-line); color: var(--color-text-tertiary); }

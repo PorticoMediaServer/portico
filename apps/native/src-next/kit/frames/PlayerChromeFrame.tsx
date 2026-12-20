@@ -170,7 +170,7 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
   </View>;
   const panelWidth = spec.panel[panelWide ? 'wideWidth' : 'width'][form];
   const over = !pane && !!panel && !upright && !beside && <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, width: panelWidth}}>{panel}</View>;
-  // The frame draws no backdrop: the player's layer is black (R10). Beside a panel the bar's spare parts make way (SC-10).
+  // The frame draws no backdrop because the player's layer is black. Beside a panel, spare bar items make way.
   return <View testID={testID} style={{flex: 1, flexDirection: beside ? 'row' : 'column', paddingTop: upright && !pane ? insets.top : 0}}>
     {upright ? <PlayerCompact.Provider value>{stage}</PlayerCompact.Provider> : <PlayerBeside.Provider value={beside}>{stage}</PlayerBeside.Provider>}
     {upright && !pane && <View style={{flex: 1}}>{body}{!!panel && <View style={StyleSheet.absoluteFill}>{panel}</View>}</View>}

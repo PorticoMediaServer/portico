@@ -10,7 +10,7 @@ import {useAlbum, type AlbumPageProps} from '../../shared/music/useAlbum';
 
 const t = defaultI18n.t;
 
-/** An album's page on a phone and a tablet (phone-app frame 13, tablet-play 11): `TitleFrame` with its cover over a glow from it, the artist as a link
+/** An album's page on a phone and a tablet: `TitleFrame` with its cover over a glow from it, the artist as a link
  * under the title, Play and Shuffle sharing the row with Download, ⋯ at the top, its numbered songs a window at a time
  * (paging the server near the end), and More like this. */
 export function AlbumPage(props: AlbumPageProps) {

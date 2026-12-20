@@ -407,7 +407,7 @@ function useListenHeader(kind: 'music' | 'audiobook', tab: string) {
 }
 const albums = [['after-hours', 'aAfterHours', 'rWeeknd'], ['damn', 'aDamn', 'rKendrick'], ['rumours', 'aRumours', 'rFleetwood'], ['abbey-road-2019-mix', 'aAbbey', 'rBeatles'],
   ['hit-me-hard-and-soft', 'aHitMe', 'rBillie'], ['random-access-memories', 'aRam', 'rDaftPunk'], ['1989-taylor-s-version-deluxe', 'a1989', 'rTaylor'], ['thriller', 'aThriller', 'rJackson'], ['the-wall', 'aWall', 'rFloyd']] as const;
-/** Recently played: quick tiles two lines deep, as many across as tiles of about their own width fit, two to four (final3-desktop-12, phone-app 15a). */
+/** Recently played: quick tiles two lines deep, as many across as tiles of about their own width fit, two to four. */
 function RecentlyPlayed() {
   const {frame} = useScale(), gap = frameSpec.quickTile.gap[frame.form], [room, measure] = useRoom();
   const columns = Math.min(4, Math.max(2, Math.round((room + gap) / (frameSpec.quickTile.width[frame.form] + gap)))), width = (room - gap * (columns - 1)) / columns;
@@ -449,7 +449,7 @@ function Audiobooks() {
   const added = [['the-martian-unabridged', 'bMartian', 'wWeir'], ['the-hunger-games-special-edition', 'bHunger', 'wCollins'], ['the-hobbit', 'bHobbit', 'wTolkien'], ['project-hail-mary-unabridged', 'bHailMary', 'wWeir'],
     ['pride-and-prejudice', 'bPride', 'wAusten'], ['harry-potter-and-the-philosopher-s-stone', 'bPotter', 'wRowling'], ['dune', 'bDune', 'wHerbert']] as const;
   const authors = [['iWeir', 'wWeir', 'twoBooks'], ['iHerbert', 'wHerbert', 'oneBook'], ['iRowling', 'wRowling', 'oneBook'], ['iTolkien', 'wTolkien', 'oneBook']] as const;
-  // Continue listening: the wide resume card from tablet width (desktop-listen books), square covers with time left on a phone (phone-app 15c).
+  // Continue listening: the wide resume card from tablet width, square covers with time left on a phone.
   // desktop-listen books draws the resume card 456 wide; at the kit's narrower default its chapter line is cut.
   const resume = theme.isTV ? 560 : 456;
   return <Page destination={{kind: 'libraries'}}><BrowseFrame testID="frames-audiobooks" header={header}>

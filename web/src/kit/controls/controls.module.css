@@ -191,7 +191,7 @@
 .field[data-variant="code"] .error {margin-top: 9px; color: var(--color-record);}
 .field[data-variant="code"][data-invalid] .inputShell {box-shadow: inset 0 0 0 1.5px var(--color-record);}
 
-/* The account panel's field (connect.html frame 46c): the server page's own panel, not the full-page
+/* The account panel's field: the server page's own panel, not the full-page
    auth stage, so it keeps the auth paint at the panel's size — 46px control, 15.5px text, 13px label. */
 .field[data-variant="account-panel"] .inputShell {height: 46px; border-radius: 11px; padding: 0 14px; background: color-mix(in srgb, var(--color-ink) 62%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);}
 .field[data-variant="account-panel"] .input {font-size: 15.5px; caret-color: var(--color-accent-strong);}

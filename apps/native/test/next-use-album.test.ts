@@ -4,7 +4,7 @@ import {defaultI18n} from '../../../packages/i18n/src';
 import * as errors from '../../../packages/client-core/src/presentation/errors';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
-// `useAlbum` is what an album's page shows on a phone (phone-app frame 13), from the music controller the old album
+// `useAlbum` is what an album's page shows on a phone, from the music controller the old album
 // screen read: this holds what it shows and what each control does.
 
 const t = defaultI18n.t;

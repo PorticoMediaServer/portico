@@ -22,7 +22,7 @@ export function StoragePath({label, path, help, warning, tone = 'default', child
   </View>;
 }
 
-/** What uses space (owner-server 8, Disk usage): the Total large, a line about it, then each kind of file the server keeps
+/** What uses space: the Total large, a line about it, then each kind of file the server keeps
  * with its size, its share of the total as a thin bar, and its help. */
 export function StorageUsage({totalLabel, total, lede, rows, testID}: {totalLabel: string; total: string; lede?: string;
   rows: readonly Readonly<{id: string; name: string; size: string; share?: number; help?: string}>[]; testID?: string}) {
@@ -47,7 +47,7 @@ export function StorageUsage({totalLabel, total, lede, rows, testID}: {totalLabe
   </View>;
 }
 
-/** One backup in the list (owner-server 12): when it was made, then its kind, size, the version that made it and whether
+/** One backup in the list: when it was made, then its kind, size, the version that made it and whether
  * it's protected. Pressing it opens Restore and Delete. */
 export function BackupRow({title, facts, onPress, disabled, first, testID, accessibilityLabel}: {title: string; facts: readonly string[]; onPress: () => void;
   disabled: boolean; first: boolean; testID: string; accessibilityLabel: string}) {

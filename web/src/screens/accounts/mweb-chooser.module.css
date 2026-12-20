@@ -1,4 +1,4 @@
-/* connect.html frame 6: the mobile-web server chooser at its authored 390-wide viewport.
+/* the mobile-web server chooser at its authored 390-wide viewport.
    Browser chrome belongs to the browser and is never drawn here. Local view styles only;
    the shared accounts kit and its module stay untouched. */
 .page {
@@ -55,7 +55,7 @@
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: color-mix(in srgb, var(--color-text) 16%, transparent); } }
 :global([data-reduce-motion="true"]) .spinner { animation: none; border-top-color: color-mix(in srgb, var(--color-text) 16%, transparent); }
 
-/* connect.html frame 1: from 701 the same page at desktop scale. The wordmark at the shell's gutter, the title (the 64 lockup)
+/* from 701 the same page at desktop scale. The wordmark at the shell's gutter, the title (the 64 lockup)
    and lede at the gutter, then a 640-wide list of 76 px rows, Refresh and the quiet links under it. */
 @media (min-width: 701px) {
   .header { height: 76px; padding: 0 var(--shell-gutter); }

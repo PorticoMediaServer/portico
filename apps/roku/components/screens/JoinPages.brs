@@ -6,7 +6,7 @@ sub init()
     m.join = m.top.findNode("join")
     m.keyboard = m.top.findNode("keyboard")
     m.top.findNode("mark").translation = [f.markX, f.markY]
-    ' the header both pages share (connect.html frames 35 to 38)
+    ' the header both pages share
     for each part in [["eyebrow", f.startEyebrowY, "eyebrow", c.accentStrong], ["title", f.startTitleY, "authTitle", c.text], ["body", f.startBodyY, "authBody", c.textSecondary]]
         label = m.top.findNode(part[0])
         label.translation = [x, part[1]]

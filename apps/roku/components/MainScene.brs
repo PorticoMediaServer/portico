@@ -922,7 +922,7 @@ sub onMe(event as object)
     showHome()
 end sub
 
-' --- the servers this TV is signed in to (Switch server, connect.html frame 24) -------------------
+' --- the servers this TV is signed in to -------------------
 
 sub rememberServer(entry as object)
     storeWrite({servers: formatJson(withServer(rememberedServers(storeRead("servers")), entry))})

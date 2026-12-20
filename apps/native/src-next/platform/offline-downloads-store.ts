@@ -559,11 +559,11 @@ export class OfflineDownloads {
     this.publishPending();
     return saved;
   }
-  /** Tells the server, for each download from the rebuilt server that is whole on this device, that it
-   * has arrived, so the copy the server made for it (a smaller video, a book's EPUB or CBZ) can go
-   * . Native marks a download ready only once every file is whole: its size
-   * and, where the listing gave one, its SHA-256 checked. With no answer it is tried again at the
-   * next contact; a title the server no longer has needs no telling. */
+  /** Tells the server, for each download that is whole on this device, that it has arrived so any
+   * temporary copy the server made for it (a transcoded video, a book's EPUB or CBZ) can be removed.
+   * Native marks a download ready only once every file is whole: its size and, where the listing gave
+   * one, its SHA-256 checked. With no answer it is tried again at the next contact; a title the server
+   * no longer has needs no telling. */
   private async sendReceived() {
     const api = this.api, owner = this.ownerKey(), generation = this.generation;
     if (!native || !api || !owner || this.sendingReceived) return;

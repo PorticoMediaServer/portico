@@ -1,7 +1,7 @@
 import {createJob, getJob, isJobTerminal, type BulkJobsApi, type Job, type JobSelector} from '../../../../../packages/client-core/src/bulk-jobs';
 import {presentError} from '../../../../../packages/client-core/src/presentation/errors';
 
-/** library-mark-all (tv.html frame 4's menu, phone-app 4c): one durable server job over
+/** library-mark-all: one durable server job over
  * the current view. The confirmation names the view's own count, and every progress and
  * result number is the job's, never a client tally or an estimate. */
 export type NativeMarkAllSnapshot = Readonly<{

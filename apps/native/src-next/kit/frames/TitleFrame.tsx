@@ -48,7 +48,7 @@ export type TitleKicker = Readonly<{label: string; icon?: IconName; detail?: str
 /** A person's, an artist's, an album's or a book's own picture, beside the words in place of the art box. The frame
  * sizes it per form; a picture that draws to a size (a person's initials) takes it as a function of the width. */
 export type TitleCover = Readonly<{node: ReactNode | ((size: number) => ReactNode); shape: 'poster' | 'square' | 'circle';
-  /** An artist's circle: drawn large on a phone (phone-app frame 15b), where a person's is small (phone-detail d3 frame 7);
+  /** An artist's circle: drawn large on a phone, where a person's is small;
    * on TV at the right, as on touch, with room for its rings (tv-more frame 8), where a person's is at the left. */
   large?: boolean;
   /** A saved list's cover mosaic (a playlist, collection or saved view, collections 18 to 21): on TV smaller than an
@@ -82,7 +82,7 @@ export type TitleFrameProps = Readonly<{
   /** The page's selection bar while titles in its panel are selected (Select in a card's menu), at the top of the panel. */
   selectionBar?: ReactNode;
   kicker?: TitleKicker;
-  /** Who made it, under the title in the accent: an album's artist (phone-app frame 13), a link to their page. */
+  /** Who made it, under the title in the accent: an album's artist, a link to their page. */
   byline?: Readonly<{text: string; onPress?: () => void;
     /** A person's initials in a small circle before their name (a reading book's author, phone-read 7 "FH Frank Herbert"). */
     initials?: string}>;
@@ -510,7 +510,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {content}
   </View> : <>
     {!held && (cover && art ? <View>
-      {/* The glow's box is not a clip: a longer wash (an album's, phone-app frame 13's page wash) runs past it and fades out
+      {/* The glow's box is not a clip: a longer wash runs past it and fades out
           by itself, where a clip drew a hard edge across the songs. */}
       <View pointerEvents="none" style={{position: 'absolute', top: 0, left: 0, right: 0, height: spec.coverGlow}}>{art}</View>{head}</View> : head)}
     {strip}

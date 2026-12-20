@@ -5,7 +5,7 @@
 
 ## Context
 
-Portico competes with established self-hosted media servers such as Plex and Jellyfin. Real-world home servers commonly run on modest CPUs paired with hardware video encoders (Intel Quick Sync, VAAPI, NVENC, Apple VideoToolbox, MediaFoundation/AMF), serving libraries that mix 4K 10-bit HDR/Dolby Vision remuxes with 1080p/720p clients and mobile screens.
+Portico competes with established self-hosted media servers such as Plex and Jellyfin. Real-world home servers commonly run on modest CPUs paired with hardware video encoders (Intel Quick Sync, VAAPI, NVENC, Apple VideoToolbox, AMD AMF), serving libraries that mix 4K 10-bit HDR/Dolby Vision remuxes with 1080p/720p clients and mobile screens.
 
 Earlier planner behavior could prefer a software 10-bit encoder (such as `libx265` or `libsvtav1`) over an available 8-bit hardware encoder, or transcode at full 4K source dimensions even when the requesting device reported a smaller display. On typical home hardware that caused real-time playback stalls, excessive CPU saturation, and unnecessary bandwidth consumption.
 

@@ -5,7 +5,7 @@ import * as errors from '../../../packages/client-core/src/presentation/errors';
 import {artistReleaseGroups} from '../../../packages/client-core/src/presentation/library-tabs';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
-// `useArtist` is what an artist's page shows on a phone (phone-app frame 15b), from the music controller the old artist
+// `useArtist` is what an artist's page shows on a phone, from the music controller the old artist
 // screen read: this holds what it shows and what each control does.
 
 const t = defaultI18n.t;

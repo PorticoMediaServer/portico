@@ -52,7 +52,7 @@ export async function readLibrarySummaries(api:{request<T>(path:string,method?:s
  return Object.freeze(raw.items.map(row=>{if(!object(row)||!text(row.id)||!text(row.name)||!text(row.kind))invalid();return Object.freeze({id:row.id,name:row.name,kind:libraryKind(row.kind),summary:optionalSummary(row.summary)});}));
 }
 
-/** The word each count kind is shown with (the `lib.count` pivot). An audiobook library's titles are books (* "8 books 7 authors"). */
+/** The word each count kind is shown with (the `lib.count` pivot). An audiobook library's titles are books (e.g. "8 books 7 authors"). */
 const countPivots:Readonly<Record<string,string>>=Object.freeze({movie:'movies',show:'shows',episode:'episodes',artist:'artists',album:'albums',song:'songs',book:'books',audiobook:'books',author:'authors',series:'series',ebook:'books',comic:'titles'});
 /** A library card's counts in the server's order, each with its word; a kind the library holds none of is left out
  * ("8 shows · 32 episodes", never "0 movies"), and so is a kind with no word. */

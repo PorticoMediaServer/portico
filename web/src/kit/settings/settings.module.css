@@ -14,7 +14,7 @@
 .groupRows { background: var(--color-raised); border-radius: 14px; overflow: hidden; container: settings-card / inline-size; }
 /* On a phone a section's label is the list's smaller grey label (owner-server 43a). */
 @media (max-width: 599px) { .groupHeading h3 { font-size: var(--type-list-label-size); line-height: normal; letter-spacing: var(--type-list-label-tracking); color: var(--type-list-label-color); } }
-/* A section's help paragraph is a row's help line in size and grey (desktop-settings f1 "When the server has found an intro…"). */
+/* A section's help paragraph is a row's help line in size and grey. */
 .groupDescription { margin: -6px 0 14px; max-width: var(--frame-paragraph-max); font-size: var(--type-row-help-size); line-height: var(--type-row-help-line); font-weight: var(--type-row-help-weight); color: var(--color-text-tertiary); }
 .groupRows[data-plain] { background: none; border-radius: 0; overflow: visible; }
 .group[data-advanced] .groupHeading h3 { font-size: 15px; color: var(--color-text-secondary); }

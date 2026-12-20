@@ -7,7 +7,7 @@ import {useTheme} from '../theme';
 /** The mono face, chosen when drawn (iOS names it Menlo). */
 const monoFace = () => Platform.OS === 'ios' ? 'Menlo' : 'monospace'; // lint-strings-allow: a font's name, not copy
 
-/** Messages' detail window (owner-server 33): whether the server is recording more detail and until when, and the
+/** Messages' detail window: whether the server is recording more detail and until when, and the
  * owner's Start or Stop. */
 export function DetailWindowCard({title, body, action}: {title: string; body: string; action?: ReactNode}) {
   const theme = useTheme();

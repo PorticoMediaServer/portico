@@ -1,4 +1,4 @@
-' The servers this TV is signed in to, for Switch server (connect.html frame 24), and the account's
+' The servers this TV is signed in to, for Switch server, and the account's
 ' server list from Portico Services. Kept in the store as "servers": a list of
 ' {origin, serverId, name, kind ("local" or "portico"), refreshToken, profileId}. The server in use
 ' is the store's "origin"; its own sign-in stays in the store's refreshToken and profileId, which the

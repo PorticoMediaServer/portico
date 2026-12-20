@@ -116,7 +116,7 @@ export const frame = {
        * (desktop-detail f8 56 / 106, phone 56, TV 140); Previous / Next's still (desktop-detail f5, 112 wide, 16:9); a
        * choice row's label and the narrowest its choices go (desktop-detail f4 120 / 200). */
       // coverCirclePhone: a native phone's cover circle (phone-detail d3 frame 7's person, 96); the web keeps `cover.circle`.
-      // coverCircleLargePhone: a native phone's large cover circle (phone-app frame 15b's artist, about 40 % of the width: 164).
+      // coverCircleLargePhone: a native phone's large cover circle.
       // artistCircleTV: an artist's circle on TV (tv-more frame 8): 360 across, at the right with its edge 280 from the
       // screen's, and room for its outer ring (80) on both sides; its head starts 150 from the top, so the rings (40 and 80 out) show above it.
       // bylineCircle: the small initials circle before a byline's name (phone-read 7's author, 28).
@@ -164,11 +164,11 @@ export const frame = {
   /** Frame 1, a library's fixed regions under its header across desktop, phone, tablet, and TV.
    * The regions are `frameRegions.browse`. */
   browse: {
-    /** The page's foot under its rows (Home's Customize: phone-app notes, "not drawn but kept"): the action centred over
+    /** The page's foot under its rows: the action centred over
      * one line of description, this far apart. */
     foot: {gap: 12},
     /** The toolbar's last line to the grid's first row. The toolbar's own top padding is the gap under the tabs' rule (kit `BrowseToolbar`). */
-    gridGap: forms(12, 12, 26, 24), // R5: a phone's is the header gap (phone-app .pg: 12 under the bar); desktop-browse .pgrid 26
+    gridGap: forms(12, 12, 26, 24), // R5: a phone's is the header gap; desktop-browse.pgrid 26
     /** The poster grid: the narrowest a column's card may be (the columns stretch to both gutters), and the gaps between
      * columns and rows across desktop, phone, and tablet. Its loading boxes use the same. */
     grid: {card: forms(100, 130, 160, 200), columnGap: forms(10, 16, 20, 32), rowGap: forms(16, 22, 30, 40)}, // R2 and R5 interim; TV: every TV grid frame (tv.html .lgrid, tv-more .sgrid) is 32 / 40
