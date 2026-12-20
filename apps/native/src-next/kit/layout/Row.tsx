@@ -234,8 +234,12 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     const inputs = [renderItem, item, id, itemTestID, waiting, position, selection, itemSelected?.active, itemSelected?.selected, menuOpen] as const;
     const kept = cards.current.get(focusId);
     if (kept && kept.inputs.every((value, index) => Object.is(value, inputs[index]))) return kept.element;
-    const element = renderItem(item, {id, focusId, testID: itemTestID, waiting, index: position, selection: itemSelected,
-      onFocus: () => onCellFocus(focusId, item, position, waiting), onBlur: () => onCellBlur(focusId)});
+    // Cache FocusItem together with the card element so row re-renders preserve React bailout
+    // instead of publishing a fresh ItemContext object to every unchanged CardFrame.
+    const element = <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>
+      {renderItem(item, {id, focusId, testID: itemTestID, waiting, index: position, selection: itemSelected,
+        onFocus: () => onCellFocus(focusId, item, position, waiting), onBlur: () => onCellBlur(focusId)})}
+    </FocusItem>;
     cards.current.set(focusId, {inputs, element});
     return element;
   };
@@ -280,7 +284,7 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
           const {item, id, focusId, waiting, position} = slot;
           const itemTestID = focus ? focusTestID(focus.id, focusId) : testID ? `${testID}-item-${encodeURIComponent(focusId)}` : undefined;
           const slotStyle = {position: 'absolute' as const, left: trackLeading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight};
-          const slotBody = <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>{card(slot, itemTestID)}</FocusItem>;
+          const slotBody = card(slot, itemTestID);
           // On Android TV, disable Reanimated layout/enter worklets on windowed shelf slots so horizontal
           // FocusAnchor scrolling never fights Fabric LayoutAnimation commits.
           const androidTV = theme.isTV && Platform?.OS === 'android';

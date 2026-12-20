@@ -144,10 +144,12 @@ export function CardFrame({children, overlay, frame: _frame, title, titleMargin:
     </Pressable>
     {!waiting && overlay?.({focused: focused && !disabled, hovered: hovered && !disabled, pressed: pressed && !disabled, holding})}
   </>;
-  // On lite devices (1 GiB Vega sticks / low-RAM Fire TV), apply card focus scale directly on a
-  // plain View so mounting 50+ Home cards avoids 50 Reanimated worklet/mapper registrations.
+  // On lite devices (low-RAM sticks and Android TV), apply card focus scale directly on a plain
+  // View to avoid per-card Reanimated worklets. Never let Fabric flatten this frame: toggling a
+  // transform on a flattenable View re-parents the focused Pressable, and react-native-tvos focus
+  // recovery then moves native focus to a sibling card.
   const frame = motion.lite
-    ? <View style={[frameStyle, nextScale !== 1 ? {transform: [{scale: nextScale}]} : undefined]}>{body}</View>
+    ? <View collapsable={false} style={[frameStyle, nextScale !== 1 ? {transform: [{scale: nextScale}]} : undefined]}>{body}</View>
     : <AnimatedCardScale target={nextScale} style={frameStyle}>{body}</AnimatedCardScale>;
   return theme.isTV ? frame : <SelectionHoldFeedback active={holding || !selection?.active && (touch.phase === 'fired' || !!moreExpanded)} progress={touch.phase === 'fired' || moreExpanded ? 1 : 0} style={[{width, zIndex: holding || moreExpanded ? 4 : undefined}, style]}>{frame}</SelectionHoldFeedback>;
 }

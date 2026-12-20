@@ -239,18 +239,25 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const capturedRegion = registry.capture()?.regionId;
   const focusedRowIndex = rows.findIndex(row => row.id === focus?.rowId);
   const capturedRowIndex = rows.findIndex(row => ids.row(row.id) === capturedRegion);
+  // `homeMountedRows` already expands each pinned index by +/- 1. On lite devices keep the
+  // pinned list to the focused/captured rows themselves so focusing Row 0 at cold start honors
+  // `HOME_LITE_INITIAL_ROWS` (mounting rows 0..1 immediately and revealing lower rows over frames)
+  // rather than mounting 4 rows synchronously in one commit.
   const mountedRows = homeMountedRows(
     rows.length,
     visibleRange[0],
     visibleRange[1],
-    [
+    lite ? [
+      focusedRowIndex,
+      capturedRowIndex,
+    ] : [
       focusedRowIndex,
       focusedRowIndex >= 0 ? focusedRowIndex + 1 : -1,
       focusedRowIndex >= 0 ? focusedRowIndex + 2 : -1,
-      !lite && focusedRowIndex >= 0 ? focusedRowIndex + 3 : -1,
+      focusedRowIndex >= 0 ? focusedRowIndex + 3 : -1,
       capturedRowIndex,
       capturedRowIndex >= 0 ? capturedRowIndex + 1 : -1,
-      !lite && capturedRowIndex >= 0 ? capturedRowIndex + 2 : -1,
+      capturedRowIndex >= 0 ? capturedRowIndex + 2 : -1,
     ],
     lite && revealCount < rows.length ? liteOverscan : lite ? 2 : 3,
     lite && revealCount < rows.length ? revealCount : undefined,

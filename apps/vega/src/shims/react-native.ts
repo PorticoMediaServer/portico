@@ -33,7 +33,7 @@ import {eventsOf, type ModuleEvents} from '../bridge/events';
 import {createSafeAccessibilityInfo} from './accessibility';
 import {createKeplerAnimated} from './animated';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
-import {blurKeplerFocus, notifyModalClosed, recoverLostFocus} from './focus';
+import {blurKeplerFocus, createSettledFocusRecovery, notifyModalClosed} from './focus';
 import {keyboardHasBack} from './typing';
 import {createRemoteEventMultiplexer, type TVRemoteEvent} from './tv-events';
 import {DebugConsole, debugConsole, trace} from '../debug';
@@ -155,15 +155,21 @@ const RECOVERY_KEYS = new Set(['up', 'down', 'left', 'right', 'select']);
 const sharedTVEvents = createRemoteEventMultiplexer(
   onRaw => {
     const handler = new Vega.TVEventHandler();
+    const settledRecovery = createSettledFocusRecovery();
     handler.enable(undefined, (_component, event) => {
       const raw = event as {eventType?: string; eventKeyAction?: number} | null | undefined;
       if (raw && typeof raw.eventType === 'string' && raw.eventKeyAction === 0) {
         const key = raw.eventType === 'enter' ? 'select' : raw.eventType;
-        if (RECOVERY_KEYS.has(key)) recoverLostFocus();
+        // Never recover focus synchronously on key-down: Volta briefly reports no focused tag
+        // while moving focus natively, so synchronous recovery undoes live D-pad moves.
+        settledRecovery.onKey(RECOVERY_KEYS.has(key));
       }
       onRaw(event as never);
     });
-    return () => handler.disable();
+    return () => {
+      settledRecovery.cancel();
+      handler.disable();
+    };
   },
   keyboardHasBack,
   debugConsole ? label => trace(label) : undefined,

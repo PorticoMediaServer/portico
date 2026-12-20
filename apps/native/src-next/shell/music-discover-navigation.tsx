@@ -21,9 +21,21 @@ export function createNativeMusicDiscoverNavigation(context: NativeShellBootstra
   let alive = true, operation: AbortController | undefined, openingOperation: NativeRouteSnapshot | undefined, choice: Choice | undefined;
   let focusRegistry: FocusRegistry | null = null, openingFocus: OriginFocus | undefined;
   let returning: Readonly<{route: NativeRouteSnapshot['route']; focus: OriginFocus}> | undefined;
+  let chooserState: Readonly<{choice: Choice | undefined; hasReturn: boolean}> = Object.freeze({choice: undefined, hasReturn: false});
   const current = (opening: NativeRouteSnapshot) => alive && context.current() && context.navigation.isCurrent()
     && context.navigation.getSnapshot() === opening;
-  const emit = () => {for (const listener of [...listeners]) listener();};
+  const emit = () => {
+    const hasReturn = returning !== undefined;
+    if (chooserState.choice !== choice || chooserState.hasReturn !== hasReturn) {
+      chooserState = Object.freeze({choice, hasReturn});
+    }
+    for (const listener of [...listeners]) listener();
+  };
+  const setReturning = (next: typeof returning) => {
+    if (returning === next) return;
+    returning = next;
+    emit();
+  };
   const cancel = () => {operation?.abort(); operation = undefined; openingOperation = undefined; openingFocus?.release(); openingFocus = undefined; if (choice) {choice = undefined; emit();}};
   const read = async (signal: AbortSignal) => context.readLibraries
     ? context.readLibraries(signal)
@@ -33,9 +45,9 @@ export function createNativeMusicDiscoverNavigation(context: NativeShellBootstra
     if (!current(opening)) return false;
     const origin = openingFocus; openingFocus = undefined;
     cancel();
-    returning?.focus.release(); returning = origin ? {route: opening.route, focus: origin} : undefined;
+    returning?.focus.release(); setReturning(origin ? {route: opening.route, focus: origin} : undefined);
     if (context.navigation.open(route, authority)) return true;
-    returning?.focus.release(); returning = undefined; return false;
+    returning?.focus.release(); setReturning(undefined); return false;
   };
   const enter = (id: string, opening: NativeRouteSnapshot) => {
     if (openSurface({kind: 'shell', destination: {kind: 'library', libraryId: id, tab: 'discover', anchor: 'mixes'}}, opening)) remember(id);
@@ -59,20 +71,22 @@ export function createNativeMusicDiscoverNavigation(context: NativeShellBootstra
     if (state.route.kind === 'shell' && destination.kind === 'library'
       && context.libraries().some(value => value.id === destination.libraryId && value.kind === 'music')) remember(destination.libraryId);
   });
-  const store = {subscribe: (listener: () => void) => {listeners.add(listener); return () => {listeners.delete(listener);};}, getSnapshot: () => choice};
+  const store = {subscribe: (listener: () => void) => {listeners.add(listener); return () => {listeners.delete(listener);};}, getSnapshot: () => chooserState};
   function Chooser() {
-    const value = useSyncExternalStore(store.subscribe, store.getSnapshot);
+    const {choice: value, hasReturn} = useSyncExternalStore(store.subscribe, store.getSnapshot);
     const registry = useOptionalFocusRegistry();
     const navigation = useSyncExternalStore(context.navigation.subscribe, context.navigation.getSnapshot);
-    const focusRevision = useSyncExternalStore(registry?.subscribe ?? noSubscription, registry?.getSnapshot ?? zeroRevision);
+    // Only subscribe to the global focus registry while a return-focus ticket is pending so
+    // unrelated focus or structure emits elsewhere in the app never re-render this host.
+    const focusRevision = useSyncExternalStore(hasReturn && registry ? registry.subscribe : noSubscription, hasReturn && registry ? registry.getSnapshot : zeroRevision);
     useLayoutEffect(() => {focusRegistry = registry; return () => {if (focusRegistry === registry) focusRegistry = null;};}, [registry]);
     useLayoutEffect(() => {
       const ticket = returning;
       if (!ticket || !alive || !context.current()) return;
       if (navigation.route === ticket.route) {
-        if (registry?.restore(ticket.focus.opener)) {ticket.focus.release(); returning = undefined;}
+        if (registry?.restore(ticket.focus.opener)) {ticket.focus.release(); setReturning(undefined);}
       } else if (!context.navigation.retainedRoutes().includes(ticket.route)) {
-        ticket.focus.release(); returning = undefined;
+        ticket.focus.release(); setReturning(undefined);
       }
     }, [registry, navigation, focusRevision]);
     const returnFocus = useMemo(() => {

@@ -44,11 +44,13 @@ export function TVHomeLayoutRow({lifted, shift, height, minHeight, onMeasure, ha
   accessibilityLabel: string; accessibilityActions: readonly AccessibilityActionInfo[]; onAccessibilityAction: (event: AccessibilityActionEvent) => void;
 }) {
   const theme = useTheme();
-  return <View onLayout={event => {const {y, height: measured} = event.nativeEvent.layout; onMeasure(y, measured);}}
+  // Prevent Fabric from flattening these wrappers when zIndex/transform toggle on lift/drop, which
+  // would re-parent the focused row Pressable and trigger native TV focus recovery.
+  return <View collapsable={false} onLayout={event => {const {y, height: measured} = event.nativeEvent.layout; onMeasure(y, measured);}}
     style={{minHeight, height: lifted ? height ?? minHeight : undefined, zIndex: lifted ? 8 : undefined,
-      // collections-28: the place it was lifted from stays, dashed.
+      // Keep a dashed placeholder where the lifted row originated.
       ...(lifted ? {borderWidth: 2, borderStyle: 'dashed', borderRadius: 14, borderColor: alpha(theme.colors.lineStrong, .6)} : {})}}>
-    <View style={{flexDirection: 'row', alignItems: 'center', minHeight, paddingVertical: 6, paddingLeft: 12, paddingRight: 18, gap: 18, borderRadius: 14,
+    <View collapsable={false} style={{flexDirection: 'row', alignItems: 'center', minHeight, paddingVertical: 6, paddingLeft: 12, paddingRight: 18, gap: 18, borderRadius: 14,
       ...(lifted ? {position: 'absolute', left: 0, right: 0, backgroundColor: theme.colors.raisedBright, transform: [{translateY: shift}, {scale: 1.03}]} : {})}}>
       {handle}
       {leading}

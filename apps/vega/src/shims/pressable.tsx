@@ -1,20 +1,24 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
-import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef} from 'react';
+import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {
   blurHostIfFocused,
   clearKeplerNextFocus,
   clearRawRequestTVFocus,
   focusHostWithRetry,
+  keplerFocusManager,
   markRawRequestTVFocus,
   noteFocusableTagCommitted,
   noteFocusableTagDetached,
   noteFocusableTagLive,
+  noteFocusableTagRearmed,
   noteFocusableTagStale,
   resetFocusableTagTracking,
   resolveKeplerTag,
+  scheduleAfterCommit,
   syncKeplerNextFocus,
   Unreachable,
   useGuides,
+  useRearmScope,
   type Member,
   type NextFocusMap,
 } from './focus';
@@ -185,6 +189,15 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   // Inside a guide that cannot be reached, neither can this (see `focus.tsx`).
   const unreachable = useContext(Unreachable);
   const available = !unreachable && props.focusable !== false && props.disabled !== true;
+  const rearmScope = useRearmScope();
+  const rearmScopeRef = useRef(rearmScope);
+  rearmScopeRef.current = rearmScope;
+  const parentWave = rearmScope?.wave ?? 0;
+  const [rearming, setRearming] = useState(false);
+  const lastParentWave = useRef(parentWave);
+  const wasWantFocusable = useRef(available);
+  const wasRearming = useRef(false);
+  const registeredTag = useRef<number | null>(null);
   const guides = useGuides();
   const guidesRef = useRef(guides);
   guidesRef.current = guides;
@@ -207,6 +220,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const target = value ? wrapCanvasMeasure(value) : null;
     if (previousNode && previousNode !== target) {
       const prevTag = appliedFromTag.current ?? resolveKeplerTag(previousNode);
+      if (registeredTag.current !== null) {
+        rearmScopeRef.current?.removeTag(registeredTag.current);
+        registeredTag.current = null;
+      }
       // Only clear edges if previousNode actually committed in Volta; ref detach during unmount
       // may fire after Fabric removed the view, so mark it detached without spamming blur(deadTag).
       if (prevTag !== null && committedPressableTags.has(prevTag) && !detachedPressableTags.has(prevTag) && hasAppliedNextFocus(appliedNextFocus.current)) {
@@ -233,6 +250,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     }
     if (target) {
       const nextTag = resolveKeplerTag(target);
+      if (nextTag !== null) {
+        registeredTag.current = nextTag;
+        rearmScopeRef.current?.addTag(nextTag);
+      }
       notePressableTagAttached(nextTag);
       if (member.open) noteFocusableTagLive(nextTag);
       else noteFocusableTagStale(nextTag);
@@ -319,6 +340,60 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const frame = requestAnimationFrame(() => (node.current as FocusNode | null)?.requestTVFocus?.());
     return () => cancelAnimationFrame(frame);
   }, [wants, available, member]);
+  useEffect(() => {
+    const scope = rearmScope;
+    const tag = registeredTag.current ?? resolveKeplerTag(node.current);
+    if (!scope || tag === null) return undefined;
+    registeredTag.current = tag;
+    scope.addTag(tag);
+    return () => {
+      scope.removeTag(tag);
+      if (registeredTag.current === tag) registeredTag.current = null;
+    };
+  }, [rearmScope]);
+  // Volta evaluates a view's focusability only when its own `focusable` prop applies against
+  // current ancestor guide states, and never re-evaluates after an ancestor guide unblocks.
+  // Re-arm via a single `focusable=false -> true` pulse after either (a) an ancestor guide emits
+  // a post-commit re-arm wave, or (b) this Pressable's own effective focusability transitions
+  // `false -> true` under an already-settled ancestor. Always skip if this view currently holds
+  // native focus so Volta never clears active focus.
+  useEffect(() => {
+    if (!available) {
+      wasWantFocusable.current = false;
+      wasRearming.current = false;
+      lastParentWave.current = parentWave;
+      if (rearming) setRearming(false);
+      return undefined;
+    }
+    if (rearming) {
+      wasRearming.current = true;
+      return scheduleAfterCommit(() => setRearming(false));
+    }
+    if (wasRearming.current) {
+      wasRearming.current = false;
+      wasWantFocusable.current = true;
+      if (parentWave === lastParentWave.current) {
+        const tag = resolveKeplerTag(node.current);
+        if (latestEdgeState.current.active) syncEdges(true);
+        noteFocusableTagRearmed(tag);
+        return undefined;
+      }
+    }
+    const waveArrived = parentWave !== lastParentWave.current;
+    const becameAvailable = !wasWantFocusable.current;
+    lastParentWave.current = parentWave;
+    wasWantFocusable.current = true;
+    if (!waveArrived && !becameAvailable) return undefined;
+    // If an ancestor guide is still mid-unblock, wait for its post-commit wave instead of pulsing
+    // while the ancestor is still blocking in Volta.
+    if (!waveArrived && rearmScope && !rearmScope.isSettled()) return undefined;
+    const ownTag = resolveKeplerTag(node.current);
+    let focusedTag: number | undefined;
+    try { focusedTag = keplerFocusManager()?.getFocused?.(); } catch { focusedTag = undefined; }
+    if (ownTag !== null && focusedTag === ownTag) return undefined;
+    setRearming(true);
+    return undefined;
+  }, [available, rearming, parentWave, rearmScope, syncEdges]);
   useEffect(() => (available ? guides.join(member) : undefined), [available, guides, member]);
   const focused = useCallback<NonNullable<SdkProps['onFocus']>>(event => {
     if (latestEdgeState.current.active) syncEdges(true);
@@ -348,7 +423,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       nextFocusDown={committedEdge(props.nextFocusDown)}
       nextFocusLeft={committedEdge(props.nextFocusLeft)}
       nextFocusRight={committedEdge(props.nextFocusRight)}
-      focusable={unreachable ? false : props.focusable}
+      focusable={rearming || unreachable ? false : props.focusable}
     />
   );
 });

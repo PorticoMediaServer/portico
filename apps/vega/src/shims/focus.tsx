@@ -51,6 +51,48 @@ const staleFocusableTags = new Set<number>();
 const detachedFocusableTags = new Set<number>();
 const committedFocusableTags = new Set<number>();
 const pendingFocusCommitWaiters = new Map<number, Set<() => void>>();
+const pendingFocusRearmWaiters = new Map<number, Set<() => void>>();
+
+/** Schedules a callback after the current Fabric commit flushes to Volta (next animation frame, or macrotask in headless tests). */
+export function scheduleAfterCommit(callback: () => void): () => void {
+  if (typeof requestAnimationFrame === 'function') {
+    const id = requestAnimationFrame(() => callback());
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+    };
+  }
+  const timer = setTimeout(callback, 0);
+  (timer as {unref?: () => void}).unref?.();
+  return () => clearTimeout(timer);
+}
+
+/** Notifies pending focus retries that `tag` finished a post-unblock focusability re-arm commit. */
+export function noteFocusableTagRearmed(tag: number | null): void {
+  if (tag === null || !Number.isInteger(tag) || tag <= 0 || detachedFocusableTags.has(tag)) return;
+  const waiters = pendingFocusRearmWaiters.get(tag);
+  if (!waiters) return;
+  pendingFocusRearmWaiters.delete(tag);
+  for (const retry of [...waiters]) retry();
+}
+
+/** Subscribes a focus retry to wake immediately when `tag` finishes a focusability re-arm pulse. */
+export function awaitFocusableTagRearm(tag: number, onRearm: () => void): () => void {
+  if (!Number.isInteger(tag) || tag <= 0 || detachedFocusableTags.has(tag)) {
+    return () => {};
+  }
+  let waiters = pendingFocusRearmWaiters.get(tag);
+  if (!waiters) {
+    waiters = new Set();
+    pendingFocusRearmWaiters.set(tag, waiters);
+  }
+  waiters.add(onRearm);
+  return () => {
+    const current = pendingFocusRearmWaiters.get(tag);
+    if (!current) return;
+    current.delete(onRearm);
+    if (current.size === 0) pendingFocusRearmWaiters.delete(tag);
+  };
+}
 
 /** Records a mounted, reachable Kepler focusable tag so focus recovery distinguishes live views from dangling RenderObjects. */
 export function noteFocusableTagLive(tag: number | null): void {
@@ -112,6 +154,7 @@ export function noteFocusableTagDetached(tag: number | null): void {
   noteFocusableTagStale(tag);
   committedFocusableTags.delete(tag);
   pendingFocusCommitWaiters.delete(tag);
+  pendingFocusRearmWaiters.delete(tag);
   detachedFocusableTags.delete(tag);
   detachedFocusableTags.add(tag);
   if (detachedFocusableTags.size > MAX_STALE_FOCUSABLE_TAGS) {
@@ -139,6 +182,7 @@ export function resetFocusableTagTracking(): void {
   detachedFocusableTags.clear();
   committedFocusableTags.clear();
   pendingFocusCommitWaiters.clear();
+  pendingFocusRearmWaiters.clear();
 }
 
 export function markRawRequestTVFocus(node: unknown, own: (() => void) | undefined): void {
@@ -307,11 +351,14 @@ export function focusHostWithRetry(
   let stopped = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
   let unsubCommit: (() => void) | undefined;
+  let unsubRearm: (() => void) | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
     unsubCommit?.();
     unsubCommit = undefined;
+    unsubRearm?.();
+    unsubRearm = undefined;
     for (const timer of timers) clearTimeout(timer);
     if (cancelPendingFocusConfirm === stop) cancelPendingFocusConfirm = undefined;
   };
@@ -331,6 +378,9 @@ export function focusHostWithRetry(
   cancelPendingFocusConfirm = stop;
   if (initialTag !== null && !committedFocusableTags.has(initialTag) && !detachedFocusableTags.has(initialTag)) {
     unsubCommit = awaitFocusableTagCommit(initialTag, attempt);
+  }
+  if (initialTag !== null && !detachedFocusableTags.has(initialTag)) {
+    unsubRearm = awaitFocusableTagRearm(initialTag, attempt);
   }
   delays.forEach((delay, index) => {
     const isLast = index === delays.length - 1;
@@ -362,6 +412,28 @@ type Scope = {
 };
 
 const ScopeContext = createContext<Scope | null>(null);
+
+/**
+ * Hierarchical post-commit focusability re-arm context for Volta.
+ *
+ * Volta evaluates whether a native view can take focus only when that view's own `focusable` prop
+ * is applied, against its ancestor `TVFocusGuideView` states at that exact moment, and never
+ * re-evaluates descendants when an ancestor guide later becomes `focusable={true}`. When a guide
+ * unblocks (or mounts into a settled tree), it commits `focusable={true}` first and then increments
+ * its `wave` so direct child guides re-arm (`false -> true`) before propagating to leaf Pressables.
+ */
+export type RearmScope = Readonly<{
+  wave: number;
+  isSettled(): boolean;
+  addTag(tag: number): void;
+  removeTag(tag: number): void;
+}>;
+
+const RearmScopeContext = createContext<RearmScope | null>(null);
+
+export function useRearmScope(): RearmScope | null {
+  return useContext(RearmScopeContext);
+}
 
 /** The control that has focus, as far as its own focus and blur events tell. */
 let holder: Member | null = null;
@@ -439,6 +511,104 @@ export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = k
     return true;
   }
   return true;
+}
+
+/**
+ * Schedules a settled focus-loss safety net after directional/select key-downs without ever running
+ * `recoverLostFocus()` synchronously mid-move. Volta briefly reports no focused tag (`-1`/undefined)
+ * while native focus traversal is in flight; reading synchronously on key-down misinterprets a live
+ * move as lost focus and pulls focus back to the previous element.
+ *
+ * Recovery triggers only when native focus remains missing or stale across two consecutive delayed
+ * reads (250 ms and 400 ms after the key), and cancels immediately if another key arrives or focus
+ * lands in the meantime.
+ */
+export const SETTLED_RECOVERY_FIRST_DELAY_MS = 250;
+export const SETTLED_RECOVERY_SECOND_DELAY_MS = 400;
+
+type SettledTimerHandle = ReturnType<typeof setTimeout>;
+
+export function createSettledFocusRecovery(options?: Readonly<{
+  firstDelayMs?: number;
+  secondDelayMs?: number;
+  getManager?: () => KeplerFocusManagerLike | undefined;
+  recover?: (manager?: KeplerFocusManagerLike) => boolean;
+  setTimer?: (fn: () => void, ms: number) => SettledTimerHandle;
+  clearTimer?: (handle: SettledTimerHandle) => void;
+}>): {onKey(isRecoveryKey: boolean): void; cancel(): void} {
+  const firstDelay = options?.firstDelayMs ?? SETTLED_RECOVERY_FIRST_DELAY_MS;
+  const secondDelay = options?.secondDelayMs ?? SETTLED_RECOVERY_SECOND_DELAY_MS;
+  const secondGap = Math.max(0, secondDelay - firstDelay);
+  const getManager = options?.getManager ?? keplerFocusManager;
+  const recover = options?.recover ?? recoverLostFocus;
+  const setTimer: (fn: () => void, ms: number) => SettledTimerHandle =
+    options?.setTimer ?? ((fn, ms) => setTimeout(fn, ms) as SettledTimerHandle);
+  const clearTimer: (handle: SettledTimerHandle) => void =
+    options?.clearTimer ?? (handle => clearTimeout(handle));
+  let timer: SettledTimerHandle | undefined;
+  let generation = 0;
+
+  const isFocusMissingOrStale = (manager: KeplerFocusManagerLike | undefined): boolean => {
+    if (keyboardHasBack()) return false;
+    if (typeof manager?.getFocused !== 'function') return false;
+    try {
+      const focused = manager.getFocused();
+      return focused === undefined || isStaleFocusableTag(focused);
+    } catch {
+      return false;
+    }
+  };
+
+  const cancel = () => {
+    generation++;
+    if (timer !== undefined) {
+      clearTimer(timer);
+      timer = undefined;
+    }
+  };
+
+  const onFocusLanded = () => {
+    if (holder !== null) cancel();
+  };
+
+  const arm = () => {
+    cancel();
+    const token = generation;
+    watchers.add(onFocusLanded);
+    timer = setTimer(() => {
+      timer = undefined;
+      if (token !== generation) {
+        watchers.delete(onFocusLanded);
+        return;
+      }
+      const manager = getManager();
+      if (!isFocusMissingOrStale(manager)) {
+        watchers.delete(onFocusLanded);
+        return;
+      }
+      timer = setTimer(() => {
+        timer = undefined;
+        watchers.delete(onFocusLanded);
+        if (token !== generation) return;
+        const latestManager = getManager();
+        if (isFocusMissingOrStale(latestManager)) recover(latestManager);
+      }, secondGap);
+      (timer as {unref?: () => void}).unref?.();
+    }, firstDelay);
+    (timer as {unref?: () => void}).unref?.();
+  };
+
+  return {
+    onKey(isRecoveryKey: boolean) {
+      cancel();
+      watchers.delete(onFocusLanded);
+      if (isRecoveryKey) arm();
+    },
+    cancel() {
+      cancel();
+      watchers.delete(onFocusLanded);
+    },
+  };
 }
 
 /** Registers a live member for focus-loss recovery tests/lifecycle. */
@@ -603,11 +773,98 @@ export function nextManagedDestination(
 const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; managing: boolean; imperativeDestinations: readonly Destination[] | null}>(
   function Remembering({reachable, managing, imperativeDestinations, ...props}, ref) {
   const parent = useContext(ScopeContext);
+  const parentRearm = useContext(RearmScopeContext);
+  const parentWave = parentRearm?.wave ?? 0;
   const members = useRef(new Set<Member>());
+  const guideNode = useRef<GuideNode | null>(null);
+  const descendantTags = useRef(new Set<number>());
   // The controls that had focus here, latest first.
   const history = useRef<Member[]>([]);
   const destinationMember = useRef<Member | null>(null);
   const [destination, setDestination] = useState<unknown>(null);
+  const [rearming, setRearming] = useState(false);
+  const [childWave, setChildWave] = useState(0);
+  const settledRef = useRef(false);
+  const wasReachable = useRef(false);
+  const lastParentWave = useRef(parentWave);
+  const propagateAfterRearm = useRef(false);
+  const setGuideRef = useCallback((node: GuideNode | null) => {
+    guideNode.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) (ref as {current: GuideNode | null}).current = node;
+  }, [ref]);
+  const addDescendantTag = useCallback((tag: number) => {
+    descendantTags.current.add(tag);
+    parentRearm?.addTag(tag);
+  }, [parentRearm]);
+  const removeDescendantTag = useCallback((tag: number) => {
+    descendantTags.current.delete(tag);
+    parentRearm?.removeTag(tag);
+  }, [parentRearm]);
+  const isSettled = useCallback(() => settledRef.current, []);
+  const containsFocusedDescendant = useCallback((): boolean => {
+    const manager = keplerFocusManager();
+    if (typeof manager?.getFocused !== 'function') return false;
+    let focused: number | undefined;
+    try { focused = manager.getFocused(); } catch { return false; }
+    if (focused === undefined) return false;
+    const ownTag = resolveKeplerTag(guideNode.current);
+    if (ownTag !== null && ownTag === focused) return true;
+    return descendantTags.current.has(focused);
+  }, []);
+  const rearmScope = useMemo<RearmScope>(() => ({
+    wave: childWave,
+    isSettled,
+    addTag: addDescendantTag,
+    removeTag: removeDescendantTag,
+  }), [childWave, isSettled, addDescendantTag, removeDescendantTag]);
+  // Hierarchical top-down post-commit focusability re-arming for Volta:
+  // 1. When a root/settled guide unblocks (`reachable: false -> true`) or mounts focusable,
+  //    wait for its own `focusable=true` commit to flush and then advance `childWave`.
+  // 2. When a child guide receives a new `parentWave` while reachable, pulse `focusable=false`
+  //    for one commit then back to `focusable=true` (skipping the `false` pulse if this guide
+  //    already holds native focus on itself or a descendant so Volta never clears focus), and
+  //    only advance `childWave` AFTER its own `focusable=true` has committed.
+  useEffect(() => {
+    if (!reachable) {
+      settledRef.current = false;
+      wasReachable.current = false;
+      propagateAfterRearm.current = false;
+      lastParentWave.current = parentWave;
+      if (rearming) setRearming(false);
+      return undefined;
+    }
+    if (rearming) {
+      settledRef.current = false;
+      return scheduleAfterCommit(() => setRearming(false));
+    }
+    if (parentWave !== lastParentWave.current) {
+      lastParentWave.current = parentWave;
+      wasReachable.current = true;
+      if (containsFocusedDescendant()) {
+        settledRef.current = true;
+        return scheduleAfterCommit(() => setChildWave(w => w + 1));
+      }
+      settledRef.current = false;
+      propagateAfterRearm.current = true;
+      setRearming(true);
+      return undefined;
+    }
+    if (propagateAfterRearm.current) {
+      propagateAfterRearm.current = false;
+      settledRef.current = true;
+      wasReachable.current = true;
+      return scheduleAfterCommit(() => setChildWave(w => w + 1));
+    }
+    if (!wasReachable.current) {
+      wasReachable.current = true;
+      if (parentRearm && !parentRearm.isSettled()) return undefined;
+      settledRef.current = true;
+      return scheduleAfterCommit(() => setChildWave(w => w + 1));
+    }
+    settledRef.current = true;
+    return undefined;
+  }, [reachable, rearming, parentWave, parentRearm, containsFocusedDescendant]);
   // The control focused most recently that is still in reach and mounted. Failing that, the first
   // mounted control that asks to be where focus starts, or the first mounted one there is.
   const chosen = useCallback((): Member | undefined => {
@@ -783,9 +1040,11 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     imperativeDestinations as GuideProps['destinations'] | null,
   );
   return (
-    <ScopeContext.Provider value={managing ? scope : parent}>
-      <Vega.TVFocusGuideView ref={ref} {...props} destinations={effectiveDestinations} />
-    </ScopeContext.Provider>
+    <RearmScopeContext.Provider value={rearmScope}>
+      <ScopeContext.Provider value={managing ? scope : parent}>
+        <Vega.TVFocusGuideView ref={setGuideRef} {...props} focusable={rearming ? false : props.focusable} destinations={effectiveDestinations} />
+      </ScopeContext.Provider>
+    </RearmScopeContext.Provider>
   );
 });
 
