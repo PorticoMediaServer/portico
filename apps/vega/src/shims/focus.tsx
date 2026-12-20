@@ -283,10 +283,11 @@ function bestLiveMember(): Member | undefined {
  */
 export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): boolean {
   if (keyboardHasBack()) return false;
-  if (typeof manager?.getFocused === 'function') {
-    try {
-      if (manager.getFocused() !== undefined) return false;
-    } catch { /* fall through */ }
+  if (typeof manager?.getFocused !== 'function') return false;
+  try {
+    if (manager.getFocused() !== undefined) return false;
+  } catch {
+    return false;
   }
   hold(null);
   let claimed = false;

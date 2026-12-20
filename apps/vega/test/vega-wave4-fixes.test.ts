@@ -531,3 +531,69 @@ test('P1/P2: mid-play freeze watchdog logs once when armed (never per-tick spam)
   const armedLogs = warnings.filter(line => line.includes('mid-play freeze watchdog armed'));
   assert.equal(armedLogs.length, 1, `expected exactly 1 armed log, got ${armedLogs.length}: ${warnings.join(' | ')}`);
 });
+
+test('P0-1 regression: cancelPendingSeek followed by in-buffer seek restarts the HLS pump', async () => {
+  film(30);
+  const vp = new VideoPlayer();
+  await vp.initialize();
+  const failures: SourceError[] = [];
+  const hls = new HlsSource(vp as never, base + 'index.m3u8', err => failures.push(err));
+  try {
+    await hls.open(0);
+    // Wait until at least s3.m4s (~19-25s) is buffered.
+    await until(() => server.log.some(url => url.endsWith('s3.m4s')), 3000);
+    const beforeBurst = server.log.length;
+    // Burst cancel stops the running pump; then delayed seek lands inside the already-buffered range (10s).
+    hls.cancelPendingSeek(10);
+    await sleep(30);
+    hls.seek(10, true);
+    // Advance element clock near end of initial buffer so restarted pump fetches further segments.
+    vp.currentTime = 20;
+    await until(() => server.log.slice(beforeBurst).some(url => /s([5-9]|1\d)\.m4s$/.test(url)), 3000);
+    assert.equal(failures.length, 0);
+  } finally {
+    hls.close();
+  }
+});
+
+test('P0-2 regression: late seeked event during burst coalesce window does not cancel or fail the queued seek', async () => {
+  film(60);
+  await acquire();
+  await engine.command(command());
+  await until(() => of('ready').length === 1);
+
+  const vp = player();
+  // Wait for initial buffer around 0-30s.
+  await until(() => server.log.some(url => url.endsWith('s4.m4s')), 3000);
+
+  // Seek 1 executes immediately inside the buffer (10s); seek 2 arrives 20ms later (20s) and is coalesced for 180ms.
+  await engine.command(command({pendingSeek: {revision: 1, positionSeconds: 10}}));
+  await sleep(20);
+  await engine.command(command({pendingSeek: {revision: 2, positionSeconds: 20}}));
+  // Simulate a late `seeked` event from seek 1 arriving at 10s inside the 180ms coalesce window.
+  vp.emit('seeked');
+  await until(() => of('seekApplied').some(f => f.seekRevision === 2), 3000);
+
+  assert.equal(of('seekFailed').length, 0, 'late seeked from seek 1 must never emit seekFailed for seek 2');
+  const applied = of('seekApplied').find(f => f.seekRevision === 2)!;
+  assert.ok(Math.abs(applied.position - 20) < 0.5);
+});
+
+test('P1-3 regression: recoverLostFocus returns false when getFocused is missing or throws', () => {
+  let focused = 0;
+  const member: Member = {
+    prefers: true,
+    open: true,
+    live: true,
+    node: () => ({_nativeTag: 42}),
+  };
+  const cleanup = focusShim.registerLiveMember(member);
+  try {
+    assert.equal(focusShim.recoverLostFocus(undefined), false);
+    assert.equal(focusShim.recoverLostFocus({focus: () => { focused++; }}), false);
+    assert.equal(focusShim.recoverLostFocus({getFocused: () => { throw new Error('boom'); }, focus: () => { focused++; }}), false);
+    assert.equal(focused, 0);
+  } finally {
+    cleanup();
+  }
+});

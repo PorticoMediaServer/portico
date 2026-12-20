@@ -995,6 +995,9 @@ export class HlsSource {
     if (this.live) return this.seekLive(position, immediate);
     this.target = position;
     if (!this.cohortRemoving && this.tracks.some(track => this.covered(track, position)) && this.tracks.every(track => this.positioned(track, position))) {
+      // If `cancelPendingSeek()` aborted the running pump during a seek burst and the final target
+      // stayed inside the buffered range, restart the loader loop so playback does not run dry.
+      if (!this.pumpRuns.has(this.generation)) this.startPump(this.generation);
       return this.elementTime(position);
     }
     const now = this.now();
@@ -1032,7 +1035,10 @@ export class HlsSource {
     this.arrival?.reject(new SourceError(false, 'superseded'));
     this.arrival = undefined;
     const held = this.placed.find(entry => entry.dateMs !== undefined && dateMs >= entry.dateMs && dateMs < entry.dateMs + (entry.end - entry.start) * 1000);
-    if (held && !this.cohortRemoving) return Promise.resolve(held.start + (dateMs - held.dateMs!) / 1000);
+    if (held && !this.cohortRemoving) {
+      if (!this.pumpRuns.has(this.generation)) this.startPump(this.generation);
+      return Promise.resolve(held.start + (dateMs - held.dateMs!) / 1000);
+    }
     const now = this.now();
     const isBurst = !immediate && now - this.lastSeekAt < SEEK_BURST_WINDOW_MS;
     this.lastSeekAt = now;

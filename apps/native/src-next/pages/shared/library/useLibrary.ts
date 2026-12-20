@@ -305,6 +305,7 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
   // When Jump to targets an index that stays inside the mounted window (e.g. smaller libraries), briefly switch entryPolicy
   // to 'entry' so Left from the A–Z bar lands on the jumped-to card instead of an earlier remembered card.
   const [jumpedIndex, setJumpedIndex] = useState<number>();
+  useEffect(() => { setJumpedIndex(undefined); }, [source.queryRevision, source.tab.id]);
   const jumpedEntry = jumpedIndex !== undefined ? grid.collection.itemAt(jumpedIndex) : undefined;
   const jumpedKey = jumpedEntry && nativeLibraryEntryKey(jumpedEntry);
   const inView = !restore && grid.range.first > 0 ? grid.collection.itemAt(grid.range.first) : undefined;

@@ -121,8 +121,8 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <TVRow><Animated.ScrollView ref={anchor.scrollRef} horizontal testID={testID} style={[style, focusRoom ? {marginTop: -topRoom, marginBottom: -bottomRoom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} showsHorizontalScrollIndicator={false}
-    scrollEnabled={theme.isTV && (Platform?.OS === 'android' || Platform?.OS === 'kepler') ? false : undefined}
-    focusable={theme.isTV && (Platform?.OS === 'android' || Platform?.OS === 'kepler') ? false : undefined}
+    scrollEnabled={theme.isTV && (Platform?.OS as string | undefined) === 'kepler' ? false : undefined}
+    focusable={theme.isTV && (Platform?.OS as string | undefined) === 'kepler' ? false : undefined}
     onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={onScroll} scrollEventThrottle={16}
     onScrollBeginDrag={anchor.stop} onTouchStart={anchor.stop} scrollAnimationEnabled={false} removeClippedSubviews={false}>
     <View style={{width: extent, height: itemHeight + topRoom + bottomRoom}}>
