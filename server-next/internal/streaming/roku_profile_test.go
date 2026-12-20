@@ -60,9 +60,9 @@ func TestRokuDeclaredDocumentPlansItsCeiling(t *testing.T) {
 		t.Fatalf("Dolby Vision 8.1 was not honestly reduced to HDR10 for this model: %+v", info)
 	}
 
-	// Profile 9 rides AVC (`dvav.09`), which this document declares.
+	// Profile 9 rides 8-bit AVC (`dvav.09`), which this document declares.
 	p9 := avcDetail
-	p9.BitDepth = 10
+	p9.BitDepth = 8
 	p9.DynamicRange, p9.DolbyVisionProfile, p9.CodecTag = mediafacts.RangeDolbyVision, 9, "dvav"
 	if plan9 := plan(videoSource("mkv", "h264", p9, atmos)); plan9.Strategy != DeliveryOriginal {
 		t.Fatalf("Dolby Vision 9 on AVC did not play as it is: %+v", plan9)

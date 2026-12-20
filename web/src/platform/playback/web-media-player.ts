@@ -22,6 +22,7 @@
  * - Everything DOM- or hls.js-shaped is behind small interfaces so the port is tested with fakes.
  */
 import {airPlaySources, wirelessPlayback, type AirPlaySource} from './airplay.ts';
+import {probeMediaStatus, type MediaProbeInit, type MediaProbeResponse} from '@core/playback-v1/http.ts';
 import type {MediaPlayer, PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '@core/playback-v1/index.ts';
 import {channelMediaTime, channelSourceTime, type DatedFragment} from '@core/playback/channel-clock.ts';
 
@@ -51,7 +52,9 @@ export type VideoLike = {
   canPlayType(type: string): string;
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
-  getVideoPlaybackQuality?(): {droppedVideoFrames: number};
+  readonly videoWidth?: number;
+  readonly webkitDecodedFrameCount?: number;
+  getVideoPlaybackQuality?(): {droppedVideoFrames: number; totalVideoFrames?: number};
   getStartDate?(): Date;
 };
 
@@ -118,6 +121,9 @@ export type WebPlayerTimers = Readonly<{
   clearTicker?: (ticker: unknown) => void;
 }>;
 
+export type ProbeFetchResponse = MediaProbeResponse;
+export type ProbeFetch = (url: string, init: MediaProbeInit) => Promise<ProbeFetchResponse>;
+
 export type WebMediaPlayerOptions = Readonly<{
   /** Loads hls.js on first use (a dynamic import in the app). */
   loadHls?: () => Promise<HlsModule>;
@@ -133,16 +139,22 @@ export type WebMediaPlayerOptions = Readonly<{
   /** Where the picture is shown, when not in the page. */
   externalRoute?: () => PlayerObservation['externalRoute'];
   timers?: WebPlayerTimers;
+  /** Bounded HTTP probe used to disambiguate first-load HTMLMediaError code 4 (defaults to global `fetch`). */
+  probeFetch?: ProbeFetch;
   /** A download that receives nothing for this long is restarted. */
   silentMs?: number;
   /** Playback is given up after this long with an empty buffer and no sign of life. */
   giveUpMs?: number;
+  /** Native playback with buffered media whose clock or decoded video frames stop advancing for this long fails with `stalled_without_data`. */
+  frozenMs?: number;
 }>;
 
 const REFUSED = [401, 403, 404, 410];
 const DIRECT_LANDING_SECONDS = 2.5;
 const STREAM_LANDING_SECONDS = 4.0;
 const SEEK_COALESCE_MS = 50;
+const CODE4_PROBE_TIMEOUT_MS = 3_000;
+const FROZEN_PICTURE_MS = 10_000;
 /** What a browser lets one source buffer hold is on the order of 150 MB; small devices far less. */
 const BUFFER_BUDGET_BYTES = 120 * 1024 * 1024, SMALL_BUFFER_BUDGET_BYTES = 40 * 1024 * 1024;
 
@@ -171,6 +183,7 @@ export class WebMediaPlayer implements MediaPlayer {
   private readonly clearTimer: (timer: unknown) => void;
   private readonly silentMs: number;
   private readonly giveUpMs: number;
+  private readonly frozenMs: number;
   private handlers: [string, () => void][] = [];
   private ticker?: unknown;
   private generation = 0;
@@ -194,13 +207,19 @@ export class WebMediaPlayer implements MediaPlayer {
   private started = false;
   private rate = 1;
   private mediaRecoveries = 0;
+  private totalMediaRecoveries = 0;
+  private code4Reprobed = false;
   /** hls.js recovery detaches src and calls load(), which queues one internal pause.
    * Consume it only for this engine/load; metadata/readiness closes the reset window. */
   private mediaRecoveryPause?: {engine: HlsLike; serial: number};
   /** This load has been handed to the browser's own HLS player. */
   private handedToNative = false;
   private recoveredAtMs = 0;
+  private recoveredAtPositionMs = 0;
   private recovery?: Recovery;
+  private errorProbe?: {serial: number; abort?: AbortController; timer?: unknown};
+  private freezeTimeAnchor?: {at: number; time: number};
+  private freezeFrameAnchor?: {at: number; frames: number};
   private starved = false;
   private loading?: HlsFragmentLike;
   private loadedBytes = 0;
@@ -221,6 +240,7 @@ export class WebMediaPlayer implements MediaPlayer {
     this.clearTimer = t.clearTimer ?? (timer => clearTimeout(timer as ReturnType<typeof setTimeout>));
     this.silentMs = options.silentMs ?? 20_000;
     this.giveUpMs = options.giveUpMs ?? 90_000;
+    this.frozenMs = options.frozenMs ?? FROZEN_PICTURE_MS;
     const on = (type: string, fn: () => void) => { video.addEventListener(type, fn); this.handlers.push([type, fn]); };
     on('webkitcurrentplaybacktargetiswirelesschanged', () => this.wirelessChanged());
     on('playing', () => this.onPlaying());
@@ -252,6 +272,10 @@ export class WebMediaPlayer implements MediaPlayer {
     this.suspended = false;
     this.subtitle = null;
     this.mediaRecoveries = 0;
+    this.totalMediaRecoveries = 0;
+    this.code4Reprobed = false;
+    this.recoveredAtMs = 0;
+    this.recoveredAtPositionMs = 0;
     this.handedToNative = false;
     this.started = false;
     this.settledMs = Math.max(0, source.startPositionMs);
@@ -275,6 +299,7 @@ export class WebMediaPlayer implements MediaPlayer {
   seek(positionMs: number): void {
     if (!this.active()) return;
     const clamped = Math.max(0, positionMs);
+    this.clearFreezeWatch();
     const inFlight = !!this.target?.assigned && this.video.seeking;
     this.target = {ms: clamped, assigned: false, start: false};
     if (inFlight) {
@@ -432,6 +457,8 @@ export class WebMediaPlayer implements MediaPlayer {
   private open(startMs: number) {
     const source = this.source!;
     const serial = ++this.loadSerial;
+    this.abortErrorProbe();
+    this.clearFreezeWatch();
     this.mediaRecoveryPause = undefined;
     this.started = false;
     // Opening a request is not evidence that the server is answering. Keep the
@@ -637,7 +664,7 @@ export class WebMediaPlayer implements MediaPlayer {
     if (!this.target && !this.video.seeking && this.video.readyState >= 1) {
       const o = this.observed();
       if (o !== null && Number.isFinite(o)) {
-        if (Math.abs(o * 1000 - this.settledMs) > 1000 && this.now() - this.recoveredAtMs > 5000) this.mediaRecoveries = 0;
+        if (this.mediaRecoveries > 0 && Math.abs(o * 1000 - this.recoveredAtPositionMs) > 5000 && this.now() - this.recoveredAtMs > 5000) this.mediaRecoveries = 0;
         this.settledMs = o * 1000;
         this.started = true;
       }
@@ -713,6 +740,7 @@ export class WebMediaPlayer implements MediaPlayer {
     if (this.completed() || this.video.error) return;
     const was = this.state;
     if (was === 'loading' || was === 'error' || was === 'ended' || was === 'idle') return;
+    this.clearFreezeWatch();
     this.setState('paused');
     // Paused while this port meant it to play, with nothing of its own under way: the viewer did
     // it from somewhere this page does not see (a media key, Picture in Picture, a headset).
@@ -724,6 +752,7 @@ export class WebMediaPlayer implements MediaPlayer {
 
   private onWaiting() {
     if (!this.active() || this.suspended) return;
+    this.clearFreezeWatch();
     if (this.state === 'playing') this.setState('buffering');
     if (!this.wantPlaying || this.video.seeking || this.target || !this.started) return;
     const at = this.now();
@@ -767,9 +796,14 @@ export class WebMediaPlayer implements MediaPlayer {
   private watch() {
     const at = this.now(), v = this.video;
     const wanting = this.wantPlaying || !!this.target || this.state === 'loading';
-    if (!wanting || this.state === 'error' || this.state === 'ended' || this.completed()) return;
+    if (!wanting || this.state === 'error' || this.state === 'ended' || this.completed()) { this.clearFreezeWatch(); return; }
     const empty = v.readyState < 3 && this.bufferedAhead() < 0.5;
-    if (!empty) { this.waitingSince = 0; return; }
+    if (!empty) {
+      this.waitingSince = 0;
+      this.watchFrozen(at);
+      return;
+    }
+    this.clearFreezeWatch();
     if (this.recovery) return;
     // A download in hand that has received nothing for a while is a dead transfer, not a slow one.
     if (this.hls && this.loading && at - Math.max(this.bytesAt, this.loadingAt) > this.silentMs) {
@@ -783,6 +817,46 @@ export class WebMediaPlayer implements MediaPlayer {
       const engine = this.hls;
       this.waitingSince = at;
       this.recover(() => { if (engine) { if (this.hls === engine) engine.startLoad(this.resumeSeconds()); } else this.reopen(); }, 'network_error');
+    }
+  }
+
+  private clearFreezeWatch() {
+    this.freezeTimeAnchor = undefined;
+    this.freezeFrameAnchor = undefined;
+  }
+
+  private decodedFrames(): number | undefined {
+    const q = this.video.getVideoPlaybackQuality?.();
+    if (typeof q?.totalVideoFrames === 'number' && Number.isFinite(q.totalVideoFrames)) return q.totalVideoFrames;
+    if (typeof this.video.webkitDecodedFrameCount === 'number' && Number.isFinite(this.video.webkitDecodedFrameCount)) return this.video.webkitDecodedFrameCount;
+    return undefined;
+  }
+
+  /** Detect a stalled/frozen decoder on the native `<video>` path when buffered media is present. */
+  private watchFrozen(at: number) {
+    const v = this.video;
+    const remoteState = (v as {remote?: {state?: string}}).remote?.state;
+    if (this.hls || !this.started || this.target || this.recovery || !this.wantPlaying || v.paused || v.seeking || wirelessPlayback(v) || this.receiver || remoteState === 'connected' || this.bufferedAhead() < 1.0) {
+      this.clearFreezeWatch();
+      return;
+    }
+    const time = v.currentTime;
+    if (!Number.isFinite(time)) { this.clearFreezeWatch(); return; }
+    if (!this.freezeTimeAnchor || Math.abs(time - this.freezeTimeAnchor.time) > 0.05) this.freezeTimeAnchor = {at, time};
+    else if (at - this.freezeTimeAnchor.at >= this.frozenMs) {
+      this.clearFreezeWatch();
+      this.fail('stalled_without_data', 'buffered playback stalled');
+      return;
+    }
+    const frames = this.decodedFrames();
+    const hasVideo = frames !== undefined && (frames > 0 || (v.videoWidth ?? 0) > 0);
+    // Browsers intentionally pause video frame decode in background tabs while audio continues.
+    const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    if (!hasVideo || !visible) { this.freezeFrameAnchor = undefined; return; }
+    if (!this.freezeFrameAnchor || frames !== this.freezeFrameAnchor.frames) this.freezeFrameAnchor = {at, frames};
+    else if (at - this.freezeFrameAnchor.at >= this.frozenMs) {
+      this.clearFreezeWatch();
+      this.fail('stalled_without_data', 'video frames frozen');
     }
   }
 
@@ -867,12 +941,14 @@ export class WebMediaPlayer implements MediaPlayer {
     }
     // Codecs MediaSource will not take, or a decoding error two recoveries did not cure: the
     // browser's own HLS player may still play the stream, and is tried before anything is reported.
-    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && (this.mediaRecoveries >= 2 || /incompatiblecodecs/i.test(String(data.details ?? ''))) && this.handToNative()) return;
-    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.mediaRecoveries < 2) {
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && (this.mediaRecoveries >= 2 || this.totalMediaRecoveries >= 6 || /incompatiblecodecs/i.test(String(data.details ?? ''))) && this.handToNative()) return;
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.mediaRecoveries < 2 && this.totalMediaRecoveries < 6) {
+      this.totalMediaRecoveries++;
       // The second attempt also swaps the audio codec hint, which rescues a stream whose AAC
       // profile the browser's demuxer guessed wrong.
       if (this.mediaRecoveries++ === 1) engine.swapAudioCodec();
       this.recoveredAtMs = this.now();
+      this.recoveredAtPositionMs = this.settledMs;
       this.mediaRecoveryPause = !this.video.paused ? {engine, serial: this.loadSerial} : undefined;
       try {
         engine.recoverMediaError();
@@ -899,16 +975,78 @@ export class WebMediaPlayer implements MediaPlayer {
     if (!this.active() || this.suspended || this.hls) return;
     if (wirelessPlayback(this.video) && !this.receiver) {this.awaitingReceiver = true;this.setState('loading');return;}
     const code = this.video.error?.code;
+    const detail = String(this.video.error?.message ?? '').slice(0, 120);
     // A browser reports an unreachable server as a network error, or as "source not supported"
     // when the reload itself gets no answer. Media that has already played did not become
     // unsupported, so both mean "try again", quietly, from where playback was.
-    if (code === 2 || (code === 4 && (this.started || this.recovery))) { this.recover(() => this.reopen(), 'network_error'); return; }
-    this.fail(code === 3 ? 'decode_error' : 'source_not_supported', String(this.video.error?.message ?? '').slice(0, 120));
+    if (code === 2 || (code === 4 && this.started)) { this.recover(() => this.reopen(), 'network_error'); return; }
+    if (code === 4 && this.recovery) {
+      if (!this.code4Reprobed) { this.code4Reprobed = true; this.probeCode4(detail); return; }
+      this.recover(() => this.reopen(), 'network_error');
+      return;
+    }
+    if (code === 4) { this.probeCode4(detail); return; }
+    this.fail(code === 3 ? 'decode_error' : 'source_not_supported', detail);
+  }
+
+  /**
+   * HTMLMediaElement reports HTTP 404/410/5xx, expired grants, and unreachable servers as
+   * MEDIA_ERR_SRC_NOT_SUPPORTED (code 4). Perform one bounded HTTP probe before emitting
+   * `source_not_supported` so delivery/network faults never poison a codec route for 7 days.
+   */
+  private probeCode4(detail: string) {
+    const serial = this.loadSerial;
+    if (this.errorProbe?.serial === serial) return;
+    const url = this.video.src || (this.source ? this.resolve(this.source.url) : '');
+    if (!url) { this.fail('source_not_supported', detail); return; }
+    this.abortErrorProbe();
+    const abort = typeof AbortController === 'function' ? new AbortController() : undefined;
+    let settled = false;
+    const probe: {serial: number; abort?: AbortController; timer?: unknown} = {serial, abort};
+    this.errorProbe = probe;
+    const finish = (action: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (probe.timer !== undefined) { this.clearTimer(probe.timer); probe.timer = undefined; }
+      if (this.errorProbe === probe) this.errorProbe = undefined;
+      if (this.disposed || serial !== this.loadSerial || !this.active() || this.suspended || this.hls) return;
+      action();
+    };
+    const retryNetwork = () => {
+      this.bytesAt = 0;
+      this.recover(() => this.reopen(), 'network_error');
+    };
+    probe.timer = this.setTimer(() => {
+      abort?.abort();
+      finish(retryNetwork);
+    }, CODE4_PROBE_TIMEOUT_MS);
+    const isPlaylist = this.source?.mode !== 'direct' || /\.m3u8(?:$|\?)/i.test(url);
+    void probeMediaStatus(url, {isPlaylist, signal: abort?.signal, transport: this.options.probeFetch}).then(
+      status => {
+        finish(() => {
+          if (status === 408 || status === 429 || status >= 500) { retryNetwork(); return; }
+          if (REFUSED.includes(status)) { this.fail('stream_gone', `HTTP ${status}`); return; }
+          if (status === 200 || status === 206) { this.fail(isPlaylist ? 'engine_error' : 'source_not_supported', detail); return; }
+          this.fail('engine_error', detail || `HTTP ${status}`);
+        });
+      },
+      () => { finish(retryNetwork); },
+    );
+  }
+
+  private abortErrorProbe() {
+    const probe = this.errorProbe;
+    if (!probe) return;
+    this.errorProbe = undefined;
+    if (probe.timer !== undefined) this.clearTimer(probe.timer);
+    try { probe.abort?.abort(); } catch { /* ignore abort errors */ }
   }
 
   /** Load the same presentation again where playback was (a native element after a network error). */
   private reopen() {
     if (!this.active() || this.suspended) return;
+    this.abortErrorProbe();
+    this.clearFreezeWatch();
     const at = this.target?.ms ?? this.settledMs;
     this.airPlay?.detach();
     this.hls?.destroy();
@@ -924,6 +1062,8 @@ export class WebMediaPlayer implements MediaPlayer {
   }
 
   private fail(code: string, detail?: string) {
+    this.abortErrorProbe();
+    this.clearFreezeWatch();
     this.mediaRecoveryPause = undefined;
     this.airPlay?.detach();
     this.hls?.destroy();
@@ -939,6 +1079,8 @@ export class WebMediaPlayer implements MediaPlayer {
   }
 
   private teardown() {
+    this.abortErrorProbe();
+    this.clearFreezeWatch();
     this.mediaRecoveryPause = undefined;
     this.loadSerial++;
     this.receiver = undefined;this.receiverPlaying = false;this.awaitingReceiver = false;

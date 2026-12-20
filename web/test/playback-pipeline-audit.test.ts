@@ -190,4 +190,82 @@ test('P2-14: audiobook speed choices expose 0.1x steps and sleep timer fades vol
 test('P1-10: web capability profile honestly reports embeddedAudioTracks: false', () => {
   const source = readFileSync(new URL('../src/platform/playback/client-profile.ts', import.meta.url), 'utf8');
   assert.match(source, /embeddedAudioTracks:\s*false/);
+  assert.match(source, /nativeHlsPolicy:\s*browserNativeHlsPolicy\(\)/);
+});
+
+test('W-9: WebPlayback attempts 1x clean session recovery on stream_gone and bounds repeats to prevent loops', async () => {
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+  const session2 = {...sampleSession, id: 'sess-2', presentation: {...sampleSession.presentation, generation: 1}};
+  const port = fakePort();
+  const web = new WebPlayback({
+    http: {send: async () => ({status: 200, json: sampleSession, headers: new Headers()})} as never,
+    mediaUrl: path => path,
+    createPlayer: () => port,
+  });
+  const service = new PlaybackService(web.transport, {startupTimeoutMs: 5000, seekTimeoutMs: 5000});
+  const recoveries: {sessionId: string; positionSeconds: number}[] = [];
+  let shouldSucceed = true;
+  web.bind(service, {
+    async recoverLease(sessionId: string, positionSeconds: number) {
+      recoveries.push({sessionId, positionSeconds});
+      if (!shouldSucceed) return false;
+      const adopted = web.transport.adopt(session2 as never, 120);
+      await service.adoptQueueSession('item-1', adopted, service.getSnapshot().intentId);
+      return true;
+    },
+  });
+  web.mount({} as never);
+  const adopted = web.transport.adopt(sampleSession as never, 120);
+  await service.adoptQueueSession('item-1', adopted, service.getSnapshot().intentId);
+  assert.equal(service.getSnapshot().session?.id, 'sess-1');
+
+  // First stream_gone on this intent restarts cleanly at the observed position instead of failing.
+  port.emitEvent({type: 'error', observation: {generation: 1, state: 'error', positionMs: 42_000, rate: 1}, code: 'stream_gone', detail: 'HTTP 410'});
+  await settle();
+  assert.deepEqual(recoveries, [{sessionId: 'sess-1', positionSeconds: 42}]);
+  assert.equal(service.getSnapshot().session?.id, 'sess-2');
+  assert.notEqual(service.getSnapshot().phase, 'error');
+
+  // Second stream_gone on the SAME intent does not loop: surfaces stream_gone immediately.
+  port.emitEvent({type: 'error', observation: {generation: 1, state: 'error', positionMs: 42_000, rate: 1}, code: 'stream_gone', detail: 'HTTP 410'});
+  await settle();
+  assert.equal(recoveries.length, 1, 'recovery is strictly bounded to 1x per intent');
+  assert.equal(service.getSnapshot().phase, 'error');
+  assert.equal(service.getSnapshot().error, 'stream_gone');
+
+  // When recoverLease returns false on a fresh intent, stream_gone is surfaced cleanly.
+  shouldSucceed = false;
+  const freshIntent = service.beginQueueIntent('item-2');
+  const session3 = {...sampleSession, id: 'sess-3', itemId: 'item-2'};
+  await service.adoptQueueSession('item-2', web.transport.adopt(session3 as never, 120), freshIntent);
+  port.emitEvent({type: 'error', observation: {generation: 1, state: 'error', positionMs: 15_000, rate: 1}, code: 'stream_gone', detail: 'HTTP 404'});
+  await settle();
+  assert.equal(recoveries.length, 2);
+  assert.equal(service.getSnapshot().phase, 'error');
+  assert.equal(service.getSnapshot().error, 'stream_gone');
+
+  web.dispose();
+  service.leave();
+});
+
+test('W-5: WebPlayback forwards stalled_without_data as its exact contract failure code', async () => {
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+  const sentBodies: unknown[] = [];
+  const port = fakePort();
+  const web = new WebPlayback({
+    http: {send: async (req: {body?: unknown}) => { sentBodies.push(req.body); return {status: 200, json: {...sampleSession, presentation: {...sampleSession.presentation, generation: 2}}, headers: new Headers()}; }} as never,
+    mediaUrl: path => path,
+    createPlayer: () => port,
+  });
+  const service = new PlaybackService(web.transport, {startupTimeoutMs: 5000, seekTimeoutMs: 5000});
+  web.bind(service);
+  web.mount({} as never);
+  await service.adoptQueueSession('item-1', web.transport.adopt(sampleSession as never, 120), service.getSnapshot().intentId);
+  port.emitEvent({type: 'error', observation: {generation: 1, state: 'error', positionMs: 25_000, rate: 1}, code: 'stalled_without_data', detail: 'video frames frozen'});
+  await settle();
+  const failurePatch = sentBodies.find(b => b && typeof b === 'object' && 'failure' in (b as Record<string, unknown>)) as {failure?: {code?: string; detail?: string}} | undefined;
+  assert.equal(failurePatch?.failure?.code, 'stalled_without_data');
+  assert.equal(failurePatch?.failure?.detail, 'video frames frozen');
+  web.dispose();
+  service.leave();
 });

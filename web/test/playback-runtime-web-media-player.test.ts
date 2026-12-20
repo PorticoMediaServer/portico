@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WebMediaPlayer, bufferTargets, type WebPlayerNotice} from '../src/platform/playback/web-media-player.ts';
+import {WebMediaPlayer, bufferTargets, type ProbeFetch, type WebPlayerNotice} from '../src/platform/playback/web-media-player.ts';
 import type {PlayerEvent} from '@core/playback-v1/index.ts';
 /**
  * A media element and an hls.js that do only what a test tells them to, for the web media
@@ -39,7 +39,10 @@ export class FakeVideo implements VideoLike {
   nativeHls = '';
   addEventListener(type: string, fn: () => void) { let s = this.handlers.get(type); if (!s) this.handlers.set(type, s = new Set()); s.add(fn); }
   removeEventListener(type: string, fn: () => void) { this.handlers.get(type)?.delete(fn); }
-  getVideoPlaybackQuality() { return {droppedVideoFrames: 3}; }
+  videoWidth = 0;
+  webkitDecodedFrameCount?: number;
+  totalVideoFrames?: number;
+  getVideoPlaybackQuality() { return {droppedVideoFrames: 3, ...(this.totalVideoFrames !== undefined ? {totalVideoFrames: this.totalVideoFrames} : {})}; }
   fire(type: string) { for (const fn of [...(this.handlers.get(type) ?? [])]) fn(); }
   listenerCount() { let n = 0; for (const s of this.handlers.values()) n += s.size; return n; }
 
@@ -157,11 +160,11 @@ export const settle = async () => { for (let i = 0; i < 12; i++) await new Promi
 const resolveUrl = (u: string) => new URL(u, 'https://portico.test').href;
 const source = (over: Partial<Parameters<WebMediaPlayer['load']>[0]> = {}) => ({url: '/v1/media/grant/1/master.m3u8', generation: 1, mode: 'stream' as const, startPositionMs: 90_000, subtitles: [], autoplay: true, ...over});
 
-function setup(options: {supported?: boolean; subtitles?: {reset(): void; timeline(o: number | null): void}; silentMs?: number; giveUpMs?: number; hls?: boolean} = {}) {
+function setup(options: {supported?: boolean; subtitles?: {reset(): void; timeline(o: number | null): void}; silentMs?: number; giveUpMs?: number; frozenMs?: number; hls?: boolean; probeFetch?: ProbeFetch} = {}) {
   const video = new FakeVideo();
   const clock = manualClock();
   const {Hls, instances, Events} = fakeHls(options.supported ?? true);
-  const player = new WebMediaPlayer(video, {...(options.hls === false ? {} : {loadHls: async () => Hls}), resolveUrl, timers: clock, subtitles: options.subtitles, silentMs: options.silentMs, giveUpMs: options.giveUpMs});
+  const player = new WebMediaPlayer(video, {...(options.hls === false ? {} : {loadHls: async () => Hls}), resolveUrl, timers: clock, subtitles: options.subtitles, silentMs: options.silentMs, giveUpMs: options.giveUpMs, frozenMs: options.frozenMs, probeFetch: options.probeFetch});
   const events: PlayerEvent[] = [], notices: WebPlayerNotice[] = [];
   player.onEvent(e => events.push(e));
   player.onNotice(n => notices.push(n));
@@ -405,10 +408,11 @@ test('direct play: the source is the file, the start position is set once metada
   video.advance(45);
   video.fail(2);
   assert.equal(events.some(e => e.type === 'error'), false);
-  // A file the browser cannot decode is the engine refusing this route.
-  const fresh = setup();
+  // A file the browser cannot decode (HTTP 206 OK, refused by <video>) is the engine refusing this route.
+  const fresh = setup({probeFetch: async () => ({status: 206})});
   fresh.player.load(source({mode: 'direct', url: '/v1/media/grant/2/file.mkv', startPositionMs: 0}));
   fresh.video.fail(4);
+  await settle();
   const refused = fresh.events.find(e => e.type === 'error');
   assert.ok(refused && refused.type === 'error' && refused.code === 'source_not_supported');
   player.dispose();
@@ -586,4 +590,168 @@ test('recovering already paused media never reserves a future user pause', async
     assert.equal(f.player.observe().state, 'paused');
     assert.equal(f.notices.filter(notice => notice.type === 'unsolicited' && notice.state === 'paused').length, 1);
   } finally {f.player.dispose();}
+});
+
+test('W-1: first-load code 4 probes HTTP/network to distinguish delivery faults from unsupported media', async () => {
+  // 1. Direct play 206 OK -> genuine source_not_supported, sends Range: bytes=0-1 & cancels body.
+  let cancelled = false;
+  const requests: {url: string; init?: Parameters<ProbeFetch>[1]}[] = [];
+  const ok = setup({probeFetch: async (url, init) => { requests.push({url, init}); return {status: 206, body: {cancel: () => { cancelled = true; }}}; }});
+  ok.player.load(source({mode: 'direct', url: '/v1/media/grant/1/movie.mkv', startPositionMs: 0}));
+  ok.video.fail(4, 'DEMUXER_ERROR');
+  await settle();
+  assert.equal(requests[0]!.init?.headers?.Range, 'bytes=0-1');
+  assert.equal(requests[0]!.init?.credentials, 'omit');
+  assert.equal(cancelled, true);
+  assert.deepEqual(ok.events.filter(e => e.type === 'error').map(e => e.type === 'error' ? e.code : ''), ['source_not_supported']);
+  ok.player.dispose();
+
+  // 2. Native HLS (.m3u8) uses plain GET without Range; HTTP 410 -> stream_gone (never source_not_supported).
+  const hlsReqs: {url: string; init?: Parameters<ProbeFetch>[1]}[] = [];
+  const gone = setup({hls: false, probeFetch: async (url, init) => { hlsReqs.push({url, init}); return {status: 410}; }});
+  gone.video.nativeHls = 'maybe';
+  gone.player.load(source({mode: 'stream', url: '/v1/media/grant/2/master.m3u8', startPositionMs: 0}));
+  gone.video.fail(4);
+  await settle();
+  assert.equal(hlsReqs[0]!.init?.headers, undefined, 'playlist probe omits Range header');
+  assert.deepEqual(gone.events.filter(e => e.type === 'error').map(e => e.type === 'error' ? e.code : ''), ['stream_gone']);
+  gone.player.dispose();
+
+  // 3. HTTP 403/404 -> stream_gone.
+  for (const status of [401, 403, 404]) {
+    const refused = setup({probeFetch: async () => ({status})});
+    refused.player.load(source({mode: 'direct', url: '/v1/media/grant/3/movie.mp4', startPositionMs: 0}));
+    refused.video.fail(4);
+    await settle();
+    assert.deepEqual(refused.events.filter(e => e.type === 'error').map(e => e.type === 'error' ? e.code : ''), ['stream_gone'], `HTTP ${status}`);
+    refused.player.dispose();
+  }
+
+  // 4. Fetch reject (offline/unreachable) & HTTP 503/500/429/408 -> network_error recovery, never source_not_supported.
+  for (const probeFetch of [
+    async () => { throw new TypeError('Failed to fetch'); },
+    async () => ({status: 503}),
+    async () => ({status: 500}),
+    async () => ({status: 429}),
+    async () => ({status: 408}),
+  ] as ProbeFetch[]) {
+    const net = setup({probeFetch, giveUpMs: 30_000});
+    net.player.load(source({mode: 'direct', url: '/v1/media/grant/4/movie.mp4', startPositionMs: 0}));
+    const initialLoads = net.video.loads;
+    net.video.fail(4);
+    await settle();
+    assert.equal(net.events.some(e => e.type === 'error'), false, 'transient fault enters recovery instead of immediate failure');
+    net.clock.advance(1000);
+    assert.ok(net.video.loads > initialLoads, 'recovery reopens the native element');
+    net.player.dispose();
+  }
+
+  // 5. Probe timeout (3 s) aborts fetch and enters network_error recovery instead of hanging or blaming codec.
+  let aborted = false;
+  const slow = setup({probeFetch: (_url, init) => new Promise(() => { init?.signal?.addEventListener('abort', () => { aborted = true; }); })});
+  slow.player.load(source({mode: 'direct', url: '/v1/media/grant/5/movie.mp4', startPositionMs: 0}));
+  const beforeTimeoutLoads = slow.video.loads;
+  slow.video.fail(4);
+  slow.clock.advance(3_000);
+  await settle();
+  assert.equal(aborted, true);
+  assert.equal(slow.events.some(e => e.type === 'error'), false);
+  slow.clock.advance(1000);
+  assert.ok(slow.video.loads > beforeTimeoutLoads);
+  slow.player.dispose();
+
+  // 6. Stale probe resolving after a new load cannot fail the new presentation.
+  let resolveOld!: (r: {status: number}) => void;
+  const stale = setup({probeFetch: () => new Promise(resolve => { resolveOld = resolve; })});
+  stale.player.load(source({mode: 'direct', url: '/v1/media/grant/6/old.mkv', generation: 1, startPositionMs: 0}));
+  stale.video.fail(4);
+  stale.player.load(source({mode: 'direct', url: '/v1/media/grant/7/new.mp4', generation: 2, startPositionMs: 0}));
+  resolveOld({status: 206});
+  await settle();
+  assert.equal(stale.events.some(e => e.type === 'error'), false);
+  stale.player.dispose();
+});
+
+test('W-4: mediaRecoveries resets after >5 s of healthy forward progress across 250 ms timeupdate ticks', async () => {
+  const {video, clock, instances, player, events} = setup();
+  player.load(source({startPositionMs: 0}));
+  await settle();
+  const hls = instances[0]!;
+  video.ready(10);
+  video.advance(10);
+  // Two transient media errors reach the cap of 2 recoveries.
+  hls.error({fatal: true, type: 'mediaError', details: 'bufferAppendError'});
+  hls.error({fatal: true, type: 'mediaError', details: 'bufferAppendError'});
+  assert.equal(hls.recoveries, 2);
+  assert.equal(events.some(e => e.type === 'error'), false);
+  // Normal 250 ms timeupdate ticks for 6 seconds: settledMs moves in 250 ms increments,
+  // but the recovery anchor stays fixed at 10 s so mediaRecoveries resets cleanly.
+  for (let i = 1; i <= 24; i++) {
+    clock.advance(250);
+    video.advance(10 + i * 0.25);
+  }
+  // A 3rd transient media error later in the sitting recovers instead of emitting 7-day decode_error!
+  hls.error({fatal: true, type: 'mediaError', details: 'bufferAppendError'});
+  assert.equal(hls.recoveries, 3);
+  assert.equal(events.some(e => e.type === 'error'), false);
+  player.dispose();
+});
+
+test('W-5: native frozen-picture watch emits stalled_without_data on frozen frames or frozen clock, never on audio-only or healthy playback', () => {
+  // 1. Video frames frozen while currentTime advances with buffered media.
+  const a = setup({hls: false});
+  a.player.load(source({mode: 'direct', url: '/v1/media/grant/1/movie.mp4', startPositionMs: 0}));
+  a.video.videoWidth = 1920;
+  a.video.totalVideoFrames = 120;
+  a.video.ready(10, 20);
+  a.player.tick();
+  for (let s = 1; s <= 9; s++) { a.clock.advance(1000); a.video.advance(10 + s, 20); a.player.tick(); }
+  assert.equal(a.events.some(e => e.type === 'error'), false, 'under 10 s does not trip');
+  a.clock.advance(1000); a.video.advance(20, 20); a.player.tick();
+  const errA = a.events.find(e => e.type === 'error');
+  assert.ok(errA && errA.type === 'error' && errA.code === 'stalled_without_data');
+  a.player.dispose();
+
+  // 2. webkitDecodedFrameCount fallback frozen for 10 s.
+  const b = setup({hls: false});
+  b.video.getVideoPlaybackQuality = undefined as never;
+  b.video.videoWidth = 1280;
+  b.video.webkitDecodedFrameCount = 45;
+  b.player.load(source({mode: 'direct', url: '/v1/media/grant/2/movie.mp4', startPositionMs: 0}));
+  b.video.ready(5, 20);
+  for (let s = 1; s <= 11; s++) { b.clock.advance(1000); b.video.advance(5 + s, 20); b.player.tick(); }
+  const errB = b.events.find(e => e.type === 'error');
+  assert.ok(errB && errB.type === 'error' && errB.code === 'stalled_without_data');
+  b.player.dispose();
+
+  // 3. Clock frozen with buffered media >= 1 s (no frame counter required).
+  const c = setup({hls: false});
+  c.player.load(source({mode: 'direct', url: '/v1/media/grant/3/movie.mp4', startPositionMs: 0}));
+  c.video.ready(15, 20);
+  for (let s = 1; s <= 11; s++) { c.clock.advance(1000); c.player.tick(); }
+  const errC = c.events.find(e => e.type === 'error');
+  assert.ok(errC && errC.type === 'error' && errC.code === 'stalled_without_data');
+  c.player.dispose();
+
+  // 4. Audio-only playback (videoWidth = 0, totalVideoFrames = 0) advancing normally never false-fails.
+  const d = setup({hls: false});
+  d.video.videoWidth = 0;
+  d.video.totalVideoFrames = 0;
+  d.player.load(source({mode: 'direct', url: '/v1/media/grant/4/song.flac', startPositionMs: 0}));
+  d.video.ready(0, 30);
+  for (let s = 1; s <= 20; s++) { d.clock.advance(1000); d.video.advance(s, 30); d.player.tick(); }
+  assert.equal(d.events.some(e => e.type === 'error'), false, 'audio-only playback must never trip frame-freeze watch');
+  d.player.dispose();
+
+  // 5. Healthy video with advancing frames never false-fails; paused video never false-fails.
+  const e = setup({hls: false});
+  e.video.videoWidth = 1920;
+  e.video.totalVideoFrames = 1;
+  e.player.load(source({mode: 'direct', url: '/v1/media/grant/5/movie.mp4', startPositionMs: 0}));
+  e.video.ready(0, 30);
+  for (let s = 1; s <= 15; s++) { e.clock.advance(1000); e.video.totalVideoFrames += 24; e.video.advance(s, 30); e.player.tick(); }
+  e.player.pause();
+  for (let s = 1; s <= 15; s++) { e.clock.advance(1000); e.player.tick(); }
+  assert.equal(e.events.some(ev => ev.type === 'error'), false);
+  e.player.dispose();
 });

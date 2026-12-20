@@ -1,5 +1,5 @@
 /** The capability document: the one description of what this device can play.
- * A client publishes it with `PUT /v1/me/devices/current/capabilities`; the
+ * A client publishes it with `PUT /v1/devices/current/capabilities`; the
  * server stores it as it is and plans every start and re-plan from it. There is
  * no second document and no translation.
  *
@@ -346,7 +346,7 @@ export function rokuDeclaredProfile(options:{osVersion?:string;model?:string;uhd
  const av1=uhd&&options.av1===true;
  const hdr:DynamicRange[]=uhd?['sdr','hdr10','hlg',...(av1?['hdr10plus'] as DynamicRange[]:[])]:['sdr'];
  const ranges:DynamicRange[]=dolby?[...hdr,'dolby_vision']:hdr;
- const video=[v('h264',{bitDepths:dolby?[8,10]:[8],maxWidth:width,maxHeight:height,maxLevel:uhd?51:42,maxFrameRate:60,dynamicRanges:dolby?['sdr','dolby_vision']:['sdr'],dolbyVisionProfiles:dolby?[9]:[],codecTags:dolby?['avc1','dva1','dvav']:[]})];
+ const video=[v('h264',{bitDepths:[8],maxWidth:width,maxHeight:height,maxLevel:uhd?51:42,maxFrameRate:60,dynamicRanges:dolby?['sdr','dolby_vision']:['sdr'],dolbyVisionProfiles:dolby?[9]:[],codecTags:dolby?['avc1','dva1','dvav']:[]})];
  if(uhd){
   video.push(v('hevc',{bitDepths:[8,10],maxWidth:width,maxHeight:height,maxLevel:153,maxFrameRate:60,dynamicRanges:ranges,dolbyVisionProfiles:dolby?[5]:[],codecTags:dolby?['dvh1','dvhe','hev1','hvc1']:[]}));
   video.push(v('vp9',{bitDepths:[8,10],maxWidth:width,maxHeight:height,maxFrameRate:60,dynamicRanges:hdr.filter(r=>r!=='hdr10plus')}));
@@ -489,6 +489,7 @@ export function withMpvEngine(d:CapabilityDocument,facts:MpvFacts={}):Capability
 
 export type DecodingAnswer={supported:boolean;smooth:boolean;powerEfficient:boolean};
 export type VideoDecodingQuestion={contentType:string;width:number;height:number;bitrate:number;framerate:number;transferFunction?:'srgb'|'pq'|'hlg';colorGamut?:'srgb'|'p3'|'rec2020';hdrMetadataType?:'smpteSt2086'|'smpteSt2094-10'|'smpteSt2094-40'};
+export type AudioDecodingQuestion={contentType:string;channels?:string;bitrate?:number;samplerate?:number};
 
 /** Everything the browser probe asks, as an interface, so it runs under test
  * without a browser and so a webview-based client can answer differently. */
@@ -499,6 +500,13 @@ export type WebProbeEnvironment={
  mediaSourceSupports:((type:string)=>boolean)|null;
  /** `navigator.mediaCapabilities.decodingInfo` for a media-source video configuration. */
  decodingInfo?:(question:VideoDecodingQuestion,type?:'file'|'media-source')=>Promise<DecodingAnswer>;
+ /** `navigator.mediaCapabilities.decodingInfo` for an audio channel configuration. */
+ audioDecodingInfo?:(question:AudioDecodingQuestion,type?:'file'|'media-source')=>Promise<DecodingAnswer>;
+ /** When the browser's own HLS player is used instead of hls.js (`native-hls.ts`).
+  * Absent means never except where there is no MSE (`mediaSourceSupports === null`). */
+ nativeHlsPolicy?:'first'|'fallback'|'never';
+ /** Overall wall-clock budget for async `decodingInfo` calls (defaults to 3000 ms). */
+ probeTimeoutMs?:number;
  /** `matchMedia(query).matches`. */
  matchMedia?:(query:string)=>boolean;
  /** `screen.width/height` multiplied by `devicePixelRatio`. */
@@ -520,12 +528,12 @@ type VideoProbe={codec:string;contentType:string;tenBit?:string;uhd:string;uhdTe
 const videoProbes:VideoProbe[]=[
  {codec:'h264',contentType:mp4('avc1.640028'),tenBit:mp4('avc1.6e0028'),uhd:mp4('avc1.640033'),uhdTenBit:mp4('avc1.6e0033')},
  {codec:'hevc',contentType:mp4('hvc1.1.6.L120.90'),tenBit:mp4('hvc1.2.4.L153.B0'),uhd:mp4('hvc1.1.6.L153.90'),dolbyVision:{5:mp4('dvh1.05.06'),8:mp4('dvh1.08.06')},hdr:true},
- {codec:'av1',contentType:mp4('av01.0.08M.08'),tenBit:mp4('av01.0.12M.10.0.110.09.16.09.0'),uhd:mp4('av01.0.12M.08'),hdr:true},
+ {codec:'av1',contentType:mp4('av01.0.08M.08'),tenBit:mp4('av01.0.12M.10.0.110.09.16.09.0'),uhd:mp4('av01.0.13M.08'),uhdTenBit:mp4('av01.0.13M.10.0.110.09.16.09.0'),hdr:true},
  {codec:'vp9',contentType:'video/webm; codecs="vp09.00.40.08"',tenBit:'video/webm; codecs="vp09.02.40.10"',uhd:'video/webm; codecs="vp09.00.51.08"',uhdTenBit:'video/webm; codecs="vp09.02.51.10"',hdr:true},
 ];
 const audioProbes:{codec:string;mse:string[];element:string[];mp4?:string[];channels:number;objectAudio?:('atmos')[]}[]=[
  {codec:'aac',mse:[mp4Audio('mp4a.40.2')],element:[mp4Audio('mp4a.40.2')],channels:6},
- {codec:'mp3',mse:['audio/mpeg',mp4Audio('mp3')],element:['audio/mpeg'],channels:2},
+ {codec:'mp3',mse:['audio/mpeg',mp4Audio('mp3'),mp4Audio('mp4a.6b'),mp4Audio('mp4a.40.34')],element:['audio/mpeg'],mp4:[mp4Audio('mp3'),mp4Audio('mp4a.6b'),mp4Audio('mp4a.40.34')],channels:2},
  {codec:'ac3',mse:[mp4Audio('ac-3')],element:[mp4Audio('ac-3')],channels:6},
  {codec:'eac3',mse:[mp4Audio('ec-3')],element:[mp4Audio('ec-3')],channels:8},
  {codec:'flac',mse:[mp4Audio('flac'),mp4Audio('fLaC')],element:['audio/flac'],mp4:[mp4Audio('flac'),mp4Audio('fLaC')],channels:6},
@@ -545,20 +553,34 @@ export async function probeWebProfile(env:WebProbeEnvironment):Promise<Capabilit
  const mse=env.mediaSourceSupports;
  const safe=<T>(f:()=>T,fallback:T):T=>{try{return f();}catch{return fallback;}};
  const element=(type:string)=>safe(()=>plays(env.canPlayType(type)),false);
- const source=(type:string)=>mse?safe(()=>mse(type),false):false;
- const ask=async(q:VideoDecodingQuestion,type:'file'|'media-source'='media-source'):Promise<DecodingAnswer|null>=>{
-  if(!env.decodingInfo)return null;
+ const canPlayHls=element('application/vnd.apple.mpegurl');
+ // Align HLS capability probing with the actual native-HLS engine selection policy:
+ // `'first'` (iPhone Safari) plays HLS natively even when ManagedMediaSource exists;
+ // `'never'` (Chromium/Firefox/Android) never hands HLS to `<video>` even if canPlayType answers 'maybe'.
+ const nativeHls=env.nativeHlsPolicy==='never'?false:env.nativeHlsPolicy==='first'||env.nativeHlsPolicy==='fallback'?canPlayHls:!mse&&canPlayHls;
+ const nativeHlsFirst=env.nativeHlsPolicy==='first'?nativeHls:!mse&&nativeHls;
+ const source=(type:string)=>mse&&!nativeHlsFirst?safe(()=>mse(type),false):false;
+ const deadline=Date.now()+(env.probeTimeoutMs??3000);
+ const raceWithBudget=async<T>(work:()=>Promise<T>):Promise<{value:T|null;timedOut:boolean}>=>{
+  const remaining=deadline-Date.now();
+  if(remaining<=0)return {value:null,timedOut:true};
   let timer:ReturnType<typeof setTimeout>|undefined;
-  try{return await Promise.race([env.decodingInfo(q,type),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),1500);})]);}catch{return null;}
+  try{
+   const answer=await Promise.race([work(),new Promise<'timeout'>(resolve=>{timer=setTimeout(()=>resolve('timeout'),Math.min(1500,remaining));})]);
+   if(answer==='timeout')return {value:null,timedOut:true};
+   return {value:answer,timedOut:false};
+  }catch{return {value:null,timedOut:false};}
   finally{clearTimeout(timer);}
  };
+ const ask=(q:VideoDecodingQuestion,type:'file'|'media-source'='media-source'):Promise<{value:DecodingAnswer|null;timedOut:boolean}>=>env.decodingInfo?raceWithBudget(()=>env.decodingInfo!(q,type)):Promise.resolve({value:null,timedOut:false});
+ const askAudio=(q:AudioDecodingQuestion,type:'file'|'media-source'='media-source'):Promise<{value:DecodingAnswer|null;timedOut:boolean}>=>env.audioDecodingInfo?raceWithBudget(()=>env.audioDecodingInfo!(q,type)):Promise.resolve({value:null,timedOut:false});
  const hdrDisplay=safe(()=>env.matchMedia?.('(dynamic-range: high)')??false,false);
- const nativeHls=element('application/vnd.apple.mpegurl');
  const toneMaps=env.tonemapsHdr===true;
+ // Firefox (Gecko) can accept avc1.6e0028 in canPlayType/MSE without real 10-bit H.264 decode.
+ const isGecko=env.identity?.engine==='gecko'||env.identity?.platformVersion==='gecko'||env.identity?.platform==='firefox';
 
  const video:ClientVideoCodec[]=[];
  const direct:string[]=[],fragmented:string[]=[],webm:string[]=[];
- let h264Denied=false;
  for(const probe of videoProbes){
   // HEVC support is a runtime fact on every OS/browser, including Windows. Sample entries
   // are distinct: a positive hev1 answer never grants hvc1 (or the other way round).
@@ -569,45 +591,55 @@ export async function probeWebProfile(env:WebProbeEnvironment):Promise<Capabilit
   if(probe.codec==='hevc')entry.codecTags=types.filter(t=>element(t)||source(t)).map(t=>t.includes('hev1.')?'hev1':'hvc1');
   const tag=probe.codec==='hevc'&&!entry.codecTags!.includes('hvc1')?'hev1':'hvc1';
   const typed=(type:string)=>probe.codec==='hevc'?type.replace('hvc1.',tag+'.'):type;
-  const ten=probe.tenBit&&typed(probe.tenBit);
+  const ten=probe.tenBit&&!(probe.codec==='h264'&&isGecko)?typed(probe.tenBit):undefined;
   if(ten&&(element(ten)||source(ten)))entry.bitDepths=[8,10];
   const transport=inSource?'media-source' as const:'file' as const;
   const limits:ClientVideoLimit[]=[];
-  let answered=false;
+  let answered=false,codecTimedOut=false;
   for(const depth of entry.bitDepths!){
    const base=depth===10?ten!:typed(probe.contentType);
    const uhd=typed(depth===10?probe.uhdTenBit??probe.tenBit!:probe.uhd);
    // Codec level strings must cover the operating point being asked about. No screen-size cap:
-   // a small window can still send 8K to another display, but only a smooth runtime answer grants it.
+   // a small window can still send 8K to another display; >4K (8K) requires powerEfficient decode
+   // while <=4K trusts smooth decode so desktop/Vega software-assisted 4K is not forced to transcode.
    const eight=probe.codec==='hevc'?uhd.replace(/L\d+/, 'L186'):probe.codec==='av1'?uhd.replace(/av01\.0\.\d+M/, 'av01.0.17M'):probe.codec==='vp9'?uhd.replace(/vp09\.(\d+)\.\d+/, 'vp09.$1.62'):uhd.replace(/0028|0033/, '003e');
    const points=[[7680,4320,60,eight],[7680,4320,30,eight],[3840,2160,60,uhd],[3840,2160,30,uhd],[1920,1080,60,base],[1920,1080,30,base],[1280,720,30,base]] as const;
    for(const [width,height,framerate,contentType] of points){
     if(limits.some(l=>l.bitDepths?.includes(depth)&&(l.maxWidth??0)>=width&&(l.maxHeight??0)>=height&&(l.maxFrameRate??0)>=framerate))continue;
-    const answer=await ask({contentType,width,height,framerate,bitrate:Math.round(width*height*framerate*0.12)},transport);
+    const {value:answer,timedOut}=await ask({contentType,width,height,framerate,bitrate:Math.round(width*height*framerate*0.12)},transport);
+    if(timedOut)codecTimedOut=true;
     answered ||= answer!==null;
-    if(answer?.supported&&answer.smooth)limits.push({bitDepths:[depth],maxWidth:width,maxHeight:height,maxFrameRate:framerate});
+    if(answer?.supported&&answer.smooth&&(width<=3840&&height<=2160||answer.powerEfficient))limits.push({bitDepths:[depth],maxWidth:width,maxHeight:height,maxFrameRate:framerate});
    }
   }
-  if(!limits.length&&answered){if(probe.codec==='h264')h264Denied=true;continue;}
-  if(limits.length){
+  if(!limits.length&&answered&&!codecTimedOut){
+   if(probe.codec!=='h264')continue;
+   // Unbreakable H.264 720p30 floor: transient MediaCapabilities smooth:false must never strip
+   // H.264 from the published document and render every title unplayable.
+   entry.bitDepths=[8];entry.maxWidth=1280;entry.maxHeight=720;entry.maxFrameRate=30;
+   entry.limits=[{bitDepths:[8],maxWidth:1280,maxHeight:720,maxFrameRate:30}];
+   entry.evidence='declared';
+  }else if(limits.length){
    entry.bitDepths=[...new Set(limits.flatMap(l=>l.bitDepths!))];
    entry.maxWidth=Math.max(...limits.map(l=>l.maxWidth!));entry.maxHeight=Math.max(...limits.map(l=>l.maxHeight!));entry.maxFrameRate=Math.max(...limits.map(l=>l.maxFrameRate!));entry.limits=limits;
   }else{entry.maxWidth=1920;entry.maxHeight=1080;entry.maxFrameRate=30;}
-  if(probe.hdr&&entry.bitDepths!.includes(10)&&probe.tenBit){
+  if(probe.hdr&&entry.bitDepths!.includes(10)&&ten){
    // What the decoder decodes is stated here; whether the result is shown well is the display's
    // list and the engine's `toneMapsHdr`. A browser that neither has an HDR display nor is known
    // to tone-map well (Firefox, some Windows GPUs) can still say "supported and smooth" for a
    // picture it shows flat and grey, so there the range is not claimed and the server converts.
-   const pq=await ask({contentType:ten!,width:entry.maxWidth!>=3840?3840:1920,height:entry.maxHeight!>=2160?2160:1080,bitrate:25_000_000,framerate:30,transferFunction:'pq',colorGamut:'rec2020',hdrMetadataType:'smpteSt2086'},transport);
+   const pqUhd=entry.maxWidth!>=3840&&entry.maxHeight!>=2160;
+   const pqType=pqUhd?typed(probe.uhdTenBit??probe.tenBit!):ten;
+   const {value:pq}=await ask({contentType:pqType,width:pqUhd?3840:1920,height:pqUhd?2160:1080,bitrate:pqUhd?25_000_000:15_000_000,framerate:30,transferFunction:'pq',colorGamut:'rec2020',hdrMetadataType:'smpteSt2086'},transport);
    if(pq?.supported&&pq.smooth&&(hdrDisplay||toneMaps))entry.dynamicRanges=['sdr','hdr10'];
-   const hlg=await ask({contentType:ten!,width:1920,height:1080,bitrate:15_000_000,framerate:30,transferFunction:'hlg',colorGamut:'rec2020'},transport);
+   const {value:hlg}=await ask({contentType:ten,width:1920,height:1080,bitrate:15_000_000,framerate:30,transferFunction:'hlg',colorGamut:'rec2020'},transport);
    if(hlg?.supported&&hlg.smooth&&entry.dynamicRanges!.includes('hdr10'))entry.dynamicRanges=[...entry.dynamicRanges!,'hlg'];
   }
   if(probe.dolbyVision&&hdrDisplay){
    const profiles:number[]=[];
    for(const [profile,type] of Object.entries(probe.dolbyVision)){
     if(!element(type)&&!source(type))continue;
-    const report=await ask({contentType:type,width:1920,height:1080,framerate:30,bitrate:15_000_000,transferFunction:'pq',colorGamut:'rec2020'},source(type)?'media-source':'file');
+    const {value:report}=await ask({contentType:type,width:1920,height:1080,framerate:30,bitrate:15_000_000,transferFunction:'pq',colorGamut:'rec2020'},source(type)?'media-source':'file');
     // A MIME answer alone may mean only the HDR10 base layer. Require a matching runtime report.
     if(report?.supported&&report.smooth)profiles.push(Number(profile));
    }
@@ -615,11 +647,11 @@ export async function probeWebProfile(env:WebProbeEnvironment):Promise<Capabilit
   }
   video.push(entry);
   if(probe.codec==='vp9'){if(inElement)webm.push('vp9');}
-  else{if(inElement)direct.push(probe.codec);if(inSource||nativeHls&&(probe.codec==='h264'||probe.codec==='hevc'))fragmented.push(probe.codec);}
+  else{if(inElement)direct.push(probe.codec);if(inSource||nativeHls&&inElement&&(probe.codec==='h264'||probe.codec==='hevc'))fragmented.push(probe.codec);}
   if(probe.codec==='av1'&&element('video/webm; codecs="av01.0.08M.08"'))webm.push('av1');
  }
  const floor=document.engines.native;
- if(!h264Denied&&!video.some(x=>x.codec==='h264'))video.unshift(floor.video![0]!);
+ if(!video.some(x=>x.codec==='h264'))video.unshift(floor.video![0]!);
 
  const outputChannels=Number.isSafeInteger(env.audioOutputChannels)&&env.audioOutputChannels!>0?Math.min(8,env.audioOutputChannels!):2;
  const audio:ClientAudioCodec[]=[],directAudio:string[]=[],mp4DirectAudio:string[]=[],sourceAudio:string[]=[],tsAudio:string[]=[];
@@ -629,8 +661,25 @@ export async function probeWebProfile(env:WebProbeEnvironment):Promise<Capabilit
   // MP4 sample entries. Direct files and MSE each need their own MP4 answer.
   const inMp4Element=probe.mp4?probe.mp4.some(element):inElement;
   const inMp4Source=probe.mp4?probe.mp4.some(source):inSource;
-  if(!inElement&&!inSource&&!inMp4Element&&!(probe.codec==='aac'||probe.codec==='mp3'))continue;
-  audio.push({codec:probe.codec,maxChannels:probe.channels,evidence:inElement||inSource||inMp4Element?'probed':'declared',...(probe.objectAudio&&(inElement||inSource)?{objectAudio:probe.objectAudio}:{})});
+  const codecDetected=inElement||inSource||inMp4Element;
+  if(!codecDetected&&!(probe.codec==='aac'||probe.codec==='mp3'))continue;
+  let maxChannels=probe.channels;
+  let channelsProbed=false;
+  if(codecDetected&&env.audioDecodingInfo){
+   const contentType=probe.mse.find(source)??probe.mp4?.find(element)??probe.element.find(element);
+   if(contentType){
+    const audioTransport=inSource?'media-source' as const:'file' as const;
+    const tiers=probe.channels>=8?[8,6,2]:probe.channels>=6?[6,2]:[2];
+    let audioAnswered=false;
+    for(const ch of tiers){
+     const {value:answer}=await askAudio({contentType,channels:String(ch),samplerate:48000,bitrate:ch>=6?384_000:128_000},audioTransport);
+     if(answer!==null)audioAnswered=true;
+     if(answer?.supported){maxChannels=ch;channelsProbed=true;break;}
+    }
+    if(audioAnswered&&!channelsProbed)maxChannels=2;
+   }
+  }
+  audio.push({codec:probe.codec,maxChannels,evidence:codecDetected?'probed':'declared',...(probe.objectAudio&&(inElement||inSource)?{objectAudio:probe.objectAudio}:{})});
   if(inElement||probe.codec==='aac'||probe.codec==='mp3')directAudio.push(probe.codec);
   if((inMp4Element||probe.codec==='aac'||probe.codec==='mp3')&&['aac','mp3','ac3','eac3','flac','opus','alac'].includes(probe.codec))mp4DirectAudio.push(probe.codec);
   if(inMp4Source)sourceAudio.push(probe.codec);
@@ -645,7 +694,7 @@ export async function probeWebProfile(env:WebProbeEnvironment):Promise<Capabilit
  transports.push(audioFiles(directAudio.filter(x=>fileContainers[x]),containers));
  if(mse||nativeHls){
   transports.push({transport:'hls_ts',containers:['mpegts'],video:['h264'],audio:tsAudio});
-  const fmp4Audio=nativeHls&&!mse?mp4DirectAudio.filter(x=>x!=='opus'):sourceAudio.filter(x=>x!=='vorbis'&&x!=='pcm');
+  const fmp4Audio=nativeHlsFirst?mp4DirectAudio.filter(x=>x!=='opus'):sourceAudio.filter(x=>x!=='vorbis'&&x!=='pcm');
   transports.push({transport:'hls_fmp4',containers:['fmp4'],video:fragmented.length?fragmented:['h264'],audio:fmp4Audio.length?fmp4Audio:['aac']});
  }
  const probed:CapabilityDocument={

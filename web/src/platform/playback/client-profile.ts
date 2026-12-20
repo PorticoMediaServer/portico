@@ -2,6 +2,7 @@ import {playbackEnvironment} from './environment';
 import {configureDestination} from './audio/output';
 import {browserConfigCheck, probeAudioDecode} from './audio/capabilities';
 import {probeWebProfile, withViewerSettings, type CapabilityDocument, type DecodingAnswer, type WebProbeEnvironment} from '@core/client-profile.ts';
+import {browserNativeHlsPolicy} from './native-hls.ts';
 import {currentPlaybackFixes, onPlaybackFixesChanged} from './playback-fixes';
 import {CapabilityPublisher} from '@core/playback-v1/options.ts';
 import {localV1Http} from '@core/playback-v1/local-http.ts';
@@ -33,6 +34,11 @@ function outputChannels(): number | undefined {
   } catch { return undefined; }
 }
 
+/** Whether this browser engine reliably tone-maps HDR onto an SDR display (Apple WebKit and macOS Blink; never Linux WebKitGTK). */
+export function browserTonemapsHdr(browser: Readonly<{engine: string; os: string}>): boolean {
+  return (browser.engine === 'webkit' && (browser.os === 'macos' || browser.os === 'ios')) || (browser.engine === 'blink' && browser.os === 'macos');
+}
+
 function environment(): WebProbeEnvironment {
   const element = document.createElement('video');
   // Safari on iPhone has ManagedMediaSource and no MediaSource.
@@ -48,13 +54,20 @@ function environment(): WebProbeEnvironment {
           return {supported: answer.supported, smooth: answer.smooth, powerEfficient: answer.powerEfficient} satisfies DecodingAnswer;
         }
       : undefined,
+    audioDecodingInfo: capabilities?.decodingInfo
+      ? async (question, type = 'media-source') => {
+          const answer = await capabilities.decodingInfo({type, audio: question as AudioConfiguration});
+          return {supported: answer.supported, smooth: answer.smooth, powerEfficient: answer.powerEfficient} satisfies DecodingAnswer;
+        }
+      : undefined,
+    nativeHlsPolicy: browserNativeHlsPolicy(),
     matchMedia: query => { try { return matchMedia(query).matches; } catch { return false; } },
     screen: {width: Math.round(screen.width * devicePixelRatio), height: Math.round(screen.height * devicePixelRatio)},
     audioOutputChannels: outputChannels(),
     // WebMediaPlayer does not switch tracks via HTMLMediaElement.audioTracks; report false truthfully
     // so Safari does not receive multi-audio direct files expecting unimplemented in-element switching.
     embeddedAudioTracks: false,
-    tonemapsHdr: browser.engine === 'webkit' || (browser.engine === 'blink' && browser.os === 'macos'),
+    tonemapsHdr: browserTonemapsHdr(browser),
     identity: {platform: 'web', os: browser.os, app: 'Portico Web', appVersion: import.meta.env.VITE_APP_VERSION ?? '', engineVersion: browser.engineVersion, platformVersion: browser.engine},
   };
 }
