@@ -805,7 +805,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		} else {
 			produced = promoteCopySegments(staging, dir, from, e == nil)
 		}
-		if clean && input.Until == 0 && produced >= from && produced < timeline.count()-1 && from+copyWindowSegments >= timeline.count() {
+		if clean && input.Until == 0 && produced >= from && produced < timeline.count()-1 && from+copyWindowSegments >= timeline.count() && h.isCurrentWindow(id, owned) {
 			nextTimeline, truncDur, truncErr := truncatePublishedManifest(dir, delivery, timeline, produced)
 			if truncErr != nil {
 				h.outputPublicationFailed(ctx, id, delivery, position, truncErr)
@@ -840,7 +840,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		// without a tail (the picture ended before the last mark). Any other end leaves it
 		// held for the next run. A clean run that wrote nothing at all is counted as a death,
 		// so a slot that cannot be made ends in the plain failure, never in runs without end.
-		if clean && input.Until == 0 && produced >= from && produced < hlsSegmentCount(duration)-1 {
+		if clean && input.Until == 0 && produced >= from && produced < hlsSegmentCount(duration)-1 && h.isCurrentWindow(id, owned) {
 			_, truncDur, truncErr := truncatePublishedManifest(dir, delivery, nil, produced)
 			if truncErr != nil {
 				h.outputPublicationFailed(ctx, id, delivery, position, truncErr)
@@ -883,6 +883,12 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		}
 		h.failedWith(ctx, id, code, diagnostic)
 	}
+}
+
+func (h *HLS) isCurrentWindow(id string, owned *hlsWindow) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.windows[id] == owned
 }
 
 // recordStages keeps what the conversion graph actually did, so the owner's

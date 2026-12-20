@@ -231,7 +231,7 @@ func TestHardwareDecodeCellKeyRejects422AndOversized(t *testing.T) {
 	if got := cadenceReadIntervals(600); got != "0%+#80,60.000%+#80,300.000%+#80" {
 		t.Fatalf("unexpected 3-window cadence intervals: %q", got)
 	}
-	if got := cadenceReadIntervals(20); got != "0%+#120,10.000%+#120" {
+	if got := cadenceReadIntervals(40); got != "0%+#120,20.000%+#120" {
 		t.Fatalf("unexpected 2-window cadence intervals: %q", got)
 	}
 }

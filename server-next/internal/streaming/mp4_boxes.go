@@ -491,11 +491,26 @@ func presentationOriginInit(init []byte) ([]byte, error) {
 		out := []byte{}
 		for _, part := range parts {
 			body := data[part.body:part.end]
-			if part.kind == "moov" || part.kind == "trak" {
+			switch {
+			case part.kind == "moov" || part.kind == "trak" || part.kind == "mdia" || part.kind == "minf" || part.kind == "stbl":
 				body, e = rewrite(body, part.kind)
 				if e != nil {
 					return nil, e
 				}
+			case part.kind == "stsd" && len(body) >= 8:
+				children, walkErr := rewrite(body[8:], "stsd")
+				if walkErr != nil {
+					return nil, walkErr
+				}
+				body = append(append([]byte(nil), body[:8]...), children...)
+			case parent == "stsd" && (part.kind == "hvc1" || part.kind == "hev1" || part.kind == "dvh1" || part.kind == "dvhe") && len(body) >= 78:
+				children, walkErr := rewrite(body[78:], part.kind)
+				if walkErr != nil {
+					return nil, walkErr
+				}
+				body = append(append([]byte(nil), body[:78]...), children...)
+			case (parent == "hvc1" || parent == "hev1" || parent == "dvh1" || parent == "dvhe") && part.kind == "hvcC":
+				body = stripHVCCSEIArrays(body)
 			}
 			if parent == "trak" && part.kind == "edts" {
 				continue
@@ -529,4 +544,58 @@ func presentationOriginInit(init []byte) ([]byte, error) {
 		return out, nil
 	}
 	return rewrite(init, "")
+}
+
+// stripHVCCSEIArrays removes HEVC PREFIX_SEI (39) and SUFFIX_SEI (40) arrays
+// from an hvcC configuration record while preserving parameter sets (VPS/SPS/PPS).
+// In-band hev1 sources with per-frame SEI (e.g. HDR10+, picture-timing, or hash SEI)
+// otherwise cause movenc to embed each segment's first keyframe SEI into hvcC,
+// changing init.mp4 across segments and failing publishMP4Init with errMP4InitChanged.
+func stripHVCCSEIArrays(body []byte) []byte {
+	if len(body) < 23 {
+		return body
+	}
+	numArrays := int(body[22])
+	if numArrays == 0 {
+		return body
+	}
+	out := make([]byte, 0, len(body))
+	out = append(out, body[:23]...)
+	kept := 0
+	stripped := false
+	pos := 23
+	for i := 0; i < numArrays; i++ {
+		if pos+3 > len(body) {
+			return body
+		}
+		arrayStart := pos
+		nalType := body[pos] & 0x3f
+		numNalus := int(binary.BigEndian.Uint16(body[pos+1 : pos+3]))
+		pos += 3
+		for j := 0; j < numNalus; j++ {
+			if pos+2 > len(body) {
+				return body
+			}
+			nalLen := int(binary.BigEndian.Uint16(body[pos : pos+2]))
+			pos += 2
+			if pos+nalLen > len(body) {
+				return body
+			}
+			pos += nalLen
+		}
+		if nalType == 39 || nalType == 40 {
+			stripped = true
+			continue
+		}
+		out = append(out, body[arrayStart:pos]...)
+		kept++
+	}
+	if !stripped {
+		return body
+	}
+	if pos < len(body) {
+		out = append(out, body[pos:]...)
+	}
+	out[22] = byte(kept)
+	return out
 }

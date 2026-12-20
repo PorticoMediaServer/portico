@@ -157,8 +157,9 @@ func (p DeliveryPlan) conversionGraph(burn *decoder.BurnIn, threads int) (decode
 		MaxFrameRate:     p.MaxFrameRate,
 		Downmix:          p.Downmix == DownmixITULimited,
 		AudioSampleRate:  p.AudioSampleRate,
-		SourceVideoCodec: p.SourceVideoCodec,
-		SoftwareThreads:  threads,
+		SourceVideoCodec:  p.SourceVideoCodec,
+		SourceVideoStream: p.VideoStream,
+		SoftwareThreads:   threads,
 	}
 	if p.Trace != nil && p.Trace.Video != nil {
 		request.SourceHasMasteringDisplay = p.Trace.Video.MasterDisplay != ""
@@ -259,6 +260,9 @@ func (p DeliveryPlan) conversionGraph(burn *decoder.BurnIn, threads int) (decode
 	if p.Trace != nil && p.Trace.Video != nil {
 		v := p.Trace.Video
 		request.SourceBitDepth = v.BitDepth
+		request.SourceChromaSubsampling = v.ChromaSubsampling
+		request.SourceWidth = v.Width
+		request.SourceHeight = v.Height
 		request.DisableHardwareDecode = v.Rotation != 0
 		request.SourceSAR = v.SampleAspectRatio
 		if request.Target != nil && request.Target.SourceRange == "" {

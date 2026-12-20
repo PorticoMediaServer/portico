@@ -301,8 +301,8 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 			// A Dolby Vision sample entry is refused outright by decoders that do
 			// not know it, even though the base layer underneath is ordinary HEVC.
 			out = append(out, RouteRejection{RejectDolbyVisionEntry, v.CodecTag})
-		case !copying && !native && v.DynamicRange == mediafacts.RangeDolbyVision && v.DolbyVisionProfile == 7 && !allowsDolbyVisionProfile7MKV(client, c):
-			// Non-DV native engines frequently black-screen on Profile 7 MKVs with
+		case !copying && !native && v.DynamicRange == mediafacts.RangeDolbyVision && v.DolbyVisionProfile == 7 && !allowsDolbyVisionProfile7(client, c):
+			// Non-DV-P7 native engines frequently black-screen on Profile 7 streams with
 			// untouched RPU/EL NALUs; route through copy-remux with base stripping.
 			detail := v.CodecTag
 			if detail == "" {
@@ -314,14 +314,14 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 	return out
 }
 
-// allowsDolbyVisionProfile7MKV reports whether an engine that does not play
-// Profile 7 natively can still direct-play Profile 7 MKV via base-layer
-// fallback (e.g. mpv or a DV-capable native decoder).
-func allowsDolbyVisionProfile7MKV(client ClientProfile, c *ClientVideoCodec) bool {
+// allowsDolbyVisionProfile7 reports whether an engine that does not play
+// Profile 7 natively can still direct-play Profile 7 via base-layer fallback
+// (e.g. mpv or a decoder that explicitly declares Profile 7).
+func allowsDolbyVisionProfile7(client ClientProfile, c *ClientVideoCodec) bool {
 	if client.Engine == EngineMPV {
 		return true
 	}
-	return c != nil && len(c.DolbyVisionProfiles) > 0
+	return c != nil && containsInt(c.DolbyVisionProfiles, 7)
 }
 
 // h264MaxRefFrames returns the ITU-T H.264 Table A-1 DPB reference-frame limit
