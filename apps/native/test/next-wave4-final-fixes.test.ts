@@ -254,8 +254,8 @@ test('Wave 4 Final Android TV P1-2: background /v1/home refreshes never reorder 
     };
     await publishDoc(reordered);
     assert.deepEqual(latest.rows.map((r: any) => r.id), ['recently_added', 'popular', 'recently_released'], 'row order must not jump on background refresh');
-    assert.deepEqual(latest.rows[0].entries.map((e: any) => e.id), ['a', 'b', 'c'], 'Recently Added card order must stay stable while user is browsing Home');
-    assert.deepEqual(latest.rows[1].entries.map((e: any) => e.id), ['p1', 'p2', 'p3'], 'Popular card order must stay stable while user is browsing Home');
+    assert.deepEqual(latest.rows[0].entries.map((e: any) => e.id), ['c', 'b', 'a'], 'unfocused rows update to fresh server ordering');
+    assert.deepEqual(latest.rows[1].entries.map((e: any) => e.id), ['p1', 'p2', 'p3'], 'focused Popular row card order must stay stable while user is browsing it');
 
     // 3. Moving focus to TVRail and receiving layout/contentHeight updates must NOT re-anchor Home vertically or reorder rows.
     await act(() => { registry.didFocus({regionId: ids.rail, childId: 'home'}); });

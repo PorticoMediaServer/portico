@@ -354,11 +354,11 @@ export class HlsSource {
     return !!first && first[0] < trimTo - 6;
   }
 
-  private async evictPlayedPrefix(generation: number): Promise<void> {
+  private async evictPlayedPrefix(generation: number, behindSeconds = BEHIND_S): Promise<void> {
     if (this.live) return;
     const position = this.target ?? this.position();
-    if (!Number.isFinite(position) || position <= BEHIND_S) return;
-    const trimTo = position - BEHIND_S + this.offset;
+    if (!Number.isFinite(position) || position <= behindSeconds) return;
+    const trimTo = position - behindSeconds + this.offset;
     for (const track of [...this.tracks]) {
       this.assertCurrent(generation);
       if (this.audioHold) return;
@@ -454,11 +454,21 @@ export class HlsSource {
     for (const cohort of [...this.cohorts.values()]) {
       this.assertCurrent(generation);
       if (!this.cohortPlayed(cohort)) continue;
+      const beforeNow = Number(this.player.currentTime);
+      const stalledBeforeFrontier = !this.live && !this.player.paused && Number.isFinite(beforeNow) && beforeNow < cohort.frontier;
       this.cohortRemoving = cohort;
       try {
         await this.remove(cohort.buffer, 0, Number.MAX_SAFE_INTEGER, generation, undefined, cohort);
         this.assertCurrent(generation);
         if (this.cohorts.get(cohort.buffer) === cohort) this.cohorts.delete(cohort.buffer);
+        // If retirement ran via frontier stall (playhead up to 0.5s before cohort.frontier),
+        // advance past the retired frontier so refill does not leave a gap at the playhead.
+        if (stalledBeforeFrontier) {
+          const afterNow = Number(this.player.currentTime);
+          if (Number.isFinite(afterNow) && afterNow < cohort.frontier) {
+            try { this.player.currentTime = cohort.frontier + 0.05; } catch { /* ignore */ }
+          }
+        }
       } finally { if (this.cohortRemoving === cohort) this.cohortRemoving = undefined; }
     }
   }
@@ -1363,6 +1373,13 @@ export class HlsSource {
       if (!current()) return undefined;
       if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
         await this.evictPlayedPrefix(generation);
+        this.assertCurrent(generation);
+        if (!current()) return undefined;
+      }
+      if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
+        // Under high-bitrate (>17 Mbps) pressure where 30s behind + 30s ahead exceeds 128 MiB,
+        // tighten behind-playhead retention to 4s before sealing cohorts.
+        await this.evictPlayedPrefix(generation, 4);
         this.assertCurrent(generation);
         if (!current()) return undefined;
       }

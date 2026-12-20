@@ -158,7 +158,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     // Mixes, rail visits over visible Home, or brief inter-row focus transitions) so background
     // `/v1/home` freshness polls never reorder cards under the user or trigger focus jumps.
     const occupied = homeOwned || (active && before.length > 0 && (registry.isRegionActive(ids.rail) || focusTarget.current !== undefined));
-    const next = tvHomeRows(before, incomingRows, rowId => occupied || registry.isRegionActive(ids.row(rowId)), occupied);
+    const next = tvHomeRows(before, incomingRows, rowId => registry.isRegionActive(ids.row(rowId)), occupied);
     const sameInput = previousIncoming.current === incomingRows;
     previousIncoming.current = incomingRows;
     if (sameInput && before.length === next.length && before.every((row, index) => sameTVRowOrder(row, next[index]!))) return before;
