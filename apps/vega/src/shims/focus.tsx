@@ -611,7 +611,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
         if (inner.current === 0 && !holderLive()) claim();
       },
     };
-  }, [parent, scheduleChoose, claim]);
+  }, [parent, scheduleChoose, claim, syncParentFront]);
   useEffect(() => {
     if (!front) return;
     if (members.current.size > 0) syncParentFront(true);
