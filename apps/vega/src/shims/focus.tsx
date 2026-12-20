@@ -973,7 +973,15 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
           settledRef.current = false;
           propagateAfterRearm.current = true;
           beginRearmWave(token);
-          return scheduleAfterCommit(() => setRearming(true));
+          let fired = false;
+          const cancel = scheduleAfterCommit(() => {
+            fired = true;
+            setRearming(true);
+          });
+          return () => {
+            cancel();
+            if (!fired) endRearmWave(token);
+          };
         }
       }
       wasBlocked.current = false;

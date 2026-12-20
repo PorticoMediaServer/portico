@@ -79,10 +79,6 @@ export function resolveTVHomeStart(registry: StartRegistry, model: HomeStartMode
   for (const regionId of model.deferredPending ? fallbacks.filter(id => id !== model.ids.customize) : fallbacks) {
     const config = registry.config(regionId);
     if (config?.enabled === false) continue;
-    const rootChild = config?.entry ?? config?.order?.[0];
-    if (rootChild && registry.child?.({regionId, childId: rootChild})) {
-      return {kind: 'ready', address: {regionId, childId: rootChild}};
-    }
     const address = registry.entryAddress(regionId);
     // Do not skip a real virtualized first region to a later mounted control.
     return address ? {kind: 'ready', address} : waiting;

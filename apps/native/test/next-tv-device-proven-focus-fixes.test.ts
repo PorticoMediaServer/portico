@@ -721,7 +721,7 @@ test('TV Home Back opens left rail before exiting on Android TV / Vega OS and pr
       backEnabled: !focusModel.tvHomeBackOpensRail(os),
       registerTop: true,
       current: () => destination.kind === 'home',
-      start: () => card0,
+      start: () => registry.entryAddress(card0.regionId),
       atTop: () => true,
       scrollTop() {},
     }));
@@ -749,14 +749,10 @@ test('TV Home Back opens left rail before exiting on Android TV / Vega OS and pr
         assert.equal(back.dispatchBack(), true, `${os}: Back from rail on Settings closes rail back to page`);
         assert.equal(registry.capture()?.regionId, settingsCard.regionId);
       } else {
-        // Apple tvOS: Back/Menu from Card 4 returns to Card 0 (homeStart), then next Menu yields to Apple TV home screen.
+        // Apple tvOS: row 0 keeps its remembered entry address so Menu never gets trapped trying
+        // to focus an offscreen card 0 under the side menu; Menu on row 0 yields cleanly to tvOS.
         await act(() => {registry.didFocus(card4);});
-        assert.equal(menuCaptures.at(-1), true, 'tvOS captures Menu while deep in a shelf (Card 4)');
-        let handled = false;
-        await act(() => {handled = back.dispatchBack();});
-        assert.equal(handled, true, 'tvOS Menu from Card 4 returns to Card 0');
-        assert.equal(registry.capture()?.childId, 'c0', 'tvOS landed back on Row 0 Card 0');
-        assert.equal(menuCaptures.at(-1), false, 'tvOS releases Menu capture at root Home start so Menu yields straight to Apple TV home screen');
+        assert.equal(menuCaptures.at(-1), false, 'tvOS releases Menu capture on row 0 remembered start so Menu yields straight to Apple TV home screen');
         assert.equal(back.dispatchBack(), false, 'tvOS Menu at Home start yields cleanly');
       }
     } finally {
