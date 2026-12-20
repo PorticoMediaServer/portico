@@ -1,5 +1,6 @@
 #import <React/RCTEventEmitter.h>
 #import <React/RCTBridgeModule.h>
+#import <TargetConditionals.h>
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <ImageIO/ImageIO.h>
@@ -347,12 +348,14 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
     NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
     if (type == AVAudioSessionInterruptionTypeBegan) {
       BOOL wasSuspended = NO;
-      if (@available(iOS 14.5, tvOS 14.5, *)) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#if !TARGET_OS_TV
+      if (@available(iOS 14.5, *)) {
         NSNumber *reason = note.userInfo[AVAudioSessionInterruptionReasonKey];
         if (reason && reason.unsignedIntegerValue == AVAudioSessionInterruptionReasonAppWasSuspended) wasSuspended = YES;
       }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
       if (!wasSuspended && [note.userInfo[AVAudioSessionInterruptionWasSuspendedKey] boolValue]) wasSuspended = YES;
 #pragma clang diagnostic pop
       if (wasSuspended) return;

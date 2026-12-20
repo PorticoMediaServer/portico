@@ -7,6 +7,7 @@
 #import "PorticoSubtitleOverlay.h"
 #import "PorticoPlaybackObservation.h"
 #import "PorticoPresentationReadiness.h"
+#import <TargetConditionals.h>
 #import <UIKit/UIKit.h>
 #import <AVKit/AVKit.h>
 #import <sys/utsname.h>
@@ -113,12 +114,14 @@ static void *PorticoExternalPlaybackContext=&PorticoExternalPlaybackContext;
 /** KVO context for external system pause/resume (`timeControlStatus`, L-7). */
 static void *PorticoTimeControlStatusContext=&PorticoTimeControlStatusContext;
 static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
- if(@available(iOS 14.5, tvOS 14.5, *)){
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#if !TARGET_OS_TV
+ if(@available(iOS 14.5, *)){
   NSNumber *reason=note.userInfo[AVAudioSessionInterruptionReasonKey];
   if(reason&&reason.unsignedIntegerValue==AVAudioSessionInterruptionReasonAppWasSuspended)return YES;
  }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
  if([note.userInfo[AVAudioSessionInterruptionWasSuspendedKey] boolValue])return YES;
 #pragma clang diagnostic pop
  return NO;
