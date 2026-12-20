@@ -175,41 +175,138 @@ async function rig({count = 3, tv = true, reduced = false, initialWidth = 1920}:
   };
 }
 
-for (const count of [1, 3, 12]) test(`actual TV Row of ${count}: first/middle/last native focus anchors at the left safe edge`, async () => {
+for (const count of [1, 2, 3]) test(`short TV Row of ${count}: clamps scroll strictly to 0 with no negative offset and keeps rail entry on card 0`, async () => {
   const row = await rig({count});
   try {
-    // TV Row clips its horizontal scroll track at x = 160 (40px focus room inside the 200px gutter), so the
-    // track's clipped viewport width is 1920 - 160 = 1760 and a card at local x = 40 lands at screen x = 200.
-    assert.ok(row.extent >= 1760 + (count - 1) * 428, 'the last actual card has enough nonfocusable trailing scroll extent');
+    const naturalExtent = 40 + count * 428 - 28 + 96;
+    assert.equal(row.extent, naturalExtent, 'short row uses natural content extent with no blank trailing track');
+    assert.ok(row.extent <= 1760, 'short row fits inside the 1760px clipped TV viewport');
     for (let index = 0; index < count; index++) {
       const id = `item-${index}`; await row.focus(id); await row.finish();
-      assert.equal(row.position(id), 40, `${id} fixed track slot inside x=160 rail clip`);
-      assert.equal(row.screenPosition(id), 200, `${id} fixed screen safe-edge slot`);
-      assert.equal(row.offset, index * 428);
+      assert.equal(row.offset, 0, `${id} keeps horizontal scroll clamped to 0`);
+      assert.equal(row.position(id), 40 + index * 428);
+      assert.equal(row.screenPosition(id), 200 + index * 428);
+      assert.equal(row.targets.get(id).bound.nextFocusLeft, index === 0 ? 700 : undefined, 'native rail edge applies only to card 0');
+      assert.equal(row.targets.get(id).bound.nextFocusRight, undefined, 'native search owns intra-row Right');
+    }
+    assert.deepEqual(row.requests, [], 'focusing cards in a short row never triggers focus requests');
+    assert.equal(row.guide.props.trapFocusRight, true);
+  } finally {await row.close();}
+});
+
+test('long TV Row of 12: scrolls left-anchored up to maxScroll, then clamps while focus walks rightward across the final visible cards', async () => {
+  const count = 12;
+  const row = await rig({count});
+  try {
+    const naturalExtent = 40 + count * 428 - 28 + 96;
+    const maxScroll = naturalExtent - 1760;
+    assert.equal(row.extent, naturalExtent, 'long row uses natural content extent (no blank trailing padding)');
+    assert.ok(maxScroll > 0);
+    for (let index = 0; index < count; index++) {
+      const id = `item-${index}`; await row.focus(id); await row.finish();
+      const expectedOffset = Math.min(maxScroll, index * 428);
+      assert.equal(row.offset, expectedOffset, `${id} clamps at maxScroll=${maxScroll}`);
+      assert.equal(row.position(id), 40 + index * 428 - expectedOffset);
+      assert.equal(row.screenPosition(id), 200 + index * 428 - expectedOffset);
+      if (index * 428 <= maxScroll) {
+        assert.equal(row.screenPosition(id), 200, `${id} anchors at the left safe edge before clamp`);
+      } else {
+        assert.ok(row.screenPosition(id) > 200, `${id} walks rightward once the row clamps at maxScroll`);
+      }
       assert.equal(row.registry.capture()?.childId, id); assert.equal(row.registry.remembered('row'), id);
       assert.equal(row.targets.get(id).bound.testID, registryModule.focusTestID('row', id));
       assert.equal(row.targets.get(id).bound.nextFocusLeft, index === 0 ? 700 : undefined, 'native rail edge applies only to the genuine first card');
       assert.equal(row.targets.get(id).bound.nextFocusRight, undefined, 'native search owns every intra-row Right target');
     }
+    // Last card sits flush against the TV right gutter (1920 - 96 = 1824).
+    assert.equal(row.screenPosition(`item-${count - 1}`) + 400, 1920 - 96, 'last card stops flush at rightGutter');
     assert.deepEqual(row.requests, [], 'scrolling never requests focus on a different native host');
-    assert.equal(row.registry.order('row').length, count, 'blank scroll extent creates no extra focus targets');
+    assert.equal(row.registry.order('row').length, count, 'clamped track creates no extra focus targets');
     assert.equal(row.guide.props.trapFocusRight, true); assert.equal(row.guide.props.onKeyDown, undefined);
     const before = row.animations.length; row.key('right'); row.key('right', 1); await row.finish();
     assert.equal(row.animations.length, before, 'Right at the true end without a native focus change creates no movement');
+    // Walk back Left across the clamped tail and then unclamp smoothly back to card 0.
     for (let index = count - 2; index >= 0; index--) {
-      await row.focus(`item-${index}`); await row.finish(); assert.equal(row.position(`item-${index}`), 40); assert.equal(row.screenPosition(`item-${index}`), 200);
+      const id = `item-${index}`; await row.focus(id); await row.finish();
+      const expectedOffset = Math.min(maxScroll, index * 428);
+      assert.equal(row.offset, expectedOffset);
+      assert.equal(row.screenPosition(id), 200 + index * 428 - expectedOffset);
     }
+    assert.equal(row.offset, 0);
+    assert.equal(row.targets.get('item-0').bound.nextFocusLeft, 700, 'returning to card 0 keeps Left rail entry intact');
   } finally {await row.close();}
 });
 
+test('vertical Down/Up between a clamped 10-card row and a short 2-card row has zero focus traps and always targets mounted cards', async () => {
+  const theme = createTheme({isTV: true, width: 1920});
+  const registry = registryModule.createFocusRegistry(), contexts: any[] = [];
+  const react = {...React, default: React};
+  const focusReact = {...react, createContext(value: any) {const context = {current: value}; contexts.push(context); return context;}, useContext: (context: any) => context.current};
+  const focus = await screenModule(new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url), {
+    react: focusReact,
+    'react-native': {Platform: {OS: 'android', isTV: true}, View: 'View', TVFocusGuideView: 'TVFocusGuideView', findNodeHandle: (host: any) => host.nativeTag},
+    '../theme': {useTheme: () => theme}, './registry': registryModule, './CoveredLayer': {useLayerCovered: () => false}, './useHostRef': hostRefModule,
+  });
+  contexts[0].current = registry;
+
+  registry.configure({id: 'rail', orientation: 'vertical', order: ['home']});
+  registry.attach({regionId: 'rail', childId: 'home'}, {nativeTag: 700, requestTVFocus() {}} as any);
+
+  const longOrder = Array.from({length: 10}, (_, i) => `long-${i}`);
+  const shortOrder = ['short-0', 'short-1'];
+  registry.configure({id: 'row-long', orientation: 'horizontal', order: longOrder, entry: 'long-0', edges: {left: 'rail', down: 'row-short'}});
+  registry.configure({id: 'row-short', orientation: 'horizontal', order: shortOrder, entry: 'short-0', edges: {left: 'rail', up: 'row-long'}});
+  registry.attachRegion('row-long', {nativeTag: 910, requestTVFocus() {}, setDestinations() {}} as any);
+  registry.attachRegion('row-short', {nativeTag: 920, requestTVFocus() {}, setDestinations() {}} as any);
+
+  for (let i = 0; i < longOrder.length; i++) {
+    registry.attach({regionId: 'row-long', childId: longOrder[i]!}, {nativeTag: 100 + i, requestTVFocus() {}} as any);
+  }
+  for (let i = 0; i < shortOrder.length; i++) {
+    registry.attach({regionId: 'row-short', childId: shortOrder[i]!}, {nativeTag: 200 + i, requestTVFocus() {}} as any);
+  }
+
+  let longTailBound: any, longHeadBound: any, shortHeadBound: any, shortTailBound: any;
+  const hLongTail = createFabricHookHost(() => {contexts[1].current = 'row-long'; contexts[2].current = {focusId: 'long-9'}; longTailBound = focus.useFocusTarget({});});
+  const hLongHead = createFabricHookHost(() => {contexts[1].current = 'row-long'; contexts[2].current = {focusId: 'long-0'}; longHeadBound = focus.useFocusTarget({});});
+  const hShortHead = createFabricHookHost(() => {contexts[1].current = 'row-short'; contexts[2].current = {focusId: 'short-0'}; shortHeadBound = focus.useFocusTarget({});});
+  const hShortTail = createFabricHookHost(() => {contexts[1].current = 'row-short'; contexts[2].current = {focusId: 'short-1'}; shortTailBound = focus.useFocusTarget({});});
+  await hLongTail.mount(); await hLongHead.mount(); await hShortHead.mount(); await hShortTail.mount();
+  try {
+    // Focus far-right clamped card (long-9) in 10-card row -> Down targets short-0 (mounted handle 200).
+    registry.didFocus({regionId: 'row-long', childId: 'long-9'});
+    await hLongTail.flush(); await hShortHead.flush(); await hShortTail.flush();
+    assert.equal(longTailBound.nextFocusDown, 200, 'Down from far-right clamped card lands on short row entry card 0');
+    assert.equal(longHeadBound.nextFocusLeft, 700, 'Left from long row card 0 enters rail');
+
+    // Move Down into short row (short-0), walk Right to short-1, then Up back to long row -> lands on remembered long-9 (109).
+    registry.didFocus({regionId: 'row-short', childId: 'short-0'});
+    await hShortHead.flush();
+    assert.equal(shortHeadBound.nextFocusLeft, 700, 'Left from short row card 0 enters rail');
+    assert.equal(shortHeadBound.nextFocusUp, 109, 'Up from short row card 0 returns to remembered far-right card in long row');
+
+    registry.didFocus({regionId: 'row-short', childId: 'short-1'});
+    await hShortTail.flush();
+    assert.equal(shortTailBound.nextFocusUp, 109, 'Up from short row card 1 returns to remembered far-right card in long row');
+    assert.equal(shortTailBound.nextFocusLeft, undefined, 'short row card 1 does not jump directly to rail');
+
+    // Return Up to long-9 -> Down now remembers short-1 (201), never trapping focus.
+    registry.didFocus({regionId: 'row-long', childId: 'long-9'});
+    await hLongTail.flush();
+    assert.equal(longTailBound.nextFocusDown, 201, 'Down from long row returns to remembered short row card 1');
+  } finally {
+    await hLongTail.unmount(); await hLongHead.unmount(); await hShortHead.unmount(); await hShortTail.unmount();
+  }
+});
+
 test('native onLayout and focus flush the actual component without a manual parent render', async () => {
-  const row = await rig({initialWidth: 0});
+  const row = await rig({count: 8, initialWidth: 0});
   try {await row.focus('item-1'); assert.equal(row.animations.length, 0); await row.layout(1920); await row.finish(); assert.equal(row.position('item-1'), 40); assert.equal(row.screenPosition('item-1'), 200);}
   finally {await row.close();}
 });
 
 test('actual row cancels/retargets from the sampled scroll offset; repeats use slow linear and release restores in-out', async () => {
-  const row = await rig();
+  const row = await rig({count: 8});
   try {
     await row.focus('item-0'); row.key('right'); await row.focus('item-1');
     assert.deepEqual(row.animations.at(-1)?.config, {duration: 320, curve: 'inOut'});
@@ -225,7 +322,7 @@ test('actual row cancels/retargets from the sampled scroll offset; repeats use s
 });
 
 test('release-only short Right reaches useFocusAnchor and anchors the native focus target', async () => {
-  const row = await rig();
+  const row = await rig({count: 8});
   try {
     await row.focus('item-0');
     row.key('right', 1); await row.focus('item-1');
@@ -239,7 +336,7 @@ test('release-only short Right reaches useFocusAnchor and anchors the native foc
 });
 
 test('reduced motion settles the fixed slot immediately, including a preference change mid-scroll', async () => {
-  const row = await rig({reduced: true});
+  const row = await rig({count: 8, reduced: true});
   try {
     await row.focus('item-2'); await row.finish();
     // FX-082 / RV-MOB-023: the slot jumps; only its surface takes the 160 ms fade.
@@ -248,7 +345,7 @@ test('reduced motion settles the fixed slot immediately, including a preference 
       [{duration: reducedMotion.durationMs, curve: 'linear'}], 'reduced motion fades the surface rather than animating the slot');
   }
   finally {await row.close();}
-  const changing = await rig();
+  const changing = await rig({count: 8});
   try {
     await changing.focus('item-1'); await changing.sample(100); await changing.reduce();
     assert.equal(changing.offset, 428);
@@ -260,7 +357,7 @@ test('reduced motion settles the fixed slot immediately, including a preference 
 });
 
 test('native drag, blur and unmount cancel outstanding scroll ownership; remembered re-entry finishes its slot', async () => {
-  const row = await rig();
+  const row = await rig({count: 8});
   try {
     await row.focus('item-1'); await row.sample(100); await row.drag(); const commands = row.commands.length;
     await row.finish(); assert.equal(row.commands.length, commands); assert.equal(row.offset, 100);
@@ -271,30 +368,31 @@ test('native drag, blur and unmount cancel outstanding scroll ownership; remembe
 });
 
 test('genuine updates/removals retain focused geometry and native refs; paging fills the same cursor host', async () => {
-  const row = await rig();
+  const row = await rig({count: 8});
   try {
     await row.focus('item-1'); await row.finish();
     const ref = row.targets.get('item-1').bound.ref, native = row.targets.get('item-1').native, animations = row.animations.length;
-    await row.update({items: [{id: 'item-2'}, {id: 'item-1', title: 'updated'}, {id: 'item-0'}, {id: 'item-3'}]});
-    await row.update({items: [{id: 'item-1', title: 'updated again'}, {id: 'item-3'}]});
+    await row.update({items: [{id: 'item-2'}, {id: 'item-1', title: 'updated'}, {id: 'item-0'}, {id: 'item-3'}, {id: 'item-4'}, {id: 'item-5'}, {id: 'item-6'}, {id: 'item-7'}]});
+    await row.update({items: [{id: 'item-1', title: 'updated again'}, {id: 'item-3'}, {id: 'item-4'}, {id: 'item-5'}, {id: 'item-6'}, {id: 'item-7'}]});
     assert.equal(row.position('item-1'), 40); assert.equal(row.screenPosition('item-1'), 200); assert.equal(row.animations.length, animations, 'content alone does not retarget a slot');
     assert.equal(row.targets.get('item-1').bound.ref, ref); assert.equal(row.targets.get('item-1').native, native);
     assert.equal(row.registry.child({regionId: 'row', childId: 'item-1'}), native); assert.deepEqual(row.requests, []);
     await row.update({items: [{id: 'item-3'}]});
     assert.deepEqual(row.requests, ['item-3'], 'only genuine native host removal invokes existing registry recovery');
-    await row.focus('item-3'); await row.finish(); assert.equal(row.position('item-3'), 40); assert.equal(row.screenPosition('item-3'), 200);
+    await row.focus('item-3'); await row.finish();
+    assert.equal(row.screenPosition('item-3') + 400, 1920 - 96, 'remaining tail card clamps cleanly against rightGutter');
   } finally {await row.close();}
-  const paging = await rig({count: 2});
+  const paging = await rig({count: 6});
   try {
     const page = {waitingId: 'cursor-a', waitingItem: {id: 'placeholder'}, hasMore: true, loading: true, requestNext() {}};
     await paging.update({paging: page}); await paging.focus('cursor-a'); await paging.finish();
     const target = paging.targets.get('cursor-a'), ref = target.bound.ref, before = paging.animations.length;
-    await paging.update({items: [{id: 'item-0'}, {id: 'item-1'}, {id: 'item-2'}, {id: 'item-3'}],
-      paging: {...page, waitingId: 'cursor-b', fulfilled: {waitingId: 'cursor-a', firstItemId: 'item-2'}}});
+    await paging.update({items: [{id: 'item-0'}, {id: 'item-1'}, {id: 'item-2'}, {id: 'item-3'}, {id: 'item-4'}, {id: 'item-5'}, {id: 'item-6'}, {id: 'item-7'}],
+      paging: {...page, waitingId: 'cursor-b', fulfilled: {waitingId: 'cursor-a', firstItemId: 'item-6'}}});
     assert.equal(paging.targets.get('cursor-a').native, target.native); assert.equal(paging.targets.get('cursor-a').bound.ref, ref);
-    assert.equal(paging.targets.get('cursor-a').card.props.waiting, false); assert.equal(paging.position('cursor-a'), 40); assert.equal(paging.screenPosition('cursor-a'), 200);
+    assert.equal(paging.targets.get('cursor-a').card.props.waiting, false);
     assert.equal(paging.animations.length, before); assert.equal(paging.registry.capture()?.childId, 'cursor-a'); assert.deepEqual(paging.requests, []);
-    assert.ok(paging.ranges.at(-1)?.includes('item-2')); assert.ok(!paging.ranges.at(-1)?.includes('cursor-b'));
+    assert.ok(paging.ranges.at(-1)?.includes('item-6')); assert.ok(!paging.ranges.at(-1)?.includes('cursor-b'));
   } finally {await paging.close();}
 });
 

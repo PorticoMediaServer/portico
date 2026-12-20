@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {HomeRow} from '../../../packages/client-core/src/home';
 import type {ContentEntry} from '../../../packages/client-core/src/library-content';
-import {tvFocusIds, sameDestination, tvHomeRegionMap} from '../src-next/shell/tv-focus';
+import {resolveTVHomeBackAction, sameDestination, tvFocusIds, tvHomeBackOpensRail, tvHomeRegionMap} from '../src-next/shell/tv-focus';
 import {tvHomeRows} from '../src-next/screens/home/tv-presentation';
 
 const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'fence'};
@@ -48,4 +48,21 @@ test('focused and retained rows defer reranking, preserve actual updated objects
   assert.deepEqual(removed[0].entries.map(value => value.id), ['a', 'c'], 'removed focus target is released for the shared neighbour fallback');
   assert.deepEqual(tvHomeRows(held, incoming, () => false, false), incoming, 'leaving releases the deferred server order');
   assert.deepEqual(tvHomeRows(before, [row('recent', [d])], () => true, true).map(value => value.id), ['recent']);
+});
+
+test('TV Home Back policy opens left rail first on Android TV and Vega OS while preserving tvOS Menu yield', () => {
+  assert.equal(tvHomeBackOpensRail('android'), true);
+  assert.equal(tvHomeBackOpensRail('kepler'), true);
+  assert.equal(tvHomeBackOpensRail('ios'), false);
+  assert.equal(tvHomeBackOpensRail(undefined), false);
+
+  // Android TV & Vega OS: Back from Home content opens the left rail; second Back from rail yields to exit.
+  for (const os of ['android', 'kepler']) {
+    assert.equal(resolveTVHomeBackAction(os, false), 'open-rail');
+    assert.equal(resolveTVHomeBackAction(os, true), 'yield');
+  }
+
+  // Apple tvOS: root Home Menu yields straight to Apple TV home screen; Menu from open rail closes rail.
+  assert.equal(resolveTVHomeBackAction('ios', false), 'yield');
+  assert.equal(resolveTVHomeBackAction('ios', true), 'close-rail');
 });

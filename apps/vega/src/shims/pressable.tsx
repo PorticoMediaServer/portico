@@ -29,9 +29,10 @@ import {useSnap} from './snap';
 import {isTyping, preferAfterTyping} from './typing';
 
 type SdkProps = React.ComponentProps<typeof Vega.Pressable>;
-// Shared Apple TV callers can supply this prop; Vega has no parallax API.
-// Accept it at the shim boundary and consume it before forwarding SDK props.
-type Props = SdkProps & {tvParallaxProperties?: unknown};
+// Shared Apple TV callers can supply tvParallaxProperties (Vega has no parallax API),
+// and LiteFocusable forwards preferredFocus so start-focus intent reaches Vega without
+// touching React Native's disallowed hasTVPreferredFocus prop.
+type Props = SdkProps & {tvParallaxProperties?: unknown; preferredFocus?: boolean};
 type FocusNode = {requestTVFocus?: () => void};
 
 const MAX_DETACHED_TAGS = 512;
@@ -183,7 +184,7 @@ export function guardedSyncKeplerNextFocus(
  * told to the focus guides around it, which decide where focus returns to (see `focus.tsx`).
  */
 export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, Props>(function Pressable(
-  {hasTVPreferredFocus, tvParallaxProperties: _parallax, onFocus, onBlur, ...props},
+  {hasTVPreferredFocus, preferredFocus, tvParallaxProperties: _parallax, onFocus, onBlur, ...props},
   forwarded,
 ) {
   const node = useRef<React.ComponentRef<typeof Vega.Pressable> | null>(null);
@@ -341,7 +342,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       }
     }
   }, [propOnLayout, syncEdges]);
-  const wants = hasTVPreferredFocus === true;
+  const wants = hasTVPreferredFocus === true || preferredFocus === true;
   member.prefers = wants;
   member.open = available;
   member.label = props.accessibilityLabel;

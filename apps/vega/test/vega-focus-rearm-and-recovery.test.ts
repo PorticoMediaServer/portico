@@ -688,3 +688,30 @@ test('focused Vega Pressable synthesizes onBlur when focusable flips false so hi
     await h.dispose();
   }
 });
+
+test('Vega Pressable shim honors preferredFocus without forwarding it or hasTVPreferredFocus to the SDK view', async () => {
+  let focusedTag: number | undefined = undefined;
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    focus: tag => { focusedTag = tag; },
+    blur() {},
+  };
+  const h = await createVegaFabricHarness(manager);
+  try {
+    await h.render(
+      h.React.createElement(h.Pressable, {
+        testID: 'title-play-preferred',
+        focusable: true,
+        preferredFocus: true,
+      }),
+    );
+    await h.drainFrames();
+    const tag = h.tagByTestId.get('title-play-preferred')!;
+    const sdkProps = h.pressablePropsByTestId.get('title-play-preferred') as Record<string, unknown> | undefined;
+    assert.equal(focusedTag, tag, 'preferredFocus requests native focus on mount via Kepler Pressable shim');
+    assert.equal(sdkProps?.preferredFocus, undefined, 'preferredFocus is consumed at the shim boundary');
+    assert.equal(sdkProps?.hasTVPreferredFocus, undefined, 'hasTVPreferredFocus is never forwarded to Vega.Pressable');
+  } finally {
+    await h.dispose();
+  }
+});

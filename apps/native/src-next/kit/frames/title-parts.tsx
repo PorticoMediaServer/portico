@@ -25,7 +25,9 @@ const sizes = frameSpec.hero.title.parts;
 /** Vertical TV focus-region edges provided by `TitleFrame` to nested section widgets (`TVSeasonList`,
  * `TVEpisodeShelf`, `TVTitleDetails` cast row) so D-pad Up/Down follows the section stack deterministically. */
 export type TitleSectionEdges = Readonly<{up?: string; down?: string}>;
-export const TitleSectionEdgesContext = createContext<TitleSectionEdges | undefined>(undefined);
+export const TitleSectionEdgesContext = typeof createContext === 'function'
+  ? createContext<TitleSectionEdges | undefined>(undefined)
+  : ({Provider: ({children}: {children?: ReactNode}) => children, value: undefined} as unknown as React.Context<TitleSectionEdges | undefined>);
 
 /** R5 interim: the 12 between a table's rows and a row's padding (desktop-detail f3), until the rules hand names it. */
 const rowPad = 12;
@@ -430,17 +432,23 @@ export function TVEpisodeShelf({items, entry, band, empty, onEnd, focusKey}: Rea
   // gives it back by the same amount, so the tiles stay on the column and the first one's ring and caption are never cut.
   const room = tvFocusRoom(width, width * 9 / 16 + caption, 'card').side;
   const onRange = (_first: number, last: number) => {if (onEnd && last >= items.length - 10) onEnd();};
-  // The row brings the tile in focus to its start, so once it has moved on, the end of the tile before would show cut in
-  // that room beside the season column. That tile is all but hidden until focus comes back to it. Every tile keeps its
-  // own view (never flattened away when its opacity is 1): a tile re-parented as it took focus left tvOS unable to move
-  // Left from it.
-  const [at, setAt] = useState<string>(), before = items[items.findIndex(item => item.key === at) - 1]?.key;
+  // Only dim the tile peeking into the negative left focus-bleed margin when the row has actually
+  // scrolled past its leading edge; short or end-clamped shelves keep all visible tiles at full opacity.
+  // Every tile keeps its own view (never flattened away when opacity is 1) so tvOS Left focus never breaks.
+  const [at, setAt] = useState<string>(), [shelfWidth, setShelfWidth] = useState(0);
+  const stride = width + theme.spec.shelf.gap[theme.column];
+  const naturalExtent = room + Math.max(0, items.length * stride - (stride - width)) + room;
+  const maxScroll = shelfWidth > 0 ? Math.max(0, naturalExtent - shelfWidth) : 0;
+  const focusedIndex = items.findIndex(item => item.key === at);
+  const expectedOffset = focusedIndex >= 0 ? Math.min(maxScroll, focusedIndex * stride) : 0;
+  const clippedLeftIndex = expectedOffset > 0 ? Math.floor((expectedOffset - 1) / stride) : -1;
+  const passedKey = clippedLeftIndex >= 0 && clippedLeftIndex < items.length ? items[clippedLeftIndex]?.key : undefined;
   // The row keeps a second caption line so a long title wraps instead of being cut while still clearing the band.
   return <View style={{gap: theme.space.sm}}>
     {items.length === 0 && empty !== undefined && <Text testID="tv-episodes-empty" accessibilityRole="header" style={[theme.type.groupLabel, {color: theme.colors.textSecondary}]}>{empty}</Text>}
-    {items.length > 0 && <View style={{marginHorizontal: -room}}><Row showHeading={false} title="" items={items} getKey={item => item.key} itemWidth={width} itemHeight={width * 9 / 16 + caption} captionHeight={caption}
+    {items.length > 0 && <View onLayout={event => setShelfWidth(event.nativeEvent.layout.width)} style={{marginHorizontal: -room}}><Row showHeading={false} title="" items={items} getKey={item => item.key} itemWidth={width} itemHeight={width * 9 / 16 + caption} captionHeight={caption}
       gutter={room} rightGutter={room} selection={resting} focus={{id: region, entry, edges: sectionEdges}} onVisibleRange={onRange}
-      renderItem={(item, context) => <View collapsable={false} style={{opacity: item.key === before ? seasonColumn.passed : 1}}>
+      renderItem={(item, context) => <View collapsable={false} style={{opacity: item.key === passedKey ? seasonColumn.passed : 1}}>
         <EpisodeItem item={item} focusId={context.focusId} testID={context.testID} onFocus={() => {context.onFocus?.(); setAt(item.key); item.onFocus();}} onBlur={context.onBlur} width={width}/></View>}/></View>}
     {band && <EpisodeBand band={band}/>}
   </View>;

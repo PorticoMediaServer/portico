@@ -41,7 +41,7 @@ export function homeStartModel(document: HomeDocument | undefined, authority: Sh
 }
 export type HomeStartResolution = Readonly<{kind: 'waiting'; address?: undefined}>
   | Readonly<{kind: 'empty'; address?: undefined}> | Readonly<{kind: 'ready'; address: FocusAddress}>;
-type StartRegistry = Pick<FocusRegistry, 'entryAddress' | 'config' | 'host'>;
+type StartRegistry = Pick<FocusRegistry, 'entryAddress' | 'config' | 'host'> & Partial<Pick<FocusRegistry, 'child'>>;
 const waiting: HomeStartResolution = {kind: 'waiting'};
 
 /** The committed neighbor chain preserves rendered row order while Home retains
@@ -77,7 +77,12 @@ export function resolveTVHomeStart(registry: StartRegistry, model: HomeStartMode
   // Skeleton rows have no focus target, so the first real stop is Customize; landing there scrolls Home to the
   // bottom (/03). Wait for the rows instead; the page owns the hold on Customize until they arrive.
   for (const regionId of model.deferredPending ? fallbacks.filter(id => id !== model.ids.customize) : fallbacks) {
-    if (registry.config(regionId)?.enabled === false) continue;
+    const config = registry.config(regionId);
+    if (config?.enabled === false) continue;
+    const rootChild = config?.entry ?? config?.order?.[0];
+    if (rootChild && registry.child?.({regionId, childId: rootChild})) {
+      return {kind: 'ready', address: {regionId, childId: rootChild}};
+    }
     const address = registry.entryAddress(regionId);
     // Do not skip a real virtualized first region to a later mounted control.
     return address ? {kind: 'ready', address} : waiting;

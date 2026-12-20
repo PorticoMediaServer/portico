@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {AppState, type ViewProps} from 'react-native';
+import {AppState, Platform, type ViewProps} from 'react-native';
 import {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
 import {frameSpec} from '@portico/design';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
@@ -19,7 +19,7 @@ import {logBootMilestone} from '../../../shell/boot-timing';
 import {type ShellAuthority, sameAuthority} from '../../../shell/model';
 import {NativeHomePaging} from '../../../shell/home-paging';
 import type {NativeShellRuntime} from '../../../shell/runtime';
-import {tvFocusIds, tvHomeRegionMap} from '../../../shell/tv-focus';
+import {tvFocusIds, tvHomeBackOpensRail, tvHomeRegionMap} from '../../../shell/tv-focus';
 import {useTVPageBack} from '../../../screens/destinations/useTVPageBack';
 import {homeMixesFocusRow as mixesFocusRow, homeSpotlightFocusActions, homeStartModel, resolveTVHomeStart} from '../../../screens/home/home-start';
 import {HOME_LITE_INITIAL_ROWS, HOME_LITE_OVERSCAN, HOME_LITE_REVEAL_DELAY_MS, HOME_LITE_REVEAL_STEP, homeMountedRows, homeVisibleRange, type HomeRowBox} from '../../../screens/home/home-window';
@@ -285,15 +285,24 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     [authority, document, hasMixes, hasPlayback, readLibraries, rowIds],
   );
   const resolveStart = useCallback(() => resolveTVHomeStart(registry, startModel), [registry, startModel]);
+  const homeBackOpensRail = typeof tvHomeBackOpensRail === 'function'
+    ? tvHomeBackOpensRail((Platform as {OS?: string} | undefined)?.OS)
+    : (Platform as {OS?: string} | undefined)?.OS === 'android' || (Platform as {OS?: string} | undefined)?.OS === 'kepler';
   useTVPageBack(runtime, {kind: 'home'}, true, {
     // A pending jump from removed content cannot survive an actionless page.
-    scope: startModel.actionless ? 'empty' : 'content', registerTop: true,
+    // On Android TV and Vega OS, Back on Home opens the left rail (handled by TVShell) while
+    // registerTop stays registered for rail Home-reselect and return-to-Home transitions.
+    scope: startModel.actionless ? 'empty' : 'content', registerTop: true, backEnabled: !homeBackOpensRail,
     current: () => active && foreground && sameAuthority(authority, runtime.getSnapshot().authority),
-    // Back to the top lands on the card last held in the first row: the row's first card may be scrolled under the side menu,
-    // where tvOS will not focus it.
+    // Return to the true Home start card (row 0, card 0) whenever it is mounted so tvOS Menu
+    // from partway through row 0 always returns to homeStart before yielding; fall back to the
+    // remembered card only when card 0 is not currently mounted.
     start: () => {
-      const start = resolveStart().address, kept = start && registry.remembered(start.regionId);
-      return start && kept && registry.child({regionId: start.regionId, childId: kept}) ? {regionId: start.regionId, childId: kept} : start;
+      const start = resolveStart().address;
+      if (!start) return undefined;
+      if (registry.child(start)) return start;
+      const kept = registry.remembered(start.regionId);
+      return kept && registry.child({regionId: start.regionId, childId: kept}) ? {regionId: start.regionId, childId: kept} : start;
     },
     atTop: () => {const start = resolveStart(); return start.kind === 'empty' || vertical.offset.value <= 0 && start.kind === 'ready';},
     // The hero keeps showing the focused card while Home scrolls back up, so the first row stays where focus can reach it.
