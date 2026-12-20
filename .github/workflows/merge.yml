@@ -72,6 +72,17 @@ jobs:
           CI_BASE: ${{ inputs.base }}
           CI_FULL_PLAN: ${{ inputs.full }}
         run: python3 ci/ratchet_base.py >> "$GITHUB_OUTPUT"
+      - name: Prepare entry-bound ratchet dependency roots
+        env:
+          RATCHET_BASE: ${{ steps.ratchet_base.outputs.base }}
+          RATCHET_PREDECESSOR: ${{ steps.ratchet_base.outputs.predecessor }}
+          RATCHET_QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+          RATCHET_DEPS_DEST: ${{ runner.temp }}/ratchet-deps
+        run: |
+          roots="$(python3 ci/ratchet_deps.py --dest "$RATCHET_DEPS_DEST" ${RATCHET_BASE:+--base "$RATCHET_BASE"} ${RATCHET_PREDECESSOR:+--predecessor "$RATCHET_PREDECESSOR"} ${RATCHET_QUEUE_HEAD:+--queue-head "$RATCHET_QUEUE_HEAD"})"
+          if [ -n "$roots" ]; then
+            echo "PORTICO_RATCHET_DEPENDENCY_ROOTS=$roots" >> "$GITHUB_ENV"
+          fi
       - name: Engineering count ratchets
         env:
           PORTICO_RATCHET_BUDGET_SECONDS: '360'

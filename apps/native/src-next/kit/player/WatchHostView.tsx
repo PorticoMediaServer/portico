@@ -1,6 +1,6 @@
 import React from 'react';
 import {View} from 'react-native';
-import {LayerStatusBar} from '../shell/Layer';
+import {Layer, LayerStatusBar} from '../shell/Layer';
 import Animated from 'react-native-reanimated';
 import type {PlayerRect} from '../../platform/layout/player-presentation';
 import {TVPanelTransition, TVPanelSlide, TVPanelScrim, useTVPanelPresence} from '../overlays/TVPanelMotion';
@@ -23,7 +23,7 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
   const pagePane = (rect: Parameters<typeof positioned>[0]) => isTV ? positioned(rect) : {...positioned(rect), backgroundColor: ink};
   const content = <Animated.View testID="watch-panes" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted}
     importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, paneFadeStyle]}>
-    {postPlay ? <View testID="watch-post-play-pane" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>{postPlay}</View> : <>
+    {postPlay ? <Layer testID="watch-post-play-pane" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>{postPlay}</Layer> : <>
     {layout.content && <View testID="watch-content-pane" style={pagePane(layout.content)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.content?.(context)}</View>}
     {layout.details && <View testID="watch-details-pane" style={pagePane(layout.details)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.details?.(context)}</View>}
     {layout.episodes && <View testID="watch-episodes-pane" style={pagePane(layout.episodes)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.episodes?.(context)}</View>}

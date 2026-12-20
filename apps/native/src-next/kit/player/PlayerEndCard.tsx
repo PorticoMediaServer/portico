@@ -44,12 +44,18 @@ export function PlayerEndCard({title, year, runtime, backdrop, rating, related, 
           <Icon name={star <= rating.stars ? 'i-star-f' : 'i-star'} size={compact ? 22 : 28} color={star <= rating.stars ? theme.colors.accentStrong : compact ? theme.colors.textTertiary : theme.colors.textSecondary}/>
         </Focusable>)}
       </View>;
+  const [artFailed, setArtFailed] = React.useState(false);
+  React.useEffect(() => {setArtFailed(false);}, [backdrop?.uri, backdrop?.cacheKey]);
+  const showBackdrop = Boolean(backdrop) && !artFailed;
+  const scrimColor = theme.colors.ink ?? '#071018';
   return <View testID="watch-post-play" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
-    <Artwork source={backdrop} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
-    {window.width > 0 && window.height > 0 && <Svg pointerEvents="none" width={window.width} height={window.height} viewBox={`0 0 ${window.width} ${window.height}`} style={{position: 'absolute', left: 0, top: 0}}><Defs>
-      <LinearGradient id="post-scrim" x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor="#071018" stopOpacity={.94}/><Stop offset="0.55" stopColor="#071018" stopOpacity={.55}/><Stop offset="1" stopColor="#071018" stopOpacity={.2}/></LinearGradient>
-      <LinearGradient id="post-foot" x1="0" y1="1" x2="0" y2="0"><Stop offset="0" stopColor="#071018" stopOpacity={.95}/><Stop offset="1" stopColor="#071018" stopOpacity={0}/></LinearGradient>
-    </Defs><Rect width={window.width} height={window.height} fill="url(#post-scrim)"/><Rect width={window.width} height={window.height} fill="url(#post-foot)"/></Svg>}
+    {showBackdrop && <>
+      <Artwork source={backdrop} shimmer={false} position={{x: 0.5, y: 0.3}} onError={() => setArtFailed(true)} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
+      <Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Defs>
+        <LinearGradient id="post-scrim" x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor={scrimColor} stopOpacity={.94}/><Stop offset="0.55" stopColor={scrimColor} stopOpacity={.55}/><Stop offset="1" stopColor={scrimColor} stopOpacity={.2}/></LinearGradient>
+        <LinearGradient id="post-foot" x1="0" y1="1" x2="0" y2="0"><Stop offset="0" stopColor={scrimColor} stopOpacity={.95}/><Stop offset="1" stopColor={scrimColor} stopOpacity={0}/></LinearGradient>
+      </Defs><Rect width="1000" height="1000" fill="url(#post-scrim)"/><Rect width="1000" height="1000" fill="url(#post-foot)"/></Svg>
+    </>}
     <View pointerEvents="box-none" style={upright ? {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'center', paddingHorizontal: 24, gap: 32} : {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     <FocusRegion id="watch-post" orientation="vertical" entry="watch-post-replay" edges={related.length ? {down: 'watch-post-related'} : undefined} style={upright ? undefined : compact
       ? {position: 'absolute', left: 60, width: 330, top: 0, bottom: 0, justifyContent: 'center'}

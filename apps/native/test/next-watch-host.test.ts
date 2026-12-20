@@ -53,9 +53,9 @@ const child = (tree: any, id: string): any => {
   }
   return undefined;
 };
-async function fixture(isTV = false, failed?: (...args: any[]) => unknown) {
+async function fixture(isTV = false, failed?: (...args: any[]) => unknown, postPlay?: (...args: any[]) => unknown) {
   window = {width: 890, height: 626}; posture = {status: 'unavailable', window: null, folds: []};
-  let source: any = {authority, fence, retired: false, dock: {local: {fence, expanded: true, kind: 'video'}}, playback: {intent: 'playing'}};
+  let source: any = {authority, fence, retired: false, dock: {local: {fence, expanded: true, kind: 'video'}}, playback: {intent: 'playing'}, queue: {view: null}};
   const listeners = new Set<() => void>(), calls: string[] = [], reveals: number[] = [];
   let minimizes = 0;
   const controls = new NativeWatchControls(isTV);
@@ -64,7 +64,7 @@ async function fixture(isTV = false, failed?: (...args: any[]) => unknown) {
   const setPresentation = (context: any) => {calls.push('presentation'); controls.source(source.fence, {...context, expanded: source.dock.local?.expanded === true, paused: source.playback.intent === 'paused'});};
   const reveal = controls.revealAfterLayout.bind(controls);
   controls.revealAfterLayout = (f, deadline) => {calls.push('reveal'); reveals.push(deadline); return reveal(f, deadline);};
-  const bindings = {chrome: () => ({quality: 'actual selected quality', onMinimize: () => {minimizes++;}}), panel: () => null, content: () => null, failed};
+  const bindings = {chrome: () => ({quality: 'actual selected quality', onMinimize: () => {minimizes++;}}), panel: () => null, content: () => null, failed, postPlay};
   let tree: any;
   const current = () => authority;
   const host = createFabricHookHost(() => {tree = NativeWatchHost({authority, current, playback, outlet, runtime: {text: {}}, controls, bindings, setPresentation, isTV});});
@@ -243,6 +243,23 @@ test('the native player draws the waiting line over its picture: Getting ready w
       await act(() => d.source({playback: {intent: 'paused', phase: 'ready', recovering: true}}));
       assert.deepEqual(waiting(), {waiting: false, preparing: false}, 'a paused player waits for nothing');
       assert.equal(child(d.tree(), 'watch-controls-pane').props.children.props.waiting, false, 'the transport returns when the wait ends');
+    } finally {await d.dispose();}
+  }
+});
+
+test('post-play stands on the standard ambient Layer across TV and handheld hosts', async () => {
+  for (const isTV of [false, true]) {
+    const d = await fixture(isTV, undefined, () => 'post-play');
+    try {
+      await act(() => d.source({
+        playback: {intent: 'paused', phase: 'ended'},
+        queue: {view: {next: {available: false}, queue: {currentEntryId: 'entry'}, items: [{entryId: 'entry', itemId: 'item'}]}},
+      }));
+      const pane = child(d.tree(), 'watch-post-play-pane');
+      assert.ok(pane, 'renders watch-post-play-pane when playback ends with nothing queued');
+      assert.equal(typeof pane.type === 'function' ? pane.type.name : pane.type, 'Layer', 'wraps post-play in the standard ambient Layer (not a plain View)');
+      assert.equal(pane.props.kind, undefined, 'uses default page Layer kind (StandardBackdrop)');
+      assert.equal(pane.props.children, 'post-play');
     } finally {await d.dispose();}
   }
 });

@@ -11,6 +11,7 @@ import {nativeAccounts} from '../../../platform/accounts';
 import type {NativeServerSignIn} from '../../../platform/server-sign-in';
 import {NativePorticoSignIn} from '../../../platform/portico-sign-in';
 import {useTVMenuCapture} from '../../../platform/tv-menu';
+import {useCodeRetry} from '../../../tv/auth/code-retry';
 import type {NativeSignInHint} from '../../../platform/sign-in-ended';
 import {NativeAccountWorkspace} from '../../../platform/account-workspace';
 import {afterEntry} from '../../../shell/after-entry';
@@ -161,7 +162,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     operation, account, preparedAuthSource, directoryRef, inspectRef, consume,
     setStage, setBusy, setError, setOptions, setPassword, setCode, setRecovery, setRecoveryCode, setRequiredSetup,
   });
-  const {tvState, tvKind, tvDeclined, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode} = tvFlow;
+  const {tvState, tvKind, tvDeclined, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode, openPorticoCredentials} = tvFlow;
 
   // Member move flow.
   const memberMoveFlow = useMemberMove({
@@ -223,13 +224,13 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
         retireOwnerRecoveryContact(); stopRetry();
         const opening = tvOpening.current;
         if (Platform.isTV && stageRef.current === 'tv' && opening) {
-          retireTVOpening(false, opening); stageRef.current = 'welcome'; setStage('welcome');
+          retireTVOpening(false, opening); tvDoorTried.current = false; stageRef.current = 'welcome'; setStage('welcome');
         }
       }
       setAppActive(activeRef.current);
     });
     return () => subscription.remove();
-  }, [retireOwnerRecoveryContact, retireTVOpening, stopRetry, tvOpening]);
+  }, [retireOwnerRecoveryContact, retireTVOpening, stopRetry, tvDoorTried, tvOpening]);
 
   const stillPIN = useCallback((opening: ProfilePINOpening) => lifetime.current && pinOpening.current === opening
     && operation.current === opening.operation && stageRef.current === 'profile-pin', []);
@@ -345,9 +346,22 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   useEffect(() => {
     if (!resumeWelcome) return;
     let active = true; const credentials = nativeAccounts.accountCredentials();
-    void credentials.synchronize().then(() => {if (active && (credentials.getSnapshot().session || tvDoor)) resume.current();}, () => {});
+    void credentials.synchronize().then(
+      () => {if (active && (credentials.getSnapshot().session || tvDoor)) resume.current();},
+      () => {if (active && tvDoor) resume.current();},
+    );
     return () => {active = false;};
   }, [resumeWelcome, tvDoor]);
+  // TV always lands directly on the QR code sign-in screen (never a bare front-door stage).
+  const autoStartTV = tvDoor && !resumeAccount && stage === 'welcome' && appActive && !stageError && !busy;
+  useEffect(() => {
+    if (!autoStartTV || tvDoorTried.current || acting.current) return;
+    tvDoorTried.current = true;
+    resume.current();
+  }, [autoStartTV, tvDoorTried]);
+  useCodeRetry(tvDoor && stage === 'welcome' && appActive && !busy, () => {
+    resume.current();
+  });
 
   const requestReset = async () => {
     const source = account.current;
@@ -467,7 +481,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     lifetime, directoryAttempt, retryDelay, operation, account, pinOpening, pinRecoveryRef, profileRef, retireRecovery,
     targetRef, busyRef, stageRef, backRef, stageError, contact, factorKind, accountWorkspace, retireAccountWorkspace,
     accountScope, acting, stillPIN, openPIN, run, reset, cancelDirectory, openAccountWorkspace,
-    back, tvDoor, consume, directory, connectDirectory, chooseAnother, startTV, publishPreparedAccount, portico,
+    back, tvDoor, consume, directory, connectDirectory, chooseAnother, startTV, openPorticoCredentials, publishPreparedAccount, portico,
     intentRunner, providerNotice, setProviderNotice, startAccount, tvDoorTried, noCodeNow,
     requestReset, inspect, confirmCode, choose, submitTVFactor, action, renderedTV, codeBack, backAction, failure,
     passwordInvalid, directoryView: directoryFlow.directoryView, hostedWaiting: directoryFlow.hostedWaiting,

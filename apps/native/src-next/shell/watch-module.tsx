@@ -284,6 +284,7 @@ export function createNativeWatchModule(context: NativeShellBootstrapContext, bi
       };
       const navigation = postPlayOpening.navigation;
       return <NativeWatchPostPlay entry={host.source.entry} api={context.api} scope={detailScope} requestId={bindings.requestId} compact={!Platform.isTV}
+        showBackdrops={host.runtime.appearanceShowBackdrops !== false}
         current={navigation.current} artwork={host.runtime.artwork} onReplay={() => {if (navigation.current()) void context.playback.replay(host.fence).catch(host.runtime.reportError);}}
         onClose={() => {if (navigation.current()) void context.playback.stop(host.fence).catch(host.runtime.reportError);}} onOpen={navigation.open}
         reportError={host.runtime.reportError}/>;

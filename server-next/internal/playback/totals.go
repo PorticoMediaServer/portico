@@ -45,6 +45,23 @@ func (s *Service) StreamFacts(grant string) (metricSplit string, away, ok bool) 
 	return "", false, false
 }
 
+// RecordMediaBytes records media bytes served for a running stream grant so the legacy
+// generation-0 failure guard can distinguish an unplayed replacement generation from one
+// that has already delivered media data.
+func (s *Service) RecordMediaBytes(grant string, n int64) {
+	if grant == "" || n <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sess := range s.sessions {
+		if sess.State != StateEnded && sess.Stream.Grant == grant {
+			sess.generationBytes += n
+			return
+		}
+	}
+}
+
 // GrantUser returns the account id behind an active playback grant, or 0 when no live
 // session holds it.
 func (s *Service) GrantUser(grant string) int64 {

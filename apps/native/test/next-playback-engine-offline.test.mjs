@@ -82,7 +82,7 @@ function clock() {
       if (!job) break; jobs.delete(job[0]); time = job[1].at; job[1].fn();} time = end;}, jobs};
 }
 
-async function fixture(engine = 'mpv', local = false, withOptions = true, parts) {
+async function fixture(engine = 'mpv', local = false, withOptions = true, parts, extraOptions = {}) {
   const runtime = Object.create(NativePlaybackRuntime.prototype), timers = clock(), commands = [], observations = [], listeners = new Set();
   let current = true, listener, sequence = 0, reportedAudio, probes = 0;
   const state = {intentId: 1, playbackRun: 1, phase: 'ready', intent: 'playing', itemId: 'item', positionSeconds: 30,
@@ -111,7 +111,7 @@ async function fixture(engine = 'mpv', local = false, withOptions = true, parts)
     subtitleStyles: new styles.NativeSubtitleStyleChoices(),
     choices: {get: (_key, _playback, fallback) => fallback, has: () => false},
     o: {settings: () => settings, nativeLocalSubtitleTiming: true, engineFeatures: () => ({subtitleRendering: ['text']}), engines: {transport: () => transport},
-      api: {mediaUrl: unused, getRouteConnection: () => ({}), getRouteSnapshot: () => ({phase: 'ready'}), recoverRoute: async () => {probes++;}}},
+      api: {mediaUrl: unused, getRouteConnection: () => ({}), getRouteSnapshot: () => ({phase: 'ready'}), recoverRoute: async () => {probes++;}}, ...extraOptions},
     path: {setRate() {}, setTracks(id) {reportedAudio = id;}, setAutomatic() {}, engineFact(fact) {observations.push(fact);}},
     active: () => current, currentSession: () => local ? undefined : accepted,
     fence: () => ({kind: local ? 'local' : 'queue', sessionId: state.session.id, generation: state.session.generation, playback: {run: state.playbackRun}}),
@@ -147,6 +147,34 @@ test('runtime sends the accepted nonfirst mpv audio and reports only its applied
   f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 7}); assert.equal(f.reportedAudio(), 'a7');
   f.accepted.presentation.mode = 'stream'; f.runtime.applyOptions(); await drain();
   assert.equal(f.commands.at(-1).audioTrack, undefined, 'stream delivery carries no direct file selection');
+});
+
+test('runtime sends Media3 audio-ordinal metadata once options arrive and gates reported audio on applied state', async t => {
+  const f = await fixture('native', false, false, undefined, {androidDisplayMatching: true}); t.after(() => f.dispose());
+  assert.equal(f.commands.at(-1).audioTrack, undefined, 'Media3 waits for options metadata before sending direct audio track');
+  assert.equal(f.reportedAudio(), undefined);
+  f.runtime.options = {
+    itemId: 'item',
+    versions: [{
+      id: 'version',
+      audio: [
+        {id: 'a1', language: 'eng', codec: 'ac3', channels: 6},
+        {id: 'a7', language: 'spa', codec: 'eac3', channels: 2},
+      ],
+      subtitles: [],
+    }],
+  };
+  f.runtime.applyOptions(); await drain();
+  const command = f.commands.at(-1);
+  assert.deepEqual(plain(command.audioTrack), {revision: command.audioTrack.revision, streamIndex: 7, audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'eac3', channels: 2});
+  assert.equal(f.reportedAudio(), undefined, 'reported audio remains gated until native acknowledges applied');
+  f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 7});
+  assert.equal(f.reportedAudio(), 'a7');
+});
+
+test('non-Android native engines (Apple AVPlayer) do not gate direct audio reporting on Media3 options', async t => {
+  const f = await fixture('native', false, false); t.after(() => f.dispose());
+  assert.equal(f.reportedAudio(), 'a7');
 });
 
 test('local rate facts agree with the speed configured on the engine', async t => {

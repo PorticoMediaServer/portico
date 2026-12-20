@@ -22,9 +22,11 @@ export type NativeWatchPostPlayProps = Readonly<{
   reportError: (error: unknown) => void;
   /** Phone geometry (phone-player 6): facts left, 85-wide cards right. */
   compact?: boolean;
+  /** Respects Settings -> Appearance -> Show backdrops (defaults true). */
+  showBackdrops?: boolean;
 }>;
 
-export function usePostPlay({entry, api, scope, requestId, current, artwork, onReplay, onClose, onOpen, reportError, compact = false}: NativeWatchPostPlayProps) {
+export function usePostPlay({entry, api, scope, requestId, current, artwork, onReplay, onClose, onOpen, reportError, compact = false, showBackdrops = true}: NativeWatchPostPlayProps) {
   const t = defaultI18n.t;
   const service = useMemo(() => new DetailService({queries: viewerQueriesFor(api, scope), api, scope, requestId}), [api, scope, requestId]);
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
@@ -44,7 +46,7 @@ export function usePostPlay({entry, api, scope, requestId, current, artwork, onR
   const hours = entry.duration && entry.duration >= 3600 ? Math.floor(entry.duration / 3600) : undefined;
   const minutes = entry.duration ? Math.round(entry.duration % 3600 / 60) : undefined;
   const runtime = entry.duration ? hours ? t('next.kit.duration.hoursMinutes', {hours, minutes}) : t('next.kit.duration.minutes', {minutes: Math.round(entry.duration / 60)}) : undefined;
-  return {title: entry.displayTitle ?? entry.title, year: entry.year, runtime, backdrop: artwork(entry.backdropUrl), compact, onReplay, onClose,
+  return {title: entry.displayTitle ?? entry.title, year: entry.year, runtime, backdrop: showBackdrops ? artwork(entry.backdropUrl) : undefined, compact, onReplay, onClose,
     rating: detail ? {stars, onRate: (star: number) => rate(star === stars ? null : star * 2)} : undefined,
     related: related.map(row => ({id: row.id, title: row.title, year: row.year, poster: artwork(row.posterUrl), onPress: () => {if (current()) onOpen(row);}}))};
 }

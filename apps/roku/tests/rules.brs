@@ -147,12 +147,150 @@ sub main()
     same("saved view words", [savedViewWords("kind=movie&year=1990..1999&watched=false&sort=year&order=desc"), savedViewWords("kind=show&watched=false&sort=title&order=asc"), savedViewWords("kind=movie&genre=tag_ab&sort=year"), savedViewWords("inProgress=true&sort=lastPlayed&order=desc"), savedViewWords("inList=true&sort=communityRating&order=desc")],
         ["Year 1990s, Unplayed. Newest first.", "Unplayed. Title A to Z.", "", "In progress. Last played first.", "My List. Highest first."])
 
-    ' the capability table for Roku HD and 4K (8-bit H.264 only, H.264/HEVC only on hls_ts)
-    recorded = parseJson("{""roku_hd"":{""version"":2,""engineSetting"":""automatic"",""client"":{""family"":""roku"",""form"":""tv"",""platform"":""roku"",""os"":""roku"",""app"":""portico-roku""},""display"":{""width"":1920,""height"":1080,""dynamicRanges"":[""sdr""],""maxFrameRate"":60},""audioOutput"":{""route"":""hdmi"",""maxChannels"":2},""engines"":{""native"":{""name"":""roku-video"",""evidence"":""declared"",""video"":[{""codec"":""h264"",""evidence"":""declared"",""bitDepths"":[8],""maxWidth"":1920,""maxHeight"":1080,""maxLevel"":42,""maxFrameRate"":60,""dynamicRanges"":[""sdr""],""dolbyVisionProfiles"":[],""codecTags"":[]}],""audio"":[{""codec"":""aac"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""mp3"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""flac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""pcm"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""alac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""opus"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""vorbis"",""maxChannels"":2,""evidence"":""declared""}],""audioPassthrough"":[{""codec"":""ac3"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""eac3"",""maxChannels"":8,""evidence"":""declared"",""objectAudio"":[""atmos""]},{""codec"":""dts"",""maxChannels"":8,""evidence"":""declared"",""variants"":[""dts_core""]}],""transports"":[{""transport"":""direct"",""containers"":[""mp4"",""m4v"",""mov"",""mkv"",""ts"",""m2ts""],""video"":[""h264""],""audio"":[""aac"",""mp3"",""ac3"",""eac3"",""flac"",""pcm"",""alac"",""opus"",""vorbis"",""dts""]},{""transport"":""direct"",""containers"":[""mp3"",""m4a"",""aac"",""flac"",""wav"",""ogg""],""video"":[],""audio"":[""aac"",""mp3"",""flac"",""pcm"",""alac"",""opus"",""vorbis""]},{""transport"":""hls_ts"",""containers"":[""mpegts""],""video"":[""h264""],""audio"":[""aac"",""mp3"",""ac3"",""eac3""]},{""transport"":""hls_fmp4"",""containers"":[""fmp4""],""video"":[""h264""],""audio"":[""aac"",""ac3"",""eac3""]}],""subtitleRendering"":[""text""],""liveNeedsHls"":true}}},""roku_4k"":{""version"":2,""engineSetting"":""automatic"",""client"":{""family"":""roku"",""form"":""tv"",""platform"":""roku"",""os"":""roku"",""app"":""portico-roku""},""display"":{""width"":3840,""height"":2160,""dynamicRanges"":[""sdr"",""hdr10"",""hlg"",""hdr10plus"",""dolby_vision""],""maxFrameRate"":60},""audioOutput"":{""route"":""hdmi"",""maxChannels"":2},""engines"":{""native"":{""name"":""roku-video"",""evidence"":""declared"",""video"":[{""codec"":""h264"",""evidence"":""declared"",""bitDepths"":[8],""maxWidth"":3840,""maxHeight"":2160,""maxLevel"":51,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""dolby_vision""],""dolbyVisionProfiles"":[9],""codecTags"":[""avc1"",""dva1"",""dvav""]},{""codec"":""hevc"",""evidence"":""declared"",""bitDepths"":[8,10],""maxWidth"":3840,""maxHeight"":2160,""maxLevel"":153,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""hdr10"",""hlg"",""hdr10plus"",""dolby_vision""],""dolbyVisionProfiles"":[5],""codecTags"":[""dvh1"",""dvhe"",""hev1"",""hvc1""]},{""codec"":""vp9"",""evidence"":""declared"",""bitDepths"":[8,10],""maxWidth"":3840,""maxHeight"":2160,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""hdr10"",""hlg""]},{""codec"":""av1"",""evidence"":""declared"",""bitDepths"":[8,10],""maxWidth"":3840,""maxHeight"":2160,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""hdr10"",""hlg"",""hdr10plus""]}],""audio"":[{""codec"":""aac"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""mp3"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""flac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""pcm"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""alac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""opus"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""vorbis"",""maxChannels"":2,""evidence"":""declared""}],""audioPassthrough"":[{""codec"":""ac3"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""eac3"",""maxChannels"":8,""evidence"":""declared"",""objectAudio"":[""atmos""]},{""codec"":""dts"",""maxChannels"":8,""evidence"":""declared"",""variants"":[""dts_core""]}],""transports"":[{""transport"":""direct"",""containers"":[""mp4"",""m4v"",""mov"",""mkv"",""ts"",""m2ts""],""video"":[""h264"",""hevc"",""vp9"",""av1""],""audio"":[""aac"",""mp3"",""ac3"",""eac3"",""flac"",""pcm"",""alac"",""opus"",""vorbis"",""dts""]},{""transport"":""direct"",""containers"":[""mp3"",""m4a"",""aac"",""flac"",""wav"",""ogg""],""video"":[],""audio"":[""aac"",""mp3"",""flac"",""pcm"",""alac"",""opus"",""vorbis""]},{""transport"":""hls_ts"",""containers"":[""mpegts""],""video"":[""h264"",""hevc""],""audio"":[""aac"",""mp3"",""ac3"",""eac3""]},{""transport"":""hls_fmp4"",""containers"":[""fmp4""],""video"":[""h264"",""hevc"",""vp9"",""av1""],""audio"":[""aac"",""ac3"",""eac3""]}],""subtitleRendering"":[""text""],""liveNeedsHls"":true}}}}")
+    ' the capability table for Roku HD and 4K (8-bit H.264 SDR only, container-accurate transports, no raw ts/m2ts, no VP9 in hls_fmp4)
+    recorded = parseJson("{""roku_hd"":{""version"":2,""engineSetting"":""automatic"",""client"":{""family"":""roku"",""form"":""tv"",""platform"":""roku"",""os"":""roku"",""app"":""portico-roku""},""display"":{""width"":1920,""height"":1080,""dynamicRanges"":[""sdr""],""maxFrameRate"":60},""audioOutput"":{""route"":""hdmi"",""maxChannels"":2},""engines"":{""native"":{""name"":""roku-video"",""evidence"":""declared"",""video"":[{""codec"":""h264"",""evidence"":""declared"",""bitDepths"":[8],""maxWidth"":1920,""maxHeight"":1080,""maxLevel"":42,""maxFrameRate"":60,""dynamicRanges"":[""sdr""],""dolbyVisionProfiles"":[],""codecTags"":[]}],""audio"":[{""codec"":""aac"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""mp3"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""flac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""pcm"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""alac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""opus"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""vorbis"",""maxChannels"":2,""evidence"":""declared""}],""audioPassthrough"":[{""codec"":""ac3"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""eac3"",""maxChannels"":8,""evidence"":""declared"",""objectAudio"":[""atmos""]},{""codec"":""dts"",""maxChannels"":8,""evidence"":""declared"",""variants"":[""dts_core""]}],""transports"":[{""transport"":""direct"",""containers"":[""mp4"",""m4v"",""mov""],""video"":[""h264""],""audio"":[""aac"",""mp3"",""ac3"",""eac3"",""alac"",""flac"",""pcm""]},{""transport"":""direct"",""containers"":[""mkv""],""video"":[""h264""],""audio"":[""aac"",""mp3"",""ac3"",""eac3"",""flac"",""pcm"",""alac"",""opus"",""vorbis"",""dts""]},{""transport"":""direct"",""containers"":[""mp3"",""m4a"",""aac"",""flac"",""wav"",""ogg""],""video"":[],""audio"":[""aac"",""mp3"",""flac"",""pcm"",""alac"",""opus"",""vorbis""]},{""transport"":""hls_ts"",""containers"":[""mpegts""],""video"":[""h264""],""audio"":[""aac"",""mp3"",""ac3"",""eac3""]},{""transport"":""hls_fmp4"",""containers"":[""fmp4""],""video"":[""h264""],""audio"":[""aac"",""ac3"",""eac3""]}],""subtitleRendering"":[""text""],""liveNeedsHls"":true}}},""roku_4k"":{""version"":2,""engineSetting"":""automatic"",""client"":{""family"":""roku"",""form"":""tv"",""platform"":""roku"",""os"":""roku"",""app"":""portico-roku""},""display"":{""width"":3840,""height"":2160,""dynamicRanges"":[""sdr"",""hdr10"",""hlg"",""hdr10plus"",""dolby_vision""],""maxFrameRate"":60},""audioOutput"":{""route"":""hdmi"",""maxChannels"":2},""engines"":{""native"":{""name"":""roku-video"",""evidence"":""declared"",""video"":[{""codec"":""h264"",""evidence"":""declared"",""bitDepths"":[8],""maxWidth"":3840,""maxHeight"":2160,""maxLevel"":51,""maxFrameRate"":60,""dynamicRanges"":[""sdr""],""dolbyVisionProfiles"":[],""codecTags"":[]},{""codec"":""hevc"",""evidence"":""declared"",""bitDepths"":[8,10],""maxWidth"":3840,""maxHeight"":2160,""maxLevel"":153,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""hdr10"",""hlg"",""hdr10plus"",""dolby_vision""],""dolbyVisionProfiles"":[5],""codecTags"":[""dvh1"",""dvhe"",""hev1"",""hvc1""]},{""codec"":""vp9"",""evidence"":""declared"",""bitDepths"":[8,10],""maxWidth"":3840,""maxHeight"":2160,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""hdr10"",""hlg""]},{""codec"":""av1"",""evidence"":""declared"",""bitDepths"":[8,10],""maxWidth"":3840,""maxHeight"":2160,""maxFrameRate"":60,""dynamicRanges"":[""sdr"",""hdr10"",""hlg"",""hdr10plus""]}],""audio"":[{""codec"":""aac"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""mp3"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""flac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""pcm"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""alac"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""opus"",""maxChannels"":2,""evidence"":""declared""},{""codec"":""vorbis"",""maxChannels"":2,""evidence"":""declared""}],""audioPassthrough"":[{""codec"":""ac3"",""maxChannels"":6,""evidence"":""declared""},{""codec"":""eac3"",""maxChannels"":8,""evidence"":""declared"",""objectAudio"":[""atmos""]},{""codec"":""dts"",""maxChannels"":8,""evidence"":""declared"",""variants"":[""dts_core""]}],""transports"":[{""transport"":""direct"",""containers"":[""mp4"",""m4v"",""mov""],""video"":[""h264"",""hevc"",""av1""],""audio"":[""aac"",""mp3"",""ac3"",""eac3"",""alac"",""flac"",""pcm""]},{""transport"":""direct"",""containers"":[""mkv""],""video"":[""h264"",""hevc"",""vp9"",""av1""],""audio"":[""aac"",""mp3"",""ac3"",""eac3"",""flac"",""pcm"",""alac"",""opus"",""vorbis"",""dts""]},{""transport"":""direct"",""containers"":[""mp3"",""m4a"",""aac"",""flac"",""wav"",""ogg""],""video"":[],""audio"":[""aac"",""mp3"",""flac"",""pcm"",""alac"",""opus"",""vorbis""]},{""transport"":""hls_ts"",""containers"":[""mpegts""],""video"":[""h264"",""hevc""],""audio"":[""aac"",""mp3"",""ac3"",""eac3""]},{""transport"":""hls_fmp4"",""containers"":[""fmp4""],""video"":[""h264"",""hevc"",""av1""],""audio"":[""aac"",""ac3"",""eac3""]}],""subtitleRendering"":[""text""],""liveNeedsHls"":true}}}}")
     same("profile roku_hd", [formatJson(sorted(rokuProfile({uhd: false})))], [formatJson(sorted(recorded.roku_hd))])
-    same("profile roku_4k", [formatJson(sorted(rokuProfile({uhd: true, av1: true, dolbyVision: true})))], [formatJson(sorted(recorded.roku_4k))])
+    same("profile roku_4k", [formatJson(sorted(rokuProfile({uhd: true, av1: true, dolbyVision: true, hdr10Plus: true})))], [formatJson(sorted(recorded.roku_4k))])
     dv8AndSurround = rokuProfile({uhd: true, av1: true, dolbyVision: true, dolbyVisionProfile8: true, maxAudioChannels: 8})
     same("profile roku_4k dv8 and surround", [formatJson(dv8AndSurround.engines.native.video[1].dolbyVisionProfiles), dv8AndSurround.audioOutput.maxChannels.toStr()], ["[5,8]", "8"])
+
+    ' PR-P3 (R-4..R-8, R-10): Per-codec deviceProfile() probing with mocked roDeviceInfo
+    ' 1. 1080p HEVC Roku: HEVC Main 4.1 succeeds while 5.1 fails -> HEVC 1080p kept, AAC 2ch only, Opus omitted
+    dev1080Hevc = mockDeviceInfo({
+        videoMode: "1080p",
+        displaySize: {w: 1920, h: 1080},
+        props: {},
+        audioChannel: "Stereo",
+        videos: {"mpeg4 avc|high|4.1": true, "hevc|main|4.1": true, "hevc|main 10|4.1": true},
+        audios: {"aac|2|0": true, "mp3|2|0": true},
+        osVersion: {major: "14", minor: "1", revision: "0"},
+        model: "3930X"
+    })
+    p1080 = deviceProfile(dev1080Hevc)
+    v1080 = []
+    for each v in p1080.engines.native.video : v1080.push(v.codec + ":" + v.maxWidth.toStr() + "x" + v.maxHeight.toStr() + ":" + v.maxLevel.toStr()) : end for
+    a1080 = []
+    for each a in p1080.engines.native.audio : a1080.push(a.codec + ":" + a.maxChannels.toStr()) : end for
+    same("deviceProfile 1080p HEVC Roku", [
+        p1080.display.width.toStr() + "x" + p1080.display.height.toStr(),
+        p1080.display.dynamicRanges.join(","),
+        v1080.join("|"),
+        a1080.join("|"),
+        p1080.engines.native.audioPassthrough.count().toStr(),
+        p1080.audioOutput.route + ":" + p1080.audioOutput.maxChannels.toStr(),
+        p1080.engines.native.evidence
+    ], [
+        "1920x1080", "sdr", "h264:1920x1080:42|hevc:1920x1080:123", "aac:2|mp3:2", "0", "hdmi:2", "probed"
+    ])
+
+    ' 2. 4K Roku Stick 3820CA2 plugged into a 1080p SDR TV: display stays 1920x1080 SDR (never 4K from hevc 5.1)
+    dev4kOn1080 = mockDeviceInfo({
+        videoMode: "1080p",
+        displaySize: {w: 1920, h: 1080},
+        props: {},
+        audioChannel: "Stereo",
+        videos: {"mpeg4 avc|high|5.1": true, "hevc|main 10|5.1": true, "vp9|profile 0|": true, "av1|main|5.1": true},
+        audios: {"aac|6|0": true, "mp3|2|0": true, "opus|2|0": true, "ac3|6|0": true, "eac3|8|0": true},
+        osVersion: {major: "14", minor: "1", revision: "4"},
+        model: "3820CA2"
+    })
+    p4k1080 = deviceProfile(dev4kOn1080)
+    ' Decoder answers for ac3/eac3 WITHOUT PassThru:1 must NOT raise audioOutput.maxChannels or add passthrough!
+    same("deviceProfile 4K stick on 1080p SDR TV", [
+        p4k1080.display.width.toStr() + "x" + p4k1080.display.height.toStr(),
+        p4k1080.display.dynamicRanges.join(","),
+        p4k1080.audioOutput.maxChannels.toStr(),
+        p4k1080.engines.native.audioPassthrough.count().toStr(),
+        p4k1080.engines.native.video.count().toStr()
+    ], [
+        "1920x1080", "sdr", "2", "0", "4"
+    ])
+
+    ' 3. Roku TV with internal stereo speakers & integer GetDisplayProperties (1/0) -> route="speaker", Hdr10/HLG normalized
+    devRokuTv = mockDeviceInfo({
+        videoMode: "2160p30b10",
+        displaySize: {w: 3840, h: 2160},
+        props: {internal: 1, Hdr10: 1, HLG: 1, Hdr10Plus: 0, DolbyVision: 0},
+        audioChannel: "Stereo",
+        videos: {"mpeg4 avc|high|5.1": true, "hevc|main 10|5.1": true, "vp9|profile 2|": true},
+        audios: {"aac|6|0": true, "mp3|2|0": true, "flac|2|0": true, "pcm|2|0": true},
+        osVersion: {major: "14", minor: "0", revision: "0"},
+        model: "7000X"
+    })
+    pTv = deviceProfile(devRokuTv)
+    same("deviceProfile Roku TV internal speakers & integer display props", [
+        pTv.display.width.toStr() + "x" + pTv.display.height.toStr() + "@" + pTv.display.maxFrameRate.toStr(),
+        pTv.display.dynamicRanges.join(","),
+        pTv.audioOutput.route + ":" + pTv.audioOutput.maxChannels.toStr(),
+        pTv.engines.native.audioPassthrough.count().toStr()
+    ], [
+        "3840x2160@30", "sdr,hdr10,hlg", "speaker:2", "0"
+    ])
+
+    ' 4. 4K Roku + 7.1 AVR passthrough + DV + HDR10 + HEVC 10-bit: DV [5,8] declared, no H264 DV9,
+    '    container-accurate transports (no opus/dts in mp4, no vp9 in hls_fmp4, no raw ts/m2ts)
+    devAvr = mockDeviceInfo({
+        videoMode: "2160p60b10",
+        displaySize: {w: 3840, h: 2160},
+        props: {internal: false, Hdr10: true, Hdr10Plus: true, DolbyVision: true},
+        audioChannel: "7.1 surround",
+        videos: {"mpeg4 avc|high|5.1": true, "hevc|main 10|5.1": true, "vp9|profile 2|": true, "av1|main|5.1": true},
+        audios: {"aac|6|0": true, "mp3|2|0": true, "flac|6|0": true, "pcm|6|0": true, "alac|2|0": true, "opus|6|0": true, "vorbis|2|0": true, "ac3|6|1": true, "eac3|8|1": true, "dts|8|1": true},
+        osVersion: {major: "14", minor: "1", revision: "0"},
+        model: "4802X"
+    })
+    pAvr = deviceProfile(devAvr)
+    mp4T = pAvr.engines.native.transports[0]
+    mkvT = pAvr.engines.native.transports[1]
+    fmp4T = pAvr.engines.native.transports[4]
+    hasTsContainer = false
+    for each tr in pAvr.engines.native.transports
+        for each ct in tr.containers
+            if ct = "ts" or ct = "m2ts" then hasTsContainer = true
+        end for
+    end for
+    same("deviceProfile 4K AVR passthrough, DV5+8, and container-accurate transports", [
+        pAvr.display.dynamicRanges.join(","),
+        pAvr.audioOutput.route + ":" + pAvr.audioOutput.maxChannels.toStr(),
+        pAvr.engines.native.audioPassthrough.count().toStr(),
+        formatJson(pAvr.engines.native.video[0].dolbyVisionProfiles),
+        formatJson(pAvr.engines.native.video[1].dolbyVisionProfiles),
+        pAvr.engines.native.video[2].maxWidth.toStr(),
+        mp4T.containers.join(",") + "|" + mp4T.video.join(",") + "|" + mp4T.audio.join(","),
+        mkvT.containers.join(",") + "|" + mkvT.video.join(","),
+        fmp4T.transport + "|" + fmp4T.video.join(","),
+        hasTsContainer
+    ], [
+        "sdr,hdr10,hdr10plus,dolby_vision",
+        "hdmi:8",
+        "3",
+        "[]",
+        "[5,8]",
+        "1920",
+        "mp4,m4v,mov|h264,hevc,av1|aac,mp3,ac3,eac3,alac,flac,pcm",
+        "mkv|h264,hevc,vp9,av1",
+        "hls_fmp4|h264,hevc,av1",
+        false
+    ])
+
+    ' 5. DV without HDR10 stays [5] unless DolbyVisionProfile8 is explicit; empty GetVideoMode falls back to GetDisplaySize()
+    devDv5Only = mockDeviceInfo({
+        videoMode: "",
+        displaySize: {w: 1280, h: 720},
+        props: {DolbyVision: true},
+        audioChannel: "5.1 surround",
+        videos: {"mpeg4 avc|high|4.1": true, "hevc|main 10|4.1": true},
+        audios: {"aac|2|0": true, "eac3|8|1": true}
+    })
+    pDv5Only = deviceProfile(devDv5Only)
+    same("deviceProfile DV without HDR10 stays [5], 5.1 clamp, and GetDisplaySize fallback", [
+        pDv5Only.display.width.toStr() + "x" + pDv5Only.display.height.toStr(),
+        formatJson(pDv5Only.engines.native.video[1].dolbyVisionProfiles),
+        pDv5Only.audioOutput.maxChannels.toStr(),
+        pDv5Only.engines.native.audioPassthrough[0].maxChannels.toStr()
+    ], [
+        "1280x720", "[5]", "6", "6"
+    ])
     ' Playback info says what client-core's playbackInfoRows says for the same facts (it writes 8.0 Mbps; Roku keeps its quality list's 8 Mbps)
     info = playbackInfoRows({decision: {video: {action: "transcode", reasons: ["video_codec_unsupported"], to: "h264"}, audio: {action: "copy"}}, source: {container: "mkv", videoCodec: "hevc", audioCodec: "eac3", width: 3840, height: 2160}, bitrate: "8 Mbps", chosenQuality: "1080p"})
     got = []
@@ -312,6 +450,31 @@ sub main()
     ' Hero clearlogo support (images.logo)
     same("hero logo", [heroFor({title: "Dune", kind: "movie", images: {logo: "/v1/images/logo1"}}).logo, heroFor({title: "Dune", kind: "movie"}).logo], ["/v1/images/logo1", ""])
 
+    ' Option A TV hero parity: episode cards place compact S1 E2 in meta (not top eyebrow), omit season count, keep show season count on shows
+    epHero = heroFor({
+        kind: "episode",
+        title: "I Become Supreme Lord of the Bathroom",
+        rootTitle: "Percy Jackson and the Olympians",
+        parentIndex: 1,
+        index: 2,
+        contentRating: "TV-PG",
+        counts: {children: 1},
+        summary: "Percy settles into Camp Half-Blood."
+    })
+    epNoSeason = heroFor({kind: "episode", title: "Special", rootTitle: "Show", index: 4})
+    showHero = heroFor({kind: "show", title: "Percy Jackson and the Olympians", counts: {children: 1}, contentRating: "TV-PG"})
+    same("heroFor Option A episode parity", [
+        epHero.eyebrow,
+        epHero.episode,
+        epHero.title,
+        epHero.tag,
+        epNoSeason.eyebrow,
+        epNoSeason.episode,
+        showHero.eyebrow,
+        showHero.episode,
+        showHero.tag
+    ], ["", "S1 E2", "Percy Jackson and the Olympians", "TV-PG", "", "Episode 4", "", "", "1 season"])
+
     ' Sort labels cover fileSize, popular, and order cleanly (never raw camelCase)
     same("sort names", [sortName("fileSize"), sortName("popular"), sortName("order"), sortOrderName("fileSize", "asc"), sortOrderName("fileSize", "desc")], ["File size", "Popular", "Order", "Smallest first", "Largest first"])
 
@@ -400,4 +563,52 @@ function hexBytes(hex as string) as object
     bytes = createObject("roByteArray")
     bytes.fromHexString(hex)
     return bytes
+end function
+
+function mockDeviceInfo(cfg as object) as object
+    return {
+        _cfg: cfg,
+        getDisplayProperties: function() as object
+            if m._cfg.props <> invalid then return m._cfg.props
+            return {}
+        end function,
+        getVideoMode: function() as string
+            if m._cfg.videoMode <> invalid then return m._cfg.videoMode
+            return ""
+        end function,
+        getDisplaySize: function() as object
+            if m._cfg.displaySize <> invalid then return m._cfg.displaySize
+            return {}
+        end function,
+        getAudioOutputChannel: function() as string
+            if m._cfg.audioChannel <> invalid then return m._cfg.audioChannel
+            return "Stereo"
+        end function,
+        getOSVersion: function() as object
+            if m._cfg.osVersion <> invalid then return m._cfg.osVersion
+            return {major: "14", minor: "0", revision: "0"}
+        end function,
+        getModel: function() as string
+            if m._cfg.model <> invalid then return m._cfg.model
+            return "3820X"
+        end function,
+        canDecodeVideo: function(ask as object) as object
+            c = "" : p = "" : l = ""
+            if ask.codec <> invalid then c = lcase(ask.codec)
+            if ask.profile <> invalid then p = lcase(ask.profile)
+            if ask.level <> invalid then l = lcase(ask.level)
+            key = c + "|" + p + "|" + l
+            ok = (m._cfg.videos <> invalid and m._cfg.videos[key] = true)
+            return {result: ok}
+        end function,
+        canDecodeAudio: function(ask as object) as object
+            c = "" : ch = "0" : pt = "0"
+            if ask.codec <> invalid then c = lcase(ask.codec)
+            if ask.chcnt <> invalid then ch = ask.chcnt.toStr()
+            if ask.passthru <> invalid and ask.passthru = 1 then pt = "1"
+            key = c + "|" + ch + "|" + pt
+            ok = (m._cfg.audios <> invalid and m._cfg.audios[key] = true)
+            return {result: ok}
+        end function
+    }
 end function

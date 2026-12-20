@@ -35,13 +35,25 @@ int main(void) {@autoreleasepool {
   expect(@"Cocoa no such file", classify(failure(NSCocoaErrorDomain, NSFileReadNoSuchFileError, nil)), NO, YES, 0, @"", NO);
   expect(@"AV content unavailable", classify(failure(AVFoundationErrorDomain, AVErrorContentIsUnavailable, nil)), NO, YES, 0, @"", NO);
   // The engine: a decoder or a parser refused the media.
-  for (NSNumber *code in @[@(AVErrorDecodeFailed), @(AVErrorDecoderNotFound), @(AVErrorDecoderTemporarilyUnavailable)])
+  for (NSNumber *code in @[@(AVErrorDecodeFailed), @(AVErrorDecoderNotFound)])
     expect([NSString stringWithFormat:@"AV decode %@", code], classify(failure(AVFoundationErrorDomain, code.integerValue, nil)), NO, NO, 0, @"decode_error", NO);
-  for (NSNumber *code in @[@(AVErrorFileFormatNotRecognized), @(AVErrorFailedToParse), @(AVErrorFormatUnsupported)])
+  for (NSNumber *code in @[@(AVErrorFileFormatNotRecognized), @(AVErrorFailedToParse), @(AVErrorFormatUnsupported), @(-11829), @(-11848)])
     expect([NSString stringWithFormat:@"AV source %@", code], classify(failure(AVFoundationErrorDomain, code.integerValue, nil)), NO, NO, 0, @"source_not_supported", NO);
-  // The system interrupted playback: not evidence about the media.
+  expect(@"AV server misconfigured -11850 is delivery", classify(failure(AVFoundationErrorDomain, -11850, nil)), NO, YES, 0, @"", NO);
+  // E-2: underlying VideoToolbox decode and CoreMedia format/playlist refusals classify cleanly.
+  expect(@"VideoToolbox bad data -12909", classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(NSOSStatusErrorDomain, -12909, nil))), NO, NO, 0, @"decode_error", NO);
+  expect(@"VideoToolbox unsupported format -12906", classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(NSOSStatusErrorDomain, -12906, nil))), NO, NO, 0, @"source_not_supported", NO);
+  for (NSNumber *code in @[@(-12642), @(-12927), @(-12318)])
+    expect([NSString stringWithFormat:@"CoreMedia format %@", code], classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(@"CoreMediaErrorDomain", code.integerValue, nil))), NO, NO, 0, @"source_not_supported", NO);
+  // E-4: transient decoder lifecycle faults remain uncertain (never 7-day decode_error).
+  expect(@"AV decoder temp unavailable", classify(failure(AVFoundationErrorDomain, AVErrorDecoderTemporarilyUnavailable, nil)), NO, NO, 0, @"", YES);
+  expect(@"Wrapped AV decoder temp unavailable", classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(AVFoundationErrorDomain, AVErrorDecoderTemporarilyUnavailable, nil))), NO, NO, 0, @"", YES);
+  for (NSNumber *code in @[@(-12903), @(-12911)])
+    expect([NSString stringWithFormat:@"VideoToolbox transient %@", code], classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(NSOSStatusErrorDomain, code.integerValue, nil))), NO, NO, 0, @"", YES);
+  // The system interrupted playback: not evidence about the media, even with an underlying VideoToolbox error.
   for (NSNumber *code in @[@(-11818), @(-11819), @(-11847), @(-11801)])
     expect([NSString stringWithFormat:@"AV interrupted %@", code], classify(failure(AVFoundationErrorDomain, code.integerValue, nil)), NO, NO, 0, @"", YES);
+  expect(@"AV interrupted over VT bad data stays uncertain", classify(wrapped(AVFoundationErrorDomain, -11819, failure(NSOSStatusErrorDomain, -12909, nil))), NO, NO, 0, @"", YES);
   expect(@"AV unknown", classify(failure(AVFoundationErrorDomain, AVErrorUnknown, nil)), NO, NO, 0, @"", NO);
   // HTTP evidence overrides decoder and transport classes (Android httpEvidenceOverrides...).
   for (NSNumber *status in @[@400, @401, @403, @404, @410, @499]) {
@@ -66,7 +78,8 @@ int main(void) {@autoreleasepool {
   expect(@"recent log permanent URL failure", PorticoPlaybackFailureFacts(unknown, YES, NSURLErrorDomain, NSURLErrorFileDoesNotExist, nil), NO, YES, 0, @"", NO);
   expect(@"recent log HTTP comment", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", -12938, @"HTTP 404: File Not Found"), NO, YES, 404, @"", NO);
   expect(@"recent log HTTP status", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", 503, nil), YES, YES, 503, @"", NO);
-  expect(@"recent log without a cause is uncertain", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", -1, @"segment"), NO, NO, 0, @"", YES);
+  // E-1: generic CoreMedia segment log entries do NOT mark AVErrorUnknown uncertain (allowing pre-first-frame HLS fallback).
+  expect(@"recent CoreMedia segment log is not uncertain", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", -1, @"segment"), NO, NO, 0, @"", NO);
   expect(@"an old log is not read", PorticoPlaybackFailureFacts(unknown, NO, NSURLErrorDomain, NSURLErrorTimedOut, @"HTTP 503"), NO, NO, 0, @"", NO);
   expect(@"the engine verdict wins over a recent log", PorticoPlaybackFailureFacts(failure(AVFoundationErrorDomain, AVErrorDecodeFailed, nil), YES, NSURLErrorDomain, 503, @"HTTP 503"), NO, NO, 0, @"decode_error", NO);
   // The detail names the top error and its cause.

@@ -112,6 +112,11 @@ internal class PorticoPlaybackController(private val context: Context) {
   private var itemInstanceId = ""
   private var desiredPaused = true
   private var passthroughPolicy = PorticoPassthroughPolicy()
+  private var itemPassthroughDisabled = false
+  private var passthroughFallbackTried = false
+  private var reclaimRetryTried = false
+  private var behindLiveRetryCount = 0
+  private var lastBehindLiveRetryAt = 0L
   private var timelineOriginMs: Double? = null
   private var invalidated = false
 
@@ -128,6 +133,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private var routeSuspended = false
   private var routeResume = false
+  private var audioTrackUnmappedHold = false
   private var routeSeeking = false
   private var routeFailed = false
   private var routeEpoch = 0
@@ -236,6 +242,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (lease == null || this.lease != lease) return
     subtitles.invalidate()
     audioSelection.invalidate()
+    resetItemRecoveryBudgets()
     unload()
     source = null
     currentBinding = null
@@ -374,9 +381,12 @@ internal class PorticoPlaybackController(private val context: Context) {
     val nextId = number((next["binding"] as Map<*, *>)["intentId"])!!.toLong()
     val nextSource = next["source"] as String
     val policy = (next["passthrough"] as? Map<*, *>)?.let { PorticoPassthroughPolicy.read(it) } ?: passthroughPolicy
-    val outputChanged = player?.let { !audioGains.containsKey(it) && audioPolicies[it] != policy } ?: false
-    if (!sameBinding) { routeResume = false; routeSeeking = false; routeSuspended = false; routeFailed = false; routeEpoch++ }
     val changed = source != nextSource
+    if (!sameBinding || changed) resetItemRecoveryBudgets()
+    else if (policy != passthroughPolicy) { itemPassthroughDisabled = false; passthroughFallbackTried = false }
+    val effectivePolicy = if (itemPassthroughDisabled) PorticoPassthroughPolicy(disabled = true) else policy
+    val outputChanged = player?.let { !audioGains.containsKey(it) && audioPolicies[it] != effectivePolicy } ?: false
+    if (!sameBinding) { routeResume = false; routeSeeking = false; routeSuspended = false; routeFailed = false; routeEpoch++ }
     @Suppress("UNCHECKED_CAST") val localAudio = next["localAudioTrack"] as? Map<String, Any?>
     // A policy-only sink replacement keeps this session's exact native choice. A new source,
     // binding or engine never borrows a track identity from the old file.
@@ -534,7 +544,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     // MP3 and ADTS files whose seek index has been read are placed by it (PorticoSeekIndex).
     val extractors = PorticoSeekIndex.Factory(DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE))
     val gain = if (listening) PorticoAudioGain() else null
-    val policy = passthroughPolicy
+    val policy = effectivePassthroughPolicy()
     val renderers = if (gain != null) PorticoAudioRenderers(context, gain) else PorticoPassthroughRenderers(context, policy)
     val made = ExoPlayer.Builder(context, renderers.setEnableDecoderFallback(true).setMediaCodecSelector(CODEC_SELECTOR))
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
@@ -620,7 +630,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
     // The accepted ordinary replacement may cross between file rendering and a plain stream.
     // unload() has already stopped/cleared the original; do not reuse its incompatible sink.
-    player?.takeIf { audioGains.containsKey(it) != listeningUsesPCM() || (!audioGains.containsKey(it) && audioPolicies[it] != passthroughPolicy) }?.let { old ->
+    player?.takeIf { audioGains.containsKey(it) != listeningUsesPCM() || (!audioGains.containsKey(it) && audioPolicies[it] != effectivePassthroughPolicy()) }?.let { old ->
       old.removeListener(listener)
       audioSources.remove(old)
       audioGains.remove(old)
@@ -639,6 +649,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
     itemInstanceId = UUID.randomUUID().toString()
     hasPlayed = false
+    audioTrackUnmappedHold = false
     previousProgress = Double.NaN
     readyAnnounced = false
     measuredBitrate = 0
@@ -699,6 +710,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     localAudioSelection.invalidate()
     unindexedMedia = null
     hasPlayed = false
+    audioTrackUnmappedHold = false
     previousProgress = Double.NaN
     closeIncoming()
     enginePlan = null
@@ -767,7 +779,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       if (reason == Player.DISCONTINUITY_REASON_SEEK) main.post { if (player?.playbackState == Player.STATE_READY) finishSeek() }
     }
 
-    override fun onPlayerError(error: PlaybackException) = publishFailure(error)
+    override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
 
     override fun onRenderedFirstFrame() { hasPlayed = true; firstFrameItem = itemInstanceId; if (lease != null) emit("firstFrame", null) }
 
@@ -796,37 +808,73 @@ internal class PorticoPlaybackController(private val context: Context) {
     player?.let { localAudioSelection.tracksChanged(it.currentTracks) }
   }
 
-  /** Switch embedded audio tracks directly inside ExoPlayer when requested by streamIndex. */
+  /** Switch embedded audio tracks directly inside ExoPlayer via audio-ordinal + metadata verification. */
   private fun applyAudioTrack(value: Any?) {
     val engine = player ?: return
     val track = value as? Map<*, *> ?: return
     val revision = number(track["revision"])?.toLong() ?: return
-    val streamIndex = number(track["streamIndex"])?.toInt() ?: return
+    val request = PorticoMedia3AudioMatch.parseRequest(track) ?: return
     if (revision <= handledAudioTrackRevision || engine.playbackState == Player.STATE_IDLE) return
     val audioGroups = engine.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     if (audioGroups.isEmpty()) return
     handledAudioTrackRevision = revision
-    var matched: Pair<androidx.media3.common.TrackGroup, Int>? = null
-    val flat = ArrayList<Pair<androidx.media3.common.TrackGroup, Int>>()
+    val candidates = ArrayList<PorticoMedia3AudioMatch.Candidate<Pair<androidx.media3.common.TrackGroup, Int>>>()
     for (group in audioGroups) {
       for (i in 0 until group.length) {
-        val format = group.getTrackFormat(i)
-        flat.add(Pair(group.mediaTrackGroup, i))
-        val idNum = format.id?.toIntOrNull()
-        if (idNum != null && (idNum == streamIndex + 1 || idNum == streamIndex)) {
-          matched = Pair(group.mediaTrackGroup, i)
-        }
+        candidates.add(PorticoMedia3AudioMatch.Candidate.fromFormat(Pair(group.mediaTrackGroup, i), group.getTrackFormat(i)))
       }
     }
-    val chosen = matched ?: flat.getOrNull(streamIndex)
-    if (chosen != null) {
-      engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
-          .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-          .addOverride(TrackSelectionOverride(chosen.first, listOf(chosen.second)))
-          .build()
-      emit("audioTrackApplied", null, mapOf("audioTrackRevision" to revision.toDouble(), "streamIndex" to streamIndex.toDouble()))
-    } else {
-      emit("audioTrackFailed", "Audio track is unavailable.", mapOf("audioTrackRevision" to revision.toDouble(), "streamIndex" to streamIndex.toDouble()))
+    when (val match = PorticoMedia3AudioMatch.match(candidates, request)) {
+      is PorticoMedia3AudioMatch.Result.Matched -> {
+        audioTrackUnmappedHold = false
+        val chosen = match.payload
+        engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(chosen.first, listOf(chosen.second)))
+            .build()
+        emit("audioTrackApplied", null, mapOf(
+            "audioTrackRevision" to revision.toDouble(),
+            "streamIndex" to request.streamIndex.toDouble(),
+            "matchStrategy" to match.strategy,
+        ))
+      }
+      is PorticoMedia3AudioMatch.Result.Unmapped -> {
+        android.util.Log.w("PorticoPlayback", "Media3 audio track unmapped (streamIndex=${request.streamIndex}, ordinal=${request.audioOrdinal}, reason=${match.reason})")
+        audioTrackUnmappedHold = true
+        engine.playWhenReady = false
+        val localSource = source?.startsWith("file:", ignoreCase = true) == true
+        if (!localSource && timelineOriginMs == null && listeningOwner == null) {
+          // Non-fatal re-plan signal: use uncertain engine_error (6h, never 7-day certain
+          // source_not_supported) so the server delivers the exact requested audio track
+          // without poisoning direct play for all tracks for a week.
+          val position = if (routeResume || routeFailed) routePosition else sourcePosition()
+          val fact = HashMap<String, Any?>()
+          fact["instanceId"] = instanceId
+          fact["type"] = "error"
+          fact["intentId"] = intentId.toDouble()
+          fact["position"] = if (position.isFinite()) position else 0.0
+          fact["paused"] = true
+          fact["networkError"] = false
+          fact["deliveryError"] = false
+          fact["httpStatus"] = 0.0
+          fact["hasPlayed"] = hasPlayed
+          fact["uncertain"] = false
+          fact["engineCode"] = "engine_error"
+          fact["reason"] = "unmapped"
+          fact["audioTrackRevision"] = revision.toDouble()
+          fact["streamIndex"] = request.streamIndex.toDouble()
+          fact["errorDetail"] = "media3 audio track unmapped: ${match.reason}"
+          fact["error"] = "Audio track could not be matched in direct play."
+          fact.putAll(rateFacts())
+          publish(fact)
+        } else {
+          emit("audioTrackFailed", "Audio track is unavailable.", mapOf(
+              "audioTrackRevision" to revision.toDouble(),
+              "streamIndex" to request.streamIndex.toDouble(),
+              "reason" to "unmapped",
+          ))
+        }
+      }
     }
   }
 
@@ -1114,7 +1162,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun applyIntent() {
     val engine = player ?: return
     val pending = command?.get("pendingSeek") is Map<*, *>
-    if (desiredPaused || seeking || pending || displayHold || localAudioSelection.holdsPlayback || localAudioSelection.failed || (!readyAnnounced && listeningOwner == null) || routeSuspended || routeResume || routeSeeking || routeFailed || (backgroundHold && listeningOwner == null) || (listeningOwner != null && !listeningAllowed)) {
+    if (desiredPaused || audioTrackUnmappedHold || seeking || pending || displayHold || localAudioSelection.holdsPlayback || localAudioSelection.failed || (!readyAnnounced && listeningOwner == null) || routeSuspended || routeResume || routeSeeking || routeFailed || (backgroundHold && listeningOwner == null) || (listeningOwner != null && !listeningAllowed)) {
       engine.playWhenReady = false
       incoming?.playWhenReady = false
     } else if (heldAtEnd) {
@@ -1427,6 +1475,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     listeningAttachment = currentBinding?.let { mapOf("binding" to it) } ?: listeningAttachment
     subtitles.invalidate()
     audioSelection.invalidate()
+    resetItemRecoveryBudgets()
     unload()
     source = null
     currentBinding = null
@@ -1648,16 +1697,189 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (listeningOwner != null) main.post { onListeningFact?.invoke(fact) }
   }
 
+  private fun effectivePassthroughPolicy(): PorticoPassthroughPolicy =
+      if (itemPassthroughDisabled) PorticoPassthroughPolicy(disabled = true) else passthroughPolicy
+
+  private fun resetItemRecoveryBudgets() {
+    itemPassthroughDisabled = false
+    passthroughFallbackTried = false
+    reclaimRetryTried = false
+    behindLiveRetryCount = 0
+    lastBehindLiveRetryAt = 0L
+  }
+
+  /**
+   * Unified Media3 failure handler: attempt bounded in-engine recovery for passthrough/offload
+   * audio sink errors (`5001`..`5004`), reclaimed MediaCodec (`4006`), and behind-live-window
+   * (`1002`) before emitting a classified failure.
+   */
+  private fun handlePlayerError(error: PlaybackException) {
+    val httpStatus = generateSequence<Throwable>(error) { it.cause }.take(4)
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
+    val engine = player
+    val isLive = timelineOriginMs != null || engine?.isCurrentMediaItemLive == true
+    val now = SystemClock.elapsedRealtime()
+    val msSinceBehindLive = if (lastBehindLiveRetryAt > 0L) now - lastBehindLiveRetryAt else Long.MAX_VALUE
+    when (PorticoPlaybackFailures.chooseRecovery(
+        errorCode = error.errorCode,
+        httpStatus = httpStatus,
+        passthroughDisabled = effectivePassthroughPolicy().disabled,
+        passthroughFallbackTried = passthroughFallbackTried,
+        listeningActive = listeningOwner != null,
+        reclaimRetryTried = reclaimRetryTried,
+        isLive = isLive,
+        behindLiveRetryCount = behindLiveRetryCount,
+        msSinceLastBehindLiveRetry = msSinceBehindLive,
+    )) {
+      Media3RecoveryAction.PASSTHROUGH_PCM_FALLBACK -> {
+        recoverWithPcmFallback(error, httpStatus)
+        return
+      }
+      Media3RecoveryAction.RECLAIM_REPREPARE -> {
+        recoverReclaimedDecoder(error, httpStatus)
+        return
+      }
+      Media3RecoveryAction.BEHIND_LIVE_WINDOW_RECOVER -> {
+        recoverBehindLiveWindow(error, httpStatus)
+        return
+      }
+      Media3RecoveryAction.NONE -> {}
+    }
+    publishFailure(
+        error,
+        httpStatus = httpStatus,
+        passthroughExhausted = error.errorCode in PorticoPlaybackFailures.AUDIO_OUTPUT_ERRORS && passthroughFallbackTried,
+        reclaimExhausted = error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED && reclaimRetryTried,
+    )
+  }
+
+  /** 1-shot automatic PCM fallback when passthrough/offload AudioTrack init or write fails. */
+  private fun recoverWithPcmFallback(error: PlaybackException, httpStatus: Int) {
+    val activeCommand = command
+    val currentSource = source
+    if (activeCommand == null || currentSource.isNullOrEmpty()) {
+      publishFailure(error, httpStatus = httpStatus, passthroughExhausted = true)
+      return
+    }
+    @Suppress("UNCHECKED_CAST") val render = activeCommand["audioRender"] as? Map<String, Any?>
+    @Suppress("UNCHECKED_CAST") val plan = render?.get("plan") as? Map<String, Any?>
+    val address = (plan?.get("url") as? String) ?: currentSource
+    val url = parse(address)
+    if (url == null || !PorticoMpvSupport.allowedSource(context, url)) {
+      publishFailure(error, httpStatus = httpStatus, passthroughExhausted = true)
+      return
+    }
+    passthroughFallbackTried = true
+    itemPassthroughDisabled = true
+    val previousEnginePlan = enginePlan
+    val resumeAt = (if (routeResume || routeFailed) routePosition else sourcePosition())
+        .takeIf { it.isFinite() && (timelineOriginMs != null || it >= 0.0) }
+    android.util.Log.w("PorticoPlayback", "Media3 audio output error (${error.errorCode} ${error.errorCodeName}); retrying once with PCM fallback at ${resumeAt ?: 0.0}s")
+    @Suppress("UNCHECKED_CAST") val localAudio = activeCommand["localAudioTrack"] as? Map<String, Any?>
+    val retainedAudio = if (currentSource.startsWith("file://")) localAudioSelection.retain(localAudio) else null
+    if (resumeAt != null && (timelineOriginMs != null || resumeAt > 0.0) && activeCommand["pendingSeek"] !is Map<*, *>) {
+      routePosition = resumeAt
+      routeResume = true
+      routeFailed = false
+      routeEpoch++
+    } else if (activeCommand["pendingSeek"] is Map<*, *>) {
+      routeResume = false
+    }
+    subtitles.invalidate()
+    audioSelection.invalidate()
+    unload()
+    enginePlan = previousEnginePlan
+    seeking = false
+    seekWait = null
+    routeSeeking = false
+    seekRevision = -1
+    @Suppress("UNCHECKED_CAST") val indexed = PorticoSeekIndex.spec(plan ?: activeCommand["seekPlan"] as? Map<String, Any?>, url.toString())
+    load(url, null, indexed, retainedAudio, plan)
+    applyRenderEdges(render)
+    attachmentListeners.toList().forEach { it() }
+    if (routeResume) {
+      val epoch = routeEpoch
+      val item = itemInstanceId
+      main.postDelayed({
+        if (!invalidated && routeEpoch == epoch && itemInstanceId == item && routeResume) {
+          routeResume = false; routeSeeking = false; routeFailed = true; routeEpoch++
+          player?.playWhenReady = false
+          emit("error", "Audio fallback could not restore the retained playback position.")
+        }
+      }, 10_000)
+    }
+    localAudioSelection.apply(localAudio, player, itemInstanceId, currentSource.startsWith("file://"))
+    audioSelection.apply(scoped(activeCommand["audio"]), player, itemInstanceId)
+    applyAudioTrack(activeCommand["audioTrack"])
+    val chosenSubtitles = scoped(activeCommand["subtitles"])
+    subtitles.apply(chosenSubtitles, source)
+    applyRouteResume()
+    applyPendingSeek()
+    applyIntent()
+    startTicking()
+  }
+
+  /** 1-shot bounded re-prepare when Android reclaims MediaCodec resources (4006). */
+  private fun recoverReclaimedDecoder(error: PlaybackException, httpStatus: Int) {
+    val engine = player
+    if (engine == null) {
+      publishFailure(error, httpStatus = httpStatus, reclaimExhausted = true)
+      return
+    }
+    reclaimRetryTried = true
+    val resumeAt = (if (routeResume || routeFailed) routePosition else sourcePosition())
+        .takeIf { it.isFinite() && (timelineOriginMs != null || it >= 0.0) }
+    android.util.Log.w("PorticoPlayback", "Media3 decoder resources reclaimed (${error.errorCode}); attempting 1-shot re-prepare at ${resumeAt ?: 0.0}s")
+    engine.playWhenReady = false
+    engine.stop()
+    if (resumeAt != null && timelineOriginMs == null) {
+      val parts = localParts()
+      if (parts.isEmpty()) engine.seekTo((resumeAt * 1000).toLong())
+      else {
+        val (item, at) = PorticoLocalParts.target(parts, resumeAt)
+        engine.seekTo(item, at)
+      }
+    }
+    engine.prepare()
+    applyIntent()
+  }
+
+  /** Bounded Media3 live-edge recovery on ERROR_CODE_BEHIND_LIVE_WINDOW (1002). */
+  private fun recoverBehindLiveWindow(error: PlaybackException, httpStatus: Int) {
+    val engine = player
+    if (engine == null) {
+      publishFailure(error, httpStatus = httpStatus)
+      return
+    }
+    behindLiveRetryCount++
+    lastBehindLiveRetryAt = SystemClock.elapsedRealtime()
+    android.util.Log.w("PorticoPlayback", "Media3 behind live window (${error.errorCode}); seeking to live default position ($behindLiveRetryCount/${PorticoPlaybackFailures.MAX_BEHIND_LIVE_RETRIES})")
+    engine.seekToDefaultPosition()
+    engine.prepare()
+    applyIntent()
+  }
+
   /**
    * One failure, classified. A network failure is weather and is retried on the same route. An
    * engine failure (the decoder or the parser refusing what it was given) carries its class and
    * the underlying code, so the app can tell the server which route failed and ask for the next.
    */
-  private fun publishFailure(error: PlaybackException) {
-    val httpStatus = generateSequence<Throwable>(error) { it.cause }.take(4)
-        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
+  private fun publishFailure(
+    error: PlaybackException,
+    httpStatus: Int = generateSequence<Throwable>(error) { it.cause }.take(4)
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0,
+    passthroughExhausted: Boolean = false,
+    reclaimExhausted: Boolean = false,
+  ) {
     val position = if (routeResume || routeFailed) routePosition else sourcePosition()
-    val fact = PorticoPlaybackFailures.classify(error.errorCode, httpStatus)
+    val localSource = source?.startsWith("file:", ignoreCase = true) == true
+    val fact = PorticoPlaybackFailures.classify(
+        errorCode = error.errorCode,
+        httpStatus = httpStatus,
+        localSource = localSource,
+        passthroughExhausted = passthroughExhausted,
+        reclaimExhausted = reclaimExhausted,
+    )
     fact["instanceId"] = instanceId
     fact["type"] = "error"
     fact["intentId"] = intentId.toDouble()

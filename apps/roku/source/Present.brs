@@ -173,15 +173,17 @@ function logoMetaOf(item as object) as dynamic
     return invalid
 end function
 
-' What the hero shows for an item: {eyebrow, title, logo, logoMeta, year, facts, tag, progress, left, synopsis, art}.
+' What the hero shows for an item: {eyebrow, episode, title, logo, logoMeta, year, facts, tag, progress, left, synopsis, art}.
 function heroFor(item as object) as object
-    h = {eyebrow: "", title: item.title, logo: pick(item.images, ["logo"]), logoMeta: logoMetaOf(item), year: "", facts: tagNames(item, "genre", 2), tag: "", progress: progressOf(item), left: timeLeftText(item), synopsis: "", art: pageArt(item)}
+    h = {eyebrow: "", episode: "", title: item.title, logo: pick(item.images, ["logo"]), logoMeta: logoMetaOf(item), year: "", facts: tagNames(item, "genre", 2), tag: "", progress: progressOf(item), left: timeLeftText(item), synopsis: "", art: pageArt(item)}
     if item.summary <> invalid then h.synopsis = oneParagraph(item.summary)
     if item.year <> invalid then h.year = item.year.toStr()
     if item.kind = "episode"
         if item.rootTitle <> invalid then h.title = item.rootTitle
+        ' Option A TV hero parity: surface compact episode code first in meta/facts, never in top eyebrow
         code = episodeCode(item)
-        if code <> "" then h.eyebrow = code + "   " + item.title else h.eyebrow = item.title
+        if code = "" and item.index <> invalid then code = "Episode " + item.index.toStr()
+        h.episode = code
     else if item.kind = "show" and item.counts <> invalid
         h.tag = countText(item.counts.children, "season", "seasons")
     else if item.kind = "movie" and h.progress < 0

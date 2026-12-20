@@ -12,6 +12,7 @@ const COVERS: Record<string, string> = {
   'shell/Boot.tsx': 'the wait while a server opens, over the app until it fades',
   'kit/states/State.tsx': 'a player state, over the picture',
   'screens/watch/CapacityWait.tsx': 'the wait before playback starts',
+  'screens/watch/WatchScreen.tsx': 'the post-play end card, over the finished video picture',
   'screens/watch/music/NowPlaying.tsx': 'the audio player (artwork glow)',
   'screens/watch/listening/AudiobookListening.tsx': 'the audiobook player (artwork glow)',
   'screens/dashboard/phone.tsx': 'the owner dashboard as a whole phone page',

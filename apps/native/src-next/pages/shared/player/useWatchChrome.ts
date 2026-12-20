@@ -175,7 +175,11 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   const minimizeSwipe = useMemo(() => pictureMorph?.chromeGesture(!theme.isTV && !state.panel && !liveOverlayOpen)
     ?? Gesture.Pan().enabled(false), [pictureMorph, theme.isTV, state.panel, liveOverlayOpen]);
   const pictureProgress = pictureMorph?.progress;
-  const chromeMorphStyle = useAnimatedStyle(() => ({opacity: (pictureProgress ? 1 - Math.max(0, Math.min(1, pictureProgress.value)) : 1) * (initialControls?.value ?? 1)}));
+  const chromeMorphStyle = useAnimatedStyle(() => {
+    const p = pictureProgress ? Math.max(0, Math.min(1, pictureProgress.value)) : 0;
+    // Clear overlay controls smoothly over the opening 22% of collapse drag so release never snaps chrome.
+    return {opacity: Math.max(0, Math.min(1, 1 - p * 4.5)) * (initialControls?.value ?? 1)};
+  });
   const seekFocused = theme.isTV && visible && !state.panel && !groupSheetOpen && focus?.regionId === 'watch-seek-region' && focus.childId === 'watch-seek';
   // The retained playback owner supplies the shared policy's prompts, Undo and
   // countdown. Chrome paints those facts; it never infers a skip from a seek or

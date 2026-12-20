@@ -99,8 +99,8 @@ type Session struct {
 	Network string
 	Plan    Plan
 	Stream  Stream
-	// Generation counts the streams this session has had. It is told to the app and never
-	// asked of it: a replaced stream has a new address, and that is the whole guard.
+	// Generation counts the streams this session has had. Client failure reports carry it
+	// so stale reports for superseded generations are ignored.
 	Generation      int
 	StartPositionMs int64
 	SeekID          string
@@ -183,6 +183,18 @@ type session struct {
 	awayKbps int
 	// uploadHeld says the upload speed lowered the quality this stream was asked for.
 	uploadHeld bool
+	// docRevision is the capability document digest active when the current plan was made.
+	docRevision string
+	// generationAt and generationBytes track the current generation's age and media bytes
+	// served, for guarding legacy clients that omit failure.generation.
+	generationAt    time.Time
+	generationBytes int64
+	// Start bookkeeping for pre-ready escalation and idempotency cleanup.
+	startKey       startKey
+	hasStartKey    bool
+	startCaller    Caller
+	startReplanned bool
+	startErr       error
 }
 
 type startKey struct {

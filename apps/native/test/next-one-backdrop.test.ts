@@ -20,7 +20,7 @@ const LAYERS: Record<string, string> = {
   'tv/auth/TVProfileSwitchPage.tsx': 'the TV profile picker, a window of its own',
   'kit/player/ListeningSurface.tsx': 'the audio player (audio layer)',
   'kit/player/TVAudioSurface.tsx': 'the TV audio player (audio layer) and its equaliser page',
-  'kit/player/WatchHostView.tsx': 'the full-window video player (status bar only: the picture is its own native surface)',
+  'kit/player/WatchHostView.tsx': 'the full-window video player (status bar for video; page layer behind post-play)',
   'kit/player/PlayOnRemote.tsx': 'the remote control page, a window of its own',
   'shell/NativeContentLinks.tsx': 'the page for a link that cannot be opened',
   'shell/NativeShareLinks.tsx': 'the page for a share link that cannot be opened',

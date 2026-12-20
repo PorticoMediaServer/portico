@@ -349,6 +349,13 @@ for (const reduced of [false, true]) test(`actual live channel collapse hosts ho
       const movingHost = () => elements(r.tree).find(node => node.type === 'AnimatedView' && elements(node).some(child => child.type?.name === 'PlayerMorph') && elements(node).some(child => child.type?.name === 'DockHost'));
       const originalHostType = movingHost().type;
       r.dock.collapse(channelFence); await r.render(); await r.layout();
+      const collapseProgress = r.animations.filter(value => value.owner === r.controller().progress && !value.cancelled).at(-1);
+      if (!reduced && collapseProgress) {
+        // Mid-flight collapse keeps MediaBar chrome hidden so a hollow thumbnail slot never pops in.
+        collapseProgress.sample?.(.35);
+        assert.equal(elements(r.barTree).find(node => node.type === 'AnimatedView').props.style.find((style: any) => style?.read).read().opacity, 0);
+      }
+      collapseProgress?.apply?.();
       assert.equal(r.dock.occupant()?.mode, 'video', 'the real live channel uses hosted video chrome');
       const read = () => movingHost().props.style.find((style: any) => style?.read).read();
       const chrome = () => elements(r.barTree).find(node => node.type === 'AnimatedView').props.style.find((style: any) => style?.read).read();
@@ -446,8 +453,10 @@ async function pausedCancel() {
   const fades = () => r.animations.filter(value => value.owner !== r.controller().progress && !value.complete && value.to === 1);
   const before = fades().length;
   const event = {translationY: -160, velocityY: -100};
+  // Center-to-center travel from fullFrame (y=0..800, center=400) to dockFrame (y=700..745, center=722.5) is 322.5 pt.
+  const expectedTravel = 322.5;
   pan().callbacks.onBegin(); pan().callbacks.onUpdate(event); await r.motionTick(16);
-  assert.equal(r.controller().velocity.value, -.125, 'the actual drag velocity is retained');
+  assert.equal(r.controller().velocity.value, -100 / expectedTravel, 'the actual drag velocity is retained');
   pan().callbacks.onEnd(event, false); pan().callbacks.onFinalize(event, false); await r.motionTick(32);
   const returning = r.animations.filter(value => value.owner === r.controller().progress).at(-1)!;
   assert.equal(returning.to, 1); assert.equal(returning.config.duration, 160);
@@ -494,7 +503,7 @@ test('obsolete progress completion cannot settle a newer drag, source, goal, ret
     try {
       if (stop === 'new-drag') {
         pan().callbacks.onBegin(); pan().callbacks.onUpdate({translationY: 3.2, velocityY: 100}); await r.motionTick(184);
-        assert.equal(r.controller().velocity.value, .125);
+        assert.equal(r.controller().velocity.value, 100 / 322.5);
         pan().callbacks.onEnd({}, false); pan().callbacks.onFinalize({}, false);
       } else if (stop === 'source') await r.replace();
       else if (stop === 'goal') {r.dock.expand(fence); await r.render();}

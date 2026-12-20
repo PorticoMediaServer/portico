@@ -2,7 +2,7 @@
 ' the title's last line sits on `titleBase`, whatever its size or number of lines. The meta line and
 ' the hints are centred on theirs (a LayoutGroup centres what it holds on its own line).
 function heroSlots() as object
-    return {foldedTop: -22, foldedBottom: 70, foldedWidth: 1600, titleBase: 142, logoMaxW: 560, logoMaxH: 108, metaMid: 188, synopsisY: 220, hintsMid: 340, creditsY: 306, buttonsY: 364, longWidth: 1400}
+    return {foldedTop: -22, foldedBottom: 70, foldedWidth: 1600, titleBase: 142, logoMaxW: 560, logoMaxH: 104, metaMid: 184, synopsisY: 214, hintsMid: 352, creditsY: 340, buttonsY: 396, longWidth: 1400}
 end function
 
 sub init()
@@ -25,6 +25,7 @@ sub init()
     m.folded = false
     m.title = m.top.findNode("title")
     m.meta = m.top.findNode("meta")
+    m.episode = m.top.findNode("episode")
     m.year = m.top.findNode("year")
     m.facts = m.top.findNode("facts")
     m.tagBox = m.top.findNode("tagBox")
@@ -45,6 +46,7 @@ sub init()
     m.buttonRow.flexible = "play"     ' a title page's Play widens; the other buttons keep their slots
     setType(m.eyebrow, "eyebrow", c.accentStrong)
     setType(m.eyebrowMore, "meta", c.text)
+    setType(m.episode, "metaStrong", c.text)
     setType(m.year, "metaStrong", c.text)
     setType(m.facts, "meta", c.textSecondary)
     setType(m.tag, "tag", c.text)
@@ -67,12 +69,12 @@ sub init()
     m.linkBox.observeField("focusedChild", "paintLink")
 end sub
 
-' The outlines stand where the eyebrow, title, meta line and two lines of synopsis will be.
+' The outlines stand where the title, meta line and three lines of synopsis will be.
 sub onLoading()
     outline = m.top.findNode("outline")
     if outline.getChildCount() = 0
         s = m.slots
-        for each bar in [[0, 4, 300, 24], [0, s.titleBase - 72, 560, 72], [0, s.metaMid - 15, 420, 30], [0, s.synopsisY + 6, 780, 24], [0, s.synopsisY + 41, 600, 24]]
+        for each bar in [[0, s.titleBase - 72, 560, 72], [0, s.metaMid - 15, 420, 30], [0, s.synopsisY + 6, 780, 24], [0, s.synopsisY + 41, 720, 24], [0, s.synopsisY + 76, 480, 24]]
             p = outline.createChild("Poster")
             p.uri = "pkg:/images/round-10.9.png"
             p.blendColor = colours().raisedHigh
@@ -105,10 +107,14 @@ sub onModel()
     if folded then foldTitle(model.title) else fitTitle(model.title)
     applyLogo(model, folded)
 
+    ep = ""
+    if model.episode <> invalid then ep = model.episode
+    m.episode.text = ep
     m.year.text = model.year
     m.facts.text = model.facts
     m.tag.text = model.tag
     m.left.text = model.left
+    showInMeta(m.episode, ep <> "")
     showInMeta(m.year, model.year <> "")
     showInMeta(m.facts, model.facts <> "")
     showInMeta(m.tagBox, model.tag <> "")
@@ -303,8 +309,8 @@ end sub
 sub showInMeta(node as object, show as boolean)
     inside = (node.getParent() <> invalid)
     if show and not inside
-        ' keep the drawn order: year, facts, tag, progress, left
-        order = [m.year, m.facts, m.tagBox, m.progressBox, m.left]
+        ' keep the drawn order: episode, year, facts, tag, progress, left
+        order = [m.episode, m.year, m.facts, m.tagBox, m.progressBox, m.left]
         at = 0
         for each other in order
             if other.isSameNode(node) then exit for

@@ -15,20 +15,28 @@
 -- next way until expires_at, then tries this one again. It belongs to the device and the file,
 -- so it holds for every profile on the device and outlives a sign-out and a restart.
 CREATE TABLE playback_route_failures (
-  id         INTEGER NOT NULL PRIMARY KEY,
-  public_id  TEXT    NOT NULL UNIQUE,
-  device_id  INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-  file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-  player     TEXT    NOT NULL,
-  route      TEXT    NOT NULL,
-  code       TEXT    NOT NULL,
-  detail     TEXT,
-  failed_at  INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  UNIQUE (device_id, file_id, player, route)
+  id             INTEGER NOT NULL PRIMARY KEY,
+  public_id      TEXT    NOT NULL UNIQUE,
+  device_id      INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  file_id        INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  player         TEXT    NOT NULL,
+  route          TEXT    NOT NULL,
+  strategy       TEXT    NOT NULL DEFAULT '',
+  video_codec    TEXT    NOT NULL DEFAULT '',
+  audio_codec    TEXT    NOT NULL DEFAULT '',
+  container      TEXT    NOT NULL DEFAULT '',
+  audio_track_id TEXT    NOT NULL DEFAULT '',
+  doc_revision   TEXT    NOT NULL DEFAULT '',
+  cause          TEXT    NOT NULL DEFAULT '',
+  code           TEXT    NOT NULL,
+  detail         TEXT,
+  failed_at      INTEGER NOT NULL,
+  expires_at     INTEGER NOT NULL,
+  UNIQUE (device_id, file_id, player, strategy, video_codec, audio_codec, container, audio_track_id, doc_revision)
 ) STRICT;
 CREATE INDEX playback_route_failures_file ON playback_route_failures (file_id);
 CREATE INDEX playback_route_failures_expiry ON playback_route_failures (expires_at);
+CREATE INDEX playback_route_failures_device_codec ON playback_route_failures (device_id, doc_revision, code, player, video_codec, audio_codec, expires_at);
 
 -- large. Titles processed by a profile job; names and visibility are read from the current item.
 -- These go with the job at its existing 30-day tidy-up, or with a deleted title.

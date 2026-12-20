@@ -412,6 +412,23 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     cleanups.push(() => playOn?.dispose());
     watch = new NativeWatchOutlet(() => current() ? {authority, fence: playback!.getSnapshot().fence, window: Dimensions.get('window')} : undefined);
     cleanups.push(playback.subscribe(watch.invalidate));
+    const videoActiveForRoutePromotion = () => {
+      const snap = playback?.getSnapshot();
+      if (!snap || snap.retired) return false;
+      if (snap.pictureInPicture?.active) return true;
+      const localKind = snap.dock.local?.kind;
+      const isVideoOrLive = localKind === 'video' || localKind === 'live';
+      return isVideoOrLive && snap.playback.intent === 'playing' && (snap.playback.phase === 'starting' || snap.playback.phase === 'ready');
+    };
+    let stopForegroundGuard: (() => void) | undefined;
+    let flushForeground: (() => void) | undefined;
+    void import('../platform/server-connections').then(m => {
+      if (disposed) return;
+      if (typeof m.registerPlaybackForegroundGuard === 'function') stopForegroundGuard = m.registerPlaybackForegroundGuard(videoActiveForRoutePromotion);
+      if (typeof m.flushDeferredForegroundActivity === 'function') flushForeground = m.flushDeferredForegroundActivity;
+    }).catch(() => {});
+    cleanups.push(playback.subscribe(() => {if (!videoActiveForRoutePromotion()) flushForeground?.();}));
+    cleanups.push(() => {stopForegroundGuard?.(); stopForegroundGuard = undefined; flushForeground = undefined;});
     const windowSubscription = Dimensions.addEventListener('change', watch.invalidate);
     cleanups.push(() => windowSubscription.remove());
     const context: NativeShellBootstrapContext = {...contextBase, playback, watch, get account() {return currentAccount();}};

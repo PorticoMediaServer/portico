@@ -236,6 +236,23 @@ test('post-play rows stay horizontal, preserve card widths, connect both directi
         // R2: the film's name is the form's `display` role.
         assert.equal(flattenStyle(all.find((node: any) => node.type === 'Text' && node.props.children === 'Movie').props.style).fontSize, theme.type.display.fontSize);
       }
+      // Without media artwork, PlayerEndCard leaves the host's StandardBackdrop ambient layer unoccluded (no backdrop Artwork or dark SVG scrims).
+      const directChildren = Array.isArray(tree.props.children) ? tree.props.children.flat() : [tree.props.children];
+      assert.equal(directChildren.some((node: any) => node?.type === 'Svg'), false, 'no dark scrim over ambient backdrop when artwork is absent');
+      assert.equal(directChildren.some((node: any) => node?.type === 'Artwork'), false, 'no empty backdrop Artwork when artwork is absent');
+
+      // With media artwork, PlayerEndCard layers the backdrop (without grey shimmer) and readability scrims on top,
+      // and falls back cleanly to the ambient backdrop if the image errors.
+      const backdropSource = {uri: 'https://example.invalid/bd.jpg', cacheKey: 'bd-1'};
+      const withArt = h.render(() => PlayerEndCard({...card.props, backdrop: backdropSource}));
+      const withArtChildren = descendants(withArt);
+      const bdArt = withArtChildren.find((node: any) => node.type === 'Artwork' && node.props.source === backdropSource);
+      assert.ok(bdArt, 'renders media backdrop Artwork when available');
+      assert.equal(bdArt.props.shimmer, false, 'backdrop Artwork disables opaque grey shimmer');
+      assert.ok(withArtChildren.some((node: any) => node.type === 'Svg'), 'renders readability scrims over media artwork');
+      bdArt.props.onError();
+      const afterError = h.flush();
+      assert.equal(descendants(afterError).some((node: any) => node.type === 'Svg'), false, 'hides dark scrims when backdrop artwork fails to load');
     } finally {h.unmount();}
   }
 });
