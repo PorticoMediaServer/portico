@@ -248,18 +248,26 @@ func isNonRouteStartError(err error) bool {
 		errors.Is(err, ErrUploadFull)
 }
 
+// currentDocRevision returns the device's current capability document revision so a newly
+// recorded failure always matches the revision that the immediate replan queries.
+func (s *Service) currentDocRevision(ctx context.Context, userID int64, devicePublicID, fallback string) string {
+	if doc, _, err := s.db.DeviceCapabilities(ctx, userID, devicePublicID); err == nil {
+		return CapabilityRevision([]byte(doc))
+	} else if errors.Is(err, db.ErrNotFound) {
+		return CapabilityRevision(nil)
+	}
+	return fallback
+}
+
 // awaitReady waits a moment for a new session's stream. On a pre-first-segment media/route
 // failure it records the failed strategy and attempts one bounded in-start replan before
 // ending the session and dropping its start idempotency record.
 func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool, error) {
 	s.mu.Lock()
-	ready, ended, startErr := sess.ready, sess.State == StateEnded, sess.startErr
+	ready, ended, startErr, beforeGen := sess.ready, sess.State == StateEnded, sess.startErr, sess.Generation
 	s.mu.Unlock()
-	if ended && !ready {
+	if ended && !ready && startErr != nil {
 		s.dropStartKey(sess)
-		if startErr == nil {
-			startErr = ErrUnsupported
-		}
 		return Session{}, false, startErr
 	}
 	if ready || ended {
@@ -280,7 +288,7 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 		return Session{}, false, ctx.Err()
 	}
 	if !isNonRouteStartError(err) {
-		out, okReady, replanErr := s.replanPreReady(ctx, sess, err)
+		out, okReady, replanErr := s.replanPreReady(ctx, sess, beforeGen, err)
 		if replanErr == nil {
 			return out, okReady, nil
 		}
@@ -300,18 +308,36 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 
 // replanPreReady performs at most one bounded in-start escalation when a newly started
 // stream fails before producing its first segment.
-func (s *Service) replanPreReady(ctx context.Context, sess *session, readyErr error) (Session, bool, error) {
+func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen int, readyErr error) (Session, bool, error) {
 	sess.op.Lock()
 	s.mu.Lock()
 	if sess.State == StateEnded || sess.ready || sess.startReplanned {
 		alreadyReady := sess.ready
+		alreadyEnded := sess.State == StateEnded
+		movedGeneration := sess.Generation != beforeGen
 		snap := sess.Session
 		startErr := sess.startErr
+		version := sess.version
+		docRevision := sess.docRevision
+		caller := sess.startCaller
 		s.mu.Unlock()
-		sess.op.Unlock()
 		if alreadyReady {
+			sess.op.Unlock()
 			return snap, true, nil
 		}
+		// Another concurrent start poll already replanned onto a newer generation that is still
+		// warming up: return 202 instead of killing the freshly replanned session.
+		if movedGeneration && !alreadyEnded && startErr == nil {
+			sess.op.Unlock()
+			return snap, false, nil
+		}
+		// If the replanned stream itself failed pre-ready, record its strategy so the next start skips it.
+		if !movedGeneration && !alreadyEnded && startErr == nil {
+			rev := s.currentDocRevision(ctx, caller.Viewer.UserID, snap.Device.PublicID, docRevision)
+			rec, _ := failureRecordFor(snap, version, rev, Failure{Code: FailureConversion}, s.now())
+			_ = s.db.RecordRouteFailure(ctx, snap.Device.ID, snap.fileID, rec)
+		}
+		sess.op.Unlock()
 		if startErr != nil {
 			return Session{}, false, startErr
 		}
@@ -326,7 +352,8 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, readyErr er
 	s.mu.Unlock()
 
 	now := s.now()
-	rec, _ := failureRecordFor(before, version, docRevision, Failure{Code: FailureConversion}, now)
+	activeRevision := s.currentDocRevision(ctx, caller.Viewer.UserID, before.Device.PublicID, docRevision)
+	rec, _ := failureRecordFor(before, version, activeRevision, Failure{Code: FailureConversion}, now)
 	if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, rec); err != nil {
 		sess.op.Unlock()
 		return Session{}, false, readyErr
@@ -859,7 +886,10 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		if ch.Failure == nil || failureRecorded {
 			return nil
 		}
-		rec, kept := failureRecordFor(before, version, beforeDocRevision, *ch.Failure, now)
+		// Always record under the device's current capability revision so a mid-session
+		// capability republish cannot hide this failure from the immediate replan.
+		activeRevision := s.currentDocRevision(ctx, c.Viewer.UserID, before.Device.PublicID, beforeDocRevision)
+		rec, kept := failureRecordFor(before, version, activeRevision, *ch.Failure, now)
 		if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, rec); err != nil {
 			return err
 		}
