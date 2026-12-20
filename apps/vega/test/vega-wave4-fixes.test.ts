@@ -772,7 +772,7 @@ test('Wave 4 Final P0-B: Kepler Pressable strips self-edges, WatchChromeView wir
     fileURLToPath(new URL('../../native/src-next/kit/player/WatchChromeView.tsx', import.meta.url)),
     'utf8',
   );
-  assert.match(watchChromeSource, /preferredFocus=\{isKeplerPlatform && controlsEnabled && !barUp\}/);
+  assert.match(watchChromeSource, /preferredFocus=\{isKeplerPlatform && controlsEnabled && !barUp && !state\.returnTarget && !miniExited\}/);
   assert.match(watchChromeSource, /id: 'watch-controls'[\s\S]*isKepler \? \{entryPolicy: 'entry' as const\} : \{\}/);
   assert.match(watchChromeSource, /id: 'watch-transport'[\s\S]*isKepler \? \{entryPolicy: 'entry' as const\} : \{\}/);
 
