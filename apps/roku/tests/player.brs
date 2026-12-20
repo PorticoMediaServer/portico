@@ -846,16 +846,31 @@ sub main()
     m.failed = false
     m.live = false
     m.tries = 0
+    m.escalatedNetwork = false
     m.hasPlayed = true
     m.last = 45.0
     m.session = {id: "ses_net"}
     m.presentation = {url: "/s/movie.mp4", mode: "direct", generation: 1}
     m.retry = {control: "stop", duration: 0}
-    m.video = {state: "error", position: 45.0, duration: 1000.0, control: "play", errorCode: -1, errorMsg: "Network lost", errorInfo: {category: "http", httpStatus: 503}, subtitleTrack: "", globalCaptionMode: "Off"}
+    m.video = {state: "error", position: 45.0, duration: 1000.0, control: "play", errorCode: -1, errorMsg: "Network lost", errorInfo: {category: "http", errcode: 503}, subtitleTrack: "", globalCaptionMode: "Off"}
     again(false)
-    check("network error again() rechecks session first with network classification", m.sent.count() = 1 and m.sent[0].method = "GET" and m.sent[0].path = "/v1/playback/sessions/ses_net" and m.sent[0].ctx.failure.reportToServer = false)
+    check("network error again() rechecks session first with network classification and errcode=503", m.sent.count() = 1 and m.sent[0].method = "GET" and m.sent[0].path = "/v1/playback/sessions/ses_net" and m.sent[0].ctx.failure.reportToServer = false and m.sent[0].ctx.failure.httpStatus = 503)
     onRecheck(ev({ok: true, status: 200, data: {id: "ses_net", state: "active", presentation: {url: "/s/movie.mp4", mode: "direct", generation: 1}}}, m.sent[0].ctx))
     check("network error onRecheck schedules backoff retry and sends ZERO PATCH failure", m.sent.count() = 1 and m.retry.control = "start" and m.retry.duration = 1)
+    ' Transient reload preserves m.hasPlayed so subsequent media error is decode_error, not source_not_supported
+    reload()
+    check("transient reload preserves m.hasPlayed=true", m.hasPlayed = true)
+
+    ' Persistent HTTP 404 (via errorInfo.errcode) escalates once to server after 2 tries instead of dead-ending
+    m.sent = []
+    m.tries = 2
+    m.escalatedNetwork = false
+    m.video.errorCode = -1
+    m.video.errorMsg = "HTTP 404"
+    m.video.errorInfo = {category: "http", errcode: 404}
+    again(false)
+    onRecheck(ev({ok: true, status: 200, data: {id: "ses_net", state: "active", presentation: {url: "/s/movie.mp4", mode: "direct", generation: 1}}}, m.sent[0].ctx))
+    check("persistent HTTP 404 escalates once with network_error after 2 retries", m.sent.count() = 2 and m.sent[1].method = "PATCH" and m.sent[1].body.failure.code = "network_error" and m.escalatedNetwork = true)
 
     ' End-to-end again() -> onRecheck() for media error (-5 pre-first-frame): sends PATCH with source_not_supported!
     m.sent = []
@@ -920,18 +935,53 @@ sub main()
     start()
     check("matching published capsState skips PUT and goes directly to POST /v1/playback/sessions", m.sent.count() = 1 and m.sent[0].method = "POST" and m.sent[0].path = "/v1/playback/sessions")
 
-    ' leave() restores overridden caption mode on exit
+    ' Rejected capsState with matching digest also skips redundant pre-play PUT!
+    m.sent = []
+    m.capsSyncedThisStart = false
+    m.global.capsState = {published: false, rejected: true, digest: m.global.capsState.digest}
+    start()
+    check("matching rejected capsState skips PUT and goes directly to POST /v1/playback/sessions", m.sent.count() = 1 and m.sent[0].method = "POST" and m.sent[0].path = "/v1/playback/sessions")
+
+    ' enableCaptionMode writes captionRestore to registry; leave() restores only if still "On" and clears registry
     m.ended = false
     m.session = invalid
     m.group = invalid
+    m._store = {}
+    m.priorCaptionMode = invalid
+    m.captionModeOverridden = false
+    m.video.globalCaptionMode = "Off"
+    enableCaptionMode()
+    check("enableCaptionMode persists captionRestore=Off in registry", m.video.globalCaptionMode = "On" and m.captionModeOverridden = true and storeRead("captionRestore") = "Off")
+    leave(false)
+    check("leave() restores prior globalCaptionMode and clears captionRestore registry key", m.video.globalCaptionMode = "Off" and m.captionModeOverridden = false and storeRead("captionRestore") = "")
+
+    ' If user changed captions via * button during playback, restoreCaptionMode does not overwrite their choice
     m.priorCaptionMode = "Off"
     m.captionModeOverridden = true
-    m.video.globalCaptionMode = "On"
-    leave(false)
-    check("leave() restores prior globalCaptionMode on player exit", m.video.globalCaptionMode = "Off" and m.captionModeOverridden = false)
+    m.video.globalCaptionMode = "Instant replay"
+    restoreCaptionMode()
+    check("restoreCaptionMode preserves user * button caption change", m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
 
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
+
+sub storeWrite(values as object)
+    if m._store = invalid then m._store = {}
+    for each k in values
+        if values[k] = invalid or values[k] = ""
+            m._store.delete(lcase(k))
+        else
+            m._store[lcase(k)] = values[k]
+        end if
+    end for
+end sub
+
+function storeRead(key as string) as string
+    if m._store = invalid then return ""
+    v = m._store[lcase(key)]
+    if v = invalid then return ""
+    return v
+end function
 
 sub check(name as string, ok as boolean)
     if ok

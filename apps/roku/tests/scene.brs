@@ -381,10 +381,15 @@ sub main()
     check("capability change while PUT is in flight marks capsDirty without concurrent duplicate PUT", m.sent.count() = 3 and m.capsDirty = true)
     onCapabilitiesSent({data: {ok: true, status: 200}, node: {ctx: m.sent[2].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
     check("in-flight completion immediately dispatches queued dirty capabilities update", m.sent.count() = 4 and m.capsDirty = false)
-    ' Schema refusal (HTTP 400) does NOT schedule retry timer
+    ' Schema refusal (HTTP 400) does NOT schedule retry timer and caches rejected=true on capsState
     m.top.capsRetryTimer.control = "stop"
     onCapabilitiesSent({data: {ok: false, status: 400}, node: {ctx: m.sent[3].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
-    check("HTTP 400 schema rejection does not schedule retry timer", m.top.capsRetryTimer.control = "stop" and m.capsRetryCount = 0)
+    check("HTTP 400 schema rejection does not schedule retry timer and marks capsState rejected", m.top.capsRetryTimer.control = "stop" and m.capsRetryCount = 0 and m.global.capsState.rejected = true and m.global.capsState.published = false)
+
+    ' Orphan captionRestore registry key from a Home-button exit is cleared on restoreOrphanCaptionMode()
+    storeWrite({captionRestore: "Off"})
+    restoreOrphanCaptionMode()
+    check("restoreOrphanCaptionMode clears leftover captionRestore registry key", storeRead("captionRestore") = "")
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub

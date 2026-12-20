@@ -324,8 +324,9 @@ function deviceProfile(info = invalid as dynamic) as object
             if showsDolby
                 hevcRanges.push("dolby_vision")
                 hevcDv.push(5)
-                ' Claim DV profile 8 only when explicitly confirmed; never infer from Hdr10 or bogus "dvhe.08".
-                if displayFlag(shows, "DolbyVisionProfile8") or canVid(info, "dolby vision", "profile 8", "")
+                ' Roku's GetDisplayProperties() does not expose a separate DolbyVisionProfile8 key;
+                ' Roku 4K/Ultra devices with 10-bit HEVC + DolbyVision + Hdr10 play DV Profile 8.1 natively.
+                if showsHdr10 or displayFlag(shows, "DolbyVisionProfile8") or canVid(info, "dolby vision", "profile 8", "")
                     hevcDv.push(8)
                 end if
                 hevcTags = ["dvh1", "dvhe", "hev1", "hvc1"]
@@ -341,7 +342,7 @@ function deviceProfile(info = invalid as dynamic) as object
     if vp9p0 or vp9p2 or canVid(info, "vp9", "", "")
         vp9Depths = [8]
         if vp9p2 then vp9Depths = [8, 10]
-        vp9_4k = canVid(info, "vp9", "profile 0", "5.0") or canVid(info, "vp9", "profile 2", "5.0") or canVid(info, "vp9", "profile 0", "5.1") or canVid(info, "vp9", "", "5.0") or geom.width >= 3840
+        vp9_4k = canVid(info, "vp9", "profile 0", "5.0") or canVid(info, "vp9", "profile 2", "5.0") or canVid(info, "vp9", "profile 0", "5.1") or canVid(info, "vp9", "", "5.0")
         vp9W = 1920
         vp9H = 1080
         if vp9_4k
@@ -364,7 +365,7 @@ function deviceProfile(info = invalid as dynamic) as object
     if av1Any
         av1W = 1920
         av1H = 1080
-        if av1_51 or (not av1_41_explicit and geom.width >= 3840)
+        if av1_51
             av1W = 3840
             av1H = 2160
         end if
