@@ -228,6 +228,24 @@ func (e *Engine) measured(ctx context.Context, fileID int64, path string, place 
 	}
 }
 
+// hasMusicFailure reports whether any remembered failure actually applies to native
+// music-engine playback of this audio file, ignoring unrelated video codec demotions
+// or failures recorded against other engines.
+func hasMusicFailure(failures []db.RouteFailure, audioCodec string) bool {
+	for _, f := range failures {
+		if f.Player != "" && f.Player != streaming.EngineNative {
+			continue
+		}
+		if !f.DeviceWide {
+			return true
+		}
+		if f.AudioCodec != "" && (audioCodec == "" || f.AudioCodec == audioCodec) {
+			return true
+		}
+	}
+	return false
+}
+
 // musicPlan is the plan for a song or audiobook on a device whose own music engine plays
 // it, or nil when the ordinary plan applies: another kind of title, a device without such
 // an engine, a file on remote storage, a file not measured yet, a way of playing this file
@@ -235,7 +253,7 @@ func (e *Engine) measured(ctx context.Context, fileID int64, path string, place 
 func (e *Engine) musicPlan(ctx context.Context, r playback.PlanRequest, request streaming.PlanRequest, path string, place db.FileOnDisk,
 	remoteID int64, facts mediafacts.Facts, converter bool) *playback.Plan {
 	if r.Item.Kind != db.KindTrack && r.Item.Kind != db.KindAudiobook || request.Device == nil || len(request.Device.AudioDecode) == 0 ||
-		remoteID != 0 || len(r.Failures) > 0 {
+		remoteID != 0 || hasMusicFailure(r.Failures, facts.AudioCodec) {
 		return nil
 	}
 	if r.Preview {
@@ -288,11 +306,16 @@ func (e *Engine) buildMusicPlan(r playback.PlanRequest, request streaming.PlanRe
 	if err != nil || plan.Mode != "direct" && plan.Mode != "converted" {
 		return nil
 	}
-	out := &playback.Plan{Mode: "direct", Player: streaming.EngineNative, Route: playback.RouteOriginal, Container: plan.Container, Quality: r.Choice.Quality,
+	audioCodec := plan.Codec
+	if audioCodec == "" {
+		audioCodec = facts.AudioCodec
+	}
+	out := &playback.Plan{Mode: "direct", Player: streaming.EngineNative, Route: playback.RouteOriginal, Strategy: playback.StrategyOriginal,
+		AudioCodec: audioCodec, Container: plan.Container, Quality: r.Choice.Quality,
 		Audio:  &playback.Decision{Action: "direct"},
 		Detail: &planned{audio: plan, index: m.index, path: path, place: place}}
 	if plan.Mode == "converted" {
-		out.Mode, out.Route = "stream", playback.RouteConverted
+		out.Mode, out.Route, out.Strategy = "stream", playback.RouteConverted, playback.StrategyAudioConverted
 		out.Audio = &playback.Decision{Action: "transcode", To: plan.Codec, Channels: plan.Channels}
 		if plan.Convert != nil {
 			out.BitrateKbps = plan.Convert.BitrateBPS / 1000

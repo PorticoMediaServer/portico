@@ -2657,6 +2657,44 @@
         ],
         "type": "object"
       },
+      "DeviceCodecDemotion": {
+        "description": "DeviceCodecDemotion is one codec demoted device-wide after repeated distinct-file playback failures under the same capability document revision.",
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "player": {
+            "type": "string"
+          },
+          "strikes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "player",
+          "kind",
+          "codec",
+          "cause",
+          "strikes",
+          "failedAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "DeviceEdit": {
         "description": "DeviceEdit renames a device.",
         "properties": {
@@ -2710,6 +2748,24 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "DevicePlaybackFailures": {
+        "description": "DevicePlaybackFailures reports active device-wide codec demotions for a device.",
+        "properties": {
+          "codecDemotions": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceCodecDemotion"
+            },
+            "type": "array"
+          },
+          "docRevision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "codecDemotions"
         ],
         "type": "object"
       },
@@ -4133,6 +4189,10 @@
           },
           "detail": {
             "type": "string"
+          },
+          "generation": {
+            "description": "Generation is the session presentation.generation that failed. When non-zero and different from the session's current generation, the report is stale and ignored.",
+            "type": "integer"
           }
         },
         "required": [
@@ -11308,6 +11368,9 @@
           },
           "source": {
             "$ref": "#/components/schemas/PlaybackMediaFacts"
+          },
+          "strategy": {
+            "type": "string"
           }
         },
         "required": [
@@ -28813,6 +28876,91 @@
           }
         },
         "summary": "Set devices id capabilities",
+        "tags": [
+          "Client API",
+          "Clients",
+          "Auth"
+        ],
+        "x-access": "signedIn",
+        "x-audience": "Clients",
+        "x-scope": "session",
+        "x-tier": "Client API"
+      }
+    },
+    "/v1/devices/{id}/playback-failures": {
+      "delete": {
+        "operationId": "delete_v1_devices_id_playback_failures",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A refusal"
+          }
+        },
+        "summary": "Delete devices id playback failures",
+        "tags": [
+          "Client API",
+          "Clients",
+          "Auth"
+        ],
+        "x-access": "signedIn",
+        "x-audience": "Clients",
+        "x-scope": "session",
+        "x-tier": "Client API"
+      },
+      "get": {
+        "operationId": "get_v1_devices_id_playback_failures",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePlaybackFailures"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A refusal"
+          }
+        },
+        "summary": "Get devices id playback failures",
         "tags": [
           "Client API",
           "Clients",

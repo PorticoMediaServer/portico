@@ -27,6 +27,7 @@ func planDevice(in DeliveryInput) (DeliveryPlan, error) {
 		one := in
 		one.Client = doc.Profile(engine)
 		one.Excluded = in.ExcludedByEngine[one.Client.Engine]
+		one.Failures = in.FailuresByEngine[one.Client.Engine]
 		p, err := planDelivery(one)
 		if err == nil && note != "" && p.Trace != nil {
 			p.Trace.Notes = append(p.Trace.Notes, note)
@@ -80,6 +81,9 @@ func planDevice(in DeliveryInput) (DeliveryPlan, error) {
 			return mpv, nil
 		}
 		return native, nativeErr
+	}
+	if native.Strategy == DeliverySafeFallback && mpvErr == nil && mpv.Strategy != DeliverySafeFallback {
+		return mpv, nil
 	}
 	return native, nil
 }

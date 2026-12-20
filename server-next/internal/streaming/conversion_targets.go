@@ -85,7 +85,7 @@ func keptRange(v *SourceVideo, client ClientProfile, codec *ClientVideoCodec) st
 // HEVC larger than H.264); among those that make the same picture, the chip's own; and last
 // HEVC, H.264, AV1. So a chip only ever makes a picture software would have made, in its own
 // codec.
-func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []ClientTransport, allowHDR, toneMapped bool,
+func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []ClientTransport, allowHDR, toneMapped, allowAudioCopy bool,
 	outputs ConversionOutputs, audio *SourceAudio, target QualityTarget) (videoOutput, bool) {
 	preferredDepth := 8
 	if v != nil && v.BitDepth >= 10 {
@@ -115,7 +115,7 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 				continue
 			}
 			if kept := keptRange(v, client, client.videoCodec(o.Codec)); kept != "" && containsString(o.Ranges, kept) {
-				if chosen, ok := tryVideoOutput(o, kept, client, transports, outputs, audio, target); ok {
+				if chosen, ok := tryVideoOutput(o, kept, client, transports, outputs, audio, target, allowAudioCopy); ok {
 					return chosen, true
 				}
 			}
@@ -125,7 +125,7 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 		if toneMapped && o.BitDepth != 8 {
 			continue
 		}
-		if chosen, ok := tryVideoOutput(o, mediafacts.RangeSDR, client, transports, outputs, audio, target); ok {
+		if chosen, ok := tryVideoOutput(o, mediafacts.RangeSDR, client, transports, outputs, audio, target, allowAudioCopy); ok {
 			return chosen, true
 		}
 	}
@@ -134,7 +134,7 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 
 // tryVideoOutput is one output in one range, if the device decodes it and one of its HLS
 // transports takes it, with the transport whose sound suits the device best.
-func tryVideoOutput(o ConversionVideoOutput, r string, client ClientProfile, transports []ClientTransport, outputs ConversionOutputs, audio *SourceAudio, target QualityTarget) (videoOutput, bool) {
+func tryVideoOutput(o ConversionVideoOutput, r string, client ClientProfile, transports []ClientTransport, outputs ConversionOutputs, audio *SourceAudio, target QualityTarget, allowAudioCopy bool) (videoOutput, bool) {
 	codec := client.videoCodec(o.Codec)
 	if codec == nil || !codec.decodesDepth(o.BitDepth) || !containsString(o.Ranges, r) {
 		return videoOutput{}, false
@@ -174,7 +174,7 @@ func tryVideoOutput(o ConversionVideoOutput, r string, client ClientProfile, tra
 						audioScore++
 					}
 				}
-				if len(audioRejections(audio, client, t)) == 0 && serverCopyAudio(name, audio.Codec) && !bitrateOver(max(audio.BitRate, audio.MaxBitRate), target.MaxAudioBitrateBPS) {
+				if allowAudioCopy && len(audioRejections(audio, client, t)) == 0 && serverCopyAudio(name, audio.Codec) && !bitrateOver(max(audio.BitRate, audio.MaxBitRate), target.MaxAudioBitrateBPS) {
 					audioScore = 1000
 				}
 				if audioScore == 0 {
