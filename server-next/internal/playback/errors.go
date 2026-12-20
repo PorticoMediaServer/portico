@@ -138,14 +138,14 @@ func NewProblem(code string, cause error) *ProblemError {
 			Retryable: false,
 			Cause:     cause,
 		}
-	case CodeSourceCodecNotDecodable:
+	case CodeSourceCodecNotDecodable, CodeUnsupportedMedia:
 		if cause == nil {
 			cause = ErrSourceCodecNotDecodable
 		} else if !errors.Is(cause, ErrSourceCodecNotDecodable) {
 			cause = errors.Join(ErrSourceCodecNotDecodable, cause)
 		}
 		return &ProblemError{
-			Code:      CodeSourceCodecNotDecodable,
+			Code:      code,
 			APICode:   CodeUnsupportedMedia,
 			Owner:     OwnerMedia,
 			Status:    http.StatusUnprocessableEntity,

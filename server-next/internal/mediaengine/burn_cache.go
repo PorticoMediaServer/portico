@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	burnCacheMaxEntries = 16
-	burnCacheMaxBytes   = 64 << 20
+	burnCacheMaxEntries    = 16
+	burnCacheMaxBytes      = 64 << 20
+	burnExtractMaxParallel = 2
 )
 
 var burnExtractTimeout = 10 * time.Minute
@@ -43,6 +44,7 @@ type burnExtractCache struct {
 	byKey    map[burnExtractKey]*list.Element
 	bytes    int64
 	inflight map[burnExtractKey]*burnExtractJob
+	sem      chan struct{}
 }
 
 func (c *burnExtractCache) initLocked() {
@@ -50,6 +52,7 @@ func (c *burnExtractCache) initLocked() {
 		c.order = list.New()
 		c.byKey = map[burnExtractKey]*list.Element{}
 		c.inflight = map[burnExtractKey]*burnExtractJob{}
+		c.sem = make(chan struct{}, burnExtractMaxParallel)
 	}
 }
 
@@ -94,7 +97,17 @@ func (c *burnExtractCache) runJob(
 ) {
 	jobCtx, cancel := context.WithTimeout(parentCtx, burnExtractTimeout)
 	defer cancel()
-	data, err := extract(jobCtx)
+	var (
+		data []byte
+		err  error
+	)
+	select {
+	case c.sem <- struct{}{}:
+		defer func() { <-c.sem }()
+		data, err = extract(jobCtx)
+	case <-jobCtx.Done():
+		err = jobCtx.Err()
+	}
 
 	c.mu.Lock()
 	job.data, job.err = data, err

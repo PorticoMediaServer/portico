@@ -96,6 +96,8 @@ func (w *tailWriter) consumeLineLocked() {
 
 func isConverterErrorLine(line string) bool {
 	d := strings.ToLower(line)
+	// Match concrete fatal root-cause signatures rather than generic words like "error" or
+	// "failed", which match routine early stream warnings (e.g. decode_slice_header error).
 	for _, needle := range []string{
 		"no space left", "disk full", "not enough space",
 		"unknown encoder", "encoder not found",
@@ -104,7 +106,7 @@ func isConverterErrorLine(line string) bool {
 		"decoding for stream", "could not find codec parameters",
 		"dolby_vision_reshaping_unavailable",
 		"invalid data found", "no such file", "input/output error", "permission denied",
-		"error", "failed", "cannot", "unable", "unsupported", "corrupt",
+		"conversion failed", "error initializing output stream", "error opening input",
 	} {
 		if strings.Contains(d, needle) {
 			return true
@@ -159,15 +161,27 @@ func sanitizeConverterOutput(text string, secrets ...string) string {
 		first = strings.TrimSpace(first)
 		if hasNL && first != "" {
 			if len(first) > maxLeadDiagnosticBytes {
-				first = first[:maxLeadDiagnosticBytes]
+				cut := maxLeadDiagnosticBytes
+				for cut > 0 && !utf8.RuneStart(first[cut]) {
+					cut--
+				}
+				first = first[:cut]
 			}
 			keepTail := 2000 - len(first) - 1
 			if keepTail > 0 && len(rest) > keepTail {
-				rest = rest[len(rest)-keepTail:]
+				start := len(rest) - keepTail
+				for start < len(rest) && !utf8.RuneStart(rest[start]) {
+					start++
+				}
+				rest = rest[start:]
 			}
 			text = first + "\n" + rest
 		} else {
-			text = text[len(text)-2000:]
+			start := len(text) - 2000
+			for start < len(text) && !utf8.RuneStart(text[start]) {
+				start++
+			}
+			text = text[start:]
 		}
 	}
 	return text
