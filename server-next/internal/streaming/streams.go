@@ -415,14 +415,20 @@ func (s *Streams) admitExcludingLocked(plan *DeliveryPlan, replacingStream *stre
 		return ""
 	}
 	total, hardware, software := 0, 0, 0
-	// Scan h.streams (not just s.byGrant) so staged conversions that have not yet
-	// reached commitSwap still count toward MaxConversions / hardware / software limits.
-	for _, other := range s.hls.streams {
-		if other == replacingStream || excludedSession(other.session) {
-			continue
+	// Scan both s.byGrant and s.hls.streams (deduplicated) so committed streams
+	// and staged conversions that have not yet reached commitSwap both count
+	// toward MaxConversions / hardware / software limits.
+	seen := make(map[*stream]struct{}, len(s.byGrant)+len(s.hls.streams))
+	countStream := func(other *stream) {
+		if other == nil || other == replacingStream || excludedSession(other.session) {
+			return
 		}
-		if other.mode != "hls" || other.state != streamLive || other.plan.VideoAction != "convert" {
-			continue
+		if _, dup := seen[other]; dup {
+			return
+		}
+		seen[other] = struct{}{}
+		if other.mode != "hls" || other.state != streamLive || other.plan == nil || other.plan.VideoAction != "convert" {
+			return
 		}
 		total++
 		if hardwarePlan(other.plan) {
@@ -432,6 +438,12 @@ func (s *Streams) admitExcludingLocked(plan *DeliveryPlan, replacingStream *stre
 		} else {
 			software++
 		}
+	}
+	for _, other := range s.byGrant {
+		countStream(other)
+	}
+	for _, other := range s.hls.streams {
+		countStream(other)
 	}
 	// A live channel's conversion for one device counts as any other: a second device
 	// converting the same channel is one more conversion.
