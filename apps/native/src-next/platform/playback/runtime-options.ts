@@ -1,4 +1,3 @@
-import {Platform} from 'react-native';
 import {readPlaybackSubtitleFonts, readPlaybackSubtitleLines} from '../../../../../packages/client-core/src/query/playback';
 import type {HttpLocalApi, PlaybackService} from '../../../../../packages/client-core/src/index';
 import {presentedSidecarSubtitle, presentedSubtitleDocumentUrl} from '../../../../../packages/client-core/src/playback-v1/sidecar-subtitle';
@@ -151,7 +150,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   const session = host.currentSession(), plan = host.subtitles?.plan;
   const binding = {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation};
   const engine = host.coordinator.getEngine();
-  const isAndroidMedia3 = engine === 'native' && (Platform.OS === 'android' || host.nativeLocalSubtitleTiming === true);
+  const isAndroidMedia3 = engine === 'native' && host.androidDisplayMatching === true;
   const audioIndex = directAudioStreamIndex(engine, session, host.options);
   const audioMetadata = isAndroidMedia3 ? directAudioTrackMetadata(session, host.options) : undefined;
   // Android Media3 maps direct-play audio tracks by audio-ordinal + (language, codec, channels)
