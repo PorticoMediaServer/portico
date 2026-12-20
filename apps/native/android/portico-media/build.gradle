@@ -1,0 +1,170 @@
+// Native Media3 extensions backed by Portico's pinned LGPL-2.1 media-engine libraries:
+//   1. Patent-clean LGPL-2.1 FFmpeg audio decoder (expired-patent AC-3 and open/PCM codecs only;
+//      patented Dolby/DTS software decoders eac3/truehd/mlp/dca are strictly excluded).
+//   2. Native libass styled ASS/SSA subtitle renderer.
+//
+// Libraries and headers are produced by third_party/media-engine/build-android.sh under
+// third_party/media-engine/out/android (override with -PporticoMediaEngineDir=... or
+// -PporticoLibmpvDir=...).
+//
+// Packaging coexistence with :portico-mpv:
+// While :portico-mpv is still part of the build, :portico-mpv stages the shared engine .so
+// files and THIRD-PARTY-NOTICES.txt. :portico-media dynamically links libportico_media_jni.so
+// against IMPORTED libavcodec.so, libswresample.so, libavutil.so and libass.so, and excludes
+// those shared engine .so files from its own AAR so :app never hits duplicate native-library
+// merge conflicts. Once :portico-mpv is retired, :portico-media stages the required runtime
+// dependencies and notices automatically.
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+
+def linkedEngineLibraries = [
+    "libavcodec.so", "libswresample.so", "libavutil.so", "libass.so",
+]
+def runtimeDependencyLibraries = [
+    "libfreetype.so", "libharfbuzz.so", "libfribidi.so", "libunibreak.so", "libiconv.so",
+]
+def requiredHeaders = [
+    "include/libavcodec/avcodec.h",
+    "include/libavutil/frame.h",
+    "include/libswresample/swresample.h",
+    "include/ass/ass.h",
+    "include/ass/ass_types.h",
+]
+def engineArchitectures = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
+
+def mediaAbis = (project.findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a,x86,x86_64")
+    .toString().split(",").collect { it.trim() }.unique()
+if (mediaAbis.isEmpty() || mediaAbis.any { !engineArchitectures.contains(it) }) {
+    throw new GradleException("reactNativeArchitectures must name only architectures the media engine is built for: ${engineArchitectures.join(', ')}")
+}
+
+def engineDir = file(
+    project.findProperty("porticoMediaEngineDir")?.toString()
+        ?: project.findProperty("porticoLibmpvDir")?.toString()
+        ?: "${rootDir}/../../../third_party/media-engine/out/android"
+)
+def mpvCoexists = rootProject.findProject(":portico-mpv") != null
+def engineStage = layout.buildDirectory.dir("media-engine").get().asFile
+
+def missingEngineFiles = {
+    def missing = []
+    def requiredLibs = mpvCoexists ? linkedEngineLibraries : (linkedEngineLibraries + runtimeDependencyLibraries)
+    mediaAbis.each { abi ->
+        requiredLibs.each { lib ->
+            if (!new File(engineDir, "lib/${abi}/${lib}").isFile()) missing << "lib/${abi}/${lib}"
+        }
+    }
+    requiredHeaders.each { hdr ->
+        if (!new File(engineDir, hdr).isFile()) missing << hdr
+    }
+    if (!mpvCoexists && !new File(engineDir, "notices/THIRD-PARTY-NOTICES.txt").isFile()) {
+        missing << "notices/THIRD-PARTY-NOTICES.txt"
+    }
+    missing
+}
+
+def checkMediaEngine = tasks.register("checkMediaEngine") {
+    description = "Checks that the LGPL FFmpeg and libass libraries and headers are built for every architecture."
+    inputs.property("abis", mediaAbis.join(","))
+    inputs.property("dir", engineDir.absolutePath)
+    inputs.property("mpvCoexists", mpvCoexists)
+    outputs.upToDateWhen { false }
+    doLast {
+        def missing = missingEngineFiles()
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                "The media engine (LGPL FFmpeg and libass) is not built in ${engineDir}.\n" +
+                "Missing: ${missing.take(6).join(', ')}${missing.size() > 6 ? ', ...' : ''}\n" +
+                "Build it once from the repository root:\n" +
+                "    third_party/media-engine/build-android.sh\n" +
+                "or for one emulator architecture only:\n" +
+                "    third_party/media-engine/build-android.sh --abis x86_64   (and build with -PreactNativeArchitectures=x86_64)\n" +
+                "To use a build elsewhere, pass -PporticoMediaEngineDir=/path/to/out/android.")
+        }
+    }
+}
+
+def stageMediaEngine = tasks.register("stageMediaEngine", Sync) {
+    description = "Stages required media-engine runtime libraries and notices when :portico-mpv is not staging them."
+    dependsOn(checkMediaEngine)
+    into(engineStage)
+    if (!mpvCoexists) {
+        mediaAbis.each { abi ->
+            from(new File(engineDir, "lib/${abi}")) {
+                include(runtimeDependencyLibraries)
+                into("jniLibs/${abi}")
+            }
+        }
+        from(new File(engineDir, "notices")) {
+            include("THIRD-PARTY-NOTICES.txt")
+            into("assets/media-engine")
+        }
+    }
+}
+
+def mediaPathFlags = [(rootProject.file("../../..")): "/portico", (engineDir): "/portico-media-engine"].collectMany { folder, neutral ->
+    [folder.absolutePath, folder.canonicalPath].unique().findAll { !(it =~ /\s/) }.collect { "-ffile-prefix-map=${it}=${neutral}".toString() }
+}
+
+android {
+    namespace "tv.getportico.portico.media"
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+        consumerProguardFiles "consumer-rules.pro"
+        ndk { abiFilters(*mediaAbis) }
+        externalNativeBuild {
+            cmake {
+                arguments "-DPORTICO_MEDIA_ENGINE_DIR=${engineDir.absolutePath}",
+                          "-DANDROID_STL=none",
+                          "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                cFlags("-Wall", "-Wextra", "-Werror", *mediaPathFlags)
+            }
+        }
+    }
+
+    if (!mpvCoexists) {
+        sourceSets {
+            main {
+                jniLibs.srcDirs += new File(engineStage, "jniLibs")
+                assets.srcDirs += new File(engineStage, "assets")
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // While :portico-mpv packages the shared engine libraries, keep only our own JNI
+            // bridge (libportico_media_jni.so) in this AAR to avoid duplicate .so merge errors.
+            if (mpvCoexists) {
+                excludes += linkedEngineLibraries.collect { "**/${it}" }
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake { path file("src/main/cpp/CMakeLists.txt") }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    def media3 = "1.10.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+}
+
+preBuild.dependsOn(stageMediaEngine)
+tasks.configureEach { task ->
+    if (task.name.contains("CMake") || task.name.contains("ExternalNative")) task.dependsOn(stageMediaEngine)
+}

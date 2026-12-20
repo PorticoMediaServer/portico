@@ -3,14 +3,20 @@ package tv.getportico.portico.native
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.os.Handler
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import tv.getportico.portico.media.PorticoFfmpegAudioLibrary
+import tv.getportico.portico.media.PorticoFfmpegAudioRenderer
 
 /** Device preferences restrict encoded output; they never grant support that the sink lacks. */
 internal data class PorticoPassthroughPolicy(val disabled: Boolean = false, val off: Set<String> = emptySet()) {
@@ -107,4 +113,25 @@ internal class PorticoPassthroughRenderers(context: Context, private val policy:
           AudioCapabilities.getCapabilities(context, attributes, device).getEncodingAndChannelConfigForPassthrough(format, attributes)?.first
         }
       }
+
+  override fun buildAudioRenderers(
+    context: Context,
+    extensionRendererMode: Int,
+    mediaCodecSelector: MediaCodecSelector,
+    enableDecoderFallback: Boolean,
+    audioSink: AudioSink,
+    eventHandler: Handler,
+    eventListener: AudioRendererEventListener,
+    out: java.util.ArrayList<Renderer>,
+  ) {
+    super.buildAudioRenderers(
+        context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+        audioSink, eventHandler, eventListener, out)
+    // Append AFTER MediaCodecAudioRenderer so hardware decoders and HDMI/optical passthrough stay
+    // priority 1, while patent-clean LGPL FFmpeg decodes ac3/alac/flac/opus/vorbis/mp2/mp3/aac
+    // whenever MediaCodec cannot handle them.
+    if (PorticoFfmpegAudioLibrary.isAvailable()) {
+      out.add(PorticoFfmpegAudioRenderer(eventHandler, eventListener, audioSink))
+    }
+  }
 }

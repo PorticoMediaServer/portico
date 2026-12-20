@@ -39,6 +39,8 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
+import tv.getportico.portico.media.PorticoLibassController
+import tv.getportico.portico.media.PorticoLibassSubtitleParserFactory
 
 /**
  * The app's one video player: the Android counterpart of `Native/PorticoPlaybackController.m`,
@@ -75,6 +77,10 @@ internal class PorticoPlaybackController(private val context: Context) {
   /** Active Media3 bitmap subtitle cues (PGS / VobSub / DVB) for [PorticoBitmapSubtitleView]. */
   var bitmapSubtitleCues: List<Cue> = emptyList()
     private set
+  /** Native `libass` styled ASS/SSA subtitle controller for [tv.getportico.portico.media.PorticoLibassSubtitleView]. */
+  val libass = PorticoLibassController()
+  /** True while `libass` actively renders ASS/SSA subtitles (plain-text overlay MUST stay hidden). */
+  val libassSubtitleActive: Boolean get() = libass.shouldSuppressPlainTextSubtitles
   /** Portico's caption style for the line the app draws ({scale, background}), from the subtitle command in force. */
   var subtitleStyle: Map<*, *>? = null
     private set
@@ -82,8 +88,16 @@ internal class PorticoPlaybackController(private val context: Context) {
   val videoSize: VideoSize get() = player?.videoSize?.takeIf { it.width > 0 && it.height > 0 } ?: lastVideoSize
   private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
 
-  /** The chosen subtitles are drawn by the app (styled text overlay or Media3 bitmap overlay). */
-  val subtitleOverlayActive: Boolean get() = subtitles.overlayActive || bitmapSubtitleActive
+  /** The chosen subtitles are drawn by the app (styled text overlay, Media3 bitmap overlay, or native libass). */
+  val subtitleOverlayActive: Boolean get() = subtitles.overlayActive || bitmapSubtitleActive || libassSubtitleActive
+  /** Current playback clock in milliseconds for `libass` frame synchronization. */
+  fun libassPositionMs(): Long {
+    val engine = player ?: return 0L
+    if (engine.currentMediaItem == null) return 0L
+    return if (downloadedParts.isEmpty()) engine.currentPosition.coerceAtLeast(0L)
+    else Math.round(PorticoLocalParts.sourceTime(downloadedParts, sourcePosition()) * 1000.0).coerceAtLeast(0L)
+  }
+  fun isPlayingForSubtitles(): Boolean = player?.isPlaying == true
   val binding: Map<String, Any?>? get() = currentBinding
   val paused: Boolean get() = desiredPaused
   /** A picture is being decoded (music and audiobooks have none). */
@@ -104,6 +118,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private val main = Handler(Looper.getMainLooper())
   private val subtitles = PorticoSubtitleSelection()
+  private val libassParserFactory = PorticoLibassSubtitleParserFactory(libass)
   private val audioSelection = PorticoAudioSelection()
   private val localAudioSelection = PorticoLocalAudioSelection()
   private var owner: String? = null
@@ -138,6 +153,10 @@ internal class PorticoPlaybackController(private val context: Context) {
   private var bitmapSubtitleActive = false
   private var pendingBitmapSubtitle: PorticoMedia3BitmapSubtitles.Request? = null
   private var appliedBitmapSubtitleKey: String? = null
+  private var pendingAssSubtitle: PorticoMedia3AssSubtitles.Request? = null
+  private var appliedAssSubtitleKey: String? = null
+  private var assSsaFallbackActive = false
+  private var assLocalReadGeneration = 0
 
   private var routeSuspended = false
   private var routeResume = false
@@ -201,8 +220,14 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   init {
     PorticoAppVisibility.listeners.add(visibility)
-    subtitles.onText = { cue -> subtitleCue = cue; subtitleListeners.toList().forEach { it() } }
+    subtitles.onText = { cue ->
+      if (!libassSubtitleActive) {
+        subtitleCue = cue
+        subtitleListeners.toList().forEach { it() }
+      }
+    }
     subtitles.onStatus = { error -> emit("subtitleStatus", error) }
+    libass.onStateChanged = { subtitleListeners.toList().forEach { it() } }
     // A downloaded title's plain subtitles are a WebVTT file beside it, inside Downloads.
     subtitles.allowsLocalFile = { url -> allowedLocalSource(url) }
     audioSelection.onFact = { fact ->
@@ -250,6 +275,8 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (lease == null || this.lease != lease) return
     subtitles.invalidate()
     clearBitmapSubtitles()
+    clearAssSubtitles(releaseNativeHandle = true)
+    libass.clearEmbeddedTracks()
     audioSelection.invalidate()
     resetItemRecoveryBudgets()
     unload()
@@ -282,6 +309,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     onFact = null
     PorticoAppVisibility.listeners.remove(visibility)
     release(lease)
+    libass.release()
     player?.release()
     player = null
   }
@@ -416,7 +444,7 @@ internal class PorticoPlaybackController(private val context: Context) {
         applyPendingSeek(); applyIntent(); startTicking()
         return
       }
-      if (!routeSuspended) { subtitles.invalidate(); clearBitmapSubtitles(); audioSelection.invalidate(); unload(); routeSeeking = false; seeking = false; seekWait = null }
+      if (!routeSuspended) { subtitles.invalidate(); clearBitmapSubtitles(); clearAssSubtitles(); audioSelection.invalidate(); unload(); routeSeeking = false; seeking = false; seekWait = null }
       routeSuspended = true
       return
     }
@@ -439,6 +467,8 @@ internal class PorticoPlaybackController(private val context: Context) {
       routeEpoch++
       subtitles.invalidate()
       clearBitmapSubtitles()
+      clearAssSubtitles()
+      libass.clearEmbeddedTracks()
       audioSelection.invalidate()
       unload()
       seeking = false
@@ -556,8 +586,10 @@ internal class PorticoPlaybackController(private val context: Context) {
     val gain = if (listening) PorticoAudioGain() else null
     val policy = effectivePassthroughPolicy()
     val renderers = if (gain != null) PorticoAudioRenderers(context, gain) else PorticoPassthroughRenderers(context, policy)
+    val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors)
+        .setSubtitleParserFactory(libassParserFactory)
     val made = ExoPlayer.Builder(context, renderers.setEnableDecoderFallback(true).setMediaCodecSelector(CODEC_SELECTOR))
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
+        .setMediaSourceFactory(mediaSourceFactory)
         .setLoadControl(load.build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE).build(), ownsFocus)
         .setHandleAudioBecomingNoisy(true)
@@ -718,6 +750,8 @@ internal class PorticoPlaybackController(private val context: Context) {
     seekCoalesce?.let { main.removeCallbacks(it) }
     seekCoalesce = null
     clearBitmapSubtitles()
+    clearAssSubtitles()
+    libass.clearEmbeddedTracks()
     localAudioSelection.invalidate()
     unindexedMedia = null
     hasPlayed = false
@@ -787,7 +821,10 @@ internal class PorticoPlaybackController(private val context: Context) {
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
       // A seek inside what is already buffered never leaves READY, so no state change announces it.
-      if (reason == Player.DISCONTINUITY_REASON_SEEK) main.post { if (player?.playbackState == Player.STATE_READY) finishSeek() }
+      if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        if (libassSubtitleActive) subtitleListeners.toList().forEach { it() }
+        main.post { if (player?.playbackState == Player.STATE_READY) finishSeek() }
+      }
     }
 
     override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
@@ -799,25 +836,48 @@ internal class PorticoPlaybackController(private val context: Context) {
       localAudioSelection.tracksChanged(tracks)
       applyAudioTrack(command?.get("audioTrack"))
       applyPendingBitmapSubtitle()
+      applyPendingAssSubtitle()
     }
 
     override fun onCues(cueGroup: CueGroup) {
-      val next = if (bitmapSubtitleActive) PorticoMedia3BitmapSubtitles.filterBitmapCues(cueGroup.cues) else emptyList()
+      val visibleCues = libass.onPlaybackCues(cueGroup)
+      if (libassSubtitleActive) {
+        // libass owns rendering; never double-render via Media3 plain-text or bitmap cues.
+        updateBitmapCues(emptyList())
+        return
+      }
+      if (assSsaFallbackActive) {
+        val text = visibleCues.mapNotNull { it.text?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }.joinToString("\n")
+        val nextCue = PorticoSubtitleSelection.Display(text, italic = false, top = false)
+        if (nextCue != subtitleCue) {
+          subtitleCue = nextCue
+          subtitleListeners.toList().forEach { it() }
+        }
+        return
+      }
+      val next = if (bitmapSubtitleActive) PorticoMedia3BitmapSubtitles.filterBitmapCues(visibleCues) else emptyList()
       updateBitmapCues(next)
     }
 
     override fun onVideoSizeChanged(size: VideoSize) {
-      if (size.width > 0 && size.height > 0) lastVideoSize = size
+      if (size.width > 0 && size.height > 0) {
+        lastVideoSize = size
+        libass.setStorageSize(size.width, size.height)
+      }
       videoSizeListeners.toList().forEach { it() }
     }
 
-    override fun onIsPlayingChanged(isPlaying: Boolean) { lastProgress = "" }
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+      lastProgress = ""
+      if (libassSubtitleActive) subtitleListeners.toList().forEach { it() }
+    }
   }
 
   private fun becameReady() {
     if (player?.playbackState != Player.STATE_READY || localAudioSelection.failed) return
     applyAudioTrack(command?.get("audioTrack"))
     applyPendingBitmapSubtitle()
+    applyPendingAssSubtitle()
     applyRouteResume()
     if (!readyAnnounced && !routeResume && !routeFailed && !localAudioSelection.holdsPlayback) { readyAnnounced = true; emit("ready", null) }
     finishSeek()
@@ -897,6 +957,46 @@ internal class PorticoPlaybackController(private val context: Context) {
   }
 
   private fun applySubtitles(chosenSubtitles: Map<String, Any?>?) {
+    val assRequest = PorticoMedia3AssSubtitles.parseRequest(chosenSubtitles)
+    if (assRequest != null && assRequest.keepStyling) {
+      clearBitmapSubtitles()
+      if (libass.isAvailable()) {
+        subtitles.invalidate()
+        assSsaFallbackActive = false
+        val scale = PorticoMpvSupport.styleScale(subtitleStyle) * PorticoMpvSupport.captionScale(context, subtitleStyle)
+        libass.setFontScale(scale)
+        libass.setSubtitleOffsetMs(assRequest.offsetMs)
+        if (appliedAssSubtitleKey == assRequest.key && libassSubtitleActive) {
+          return
+        }
+        clearAssSubtitles()
+        pendingAssSubtitle = assRequest
+        if (assRequest.embeddedPresent) {
+          applyPendingAssSubtitle()
+        } else {
+          startSidecarAssSubtitle(assRequest)
+        }
+        return
+      }
+      // Graceful fallback when native libass is unavailable: use WebVTT documentUrl if provided,
+      // otherwise let Media3's built-in SsaParser render embedded ASS tracks as text cues.
+      clearAssSubtitles()
+      val docUrl = chosenSubtitles?.get("documentUrl") as? String
+      if (docUrl != null && !docUrl.substringBefore('?').lowercase().let { it.endsWith(".ass") || it.endsWith(".ssa") }) {
+        subtitles.apply(chosenSubtitles, source)
+        return
+      }
+      if (assRequest.embeddedPresent) {
+        subtitles.invalidate()
+        pendingAssSubtitle = assRequest
+        applyPendingAssSubtitle()
+        return
+      }
+      subtitles.invalidate()
+      emit("subtitleStatus", "Styled ASS subtitles require native libass.")
+      return
+    }
+    clearAssSubtitles()
     val bitmapRequest = PorticoMedia3BitmapSubtitles.parseRequest(chosenSubtitles)
     if (bitmapRequest != null && bitmapRequest.embeddedPresent) {
       subtitles.invalidate()
@@ -931,6 +1031,140 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
     clearBitmapSubtitles()
     subtitles.apply(chosenSubtitles, source)
+  }
+
+  private fun clearAssSubtitles(releaseNativeHandle: Boolean = false) {
+    val hadState = libassSubtitleActive || pendingAssSubtitle != null || appliedAssSubtitleKey != null || assSsaFallbackActive
+    assLocalReadGeneration++
+    pendingAssSubtitle = null
+    appliedAssSubtitleKey = null
+    val wasFallback = assSsaFallbackActive
+    assSsaFallbackActive = false
+    libass.disable(releaseNativeHandle = releaseNativeHandle)
+    if (hadState && !bitmapSubtitleActive) {
+      player?.let { engine ->
+        val params = engine.trackSelectionParameters
+        val hasTextOverride = params.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }
+        if (!params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || hasTextOverride) {
+          engine.trackSelectionParameters = params.buildUpon()
+              .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+              .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+              .build()
+        }
+      }
+    }
+    if (wasFallback && subtitleCue.text.isNotEmpty()) {
+      subtitleCue = PorticoSubtitleSelection.Display("", italic = false, top = false)
+    }
+    if (hadState) {
+      subtitleListeners.toList().forEach { it() }
+    }
+  }
+
+  /** Enable and select an embedded ASS/SSA track in Media3 (via native libass or built-in SsaParser fallback). */
+  private fun applyPendingAssSubtitle() {
+    val request = pendingAssSubtitle ?: return
+    if (!request.embeddedPresent) return
+    val engine = player ?: return
+    if (appliedAssSubtitleKey == request.key) return
+    if (engine.playbackState == Player.STATE_IDLE) return
+    val textGroups = engine.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+    if (textGroups.isEmpty() && engine.playbackState != Player.STATE_READY) return
+    val candidates = ArrayList<PorticoMedia3AssSubtitles.Candidate<Triple<androidx.media3.common.TrackGroup, Int, androidx.media3.common.Format>>>()
+    for (group in textGroups) {
+      for (i in 0 until group.length) {
+        val fmt = group.getTrackFormat(i)
+        candidates.add(PorticoMedia3AssSubtitles.Candidate.fromFormat(Triple(group.mediaTrackGroup, i, fmt), fmt))
+      }
+    }
+    when (val match = PorticoMedia3AssSubtitles.match(candidates, request)) {
+      is PorticoMedia3AssSubtitles.Result.Matched -> {
+        val (trackGroup, trackIndex, matchedFormat) = match.payload
+        appliedAssSubtitleKey = request.key
+        val usingLibass = libass.isAvailable() && libass.activateEmbeddedTrack(matchedFormat, request.offsetMs)
+        assSsaFallbackActive = !usingLibass
+        engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .addOverride(TrackSelectionOverride(trackGroup, listOf(trackIndex)))
+            .build()
+        emit("subtitleStatus", "")
+        subtitleListeners.toList().forEach { it() }
+      }
+      is PorticoMedia3AssSubtitles.Result.Unmapped -> {
+        if (engine.playbackState != Player.STATE_READY) return
+        if (libass.isAvailable() && request.sidecarUrl != null) {
+          startSidecarAssSubtitle(request)
+          return
+        }
+        appliedAssSubtitleKey = request.key
+        assSsaFallbackActive = false
+        emit("subtitleStatus", "Selected ASS subtitle track is unavailable.")
+      }
+    }
+  }
+
+  /** Loads a sidecar `.ass`/`.ssa` URL (remote via authenticated OkHttp or local download file). */
+  private fun startSidecarAssSubtitle(request: PorticoMedia3AssSubtitles.Request) {
+    val rawUrl = request.sidecarUrl
+    val mediaUri = source?.let { parse(it) }
+    val targetUri = rawUrl?.let { if (mediaUri != null) PorticoMpvFontFetcher.resolve(it, mediaUri) else parse(it) }
+    if (targetUri == null || mediaUri == null) {
+      appliedAssSubtitleKey = request.key
+      emit("subtitleStatus", "The subtitle address does not belong to this playback session.")
+      return
+    }
+    if (targetUri.scheme?.lowercase() == "file") {
+      if (mediaUri.scheme?.lowercase() != "file" || !allowedLocalSource(targetUri) || !allowedLocalSource(mediaUri)) {
+        appliedAssSubtitleKey = request.key
+        emit("subtitleStatus", "The subtitle address does not belong to this playback session.")
+        return
+      }
+      appliedAssSubtitleKey = request.key
+      val generation = ++assLocalReadGeneration
+      val path = targetUri.path ?: return
+      val localFonts = request.fonts.mapNotNull { ref ->
+        val fUri = parse(ref.url)
+        if (fUri != null && allowedLocalSource(fUri) && fUri.path != null) ref.name to File(fUri.path!!) else null
+      }
+      Thread({
+        val data = try {
+          val file = File(path)
+          if (file.length() in 1..(16L * 1024 * 1024)) file.readBytes() else null
+        } catch (_: Exception) { null }
+        val fonts = localFonts.mapNotNull { (name, file) ->
+          try {
+            if (file.length() in 1..(8L * 1024 * 1024)) PorticoLibassController.FontAttachment(name, file.readBytes()) else null
+          } catch (_: Exception) { null }
+        }
+        main.post {
+          if (invalidated || generation != assLocalReadGeneration) return@post
+          if (data == null || !libass.loadSidecarData(data, fonts, request.offsetMs)) {
+            emit("subtitleStatus", "Subtitles could not be read from this download.")
+          } else {
+            emit("subtitleStatus", "")
+          }
+        }
+      }, "portico-libass-local").start()
+      return
+    }
+    if (!PorticoMpvSupport.subtitleFileBelongs(targetUri, mediaUri)) {
+      appliedAssSubtitleKey = request.key
+      emit("subtitleStatus", "The subtitle address does not belong to this playback session.")
+      return
+    }
+    val validatedFonts = request.fonts.mapNotNull { ref ->
+      val fUri = PorticoMpvFontFetcher.resolve(ref.url, mediaUri)
+      if (fUri != null && PorticoMpvSupport.subtitleFileBelongs(fUri, mediaUri)) ref.name to fUri.toString() else null
+    }
+    appliedAssSubtitleKey = request.key
+    libass.loadSidecarUrl(
+        url = targetUri.toString(),
+        dataSourceFactory = OkHttpDataSource.Factory(mediaClient),
+        fontUrls = validatedFonts,
+        offsetMs = request.offsetMs,
+        onStatus = { status -> emit("subtitleStatus", status) },
+    )
   }
 
   private fun clearBitmapSubtitles() {
@@ -1597,6 +1831,8 @@ internal class PorticoPlaybackController(private val context: Context) {
     listeningAttachment = currentBinding?.let { mapOf("binding" to it) } ?: listeningAttachment
     subtitles.invalidate()
     clearBitmapSubtitles()
+    clearAssSubtitles()
+    libass.clearEmbeddedTracks()
     audioSelection.invalidate()
     resetItemRecoveryBudgets()
     unload()
@@ -1910,6 +2146,8 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
     subtitles.invalidate()
     clearBitmapSubtitles()
+    clearAssSubtitles()
+    libass.clearEmbeddedTracks()
     audioSelection.invalidate()
     unload()
     enginePlan = previousEnginePlan

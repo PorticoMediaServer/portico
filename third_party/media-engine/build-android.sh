@@ -7,7 +7,7 @@
 #
 # Output (MEDIA_ENGINE_OUT_DIR, default ./out): out/android/
 #   lib/<abi>/lib*.so   one stripped shared library per component, plain SONAMEs, 16 KB pages
-#   include/mpv/*.h     libmpv's headers (the JNI bridge compiles against client.h)
+#   include/            C headers for JNI bridges (mpv/, libavcodec/, libavutil/, libswresample/, ass/)
 #   meta/<abi>/         FFmpeg's configuration and component lists, mpv's feature list
 #   notices/, source/   licence texts and the corresponding source bundle (collect-notices.sh)
 #   manifest.json       what was built (verify.py checks it)
@@ -339,10 +339,12 @@ for abi in $ABIS; do
         [[ -L "$lib" ]] && continue
         "$STRIP" --strip-unneeded -o "$dest/$(basename "$lib")" "$lib"
     done
-    if [[ ! -d "$ME_OUT/$PLATFORM/include/mpv" ]]; then
-        mkdir -p "$ME_OUT/$PLATFORM/include"
-        cp -R "$PREFIX/include/mpv" "$ME_OUT/$PLATFORM/include/"
-    fi
+    mkdir -p "$ME_OUT/$PLATFORM/include"
+    for inc in mpv libavcodec libavutil libswresample ass; do
+        if [[ ! -d "$ME_OUT/$PLATFORM/include/$inc" && -d "$PREFIX/include/$inc" ]]; then
+            cp -R "$PREFIX/include/$inc" "$ME_OUT/$PLATFORM/include/"
+        fi
+    done
 done
 
 me_write_build_info "$PLATFORM" "$ME_OUT/$PLATFORM/build-info.json"
