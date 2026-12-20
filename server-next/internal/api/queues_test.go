@@ -589,17 +589,29 @@ func TestQueueEntriesCarryDisplayIdentity(t *testing.T) {
 	if _, err := th.s.db.Import(ctx, db.ImportBatch{
 		LibraryID: shows.ID, PathID: shows.Paths[0].ID, Scan: 3, Dirs: []db.ImportDir{{}},
 		Files: []db.ImportFile{
-			{FileRef: db.FileRef{Name: "std.mkv"}, Role: db.FileMedia, Size: 1, DurationMS: 1800_000, Streams: []db.Stream{{Kind: db.StreamVideo, Codec: "h264"}, {Kind: db.StreamAudio, Codec: "aac", Default: true}}},
-			{FileRef: db.FileRef{Name: "dated.mkv"}, Role: db.FileMedia, Size: 1, DurationMS: 1800_000, Streams: []db.Stream{{Kind: db.StreamVideo, Codec: "h264"}, {Kind: db.StreamAudio, Codec: "aac", Default: true}}},
+			{
+				FileRef: db.FileRef{Name: "std.mkv"}, Role: db.FileMedia, Size: 1, DurationMS: 1800_000,
+				Streams: []db.Stream{{Kind: db.StreamVideo, Codec: "h264"}, {Kind: db.StreamAudio, Codec: "aac", Default: true}},
+			},
+			{
+				FileRef: db.FileRef{Name: "dated.mkv"}, Role: db.FileMedia, Size: 1, DurationMS: 1800_000,
+				Streams: []db.Stream{{Kind: db.StreamVideo, Codec: "h264"}, {Kind: db.StreamAudio, Codec: "aac", Default: true}},
+			},
 		},
 		Items: []db.ImportItem{
 			{Kind: db.KindShow, Keys: []db.ItemKey{showKey}, Title: "The Daily Hour"},
 			{Kind: db.KindSeason, Keys: []db.ItemKey{seasonKey}, Parent: &showKey, Title: "Season 1", IndexNumber: &s1},
-			{Kind: db.KindEpisode, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "std.mkv"}}, Parent: &seasonKey, Title: "Regular Episode", IndexNumber: &e2, ParentIndex: &s1, ReleaseDate: "2026-01-10",
-				Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "std.mkv"}}}}}},
+			{
+				Kind: db.KindEpisode, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "std.mkv"}}, Parent: &seasonKey,
+				Title: "Regular Episode", IndexNumber: &e2, ParentIndex: &s1, ReleaseDate: "2026-01-10",
+				Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "std.mkv"}}}}},
+			},
 			{Kind: db.KindSeason, Keys: []db.ItemKey{datedSeasonKey}, Parent: &showKey, Title: "Season 2026", IndexNumber: &y2026},
-			{Kind: db.KindEpisode, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "dated.mkv"}}, Parent: &datedSeasonKey, Title: "November Broadcast", IndexNumber: &day326, ParentIndex: &y2026, ReleaseDate: "2026-11-22",
-				Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "dated.mkv"}}}}}},
+			{
+				Kind: db.KindEpisode, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "dated.mkv"}}, Parent: &datedSeasonKey,
+				Title: "November Broadcast", IndexNumber: &day326, ParentIndex: &y2026, ReleaseDate: "2026-11-22",
+				Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "dated.mkv"}}}}},
+			},
 		},
 	}); err != nil {
 		t.Fatal(err)
