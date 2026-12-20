@@ -322,10 +322,11 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
     () => ({id: appliedId, enabled: active.visible, edges: {left: ids.rail, up: toolbarId, down: regionId}}),
     [active.visible, appliedId, ids.rail, regionId, toolbarId],
   );
+  const {onJump: gridOnJump} = grid;
   const onJump = useCallback((index: number) => {
     setJumpedIndex(index);
-    grid.onJump(index);
-  }, [grid.onJump]);
+    gridOnJump(index);
+  }, [gridOnJump]);
   const onItemFocus = useCallback((item: ContentEntry, index: number) => {
     setJumpedIndex(current => (current === undefined ? current : undefined));
     if (!resource || !activation.getSnapshot().visible) return;

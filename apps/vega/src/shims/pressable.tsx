@@ -263,8 +263,9 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       for (const unsub of unsubs) unsub();
     };
   }, [available, unreachable, member, props.nextFocusUp, props.nextFocusDown, props.nextFocusLeft, props.nextFocusRight, syncEdges]);
+  const propOnLayout = props.onLayout;
   const handleLayout = useCallback<NonNullable<SdkProps['onLayout']>>(event => {
-    props.onLayout?.(event);
+    propOnLayout?.(event);
     const currentNode = node.current;
     const tag = resolveKeplerTag(currentNode);
     if (tag !== null) {
@@ -274,7 +275,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
         if (latestEdgeState.current.active) syncEdges(true);
       }
     }
-  }, [props.onLayout, syncEdges]);
+  }, [propOnLayout, syncEdges]);
   const wants = hasTVPreferredFocus === true;
   member.prefers = wants;
   member.open = available;
