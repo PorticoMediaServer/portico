@@ -627,8 +627,29 @@ export class WebPlayback implements PlaybackAdapter {
     });
     if (classified.streamReplaced && snapshot.session && !snapshot.channel) {
       // HTTP 410 stream_replaced (#5548): refresh the active session to load the newer generation
-      // instead of emitting a bogus decode_error or tearing down playback.
-      void this.controller.sessionUpdated(snapshot.session.id);
+      // instead of emitting a bogus decode_error or tearing down playback. If the refresh fails
+      // or yields no newer generation, fall back to stream_gone / error so the player never stalls.
+      const session = snapshot.session;
+      const beforeGen = session.generation;
+      service.recovering(intent, true);
+      void this.controller.sessionUpdated(session.id, undefined, undefined, {strict: true}).then(() => {
+        const after = service.getSnapshot();
+        if (after.intentId !== intent || after.session?.id !== session.id || after.phase === 'error' || after.phase === 'idle') return;
+        const ctlSnap = this.controller.getSnapshot();
+        if (ctlSnap.phase === 'ended') return;
+        if ((ctlSnap.session?.presentation.generation ?? 0) > beforeGen || after.session.generation > beforeGen) return;
+        const itemKey = after.itemId ?? session.id;
+        if (itemKey && this.lease && ['starting', 'ready'].includes(after.phase) && this.streamGoneRecoveredKey !== itemKey && !this.streamGoneRecovering) {
+          void this.recoverStreamGone(service, intent, session.id, positionMs, itemKey);
+          return;
+        }
+        service.fail(intent, failure.streamGone);
+      }, () => {
+        const after = service.getSnapshot();
+        if (after.intentId !== intent || after.session?.id !== session.id || after.phase === 'error' || after.phase === 'idle') return;
+        if (this.controller.getSnapshot().phase === 'ended') return;
+        service.fail(intent, failure.streamGone);
+      });
       return;
     }
     switch (code) {

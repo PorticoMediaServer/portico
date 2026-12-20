@@ -209,10 +209,10 @@ export class ProgressReporter {
       const until = answer.expiresAt ? Date.parse(answer.expiresAt) : NaN;
       if (Number.isFinite(until)) this.leaseUntil = until;
       if (typeof answer.generation === 'number' && answer.generation > generation) this.o.onNewer?.(answer.generation);
-      if (state === 'ended' || state === 'error') this.stop();
+      if ((state === 'ended' || state === 'error') && this.gate.value === generation) this.stop();
     } catch (error) {
       if (!this.stopped) this.failure(error);
-      if (state === 'error') this.stop();
+      if (state === 'error' && this.gate.value === generation) this.stop();
     }
   }
 
@@ -229,8 +229,9 @@ export class ProgressReporter {
       this.o.onEnded?.(s);
       return;
     }
-    // Any other 4xx except 408/429 (e.g. 403 account_unavailable, 403 policy_*) is a permanent refusal.
-    if (s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 429) {
+    // HTTP 403 (e.g. account_unavailable, policy_*, revoked access) is a permanent refusal;
+    // keep 401 (auth.recover refreshes on next attempt), 409, 412, and 400 as soft/transient failures.
+    if (s === 403) {
       this.stop();
       this.o.onRefused?.(error);
       return;

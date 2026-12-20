@@ -81,6 +81,39 @@ test('PR-S3 WebPlayback: HTTP 410 stream_replaced refreshes active session inste
   }
 });
 
+test('PR-S3 review P1-5: HTTP 410 stream_replaced falls back to error instead of hanging if session refresh fails offline', async () => {
+  const http: V1Http = {
+    send: async req => {
+      if (req.method === 'POST' && req.path === '/v1/playback/sessions') return {status: 201, headers: {}, body: sessionPayload(1)};
+      if (req.method === 'GET' && req.path === '/v1/playback/sessions/s-web-1') throw new Error('offline');
+      if (req.method === 'GET' && req.path.includes('/playback-options')) return {status: 200, headers: {}, body: {itemId: 'movie-1', kind: 'movie', versions: [{id: 'v1', durationMs: 120_000, parts: [], video: [], audio: [], subtitles: []}], chapters: [], markers: [], qualities: []}};
+      if (req.method === 'DELETE') return {status: 204, headers: {}};
+      return {status: 200, headers: {}, body: {reportEveryMs: 10_000, generation: 1}};
+    },
+  };
+  const port = fakePort();
+  const web = new WebPlayback({
+    http,
+    mediaUrl: path => path,
+    timers: {setTimer: () => 0, clearTimer: () => {}},
+    createPlayer: () => port as never,
+  });
+  const service = new PlaybackService(web.transport, () => 'req-1');
+  const unbind = web.bind(service);
+  web.mount({} as never);
+  try {
+    await service.play('movie-1');
+    await settle();
+    port.emitEvent({type: 'error', code: 'stream_gone', detail: 'HTTP 410 stream_replaced', observation: {generation: 1, state: 'error', positionMs: 0, rate: 1}});
+    await settle();
+    assert.equal(service.getSnapshot().phase, 'error', 'offline refresh failure must surface error, never stall silently');
+  } finally {
+    unbind();
+    service.leave();
+    web.dispose();
+  }
+});
+
 test('PR-S3 WebPlayback: premature ended at 0s escalates with generation instead of marking finished', async () => {
   const patches: unknown[] = [];
   const http: V1Http = {
@@ -118,6 +151,39 @@ test('PR-S3 WebPlayback: premature ended at 0s escalates with generation instead
     assert.deepEqual((patches[0] as {failure?: unknown}).failure, {code: 'source_not_supported', detail: 'premature_eof', generation: 1});
     assert.notEqual(service.getSnapshot().phase, 'ended');
     assert.equal(service.getSnapshot().session?.generation, 2);
+  } finally {
+    unbind();
+    service.leave();
+    web.dispose();
+  }
+});
+
+test('PR-S3 review P1-5: HTTP 410 stream_replaced falls back to error instead of hanging if session refresh returns unchanged generation', async () => {
+  const http: V1Http = {
+    send: async req => {
+      if (req.method === 'POST' && req.path === '/v1/playback/sessions') return {status: 201, headers: {}, body: sessionPayload(1)};
+      if (req.method === 'GET' && req.path === '/v1/playback/sessions/s-web-1') return {status: 200, headers: {}, body: sessionPayload(1)};
+      if (req.method === 'GET' && req.path.includes('/playback-options')) return {status: 200, headers: {}, body: {itemId: 'movie-1', kind: 'movie', versions: [{id: 'v1', durationMs: 120_000, parts: [], video: [], audio: [], subtitles: []}], chapters: [], markers: [], qualities: []}};
+      if (req.method === 'DELETE') return {status: 204, headers: {}};
+      return {status: 200, headers: {}, body: {reportEveryMs: 10_000, generation: 1}};
+    },
+  };
+  const port = fakePort();
+  const web = new WebPlayback({
+    http,
+    mediaUrl: path => path,
+    timers: {setTimer: () => 0, clearTimer: () => {}},
+    createPlayer: () => port as never,
+  });
+  const service = new PlaybackService(web.transport, () => 'req-1');
+  const unbind = web.bind(service);
+  web.mount({} as never);
+  try {
+    await service.play('movie-1');
+    await settle();
+    port.emitEvent({type: 'error', code: 'stream_gone', detail: 'HTTP 410 stream_replaced', observation: {generation: 1, state: 'error', positionMs: 0, rate: 1}});
+    await settle();
+    assert.equal(service.getSnapshot().phase, 'error', 'unchanged generation refresh must surface error, never stall silently');
   } finally {
     unbind();
     service.leave();

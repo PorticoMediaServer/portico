@@ -42,17 +42,22 @@ export type PlayerFailureCommandPorts<S, P> = Readonly<{
   changed: (session: S) => void;
   /** The public playback shape for that session. */
   playback: (session: S) => P;
+  /** Optional abort signal cancelling any pending transient retry delay. */
+  signal?: AbortSignal;
   /** Injectable wait between transient PATCH retries (defaults to `setTimeout`). */
-  delay?: (ms: number) => Promise<void>;
+  delay?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Backoff schedule for transient PATCH retries (defaults to `[400, 1200]`). */
   retryDelaysMs?: readonly number[];
 }>;
 
 export const FAILURE_PATCH_RETRY_DELAYS_MS: readonly number[] = Object.freeze([400, 1200]);
 
-const defaultDelay = (ms: number): Promise<void> => new Promise(resolve => {
-  const timer = setTimeout(resolve, ms);
+const defaultDelay = (ms: number, signal?: AbortSignal): Promise<void> => new Promise(resolve => {
+  if (signal?.aborted) { resolve(); return; }
+  const onAbort = () => { clearTimeout(timer); resolve(); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
   (timer as {unref?: () => void}).unref?.();
+  signal?.addEventListener('abort', onAbort, {once: true});
 });
 
 /** Transient PATCH errors safe to retry because `failure.generation` makes the server handler idempotent. */
@@ -60,7 +65,7 @@ export function isTransientFailurePatchError(error: unknown): boolean {
   if (error instanceof PlaybackApiError) {
     return error.status === 408 || error.status === 429 || error.status >= 500 || error.code === 'conversion_capacity';
   }
-  if (error instanceof DOMException && error.name === 'AbortError') return false;
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError') return false;
   if (error instanceof Error && error.name === 'AbortError') return false;
   return error instanceof Error;
 }
@@ -110,7 +115,7 @@ export async function playerFailureCommand<S, P>(ports: PlayerFailureCommandPort
         if (e.status === 404 || e.status === 410) return {escalates: false, handled: true};
       }
       if (attempt < delays.length && isTransientFailurePatchError(e)) {
-        await wait(delays[attempt]!);
+        await wait(delays[attempt]!, ports.signal);
         continue;
       }
       return null;

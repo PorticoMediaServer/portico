@@ -50,3 +50,25 @@ test('PR-S3: unified classifier preserves audio_decode_error, manifest_incompati
   assert.equal(isStreamReplacedFailure({httpStatus: 410, httpCode: 'session_ended'}), false);
   assert.equal(isStreamReplacedFailure({httpStatus: 404}), false);
 });
+
+test('PR-S3 review P1-6 & P1-4: pre-play native engine_error escalates cleanly and LocalPlayback.wrap forwards generation', async () => {
+  const {classifyPlaybackFailure} = await import('../src-next/platform/playback/playback-failure.ts');
+  assert.equal(classifyPlaybackFailure({engineCode: 'engine_error', hasPlayed: false}).engine, 'engine_error');
+  assert.equal(classifyPlaybackFailure({engineCode: 'engine_error', hasPlayed: true}).engine, null);
+  assert.equal(classifyPlaybackFailure({engineCode: 'engine_error', hasPlayed: false, uncertain: true}).engine, null);
+
+  const {LocalPlayback} = await import('../src-next/platform/local-playback.ts');
+  const forwarded: Array<unknown[]> = [];
+  const local = new LocalPlayback(() => {});
+  const wrapped = local.wrap({
+    createPlayback: async () => { throw new Error('unused'); },
+    progressPlayback: async () => {},
+    stopPlayback: async () => {},
+    reportPlayerFailure: async (id, code, detail, positionSeconds, generation) => {
+      forwarded.push([id, code, detail, positionSeconds, generation]);
+      return {escalates: false};
+    },
+  });
+  await wrapped.reportPlayerFailure!('s1', 'decode_error', 'boom', 12, 3);
+  assert.deepEqual(forwarded, [['s1', 'decode_error', 'boom', 12, 3]]);
+});

@@ -1131,8 +1131,30 @@ export class NativePlaybackRuntime {
     else if (fact.type === 'error') {
       if (isStreamReplacedFailure(fact) && before.session && !before.channel && before.session.protocol === 'v1') {
         // HTTP 410 stream_replaced (#5548): reload the active session to adopt the newer generation.
+        // If refresh fails or returns no newer generation, fall back so the player never stays stuck.
+        const sessionId = before.session.id;
+        const beforeGen = before.session.generation;
         this.recovery.clear();
-        void this.path.controller.sessionUpdated(before.session.id);
+        this.playback.recovering(before.intentId, true);
+        void this.path.controller.sessionUpdated(sessionId, undefined, undefined, {strict: true}).then(() => {
+          const after = this.playback.getSnapshot();
+          if (!this.active() || after.intentId !== before.intentId || after.session?.id !== sessionId || after.phase === 'error' || after.phase === 'idle') return;
+          const ctlSnap = this.path.controller.getSnapshot();
+          if (ctlSnap.phase === 'ended') return;
+          if ((ctlSnap.session?.presentation.generation ?? 0) > beforeGen || after.session.generation > beforeGen) return;
+          this.playback.fail(before.intentId, serviceText('queuePlayer.startFailed'));
+          this.publish();
+        }, () => {
+          const after = this.playback.getSnapshot();
+          if (!this.active() || after.intentId !== before.intentId || after.session?.id !== sessionId || after.phase === 'error' || after.phase === 'idle') return;
+          if (this.path.controller.getSnapshot().phase === 'ended') return;
+          if (this.o.api.getRouteConnection()) {
+            this.recoverConnection();
+            return;
+          }
+          this.playback.fail(before.intentId, serviceText('queuePlayer.startFailed'));
+          this.publish();
+        });
         this.publish();
         return;
       }
