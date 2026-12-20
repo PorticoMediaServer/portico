@@ -64,10 +64,11 @@ type Prepared struct {
 	Stream    Stream
 	r         resolved
 	caller    Caller
-	// mu guards Stream and sess: the engine may replace the stream by itself at any time,
-	// before the prepared stream has become a session or after.
-	mu   sync.Mutex
-	sess *session
+	// mu guards Stream, sess and failed: the engine may replace or fail the stream by itself
+	// at any time, before the prepared stream has become a session or after.
+	mu     sync.Mutex
+	sess   *session
+	failed bool
 }
 
 // Prepare plans a title for the device asking and starts its stream under the id its session
@@ -108,6 +109,7 @@ func (s *Service) Prepare(ctx context.Context, c Caller, itemID, from string) (*
 		}
 	}, Failed: func(stream Stream) {
 		p.mu.Lock()
+		p.failed = true
 		sess := p.sess
 		p.mu.Unlock()
 		if sess != nil {
@@ -153,7 +155,7 @@ func (s *Service) start(ctx context.Context, in StartInput) (out Session, ready,
 		rec = &startRecord{hash: in.Hash, at: s.now(), done: make(chan struct{})}
 		s.starts[key] = rec
 		s.mu.Unlock()
-		sess, err := s.create(ctx, in)
+		sess, err := s.create(ctx, in, key)
 		s.mu.Lock()
 		if err != nil {
 			delete(s.starts, key) // a refused start can be sent again and judged afresh
@@ -196,6 +198,8 @@ func (s *Service) start(ctx context.Context, in StartInput) (out Session, ready,
 		s.mu.Lock()
 		sess.seen = true
 		s.mu.Unlock()
+	} else if err != nil && ctx.Err() == nil {
+		s.dropStartKey(sess)
 	}
 	return out, ready, created, err
 }
@@ -225,11 +229,39 @@ func (s *Service) AccountLimitForUser(ctx context.Context, userID int64) (int, e
 	return limits.forAccount(account.PublicID), err
 }
 
-// awaitReady waits a moment for a new session's stream. A stream that fails ends the session.
+func (s *Service) dropStartKey(sess *session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess.hasStartKey {
+		if rec := s.starts[sess.startKey]; rec != nil && rec.sessionID == sess.ID {
+			delete(s.starts, sess.startKey)
+		}
+	}
+}
+
+func isNonRouteStartError(err error) bool {
+	return errors.Is(err, ErrConversionBroken) ||
+		errors.Is(err, ErrSourceUnavailable) ||
+		errors.Is(err, ErrBusy) ||
+		errors.Is(err, ErrConversionOff) ||
+		errors.Is(err, ErrDisc) ||
+		errors.Is(err, ErrUploadFull)
+}
+
+// awaitReady waits a moment for a new session's stream. On a pre-first-segment media/route
+// failure it records the failed strategy and attempts one bounded in-start replan before
+// ending the session and dropping its start idempotency record.
 func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool, error) {
 	s.mu.Lock()
-	ready, ended := sess.ready, sess.State == StateEnded
+	ready, ended, startErr := sess.ready, sess.State == StateEnded, sess.startErr
 	s.mu.Unlock()
+	if ended && !ready {
+		s.dropStartKey(sess)
+		if startErr == nil {
+			startErr = ErrUnsupported
+		}
+		return Session{}, false, startErr
+	}
 	if ready || ended {
 		return s.snapshot(sess), true, nil
 	}
@@ -247,15 +279,144 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 	case ctx.Err() != nil:
 		return Session{}, false, ctx.Err()
 	}
-	s.end(ctx, sess.ID, EndFailed, "")
+	if !isNonRouteStartError(err) {
+		out, okReady, replanErr := s.replanPreReady(ctx, sess, err)
+		if replanErr == nil {
+			return out, okReady, nil
+		}
+		err = replanErr
+	}
+	msg := ""
+	if errors.Is(err, ErrConversionBroken) {
+		msg = ConversionBroken
+	}
+	s.mu.Lock()
+	sess.startErr = err
+	s.mu.Unlock()
+	s.end(ctx, sess.ID, EndFailed, msg)
+	s.dropStartKey(sess)
 	return Session{}, false, err
 }
 
-func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
+// replanPreReady performs at most one bounded in-start escalation when a newly started
+// stream fails before producing its first segment.
+func (s *Service) replanPreReady(ctx context.Context, sess *session, readyErr error) (Session, bool, error) {
+	sess.op.Lock()
+	s.mu.Lock()
+	if sess.State == StateEnded || sess.ready || sess.startReplanned {
+		alreadyReady := sess.ready
+		snap := sess.Session
+		startErr := sess.startErr
+		s.mu.Unlock()
+		sess.op.Unlock()
+		if alreadyReady {
+			return snap, true, nil
+		}
+		if startErr != nil {
+			return Session{}, false, startErr
+		}
+		return Session{}, false, readyErr
+	}
+	sess.startReplanned = true
+	before := sess.Session
+	version := sess.version
+	docRevision := sess.docRevision
+	caller := sess.startCaller
+	position := sess.PositionMs
+	s.mu.Unlock()
+
+	now := s.now()
+	rec, _ := failureRecordFor(before, version, docRevision, Failure{Code: FailureConversion}, now)
+	if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, rec); err != nil {
+		sess.op.Unlock()
+		return Session{}, false, readyErr
+	}
+	a := Ask{VersionID: before.VersionID, Network: before.Network}
+	if before.Channel != nil {
+		a.MaxKbps = before.Channel.MaxKbps
+	}
+	if before.relayMaxKbps > 0 && (caller.RelayMaxKbps == 0 || before.relayMaxKbps < caller.RelayMaxKbps) {
+		caller.RelayMaxKbps = before.relayMaxKbps
+	}
+	caller.AtHome = before.Network == NetworkLocal
+	r, err := s.resolve(ctx, caller, before.Device, before.Item.PublicID, a, &before.Choice, sess.ID, false)
+	if (err != nil && errors.Is(err, ErrUnsupported)) || (err == nil && r.plan.Key == before.Plan.Key && r.version.PublicID == version.PublicID) {
+		altAsk := a
+		altAsk.VersionID = ""
+		if alt, altErr := s.resolve(ctx, caller, before.Device, before.Item.PublicID, altAsk, &before.Choice, sess.ID, false); altErr == nil &&
+			(alt.plan.Key != before.Plan.Key || alt.version.PublicID != version.PublicID) {
+			r, err = alt, nil
+		}
+	}
+	if err != nil {
+		sess.op.Unlock()
+		return Session{}, false, err
+	}
+	if r.plan.Key == before.Plan.Key && r.version.PublicID == version.PublicID {
+		sess.op.Unlock()
+		return Session{}, false, readyErr
+	}
+	s.Streams().Stop(sess.ID)
+	s.retryRememberedFailure(ctx, before.Device, r)
+	stream, err := s.Streams().Start(ctx, StartRequest{SessionID: sess.ID, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position,
+		Replaced: s.replaced(sess), Failed: s.failed(sess)})
+	if err != nil {
+		sess.op.Unlock()
+		return Session{}, false, err
+	}
+	s.mu.Lock()
+	ended := sess.State == StateEnded
+	if !ended {
+		sess.version, sess.VersionID, sess.fileID = r.version, r.version.PublicID, r.version.FileID
+		sess.Choice, sess.Plan, sess.Stream, sess.awayKbps = r.choice, r.plan, stream, r.awayKbps
+		sess.Generation++
+		sess.StartPositionMs = position
+		sess.generationAt = now
+		sess.generationBytes = 0
+		sess.docRevision = r.docRevision
+	}
+	s.mu.Unlock()
+	sess.op.Unlock()
+	if ended {
+		s.Streams().Stop(sess.ID)
+		return Session{}, false, ErrEnded
+	}
+	wait, cancel := context.WithTimeout(ctx, readyWait)
+	defer cancel()
+	err = s.Streams().Ready(wait, sess.ID)
+	switch {
+	case err == nil:
+		s.mu.Lock()
+		sess.ready = true
+		s.mu.Unlock()
+		return s.snapshot(sess), true, nil
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		return s.snapshot(sess), false, nil
+	case ctx.Err() != nil:
+		return Session{}, false, ctx.Err()
+	}
+	return Session{}, false, err
+}
+
+func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*session, error) {
 	c := in.Caller
 	device, err := s.db.SessionDevice(ctx, c.SignInID)
 	if err != nil {
 		return nil, err
+	}
+	if in.Prepared != nil {
+		in.Prepared.mu.Lock()
+		dead := in.Prepared.failed
+		in.Prepared.mu.Unlock()
+		if !dead {
+			if checker, ok := s.Streams().(interface{ Alive(string) bool }); ok && !checker.Alive(in.Prepared.SessionID) {
+				dead = true
+			}
+		}
+		if dead {
+			s.Drop(in.Prepared)
+			in.Prepared = nil
+		}
 	}
 	var r resolved
 	if in.Prepared != nil {
@@ -282,7 +443,16 @@ func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
 	case in.FromStart:
 		position = 0
 	}
-	sess := &session{version: r.version, awayKbps: r.awayKbps, uploadHeld: r.held}
+	sess := &session{
+		version:      r.version,
+		awayKbps:     r.awayKbps,
+		uploadHeld:   r.held,
+		docRevision:  r.docRevision,
+		generationAt: now,
+		startKey:     key,
+		hasStartKey:  true,
+		startCaller:  c,
+	}
 	sess.Session = Session{ID: db.NewID("pbs"), UserID: c.Viewer.UserID, ProfileID: c.Viewer.ProfileID, SignInID: c.SignInID, ProfilePublicID: profile.PublicID,
 		Device: device, Item: r.item, VersionID: r.version.PublicID, fileID: r.version.FileID, Queue: in.Queue,
 		State: StatePlaying, Choice: r.choice, Network: r.network, Plan: r.plan, Generation: 1,
@@ -439,6 +609,8 @@ func (s *Service) replaced(sess *session) func(Stream) {
 		if sess.State != StateEnded {
 			sess.Stream, sess.StartPositionMs = stream, sess.PositionMs
 			sess.Generation++
+			sess.generationAt = s.now()
+			sess.generationBytes = 0
 		}
 	}
 }
@@ -507,17 +679,92 @@ type Change struct {
 type Failure struct {
 	Code   string `json:"code"`
 	Detail string `json:"detail,omitempty"`
+	// Generation is the session presentation.generation that failed. When non-zero and
+	// different from the session's current generation, the report is stale and ignored.
+	Generation int `json:"generation,omitempty"`
 }
 
 // How long a failed way of playing a file is avoided on a device: a week when the failure
-// names a fault of the stream itself, six hours when it might have been a passing problem.
+// names a fault of the stream itself, 15 minutes for stalls, six hours for other uncertain
+// failures. legacyFailureGuardWindow protects newly escalated generations from duplicate
+// failure bursts sent by older clients that omit Failure.Generation.
 const (
-	certainFailureKept   = 7 * 24 * time.Hour
-	uncertainFailureKept = 6 * time.Hour
+	certainFailureKept       = 7 * 24 * time.Hour
+	uncertainFailureKept     = 6 * time.Hour
+	stallFailureKept         = 15 * time.Minute
+	legacyFailureGuardWindow = 1500 * time.Millisecond
 )
 
 var certainFailures = map[string]bool{"decode_error": true, "source_not_supported": true, "audio_decode_error": true,
 	"manifest_incompatible": true}
+
+func failureDuration(code string) time.Duration {
+	if certainFailures[code] {
+		return certainFailureKept
+	}
+	if code == "stalled_without_data" {
+		return stallFailureKept
+	}
+	return uncertainFailureKept
+}
+
+func failureRecordFor(before Session, version db.PlaybackVersion, docRevision string, f Failure, now time.Time) (db.RouteFailure, time.Duration) {
+	kept := failureDuration(f.Code)
+	strategy := before.Plan.Strategy
+	if strategy == "" {
+		strategy = before.Plan.Route
+	}
+	videoCodec := before.Plan.VideoCodec
+	if videoCodec == "" && before.Plan.Video != nil && before.Plan.Video.To != "" {
+		videoCodec = before.Plan.Video.To
+	}
+	if videoCodec == "" && before.Video() {
+		for _, t := range version.Tracks {
+			if t.Kind == db.StreamVideo && t.Codec != "" {
+				videoCodec = t.Codec
+				break
+			}
+		}
+	}
+	audioCodec := before.Plan.AudioCodec
+	if audioCodec == "" && before.Plan.Audio != nil && before.Plan.Audio.To != "" {
+		audioCodec = before.Plan.Audio.To
+	}
+	if audioCodec == "" && before.Plan.AudioTrackID != "" {
+		if t, ok := findTrack(version, db.StreamAudio, before.Plan.AudioTrackID); ok {
+			audioCodec = t.Codec
+		}
+	}
+	if audioCodec == "" {
+		for _, t := range version.Tracks {
+			if t.Kind == db.StreamAudio && t.Codec != "" {
+				audioCodec = t.Codec
+				if t.Default {
+					break
+				}
+			}
+		}
+	}
+	container := before.Plan.Container
+	if container == "" {
+		container = version.Container
+	}
+	return db.RouteFailure{
+		Player:       before.Plan.Player,
+		Route:        before.Plan.Route,
+		Strategy:     strategy,
+		VideoCodec:   videoCodec,
+		AudioCodec:   audioCodec,
+		Container:    container,
+		AudioTrackID: before.Plan.AudioTrackID,
+		DocRevision:  docRevision,
+		Cause:        f.Code,
+		Code:         f.Code,
+		Detail:       f.Detail,
+		FailedAt:     now,
+		ExpiresAt:    now.Add(kept),
+	}, kept
+}
 
 // Change applies a change to the caller's own session. A change of quality, audio, version
 // or a burned-in subtitle plans again, stops the stream and starts a new one where the player
@@ -548,8 +795,26 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		s.mu.Unlock()
 		return out, nil
 	}
+	if ch.Failure != nil && failedGrant == "" {
+		if ch.Failure.Generation > 0 && ch.Failure.Generation != sess.Generation {
+			// Stale failure report for a superseded generation: ignore completely and return
+			// the active session without poisoning its route memory.
+			out := sess.Session
+			s.mu.Unlock()
+			return out, nil
+		}
+		if ch.Failure.Generation == 0 && sess.Generation > 1 && now.Sub(sess.generationAt) < legacyFailureGuardWindow && sess.generationBytes == 0 {
+			// Legacy client omitting generation: block duplicate bursts right after an escalation
+			// before the new generation has served any media bytes.
+			out := sess.Session
+			s.mu.Unlock()
+			return out, nil
+		}
+	}
 	before := sess.Session
 	version := sess.version
+	beforeDocRevision := sess.docRevision
+	beforeGenBytes := sess.generationBytes
 	// failed ends the session when the stream the engine reported cannot be moved to another
 	// way of playing. change holds the session's lock, which end and finish take, so it is
 	// ended here.
@@ -586,21 +851,48 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	}
 
 	nextRoute := ""
-	if ch.Failure != nil {
-		kept := uncertainFailureKept
-		if certainFailures[ch.Failure.Code] {
-			kept = certainFailureKept
-		}
-		if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, db.RouteFailure{Player: before.Plan.Player,
-			Route: before.Plan.Route, Code: ch.Failure.Code, Detail: ch.Failure.Detail, FailedAt: now, ExpiresAt: now.Add(kept)}); err != nil {
-			if failedGrant != "" {
-				return failed(err)
-			}
-			return Session{}, err
-		}
-		defer func() { s.logRememberedFailure(before, nextRoute, now.Add(kept)) }()
-	}
 	a := ch.Ask
+	stallSteppedQuality := false
+	failureRecorded := false
+	var failureUntil time.Time
+	recordFailure := func() error {
+		if ch.Failure == nil || failureRecorded {
+			return nil
+		}
+		rec, kept := failureRecordFor(before, version, beforeDocRevision, *ch.Failure, now)
+		if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, rec); err != nil {
+			return err
+		}
+		failureRecorded = true
+		failureUntil = now.Add(kept)
+		return nil
+	}
+	if ch.Failure != nil {
+		// Mid-stream stall: prefer lowering quality one step cleanly over a blanket route ban
+		// when a lower quality rung exists on an automatic/original video session.
+		if ch.Failure.Code == "stalled_without_data" && failedGrant == "" && beforeGenBytes > 0 && before.Video() && a.Quality == nil &&
+			(before.Choice.Quality.Mode == QualityAutomatic || before.Choice.Quality.Mode == QualityOriginal) {
+			menu := s.Engine().Qualities(version, before.Item.Kind, before.Network)
+			if stepped, stepErr := askedQuality(Quality{Mode: QualityAutomatic, Step: "down"}, before.Choice.Quality, menu); stepErr == nil &&
+				stepped != before.Choice.Quality && stepped.ID != "" {
+				a.Quality = &stepped
+				stallSteppedQuality = true
+			}
+		}
+		if !stallSteppedQuality {
+			if err := recordFailure(); err != nil {
+				if failedGrant != "" {
+					return failed(err)
+				}
+				return Session{}, err
+			}
+		}
+		defer func() {
+			if failureRecorded {
+				s.logRememberedFailure(before, nextRoute, failureUntil)
+			}
+		}()
+	}
 	replan := ch.Replan || ch.Failure != nil || a.VersionID != "" || a.Audio != nil || a.Subtitle != nil || a.Quality != nil ||
 		a.SubtitleDelivery != "" || a.SubtitleOffsetMs != nil
 	if !replan {
@@ -608,7 +900,8 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		return s.snapshot(sess), nil
 	}
 
-	if a.VersionID == "" {
+	pinnedVersion := a.VersionID == ""
+	if pinnedVersion {
 		a.VersionID = before.VersionID
 	}
 	if a.Network == "" {
@@ -622,8 +915,26 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	}
 	c.AtHome = before.Network == NetworkLocal
 	r, err := s.resolve(ctx, c, before.Device, before.Item.PublicID, a, &before.Choice, id, a.Quality != nil)
+	if stallSteppedQuality && (err != nil || (r.plan.Key == before.Plan.Key && r.version.PublicID == version.PublicID)) {
+		// Quality step-down did not yield a distinct stream; fall back to recording the short stall failure and replanning routes.
+		a.Quality = ch.Ask.Quality
+		if recErr := recordFailure(); recErr != nil {
+			return Session{}, recErr
+		}
+		r, err = s.resolve(ctx, c, before.Device, before.Item.PublicID, a, &before.Choice, id, a.Quality != nil)
+	}
+	if ch.Failure != nil && pinnedVersion &&
+		((err != nil && errors.Is(err, ErrUnsupported)) || (err == nil && r.plan.Key == before.Plan.Key && r.version.PublicID == version.PublicID)) {
+		// Pinned version has no distinct admissible route left; try alternate versions of the same item.
+		altAsk := a
+		altAsk.VersionID = ""
+		if alt, altErr := s.resolve(ctx, c, before.Device, before.Item.PublicID, altAsk, &before.Choice, id, a.Quality != nil); altErr == nil &&
+			(alt.plan.Key != before.Plan.Key || alt.version.PublicID != version.PublicID) {
+			r, err = alt, nil
+		}
+	}
 	if err != nil {
-		if failedGrant != "" {
+		if failedGrant != "" || ch.Failure != nil {
 			return failed(err)
 		}
 		return Session{}, err
@@ -631,9 +942,12 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	stream := before.Stream
 	generation := before.Generation
 	restart := r.plan.Key != before.Plan.Key || r.version.PublicID != version.PublicID
-	if failedGrant != "" && !restart {
-		// Planning again gave the way that just failed: there is no other.
-		return failed(ErrEnded)
+	if ch.Failure != nil && !restart {
+		// Planning again gave the exact same plan that just failed: no distinct route remains.
+		if failedGrant != "" {
+			return failed(ErrEnded)
+		}
+		return failed(ErrUnsupported)
 	}
 	if restart {
 		s.Streams().Stop(id)
@@ -665,7 +979,10 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		}
 		if generation != sess.Generation {
 			sess.Generation, sess.StartPositionMs = generation, position
+			sess.generationAt = now
+			sess.generationBytes = 0
 		}
+		sess.docRevision = r.docRevision
 	}
 	out := sess.Session
 	s.mu.Unlock()

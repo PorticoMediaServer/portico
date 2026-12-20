@@ -39,7 +39,11 @@ func (s *Service) retryRememberedFailure(ctx context.Context, device db.SessionD
 	if !r.hasExpiredFailure {
 		return
 	}
-	retried, err := s.db.RetryRouteFailure(ctx, device.ID, r.version.FileID, r.plan.Player, r.plan.Route, s.now())
+	key := r.plan.Strategy
+	if key == "" {
+		key = r.plan.Route
+	}
+	retried, err := s.db.RetryRouteFailure(ctx, device.ID, r.version.FileID, r.plan.Player, key, s.now())
 	if err != nil {
 		s.logger().Error("Could not record a playback retry.", "log_kind", "playback")
 	} else if retried {

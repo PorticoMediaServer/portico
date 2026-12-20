@@ -76,6 +76,9 @@ func (s *Server) playbackRoutes() {
 			}
 		}
 		s.media(outWriter, r, grant, r.PathValue("file"))
+		if counted.n > 0 {
+			s.playback.RecordMediaBytes(grant, counted.n)
+		}
 		// What was sent counts towards the day's data sent, at home or away.
 		if split, away, ok := s.playback.StreamFacts(grant); ok && s.totals != nil {
 			metric := console.MetricBytesHome
@@ -97,6 +100,8 @@ func (s *Server) playbackRoutes() {
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/devices/{id}/capabilities", SignedIn, s.getCapabilities),
 		Handle(s, "PUT /v1/devices/{id}/capabilities", SignedIn, s.putCapabilities),
+		Handle(s, "GET /v1/devices/{id}/playback-failures", SignedIn, s.getDevicePlaybackFailures),
+		Handle(s, "DELETE /v1/devices/{id}/playback-failures", SignedIn, s.clearDevicePlaybackFailures),
 		start,
 		Handle(s, "GET /v1/playback/sessions/{id}", WithProfile, s.getPlayback),
 		Handle(s, "PUT /v1/playback/sessions/{id}/progress", WithProfile, s.reportPlayback),
@@ -232,6 +237,45 @@ func (s *Server) putCapabilities(r *http.Request, req CapabilityDocument) (None,
 		return None{}, ErrInvalid(err.Error())
 	}
 	return None{}, playbackError(s.db.PutDeviceCapabilities(r.Context(), CallerFrom(r.Context()).UserID, id, string(req.raw), s.now()))
+}
+
+func (s *Server) getDevicePlaybackFailures(r *http.Request, _ None) (DevicePlaybackFailures, error) {
+	id, err := s.deviceID(r)
+	if err != nil {
+		return DevicePlaybackFailures{}, err
+	}
+	userID := CallerFrom(r.Context()).UserID
+	docRevision := ""
+	if doc, _, err := s.db.DeviceCapabilities(r.Context(), userID, id); err == nil {
+		docRevision = playback.CapabilityRevision([]byte(doc))
+	} else if !errors.Is(err, db.ErrNotFound) {
+		return DevicePlaybackFailures{}, playbackError(err)
+	}
+	demotions, err := s.db.DeviceCodecDemotionsForUser(r.Context(), userID, id, docRevision, s.now())
+	if err != nil {
+		return DevicePlaybackFailures{}, playbackError(err)
+	}
+	out := DevicePlaybackFailures{DocRevision: docRevision, CodecDemotions: make([]DeviceCodecDemotion, 0, len(demotions))}
+	for _, d := range demotions {
+		out.CodecDemotions = append(out.CodecDemotions, DeviceCodecDemotion{
+			Player:    d.Player,
+			Kind:      d.Kind,
+			Codec:     d.Codec,
+			Cause:     d.Cause,
+			Strikes:   d.Strikes,
+			FailedAt:  d.FailedAt.UTC(),
+			ExpiresAt: d.ExpiresAt.UTC(),
+		})
+	}
+	return out, nil
+}
+
+func (s *Server) clearDevicePlaybackFailures(r *http.Request, _ None) (None, error) {
+	id, err := s.deviceID(r)
+	if err != nil {
+		return None{}, err
+	}
+	return None{}, playbackError(s.db.ClearDeviceRouteFailures(r.Context(), CallerFrom(r.Context()).UserID, id))
 }
 
 // What the media engine cannot do yet. Each is refused by name, so an app can say so
