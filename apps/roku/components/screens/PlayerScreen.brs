@@ -48,6 +48,13 @@ sub init()
     capturePriorCaptionMode()
     m.last = 0           ' the last place the picture was seen at, in seconds
     m.loadedAt = 0       ' where the stream now playing was started from
+    m.seekTarget = -1.0  ' target position in seconds while a seek or playStart is settling
+    m.seekFrom = 0.0     ' video position when the seek started
+    m.seekInFlight = false
+    m.seekSettleUntil = 0
+    m.atEof = false
+    m.changeInFlight = false
+    m.stoppedForChange = false
     m.notice.observeField("pressed", "onNotice")
     m.session = invalid
     m.options = invalid  ' the title's versions, tracks and qualities (playback-options)
@@ -683,6 +690,7 @@ sub onOptions(event as object)
     if ctx <> invalid and ctx.itemId <> invalid and (m.top = invalid or m.top.item = invalid or ctx.itemId <> m.top.item.id) then return
     result = event.getData()
     if result.ok then m.options = result.data
+    if m.presentation <> invalid and m.live <> true then drawSubtitle(m.presentation, false)
     paint()
 end sub
 
@@ -938,6 +946,7 @@ sub onMenuChosen(event as object)
         return
     end if
     change = {}
+    isQuality = false
     if kind = "sub:"
         if value = "" then change.subtitles = {trackId: invalid} else change.subtitles = {trackId: value}
     else if kind = "aud:"
@@ -946,12 +955,32 @@ sub onMenuChosen(event as object)
         q = m.options.qualities[value.toInt()]
         change.quality = {mode: q.mode}
         if q.id <> invalid then change.quality.id = q.id
+        isQuality = true
     else
         return
     end if
-    change.positionMs = int(m.video.position * 1000)
-    api("PATCH", "/v1/playback/sessions/" + m.session.id, change, "onChanged", {at: m.video.position, subtitles: kind = "sub:", sessionId: m.session.id, seq: nextSeq("change")})
+    at = reportedPosition()
+    if isQuality and m.duration <> invalid and m.duration > 4 and at > m.duration - 2 then at = m.duration - 2
+    m.last = at
+    change.positionMs = int(at * 1000)
+    m.changeInFlight = true
+    m.stoppedForChange = false
+    nextSeq("recheck")
+    if m.retry <> invalid then m.retry.control = "stop"
+    if isQuality and m.presentation <> invalid and not isSameQuality(m.presentation.quality, change.quality)
+        m.stoppedForChange = true
+        if m.video <> invalid then m.video.control = "stop"
+        busy("Getting ready…")
+    end if
+    api("PATCH", "/v1/playback/sessions/" + m.session.id, change, "onChanged", {at: at, subtitles: kind = "sub:", quality: isQuality, sessionId: m.session.id, seq: nextSeq("change")})
 end sub
+
+function isSameQuality(current as dynamic, target as dynamic) as boolean
+    if current = invalid or target = invalid then return false
+    if current.mode <> target.mode then return false
+    if target.mode <> "fixed" then return true
+    return current.id = target.id
+end function
 
 ' The server answers a change with how the title reaches this TV now: a new stream is loaded where
 ' the picture was; on the same stream the subtitle or the audio track is switched in place.
@@ -963,8 +992,12 @@ sub onChanged(event as object)
         if ctx.sessionId <> invalid and ctx.sessionId <> m.session.id then return
         if ctx.seq <> invalid and ctx.seq <> curSeq("change") then return
     end if
+    m.changeInFlight = false
+    wasStopped = (m.stoppedForChange = true)
+    m.stoppedForChange = false
     if not result.ok
         if handleSessionLease(result) then return
+        if wasStopped then reload()
         raise()
         return
     end if
@@ -972,8 +1005,18 @@ sub onChanged(event as object)
     m.session = result.data
     p = m.session.presentation
     chosenSub = (ctx <> invalid and ctx.subtitles = true)
-    if p.url <> before.url
-        if (p.startPositionMs = invalid or p.startPositionMs = 0) and ctx <> invalid and ctx.at <> invalid then p.startPositionMs = int(ctx.at * 1000)
+    sameStream = (before <> invalid and p.url = before.url and (p.generation = invalid or before.generation = invalid or p.generation = before.generation))
+    missingSidecar = false
+    if sameStream and chosenSub and hasActiveTextSubtitle(p) and m.loadedSubtitleUrls <> invalid
+        subUrl = subtitleUrl(p)
+        if subUrl <> "" and m.loadedSubtitleUrls[subUrl] <> true then missingSidecar = true
+    end if
+    if not sameStream or wasStopped or missingSidecar
+        if ctx <> invalid and ctx.at <> invalid and ctx.at > 0
+            if p.startPositionMs = invalid or p.startPositionMs <= 0 or (ctx.quality = true and p.startPositionMs < 1000 and ctx.at >= 5)
+                p.startPositionMs = int(ctx.at * 1000)
+            end if
+        end if
         load(p, chosenSub)
     else
         m.presentation = p
@@ -1058,11 +1101,157 @@ end sub
 ' The WebVTT copy of the chosen text subtitle (the server also lists an ASS track's original file,
 ' which Roku cannot draw). One burned into the picture needs nothing here.
 function subtitleUrl(p as object) as string
-    if p.subtitle = invalid or p.subtitles = invalid then return ""
+    if p = invalid or p.subtitle = invalid or p.subtitles = invalid then return ""
+    if p.subtitle.delivery = "burn" then return ""
+    origin = ""
+    if m.global <> invalid and m.global.origin <> invalid then origin = m.global.origin
     for each file in p.subtitles
-        if file.trackId = p.subtitle.trackId and file.format = "vtt" then return m.global.origin + file.url
+        if file.trackId = p.subtitle.trackId and file.format = "vtt" then return origin + file.url
     end for
     return ""
+end function
+
+function hasActiveTextSubtitle(p as object) as boolean
+    if p = invalid or p.subtitle = invalid then return false
+    if p.subtitle.trackId = invalid or p.subtitle.trackId = "" then return false
+    if p.subtitle.delivery = "burn" then return false
+    return true
+end function
+
+function subtitleTrackInfo(trackId as string, versionSubs as dynamic) as dynamic
+    if versionSubs = invalid then return invalid
+    for i = 0 to versionSubs.count() - 1
+        if versionSubs[i].id = trackId then return {track: versionSubs[i], index: i}
+    end for
+    return invalid
+end function
+
+' Build ContentNode.subtitleTracks for all WebVTT sidecars, putting the active track first and
+' supplying Language + Description so Roku indexes every sidecar distinctly.
+function buildSubtitleTracks(p as object) as object
+    tracks = []
+    if p = invalid or p.subtitles = invalid then return tracks
+    versionSubs = invalid
+    version = currentVersion()
+    if version <> invalid then versionSubs = version.subtitles
+    origin = ""
+    if m.global <> invalid and m.global.origin <> invalid then origin = m.global.origin
+    activeId = ""
+    if hasActiveTextSubtitle(p) then activeId = p.subtitle.trackId
+    activeEntry = invalid
+    for each file in p.subtitles
+        if file.format = "vtt"
+            lang = ""
+            desc = file.trackId
+            info = subtitleTrackInfo(file.trackId, versionSubs)
+            if info <> invalid
+                if info.track.language <> invalid then lang = info.track.language
+                desc = trackName(info.track, info.index + 1)
+            end if
+            entry = {TrackName: origin + file.url, Language: lang, Description: desc}
+            if activeId <> "" and file.trackId = activeId and activeEntry = invalid
+                activeEntry = entry
+            else
+                tracks.push(entry)
+            end if
+        end if
+    end for
+    if activeEntry <> invalid then tracks.unshift(activeEntry)
+    return tracks
+end function
+
+' Match the selected server subtitle track against Roku's availableSubtitleTracks (which may prefix
+' sidecar URLs as "webvtt/http://...", normalize TrackName to "webvtt/0", or list embedded MKV "srt/0").
+function matchSubtitleTrack(p as object, tracks as dynamic, versionSubs as dynamic, origin as string) as string
+    if not hasActiveTextSubtitle(p) then return ""
+    targetId = p.subtitle.trackId
+    relUrl = ""
+    fullUrl = ""
+    if p.subtitles <> invalid
+        for each file in p.subtitles
+            if file.trackId = targetId and file.format = "vtt"
+                relUrl = file.url
+                fullUrl = origin + file.url
+                exit for
+            end if
+        end for
+    end if
+    if tracks = invalid or tracks.count() = 0 then return fullUrl
+
+    ' 1. Exact TrackName match against full sidecar URL
+    if fullUrl <> ""
+        for each t in tracks
+            if t.TrackName <> invalid and t.TrackName = fullUrl then return t.TrackName
+        end for
+    end if
+    ' 2. Prefixed/normalized TrackName containing full or relative sidecar URL (e.g. "webvtt/http://...")
+    if fullUrl <> "" or relUrl <> ""
+        for each t in tracks
+            if t.TrackName <> invalid and t.TrackName <> ""
+                if fullUrl <> "" and instr(1, t.TrackName, fullUrl) > 0 then return t.TrackName
+                if relUrl <> "" and instr(1, t.TrackName, relUrl) > 0 then return t.TrackName
+            end if
+        end for
+    end if
+    ' 3. Exact Description match against trackId (when ContentNode was built before playback-options arrived)
+    for each t in tracks
+        if t.TrackName <> invalid and t.TrackName <> "" and t.Description <> invalid and t.Description = targetId
+            return t.TrackName
+        end if
+    end for
+    ' 4. Metadata match against version.subtitles (for HLS manifest WebVTT or embedded MKV SRT tracks)
+    info = subtitleTrackInfo(targetId, versionSubs)
+    if info <> invalid
+        target = info.track
+        index = info.index
+        targetLang = languageName(target.language)
+        targetLabel = lcase(trackName(target, index + 1).trim())
+        targetTitle = ""
+        if target.title <> invalid then targetTitle = lcase(target.title.trim())
+        langOrdinal = 0
+        if targetLang <> "" and versionSubs <> invalid
+            for i = 0 to index - 1
+                if i < versionSubs.count() and languageName(versionSubs[i].language) = targetLang then langOrdinal = langOrdinal + 1
+            end for
+        end if
+        bestScore = 0
+        bestTrack = ""
+        seenLang = 0
+        for j = 0 to tracks.count() - 1
+            t = tracks[j]
+            if t.TrackName <> invalid and t.TrackName <> ""
+                score = 0
+                tLang = languageName(t.Language)
+                if targetLang <> "" and tLang <> ""
+                    if tLang = targetLang
+                        score = score + 4
+                        if seenLang = langOrdinal then score = score + 2
+                        seenLang = seenLang + 1
+                    else
+                        score = score - 4
+                    end if
+                end if
+                tDesc = ""
+                if t.Description <> invalid then tDesc = lcase(t.Description.trim())
+                if tDesc <> ""
+                    if tDesc = targetLabel or (targetTitle <> "" and tDesc = targetTitle)
+                        score = score + 6
+                    else if instr(1, tDesc, targetLabel) > 0 or (targetTitle <> "" and instr(1, tDesc, targetTitle) > 0)
+                        score = score + 3
+                    end if
+                end if
+                if target.forced = true and instr(1, tDesc, "forced") > 0 then score = score + 2
+                if target.sdh = true and (instr(1, tDesc, "sdh") > 0 or instr(1, tDesc, "cc") > 0) then score = score + 2
+                if j = index and score > 0 then score = score + 1
+                if score > bestScore
+                    bestScore = score
+                    bestTrack = t.TrackName
+                end if
+            end if
+        end for
+        if bestTrack <> "" then return bestTrack
+    end if
+    return fullUrl
 end function
 
 ' Reads Roku's system captions mode (On / Off / Instant replay / When mute) via roDeviceInfo,
@@ -1083,9 +1272,9 @@ sub capturePriorCaptionMode()
     if m.priorCaptionMode = invalid then m.priorCaptionMode = deviceCaptionMode()
 end sub
 
-' Temporarily enables globalCaptionMode = "On" ONLY when the viewer explicitly selects a subtitle
-' or caption track inside Portico, saving the prior mode in registry so a Home-button exit can
-' still restore it on next launch (D11).
+' Temporarily enables globalCaptionMode = "On" whenever a non-burned subtitle or caption track is
+' active inside Portico, saving the prior mode in registry so Off / Finished / Close / Home-button
+' exit always restores the viewer's original system caption mode (D11).
 sub enableCaptionMode()
     if m.video = invalid then return
     capturePriorCaptionMode()
@@ -1108,17 +1297,31 @@ sub restoreCaptionMode()
     storeWrite({captionRestore: ""})
 end sub
 
-' Select or clear the subtitle track for this playback. Only explicit in-app choices (chosenHere=true)
-' temporarily activate globalCaptionMode = "On" (and restore the prior mode on Off / exit).
-sub drawSubtitle(p as object, chosenHere as boolean)
-    url = subtitleUrl(p)
-    if url <> ""
-        if chosenHere then enableCaptionMode()
-        m.video.subtitleTrack = url
-    else
-        m.video.subtitleTrack = ""
-        if chosenHere then restoreCaptionMode()
+' Select or clear the subtitle track for this playback. Any active text subtitle (whether default,
+' preferred, remembered, or picked here) enters the scoped caption mode and matches against Roku's
+' availableSubtitleTracks; turning Subtitles Off (or burned-in subtitles) suppresses native captions
+' and restores the viewer's original system caption mode.
+sub drawSubtitle(p as object, chosenHere = false as boolean)
+    if m.video = invalid then return
+    if hasActiveTextSubtitle(p)
+        versionSubs = invalid
+        version = currentVersion()
+        if version <> invalid then versionSubs = version.subtitles
+        origin = ""
+        if m.global <> invalid and m.global.origin <> invalid then origin = m.global.origin
+        tracks = invalid
+        if m.video.availableSubtitleTracks <> invalid then tracks = m.video.availableSubtitleTracks
+        matched = matchSubtitleTrack(p, tracks, versionSubs, origin)
+        if matched <> ""
+            enableCaptionMode()
+            m.video.suppressCaptions = false
+            if m.video.subtitleTrack <> matched then m.video.subtitleTrack = matched
+            return
+        end if
     end if
+    if m.video.subtitleTrack <> "" then m.video.subtitleTrack = ""
+    m.video.suppressCaptions = true
+    restoreCaptionMode()
 end sub
 
 function globalCapsState() as dynamic
@@ -1355,7 +1558,7 @@ end function
 ' If HTTP/network retries are exhausted (or persistent non-408/429 4xx repeats), escalate once to the
 ' server with network_error so the server can supply a fallback stream instead of dead-ending.
 sub again(prematureFinish = false as boolean)
-    if m.session = invalid or m.ended then return
+    if m.session = invalid or m.ended or m.changeInFlight = true then return
     errCode = 0
     errMsg = ""
     errInfo = invalid
@@ -1377,7 +1580,7 @@ sub again(prematureFinish = false as boolean)
     m.tries = m.tries + 1
     m.video.control = "stop"
     if classified.kind = "network" and not shouldEscalateNet then busy("Reconnecting…") else busy("Getting ready…")
-    api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: true, failure: classified})
+    api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: true, failure: classified, seq: nextSeq("recheck")})
 end sub
 
 function trimText(value as dynamic) as string
@@ -1527,6 +1730,7 @@ sub onRecheck(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
     if m.session = invalid or m.ended or ctx.id <> m.session.id then return
+    if ctx.seq <> invalid and ctx.seq <> curSeq("recheck") then return
     if handleSessionLease(result, false) then return
     if result.ok and result.data <> invalid and result.data.presentation <> invalid and result.data.presentation.generation <> m.presentation.generation
         m.session = result.data
@@ -1551,12 +1755,14 @@ sub onRecheck(event as object)
     end if
     patchBody = {failure: {code: failure.code, detail: failure.detail}}
     if m.live <> true then patchBody.positionMs = int(m.last * 1000)
-    api("PATCH", "/v1/playback/sessions/" + m.session.id, patchBody, "onFailureAnswer", {id: m.session.id})
+    api("PATCH", "/v1/playback/sessions/" + m.session.id, patchBody, "onFailureAnswer", {id: m.session.id, seq: curSeq("recheck")})
 end sub
 
 sub onFailureAnswer(event as object)
     result = event.getData()
-    if m.session = invalid or m.ended or event.getRoSGNode().ctx.id <> m.session.id then return
+    ctx = event.getRoSGNode().ctx
+    if m.session = invalid or m.ended or ctx.id <> m.session.id then return
+    if ctx.seq <> invalid and ctx.seq <> curSeq("recheck") then return
     if handleSessionLease(result) then return
     if result.ok and result.data <> invalid and result.data.presentation <> invalid
         nextP = result.data.presentation
@@ -1585,6 +1791,13 @@ sub reload(keepPlayed = true as boolean)
 end sub
 
 sub load(p as object, chosenSubtitle = false as boolean, keepPlayed = false as boolean)
+    nextSeq("recheck")
+    if m.retry <> invalid then m.retry.control = "stop"
+    if m.again <> invalid then m.again.control = "stop"
+    m.atEof = false
+    m.seekInFlight = false
+    m.changeInFlight = false
+    m.stoppedForChange = false
     content = createObject("roSGNode", "ContentNode")
     content.url = m.global.origin + p.url
     content.streamFormat = streamFormat(p)
@@ -1593,18 +1806,27 @@ sub load(p as object, chosenSubtitle = false as boolean, keepPlayed = false as b
     ' a live stream with no place asked for starts at its live edge: its lag is measured when it plays
     m.atLiveEdge = (m.live = true and (p.startPositionMs = invalid or p.startPositionMs = 0))
     if p.startPositionMs <> invalid and p.startPositionMs > 0
-        content.playStart = p.startPositionMs / 1000
-        m.last = p.startPositionMs / 1000
+        startSec = p.startPositionMs / 1000
+        if m.live <> true and m.duration <> invalid and m.duration > 4 and startSec > m.duration - 2 then startSec = m.duration - 2
+        content.playStart = startSec
+        m.last = startSec
+        if m.live <> true
+            m.seekTarget = startSec
+            m.seekFrom = 0.0
+            m.seekSettleUntil = UpTime(0) + 12
+        end if
+    else
+        m.seekTarget = -1.0
+        m.seekSettleUntil = 0
     end if
     m.loadedAt = m.last
     ' every text subtitle the server offers beside this stream, as WebVTT
-    tracks = []
-    if p.subtitles <> invalid
-        for each file in p.subtitles
-            if file.format = "vtt" then tracks.push({TrackName: m.global.origin + file.url, Language: "", Description: file.trackId})
-        end for
-    end if
-    content.subtitleTracks = tracks
+    subTracks = buildSubtitleTracks(p)
+    m.loadedSubtitleUrls = {}
+    for each t in subTracks
+        if t.TrackName <> invalid and t.TrackName <> "" then m.loadedSubtitleUrls[t.TrackName] = true
+    end for
+    content.subtitleTracks = subTracks
     m.presentation = p
     if m.live = true and m.liveWindow <> (streamFormat(p) = "hls")
         m.liveWindow = (streamFormat(p) = "hls")
@@ -1646,13 +1868,36 @@ function finalReport(positionMs as integer) as object
     return body
 end function
 
+function reportedPosition() as float
+    if m.atEof = true and m.duration <> invalid and m.duration > 0 then return m.duration
+    if m.seekTarget <> invalid and m.seekTarget >= 0 then return m.seekTarget
+    at = 0.0
+    if m.video <> invalid and m.video.position <> invalid then at = m.video.position
+    if (at <= 0 or m.loading = true) and m.last <> invalid and m.last > 0 then return m.last
+    return at
+end function
+
+function seekSettled(at as float) as boolean
+    if m.seekTarget = invalid or m.seekTarget < 0 then return true
+    if m.seekInFlight = true then return false
+    if m.seekSettleUntil <> invalid and m.seekSettleUntil > 0 and UpTime(0) >= m.seekSettleUntil then return true
+    origin = 0.0
+    if m.seekFrom <> invalid then origin = m.seekFrom
+    tol = abs(m.seekTarget - origin) * 0.4
+    if tol < 2.0 then tol = 2.0
+    if tol > 15.0 then tol = 15.0
+    if abs(at - m.seekTarget) <= tol then return true
+    if m.duration <> invalid and m.duration > 0 and m.seekTarget >= m.duration - 10 and at >= m.duration - 15 then return true
+    return false
+end function
+
 sub sendProgress()
     if m.session = invalid then return
+    if m.seekInFlight = true or m.changeInFlight = true then return
     state = "playing"
     if m.video.state = "paused" then state = "paused"
     if m.video.state = "buffering" then state = "buffering"
-    at = m.video.position
-    if at = 0 and m.last > 0 then at = m.last      ' a stopped picture reports 0
+    at = reportedPosition()
     api("PUT", "/v1/playback/sessions/" + m.session.id + "/progress", {state: state, positionMs: int(at * 1000), playClockMs: playClock()}, "onProgress", {id: m.session.id})
 end sub
 
@@ -1660,9 +1905,10 @@ sub onProgress(event as object)
     result = event.getData()
     if m.session = invalid or event.getRoSGNode().ctx.id <> m.session.id then return
     if handleSessionLease(result) then return
+    if m.changeInFlight = true then return
     if result.ok and result.data <> invalid and result.data.generation <> invalid and result.data.generation <> m.presentation.generation
         ' the server moved this title to another stream by itself: read the session and play that
-        api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: false})
+        api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: false, seq: nextSeq("recheck")})
     end if
 end sub
 
@@ -1720,11 +1966,14 @@ sub stopSession()
     nextSeq("start")
     nextSeq("change")
     nextSeq("seek")
+    nextSeq("recheck")
+    m.seekInFlight = false
+    m.changeInFlight = false
+    m.stoppedForChange = false
     m.report.control = "stop"
     m.tick.control = "stop"
     if m.session = invalid then return
-    at = int(m.video.position * 1000)
-    if at = 0 and m.last > 0 then at = int(m.last * 1000)
+    at = int(reportedPosition() * 1000)
     m.video.control = "stop"
     api("DELETE", "/v1/playback/sessions/" + m.session.id, finalReport(at), "onStopped")
     m.session = invalid
@@ -1739,6 +1988,8 @@ sub onVideoState()
     if state = "finished"
         ' the end of the title, or a stream that stopped short of it: if playback never started
         ' (m.hasPlayed <> true), a finished event is always a premature failure, never completion.
+        if m.changeInFlight = true then return
+        m.seekInFlight = false
         if m.live <> true and m.hasPlayed = true and (m.duration <= 0 or m.last >= m.duration - 5) then ended() else again(true)
     else if state = "error"
         again(false)
@@ -1746,6 +1997,7 @@ sub onVideoState()
         m.loading = false
         m.hasPlayed = true
         m.restarts = 0
+        if m.retry <> invalid then m.retry.control = "stop"
         if m.top.ready <> true then m.top.ready = true
         if m.video.duration > 0 then m.duration = m.video.duration
         ' at the live edge the picture sits a little behind the playlist's end: that much counts as live
@@ -1754,6 +2006,7 @@ sub onVideoState()
             if m.liveLag < 0 then m.liveLag = 0
             m.atLiveEdge = false
         end if
+        if m.live <> true and m.presentation <> invalid then drawSubtitle(m.presentation, false)
         busy(invalid)
         if m.controls.visible
             m.hide.control = "stop"
@@ -1775,6 +2028,7 @@ sub fail(message as string, title = "Playback failed" as string)
     for each timer in [m.report, m.tick, m.hide, m.retry, m.again, m.settle]
         timer.control = "stop"
     end for
+    restoreCaptionMode()
     m.video.control = "stop"
     m.failed = true
     m.fetchingEndedId = invalid
@@ -2490,14 +2744,18 @@ sub onMiniGuide(event as object)
     raise()
 end sub
 
-' Roku reads captions carried in the channel's stream itself: Captions shows once it has found some.
+' Roku populates availableSubtitleTracks asynchronously once the stream/container is parsed:
+' for Live TV it reveals the Captions toggle; for VOD it re-matches the exact Roku TrackName.
 sub onLiveTracks()
-    if m.live <> true then return
-    has = (m.video.availableSubtitleTracks <> invalid and m.video.availableSubtitleTracks.count() > 0)
-    if has = m.liveCaptions then return
-    m.liveCaptions = has
-    makeButtons(false, false)
-    paint()
+    if m.live = true
+        has = (m.video.availableSubtitleTracks <> invalid and m.video.availableSubtitleTracks.count() > 0)
+        if has = m.liveCaptions then return
+        m.liveCaptions = has
+        makeButtons(false, false)
+        paint()
+        return
+    end if
+    if m.presentation <> invalid and not m.ended then drawSubtitle(m.presentation, false)
 end sub
 
 sub toggleCaptions()
@@ -2505,9 +2763,11 @@ sub toggleCaptions()
     m.captionsOn = not m.captionsOn
     if m.captionsOn
         enableCaptionMode()
+        m.video.suppressCaptions = false
         m.video.subtitleTrack = m.video.availableSubtitleTracks[0].TrackName
     else
         m.video.subtitleTrack = ""
+        m.video.suppressCaptions = true
         restoreCaptionMode()
     end if
     m.pillValues = ""
@@ -2604,12 +2864,20 @@ sub fresh()
     nextSeq("change")
     nextSeq("seek")
     nextSeq("options")
+    nextSeq("recheck")
     m.options = invalid
     m.presentation = invalid
     m.resumeAt = invalid
     m.duration = 0
     m.last = 0
     m.loadedAt = 0
+    m.seekTarget = -1.0
+    m.seekFrom = 0.0
+    m.seekInFlight = false
+    m.seekSettleUntil = 0
+    m.atEof = false
+    m.changeInFlight = false
+    m.stoppedForChange = false
     m.tries = 0
     m.hasPlayed = false
     m.capsSyncedThisStart = false
@@ -2746,6 +3014,10 @@ end sub
 
 ' The end of the title: the next entry plays; a film with nothing after it gets Finished.
 sub ended()
+    m.atEof = true
+    m.seekInFlight = false
+    m.seekTarget = -1.0
+    if m.duration <> invalid and m.duration > 0 and (m.last = invalid or m.last < m.duration) then m.last = m.duration
     closeOptions()
     if m.group <> invalid
         ' the group's end of a title: only the host moves it on, to the next in its queue or a pause
@@ -2785,6 +3057,7 @@ end sub
 
 sub showFinished()
     stopSession()
+    restoreCaptionMode()
     busy(invalid)
     hideAll()
     item = m.top.item
@@ -2958,7 +3231,16 @@ end function
 
 sub onPosition()
     at = m.video.position
-    if at > 0
+    if m.seekTarget <> invalid and m.seekTarget >= 0
+        if (at > 0 or m.seekTarget <= 2.0) and seekSettled(at)
+            m.seekTarget = -1.0
+            m.seekSettleUntil = 0
+            if at > 0
+                if at > m.loadedAt + 8 then m.tries = 0
+                if m.pending < 0 then m.last = at
+            end if
+        end if
+    else if at > 0
         ' the picture has run on from where it was last started: it is healthy again
         if at > m.loadedAt + 8 then m.tries = 0
         if m.pending < 0 then m.last = at
@@ -2973,6 +3255,7 @@ sub paint()
     duration = m.duration
     if duration <= 0 and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
     now = m.video.position
+    if m.seekTarget <> invalid and m.seekTarget >= 0 then now = m.seekTarget
     position = now
     if m.pending >= 0 then position = m.pending
     hudFocused = hudHasFocus()
@@ -3169,7 +3452,7 @@ sub nudge(seconds as float)
     if m.live = true and m.liveWindow <> true then return
     if m.live = true then duration = m.video.duration
     if duration <= 0 then return
-    if m.pending < 0 then m.pending = m.video.position
+    if m.pending < 0 then m.pending = reportedPosition()
     m.pending = m.pending + seconds
     if m.pending < 0 then m.pending = 0
     if m.pending > duration - 2 then m.pending = duration - 2
@@ -3212,17 +3495,24 @@ sub applySeek()
         return
     end if
     seekTo(target)
-    sendProgress()
+    if m.seekInFlight <> true then sendProgress()
     raise()
 end sub
 
 sub seekTo(target as float)
+    m.atEof = false
     m.last = target
+    m.seekFrom = 0.0
+    if m.video <> invalid and m.video.position <> invalid then m.seekFrom = m.video.position
+    m.seekTarget = target
+    m.seekSettleUntil = UpTime(0) + 12
     seq = nextSeq("seek")
     if m.presentation.mode = "direct" or m.presentation.mode = "live"
+        m.seekInFlight = false
         m.video.seek = target
     else if m.session <> invalid
         ' A converted stream is the server's: it is told, and answers with where to play from.
+        m.seekInFlight = true
         api("PATCH", "/v1/playback/sessions/" + m.session.id, {seek: {positionMs: int(target * 1000), id: createObject("roDeviceInfo").getRandomUUID()}}, "onSeekAnswer", {target: target, sessionId: m.session.id, seq: seq})
     end if
 end sub
@@ -3235,14 +3525,19 @@ sub onSeekAnswer(event as object)
         if ctx.sessionId <> invalid and ctx.sessionId <> m.session.id then return
         if ctx.seq <> invalid and ctx.seq <> curSeq("seek") then return
     end if
+    m.seekInFlight = false
     if not result.ok
         if handleSessionLease(result) then return
     end if
     target = 0.0
     if ctx <> invalid and ctx.target <> invalid then target = ctx.target
+    m.seekTarget = target
+    m.seekSettleUntil = UpTime(0) + 12
     if result.ok and result.data.presentation <> invalid and result.data.presentation.url <> m.presentation.url
         m.session = result.data
-        load(m.session.presentation)
+        p = m.session.presentation
+        if (p.startPositionMs = invalid or p.startPositionMs <= 0) and target > 0 then p.startPositionMs = int(target * 1000)
+        load(p)
     else
         m.video.seek = target
     end if

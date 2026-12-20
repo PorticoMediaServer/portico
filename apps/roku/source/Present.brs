@@ -852,8 +852,12 @@ function episodeCard(item as object, upNext as boolean) as object
     card.overlay = false
     card.under = true
     card.title = item.title
-    card.sub = "Episode"
-    if item.index <> invalid then card.sub = "Episode " + item.index.toStr()
+    if item.dateBased = true
+        card.sub = shortDateText(item.releaseDate)
+    else
+        card.sub = "Episode"
+        if item.index <> invalid then card.sub = "Episode " + item.index.toStr()
+    end if
     if card.sub = card.title then card.sub = ""       ' an episode named only by its number says it once
     card.corner = durationText(item.durationMs)
     card.played = (item.state <> invalid and item.state.watched = true)

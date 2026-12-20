@@ -47,24 +47,6 @@ sub init()
     capsRetry = m.top.findNode("capsRetryTimer")
     if capsRetry <> invalid then capsRetry.observeField("fire", "onCapsRetryTimer")
     m.rail.observeField("isOpen", "onRailOpen")
-    if createObject("roAppInfo").isDev()
-        m.frames = 0
-        m.frameClock = createObject("roTimespan")
-        m.top.findNode("frameProbe").observeField("opacity", "onFrame")
-        m.top.findNode("frameClock").control = "start"
-    end if
-end sub
-
-' Development builds print the frames drawn each second, when it falls under 55.
-sub onFrame()
-    m.frames = m.frames + 1
-    ms = m.frameClock.totalMilliseconds()
-    if ms >= 1000
-        fps = int(m.frames * 1000 / ms)
-        if fps < 55 then ? "PORTICO fps "; fps
-        m.frames = 0
-        m.frameClock.mark()
-    end if
 end sub
 
 ' main.brs hands over the launch parameters once the scene is up; the app starts here.
