@@ -450,7 +450,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const item = visualId ? cast?.item(visualId) : undefined;
   const source = remote?.source?.fence.kind === 'queue' && remote.source.fence.itemId === visualId ? remote.source : undefined;
   const described = remote && remote.itemId === visualId ? remote.metadata : undefined;
-  const subject = item ? refineSubject(entrySubject(item), source?.subject) : source?.subject;
+  const subject = item ? (source?.subject ? refineSubject(entrySubject(item), source.subject) : entrySubject(item)) : source?.subject;
   const visuals = binding ? {itemId: subject ? visualId : undefined, identity: subject ? playbackIdentity(subject, 'full', binding.environment) : undefined,
     artwork: subject ? binding.artwork.foreground(item?.posterUrl ?? item?.backdropUrl ?? source?.posterUrl ?? source?.backdropUrl ?? described?.artworkPath, 256, 16 / 9, {group: 'playback', priority: 'high'}) : undefined,
     skipBackSeconds: binding.skips.back, skipForwardSeconds: binding.skips.forward} : undefined;
