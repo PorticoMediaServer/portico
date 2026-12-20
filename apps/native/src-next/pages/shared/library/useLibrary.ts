@@ -302,9 +302,16 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
   const unfiltered = applied && source.unfilteredTotal;
   // F-LIB-43/44: Down from the toolbar goes to the grid's remembered card. When that card has left the mounted window (after
   // Jump to, say), it falls back to the region's entry, which is then the first card in view, not the first card mounted.
+  // When Jump to targets an index that stays inside the mounted window (e.g. smaller libraries), briefly switch entryPolicy
+  // to 'entry' so Left from the A–Z bar lands on the jumped-to card instead of an earlier remembered card.
+  const [jumpedIndex, setJumpedIndex] = useState<number>();
+  const jumpedEntry = jumpedIndex !== undefined ? grid.collection.itemAt(jumpedIndex) : undefined;
+  const jumpedKey = jumpedEntry && nativeLibraryEntryKey(jumpedEntry);
   const inView = !restore && grid.range.first > 0 ? grid.collection.itemAt(grid.range.first) : undefined;
   const inViewKey = inView && nativeLibraryEntryKey(inView);
-  const regionEntry = inViewKey ? registry.entityAddress(regionId, inViewKey)?.childId ?? inViewKey : address ? address.childId : undefined;
+  const regionEntry = jumpedKey
+    ? registry.entityAddress(regionId, jumpedKey)?.childId ?? jumpedKey
+    : inViewKey ? registry.entityAddress(regionId, inViewKey)?.childId ?? inViewKey : address ? address.childId : undefined;
   const alphabetId = `${regionId}.alphabet`, alphabet = grid.hasAlphabet;
   const toolbar = useMemo(
     () => ({id: toolbarId, enabled: active.visible && !selected, edges: {left: ids.rail, up: tabs, down: applied ? appliedId : regionId}}),
@@ -314,7 +321,12 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
     () => ({id: appliedId, enabled: active.visible, edges: {left: ids.rail, up: toolbarId, down: regionId}}),
     [active.visible, appliedId, ids.rail, regionId, toolbarId],
   );
+  const onJump = useCallback((index: number) => {
+    setJumpedIndex(index);
+    grid.onJump(index);
+  }, [grid.onJump]);
   const onItemFocus = useCallback((item: ContentEntry, index: number) => {
+    setJumpedIndex(current => (current === undefined ? current : undefined));
     if (!resource || !activation.getSnapshot().visible) return;
     let memory = rememberedTVResource.get(runtime);
     if (!memory) {memory = new Map(); rememberedTVResource.set(runtime, memory);}
@@ -323,10 +335,10 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
     if (memory.size > 64) memory.delete(memory.keys().next().value!);
   }, [activation, regionId, resource, runtime]);
   const region = useMemo(() => ({
-    id: regionId, entry: regionEntry, enabled: active.visible,
+    id: regionId, entry: regionEntry, ...(jumpedIndex !== undefined ? {entryPolicy: 'entry' as const} : {}), enabled: active.visible,
     edges: {left: ids.rail, up: applied ? appliedId : toolbarId, ...(alphabet ? {right: alphabetId} : {})},
     screenStart: {regionId: toolbarId, childId: 'sort'}, count: grid.data.total,
-  }), [regionId, regionEntry, active.visible, ids.rail, applied, appliedId, toolbarId, alphabet, alphabetId, grid.data.total]);
+  }), [regionId, regionEntry, jumpedIndex, active.visible, ids.rail, applied, appliedId, toolbarId, alphabet, alphabetId, grid.data.total]);
   const alphabetRegion = useMemo(
     () => alphabet ? {id: alphabetId, enabled: active.visible && !selected, edges: {left: regionId}} : undefined,
     [alphabet, alphabetId, active.visible, selected, regionId],
@@ -338,7 +350,7 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
     applied: appliedRegion,
     region,
     alphabet: alphabetRegion,
-    onJump: grid.onJump,
+    onJump,
     onItemFocus,
   };
 }

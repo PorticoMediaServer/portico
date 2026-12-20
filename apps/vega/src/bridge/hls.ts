@@ -41,6 +41,7 @@ export class SourceError extends Error {
     readonly status = 0,
     readonly refused: '' | 'unsupported' | 'decode' = '',
     readonly budget = false,
+    readonly httpCode = '',
   ) { super(detail); }
 }
 
@@ -52,6 +53,54 @@ type AudioOperation = {owner: AudioSelectionOwner; controller: AbortController; 
   cancelled: boolean; completed: boolean; mutated: boolean; writing: boolean; clock?: () => boolean; current: () => boolean};
 
 const AHEAD_S = 30, BEHIND_S = 30, RELOAD_MS = 4000, IDLE_MS = 400;
+/**
+ * Rapid FF/REW seek-burst coalescing parameters: consecutive seeks within `SEEK_BURST_WINDOW_MS`
+ * abort in-flight fetches immediately and wait `SEEK_COALESCE_MS` before flushing SourceBuffers
+ * and pumping new segments so multi-MB appends cannot starve Vega's JSReactThread watchdog.
+ */
+export const SEEK_BURST_WINDOW_MS = 400;
+export const SEEK_COALESCE_MS = 180;
+/** Buffers at or above this byte size yield a macrotask turn before native `appendBuffer`. */
+const LARGE_APPEND_BYTES = 256 * 1024;
+const ERROR_BODY_LIMIT = 16 * 1024;
+
+/**
+ * Extracts a server error code (e.g. `stream_replaced`) from a non-2xx HTTP response body,
+ * supporting both text responses and ArrayBuffer segment responses while tolerating non-JSON
+ * or oversized bodies cleanly.
+ */
+export function parseHttpErrorCode(body: unknown): string {
+  let text = '';
+  if (typeof body === 'string') {
+    if (!body || body.length > ERROR_BODY_LIMIT) return '';
+    text = body;
+  } else if (body instanceof ArrayBuffer) {
+    if (body.byteLength === 0 || body.byteLength > ERROR_BODY_LIMIT) return '';
+    const bytes = new Uint8Array(body);
+    try {
+      if (typeof TextDecoder === 'function') text = new TextDecoder('utf-8').decode(bytes);
+      else {
+        let out = '';
+        for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]!);
+        text = out;
+      }
+    } catch { return ''; }
+  } else {
+    return '';
+  }
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{')) return '';
+  try {
+    const parsed = JSON.parse(trimmed) as {code?: unknown; error?: unknown} | null;
+    if (!parsed || typeof parsed !== 'object') return '';
+    const nested = parsed.error && typeof parsed.error === 'object' ? (parsed.error as {code?: unknown}).code : undefined;
+    const raw = typeof nested === 'string' ? nested : typeof parsed.code === 'string' ? parsed.code : '';
+    const code = raw.trim();
+    return code.length > 0 && code.length <= 64 ? code : '';
+  } catch {
+    return '';
+  }
+}
 /**
  * Upper bound (in seconds) passed to native `SourceBuffer.remove(start, end)`.
  * Vega's `W3CMediaTurboModule.sourceBuffer_Remove` converts seconds into native `int64_t`
@@ -141,6 +190,8 @@ export class HlsSource {
   private readonly pumpControllers = new Map<number, AbortController>();
   /** Where playback is headed while a seek is being asked for. */
   private target: number | undefined;
+  private lastSeekAt = -Infinity;
+  private seekTimer?: ReturnType<typeof setTimeout>;
   /**
    * A title: how far the element's clock runs ahead of the playlist's. The server's segments do
    * not start at zero (its packager starts them a second in), and a media source keeps the
@@ -544,7 +595,20 @@ export class HlsSource {
           const status = request.status;
           if (signal?.aborted) {refuse(new SourceError(false, 'superseded')); return;}
           if (status === 503 && left > 0) { retry = setTimeout(() => attempt(left - 1), PREPARING_MS); return; }
-          if (status < 200 || status >= 300) { refuse(new SourceError(status === 0 || status === 408 || status === 429 || status >= 500, `status ${status}`, status >= 400 && status <= 599 ? status : 0)); return; }
+          if (status < 200 || status >= 300) {
+            let httpCode = '';
+            try { httpCode = parseHttpErrorCode(type === 'text' ? request.responseText : request.response); } catch { httpCode = ''; }
+            const httpStatus = status >= 400 && status <= 599 ? status : 0;
+            refuse(new SourceError(
+              status === 0 || status === 408 || status === 429 || status >= 500,
+              httpCode ? `status ${status} ${httpCode}` : `status ${status}`,
+              httpStatus,
+              '',
+              false,
+              httpCode,
+            ));
+            return;
+          }
           if (type === 'arraybuffer') {
             if (!(request.response instanceof ArrayBuffer)) { refuse(new SourceError(true, 'empty media response')); return; }
             this.measure(request.response.byteLength, answered || sent, sent);
@@ -773,6 +837,10 @@ export class HlsSource {
     const signal = operation?.controller.signal ?? this.generationController.signal;
     await this.free(buffer, signal);
     this.assertCurrent(generation, operation);
+    if (data.byteLength >= LARGE_APPEND_BYTES) {
+      await wait(0, signal);
+      this.assertCurrent(generation, operation);
+    }
     return new Promise((resolve, reject) => {
       const off = () => { buffer.removeEventListener('updateend', done); buffer.removeEventListener('error', broke); signal.removeEventListener('abort', cancel); this.pending.delete(cancel); };
       const done = () => { off(); resolve(true); };
@@ -888,6 +956,26 @@ export class HlsSource {
     for (const track of this.tracks) track.next = numberAt(track.playlist, position);
   }
 
+  private clearSeekTimer(): void {
+    if (!this.seekTimer) return;
+    clearTimeout(this.seekTimer);
+    this.seekTimer = undefined;
+  }
+
+  /**
+   * Immediately aborts in-flight fetches and pumps for an active seek burst while deferring
+   * destructive SourceBuffer flushes until rapid seek presses coalesce.
+   */
+  cancelPendingSeek(position?: number): void {
+    this.clearSeekTimer();
+    this.cohortControl++;
+    if (this.audioOperation) this.retireAudio(this.audioOperation);
+    if (this.closed) return;
+    if (position !== undefined) this.target = position;
+    this.lastSeekAt = this.now();
+    this.nextGeneration();
+  }
+
   /**
    * Called before the element is sent to `position`. Answers the element's time for it.
    *
@@ -898,60 +986,93 @@ export class HlsSource {
    * already is). A moment that has left the channel's window is its oldest segment; one that has
    * not been broadcast yet is where live viewing begins.
    */
-  seek(position: number): number | Promise<number> {
+  seek(position: number, immediate = false): number | Promise<number> {
+    this.clearSeekTimer();
     this.cohortControl++;
     if (this.audioOperation) this.retireAudio(this.audioOperation);
     if (this.audioDirty) return this.live ? Promise.reject(new SourceError(false, 'audio pipeline interrupted')) : this.elementTime(position);
     if (this.closed || !this.tracks.length) return this.live ? Promise.reject(new SourceError(false, 'closed')) : this.elementTime(position);
-    if (this.live) return this.seekLive(position);
+    if (this.live) return this.seekLive(position, immediate);
     this.target = position;
     if (!this.cohortRemoving && this.tracks.some(track => this.covered(track, position)) && this.tracks.every(track => this.positioned(track, position))) {
       return this.elementTime(position);
     }
+    const now = this.now();
+    const isBurst = !immediate && now - this.lastSeekAt < SEEK_BURST_WINDOW_MS;
+    this.lastSeekAt = now;
     const generation = this.nextGeneration();
-    void (async () => {
-      try {
-        for (const track of this.tracks) await this.remove(track.buffer, 0, Number.MAX_SAFE_INTEGER, generation);
-        if (generation !== this.generation || this.closed) return;
-        this.point(position);
-        this.startPump(generation);
-      } catch (error) {
-        if (generation === this.generation) this.fail(error);
-      }
-    })();
-    return this.elementTime(position);
-  }
-
-  private seekLive(position: number): Promise<number> {
-    const dateMs = this.originMs! + position * 1000;
-    this.arrival?.reject(new SourceError(false, 'superseded'));
-    this.arrival = undefined;
-    const held = this.placed.find(entry => entry.dateMs !== undefined && dateMs >= entry.dateMs && dateMs < entry.dateMs + (entry.end - entry.start) * 1000);
-    if (held && !this.cohortRemoving) return Promise.resolve(held.start + (dateMs - held.dateMs!) / 1000);
-    const generation = this.nextGeneration();
-    return new Promise<number>((resolve, reject) => {
-      this.arrival = {dateMs, resolve, reject};
+    const commit = () => {
       void (async () => {
         try {
-          for (const track of this.tracks) await this.remove(track.buffer, 0, Number.MAX_SAFE_INTEGER, generation);
+          for (let i = 0; i < this.tracks.length; i++) {
+            if (i > 0) await wait(0, this.generationController.signal);
+            await this.remove(this.tracks[i]!.buffer, 0, Number.MAX_SAFE_INTEGER, generation);
+          }
           if (generation !== this.generation || this.closed) return;
-          this.placed = [];
-          const list = this.tracks[0].playlist;
-          const on = segmentAtDate(list, dateMs), first = on ?? liveStart(list);
-          if (!first) throw new SourceError(true, 'the channel has no segments');
-          // A moment not broadcast yet is where live viewing begins: that is what is arrived at.
-          if (!on && this.arrival) this.arrival = {...this.arrival, dateMs: first.dateMs ?? dateMs};
-          for (const track of this.tracks) track.next = first.number;
+          this.point(position);
           this.startPump(generation);
         } catch (error) {
           if (generation === this.generation) this.fail(error);
         }
       })();
+    };
+    if (isBurst) {
+      this.seekTimer = setTimeout(() => {
+        this.seekTimer = undefined;
+        if (generation === this.generation && !this.closed) commit();
+      }, SEEK_COALESCE_MS);
+    } else {
+      commit();
+    }
+    return this.elementTime(position);
+  }
+
+  private seekLive(position: number, immediate = false): Promise<number> {
+    const dateMs = this.originMs! + position * 1000;
+    this.arrival?.reject(new SourceError(false, 'superseded'));
+    this.arrival = undefined;
+    const held = this.placed.find(entry => entry.dateMs !== undefined && dateMs >= entry.dateMs && dateMs < entry.dateMs + (entry.end - entry.start) * 1000);
+    if (held && !this.cohortRemoving) return Promise.resolve(held.start + (dateMs - held.dateMs!) / 1000);
+    const now = this.now();
+    const isBurst = !immediate && now - this.lastSeekAt < SEEK_BURST_WINDOW_MS;
+    this.lastSeekAt = now;
+    const generation = this.nextGeneration();
+    return new Promise<number>((resolve, reject) => {
+      this.arrival = {dateMs, resolve, reject};
+      const commit = () => {
+        void (async () => {
+          try {
+            for (let i = 0; i < this.tracks.length; i++) {
+              if (i > 0) await wait(0, this.generationController.signal);
+              await this.remove(this.tracks[i]!.buffer, 0, Number.MAX_SAFE_INTEGER, generation);
+            }
+            if (generation !== this.generation || this.closed) return;
+            this.placed = [];
+            const list = this.tracks[0].playlist;
+            const on = segmentAtDate(list, dateMs), first = on ?? liveStart(list);
+            if (!first) throw new SourceError(true, 'the channel has no segments');
+            // A moment not broadcast yet is where live viewing begins: that is what is arrived at.
+            if (!on && this.arrival) this.arrival = {...this.arrival, dateMs: first.dateMs ?? dateMs};
+            for (const track of this.tracks) track.next = first.number;
+            this.startPump(generation);
+          } catch (error) {
+            if (generation === this.generation) this.fail(error);
+          }
+        })();
+      };
+      if (isBurst) {
+        this.seekTimer = setTimeout(() => {
+          this.seekTimer = undefined;
+          if (generation === this.generation && !this.closed) commit();
+        }, SEEK_COALESCE_MS);
+      } else {
+        commit();
+      }
     });
   }
 
   /** The element has arrived (or the seek was given up). */
-  settled(): void { if (this.target !== undefined) this.cohortControl++; this.target = undefined; }
+  settled(): void { this.clearSeekTimer(); if (this.target !== undefined) this.cohortControl++; this.target = undefined; }
 
   private audioRanges(buffer: SourceBuffer): [number, number][] {
     try {
@@ -1300,7 +1421,7 @@ export class HlsSource {
             // A channel's segment that the server no longer has (viewing was paused while the
             // channel moved on): the playlist is read again, and playback goes on from the oldest
             // segment it still lists. A segment the playlist still names is a real failure.
-            const gone = this.live && error instanceof SourceError && (error.status === 404 || error.status === 410);
+            const gone = this.live && error instanceof SourceError && (error.status === 404 || (error.status === 410 && error.httpCode !== 'stream_replaced'));
             if (!gone || generation !== this.generation) throw error;
             const playlist = this.read(await this.get(track.url, 'text', signal), track.url);
             if (generation !== this.generation) return;
@@ -1318,7 +1439,7 @@ export class HlsSource {
         if (this.audioHold) return 'held';
         if (this.live && fed) await this.trim(generation);
         if (finished) { try { if (this.source.readyState === 'open') this.source.endOfStream(); } catch { /* already ended */ } }
-        if (!fed) await wait(IDLE_MS, signal);
+        await wait(fed ? 0 : IDLE_MS, signal);
       }
     } catch (error) {
       if (signal.aborted && generation === this.generation && !this.closed) return 'held';
@@ -1337,6 +1458,7 @@ export class HlsSource {
 
   close(): void {
     if (this.closed) return;
+    this.clearSeekTimer();
     this.stopExposure();
     this.closed = true;
     if (this.audioOperation) this.retireAudio(this.audioOperation);

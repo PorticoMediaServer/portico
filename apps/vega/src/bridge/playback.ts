@@ -4,7 +4,7 @@ import {AppState, StyleSheet, View, useKeplerAppStateManager, type LayoutChangeE
 import {KeplerVideoSurfaceView, VideoPlayer} from '@amazon-devices/react-native-w3cmedia';
 import {debugConsole, trace} from '../debug';
 import {ModuleEvents, failure, withEvents} from './events';
-import {AudioRenditionUnavailable, HlsSource, type AudioSelection, type SourceError} from './hls';
+import {AudioRenditionUnavailable, HlsSource, SEEK_BURST_WINDOW_MS, SEEK_COALESCE_MS, type AudioSelection, type SourceError} from './hls';
 import {uuid} from './random';
 import {applySubtitles, clearSubtitles, hasActiveSubtitles, tickSubtitles, type SubtitleCommand} from './subtitles';
 import {registerSystemMediaSource, TransportKeys, type SystemMediaRegistration} from './system-media';
@@ -184,6 +184,7 @@ const ADDRESS_ERROR = defaultI18n.t('playback.engine.invalidAddress');
 type Failure = Readonly<{
   network?: boolean;
   status?: number;
+  httpCode?: string;
   engineCode?: 'decode_error' | 'source_not_supported' | 'stalled_without_data' | 'engine_error';
   uncertain?: boolean;
   message?: string;
@@ -220,6 +221,8 @@ class Engine {
   private attached: string | null = null;
   private seekRevision = -1;
   private seek?: {revision: number; target: number; timer: ReturnType<typeof setTimeout>};
+  private seekCommitTimer?: ReturnType<typeof setTimeout>;
+  private lastSeekAt = -Infinity;
   private restoring?: {target: number; started: boolean; timer: ReturnType<typeof setTimeout>};
   private ticker?: ReturnType<typeof setInterval>;
   private captions?: ReturnType<typeof setInterval>;
@@ -244,6 +247,7 @@ class Engine {
   private advanced = false;
   private startupStall?: StartupStallState;
   private midPlayFreeze?: MidPlayFreezeState;
+  private freezeWatchdogArmedLogged = false;
   private lastObservedFrames = 0;
   private frameIncrements = 0;
   private lastProgress = '';
@@ -360,6 +364,7 @@ class Engine {
 
   private resetFreezeTracking(): void {
     this.midPlayFreeze = undefined;
+    this.freezeWatchdogArmedLogged = false;
     this.lastObservedFrames = 0;
     this.frameIncrements = 0;
   }
@@ -417,6 +422,11 @@ class Engine {
         return;
       }
     } else if (activePlayback) {
+      const seenPositiveFrames = this.frameIncrements >= 2;
+      if (this.pictured() && seenPositiveFrames && !this.freezeWatchdogArmedLogged) {
+        this.freezeWatchdogArmedLogged = true;
+        console.warn(`[portico.vega] mid-play freeze watchdog armed frames=${totalVideoFrames ?? this.lastObservedFrames} pos=${Number.isFinite(position) ? position.toFixed(1) : 'nan'}`);
+      }
       const freeze = evaluateMidPlayFreeze(this.midPlayFreeze, {
         pictured: this.pictured(),
         active: activePlayback,
@@ -424,11 +434,12 @@ class Engine {
         videoWidth,
         position,
         totalVideoFrames,
-        seenPositiveFrames: this.frameIncrements >= 2,
+        seenPositiveFrames,
         nowMs: Date.now(),
       });
       this.midPlayFreeze = freeze.state;
       if (freeze.frozen) {
+        console.warn(`[portico.vega] mid-play freeze detected: ${freeze.reason ?? 'video frames froze while playback clock advanced'}`);
         this.fail({engineCode: 'stalled_without_data'}, freeze.reason ?? 'video frames froze while playback clock advanced');
         return;
       }
@@ -539,6 +550,7 @@ class Engine {
     if (pending && pending.revision > this.seekRevision) {
       this.seekRevision = pending.revision;
       if (this.seek) clearTimeout(this.seek.timer);
+      if (this.seekCommitTimer) { clearTimeout(this.seekCommitTimer); this.seekCommitTimer = undefined; }
       this.seek = {revision: pending.revision, target: pending.positionSeconds, timer: setTimeout(() => this.sought(false), SEEK_LIMIT_MS)};
       this.resetFreezeTracking();
       this.over = false;
@@ -551,10 +563,25 @@ class Engine {
         if (Math.abs(Number(this.player.currentTime) - elementTime) < 0.25) this.sought(true);
         else { try { this.player.currentTime = elementTime; } catch { this.sought(false); } }
       };
-      // A title's place in the element is known at once; a channel's once its segment is in hand.
-      const target = this.hls ? this.hls.seek(position) : position;
-      if (typeof target === 'number') go(target);
-      else target.then(go, () => { if (this.seek?.revision === pending.revision) this.sought(false); });
+      const commitSeek = (immediate: boolean) => {
+        if (this.seek?.revision !== pending.revision || this.closed || this.failed) return;
+        // A title's place in the element is known at once; a channel's once its segment is in hand.
+        const target = this.hls ? this.hls.seek(position, immediate) : position;
+        if (typeof target === 'number') go(target);
+        else target.then(go, () => { if (this.seek?.revision === pending.revision) this.sought(false); });
+      };
+      const now = Date.now();
+      const isBurst = this.originMs === undefined && now - this.lastSeekAt < SEEK_BURST_WINDOW_MS;
+      this.lastSeekAt = now;
+      if (isBurst) {
+        this.hls?.cancelPendingSeek(position);
+        this.seekCommitTimer = setTimeout(() => {
+          this.seekCommitTimer = undefined;
+          commitSeek(true);
+        }, SEEK_COALESCE_MS);
+      } else {
+        commitSeek(false);
+      }
     }
     if (this.closed || this.failed) return;
     const subtitles = inBinding(command.subtitles?.binding, command.binding) ? command.subtitles : null;
@@ -718,6 +745,7 @@ class Engine {
   private sought(applied: boolean): void {
     const seek = this.seek;
     if (!seek || this.closed) return;
+    if (this.seekCommitTimer) { clearTimeout(this.seekCommitTimer); this.seekCommitTimer = undefined; }
     clearTimeout(seek.timer);
     this.seek = undefined;
     this.hls?.settled();
@@ -742,15 +770,17 @@ class Engine {
     clearSubtitles();
     if (this.ticker) clearInterval(this.ticker); this.ticker = undefined;
     if (this.captions) clearInterval(this.captions); this.captions = undefined;
+    if (this.seekCommitTimer) { clearTimeout(this.seekCommitTimer); this.seekCommitTimer = undefined; }
     if (this.seek) clearTimeout(this.seek.timer); this.seek = undefined;
     if (this.restoring) clearTimeout(this.restoring.timer); this.restoring = undefined;
     this.audioMap.clear(); this.audioCommand = undefined;
     try { this.player.pause(); } catch { /* never started */ }
     const status = failure.status !== undefined && failure.status >= 400 && failure.status <= 599 ? failure.status : 0;
+    const httpCode = status && typeof failure.httpCode === 'string' && failure.httpCode ? failure.httpCode : '';
     const network = status ? status === 408 || status === 429 || status >= 500 : failure.network === true;
     const engineCode = status || network ? '' : failure.engineCode ?? '';
     this.publish('error', {
-      paused: true, networkError: network, deliveryError: status > 0, httpStatus: status, hasPlayed: this.played, uncertain: !status && !network && !engineCode && failure.uncertain !== false,
+      paused: true, networkError: network, deliveryError: status > 0, httpStatus: status, ...(httpCode ? {httpCode} : {}), hasPlayed: this.played, uncertain: !status && !network && !engineCode && failure.uncertain !== false,
       engineCode, errorDetail: detail.slice(0, 200), error: failure.message ?? (network ? NETWORK_ERROR : MEDIA_ERROR),
     });
   }
@@ -760,6 +790,7 @@ class Engine {
   private failSource(error: SourceError): void {
     this.fail({
       network: error.network, status: error.status,
+      ...(error.httpCode ? {httpCode: error.httpCode} : {}),
       ...(error.budget
         ? {engineCode: 'engine_error' as const}
         : error.refused
@@ -806,6 +837,7 @@ class Engine {
     if (this.ticker) { clearInterval(this.ticker); this.ticker = undefined; }
     if (this.captions) { clearInterval(this.captions); this.captions = undefined; }
     clearSubtitles();
+    if (this.seekCommitTimer) { clearTimeout(this.seekCommitTimer); this.seekCommitTimer = undefined; }
     if (this.seek) { clearTimeout(this.seek.timer); this.seek = undefined; }
     if (this.restoring) { clearTimeout(this.restoring.timer); this.restoring = undefined; }
     this.hls?.close();

@@ -397,8 +397,8 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <Animated.ScrollView ref={anchor.scrollRef} testID={testID} style={[style, ringRoom ? {marginTop: -ringRoom} : undefined, anchor.scrollStyle]} refreshControl={theme.isTV ? undefined : refreshControl}
-    scrollEnabled={theme.isTV && Platform?.OS === 'android' ? false : undefined}
-    focusable={theme.isTV && Platform?.OS === 'android' ? false : undefined}
+    scrollEnabled={theme.isTV && (Platform?.OS === 'android' || Platform?.OS === 'kepler') ? false : undefined}
+    focusable={theme.isTV && (Platform?.OS === 'android' || Platform?.OS === 'kepler') ? false : undefined}
     contentOffset={initialContentOffset}
     contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}

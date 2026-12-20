@@ -1,6 +1,8 @@
+import {SystemInfoModule} from '@amazon-devices/kepler-system-info';
 import DeviceInfo from '@amazon-devices/react-native-device-info';
 import {AppState, Platform} from '@amazon-devices/react-native-kepler';
-import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer, readCachedVegaProfile, writeCachedVegaProfile} from './capability-probe';
+import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer, readCachedVegaProfile, resolveVegaOsVersion, writeCachedVegaProfile, type VegaOsVersionSources} from './capability-probe';
+import {normalizeVegaOsVersion, VEGA_FALLBACK_OS_VERSION} from './capability-profile';
 import {probeVegaDisplay, subscribeVegaDisplayChanges} from './display-hdr';
 import type {CapabilityDocument} from '../../../../packages/client-core/src/client-profile';
 import {base64Url} from './encoding';
@@ -9,14 +11,49 @@ import {randomBytes, uuid} from './random';
 import {readRecord, serialized, writeRecord} from './storage';
 
 const appVersion: string = String((require('../../package.json') as {version?: string}).version ?? '');
-const currentOsVersion = (): string => {
-  try {
-    const sys = (DeviceInfo as {getSystemVersion?: () => unknown}).getSystemVersion?.();
-    if (typeof sys === 'string' && sys.trim()) return sys.trim();
-  } catch { /* optional SDK call */ }
-  const constants = Platform.constants as {Release?: string};
-  return constants.Release ?? String(Platform.Version ?? '');
+
+const usableVersion = (value: unknown): string => {
+  const normalized = normalizeVegaOsVersion(value);
+  return normalized === VEGA_FALLBACK_OS_VERSION ? '' : normalized;
 };
+
+const syncOsVersion = (): string => {
+  try {
+    const sys = usableVersion((DeviceInfo as {getSystemVersion?: () => unknown}).getSystemVersion?.());
+    if (sys) return sys;
+  } catch { /* optional SDK call */ }
+  try {
+    const build = usableVersion((DeviceInfo as {getBuildIdSync?: () => unknown}).getBuildIdSync?.());
+    if (build) return build;
+  } catch { /* optional SDK call */ }
+  const constants = Platform.constants as {Release?: unknown};
+  return usableVersion(constants?.Release) || usableVersion(Platform.Version) || VEGA_FALLBACK_OS_VERSION;
+};
+
+let cachedOsVersion: string | null = null;
+let resolvingOsVersion: Promise<string> | undefined;
+
+const osVersionPromise = (): Promise<string> => {
+  if (cachedOsVersion) return Promise.resolve(cachedOsVersion);
+  resolvingOsVersion ??= resolveVegaOsVersion({
+    getSystemInfo: () => {
+      try {
+        return typeof SystemInfoModule?.getSystemInfo === 'function' ? SystemInfoModule.getSystemInfo() : null;
+      } catch {
+        return null;
+      }
+    },
+    deviceInfo: DeviceInfo as VegaOsVersionSources['deviceInfo'],
+    platformConstants: Platform.constants as {Release?: unknown},
+    platformVersion: Platform.Version,
+  }).then(resolved => {
+    cachedOsVersion = resolved;
+    return resolved;
+  });
+  return resolvingOsVersion;
+};
+
+const currentOsVersion = (): string => cachedOsVersion ?? syncOsVersion();
 
 let named: Promise<string> | undefined;
 /** A name that only says what kind of device this is: no better than no name at all. */
@@ -98,7 +135,8 @@ export const PorticoCapabilities = withEvents({
     audio: {maxOutputChannels: number};
   }> {
     const constants = Platform.constants as {Model?: string; Release?: string};
-    const [name] = await Promise.all([deviceName(), capabilities.hydrate()]);
+    const [name, osVersion] = await Promise.all([deviceName(), osVersionPromise()]);
+    await capabilities.hydrate();
     const vegaProfile = capabilities.readImmediate();
     const displayRanges = vegaProfile?.display?.dynamicRanges ?? probeVegaDisplay()?.dynamicRanges ?? ['sdr'];
     const hdrModes = {
@@ -108,7 +146,7 @@ export const PorticoCapabilities = withEvents({
     };
     return {
       model: constants.Model ?? '',
-      osVersion: constants.Release ?? String(Platform.Version ?? ''),
+      osVersion,
       deviceName: name,
       appVersion,
       vegaProfile,

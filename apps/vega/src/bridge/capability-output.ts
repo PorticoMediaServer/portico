@@ -79,7 +79,7 @@ export async function probeVegaOutputs(
       }
       if (profiles.length) dynamicRanges.push('dolby_vision');
     }
-    video.push({...codec, dynamicRanges, dolbyVisionProfiles: profiles});
+    video.push({...codec, frameRateModes: codec.frameRateModes ?? ['constant', 'variable'], dynamicRanges, dolbyVisionProfiles: profiles});
   }
   // The SDK uses `samplerate` (lowercase) and a string channel count. Test the channel/rate
   // combination together: a stereo hi-res answer must not raise a surround format's ceiling.

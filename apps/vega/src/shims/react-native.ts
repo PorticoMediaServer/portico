@@ -33,7 +33,7 @@ import {eventsOf, type ModuleEvents} from '../bridge/events';
 import {createSafeAccessibilityInfo} from './accessibility';
 import {createKeplerAnimated} from './animated';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
-import {blurKeplerFocus, notifyModalClosed} from './focus';
+import {blurKeplerFocus, notifyModalClosed, recoverLostFocus} from './focus';
 import {keyboardHasBack} from './typing';
 import {createRemoteEventMultiplexer, type TVRemoteEvent} from './tv-events';
 import {DebugConsole, debugConsole, trace} from '../debug';
@@ -151,10 +151,18 @@ export const TVEventControl = {
 /** A remote event as the Apple TV build reports it. */
 export type {TVRemoteEvent};
 
+const RECOVERY_KEYS = new Set(['up', 'down', 'left', 'right', 'select']);
 const sharedTVEvents = createRemoteEventMultiplexer(
   onRaw => {
     const handler = new Vega.TVEventHandler();
-    handler.enable(undefined, (_component, event) => onRaw(event as never));
+    handler.enable(undefined, (_component, event) => {
+      const raw = event as {eventType?: string; eventKeyAction?: number} | null | undefined;
+      if (raw && typeof raw.eventType === 'string' && (raw.eventKeyAction === 0 || raw.eventKeyAction === undefined)) {
+        const key = raw.eventType === 'enter' ? 'select' : raw.eventType;
+        if (RECOVERY_KEYS.has(key)) recoverLostFocus();
+      }
+      onRaw(event as never);
+    });
     return () => handler.disable();
   },
   keyboardHasBack,
