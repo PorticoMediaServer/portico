@@ -121,6 +121,12 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 				}
 				return
 			}
+			h.mu.Lock()
+			if w := h.windows[id]; w == owned && delivery != nil {
+				w.audioConversion = delivery.AudioAction == "convert"
+			}
+			h.mu.Unlock()
+			h.selectOutputBackend(ctx, id, delivery)
 		}
 	}
 	bookCopy := grid && input.Positioned && len(input.Joined) == 0 && delivery != nil && delivery.VideoAction == "none" && delivery.AudioAction == "copy"
@@ -690,6 +696,11 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	}
 	if e != nil && !throttled() && ctx.Err() == nil && !innocent() && delivery != nil && delivery.VideoAction == "convert" && delivery.HardwareBackend != "" &&
 		delivery.HardwareBackend != string(decoder.BackendSoftware) {
+		if grid && isNearEOFSlot(duration, from, timeline) && highestProducedSegment(dir, from) < from && strings.TrimSpace(diagnostic) == "" {
+			if h.finishNearEOFEmptyRun(id, dir, owned, delivery, timeline, from) {
+				return
+			}
+		}
 		failedBackend := delivery.HardwareBackend
 		failedDevice := delivery.HardwareDevice
 		software := *delivery
@@ -759,6 +770,11 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		code := classifyConverterFailure(diagnostic)
 		if refused := (*notStarted)(nil); errors.As(e, &refused) {
 			code = FailureNotStarted
+		}
+		if code == FailureConverter && grid && isNearEOFSlot(duration, from, timeline) && highestProducedSegment(dir, from) < from {
+			if h.finishNearEOFEmptyRun(id, dir, owned, delivery, timeline, from) {
+				return
+			}
 		}
 		h.failedWith(ctx, id, code, diagnostic)
 		return
@@ -873,6 +889,11 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		h.warmBookCopy(ctx, id, produced+1, delivery, owned, dir)
 	}
 	if (cutShort || emptyRun) && !throttled() && ctx.Err() == nil {
+		if emptyRun && !cutShort && grid && isNearEOFSlot(duration, from, timeline) {
+			if h.finishNearEOFEmptyRun(id, dir, owned, delivery, timeline, from) {
+				return
+			}
+		}
 		if h.died(id, from, owned) {
 			log.Printf("Conversion %s: the converter stopped short of the end; it starts again on the next request", id)
 			return

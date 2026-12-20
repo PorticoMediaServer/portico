@@ -313,14 +313,26 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 	}
 
 	// MP4 shifts negative initial DTS forward and stores the reorder delay in
-	// composition offsets. Normalize the presentation origin too; rebasing tfdt
-	// alone would add that delay again at every restarted window.
+	// composition offsets. Normalize the presentation origin to zero using
+	// standard ISO BMFF / CMAF trun version 1 signed composition offsets when
+	// needed, without adding a synthetic edit list that MSE players ignore.
+	trunSigned := map[int]bool{}
 	for _, c := range compositions {
-		value := c.value - minimum[c.track] + int64(scales[c.track])
-		if value < 0 || value > math.MaxInt32 {
+		value := c.value - minimum[c.track]
+		if value < math.MinInt32 || value > math.MaxInt32 {
 			return errMP4Box
 		}
-		media[c.versionAt] = 0
+		if value < 0 {
+			trunSigned[c.versionAt] = true
+		}
+	}
+	for _, c := range compositions {
+		value := c.value - minimum[c.track]
+		if trunSigned[c.versionAt] {
+			media[c.versionAt] = 1
+		} else {
+			media[c.versionAt] = 0
+		}
 		binary.BigEndian.PutUint32(media[c.at:], uint32(int32(value)))
 	}
 	sound := map[uint32]bool{}
@@ -334,16 +346,6 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 			at += clock.offset
 		}
 		base := uint64(math.Round(at * float64(scales[s.track])))
-		hasComposition := false
-		for _, c := range compositions {
-			if c.track == s.track {
-				hasComposition = true
-				break
-			}
-		}
-		if !hasComposition {
-			base += uint64(scales[s.track])
-		}
 		if end, continues := clock.continued(index, s.track); continues && sound[s.track] {
 			base = end
 		}
@@ -466,13 +468,12 @@ func promoteFMP4Segments(staging, dir string, t *copyTimeline, from int, final b
 	return highest, nil
 }
 
-// A single one-second media edit lets every fragment express preroll with
-// unsigned composition offsets. Negative trun offsets are interpreted
-// inconsistently by demuxers. The edit is identical across every seek window;
-// media DTS and composition offsets are shifted together by rebaseFragments.
+// presentationOriginInit normalizes a fragmented MP4 init segment so it is
+// byte-identical across seek windows and starts cleanly at zero without edit
+// lists (which Chrome MSE ignores in fMP4, causing a 1.0s video startup gap).
+// It also strips per-frame HEVC SEI arrays from hvcC.
 func presentationOriginInit(init []byte) ([]byte, error) {
-	scales, e := mp4Timescales(init)
-	if e != nil {
+	if _, e := mp4Timescales(init); e != nil {
 		return nil, e
 	}
 	box := func(kind string, body []byte) []byte {
@@ -516,30 +517,6 @@ func presentationOriginInit(init []byte) ([]byte, error) {
 				continue
 			}
 			out = append(out, box(part.kind, body)...)
-		}
-		if parent == "trak" {
-			var id uint32
-			for _, p := range parts {
-				if p.kind == "tkhd" {
-					at := p.body + 12
-					if data[p.body] == 1 {
-						at = p.body + 20
-					}
-					if at+4 > p.end {
-						return nil, errMP4Box
-					}
-					id = binary.BigEndian.Uint32(data[at:])
-				}
-			}
-			scale, ok := scales[id]
-			if !ok || scale > math.MaxInt32 {
-				return nil, errMP4Box
-			}
-			edit := make([]byte, 20)
-			binary.BigEndian.PutUint32(edit[4:], 1)
-			binary.BigEndian.PutUint32(edit[12:], scale)
-			binary.BigEndian.PutUint16(edit[16:], 1)
-			out = append(out, box("edts", box("elst", edit))...)
 		}
 		return out, nil
 	}

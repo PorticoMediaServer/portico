@@ -161,3 +161,148 @@ func TestRokuAutoPrefersHardwareH264VAAPICQPOverSoftwareHEVC(t *testing.T) {
 		})
 	}
 }
+
+// Wave 4 P0-1: When h264_vaapi is available (and HEVC/AV1 only have software encoders),
+// 10-bit SDR HEVC (Chrome), 4K HDR10 AV1 (Roku), and 10-bit HEVC 1600p/720p (Android TV)
+// conversions must ALL select hardware h264_vaapi instead of software libsvtav1 or libx265.
+// When software fallback is genuinely needed, Chrome must pick libx264 over libsvtav1.
+func TestWave4HardwareH264VAAPIPreferredOverSoftwareAV1AndHEVC(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("VA-API hardware backend is Linux-only")
+	}
+	facts := plannerToolchain()
+	facts.Identity = "wave4-vaapi-identity"
+	facts.Encoders["libsvtav1"] = true
+	facts.Encoders["libx265"] = true
+	facts.Encoders["libx264"] = true
+	facts.Decoders["av1"] = true
+	vaapiH264 := decoder.HardwareProbe{
+		Backend:        decoder.BackendVAAPI,
+		Available:      true,
+		Identity:       facts.Identity,
+		Device:         "/dev/dri/renderD128",
+		ScaleFilters:   true,
+		OutputEncoders: map[string]bool{"h264:8": true},
+		OutputQuality:  map[string]bool{"h264:8": true},
+		OutputCQPOnly:  map[string]bool{"h264:8": true},
+		DecodeCodecs:   map[string]bool{"h264:8": true, "hevc:8": true, "hevc:10": true},
+	}
+	loadProfile := func(name string) CapabilityDocument {
+		t.Helper()
+		var d CapabilityDocument
+		if err := json.Unmarshal(profileDocument(t, name), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	aac := SourceAudio{Index: 1, Codec: "aac", Channels: 2, StreamDetail: mediafacts.StreamDetail{SampleRate: 48000, BitRate: 192000}}
+	cases := []struct {
+		name        string
+		profile     string
+		stripCodecs []string
+		source      *DeliverySource
+		target      QualityTarget
+		wantToneMap bool
+	}{
+		{
+			name:    "chrome-4k-10bit-sdr-hevc",
+			profile: "chromium",
+			source: videoSource("mkv", "hevc", mediafacts.StreamDetail{
+				Profile: "Main 10", Level: 150, Width: 3840, Height: 2160, FrameRate: 23.976, BitDepth: 10, DynamicRange: mediafacts.RangeSDR,
+			}, aac),
+			target: QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+		},
+		{
+			name:        "roku-4k-hdr10-av1",
+			profile:     "roku_4k",
+			stripCodecs: []string{"av1"},
+			source: videoSource("mkv", "av1", mediafacts.StreamDetail{
+				Profile: "Main", Width: 3840, Height: 2160, FrameRate: 23.976, BitDepth: 10, DynamicRange: mediafacts.RangeHDR10,
+			}, aac),
+			target:      QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+			wantToneMap: true,
+		},
+		{
+			name:    "androidtv-1600p-10bit-hevc-downscale",
+			profile: "androidtv",
+			source: videoSource("mkv", "hevc", mediafacts.StreamDetail{
+				Profile: "Main 10", Level: 150, Width: 3840, Height: 1600, FrameRate: 23.976, BitDepth: 10, DynamicRange: mediafacts.RangeSDR,
+			}, aac),
+			target: QualityTarget{RungID: "1080p-high", MaxVideoHeight: 1080, MaxVideoBitrateBPS: 8_000_000, AllowHDR: true},
+		},
+		{
+			name:    "androidtv-720p-10bit-hevc",
+			profile: "androidtv",
+			source: videoSource("mkv", "hevc", mediafacts.StreamDetail{
+				Profile: "Main 10", Level: 120, Width: 1280, Height: 720, FrameRate: 23.976, BitDepth: 10, DynamicRange: mediafacts.RangeSDR,
+			}, aac),
+			target: QualityTarget{RungID: "720p-low", MaxVideoHeight: 720, MaxVideoBitrateBPS: 1_500_000, AllowHDR: true},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := loadProfile(tc.profile)
+			if len(tc.stripCodecs) > 0 && doc.Engines.Native != nil {
+				filtered := doc.Engines.Native.Video[:0]
+				for _, vc := range doc.Engines.Native.Video {
+					if !containsString(tc.stripCodecs, vc.Codec) {
+						filtered = append(filtered, vc)
+					}
+				}
+				doc.Engines.Native.Video = filtered
+			}
+			p, err := planDelivery(DeliveryInput{
+				Source:             tc.source,
+				Device:             &doc,
+				Server:             facts,
+				Hardware:           vaapiH264,
+				FMP4Output:         true,
+				Policy:             openPolicy(),
+				Target:             tc.target,
+				Config:             DefaultDeliveryConfiguration(),
+				TranscodingEnabled: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.VideoAction != "convert" || p.OutputVideoCodec != "h264" || p.OutputBitDepth != 8 || p.HardwareBackend != string(decoder.BackendVAAPI) {
+				t.Fatalf("expected hardware h264_vaapi 8-bit, got action=%s codec=%s depth=%d backend=%s reasons=%v",
+					p.VideoAction, p.OutputVideoCodec, p.OutputBitDepth, p.HardwareBackend, p.ReasonCodes)
+			}
+			if p.ToneMap != tc.wantToneMap {
+				t.Fatalf("ToneMap=%v want %v", p.ToneMap, tc.wantToneMap)
+			}
+			graph, err := p.conversionGraph(nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			videoArgs := strings.Join(graph.Video, " ")
+			if graph.Backend != decoder.BackendVAAPI || !strings.Contains(videoArgs, "-c:v h264_vaapi") {
+				t.Fatalf("expected h264_vaapi graph, got backend=%s video=%v", graph.Backend, graph.Video)
+			}
+		})
+	}
+	t.Run("software-fallback-chrome-prefers-libx264-over-libsvtav1", func(t *testing.T) {
+		doc := loadProfile("chromium")
+		source := videoSource("mkv", "hevc", mediafacts.StreamDetail{
+			Profile: "Main 10", Level: 150, Width: 1920, Height: 1080, FrameRate: 23.976, BitDepth: 10, DynamicRange: mediafacts.RangeSDR,
+		}, aac)
+		p, err := planDelivery(DeliveryInput{
+			Source:             source,
+			Device:             &doc,
+			Server:             facts,
+			Hardware:           decoder.HardwareProbe{},
+			FMP4Output:         true,
+			Policy:             openPolicy(),
+			Target:             QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+			Config:             DefaultDeliveryConfiguration(),
+			TranscodingEnabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.OutputVideoCodec != "h264" || p.HardwareBackend != string(decoder.BackendSoftware) {
+			t.Fatalf("expected software h264 (libx264), got codec=%s backend=%s", p.OutputVideoCodec, p.HardwareBackend)
+		}
+	})
+}

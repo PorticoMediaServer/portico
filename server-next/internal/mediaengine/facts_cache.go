@@ -350,7 +350,7 @@ func (e *Engine) refineVideoPlan(
 		if !facts.FrameHDRChecked && needsPrePlanFrameHDR(video) {
 			facts = e.observeToneMappingSourceFor(ctx, r.Version.FileID, path, place, remoteID, facts)
 			request.File.Streams = facts.Streams
-			plan, planErr = e.planWithHardware(ctx, tools, *request)
+			plan, planErr = e.planWithHardware(ctx, tools, request)
 		}
 		if planErr != nil {
 			return facts, plan, planErr
@@ -373,7 +373,7 @@ func (e *Engine) refineVideoPlan(
 		updated = true
 	}
 	if updated {
-		plan, planErr = e.planWithHardware(ctx, tools, *request)
+		plan, planErr = e.planWithHardware(ctx, tools, request)
 	}
 	return facts, plan, planErr
 }

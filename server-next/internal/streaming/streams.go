@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -368,6 +369,7 @@ func (s *Streams) commitSwap(st, old *stream, generation int) error {
 		delete(s.byGrant, old.grant)
 		s.replaced.record(old.grant, old.session, gen, s.clock())
 		h.signalLocked(old)
+		slog.Info("playback stream replaced", "session_id", st.session, "reason", "stream_replaced", "generation", gen, "mode", st.mode)
 	}
 	s.byGrant[st.grant] = st
 	s.bySession[st.session] = st
@@ -513,13 +515,15 @@ func (h *HLS) startIndexLocked(id string, positionSeconds float64) int {
 	if positionSeconds > 0 {
 		index = int(positionSeconds) / HLSSegmentSeconds
 	}
-	if timeline := h.timelines[id]; timeline != nil {
+	timeline := h.timelines[id]
+	if timeline != nil {
 		index = timeline.indexAt(positionSeconds)
 	}
-	if index < 0 || index >= HLSMaxSegments {
-		return 0
+	duration := 0.0
+	if s := h.streams[id]; s != nil {
+		duration = s.duration
 	}
-	return index
+	return clampStartIndex(index, duration, timeline)
 }
 
 // Stop ends a session's stream: its address stops working at once, its

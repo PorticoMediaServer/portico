@@ -92,10 +92,10 @@ type Engine struct {
 	remote    func(ctx context.Context, sourceID int64) (remote.Storage, time.Duration, error)
 	processes *processpool.Supervisor
 
-	mu       sync.Mutex
-	facts    lruCache[mediafacts.Facts]  // by path, size and modified time
-	inflight map[string]*sourceProbeCall // deduplicates concurrent cold ffprobe calls
-	discs    lruCache[*measuredDisc]     // a disc's main feature, by its index file's path, size and modified time
+	mu        sync.Mutex
+	facts     lruCache[mediafacts.Facts]  // by path, size and modified time
+	inflight  map[string]*sourceProbeCall // deduplicates concurrent cold ffprobe calls
+	discs     lruCache[*measuredDisc]     // a disc's main feature, by its index file's path, size and modified time
 	music     lruCache[*measuredMusic]    // the same, for the exact measurement of a music file
 	loudness  lruCache[*measuredLoudness] // background full-resolution loudness + Sweet Fade envelope
 	live      []measuredInput             // what was measured of each live channel's input
@@ -220,6 +220,7 @@ func (e *Engine) Qualities(version db.PlaybackVersion, kind db.ItemKind, network
 type planned struct {
 	plan    streaming.DeliveryPlan
 	request streaming.PlanRequest
+	version db.PlaybackVersion
 	path    string
 	place   db.FileOnDisk
 	// remoteID is the remote source the file is on, with path its path within the source, or
@@ -636,7 +637,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
 		}
 	}
-	plan, err := e.planWithHardwareClassified(ctx, tools, request)
+	plan, err := e.planWithHardwareClassified(ctx, tools, &request)
 	if err == nil && summaryOnly && plan.Strategy != streaming.DeliveryOriginal && !r.Preview && !isSTRM && disc == nil {
 		// Upgrade scanned audio summary facts to a full probe before starting HLS/ffmpeg
 		// so raw stream indices match even if the file carries an attached cover stream first.
@@ -651,7 +652,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 					return playback.Plan{}, &playback.Invalid{Field: "audio.trackId", Message: "This version has no such audio track."}
 				}
 			}
-			plan, err = e.planWithHardwareClassified(ctx, tools, request)
+			plan, err = e.planWithHardwareClassified(ctx, tools, &request)
 		}
 	}
 	if !isSTRM && disc == nil {
@@ -663,7 +664,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		// cannot play the title.
 		allowed := request
 		allowed.Settings.ConversionMode, allowed.TranscodingEnabled = "all", true
-		if _, would := e.planWithHardware(ctx, tools, allowed); would == nil {
+		if _, would := e.planWithHardware(ctx, tools, &allowed); would == nil {
 			err = streaming.ErrTranscodingDisabled
 		}
 	}
@@ -684,7 +685,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		}
 		if burn.picture && streaming.SubtitleNeedsBurnIn(device.Profile(plan.Engine), burn.kind, plan.Mode, subContainer, true) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
-			plan, err = e.planWithHardwareClassified(ctx, tools, request)
+			plan, err = e.planWithHardwareClassified(ctx, tools, &request)
 			if err == nil && !isSTRM && disc == nil {
 				facts, plan, err = e.refineVideoPlan(ctx, tools, r, &request, path, place, remoteID, facts, plan, err)
 			}
@@ -708,7 +709,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		VideoCodec: videoCodec, AudioCodec: audioCodec, Container: plan.OutputContainer,
 		BitrateKbps: (plan.VideoBitrateBPS + plan.AudioBitrateBPS) / 1000, Quality: q, Notice: notice,
 		Audio:  &playback.Decision{Action: action(plan.AudioAction), Reasons: plan.ReasonCodes, To: plan.OutputAudioCodec, Channels: plan.AudioChannels},
-		Detail: &planned{plan: plan, request: request, path: path, place: place, remoteID: remoteID, strmFileID: r.Version.FileID, parts: parts, disc: disc}}
+		Detail: &planned{plan: plan, request: request, version: r.Version, path: path, place: place, remoteID: remoteID, strmFileID: r.Version.FileID, parts: parts, disc: disc}}
 	if plan.Strategy == streaming.DeliveryOriginal {
 		out.Mode, out.Audio.Action = "direct", "direct"
 		out.Audio.Reasons, out.Audio.To = nil, ""

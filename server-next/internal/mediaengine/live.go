@@ -55,7 +55,7 @@ func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, 
 	}
 	request.Choice.AssetID, request.Choice.QualityID = "live", playback.QualityOriginal
 	applyLiveExclusions(&request, facts, r.ExcludedRoutes, r.FailureCode)
-	plan, err := e.planWithHardwareClassified(ctx, tools, request)
+	plan, err := e.planWithHardwareClassified(ctx, tools, &request)
 	switch {
 	case err != nil:
 		return nil, classifyPlanError(plan, err)

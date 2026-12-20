@@ -160,6 +160,7 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 	err := s.Streams().Ready(wait, sess.ID)
 	switch {
 	case err == nil:
+		s.syncSessionPlan(sess)
 		s.mu.Lock()
 		if sess.State == StateEnded {
 			endErr := endedSessionErrorLocked(sess)
@@ -173,6 +174,7 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 		s.mu.Unlock()
 		return snap, true, nil
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		s.syncSessionPlan(sess)
 		s.mu.Lock()
 		if sess.State == StateEnded {
 			endErr := endedSessionErrorLocked(sess)
@@ -316,6 +318,7 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 	err = s.Streams().Ready(wait, sess.ID)
 	switch {
 	case err == nil:
+		s.syncSessionPlan(sess)
 		s.mu.Lock()
 		if sess.State == StateEnded {
 			endErr := endedSessionErrorLocked(sess)
@@ -328,6 +331,7 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 		s.mu.Unlock()
 		return snap, true, nil
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		s.syncSessionPlan(sess)
 		s.mu.Lock()
 		if sess.State == StateEnded {
 			endErr := endedSessionErrorLocked(sess)
@@ -342,4 +346,33 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 		return Session{}, false, ctx.Err()
 	}
 	return Session{}, false, err
+}
+
+// planSyncer is implemented by stream engines whose producer can revise a stream's
+// delivery plan at startup or runtime (for example copy-timeline downgrade or software fallback).
+type planSyncer interface {
+	SyncPlan(sessionID string, current Plan) (Plan, bool)
+}
+
+func (s *Service) syncSessionPlan(sess *session) {
+	syncer, ok := s.Streams().(planSyncer)
+	if !ok || sess == nil {
+		return
+	}
+	s.mu.Lock()
+	if sess.State == StateEnded {
+		s.mu.Unlock()
+		return
+	}
+	id, gen, current := sess.ID, sess.Generation, sess.Plan
+	s.mu.Unlock()
+	updated, changed := syncer.SyncPlan(id, current)
+	if !changed {
+		return
+	}
+	s.mu.Lock()
+	if sess.State != StateEnded && sess.Generation == gen {
+		sess.Plan = updated
+	}
+	s.mu.Unlock()
 }

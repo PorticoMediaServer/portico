@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,6 +33,7 @@ func (s *Streams) ServeMedia(w http.ResponseWriter, r *http.Request, grant, file
 	}
 	st, err := s.grant(grant)
 	if err != nil {
+		logMediaError("", file, err)
 		mediaError(w, err)
 		return
 	}
@@ -43,6 +45,7 @@ func (s *Streams) ServeMedia(w http.ResponseWriter, r *http.Request, grant, file
 	}
 	if st.mode == "direct" {
 		if file != "original" && file != "" {
+			logMediaError(st.session, file, ErrHLSArtifactNotFound)
 			mediaError(w, ErrHLSArtifactNotFound)
 			return
 		}
@@ -51,6 +54,7 @@ func (s *Streams) ServeMedia(w http.ResponseWriter, r *http.Request, grant, file
 	}
 	f, err := s.hls.OpenFile(r.Context(), st.id, file)
 	if err != nil {
+		logMediaError(st.session, file, err)
 		mediaError(w, err)
 		return
 	}
@@ -244,4 +248,32 @@ func writeMediaError(w http.ResponseWriter, status int, code, message string, re
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
 		"code": code, "message": message, "retry": retry, "requestId": requestID,
 	}})
+}
+
+func logMediaError(sessionID, file string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return
+	}
+	var replaced *GrantReplacedError
+	switch {
+	case errors.As(err, &replaced):
+		slog.Info("media request rejected", "status", http.StatusGone, "code", "stream_replaced",
+			"session_id", replaced.SessionID, "generation", replaced.NewGeneration, "file", file)
+	case errors.Is(err, ErrSegmentPreparing), errors.Is(err, ErrHLSArtifactUnavailable):
+		slog.Info("media request retryable", "status", http.StatusServiceUnavailable, "code", "segment_preparing",
+			"session_id", sessionID, "file", file)
+	case errors.Is(err, ErrConversionSpace):
+		slog.Warn("media request failed", "status", http.StatusServiceUnavailable, "code", "conversion_storage_full",
+			"session_id", sessionID, "file", file)
+	case errors.Is(err, ErrAudioRenditionUnavailable):
+		slog.Warn("media request failed", "status", http.StatusUnprocessableEntity, "code", "audio_rendition_unavailable",
+			"session_id", sessionID, "file", file)
+	case errors.Is(err, ErrGrantEnded), errors.Is(err, ErrHLSArtifactNotFound), errors.Is(err, ErrSourceUnavailable),
+		errors.Is(err, ErrSourceChanged), errors.Is(err, os.ErrNotExist):
+		slog.Info("media request not found", "status", http.StatusNotFound, "code", "not_found",
+			"session_id", sessionID, "file", file)
+	default:
+		slog.Warn("media request failed", "status", http.StatusInternalServerError, "code", "media_conversion_failed",
+			"session_id", sessionID, "file", file, "error", err)
+	}
 }

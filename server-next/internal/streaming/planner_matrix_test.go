@@ -210,7 +210,7 @@ func TestPlannerOutputDeviceSourceMatrix(t *testing.T) {
 			"video_conversion/h264/flac/2/sdr/native",
 			"video_conversion/h264/flac/2/sdr/native",
 			"video_conversion/h264/aac/2/sdr/native",
-			"video_conversion/av1/aac/2/sdr/native/10bit",
+			"video_conversion/h264/aac/2/sdr/native/8bit",
 			"video_conversion/h264/aac/2/sdr/native",
 		},
 		"Safari": {
@@ -301,7 +301,7 @@ func TestPlannerOutputDeviceSourceMatrix(t *testing.T) {
 			"video_conversion/h264/flac/2/sdr/native",
 			"video_conversion/h264/flac/2/sdr/native",
 			"video_conversion/h264/aac/2/sdr/native",
-			"video_conversion/av1/aac/2/sdr/native/10bit",
+			"video_conversion/h264/aac/2/sdr/native/8bit",
 			"video_conversion/h264/aac/2/sdr/native",
 		},
 	}

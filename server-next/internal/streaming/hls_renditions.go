@@ -459,27 +459,36 @@ func hlsMasterManifest(p *DeliveryPlan) []byte {
 		}
 	}
 	videoRate := p.VideoBitrateBPS
-	if videoRate == 0 && p.Trace != nil {
-		videoRate = int(p.Trace.BitRate)
-	}
-	if videoRate <= 0 {
-		videoRate = 8_000_000
-	}
-	peak := videoRate + max(audioRate, 192000)
-	average := peak
-	if p.VideoAction == "convert" && p.ConversionTarget != nil && p.ConversionTarget.RateControl == "quality" && p.ConversionTarget.VideoBitrateBPS == 0 {
+	var peak, average int
+	if p.VideoAction == "convert" {
 		_, h := convertedDimensions(*p)
 		if h <= 0 {
 			h = 1080
 		}
 		codecRate := decoder.CodecVideoBitrate(p.OutputVideoCodec, h)
-		peakVideo := min(max(videoRate, codecRate)*3/2, max(codecRate*2, 20_000_000))
-		if h <= 1080 {
-			peakVideo = min(peakVideo, 25_000_000)
-		} else {
-			peakVideo = min(peakVideo, 50_000_000)
+		if videoRate <= 0 {
+			videoRate = codecRate
 		}
-		peak = peakVideo + max(audioRate, 192000)
+		average = videoRate + max(audioRate, 192000)
+		peak = average
+		if p.ConversionTarget != nil && p.ConversionTarget.RateControl == "quality" && p.ConversionTarget.VideoBitrateBPS == 0 {
+			peakVideo := min(max(videoRate, codecRate)*3/2, max(codecRate*2, 20_000_000))
+			if h <= 1080 {
+				peakVideo = min(peakVideo, 25_000_000)
+			} else {
+				peakVideo = min(peakVideo, 50_000_000)
+			}
+			peak = max(peakVideo, videoRate) + max(audioRate, 192000)
+		}
+	} else {
+		if videoRate == 0 && p.Trace != nil {
+			videoRate = int(p.Trace.BitRate)
+		}
+		if videoRate <= 0 {
+			videoRate = 8_000_000
+		}
+		peak = videoRate + max(audioRate, 192000)
+		average = peak
 	}
 	fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,AVERAGE-BANDWIDTH=%d", peak, average)
 	if completeCodecs && len(codecs) > 0 {

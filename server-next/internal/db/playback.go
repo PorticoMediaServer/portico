@@ -712,8 +712,26 @@ func (w *stateWriter) saveProgress(sample Progress, prefs map[string]string) (fi
 		if err := w.playedThrough(sample, id); err != nil {
 			return false, err
 		}
-		if n, _ := res.RowsAffected(); n == 0 || paused {
-			// Already counted; or history is paused, and the play is the owner's record only.
+		if paused {
+			// History is paused, and the play is the owner's record only.
+			return true, nil
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// Already counted in play_history. Do not undo a deliberate "Mark Unwatched"
+			// (played = 0) made during credits, and do not double-increment play_count,
+			// but ALWAYS clear any stale non-zero position_ms when played = 1.
+			if kind != KindTrack && resumeAt.Valid {
+				at := w.now - max(ago, 0).Milliseconds()
+				cleared, clearErr := w.exec(`UPDATE user_item_state SET position_ms = NULL, position_at = max(ifnull(position_at, 0), ?3), updated_at = ?4
+					WHERE profile_id = ?1 AND item_id = ?2 AND played = 1 AND position_ms IS NOT NULL`,
+					w.viewer.ProfileID, id, at, w.now)
+				if clearErr != nil {
+					return false, clearErr
+				}
+				if clearedRows, _ := cleared.RowsAffected(); clearedRows > 0 {
+					return true, appendChange(w.tx, Change{At: w.now, Topic: TopicState, Op: OpUpdated, RefID: id, ProfileID: w.viewer.ProfileID})
+				}
+			}
 			return true, nil
 		}
 		if kind != KindTrack {

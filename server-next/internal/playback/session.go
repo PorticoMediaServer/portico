@@ -122,8 +122,8 @@ type Session struct {
 	order       int64
 	LeaseUntil  time.Time
 	pausedSince time.Time
-	End     *End
-	endedAt time.Time
+	End         *End
+	endedAt     time.Time
 	// Completed is true once this session crossed the watched/completion threshold.
 	Completed bool
 	// Command is the latest thing another of the account's devices asked this session's device
@@ -199,6 +199,11 @@ type session struct {
 	startCaller    Caller
 	startReplanned bool
 	startErr       error
+	// endedReported tracks that the client reported StateEnded (natural EOF) so the
+	// session transitions out of "playing" and stale pre-seek/pre-EOF reports cannot
+	// regress position_ms back to a resume point.
+	endedReported   bool
+	endedReportedAt time.Time
 	// pendingReplace counts concurrent same-device starts that have not yet admitted their
 	// stream and will end this session once they do.
 	pendingReplace int
@@ -362,6 +367,7 @@ func (s *Service) owned(id string, v db.Viewer, signInID int64) (*session, error
 }
 
 func (s *Service) snapshot(sess *session) Session {
+	s.syncSessionPlan(sess)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return sess.Session
@@ -421,6 +427,7 @@ func (s *Service) Report(ctx context.Context, id string, v db.Viewer, signInID i
 	if err != nil {
 		return Session{}, err
 	}
+	s.syncSessionPlan(sess)
 	now := s.now()
 	s.mu.Lock()
 	if sess.State == StateEnded {
@@ -450,6 +457,17 @@ func (s *Service) Report(ctx context.Context, id string, v db.Viewer, signInID i
 		s.Save(ctx, db.User, id)
 		return out, nil
 	}
+	// Guard against out-of-order / stale pre-EOF progress reports arriving right after
+	// natural EOF (StateEnded) and overwriting the completed position with an earlier spot.
+	if sess.endedReported && r.State != StateEnded {
+		if r.State != StatePlaying || (r.PositionMs < sess.PositionMs && r.PlayedMs <= sess.playedMs && now.Sub(sess.endedReportedAt) < 5*time.Second) {
+			sess.LeaseUntil = now.Add(lease)
+			out := sess.Session
+			s.mu.Unlock()
+			return out, nil
+		}
+		sess.endedReported = false
+	}
 	// A jump is a position that is not where playing on from the last sample would be.
 	expected := sess.PositionMs
 	if sess.State == StatePlaying && sess.BufferingSince.IsZero() && !sess.sampleAt.IsZero() {
@@ -457,9 +475,19 @@ func (s *Service) Report(ctx context.Context, id string, v db.Viewer, signInID i
 	}
 	jumped := !sess.sampleAt.IsZero() && abs(r.PositionMs-expected) > 2*reportPlaying.Milliseconds()
 	state := sess.State
+	pos := r.PositionMs
 	switch r.State {
 	case StatePaused:
 		state = StatePaused
+	case StateEnded:
+		// Transition out of "playing" while the viewer sits on the Finished screen
+		// so active-session dashboards do not report a finished session as playing.
+		state = StatePaused
+		sess.endedReported = true
+		sess.endedReportedAt = now
+		if pos <= 0 && sess.PositionMs > 0 {
+			pos = sess.PositionMs
+		}
 	case StatePlaying:
 		state = StatePlaying
 	}
@@ -476,7 +504,7 @@ func (s *Service) Report(ctx context.Context, id string, v db.Viewer, signInID i
 		s.changedLocked(sess)
 	}
 	s.setStateLocked(sess, state, now)
-	s.sampleLocked(sess, r.PositionMs, r.PlayedMs, now)
+	s.sampleLocked(sess, pos, r.PlayedMs, now)
 	sess.LeaseUntil = now.Add(lease)
 	out := sess.Session
 	s.mu.Unlock()
@@ -637,7 +665,11 @@ func (s *Service) Stop(ctx context.Context, id string, userID, signInID int64, p
 		reason = EndStoppedElsewhere
 	}
 	if own && positionMs != nil {
-		s.sampleLocked(sess, *positionMs, sess.playedMs, s.now())
+		pos := *positionMs
+		if sess.endedReported && pos < sess.PositionMs {
+			pos = sess.PositionMs
+		}
+		s.sampleLocked(sess, pos, sess.playedMs, s.now())
 	}
 	s.endLocked(sess, reason, "")
 	s.mu.Unlock()
@@ -680,6 +712,12 @@ func (s *Service) endLocked(sess *session, reason, message string) {
 func (s *Service) endLockedWithCode(sess *session, reason, code, message string) {
 	sess.State, sess.End, sess.endedAt = StateEnded, &End{Reason: reason, Code: code, Message: message}, s.now()
 	s.changedLocked(sess)
+	switch reason {
+	case EndFailed, EndTerminated, EndLeaseExpired:
+		slog.Warn("playback session ended", "session_id", sess.ID, "reason", reason, "code", code, "generation", sess.Generation, "item_id", sess.Item.PublicID)
+	default:
+		slog.Info("playback session ended", "session_id", sess.ID, "reason", reason, "generation", sess.Generation, "item_id", sess.Item.PublicID)
+	}
 }
 
 // tellEnded delivers StateEnded once, after final progress has been saved so Completed is accurate.

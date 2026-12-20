@@ -311,7 +311,7 @@ func TestTestHardwareReconcilesDriftedToolchainIdentity(t *testing.T) {
 		FragmentedOutput:   true,
 		Choice:             streaming.Choice{AssetID: "test-1080p", QualityID: "720p-high", Limit: true, MaxVideoHeight: 720, MaxVideoBitrateBPS: 3_000_000},
 	}
-	plan, err := e.planWithHardware(ctx, tools, req)
+	plan, err := e.planWithHardware(ctx, tools, &req)
 	if err != nil {
 		t.Fatalf("planWithHardware failed: %v", err)
 	}
