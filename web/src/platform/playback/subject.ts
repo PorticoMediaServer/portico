@@ -1,4 +1,5 @@
 import type {ContentEntry} from '@core/library-content.ts';
+import type {ImageMetaMap} from '@core/image-meta.ts';
 import type {CardSubject, PlaybackSubject} from '@core/presentation/kit-model/index.ts';
 import type {ItemResponse} from '@core/media-item.ts';
 
@@ -37,9 +38,9 @@ export function queueEntrySubject(entry: Readonly<{itemId: string; kind: string;
 }
 
 /** O-159: the pressed card's own facts for the starting dock; undefined when it can't name one. */
-export function entryStartDisplay(entry: ContentEntry): Readonly<{subject: PlaybackSubject; posterUrl?: string}> | undefined {
+export function entryStartDisplay(entry: ContentEntry): Readonly<{subject: PlaybackSubject; posterUrl?: string; backdropUrl?: string; imageMeta?: ImageMetaMap}> | undefined {
   try {
     const posterUrl = entry.posterUrl ?? entry.backdropUrl;
-    return {subject: entrySubject(entry), ...(posterUrl ? {posterUrl} : {})};
+    return {subject: entrySubject(entry), ...(posterUrl ? {posterUrl} : {}), ...(entry.backdropUrl ? {backdropUrl: entry.backdropUrl} : {}), ...(entry.imageMeta ? {imageMeta: entry.imageMeta} : {})};
   } catch {return undefined;}
 }

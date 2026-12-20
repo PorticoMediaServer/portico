@@ -26,6 +26,7 @@ import * as controlModel from '../../src-next/kit/controls/control-model.ts';
 import * as captionMetrics from '../../src-next/kit/cards/caption-metrics.ts';
 import * as touchFocus from '../../src-next/kit/controls/touch-focus.ts';
 import * as playbackWaitingRule from '../../../../packages/client-core/src/presentation/playback-waiting.ts';
+import * as imageMetaModule from '../../../../packages/client-core/src/image-meta.ts';
 import * as listEdgesModule from '../../src-next/kit/layout/list-edges.ts';
 import * as layoutModelModule from '../../src-next/kit/layout/model.ts';
 import * as cinematicModule from '../../src-next/kit/layout/cinematic.ts';
@@ -156,6 +157,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   // The player's waiting line draws as a named element; its own tests render it. Its rule is the shared real module.
   : /(^|\/)kit\/states\/PlaybackWaiting$/.test(source) ? {PlaybackWaiting: 'PlaybackWaiting'}
   : /client-core\/src\/presentation\/playback-waiting(\.ts)?$/.test(source) ? playbackWaitingRule
+  : /client-core\/src\/image-meta(\.ts)?$/.test(source) ? imageMetaModule
   // Which ends of a list continue is plain arithmetic: the real module.
   : /(^|\/)kit\/layout\/list-edges$|^\.\/list-edges$/.test(source) ? listEdgesModule
   : /(^|\/)kit\/layout\/model(?:\.ts)?$|^\.\.\/layout\/model(?:\.ts)?$/.test(source) ? layoutModelModule

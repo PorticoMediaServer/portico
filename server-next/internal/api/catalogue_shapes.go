@@ -182,10 +182,12 @@ func (req ItemQueryRequest) query() (db.ItemQuery, error) {
 type FilmCollection = db.FilmCollection
 
 // ImageMeta describes the stored large-tier pixel dimensions of one artwork role so clients
-// can compute exact aspect ratios before an image finishes decoding.
+// can compute exact aspect ratios before an image finishes decoding, and marks server-generated
+// editorial placeholder cards so clients never expand them into full-screen backdrops.
 type ImageMeta struct {
-	Width  int `json:"width"`
-	Height int `json:"height"`
+	Width     int  `json:"width"`
+	Height    int  `json:"height"`
+	Generated bool `json:"generated,omitempty"`
 }
 
 // Item is anything a person can browse. Credits are the first of the cast and crew on
@@ -672,10 +674,11 @@ func (s *Server) itemImageMeta(images []db.Image) map[string]ImageMeta {
 }
 
 func (s *Server) itemShape(it db.Item) Item {
+	images, imageMeta := s.itemImagesAndMeta(it)
 	out := Item{ID: it.PublicID, Kind: it.Kind.String(), Title: it.Title, Year: it.Year, ReleaseDate: it.ReleaseDate,
 		ParentID: it.ParentPublicID, RootID: it.RootPublicID, RootTitle: it.RootTitle, Index: it.IndexNumber, ParentIndex: it.ParentIndex,
-		DurationMs: it.DurationMS, ContentRating: it.ContentRating, AddedAt: timeString(it.AddedAt), Images: s.itemImages(it),
-		ImageMeta: s.itemImageMeta(it.Images), State: stateShape(it.State), LibraryID: it.LibraryID}
+		DurationMs: it.DurationMS, ContentRating: it.ContentRating, AddedAt: timeString(it.AddedAt), Images: images,
+		ImageMeta: imageMeta, State: stateShape(it.State), LibraryID: it.LibraryID}
 	out.DateBased = datedEpisode(it)
 	if c := it.Chapter; c != nil {
 		out.Chapter = &ItemChapter{Number: c.Number, Title: c.Title, StartMs: c.StartMS, EndMs: c.EndMS}

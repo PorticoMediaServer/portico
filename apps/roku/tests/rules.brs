@@ -497,6 +497,14 @@ sub main()
         pageArt({title: "Dune", kind: "movie", images: {poster: "/v1/images/dune"}})
     ], ["square|/v1/images/hp", "square|/v1/images/kob", "poster|/v1/images/dune"])
 
+    ' Server-generated placeholder cards never become backdrops: pageArt returns "" for default Portico backdrop
+    same("pageArt skips generated placeholders", [
+        pageArt({title: "Timecode", kind: "movie", images: {poster: "/v1/images/fb1"}, imageMeta: {poster: {width: 800, height: 1200, generated: true}}}),
+        pageArt({title: "Pilot", kind: "episode", images: {thumb: "/v1/images/fb2"}, imageMeta: {thumb: {width: 1280, height: 720, generated: true}}}),
+        pageArt({title: "Morning Tide", kind: "audiobook", images: {cover: "/v1/images/fb3"}, imageMeta: {cover: {width: 960, height: 960, generated: true}}}),
+        pageArt({title: "Real Backdrop", kind: "movie", images: {poster: "/v1/images/fb4", backdrop: "/v1/images/real"}, imageMeta: {poster: {width: 800, height: 1200, generated: true}, backdrop: {width: 1920, height: 1080}}})
+    ], ["", "", "", "/v1/images/real"])
+
     print "PASSED " + m.passed.toStr() + " FAILED " + m.failed.toStr()
 end sub
 

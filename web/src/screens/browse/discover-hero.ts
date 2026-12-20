@@ -1,5 +1,6 @@
 import {defaultI18n, type I18n} from '@i18n';
 import type {ContentEntry, ContentSection} from '@core/library-content.ts';
+import {realArtworkUrl} from '@core/image-meta.ts';
 import {continueBookFacts} from '@core/presentation/continue-books.ts';
 import {homeTitleFactParts} from '@core/presentation/home-spotlight.ts';
 import {cardText, titleFactParts, type FactPart, type TextEnvironment} from '@portico/client-core/kit-model';
@@ -73,8 +74,8 @@ function pickSpotlight(sections: readonly ContentSection[]): Readonly<{section: 
     }
     return undefined;
   };
-  return findMatch(entry => !!(entry.backdropUrl || entry.stillUrl))
-    ?? findMatch(entry => !!entry.posterUrl)
+  return findMatch(entry => !!(realArtworkUrl(entry, 'backdrop') || realArtworkUrl(entry, 'still')))
+    ?? findMatch(entry => !!realArtworkUrl(entry, 'poster'))
     ?? findMatch(() => true);
 }
 
@@ -106,7 +107,8 @@ export function selectDiscoverHero(
   const playLabel = episodeNumbered
     ? t(resume ? 'next.home.resumeEpisode' : 'next.home.playEpisode', {season: entry.seasonNumber!, episode: entry.episodeNumber!})
     : t(resume ? 'next.controls.resume' : 'next.controls.play');
-  const backdropUrl = entry.backdropUrl ?? entry.stillUrl;
+  const backdropUrl = realArtworkUrl(entry, 'backdrop') ?? realArtworkUrl(entry, 'still');
+  const posterUrl = realArtworkUrl(entry, 'poster');
   const logoDimensions = entry.imageMeta?.logo;
   const coverShape: 'poster' | 'square' = squareKinds.has(entry.kind) || libraryKind === 'music' || libraryKind === 'audiobook' ? 'square' : 'poster';
   return {
@@ -122,7 +124,7 @@ export function selectDiscoverHero(
     facts: heroFactsFor(entry, env, progress !== undefined),
     ...(progress !== undefined ? {progress} : {}),
     ...(remaining ? {remaining} : {}),
-    artwork: {...(backdropUrl ? {backdropUrl} : {}), ...(entry.posterUrl ? {posterUrl: entry.posterUrl} : {}), ...(entry.logoUrl ? {logoUrl: entry.logoUrl} : {})},
+    artwork: {...(backdropUrl ? {backdropUrl} : {}), ...(posterUrl ? {posterUrl} : {}), ...(entry.logoUrl ? {logoUrl: entry.logoUrl} : {}), ...(entry.imageMeta ? {imageMeta: entry.imageMeta} : {})},
     coverShape,
     resume,
     playLabel,

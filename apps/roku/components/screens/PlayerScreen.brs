@@ -2789,7 +2789,7 @@ sub showFinished()
     busy(invalid)
     hideAll()
     item = m.top.item
-    art = pick(item.images, ["backdrop", "still"])
+    art = pickReal(item, ["backdrop", "still"])
     m.top.findNode("finArt").uri = imageUrl(art, 1280, 720)
     m.top.findNode("finTitle").text = item.title
     meta = []

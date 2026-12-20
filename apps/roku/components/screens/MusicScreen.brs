@@ -127,7 +127,8 @@ sub onDetail(event as object)
         if d.year <> invalid then parts.push(d.year.toStr())
         m.cover = pick(d.images, ["cover", "poster"])
         m.top.findNode("cover").uri = imageUrl(m.cover, m.f.cover, m.f.cover)
-        if m.cover <> "" then m.top.art = "glow|" + m.cover
+        glow = pickReal(d, ["cover", "poster"])
+        if glow <> "" then m.top.art = "glow|" + glow
         api("GET", "/v1/items/" + d.id + "/related", invalid, "onRelatedRead", {id: d.id})
     end if
     m.detail = d
@@ -208,7 +209,7 @@ sub onAlbums(event as object)
             poster.height = tile.h
             poster.uri = imageUrl(pick(m.albumItems[tile.index].images, ["cover", "poster"]), tw, th)
         end for
-        art = pick(m.albumItems[0].images, ["cover", "poster"])
+        art = pickReal(m.albumItems[0], ["cover", "poster"])
         if art <> "" then m.top.art = "glow|" + art
     end if
 end sub

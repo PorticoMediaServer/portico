@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObje
 import type {View} from 'react-native';
 import type {NativeStartArtworkOffer} from '../../../platform/playback/start-presentation';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import type {WorkspaceSeason} from '../../../../../../packages/client-core/src/show-workspace';
 import {cardText, episodeLabel, titleFactParts, type FactPart} from '../../../../../../packages/client-core/src/presentation/kit-model';
 import {durationText} from '../../../../../../packages/client-core/src/presentation/kit-model/text';
@@ -115,9 +116,9 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
   const [peopleOpen, setPeopleOpen] = useState(false);
   useEffect(() => () => removal.current?.abort(), []);
   const title = workspace?.show.title ?? entry.displayTitle ?? detail?.item.title ?? entry.title;
-  const backdrop = workspace?.show.backdropUrl ?? detail?.item.backdropUrl ?? entry.backdropUrl
-    ?? detail?.item.stillUrl ?? entry.stillUrl
-    ?? workspace?.show.posterUrl ?? detail?.item.posterUrl ?? entry.posterUrl;
+  const backdrop = realArtworkUrl(workspace?.show, 'backdrop') ?? realArtworkUrl(detail?.item, 'backdrop') ?? realArtworkUrl(entry, 'backdrop')
+    ?? realArtworkUrl(detail?.item, 'still') ?? realArtworkUrl(entry, 'still')
+    ?? realArtworkUrl(workspace?.show, 'poster') ?? realArtworkUrl(detail?.item, 'poster') ?? realArtworkUrl(entry, 'poster');
   const logoUrl = workspace?.show.logoUrl ?? extractLogoUrl(detail?.item) ?? extractLogoUrl(entry);
   const logoDimensions = extractLogoDimensions(workspace?.show) ?? extractLogoDimensions(detail?.item) ?? extractLogoDimensions(entry);
   const logo = logoUrl ? props.artwork(logoUrl) : undefined;

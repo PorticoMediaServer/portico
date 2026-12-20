@@ -131,7 +131,8 @@ sub onBook(event as object)
     m.book = book
     cover = pick(book.images, ["cover", "poster"])
     m.top.findNode("cover").uri = imageUrl(cover, m.f.cover, m.f.cover)
-    if cover <> invalid and cover <> "" then m.top.art = "glow|" + cover
+    glow = pickReal(book, ["cover", "poster"])
+    if glow <> "" then m.top.art = "glow|" + glow
     m.author = invalid
     narrator = ""
     if book.credits <> invalid
@@ -224,7 +225,8 @@ sub onBooks(event as object)
     if books.count() > 0
         first = pick(books[0].images, ["cover", "poster"])
         m.top.findNode("cover").uri = imageUrl(first, m.f.group, m.f.group)
-        if first <> invalid and first <> "" then m.top.art = "glow|" + first
+        glow = pickReal(books[0], ["cover", "poster"])
+        if glow <> "" then m.top.art = "glow|" + glow
     end if
     if m.top.item.kind = "author" then drawDisc(books)
     m.resume = resume

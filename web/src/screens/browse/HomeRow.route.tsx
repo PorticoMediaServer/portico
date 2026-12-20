@@ -3,6 +3,7 @@ import {entryStartDisplay} from '../../platform/playback/subject';
 import {useLocation, useParams, useSearch} from '@tanstack/react-router';
 import {defaultI18n} from '@i18n';
 import {fetchHomeRow, type HomeRow} from '@core/home.ts';
+import {realArtworkUrl} from '@core/image-meta.ts';
 import {hasHomeRowQueue, homeRowDefaultSort as bestMatch, homeRowPivot, homeRowSource} from '@core/home-row-browse.ts';
 import {defineWebScreen} from '../../route-registry';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
@@ -92,7 +93,7 @@ function CommittedHomeRow({captured, context, row, owner, controller, routed, pr
     if (appearance.showBackdrops === false || !page.total) return undefined;
     const seen = new Set<string>(), sources: AmbientArtSource[] = [];
     for (const member of controller.collection.residentItems()) {
-      const url = member.entry.posterUrl;
+      const url = realArtworkUrl(member.entry, 'poster');
       if (!url || seen.has(url)) continue;
       seen.add(url);
       const source = context.artwork.ambient(url, {group: 'home-row', order: sources.length});

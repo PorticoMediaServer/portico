@@ -1,5 +1,6 @@
 import type {ContentEntry} from '../library-content.ts';
 import type {HomeDocument, HomeRow} from '../home.ts';
+import {realArtworkUrl} from '../image-meta.ts';
 import type {MessageId, MessageValues} from '../../../i18n/src/index.ts';
 import {continueTitle, episodeCode} from './card-caption.ts';
 
@@ -66,7 +67,7 @@ export function homeHero(document: HomeDocument | undefined, t: Translate, optio
     meta: meta || undefined,
     progress,
     playLabel: remaining ? t('entry.resumeRemaining', {remaining}) : t(progress > 0 ? 'entry.resume' : 'action.play'),
-    art: entry.backdropUrl ? 'backdrop' : 'cover',
+    art: realArtworkUrl(entry, 'backdrop') ? 'backdrop' : 'cover',
     coverShape: SQUARE.has(entry.kind) ? 'square' : 'poster',
   });
 }

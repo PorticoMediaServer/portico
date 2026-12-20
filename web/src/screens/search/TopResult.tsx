@@ -1,5 +1,6 @@
 import {useEffect, useSyncExternalStore} from 'react';
 import {preferenceValue} from '@core/preferences.ts';
+import {realArtworkUrl} from '@core/image-meta.ts';
 import type {SearchEntry} from '@core/search.ts';
 import type {TopSearchResult} from '@core/presentation/search-model.ts';
 import {topResultKindLabel} from '@core/presentation/search-model.ts';
@@ -48,7 +49,7 @@ export function TopResult({binding, result, fallbackArtwork, compact, onOpen}: {
   const movie = entry.kind === 'movie' && titleState.data?.item.id === entry.id && titleState.phase === 'ready' ? titleState.data : undefined;
   const series = entry.kind === 'show' && showState.data?.show.id === entry.id && showState.phase === 'ready' ? showState.data : undefined;
   const media = 'libraryId' in entry ? entry : undefined;
-  const source = media?.backdropUrl || series?.show.backdropUrl || movie?.item.backdropUrl || entry.posterUrl || fallbackArtwork;
+  const source = realArtworkUrl(media, 'backdrop') || realArtworkUrl(series?.show, 'backdrop') || realArtworkUrl(movie?.item, 'backdrop') || (media ? realArtworkUrl(media, 'poster') : entry.posterUrl) || fallbackArtwork;
   const facts = titlePageFacts(movie ? {year: movie.item.year, durationSeconds: movie.item.duration, genres: movie.metadata.genres.map(value => value.name), contentRating: movie.facts?.contentRating}
     : series ? {year: series.show.year, seasonCount: series.seasonTotalCount, genres: series.show.genres}
       : media ? {year: media.year, seasonCount: media.seasonCount, genres: media.genres, artist: media.artist?.name, author: media.author, durationSeconds: media.duration} : {}, environment);

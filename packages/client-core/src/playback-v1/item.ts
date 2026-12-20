@@ -1,11 +1,12 @@
 import type {Item} from '../../../contracts/src/next/api.ts';
+import {imageMetaFromItem, type ImageMetaMap} from '../image-meta.ts';
 import type {CardSubject, PlaybackSubject} from '../presentation/kit-model/facts.ts';
 import {callServer, type ServerRequester} from '../query/server-api.ts';
 
 /** What the player needs to know about the title it plays, from `GET /v1/items/{id}`. */
 export type PlaybackItem = Readonly<{
   id: string; libraryId: string; title: string; available: boolean;
-  posterUrl?: string; backdropUrl?: string;
+  posterUrl?: string; backdropUrl?: string; imageMeta?: ImageMetaMap;
   /** What the player screen and the dock name. */
   subject: PlaybackSubject;
   /** An episode's show and season. */
@@ -33,8 +34,10 @@ export function playbackItem(item: Item): PlaybackItem {
     ...(episode && item.root ? {show: {id: item.root.id, title: item.root.title}} : {}),
     ...(episode && item.index !== undefined ? {episode: item.parentIndex === 0 ? {mode: 'special' as const} : {mode: 'seasonal' as const, season: item.parentIndex, episode: item.index}} : {})};
   const poster = item.images?.poster ?? item.images?.cover ?? item.images?.thumb;
+  const imageMeta = imageMetaFromItem(item.imageMeta, item.kind, item.images);
   return Object.freeze({id: item.id, libraryId: item.libraryId, title: item.title, available: item.available !== false,
     ...(poster ? {posterUrl: poster} : {}), ...(item.images?.backdrop ? {backdropUrl: item.images.backdrop} : {}),
+    ...(imageMeta ? {imageMeta} : {}),
     subject: Object.freeze({kind: kind.subject, item: Object.freeze(card)}) as PlaybackSubject,
     ...(episode && item.root ? {showId: item.root.id} : {}), ...(episode && item.parent ? {seasonId: item.parent.id} : {})});
 }

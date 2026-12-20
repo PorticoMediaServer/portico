@@ -97,6 +97,10 @@ func TestItemsAndPeopleServeEditorialFallbackArtwork(t *testing.T) {
 		if it.Images["backdrop"] != "" || it.Images["logo"] != "" {
 			t.Fatalf("%s: fallback populated non-primary artwork: %v", tc.libKind, it.Images)
 		}
+		wantMeta := ImageMeta{Width: tc.largeW, Height: tc.largeH, Generated: true}
+		if got := it.ImageMeta[tc.role]; got != wantMeta {
+			t.Fatalf("%s: imageMeta[%s]=%+v; want %+v", tc.libKind, tc.role, got, wantMeta)
+		}
 		if tc.libKind == db.LibraryMovies {
 			movieID, movieFallbackURL = it.ID, addr
 		}
@@ -143,6 +147,9 @@ func TestItemsAndPeopleServeEditorialFallbackArtwork(t *testing.T) {
 	if ep.Images["poster"] != "" || !s.isFallbackAddress(ep.Images["thumb"]) {
 		t.Fatalf("episode images: %v; want landscape fallback thumb only", ep.Images)
 	}
+	if got := ep.ImageMeta["thumb"]; got != (ImageMeta{Width: 1280, Height: 720, Generated: true}) {
+		t.Fatalf("episode fallback imageMeta[thumb]=%+v; want 1280x720 generated=true", got)
+	}
 	epRes := fetch(ep.Images["thumb"] + "?size=small")
 	epCfg, _, err := image.DecodeConfig(bytes.NewReader(epRes.Body.Bytes()))
 	if epRes.Code != 200 || err != nil || epCfg.Width != 640 || epCfg.Height != 360 {
@@ -165,5 +172,8 @@ func TestItemsAndPeopleServeEditorialFallbackArtwork(t *testing.T) {
 	after := get[Item](t, s, owner, "/v1/items/"+movieID)
 	if after.Images["poster"] != "/v1/images/"+realHash || s.isFallbackAddress(after.Images["poster"]) {
 		t.Fatalf("real artwork did not replace fallback: %v", after.Images)
+	}
+	if got := after.ImageMeta["poster"]; got != (ImageMeta{Width: 600, Height: 900}) {
+		t.Fatalf("real artwork imageMeta[poster]=%+v; want 600x900 generated=false", got)
 	}
 }

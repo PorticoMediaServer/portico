@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {LibraryContentService, type ContentEntry, type LibraryContentSnapshot} from '@core/library-content.ts';
+import {realArtworkUrl} from '@core/image-meta.ts';
 import type {FactPart} from '@core/presentation/kit-model';
 import {durationText} from '@core/presentation/kit-model/text.ts';
 import {defaultI18n} from '@i18n';
@@ -109,7 +110,7 @@ export function CollectionScreen({context, libraryId, collectionId, onOpen, onBa
   const playAll = context.effects.playCollection, anyPlayable = films.some(playable);
   const actions: TitleAction[] = playAll ? [{icon: 'i-shuffle', label: t('title.shuffle'), labelled: true, disabled: !anyPlayable,
     onPress: () => runScreenCommand(context, () => playAll(collectionId, true, life.signal(), current))}] : [];
-  const backdrop = collection.backdropUrl ?? films.find(film => film.backdropUrl)?.backdropUrl;
+  const backdrop = realArtworkUrl(collection, 'backdrop') ?? films.map(film => realArtworkUrl(film, 'backdrop')).find(Boolean);
   return <><TitleFrame back={back}
     art={backdrop ? <AmbientArt treatment="title" fetchPriority="high" source={context.artwork.ambient(backdrop)} foreground={context.artwork.foreground(backdrop, phone ? 800 : 1920, 16 / 9, {priority: 'high'})} /> : undefined}
     kicker={{icon: 'i-layers', label: t('next.detail.collection')}} title={collection.title} metadata={<TitleFactsLine parts={facts} />}

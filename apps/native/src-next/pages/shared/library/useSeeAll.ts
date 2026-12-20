@@ -8,6 +8,7 @@ import {homeSeeAllQuickOrder} from '../../../screens/home/see-all-model';
 import {homeRowReasonParts} from '../../../../../../packages/client-core/src/presentation/home-row-reason';
 import {shapeFor, type ShapeFamily} from '../../../../../../packages/client-core/src/presentation/card-shape';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realBackdropArt} from '../../../../../../packages/client-core/src/image-meta';
 import type {RefObject} from 'react';
 import type {View} from 'react-native';
 import type {LayoutSelection} from '../../../kit/layout';
@@ -54,7 +55,7 @@ export function useSeeAll({controller, runtime, active, libraryId}: SeeAllProps)
   const reason = row?.reason?.text ?? row?.why ?? row?.subtitleText;
   const intro = reason ? serverTextLabel(catalog, reason) : undefined;
   const introParts = !row?.reason?.text && row?.why ? homeRowReasonParts(row, catalog) : undefined;
-  const artwork = row?.entries.find(entry => entry.backdropUrl || entry.posterUrl);
+  const ambientArtPath = row?.entries.map(entry => realBackdropArt(entry)).find(Boolean);
   const total = state.counts.find(count => count.id === (state.selectedKind ?? 'all'));
   const model = state.capabilities && state.sort && browseToolbarModel(state.capabilities, state.capabilities.library.kind || 'movies', state.filters, state.sort, {
     ...runtime.text, textEntry: !isTV, scope: 'group', owner: settings.account.viewerRole === 'owner',
@@ -92,7 +93,7 @@ export function useSeeAll({controller, runtime, active, libraryId}: SeeAllProps)
     gridFailure: data.status === 'error' ? runtime.error(data.error, () => controller.collection.ensureRange(0, 0), 'home') : undefined,
     empty: data.status === 'ready' && data.total === 0,
     total: total?.total,
-    ambient: artwork ? runtime.ambient(artwork.backdropUrl ?? artwork.posterUrl) : undefined,
+    ambient: ambientArtPath ? runtime.ambient(ambientArtPath) : undefined,
     playable,
     kinds: controller.kinds.length ? [{id: 'all', label: t('search.chip.all'), count: labelCount('all'), selected: !state.selectedKind,
       onPress: () => controller.selectKind(undefined)}, ...controller.kinds.map(kind => ({id: kind.id, count: labelCount(kind.id),
