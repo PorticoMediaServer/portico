@@ -21,11 +21,11 @@ func TestConversionBoxRespectsRotationAndNonSquareSAR(t *testing.T) {
 		Codec:        "h264",
 		StreamDetail: mediafacts.StreamDetail{Width: 1920, Height: 1080, Rotation: 90, FrameRate: 30},
 	}
-	w, h := conversionBox(codec, 8, rotated, 0, 0)
+	w, h := conversionBox(codec, 8, rotated, ClientDisplay{}, 0, 0)
 	if h != 1080 {
 		t.Fatalf("rotated conversionBox height = %d, want 1080 (box=%dx%d)", h, w, h)
 	}
-	outW, outH := producedSize(codec, 8, rotated, 0, 0)
+	outW, outH := producedSize(codec, 8, rotated, ClientDisplay{}, 0, 0)
 	if outH > 1080 || outW > 1920 {
 		t.Fatalf("rotated producedSize = %dx%d, exceeds 1920x1080 codec box", outW, outH)
 	}
@@ -35,7 +35,7 @@ func TestConversionBoxRespectsRotationAndNonSquareSAR(t *testing.T) {
 		Codec:        "h264",
 		StreamDetail: mediafacts.StreamDetail{Width: 1080, Height: 1080, Rotation: 90, SampleAspectRatio: "2:1", FrameRate: 24},
 	}
-	_, ah := conversionBox(codec, 8, anamorphic, 0, 0)
+	_, ah := conversionBox(codec, 8, anamorphic, ClientDisplay{}, 0, 0)
 	if ah != 1080 {
 		t.Fatalf("rotated anamorphic conversionBox height = %d, want 1080", ah)
 	}
