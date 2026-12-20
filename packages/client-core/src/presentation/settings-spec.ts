@@ -33,7 +33,22 @@ export type SettingsSection = SettingsHolder & Readonly<{scope: 'account' | 'ser
  /** The page's tabs, when it has them. */
  tabs?: readonly SettingsSectionTab[]}>;
 
-export const settingsSpec: readonly SettingsSection[] = settingsSpecData as readonly SettingsSection[];
+let cachedSettingsSpec: readonly SettingsSection[] | undefined;
+/** Deferred accessor so Metro inlineRequires keeps the 644 KB settings-spec payload off cold boot. */
+export function getSettingsSpec(): readonly SettingsSection[] {
+  return cachedSettingsSpec ??= settingsSpecData as readonly SettingsSection[];
+}
+
+export const settingsSpec: readonly SettingsSection[] = new Proxy([] as unknown as readonly SettingsSection[], {
+  get(_target, prop) {
+    const data = getSettingsSpec();
+    const value = Reflect.get(data, prop, data);
+    return typeof value === 'function' ? value.bind(data) : value;
+  },
+  has(_target, prop) {
+    return Reflect.has(getSettingsSpec(), prop);
+  },
+});
 
 /** Held descriptor shape for the authored People Sign-in reset action (auth19/21).
  * It is deliberately not inserted into settingsSpec yet: the current People action
@@ -47,7 +62,7 @@ export const personMemberResetCodeRow: SettingsRow = Object.freeze({
 
 export type SettingsRowLocation = Readonly<{section: SettingsSection; row: SettingsRow; group: SettingsGroup; advanced: boolean; ancestors: readonly SettingsRow[]; panelId?: string; tabId?: string}>;
 /** One index for rendering, links and search; panel rows never leak into page groups. */
-export function indexSettingsSpec(sections: readonly SettingsSection[] = settingsSpec): ReadonlyMap<string, SettingsRowLocation> {
+export function indexSettingsSpec(sections: readonly SettingsSection[] = getSettingsSpec()): ReadonlyMap<string, SettingsRowLocation> {
  const result = new Map<string, SettingsRowLocation>();
  for (const section of sections) {
   const visit = (holder: SettingsHolder, panelId?: string, tabId?: string, advanced = false) => {
@@ -69,7 +84,21 @@ export function indexSettingsSpec(sections: readonly SettingsSection[] = setting
  }
  return result;
 }
-export const settingsRowIndex = indexSettingsSpec();
+let cachedRowIndex: ReadonlyMap<string, SettingsRowLocation> | undefined;
+/** Lazy row-index accessor; builds the index on first Settings access rather than at boot. */
+export function getSettingsRowIndex(): ReadonlyMap<string, SettingsRowLocation> {
+  return cachedRowIndex ??= indexSettingsSpec(getSettingsSpec());
+}
+export const settingsRowIndex: ReadonlyMap<string, SettingsRowLocation> = new Proxy(new Map<string, SettingsRowLocation>(), {
+  get(_target, prop) {
+    const index = getSettingsRowIndex();
+    const value = Reflect.get(index, prop, index);
+    return typeof value === 'function' ? value.bind(index) : value;
+  },
+  has(_target, prop) {
+    return Reflect.has(getSettingsRowIndex(), prop);
+  },
+});
 
 /** The tab of a section that holds a row (a search hit, a link to a row), or undefined when the page has no tabs. */
 export function settingsSectionTab(section: SettingsSection, rowId: string): SettingsSectionTab | undefined {

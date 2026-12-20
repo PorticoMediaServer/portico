@@ -171,14 +171,28 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
   const alive = () => !disposed && ports.isCurrent?.() !== false && sameAuthority(ports.authority, ports.current());
   const starts = new NativeTitleStarts({current: () => alive() && sameAuthority(ports.navigation.getSnapshot().authority, ports.authority),
     revision: () => ports.navigation.getSnapshot().revision, start: ports.playback.start});
-  const update = () => {
+  let lastPlaybackUpdate: Readonly<{authority: ShellAuthority; retired: boolean; fence: PlaybackFence | undefined; expanded: boolean; paused: boolean; routeRevision: number}> | undefined;
+  const update = (fromPlayback = false) => {
+    const source = ports.playback.getSnapshot();
+    const routeRevision = ports.navigation.getSnapshot().revision;
+    const expanded = source.dock.local?.expanded === true;
+    const paused = source.playback.intent === 'paused';
+    if (fromPlayback && lastPlaybackUpdate
+      && sameAuthority(lastPlaybackUpdate.authority, source.authority)
+      && lastPlaybackUpdate.retired === source.retired
+      && sameOptionalFence(lastPlaybackUpdate.fence, source.fence)
+      && lastPlaybackUpdate.expanded === expanded
+      && lastPlaybackUpdate.paused === paused
+      && lastPlaybackUpdate.routeRevision === routeRevision) {
+      return;
+    }
+    lastPlaybackUpdate = {authority: source.authority, retired: source.retired, fence: source.fence, expanded, paused, routeRevision};
     starts.invalidate();
     for (const destination of destinations) if (!destination.isCurrent()) {destination.dispose(); destinations.delete(destination);}
     for (const [request, valid] of requests) if (!valid()) request.abort();
-    const source = ports.playback.getSnapshot();
-    controls.route(ports.navigation.getSnapshot().revision);
+    controls.route(routeRevision);
     controls.source(alive() && sameAuthority(source.authority, ports.authority) && !source.retired ? source.fence : undefined,
-      {...context, expanded: source.dock.local?.expanded === true, paused: source.playback.intent === 'paused'});
+      {...context, expanded, paused});
   };
   const hostCurrent = (capture: NativeWatchCapture) => {
     const route = ports.navigation.getSnapshot();
@@ -233,7 +247,22 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
     };
     const settling = body ? undefined : () => ports.playback.getSnapshot().playback.cleanupPending > 0;
     const subscribeHost = (listener: () => void) => {
-      const offRoute = ports.navigation.subscribe(listener), offSource = ports.playback.subscribe(listener);
+      const readHostState = () => {
+        const s = ports.playback.getSnapshot();
+        return {retired: s.retired, expanded: s.dock.local?.expanded === true, fence: s.fence, entry: s.entry, cleanup: s.playback.cleanupPending > 0};
+      };
+      let lastHost = readHostState();
+      const offRoute = ports.navigation.subscribe(listener);
+      const offSource = ports.playback.subscribe(() => {
+        const next = readHostState();
+        if (next.retired === lastHost.retired && next.expanded === lastHost.expanded
+          && sameOptionalFence(next.fence, lastHost.fence) && next.entry === lastHost.entry
+          && next.cleanup === lastHost.cleanup) {
+          return;
+        }
+        lastHost = next;
+        listener();
+      });
       return () => {offRoute(); offSource();};
     };
     owner = new NativeTitleController({...ports, entry, host, active, settling, subscribeHost, playback: {start: async input => {
@@ -535,9 +564,9 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
         myList={ports.title.myList?.(route.entry)} download={ports.title.download}/>;
     },
   };
-  const offPlayback = ports.playback.subscribe(update), offAuthority = ports.subscribeCurrent(update), offRoute = ports.navigation.subscribe(update);
-  update();
-  const setPresentation = (value: typeof context) => {context = value; update();};
+  const offPlayback = ports.playback.subscribe(() => update(true)), offAuthority = ports.subscribeCurrent(() => update(false)), offRoute = ports.navigation.subscribe(() => update(false));
+  update(false);
+  const setPresentation = (value: typeof context) => {context = value; update(false);};
   /** Phone-player4's retained watch body, and foldable3g's two book pages: one
    * controller, one captured session, one section each side of the crease. */
   // The page last drawn per section, with the playback run it belongs to: while Up next hands over to the queue's next item,

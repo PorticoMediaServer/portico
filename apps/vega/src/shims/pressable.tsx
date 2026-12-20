@@ -7,7 +7,8 @@ import {
   clearRawRequestTVFocus,
   endRearmWave,
   focusHostWithRetry,
-  keplerFocusManager,
+  getCachedFocusedTag,
+  invalidateFocusedTagCache,
   markRawRequestTVFocus,
   noteFocusableTagCommitted,
   noteFocusableTagDetached,
@@ -412,8 +413,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     // while the ancestor is still blocking in Volta.
     if (!waveArrived && rearmScope && !rearmScope.isSettled()) return undefined;
     const ownTag = resolveKeplerTag(node.current);
-    let focusedTag: number | undefined;
-    try { focusedTag = keplerFocusManager()?.getFocused?.(); } catch { focusedTag = undefined; }
+    const focusedTag = getCachedFocusedTag();
     if (ownTag !== null && focusedTag === ownTag) {
       endRearmWave(token);
       return undefined;
@@ -428,6 +428,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   }, []);
   useEffect(() => (available ? guides.join(member) : undefined), [available, guides, member]);
   const focused = useCallback<NonNullable<SdkProps['onFocus']>>(event => {
+    invalidateFocusedTagCache();
     isFocusedRef.current = true;
     if (latestEdgeState.current.active) syncEdges(true);
     guides.focused(member);
@@ -435,6 +436,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     onFocus?.(event);
   }, [guides, member, snap, onFocus, syncEdges]);
   const blurred = useCallback<NonNullable<SdkProps['onBlur']>>(event => {
+    invalidateFocusedTagCache();
     isFocusedRef.current = false;
     guides.blurred(member);
     onBlur?.(event);
@@ -451,8 +453,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   let suppressRearm = false;
   if (rearming) {
     const ownTagNow = resolveKeplerTag(node.current);
-    let focusedNow: number | undefined;
-    try { focusedNow = keplerFocusManager()?.getFocused?.(); } catch { focusedNow = undefined; }
+    const focusedNow = getCachedFocusedTag();
     suppressRearm = ownTagNow !== null && focusedNow === ownTagNow;
   }
   return (

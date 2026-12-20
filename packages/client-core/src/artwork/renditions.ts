@@ -95,7 +95,8 @@ export function artworkSlotFor(descriptor: ArtworkDescriptor | undefined, box: A
 export function artworkRenditionFor(url: string, box: ArtworkBox): ArtworkRendition {
   const [path, query = ''] = url.split('?');
   const params = new URLSearchParams(query);
-  const descriptor = artworkDescriptor(url);
+  const small = parseSlot(params.get('sd')), large = parseSlot(params.get('ld'));
+  const descriptor = small && large ? {small, large} : undefined;
   const slot = artworkSlotFor(descriptor, box);
   for (const key of descriptorKeys) params.delete(key);
   params.set('size', slot);

@@ -78,6 +78,7 @@ export function artworkPath(entry: ContentEntry | undefined): string | undefined
 export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMediaPort, reportError: (error: unknown) => void): () => void {
   const playback = context.playback, authority = Object.freeze({...context.authority()});
   let disposed = false, published = false, metadataKey: string | undefined;
+  let lastMetaInputs: readonly unknown[] | undefined;
   let binding: Readonly<{fence: PlaybackFence; lease: string; itemId: string; sourceToken: string}> | undefined;
   let offCommands: (() => void) | undefined;
   const current = () => !disposed && context.current() && context.playback === playback && sameAuthority(context.authority(), authority);
@@ -89,7 +90,7 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
     return state;
   };
   const clear = () => {
-    offCommands?.(); offCommands = undefined; binding = undefined; metadataKey = undefined;
+    offCommands?.(); offCommands = undefined; binding = undefined; metadataKey = undefined; lastMetaInputs = undefined;
     if (published) {published = false; port.clear();}
   };
   const update = () => {
@@ -131,14 +132,29 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
       const value = values[key];
       return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value / 1000 : fallback;
     };
-    const entry = state.entry, lines = nowPlayingLines(state.subject, entry);
-    const session = context.session?.(), origin = context.api ? artworkOrigin(context.api.baseUrl) : undefined, posterPath = artworkPath(entry);
+    const entry = state.entry, session = context.session?.(), origin = context.api ? artworkOrigin(context.api.baseUrl) : undefined;
     const options = state.options?.itemId === itemId ? state.options : undefined;
+    const skipBackSeconds = seconds('playback.skipBackMs', 10), skipForwardSeconds = seconds('playback.skipForwardMs', 30);
+    const live = fence.kind === 'channel';
+    // Gate chapter/marker projection and JSON serialization strictly on structural/metadata inputs,
+    // never on high-frequency position ticks.
+    const metaInputs = [
+      itemId, binding.sourceToken, state.subject, entry, origin, session?.accessToken,
+      options, state.playback.duration, live, state.capabilities.next, state.capabilities.previous,
+      skipBackSeconds, skipForwardSeconds,
+    ] as const;
+    if (lastMetaInputs && lastMetaInputs.length === metaInputs.length
+      && metaInputs.every((value, index) => Object.is(value, lastMetaInputs![index]))) {
+      return;
+    }
+    lastMetaInputs = metaInputs;
+    const lines = nowPlayingLines(state.subject, entry);
+    const posterPath = artworkPath(entry);
     const metadata: VideoMetadata = {
       itemId, sourceToken: binding.sourceToken, title: lines.title,
       ...(lines.subtitle ? {subtitle: lines.subtitle} : {}),
       ...(origin && posterPath && session?.accessToken ? {origin, bearer: session.accessToken, posterPath} : {}),
-      ...(options && fence.kind !== 'channel' ? {
+      ...(options && !live ? {
         chapters: options.chapters.slice(0, 500).filter(chapter => Number.isFinite(chapter.startMs) && chapter.startMs >= 0)
           .map(chapter => ({startSeconds: chapter.startMs / 1000, title: chapter.title.slice(0, 256)})),
         markers: options.markers.slice(0, 50).filter(marker => Number.isFinite(marker.startMs) && marker.endMs > marker.startMs)
@@ -147,8 +163,8 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
       // Position, rate and play state come from the native player itself; publishing
       // them here would call setVideo on every progress tick.
       durationSeconds: state.playback.duration,
-      live: fence.kind === 'channel', canNext: state.capabilities.next, canPrevious: state.capabilities.previous,
-      skipBackSeconds: seconds('playback.skipBackMs', 10), skipForwardSeconds: seconds('playback.skipForwardMs', 30),
+      live, canNext: state.capabilities.next, canPrevious: state.capabilities.previous,
+      skipBackSeconds, skipForwardSeconds,
     };
     const nextKey = JSON.stringify(metadata);
     if (nextKey !== metadataKey) {port.setVideo(metadata); published = true; metadataKey = nextKey;}

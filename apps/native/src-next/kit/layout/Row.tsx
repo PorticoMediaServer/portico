@@ -4,6 +4,7 @@ import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {Icon} from '../Icon';
 import {textLines, useTheme} from '../theme';
+import {useLiteEffects} from '../useMotion';
 import {FocusItem, FocusProvider, FocusRegion, focusTestID, useCovered, useOptionalFocusRegistry, type FocusRegionProps} from '../focus';
 import {reconcileRowSlots, indexRowSlots, visibleRowSlots, rowNeedsPage, type RowPage} from './row-state';
 import {useRowPageBoundary} from '../focus/page-boundary';
@@ -248,6 +249,7 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     const shown = new Set(visible.map(slot => slot.focusId));
     for (const focusId of [...cards.current.keys()]) if (!shown.has(focusId)) cards.current.delete(focusId);
   });
+  const lite = useLiteEffects();
   const controlStyle = (selected: boolean) => ({borderWidth: selected ? theme.spec.focus.ringWidth[theme.column] : 0, borderColor: theme.colors.focus, borderRadius: theme.baseRadii.control});
   const displayTitle = formatShelfHeading(title);
   const headingTracking = {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025};
@@ -285,10 +287,13 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
           const itemTestID = focus ? focusTestID(focus.id, focusId) : testID ? `${testID}-item-${encodeURIComponent(focusId)}` : undefined;
           const slotStyle = {position: 'absolute' as const, left: trackLeading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight};
           const slotBody = card(slot, itemTestID);
-          // On Android TV, disable Reanimated layout/enter worklets on windowed shelf slots so horizontal
-          // FocusAnchor scrolling never fights Fabric LayoutAnimation commits.
+          // On lite-tier devices and Android TV, bypass the MotionItem wrapper completely to avoid
+          // per-slot Reanimated layout/enter worklets and extra wrapper fibers during shelf scrolling.
           const androidTV = theme.isTV && Platform?.OS === 'android';
-          return <MotionItem key={focusId} enter={!androidTV && !!seen.current && !seen.current.has(focusId)} exit={false} staticLayout={androidTV}
+          if (lite || androidTV) {
+            return <View key={focusId} onLayout={growItems ? measureCard : undefined} style={slotStyle}>{slotBody}</View>;
+          }
+          return <MotionItem key={focusId} enter={!!seen.current && !seen.current.has(focusId)} exit={false} staticLayout={false}
             onLayout={growItems ? measureCard : undefined} style={slotStyle}>{slotBody}</MotionItem>;
         })}
       </View>

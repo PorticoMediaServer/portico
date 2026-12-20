@@ -15,15 +15,19 @@ type ScheduledProps = ArtworkProps & {source: ArtworkSource; boxWidth: number; b
 export const ArtworkArrivalContext = createContext<number | undefined>(undefined);
 
 /** Lightweight native-driver skeleton shimmer while a real artwork URL is loading.
- *  Falls back to a calm static raised surface under reduced motion or the lite hardware tier. */
+ *  Short-circuits to a plain static View without allocating an Animated.Value under reduced
+ *  motion or the lite hardware tier. */
 export function ArtworkShimmer({width, animate, testID}: {width: number; animate: boolean; testID?: string}) {
   const {colors} = useTheme();
-  const progress = useRef(new Animated.Value(0)).current;
+  const active = animate && width > 0;
+  const progressRef = useRef<Animated.Value | null>(null);
+  if (active && !progressRef.current) progressRef.current = new Animated.Value(0);
+  const progress = progressRef.current;
   const bandWidth = Math.max(48, Math.round(width * 0.65));
   useEffect(() => {
-    if (!animate || width <= 0) {
-      progress.stopAnimation();
-      progress.setValue(0);
+    if (!active || !progress) {
+      progress?.stopAnimation();
+      progress?.setValue(0);
       return;
     }
     progress.setValue(0);
@@ -37,13 +41,13 @@ export function ArtworkShimmer({width, animate, testID}: {width: number; animate
       loop.stop?.();
       progress.stopAnimation();
     };
-  }, [animate, width, progress]);
-  const translateX = typeof progress.interpolate === 'function'
+  }, [active, width, progress]);
+  const translateX = active && progress && typeof progress.interpolate === 'function'
     ? progress.interpolate({inputRange: [0, 1], outputRange: [-bandWidth, width + bandWidth]})
     : 0;
   return <View testID={testID} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[StyleSheet.absoluteFillObject, {backgroundColor: colors.raised, overflow: 'hidden'}]}>
-    {animate && width > 0 ? <Animated.View pointerEvents="none" style={{position: 'absolute', top: -24, bottom: -24, left: 0, width: bandWidth, transform: [{translateX}]}}>
+    {active ? <Animated.View pointerEvents="none" style={{position: 'absolute', top: -24, bottom: -24, left: 0, width: bandWidth, transform: [{translateX}]}}>
       <View pointerEvents="none" style={{flex: 1, flexDirection: 'row', transform: [{skewX: '-16deg'}]}}>
         <View style={{flex: 1, backgroundColor: colors.raisedBright, opacity: 0.08}}/>
         <View style={{flex: 1, backgroundColor: colors.raisedBright, opacity: 0.22}}/>
@@ -95,7 +99,12 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
   const displayedAttempt = useRef(slot.attempt);
   if (!decoded) displayedAttempt.current = slot.attempt;
   const requestAttempt = displayedAttempt.current;
-  const opacity = useRef(new Animated.Value(slot.cached ? 1 : 0)).current;
+  const useFade = !lite && !reduced;
+  const opacityRef = useRef<Animated.Value | null>(null);
+  if (useFade && !opacityRef.current) {
+    opacityRef.current = new Animated.Value(slot.cached ? 1 : 0);
+  }
+  const opacity = opacityRef.current;
   const callbacks = useRef({source, onReady, onLoad, onSize, onError, onStatusChange});
   const live = useRef(true);
   const reportedFailure = useRef(false);
@@ -109,11 +118,11 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     if (!slot.active || slot.recovering && status !== 'ready') {
       setDecoded(false);
       setSettled(false);
-      opacity.stopAnimation();
-      opacity.setValue(0);
+      opacity?.stopAnimation();
+      opacity?.setValue(0);
     }
   }, [slot.active, slot.recovering, status, opacity]);
-  useEffect(() => () => opacity.stopAnimation(), [opacity]);
+  useEffect(() => () => {opacityRef.current?.stopAnimation();}, []);
   useLayoutEffect(() => {live.current = true; return () => {live.current = false;};}, []);
 
   const attemptIdentity = JSON.stringify([uri, requestAttempt]);
@@ -165,15 +174,15 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
       callbacks.current.onReady?.(source, cachedAtMount);
       callbacks.current.onLoad?.(source);
       const policy = arrivalMotion.current;
-      // On lite-tier hardware (e.g. Vega 1 GiB sticks where RN.Animated is forced onto JS),
-      // reveal decoded bitmaps immediately without spawning 60fps JS opacity timers.
-      const duration = lite ? 0 : artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount);
-      opacity.stopAnimation();
-      if (duration <= 0) {
-        opacity.setValue(1);
+      // On lite or reduced motion tiers, reveal decoded bitmaps immediately without allocating
+      // Animated.Value nodes or running opacity timers.
+      const duration = !useFade ? 0 : artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount);
+      opacityRef.current?.stopAnimation();
+      if (duration <= 0 || !opacityRef.current) {
+        opacityRef.current?.setValue(1);
         setSettled(true);
       } else {
-        Animated.timing(opacity, {toValue: 1, duration, useNativeDriver: true}).start((result?: {finished?: boolean}) => {
+        Animated.timing(opacityRef.current, {toValue: 1, duration, useNativeDriver: true}).start((result?: {finished?: boolean}) => {
           if ((result?.finished ?? true) && live.current && currentAttempt.current === attemptIdentity) setSettled(true);
         });
       }
@@ -199,28 +208,37 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
   const placeholder = artworkPlaceholderState(true, status, cachedAtMount && !slot.recovering, shimmer);
   const showFallback = placeholder === 'fallback';
   const showShimmer = placeholder === 'shimmer' || (shimmer && status === 'ready' && !settled);
+  const filterStyle = filter ?? (saturation !== 1 || brightness !== 1 ? [{saturate: saturation}, {brightness}] : undefined);
+  const pictureElement = slot.active ? <Picture key={requestAttempt} source={pictureSource}
+    accessible={Boolean(alt)} accessibilityLabel={alt} fadeDuration={0} blurRadius={blurRadius}
+    // Decode at display size. iOS and tvOS decode to the declared painted
+    // size × decodeScale. Android scales ResizeOptions from physical view pixels
+    // using artworkResizeMultiplier so 3x/lite/blurred slots never decode 4x bitmaps.
+    // Only 64px ambient washes bypass decode downsampling.
+    resizeMethod={ambient ? 'scale' : 'resize'} resizeMultiplier={resizeMultiplier}
+    resizeMode={mode}
+    style={[{position: 'absolute'}, frame, !(natural && needsCustomFrame) && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
+    onLoad={loaded} onError={() => {
+      if (!live.current || currentAttempt.current !== attemptIdentity) return;
+      setDecoded(false); setSettled(false); opacityRef.current?.stopAnimation(); opacityRef.current?.setValue(0);
+      setAdmitted(false); arrival.current?.retire(); arrival.current = undefined;
+      slot.failed();
+      if (!reportedFailure.current) {reportedFailure.current = true; callbacks.current.onError?.(source);}
+    }}/> : null;
   return <>
     {showFallback ? fallback : null}
     {showShimmer ? <ArtworkShimmer width={boxWidth} animate={placeholder === 'shimmer' && !reduced && !lite} testID={testID ? `${testID}-shimmer` : 'artwork-shimmer'}/> : null}
-    {slot.active ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {opacity, filter: filter ?? (saturation !== 1 || brightness !== 1 ? [{saturate: saturation}, {brightness}] : undefined)}]}>
-      <Picture key={requestAttempt} source={pictureSource}
-        accessible={Boolean(alt)} accessibilityLabel={alt} fadeDuration={0} blurRadius={blurRadius}
-        // Decode at display size. iOS and tvOS decode to the declared painted
-        // size × decodeScale. Android scales ResizeOptions from physical view pixels
-        // using artworkResizeMultiplier so 3x/lite/blurred slots never decode 4x bitmaps.
-        // Only 64px ambient washes bypass decode downsampling.
-        resizeMethod={ambient ? 'scale' : 'resize'} resizeMultiplier={resizeMultiplier}
-        resizeMode={mode}
-        style={[{position: 'absolute'}, frame, !(natural && needsCustomFrame) && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
-        onLoad={loaded} onError={() => {
-          if (!live.current || currentAttempt.current !== attemptIdentity) return;
-          setDecoded(false); setSettled(false); opacity.stopAnimation(); opacity.setValue(0);
-          setAdmitted(false); arrival.current?.retire(); arrival.current = undefined;
-          slot.failed();
-          if (!reportedFailure.current) {reportedFailure.current = true; callbacks.current.onError?.(source);}
-        }}/>
-      {imageOverlay}
-    </Animated.View> : null}
+    {slot.active ? (useFade && opacity ? (
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {opacity, filter: filterStyle}]}>
+        {pictureElement}
+        {imageOverlay}
+      </Animated.View>
+    ) : (
+      <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {opacity: admitted ? 1 : 0, filter: filterStyle}]}>
+        {pictureElement}
+        {imageOverlay}
+      </View>
+    )) : null}
   </>;
 }
 

@@ -391,7 +391,7 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   const committed = useRef({registry: activeRegistry, regionId, childId, disabled, cell, entityId});
   const onHost = useCallback((host: T | null) => {
     const c = committed.current;
-    if (c.registry && c.regionId && c.childId) c.registry.attach({regionId: c.regionId, childId: c.childId}, c.disabled ? null : host, owner.current, c.cell, c.entityId);
+    if (c.registry && c.regionId && c.childId) c.registry.attach({regionId: c.regionId, childId: c.childId}, c.disabled ? null : host, owner.current, c.cell, c.entityId, {batch: true});
   }, []);
   const {native, ref: setRef} = useHostRef<T>(ref ?? null, onHost);
   // A live focus stop inside a TVRow lets that row scroll (and so be focusable) on Android TV.
@@ -457,9 +457,9 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     committed.current = {registry: activeRegistry, regionId, childId, disabled, cell, entityId};
     if (!activeRegistry || !regionId || !childId) return;
     const address = {regionId, childId};
-    activeRegistry.attach(address, disabled ? null : native.current, owner.current, cell, entityId);
+    activeRegistry.attach(address, disabled ? null : native.current, owner.current, cell, entityId, {batch: true});
     const registrationOwner = owner.current;
-    return () => {activeRegistry.attach(address, null, registrationOwner);};
+    return () => {activeRegistry.attach(address, null, registrationOwner, undefined, undefined, {batch: true});};
   }, [activeRegistry, cell, childId, disabled, entityId, native, regionId]);
   const preferredActive = wanted && !disabled && !preferredBlocked;
   if (!activeRegistry) {

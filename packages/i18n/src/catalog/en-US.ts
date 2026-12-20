@@ -11,7 +11,7 @@ import {integrationMessages} from './en-US/integrations.ts';
  * by adding a new ID, not by editing the old one (A11Y-12.10).
  */
 import {syncMessages} from './en-US/sync.ts';
-import {nextMessages} from './en-US/next/index.ts';
+import {nextCoreMessages, getSettingsSpecMessages} from './en-US/next/index.ts';
 import {musicMixMessages} from './en-US/music-mixes.ts';
 import {musicMetadataMessages} from './en-US/music-metadata.ts';
 import {remoteAccessMessages} from './en-US/remote-access.ts';
@@ -32,7 +32,7 @@ import {servicesMessages} from './en-US/services.ts';
 import {liveOwnerMessages} from './en-US/live-owner.ts';
 import {savedViewSummaryMessages} from './en-US/saved-view.ts';
 
-export const enUS = {
+const enUSCore = {
   ...syncMessages,
   ...remoteAccessMessages,
   ...musicMetadataMessages,
@@ -1926,8 +1926,7 @@ export const enUS = {
   // People (web)
   // Watch Together (web)
   // ── Web screens (F-web2) ── END
-  // ── Web screens (web.*): catalog/en-US/web.ts ─────────────────────
-  ...webMessages,
+  // ── Web screens (web.*): catalog/en-US/web.ts (loaded lazily via proxy below) ──
   // ── Channels and the guide (channels.*, guide.*): catalog/en-US/channels.ts ──
   ...channelMessages,
   // ── Preference registry copy (pref.*): catalog/en-US/preferences.ts ──
@@ -1949,8 +1948,44 @@ export const enUS = {
   ...savedViewSummaryMessages,
   ...liveOwnerMessages,
   ...integrationMessages,
-  ...nextMessages,
+  ...nextCoreMessages,
   ...musicMixMessages,
 } as const satisfies Record<string, string>;
 
-export type MessageId = keyof typeof enUS;
+type FullEnUS = typeof enUSCore & typeof webMessages & ReturnType<typeof getSettingsSpecMessages>;
+let mergedEnUS: FullEnUS | undefined;
+const materializeEnUS = (): FullEnUS =>
+  mergedEnUS ??= {...webMessages, ...enUSCore, ...getSettingsSpecMessages()};
+
+function lookupEnUS(prop: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(enUSCore, prop)) {
+    return (enUSCore as Record<string, string>)[prop];
+  }
+  if (prop.startsWith('next.settings')) {
+    const spec = getSettingsSpecMessages() as Record<string, string>;
+    if (Object.prototype.hasOwnProperty.call(spec, prop)) return spec[prop];
+  }
+  const web = webMessages as Record<string, string>;
+  if (Object.prototype.hasOwnProperty.call(web, prop)) return web[prop];
+  return undefined;
+}
+
+/** Lazy catalog proxy: core messages resolve in O(1) while large web and settings-spec tables
+ * stay deferred under Metro inlineRequires until first accessed or enumerated. */
+export const enUS: FullEnUS = new Proxy({} as FullEnUS, {
+  get(_target, prop) {
+    return typeof prop === 'string' ? lookupEnUS(prop) : undefined;
+  },
+  has(_target, prop) {
+    return typeof prop === 'string' && lookupEnUS(prop) !== undefined;
+  },
+  ownKeys() {
+    return Reflect.ownKeys(materializeEnUS());
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    const value = typeof prop === 'string' ? lookupEnUS(prop) : undefined;
+    return value !== undefined ? {configurable: true, enumerable: true, writable: false, value} : undefined;
+  },
+});
+
+export type MessageId = keyof FullEnUS;

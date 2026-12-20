@@ -446,10 +446,15 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const backdropStageVisible = !snapshot.mediaExpanded && !tvListeningPresent && (!baseHidden || routeUsesStage);
   // Keep TV Home mounted across rail switches so returning to Home avoids full subtree remount,
   // re-measurement cascades, and hero decode/fade pop-in; increment entryEpoch on rail return.
+  // On lite-tier devices while full-screen Watch is active, park the covered basePage element
+  // reference so shell updates during playback never reconcile hidden Home/destination subtrees,
+  // preserving scroll/focus restoration cleanly on Back.
   const onHome = destination.kind === 'home';
   const [homeVisit, setHomeVisit] = useState({onHome, epoch: 0});
   if (homeVisit.onHome !== onHome) setHomeVisit({onHome, epoch: onHome ? homeVisit.epoch + 1 : homeVisit.epoch});
-  const basePage = <>
+  const parkedBasePage = useRef<React.ReactNode>(undefined);
+  const parkingBasePage = motion.lite && !!snapshot.mediaExpanded;
+  const basePage = parkingBasePage && parkedBasePage.current !== undefined ? parkedBasePage.current : <>
     <View pointerEvents={onHome ? 'auto' : 'none'} accessibilityElementsHidden={!onHome} importantForAccessibility={onHome ? 'auto' : 'no-hide-descendants'}
       style={onHome ? fullFlex : hiddenHomeStyle}>
       <CoveredLayer covered={!onHome} style={fullFlex}>
@@ -460,6 +465,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       {runtime.renderDestination(destination, openLibrary)}
     </View>}
   </>;
+  parkedBasePage.current = basePage;
   const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} enabled={!railGuarded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : fallbackPageReturn} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
     railRelease.current?.(); railRelease.current = undefined;
     const focused = registry.capture(), inRail = focused?.regionId === ids.rail;
@@ -509,14 +515,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page
         (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them.
         Kepler (Vega OS) ignores experimental_backgroundImage, so use a smooth native SVG LinearGradient there. */}
-    {(Platform?.OS as string | undefined) === 'kepler' ? <>
-      <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, closedScrim]}>
-        <KeplerRailScrim ink={theme.colors.ink} open={false}/>
-      </Animated.View>
-      <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, openScrim]}>
-        <KeplerRailScrim ink={theme.colors.ink} open={true}/>
-      </Animated.View>
-    </> : <>
+    {/* Mount only the active KeplerRailScrim on Vega OS so only one 1920x1080 SVG gradient
+        layer occupies GPU/Skia texture RAM at a time instead of two simultaneous surfaces. */}
+    {(Platform?.OS as string | undefined) === 'kepler' ? (
+      <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
+        <KeplerRailScrim ink={theme.colors.ink} open={railExpanded}/>
+      </View>
+    ) : <>
       <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, false)}, closedScrim]}/>
       <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, true)}, openScrim]}/>
     </>}

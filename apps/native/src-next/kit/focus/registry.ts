@@ -82,12 +82,18 @@ export function createFocusRegistry() {
   const entryDependents = new Map<string, Set<string>>();
   const retained = new Map<object, FocusSnapshot[]>(), memory = new Map<string, string>();
   let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1, requestSeq = 0;
+  const pendingStructure = new Set<string>();
+  let structureFlushScheduled = false;
   const maxEntryRevision = (edges: readonly string[]) => {
     let latest = 0;
     for (const edge of edges) latest = Math.max(latest, entryRevisions.get(edge) ?? 0);
     return latest;
   };
   const emit = (ids: readonly (string | undefined)[], hostId?: string, kind: 'structure' | 'focus' = 'structure', focused?: FocusAddress) => {
+    // Drain any queued batched structural IDs together so a synchronous focus/configure/host emit
+    // never fires ahead of an already-mutated structural change.
+    const mergedIds = pendingStructure.size > 0 ? [...pendingStructure, ...ids] : ids;
+    if (pendingStructure.size > 0) pendingStructure.clear();
     revision++;
     const affected = new Set<string>();
     const visit = (id: string | undefined) => {
@@ -96,7 +102,7 @@ export function createFocusRegistry() {
       visit(regions.get(id)?.config.parent);
       for (const dependent of entryDependents.get(id) ?? []) visit(dependent);
     };
-    ids.forEach(visit);
+    mergedIds.forEach(visit);
     const notify = new Set(listeners);
     for (const id of affected) {
       if (regions.has(id) || scopedListeners.has(id)) scopedRevisions.set(id, revision);
@@ -157,6 +163,21 @@ export function createFocusRegistry() {
       for (const listener of hostListeners.get(hostId) ?? []) notify.add(listener);
     }
     for (const listener of notify) listener();
+  };
+  const flushStructure = () => {
+    structureFlushScheduled = false;
+    if (!pendingStructure.size) return;
+    emit([]);
+  };
+  const scheduleStructureEmit = (regionId: string) => {
+    // Advance revision synchronously so edge-state caches never read stale values between
+    // structural mutations inside the same React commit, while coalescing listener notifications
+    // into a single microtask flush.
+    revision++;
+    pendingStructure.add(regionId);
+    if (structureFlushScheduled) return;
+    structureFlushScheduled = true;
+    queueMicrotask(flushStructure);
   };
   const subscribeRegion = (id: string, listener: () => void) => {
     let callbacks = scopedListeners.get(id);
@@ -385,11 +406,25 @@ export function createFocusRegistry() {
       if (!regions.get(saved.regionId)?.children.has(saved.childId)) {recoveredEpoch = captured; restore(saved);}
     });
   };
-  const schedulePrune = (id: string) => queueMicrotask(() => {
-    const r = regions.get(id);
-    if (r && !r.owner && !r.host && !r.children.size && active?.regionId === id && !isRetained(id)) {active = undefined; emit([id], undefined, 'focus');}
-    prune(id);
-  });
+  const pendingPrunes = new Set<string>();
+  let pruneFlushScheduled = false;
+  const flushPrunes = () => {
+    pruneFlushScheduled = false;
+    if (!pendingPrunes.size) return;
+    const ids = [...pendingPrunes];
+    pendingPrunes.clear();
+    for (const id of ids) {
+      const r = regions.get(id);
+      if (r && !r.owner && !r.host && !r.children.size && active?.regionId === id && !isRetained(id)) {active = undefined; emit([id], undefined, 'focus');}
+      prune(id);
+    }
+  };
+  const schedulePrune = (id: string) => {
+    pendingPrunes.add(id);
+    if (pruneFlushScheduled) return;
+    pruneFlushScheduled = true;
+    queueMicrotask(flushPrunes);
+  };
   // The last control that asked for itself as its page's start (preferredFocus), with a counter, so the layer stack
   // can tell a page that names its own start from one that does not.
   let preferred: Readonly<{host: FocusHost; seq: number}> | undefined, preferredSeq = 0;
@@ -542,7 +577,7 @@ export function createFocusRegistry() {
       if (!host && active?.regionId === id) recover(active);
       if (!host) schedulePrune(id);
     },
-    attach(address: FocusAddress, host: FocusHost | null, owner?: object, cell?: FocusCell, entityId?: string) {
+    attach(address: FocusAddress, host: FocusHost | null, owner?: object, cell?: FocusCell, entityId?: string, options?: Readonly<{batch?: boolean}>) {
       const r = host ? region(address.regionId) : regions.get(address.regionId);
       if (!r) return;
       const old = r.children.get(address.childId);
@@ -555,10 +590,12 @@ export function createFocusRegistry() {
       r.navigate = undefined; r.cellOrder = undefined;
       if (host) {r.children.set(address.childId, {host, owner, cell, entityId}); if (entityId !== undefined) r.entities.set(entityId, address.childId);}
       else r.children.delete(address.childId);
-      emit([address.regionId]);
+      if (options?.batch) scheduleStructureEmit(address.regionId);
+      else emit([address.regionId]);
       if (!host && same(active, address) && active) recover(active);
       if (!host) schedulePrune(address.regionId);
     },
+    flushStructure,
     didFocus(address: FocusAddress) {
       const previous = active?.regionId;
       epoch++; const r = region(address.regionId);

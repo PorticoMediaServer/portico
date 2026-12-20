@@ -1,6 +1,6 @@
 import {appLog, APP_LOG_AGE_MS} from '../../../../packages/client-core/src/app-log';
 import {installNativeAppLog, flushNativeAppLog} from './app-log';
-import {NativeModules} from 'react-native';
+import {getCachedNativeFacts} from './capabilities-cache';
 import {NativeQueueStore} from './queue-storage';
 import {diagnosticText, fatalRecord, readFatalRecord, type FatalRecord, type JournalLevel} from './error-journal';
 
@@ -34,7 +34,7 @@ export function installErrorCapture(): void {
   if (installed) return;
   installed = true;
   installNativeAppLog();
-  try { void Promise.resolve(NativeModules.PorticoCapabilities?.facts?.()).then((facts: {appVersion?: unknown} | null | undefined) => { if (typeof facts?.appVersion === 'string') appVersion = facts.appVersion; }, () => {}); } catch { /* the report says the version is unknown */ }
+  try { void getCachedNativeFacts<{appVersion?: unknown}>().then(facts => { if (typeof facts?.appVersion === 'string') appVersion = facts.appVersion; }, () => {}); } catch { /* the report says the version is unknown */ }
   for (const level of ['warn', 'error'] as const) {
     const original = console[level];
     console[level] = (...args: unknown[]) => {

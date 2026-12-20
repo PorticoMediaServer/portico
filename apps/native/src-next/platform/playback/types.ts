@@ -222,6 +222,10 @@ export interface NativePlaybackAdapter {
   /** A row of the book's chapter list (MU-2), by id: a seek within the playing part, else that part from the chapter. */
   playBookChapter?: (fence: PlaybackFence, chapterId: string) => Promise<void>;
   subscribe: (listener: () => void) => () => void;
+  /** Optional high-frequency position subscription decoupled from structural snapshot updates. */
+  subscribeTime?: (listener: () => void) => () => void;
+  /** Latest playback position in seconds, updated on every progress tick even without a structural snapshot rebuild. */
+  getPositionSeconds?: () => number;
   getSnapshot: () => NativePlaybackRuntimeSnapshot;
   start: (input: NativePlaybackStart) => Promise<void>;
   /** The installed queue owner's existing explicit entry command. */

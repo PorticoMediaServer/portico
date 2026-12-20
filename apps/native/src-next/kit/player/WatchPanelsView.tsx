@@ -1,5 +1,5 @@
-import React from 'react';
-import {ActivityIndicator, ScrollView, Text, View} from 'react-native';
+import React, {useEffect, useState} from 'react';
+import {ActivityIndicator, ScrollView, Text, View, type ViewStyle} from 'react-native';
 import {sameFence} from '../../../../../packages/player-core/src';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {clockText} from '../../../../../packages/client-core/src/presentation/kit-model/text';
@@ -23,6 +23,43 @@ import {Quiet} from '../states';
 import type {NativeUpNextOpening, NativeWatchPanelsProps, useWatchPanels} from '../../pages/shared/player/useWatchPanels';
 
 export type WatchPanelsViewProps = Pick<NativeWatchPanelsProps, 'context' | 'options' | 'playback' | 'names' | 'copy' | 'renderError' | 'playbackInfo' | 'episodes' | 'subtitleControls' | 'sleep' | 'style'> & ReturnType<typeof useWatchPanels>;
+
+const WATCH_LIST_BATCH_THRESHOLD = 10;
+const WATCH_LIST_BATCH_SIZE = 10;
+
+/**
+ * Progressively mounts large track lists (> 10 rows) in animation-frame batches while
+ * guaranteeing the preferred entry target is present on frame 0 so TV focus lands immediately.
+ * Avoids nested VirtualizedList-in-ScrollView warnings while keeping single-frame commits small.
+ */
+function BatchedChoiceList<T>({values, preferredIndex, style, renderRow}: Readonly<{
+  values: readonly NativeWatchChoiceRow<T>[];
+  preferredIndex: number;
+  style: ViewStyle;
+  renderRow: (row: NativeWatchChoiceRow<T>) => React.ReactNode;
+}>) {
+  const canBatch = values.length > WATCH_LIST_BATCH_THRESHOLD && typeof requestAnimationFrame === 'function';
+  const initialCount = canBatch
+    ? Math.min(values.length, Math.max(WATCH_LIST_BATCH_THRESHOLD, preferredIndex >= 0 ? preferredIndex + 4 : WATCH_LIST_BATCH_THRESHOLD))
+    : values.length;
+  const [renderedCount, setRenderedCount] = useState(initialCount);
+  const visibleCount = canBatch ? Math.min(values.length, Math.max(renderedCount, initialCount)) : values.length;
+
+  useEffect(() => {
+    setRenderedCount(initialCount);
+  }, [initialCount, values]);
+
+  useEffect(() => {
+    if (!canBatch || visibleCount >= values.length) return;
+    const frame = requestAnimationFrame(() => {
+      setRenderedCount(current => Math.min(values.length, current + WATCH_LIST_BATCH_SIZE));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [canBatch, visibleCount, values.length]);
+
+  const slice = visibleCount < values.length ? values.slice(0, visibleCount) : values;
+  return <View style={style}>{slice.map(renderRow)}</View>;
+}
 
 /** The real Options/Audio/Subtitles/Quality/Speed/Chapters renderer. The host positions it inside its accepted pane/canvas.
  * It owns no Surface or engine; its state and commands are `useWatchPanels`'. */
@@ -85,9 +122,10 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   const sleepRows = state.panel === 'sleep' ? [null, 15, 30, 45, 60, 90].map(minutes => ({
     id: minutes === null ? 'off' : String(minutes), primary: minutes === null ? t('player.opt.off') : t('player.opt.minutes', {count: minutes}),
     selected: minutes === null ? sleep?.minutes == null : sleep?.minutes === minutes, value: minutes})) : undefined;
+  const livePositionSeconds = playback.getPositionSeconds?.() ?? source.playback.positionSeconds;
   const chapterRows = state.panel === 'chapters' && ready ? ready.chapters.map((chapter, index) => ({
     id: `${index}:${chapter.startMs}`, primary: chapter.title || t('player.chapter.numbered', {number: index + 1}), secondary: clockText(chapter.startMs / 1000),
-    selected: source.playback.positionSeconds * 1000 >= chapter.startMs && (!ready.chapters[index + 1] || source.playback.positionSeconds * 1000 < ready.chapters[index + 1]!.startMs), value: chapter})) : undefined;
+    selected: livePositionSeconds * 1000 >= chapter.startMs && (!ready.chapters[index + 1] || livePositionSeconds * 1000 < ready.chapters[index + 1]!.startMs), value: chapter})) : undefined;
   const computedEntryId = ((): string | undefined => {
     if (state.returnTarget?.regionId === 'watch-panel') return state.returnTarget.childId;
     if (state.panel === 'options') return initialOption ? `watch-option-${initialOption}` : undefined;
@@ -131,9 +169,16 @@ export function WatchPanelsView({context, options, playback, names, copy, render
       {row.unavailable ? <Text style={[theme.type.caption, {color: theme.colors.textTertiary}]}>{t('player.opt.unavailable')}</Text> : !theme.isTV && row.selected && <Icon name="i-check" size={20} color={theme.colors.accentStrong}/>}
     </>}
   </Focusable>;
-  const list = <T,>(values: readonly NativeWatchChoiceRow<T>[], action: (value: T) => Promise<void>) => <View style={theme.isTV ? {padding: 4, borderRadius: 14, backgroundColor: '#edf5fa0d'} : {marginHorizontal: 12, borderRadius: 14, backgroundColor: theme.colors.raisedHigh, overflow: 'hidden'}}>
-    {values.map(row => chooseRow(row, action))}
-  </View>;
+  const list = <T,>(values: readonly NativeWatchChoiceRow<T>[], action: (value: T) => Promise<void>) => {
+    const containerStyle: ViewStyle = theme.isTV
+      ? {padding: 4, borderRadius: 14, backgroundColor: '#edf5fa0d'}
+      : {marginHorizontal: 12, borderRadius: 14, backgroundColor: theme.colors.raisedHigh, overflow: 'hidden'};
+    if (values.length <= WATCH_LIST_BATCH_THRESHOLD) {
+      return <View style={containerStyle}>{values.map(row => chooseRow(row, action))}</View>;
+    }
+    const preferredIndex = panelEntry ? values.findIndex(row => `watch-choice-${row.id}` === panelEntry) : -1;
+    return <BatchedChoiceList values={values} preferredIndex={preferredIndex} style={containerStyle} renderRow={row => chooseRow(row, action)}/>;
+  };
   const actionRow = (id: string, primary: string, secondary: string | undefined, onPress: () => void, disabled = false, readable = false) => <Focusable key={id} {...entryProps(`watch-action-${id}`)} focusId={`watch-action-${id}`} testID={`watch-action-${id}`}
     focusKind="row" focusRadius={theme.isTV ? 12 : 0} accessibilityRole="button" accessibilityLabel={[primary, secondary].filter(Boolean).join(', ')}
     accessibilityState={{disabled: pending || disabled, busy: pending}}
@@ -158,7 +203,7 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     .map(field => field.values.find(value => value.value === field.current)?.label).filter(Boolean).join(' · ') : undefined;
   // tv-player 4 draws the chapter in force as the Chapters row's own value.
   const chapterInForce = ready?.chapters.length ? (() => {
-    const position = source.playback.positionSeconds * 1000;
+    const position = livePositionSeconds * 1000;
     const index = ready.chapters.findIndex((chapter, at) => position >= chapter.startMs && (!ready.chapters[at + 1] || position < ready.chapters[at + 1]!.startMs));
     const chapter = index >= 0 ? ready.chapters[index] : undefined;
     return chapter ? chapter.title || t('player.chapter.numbered', {number: index + 1}) : undefined;

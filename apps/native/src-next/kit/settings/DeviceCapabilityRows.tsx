@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AppState, NativeModules, View} from 'react-native';
+import {AppState, View} from 'react-native';
 import {defaultI18n} from '../../../../../packages/i18n/src';
+import {getCachedNativeFacts} from '../../platform/capabilities-cache';
 import {SectionCard} from '../frames/parts';
 import {SettingsRow} from '../shell/SettingsControls';
 
@@ -42,10 +43,10 @@ export function DeviceCapabilityRows({testID = 'settings-device-capabilities'}: 
   const generation = useRef(0);
   useEffect(() => {
     let alive = true;
-    const load = async () => {
+    const load = async (refresh = false) => {
       const read = ++generation.current;
       try {
-        const value = await (NativeModules.PorticoCapabilities?.facts?.() as Promise<unknown> | undefined);
+        const value = await getCachedNativeFacts({refresh});
         if (!alive || read !== generation.current) return;
         setFacts(readFacts(value));
       } catch {
@@ -53,7 +54,7 @@ export function DeviceCapabilityRows({testID = 'settings-device-capabilities'}: 
       }
     };
     void load();
-    const subscription = AppState.addEventListener('change', value => {if (value === 'active') void load();});
+    const subscription = AppState.addEventListener('change', value => {if (value === 'active') void load(true);});
     return () => {alive = false; subscription.remove();};
   }, []);
   if (!facts) return null;

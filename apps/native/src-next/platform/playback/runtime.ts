@@ -142,6 +142,8 @@ export class NativePlaybackRuntime {
   private routeWasReady = true;
   private factDepth = 0;
   private factPublication = false;
+  private factTimePublication = false;
+  private timeListeners = new Set<() => void>();
   private preparing = false;
   private pendingOfferedStart?: Readonly<{entry?: ContentEntry; offered: PlaybackOptions; expanded: boolean}>;
   private seededEntry?: ContentEntry;
@@ -306,12 +308,15 @@ export class NativePlaybackRuntime {
   }
 
   getSnapshot = () => this.snapshot;
+  getPositionSeconds = () => this.playback.getPositionSeconds();
   /** File format facts only for this exact admitted local session. */
   localContainer(session: PlaybackSession): string | undefined {
     return this.offline?.mediaUrl(session) ? this.offlineSource?.media.extras?.bundle?.media.container : undefined;
   }
   localSubtitleRendering(): string | undefined {return this.playback.getSnapshot().session?.mode === 'local' ? this.localTracks?.requiredRendering() : undefined;}
   subscribe = (listener: () => void) => {this.listeners.add(listener); return () => {this.listeners.delete(listener);};};
+  /** Lightweight subscription for high-frequency position ticks (WatchTimeline, live clock, mini-player progress). */
+  subscribeTime = (listener: () => void) => {this.timeListeners.add(listener); return () => {this.timeListeners.delete(listener);};};
 
   private authorityMatches(): boolean {
     const session = this.o.session(), viewer = session?.viewer;
@@ -360,7 +365,8 @@ export class NativePlaybackRuntime {
     if (this.connected || !this.active()) return;
     this.connected = true;
     this.offs.push(this.path.bind(this.playback, () => this.queue));
-    this.offs.push(this.playback.subscribe(() => this.changed()));
+    this.offs.push(this.playback.subscribeStructural(() => this.changed()));
+    this.offs.push(this.playback.subscribeTime(() => this.onTimeTick()));
     if (this.o.offlineDevice) this.offs.push(this.o.offlineDevice.subscribe(() => {if (this.active()) this.changed();}));
     this.offs.push(this.queue.subscribe(() => this.changed()));
     this.offs.push(this.queue.listening.subscribe(() => {if (this.active()) this.publish();}));
@@ -1050,6 +1056,34 @@ export class NativePlaybackRuntime {
         subtitleTrack: ready && !playback.nativeListening && (localTracks ? localTracks.subtitles.length > 0 : !!this.subtitleService?.getSnapshot().plan),
         subtitlesCanHide: !!localTracks?.subtitles.length || fence?.kind === 'queue' && session?.presentation.subtitle?.delivery !== 'burn' && session?.presentation.decision.subtitles?.action !== 'burn' && this.subtitleService?.getSnapshot().plan?.renderer !== 'burn_in'})});
   }
+  private emitTimeTick(): void {
+    for (const listener of [...this.timeListeners]) listener();
+  }
+
+  private onTimeTick(): void {
+    if (!this.active()) return;
+    if (this.factDepth) {this.factTimePublication = true; return;}
+    this.flushTimeTick();
+  }
+
+  private flushTimeTick(): void {
+    const policyBefore = this.videoPolicy.getSnapshot();
+    this.videoPolicy.update();
+    const policyChanged = this.videoPolicy.getSnapshot() !== policyBefore;
+    const snap = this.snapshot;
+    const livePos = this.playback.getPositionSeconds();
+    const localDock = snap.dock.local;
+    const expandedListening = localDock?.expanded === true && (localDock.kind === 'music' || localDock.kind === 'audiobook');
+    const previousThresholdFlipped = snap.fence?.kind === 'queue'
+      && (snap.playback.positionSeconds > 3) !== (livePos > 3);
+    this.emitTimeTick();
+    // Only rebuild & broadcast a full structural snapshot if a policy marker/prompt transitioned,
+    // the 3-second previous-track threshold crossed, or an expanded listening view needs live position.
+    if (policyChanged || previousThresholdFlipped || expandedListening) {
+      this.publish();
+    }
+  }
+
   private publish(): void {
     // A native fact can synchronously publish through the path, service and
     // queue before its observation is settled. React must see that transaction
@@ -1057,6 +1091,7 @@ export class NativePlaybackRuntime {
     if (this.factDepth) {this.factPublication = true; return;}
     this.videoPolicy.update();
     this.snapshot = this.makeSnapshot(this.snapshot.sequence + 1);
+    this.emitTimeTick();
     for (const listener of [...this.listeners]) listener();
   }
 
@@ -1068,11 +1103,21 @@ export class NativePlaybackRuntime {
       if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] fact failed', fact?.type, error);
     }
     finally {
-      if (--this.factDepth === 0 && this.factPublication) {
+      if (--this.factDepth === 0) {
+        const shouldPublish = this.factPublication;
+        const shouldEmitTime = this.factTimePublication;
         this.factPublication = false;
-        try {this.publish();}
-        catch (error) {
-          if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] publish failed', error);
+        this.factTimePublication = false;
+        if (shouldPublish) {
+          try {this.publish();}
+          catch (error) {
+            if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] publish failed', error);
+          }
+        } else if (shouldEmitTime) {
+          try {this.flushTimeTick();}
+          catch (error) {
+            if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] time tick failed', error);
+          }
         }
       }
     }

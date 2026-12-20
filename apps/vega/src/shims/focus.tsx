@@ -54,6 +54,41 @@ const pendingFocusCommitWaiters = new Map<number, Set<() => void>>();
 const pendingFocusRearmWaiters = new Map<number, Set<() => void>>();
 const activeRearmTokens = new Set<object>();
 const rearmDrainWaiters = new Set<() => void>();
+let cachedWaveFocusedTag: number | undefined;
+let waveFocusedTagValid = false;
+
+/** Invalidates the per-microtask `FocusManager.getFocused()` cache after imperative focus/blur. */
+export function invalidateFocusedTagCache(): void {
+  waveFocusedTagValid = false;
+  cachedWaveFocusedTag = undefined;
+}
+
+/** Reads `FocusManager.getFocused()` at most once per microtask/wave flush across all guides and Pressables. */
+export function getCachedFocusedTag(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): number | undefined {
+  if (!waveFocusedTagValid) {
+    waveFocusedTagValid = true;
+    try { cachedWaveFocusedTag = manager?.getFocused?.(); } catch { cachedWaveFocusedTag = undefined; }
+    queueMicrotask(() => { waveFocusedTagValid = false; });
+  }
+  return cachedWaveFocusedTag;
+}
+
+function isHiddenStyle(style: unknown): boolean {
+  if (!style) return false;
+  if (Array.isArray(style)) {
+    for (let i = style.length - 1; i >= 0; i--) {
+      const entry = style[i];
+      if (!entry) continue;
+      if (Array.isArray(entry)) {
+        if (isHiddenStyle(entry)) return true;
+      } else if (typeof entry === 'object' && 'display' in entry) {
+        return (entry as {display?: unknown}).display === 'none';
+      }
+    }
+    return false;
+  }
+  return typeof style === 'object' && (style as {display?: unknown}).display === 'none';
+}
 
 /** Marks a guide or Pressable focusability re-arm wave as in flight so focus retries stay armed until it settles. */
 export function beginRearmWave(token: object): void {
@@ -214,6 +249,7 @@ export function resetFocusableTagTracking(): void {
   pendingFocusRearmWaiters.clear();
   activeRearmTokens.clear();
   rearmDrainWaiters.clear();
+  invalidateFocusedTagCache();
 }
 
 export function markRawRequestTVFocus(node: unknown, own: (() => void) | undefined): void {
@@ -312,7 +348,10 @@ export function blurHostIfFocused(
   const tag = resolveKeplerTag(node);
   if (tag === null || isDetachedFocusableTag(tag) || typeof manager?.getFocused !== 'function' || typeof manager?.blur !== 'function') return;
   try {
-    if (manager.getFocused() === tag) manager.blur(tag);
+    if (manager.getFocused() === tag) {
+      manager.blur(tag);
+      invalidateFocusedTagCache();
+    }
   } catch { /* focus manager unavailable or view already gone */ }
 }
 
@@ -341,7 +380,7 @@ function invokeHostFocus(node: unknown, fallbackRequest?: () => void, manager: K
     } catch { /* ignore stale blur failure */ }
   }
   if (tag !== null && typeof manager?.focus === 'function') {
-    try { manager.focus(tag); } catch { /* fall through to command fallback */ }
+    try { manager.focus(tag); invalidateFocusedTagCache(); } catch { /* fall through to command fallback */ }
   }
   const wrapped = node as WrappedFocusNode | null | undefined;
   const hasRaw = !!wrapped && RAW_REQUEST_TV_FOCUS in wrapped;
@@ -893,11 +932,9 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     parentRearm?.removeTag(tag);
   }, [parentRearm]);
   const isSettled = useCallback(() => settledRef.current, []);
+  const effectiveReachable = reachable && !isHiddenStyle(props.style);
   const containsFocusedDescendant = useCallback((): boolean => {
-    const manager = keplerFocusManager();
-    if (typeof manager?.getFocused !== 'function') return false;
-    let focused: number | undefined;
-    try { focused = manager.getFocused(); } catch { return false; }
+    const focused = getCachedFocusedTag();
     if (focused === undefined) return false;
     const ownTag = resolveKeplerTag(guideNode.current);
     if (ownTag !== null && ownTag === focused) return true;
@@ -910,17 +947,16 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     removeTag: removeDescendantTag,
   }), [childWave, isSettled, addDescendantTag, removeDescendantTag]);
   // Hierarchical top-down post-commit focusability re-arming for Volta:
-  // 1. When a root guide transitions `reachable: false -> true` after having been blocked (e.g.
-  //    player `watch-controls` unblocking after a panel closes, or `CoveredLayer` uncovering on
-  //    Back), wait one commit, pulse its own `focusable=false -> true` (clearing stale Volta
-  //    guide state and re-binding `destinations`), then advance `childWave`.
-  // 2. When a child guide receives a new `parentWave` while reachable, pulse `focusable=false -> true`
-  //    (skipping the `false` pulse if this guide already holds native focus on itself or a descendant
-  //    so Volta never clears active focus), and only advance `childWave` AFTER its `focusable=true`
-  //    commit flushes.
+  // 1. Scoped strictly to active visible subtrees (`effectiveReachable` excludes covered and
+  //    `display: 'none'` layers so hidden kept-mounted pages never churn on unblock waves).
+  // 2. When a root guide transitions `reachable: false -> true` after having been blocked, wait
+  //    one commit, pulse its own `focusable=false -> true`, then advance `childWave`.
+  // 3. When a child guide receives a new `parentWave` while reachable, pulse `focusable=false -> true`
+  //    (skipping the `false` pulse if this guide already holds native focus on itself or a descendant),
+  //    and only advance `childWave` AFTER its `focusable=true` commit flushes.
   useEffect(() => {
     const token = rearmToken.current;
-    if (!reachable) {
+    if (!effectiveReachable) {
       settledRef.current = false;
       wasReachable.current = false;
       wasBlocked.current = true;
@@ -986,6 +1022,10 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
       }
       wasBlocked.current = false;
       settledRef.current = true;
+      if (descendantTags.current.size === 0 && members.current.size === 0) {
+        endRearmWave(token);
+        return undefined;
+      }
       beginRearmWave(token);
       return scheduleAfterCommit(() => {
         setChildWave(w => w + 1);
@@ -995,7 +1035,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     settledRef.current = true;
     endRearmWave(token);
     return undefined;
-  }, [reachable, rearming, parentWave, parentRearm, containsFocusedDescendant]);
+  }, [effectiveReachable, rearming, parentWave, parentRearm, containsFocusedDescendant]);
   useEffect(() => {
     const token = rearmToken.current;
     return () => endRearmWave(token);

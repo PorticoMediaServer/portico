@@ -4,6 +4,7 @@ import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react
 import {tvFocusRoom} from '@portico/design';
 import type {WindowedCollection} from '../../../../../packages/client-core/src/collections/windowed';
 import {useTheme} from '../theme';
+import {useLiteEffects} from '../useMotion';
 import {useFocusAnchor} from './FocusAnchor';
 import {captionItemHeight, captureGridAnchor, gridAnchorOffset, gridWindow, type GridAnchor} from './model';
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
@@ -51,8 +52,10 @@ export type WindowedGridProps<T> = {
   testID?: string;
 };
 
-function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativeSlot, itemWidth, itemHeight: authoredItemHeight, measureItemHeight, captionHeight = 0, gap, rowGap, gutter, rightGutter, paddingTop: authoredPaddingTop = 0, paddingBottom = 0, stickyOffset: contentStickyOffset = 0, header, stickyHeader, overscanRows = 2, initialIndex = 0, initialOffset, selection, onVisibleRange, onScrollOffset, onItemFocus, onGeometry, refreshControl, style, testID}: WindowedGridProps<T>, ref: React.ForwardedRef<WindowedGridHandle>) {
+function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativeSlot, itemWidth, itemHeight: authoredItemHeight, measureItemHeight, captionHeight = 0, gap, rowGap, gutter, rightGutter, paddingTop: authoredPaddingTop = 0, paddingBottom = 0, stickyOffset: contentStickyOffset = 0, header, stickyHeader, overscanRows, initialIndex = 0, initialOffset, selection, onVisibleRange, onScrollOffset, onItemFocus, onGeometry, refreshControl, style, testID}: WindowedGridProps<T>, ref: React.ForwardedRef<WindowedGridHandle>) {
   const theme = useTheme();
+  const lite = useLiteEffects();
+  const effectiveOverscanRows = overscanRows ?? (lite ? 1 : 2);
   const itemHeight = captionItemHeight(authoredItemHeight, captionHeight, theme.fontScale);
   const committedSlots = useRef<NativeSlotProjection | undefined>(undefined);
   const pendingOpening = useRef({});
@@ -98,7 +101,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const total = snapshot.total ?? collection.pageSize;
   const totalSettled = snapshot.total !== undefined && !snapshot.totalIsLowerBound;
   // The scroller's top is raised by the ring room, so what is in view starts that much further down the content.
-  const window = gridWindow(total, columns, stride, Math.max(0, scroll + ringRoom + stickyOffset - paddingTop), Math.max(0, viewport.height - ringRoom - stickyOffset), overscanRows);
+  const window = gridWindow(total, columns, stride, Math.max(0, scroll + ringRoom + stickyOffset - paddingTop), Math.max(0, viewport.height - ringRoom - stickyOffset), effectiveOverscanRows);
   const firstMounted = window.startRow * columns, lastMounted = Math.min(total - 1, (window.endRow + 1) * columns - 1);
   const firstPage = collection.pageOf(firstMounted), lastPage = collection.pageOf(Math.max(firstMounted, lastMounted));
   const subscribePages = useCallback((listener: () => void) => {

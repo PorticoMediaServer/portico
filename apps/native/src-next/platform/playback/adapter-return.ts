@@ -14,7 +14,7 @@ export function createNativePlaybackAdapterReturn(
   options: Readonly<{offline: boolean; cast: boolean}>,
 ): NativePlaybackAdapterReturn {
   return {
-    runtime, dock: runtime.dock, getSnapshot: runtime.getSnapshot, subscribe: runtime.subscribe, start: runtime.start, startVersion: runtime.startVersion,
+    runtime, dock: runtime.dock, getSnapshot: runtime.getSnapshot, subscribe: runtime.subscribe, subscribeTime: runtime.subscribeTime, getPositionSeconds: runtime.getPositionSeconds, start: runtime.start, startVersion: runtime.startVersion,
     ...(options.offline ? {startOffline: runtime.startOffline} : {}),
     selectionPlayback: runtime.selectionPlayback, Surface,
     cataloguePlayback: runtime.cataloguePlayback,
