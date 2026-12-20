@@ -159,8 +159,9 @@ test('event-stream detaches and drops its XHR as soon as the stream ends, even b
   xhr.readyState = 3; xhr.onprogress?.();
   xhr.readyState = 4; xhr.onload?.();
 
-  // XHR must already be aborted and detached before the consumer drains the queued pieces.
-  assert.equal(xhr.aborted, true);
+  // XHR must already be detached and dropped before the consumer drains the queued pieces,
+  // without calling abort() on a completed (readyState === 4) handle.
+  assert.equal(xhr.aborted, false);
   assert.equal(xhr.onreadystatechange, null);
   assert.equal(xhr.onprogress, null);
   assert.equal(xhr.onload, null);

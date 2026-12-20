@@ -54,6 +54,9 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   );
   const onScroll = useAnimatedScrollHandler(event => {offset.value = horizontal ? event.contentOffset.x : event.contentOffset.y;});
   const move = useCallback((next: number, immediate = false) => {
+    if (!immediate && anchored.value && !animating.value && Math.abs(next - destination.current) < 1 && Math.abs(offset.value - next) < 1) {
+      return;
+    }
     destination.current = next;
     // Native focus and the destination move immediately; only the newly positioned
     // scrolling surface fades. Direct finger scrolling never enters this path.

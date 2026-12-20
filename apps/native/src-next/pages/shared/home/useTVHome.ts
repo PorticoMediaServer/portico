@@ -59,7 +59,10 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const topBleed = tvFocusHeroSpec.rowsTopBleed;
   const heroActive = active && !heroObscured && !runtime.getSnapshot().selectionActive;
   const document = authorizedHome(snapshot.document, authority);
-  const ownershipIds = useMemo(() => [ids.spotlight, ...(document?.rows ?? []).map(row => ids.row(row.id))], [document, ids]);
+  const ownershipIds = useMemo(
+    () => [ids.spotlight, ids.customize, ids.row(mixesFocusRow), ids.rail, ...(document?.rows ?? []).map(row => ids.row(row.id))],
+    [document, ids],
+  );
   const subscribeOwnership = useCallback((listener: () => void) => {
     if (typeof registry.subscribeRegion !== 'function') return registry.subscribe(listener);
     const releases = ownershipIds.map(id => registry.subscribeRegion(id, listener));
@@ -147,14 +150,26 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const rows = useMemo(() => {
     void ownership;
     const before = previousRows.current;
-    const occupied = registry.isRegionActive(ids.spotlight) || before.some(row => registry.isRegionActive(ids.row(row.id)));
-    const next = tvHomeRows(before, incomingRows, rowId => registry.isRegionActive(ids.row(rowId)), occupied);
+    const homeOwned = registry.isRegionActive(ids.spotlight)
+      || registry.isRegionActive(ids.customize)
+      || registry.isRegionActive(ids.row(mixesFocusRow))
+      || before.some(row => registry.isRegionActive(ids.row(row.id)));
+    // Keep Home row & card ordering stable while Home is actively occupied (including Customize,
+    // Mixes, rail visits over visible Home, or brief inter-row focus transitions) so background
+    // `/v1/home` freshness polls never reorder cards under the user or trigger focus jumps.
+    const occupied = homeOwned || (active && before.length > 0 && (registry.isRegionActive(ids.rail) || focusTarget.current !== undefined));
+    const next = tvHomeRows(before, incomingRows, rowId => occupied || registry.isRegionActive(ids.row(rowId)), occupied);
     const sameInput = previousIncoming.current === incomingRows;
     previousIncoming.current = incomingRows;
     if (sameInput && before.length === next.length && before.every((row, index) => sameTVRowOrder(row, next[index]!))) return before;
-    previousRows.current = next;
-    return next;
-  }, [ids, incomingRows, ownership, registry]);
+    if (before.length === next.length && before.every((row, index) => sameTVRowContent(row, next[index]!))) return before;
+    const stabilized = next.map(row => {
+      const prior = before.find(candidate => candidate.id === row.id);
+      return prior && sameTVRowContent(prior, row) ? prior : row;
+    });
+    previousRows.current = stabilized;
+    return stabilized;
+  }, [active, ids, incomingRows, ownership, registry]);
   const rowIdsKey = useMemo(() => JSON.stringify(rows.map(row => row.id)), [rows]);
   const rowIds = useMemo(() => JSON.parse(rowIdsKey) as readonly string[], [rowIdsKey]);
   const rowLayoutKey = `${theme.textScale}:${cardScale}`;
@@ -228,7 +243,13 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     rows.length,
     visibleRange[0],
     visibleRange[1],
-    [focusedRowIndex, focusedRowIndex >= 0 ? focusedRowIndex + 1 : -1, capturedRowIndex],
+    [
+      focusedRowIndex,
+      focusedRowIndex >= 0 ? focusedRowIndex + 1 : -1,
+      focusedRowIndex >= 0 ? focusedRowIndex + 2 : -1,
+      capturedRowIndex,
+      capturedRowIndex >= 0 ? capturedRowIndex + 1 : -1,
+    ],
     lite && revealCount < rows.length ? liteOverscan : 2,
     lite && revealCount < rows.length ? revealCount : undefined,
   );
@@ -436,16 +457,24 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       if (box) anchorRowRef.current(box);
     });
   }, [initialEntry, setFocus]);
+  const isTargetActivelyFocused = useCallback((rowId: string) => {
+    if (registry.isRegionActive(ids.rail)) return false;
+    const captured = registry.capture()?.regionId;
+    if (!captured) return true;
+    return captured === (rowId === '__customize__' ? ids.customize : ids.row(rowId));
+  }, [ids, registry]);
+  const isTargetActivelyFocusedRef = useRef(isTargetActivelyFocused);
+  isTargetActivelyFocusedRef.current = isTargetActivelyFocused;
   const onCustomizeLayout: ViewProps['onLayout'] = useCallback((event: Parameters<NonNullable<ViewProps['onLayout']>>[0]) => {
     const relative = event.nativeEvent.layout;
     rowPositions.current.set('__customize__', relative);
-    if (canAnchor.current && focusTarget.current?.rowId === '__customize__' && currentRef.current()) anchorRowRef.current(relative);
+    if (canAnchor.current && focusTarget.current?.rowId === '__customize__' && isTargetActivelyFocusedRef.current('__customize__') && currentRef.current()) anchorRowRef.current(relative);
   }, []);
   const onCustomizeFocus = useCallback(() => onChromeFocus('__customize__'), [onChromeFocus]);
   const onMixesLayout: ViewProps['onLayout'] = useCallback((event: Parameters<NonNullable<ViewProps['onLayout']>>[0]) => {
     const relative = event.nativeEvent.layout;
     rowPositions.current.set(mixesFocusRow, relative);
-    if (canAnchor.current && focusTarget.current?.rowId === mixesFocusRow && currentRef.current()) anchorRowRef.current(relative);
+    if (canAnchor.current && focusTarget.current?.rowId === mixesFocusRow && isTargetActivelyFocusedRef.current(mixesFocusRow) && currentRef.current()) anchorRowRef.current(relative);
   }, []);
   const onMixesFocus = useCallback(() => onChromeFocus(mixesFocusRow), [onChromeFocus]);
   const setViewportHeight = useCallback((height: number) => {
@@ -453,13 +482,13 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     rowsViewportHeightRef.current = height;
     rowsViewportHeight.value = height;
     const target = focusTarget.current, box = target && rowPositions.current.get(target.rowId);
-    if (box && canAnchor.current && currentRef.current()) anchorRowRef.current(box);
+    if (box && target && canAnchor.current && isTargetActivelyFocusedRef.current(target.rowId) && currentRef.current()) anchorRowRef.current(box);
   }, [rowsViewportHeight]);
   const onContentHeight = useCallback((height: number) => {
     if (!Number.isFinite(height) || height <= 0 || Math.abs(contentHeight.current - height) < 1) return;
     contentHeight.current = height;
     const target = focusTarget.current, box = target && rowPositions.current.get(target.rowId);
-    if (box && canAnchor.current && currentRef.current()) anchorRowRef.current(box);
+    if (box && target && canAnchor.current && isTargetActivelyFocusedRef.current(target.rowId) && currentRef.current()) anchorRowRef.current(box);
   }, []);
   const rowHandlers = useRef(new Map<string, {
     row: HomeRow;
@@ -478,7 +507,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     rowsTopRef.current = top;
     publishRowsTop(top);
     const target = focusTarget.current, box = target && rowPositions.current.get(target.rowId);
-    if (box && canAnchor.current && current()) anchorRow(box);
+    if (box && target && canAnchor.current && isTargetActivelyFocusedRef.current(target.rowId) && current()) anchorRow(box);
   };
   const focusSpotlight = () => {initialEntry.finish(); setHeroFocused(true); moveToTop(0, true); setFocus(undefined);};
   const blurSpotlight = () => setHeroFocused(false);
@@ -526,7 +555,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
             const boxes = new Map(before.layout === activeLayoutKey ? before.boxes : []); boxes.set(rowId, relative);
             return {layout: activeLayoutKey, boxes};
           });
-          if (canAnchor.current && focusTarget.current?.rowId === rowId && currentRef.current()) anchorRowRef.current(relative);
+          if (canAnchor.current && focusTarget.current?.rowId === rowId && isTargetActivelyFocusedRef.current(rowId) && currentRef.current()) anchorRowRef.current(relative);
         }) as ViewProps['onLayout'],
       };
       handlers = entry;
@@ -583,4 +612,17 @@ function sameTVRowOrder(a: HomeRow, b: HomeRow): boolean {
   if (!a.live || !b.live || a.live.channels.length !== b.live.channels.length) return false;
   for (let index = 0; index < a.live.channels.length; index++) if (a.live.channels[index] !== b.live.channels[index]) return false;
   return true;
+}
+
+function sameTVRowContent(a: HomeRow, b: HomeRow): boolean {
+  if (sameTVRowOrder(a, b)) return true;
+  if (a.id !== b.id || a.kind !== b.kind || a.title !== b.title || a.artworkShape !== b.artworkShape || a.nextCursor !== b.nextCursor
+    || a.entries.length !== b.entries.length || Boolean(a.live) !== Boolean(b.live) || Boolean(a.collection) !== Boolean(b.collection)) {
+    return false;
+  }
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
 }

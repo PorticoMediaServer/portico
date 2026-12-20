@@ -1,6 +1,7 @@
 import {vegaControlHeaderEntries} from '../../../../packages/client-core/src/vega-control-transport';
 import {failure} from './events';
 import {checkResponse, forgetSession, jsonValue, onCredentialExposure, rememberCredentials, requestCredentials} from './credential-boundary';
+import {detachXhr, markXhrAborted, safeAbortXhr} from './xhr';
 
 /** Bounded SDK control transport. Redirects are detected after following, not prevented. */
 export type WireResponse = {status: number; headers: Record<string, string>; body: string};
@@ -70,16 +71,6 @@ export function utf8Length(text: string): number {
   return n;
 }
 
-function detachXhr(xhr: XMLHttpRequest | undefined): void {
-  if (!xhr) return;
-  xhr.onreadystatechange = null;
-  xhr.onprogress = null;
-  xhr.onerror = null;
-  xhr.ontimeout = null;
-  xhr.onabort = null;
-  xhr.onload = null;
-}
-
 function start(pending: Pending): void {
   try { requestCredentials(pending.url, pending.headers, pending.body); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
   pending.started = true;
@@ -133,7 +124,7 @@ function start(pending: Pending): void {
     xhr.onprogress = event => { if (!pending.done && over((event as {loaded?: number} | undefined)?.loaded)) finish(pending, 'Queue response exceeded its limit.'); };
     xhr.onerror = () => finish(pending, 'The queue request could not be confirmed.');
     xhr.ontimeout = () => finish(pending, 'The queue request could not be confirmed.');
-    xhr.onabort = () => finish(pending, 'Queue request cancelled.');
+    xhr.onabort = () => { markXhrAborted(xhr); finish(pending, 'Queue request cancelled.'); };
     xhr.onload = () => {
       if (pending.done) return;
       if (!verify()) return;
@@ -169,7 +160,7 @@ function finish(pending: Pending, problem?: string, response?: WireResponse, err
     if (at >= 0) waiting.splice(at, 1);
   } else {
     active = Math.max(0, active - 1);
-    if (problem || error) { try { xhr?.abort(); } catch { /* already finished */ } }
+    if (problem || error) safeAbortXhr(xhr);
     while (!retiring && active < MAX_ACTIVE && waiting.length) start(waiting.shift()!);
   }
   if (error) pending.reject(error);

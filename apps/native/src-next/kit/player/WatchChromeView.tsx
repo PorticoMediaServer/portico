@@ -233,12 +233,14 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     ? fence.kind === 'queue' && fence.showId ? 'watch-option-episodes' : 'watch-option-quality' : 'watch-toggle';
   const barUp = theme.isTV && source.playback.phase === 'error' && props.failureAction === true;
   // states 11: only the centred transport gives way while nothing can play.
+  const isKeplerPlatform = (Platform?.OS as string | undefined) === 'kepler';
   const transport = source.playback.phase === 'error' ? null : <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.isTV ? 22 : bar ? 14 : tabletop ? 36 : compact ? 12 : 38}}>
     {fence.kind === 'channel' ? channelStep(-1) : queue && icon('previous', 'i-prev', t('player.previous'), () => act(playback.previous), false, !source.capabilities.previous, bar ? 48 : theme.isTV || compact ? undefined : 46)}
     {skip(false)}
     <TVControlLabel focused={controlsEnabled && focus?.childId === 'watch-toggle'} label={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} primary><Button ref={toggle} testID="watch-toggle" focusId="watch-toggle" variant="primary" iconOnly align="center" icon={source.playback.intent === 'playing' ? 'i-pause' : 'i-play'}
-      accessibilityLabel={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} preferredFocus={false}
-      focusable={controlsEnabled} disabled={!controlsEnabled || !source.capabilities.play && !source.capabilities.pause} onPress={() => act(playback.toggle)}
+      accessibilityLabel={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} preferredFocus={isKeplerPlatform && controlsEnabled && !barUp}
+      focusable={controlsEnabled} disabled={!controlsEnabled || !source.capabilities.play && !source.capabilities.pause}
+      focusableWhenDisabled={theme.isTV && controlsEnabled} onPress={() => act(playback.toggle)}
       style={{width: big, height: big, borderRadius: big / 2}} iconSize={theme.isTV ? 40 : compact && tablet ? 34 : 28}/></TVControlLabel>
     {skip(true)}
     {fence.kind === 'channel' ? channelStep(1) : queue && icon('next', 'i-next', t('player.next'), () => act(playback.next), false, !source.capabilities.next, bar ? 48 : theme.isTV || compact ? undefined : 46)}
@@ -527,7 +529,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
         transportOrder.push('watch-previous');
       }
       if (source.capabilities.seek) transportOrder.push('watch-skip-back');
-      if (source.capabilities.play || source.capabilities.pause) transportOrder.push('watch-toggle');
+      transportOrder.push('watch-toggle');
       if (source.capabilities.seek) transportOrder.push('watch-skip-forward');
       if (fence.kind === 'channel') {
         if (liveCurrent && liveGuide.next) transportOrder.push('watch-channel-up');
@@ -544,8 +546,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
       importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
       <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} onControlsLayout={props.onPictureControlsLayout} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" order={['watch-picture']} enabled={surfaceEnabled} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       preferredFocus={surfaceEnabled && !promptEntry} focusable={surfaceEnabled} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>}
-        focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport', enabled: controlsEnabled},
-          transport: {id: 'watch-transport', orientation: 'horizontal', order: transportOrder, entry: barEntry, enabled: controlsEnabled, stops: {down: true, left: true, right: !promptEntry},
+        focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport', ...(isKepler ? {entryPolicy: 'entry' as const} : {}), enabled: controlsEnabled},
+          transport: {id: 'watch-transport', orientation: 'horizontal', order: transportOrder, entry: barEntry, ...(isKepler ? {entryPolicy: 'entry' as const} : {}), enabled: controlsEnabled, stops: {down: true, left: true, right: !promptEntry},
             edges: {up: barUp ? 'watch-failed' : liveEdgeAction ? 'watch-live-edge' : 'watch-seek-region', right: promptEntry ? 'watch-skip' : undefined}}}}
         scrubber={seek} scrubbing={held} markers={markers} hints={hints}
         times={{position: liveTime(tvChromeVisible, pos => clockText(pos) ?? ''),

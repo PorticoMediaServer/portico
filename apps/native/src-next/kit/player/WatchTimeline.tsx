@@ -219,11 +219,25 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const hasLiveEdge = liveEdge !== undefined && liveEdge > start && span > 0;
   const seek = (size: number) => <Focusable ref={seekRef} accessibilityRole="adjustable" accessibilityLabel={defaultI18n.t('player.position')} accessibilityValue={{min: start, max: Math.max(start, end), now: Math.max(start, Math.min(end, position))}}
     focusId="watch-seek" testID="watch-seek" focusTreatment={tv ? 'none' : undefined} focusable={enabled} disabled={!enabled || !source.capabilities.seek}
+    focusableWhenDisabled={tv && enabled && source.playback.phase !== 'error'}
     accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => {if (event.nativeEvent.actionName === 'increment') adjust(skipForwardSeconds); else if (event.nativeEvent.actionName === 'decrement') adjust(-skipBackSeconds);}}
-    onPress={() => {if (!fence || !current()) return; const landing = previewRef.current ?? position;
+    onPress={() => {
+      if (!fence || !current()) return;
+      const pendingPreview = previewRef.current;
+      // On TV, pressing OK on the focused scrubber without an active scrub preview toggles
+      // play/pause cleanly instead of issuing a redundant seek that briefly disables seekability
+      // and drops focus onto watch-picture. When a scrub preview is active, commit that seek and
+      // resume if paused.
+      if (tv && pendingPreview === undefined) {
+        controls.reveal(fence);
+        void playback.toggle(fence).catch(reportError);
+        return;
+      }
+      const landing = pendingPreview ?? position;
       clearRemotePreview();
       controls.reveal(fence);
-      void playback.seek(fence, landing).then(() => {if (current() && playback.getSnapshot().playback.intent !== 'playing') return playback.toggle(fence);}).catch(reportError);}}
+      void playback.seek(fence, landing).then(() => {if (current() && playback.getSnapshot().playback.intent !== 'playing') return playback.toggle(fence);}).catch(reportError);
+    }}
     style={{height: size, justifyContent: 'center'}}>
     {({focused: ring}) => <Animated.View pointerEvents="none" style={[tv ? trackScale : undefined, {height: track, backgroundColor: !hasLiveEdge ? 'rgba(237,245,250,.22)' : 'rgba(237,245,250,.1)', borderRadius: tv ? track / 2 : compact ? 0 : 4}]}>
       {hasLiveEdge && <View style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: `${Math.max(0, Math.min(1, (liveEdge - start) / span)) * 100}%`, backgroundColor: 'rgba(237,245,250,.3)', borderRadius: 4}}/>}

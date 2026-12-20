@@ -2,6 +2,7 @@ import {MediaSource, type SourceBuffer, type VideoPlayer} from '@amazon-devices/
 import {debugConsole, trace} from '../debug';
 import {mp4Codecs} from './mp4-codecs';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
+import {detachXhr, markXhrAborted, safeAbortXhr} from './xhr';
 import {isVideoCodec, liveStart, numberAt, parseMaster, parseMedia, segmentAtDate, segmentNumbered, type Playlist, type Rendition, type Segment} from './hls-playlist';
 
 export type {Rendition};
@@ -134,6 +135,10 @@ const PREPARING_TRIES = 30, PREPARING_MS = 1000, SEGMENT_RETRY_MS = 250;
  * enough to say something. */
 const FRESH_MS = 15000, MEASURED_BYTES = 65536;
 const MEDIA_BUDGET = 128 * 1024 * 1024;
+/** Maximum placed-segment ledger entries per buffer/generation before coalescing the oldest pair. */
+const MAX_PLACED_ENTRIES = 128;
+/** Hardware decoders on Vega/MSE can stall ~0.1-0.25s before buffered.end when no successor is appended. */
+const COHORT_FRONTIER_STALL_S = 0.5, COHORT_FRONTIER_STALL_MS = 2000;
 
 /** Bound UTF-8 response bytes without allocating a second copy of an oversized playlist. */
 function textExceedsBytes(text: string, limit: number): boolean {
@@ -160,11 +165,12 @@ type Track = {kind: 'video' | 'audio'; mime: string; url: string; playlist: Play
 /** A segment in the element's own time: where it landed in the buffer. */
 type Placed = {number: number; start: number; end: number; dateMs?: number};
 type Arrival = {dateMs: number; resolve(elementTime: number): void; reject(error: Error): void};
-/** Unknown placement is retained conservatively until the whole track is removed. */
-type RetainedSegment = {buffer: SourceBuffer; generation: number; bytes: number; kind: 'media' | 'init' | 'staging'; sealed?: boolean};
+/** Unknown placement is retained conservatively until the whole track is removed; placed segments carry their observed buffered upper bound. */
+type RetainedSegment = {buffer: SourceBuffer; generation: number; bytes: number; kind: 'media' | 'init' | 'staging'; sealed?: boolean; end?: number};
 /** A sealed whole-buffer cohort: no per-segment placement is inferred. */
 type RetainedCohort = {track: Track; buffer: SourceBuffer; generation: number; entries: readonly RetainedSegment[];
-  dependencies: readonly RetainedSegment[]; ranges: readonly (readonly [number, number])[]; frontier: number};
+  dependencies: readonly RetainedSegment[]; ranges: readonly (readonly [number, number])[]; frontier: number;
+  stalledAt?: {time: number; since: number}};
 
 export class HlsSource {
   private readonly source = new MediaSource();
@@ -292,19 +298,75 @@ export class HlsSource {
   }
 
   /** A required segment cannot wait for an unknown interval to become safely evictable. */
-  private charge(buffer: SourceBuffer, generation: number, bytes: number, kind: RetainedSegment['kind']): RetainedSegment {
+  private charge(buffer: SourceBuffer, generation: number, bytes: number, kind: RetainedSegment['kind'], distinct = false): RetainedSegment {
     if (bytes > MEDIA_BUDGET || this.retainedBytes() + bytes > MEDIA_BUDGET) {
       throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
     }
     // Unknown-placement media can only be retired as a whole-buffer group. Coalesce it by
     // original buffer and generation so many tiny segments cannot grow an unbounded ledger.
-    const existing = kind === 'media' && bytes > 0
-      ? [...this.retained].find(entry => entry.kind === kind && entry.buffer === buffer && entry.generation === generation && !entry.sealed)
+    const existing = !distinct && kind === 'media' && bytes > 0
+      ? [...this.retained].find(entry => entry.kind === kind && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end === undefined)
       : undefined;
     if (existing) { existing.bytes += bytes; return existing; }
     const entry: RetainedSegment = {buffer, generation, bytes, kind};
     if (bytes > 0) this.retained.add(entry);
+    if (distinct && kind === 'media') {
+      const placed = [...this.retained].filter(candidate => candidate.kind === 'media' && candidate.buffer === buffer && candidate.generation === generation && !candidate.sealed && candidate.end !== undefined);
+      if (placed.length > MAX_PLACED_ENTRIES) {
+        placed.sort((a, b) => a.end! - b.end!);
+        const oldest = placed[0]!, next = placed[1]!;
+        next.bytes += oldest.bytes;
+        next.end = Math.max(oldest.end!, next.end!);
+        this.retained.delete(oldest);
+      }
+    }
     return entry;
+  }
+
+  /** Refund unsealed placed media segments proven absent from the native buffer's leading range. */
+  private refundEvictedPrefix(buffer: SourceBuffer, generation: number, captured?: readonly RetainedSegment[], removedTo?: number): void {
+    if (this.closed || generation !== this.generation || this.cohorts.has(buffer)) return;
+    let ranges: [number, number][];
+    try { ranges = this.cohortRanges(buffer); } catch { return; }
+    const candidates = captured ?? [...this.retained].filter(entry => entry.kind === 'media' && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end !== undefined);
+    if (!candidates.length) return;
+    if (ranges.length === 0) {
+      if (removedTo === undefined) return;
+      for (const entry of candidates) {
+        if (!entry.sealed && entry.end !== undefined && entry.end <= removedTo) this.retained.delete(entry);
+      }
+      return;
+    }
+    const minStart = ranges[0]![0];
+    for (const entry of candidates) {
+      if (!entry.sealed && entry.end !== undefined && entry.end <= minStart) this.retained.delete(entry);
+    }
+  }
+
+  private hasEvictableBehind(buffer: SourceBuffer, generation: number, trimTo: number): boolean {
+    if (!(trimTo > 0)) return false;
+    for (const entry of this.retained) {
+      if (entry.kind === 'media' && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end !== undefined && entry.end <= trimTo) {
+        return true;
+      }
+    }
+    const first = this.spans(buffer)[0];
+    return !!first && first[0] < trimTo - 6;
+  }
+
+  private async evictPlayedPrefix(generation: number): Promise<void> {
+    if (this.live) return;
+    const position = this.target ?? this.position();
+    if (!Number.isFinite(position) || position <= BEHIND_S) return;
+    const trimTo = position - BEHIND_S + this.offset;
+    for (const track of [...this.tracks]) {
+      this.assertCurrent(generation);
+      if (this.audioHold) return;
+      if (this.cohorts.has(track.buffer)) continue;
+      this.refundEvictedPrefix(track.buffer, generation);
+      if (!this.hasEvictableBehind(track.buffer, generation, trimTo)) continue;
+      await this.remove(track.buffer, 0, trimTo, generation);
+    }
   }
 
   /** Fresh native ranges prove a whole cohort's frontier, never an appended segment's interval. */
@@ -359,12 +421,27 @@ export class HlsSource {
       media.every(entry => this.retained.has(entry)) && init.every(entry => this.retained.has(entry));
   }
 
+  private cohortStalledAtFrontier(cohort: RetainedCohort, now: number): boolean {
+    const remaining = cohort.frontier - now;
+    if (this.player.paused || !(remaining > 0 && remaining <= COHORT_FRONTIER_STALL_S)) {
+      cohort.stalledAt = undefined;
+      return false;
+    }
+    const ts = this.now();
+    if (!cohort.stalledAt || Math.abs(cohort.stalledAt.time - now) > 0.001) {
+      cohort.stalledAt = {time: now, since: ts};
+      return false;
+    }
+    return ts - cohort.stalledAt.since >= COHORT_FRONTIER_STALL_MS;
+  }
+
   /** Only a fully exhausted original cohort may be cleared; no current/arrival media is evicted. */
   private cohortPlayed(cohort: RetainedCohort): boolean {
     const control = this.cohortControl;
     if (!this.cohortOwned(cohort)) return false;
     const now = Number(this.player.currentTime);
-    if (!Number.isFinite(now) || now < cohort.frontier) return false;
+    if (!Number.isFinite(now)) return false;
+    if (now < cohort.frontier && !this.cohortStalledAtFrontier(cohort, now)) return false;
     try {
       const ranges = this.cohortRanges(cohort.buffer);
       const matching = ranges.length === cohort.ranges.length && ranges.every(([from, to], index) => from === cohort.ranges[index]![0] && to === cohort.ranges[index]![1]);
@@ -507,7 +584,7 @@ export class HlsSource {
       const cancelRequest = (detail: string) => {
         const request = active;
         refuse(new SourceError(false, detail));
-        try {request?.abort();} catch { /* already completed */ }
+        safeAbortXhr(request);
       };
       const abort = () => cancelRequest(this.closed ? 'closed' : 'superseded');
       const cancel = () => cancelRequest('closed');
@@ -538,15 +615,7 @@ export class HlsSource {
         let verifiedUrl: string | undefined, verifiedStatus = -1;
         let contentLengthChecked = false, contentLengthOver = false;
         let idle: ReturnType<typeof setTimeout> | undefined;
-        const detach = () => {
-          request.onreadystatechange = null;
-          request.onprogress = null;
-          request.onload = null;
-          request.onerror = null;
-          request.ontimeout = null;
-          request.onabort = null;
-        };
-        const done = () => { clearTimeout(idle); detach(); this.requests.delete(request); if (active === request) { active = undefined; finishActive = undefined; } };
+        const done = () => { clearTimeout(idle); detachXhr(request); this.requests.delete(request); if (active === request) { active = undefined; finishActive = undefined; } };
         finishActive = done;
         const armIdle = () => {
           clearTimeout(idle);
@@ -554,7 +623,7 @@ export class HlsSource {
             done();
             // Settle before abort: an XHR may dispatch abort synchronously.
             refuse(new SourceError(true, 'request timed out'));
-            try { request.abort(); } catch { /* already completed */ }
+            safeAbortXhr(request);
           }, 20000);
         };
         const invalid = (final = false, progressLoaded?: number) => {
@@ -563,7 +632,7 @@ export class HlsSource {
           // Defer until LOADING/DONE/load, where a missing or moved URL must still fail closed.
           if (!final && request.readyState === 2 && !request.responseURL) return false;
           if (final || verifiedUrl === undefined || request.responseURL !== verifiedUrl || request.status !== verifiedStatus) {
-            try { checkResponse(url, request.responseURL, request.status, true); } catch { done(); refuse(new SourceError(false, 'media redirect')); try { request.abort(); } catch { /* already completed */ } return true; }
+            try { checkResponse(url, request.responseURL, request.status, true); } catch { done(); refuse(new SourceError(false, 'media redirect')); safeAbortXhr(request); return true; }
             verifiedUrl = request.responseURL;
             verifiedStatus = request.status;
           }
@@ -579,7 +648,7 @@ export class HlsSource {
           const size = progressLoaded !== undefined
             ? progressLoaded
             : type === 'text' ? request.responseText?.length ?? 0 : (request.response as ArrayBuffer | null)?.byteLength ?? 0;
-          if (contentLengthOver || size > limit) { done(); refuse(tooLarge()); try { request.abort(); } catch { /* already completed */ } return true; }
+          if (contentLengthOver || size > limit) { done(); refuse(tooLarge()); safeAbortXhr(request); return true; }
           return false;
         };
         request.onreadystatechange = () => { if (!settled && active === request && request.readyState >= 2) { if (invalid()) return; if (!answered) answered = this.now(); } };
@@ -617,7 +686,7 @@ export class HlsSource {
         };
         request.onerror = () => { done(); refuse(new SourceError(true, 'request failed')); };
         request.ontimeout = () => { done(); refuse(new SourceError(true, 'request timed out')); };
-        request.onabort = () => { done(); refuse(new SourceError(false, 'closed')); };
+        request.onabort = () => { markXhrAborted(request); done(); refuse(new SourceError(false, 'closed')); };
         try {armIdle(); request.send();} catch {done(); refuse(new SourceError(true, 'request failed'));}
       };
       attempt(PREPARING_TRIES);
@@ -886,6 +955,7 @@ export class HlsSource {
     if (!(nativeTo > from)) return;
     const removed = cohort ? cohort.entries : wholeBuffer ? [...this.retained].filter(entry => entry.buffer === buffer && entry.kind !== 'staging' &&
       (entry.kind !== 'init' || !!operation)) : [];
+    const placedBefore = !wholeBuffer && !cohort ? [...this.retained].filter(entry => entry.kind === 'media' && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end !== undefined) : undefined;
     // Never add a newer append to a charge captured by this asynchronous removal.
     for (const entry of removed) entry.sealed = true;
     return new Promise((resolve, reject) => {
@@ -896,7 +966,7 @@ export class HlsSource {
           this.assertCurrent(generation, operation);
           const control = this.cohortControl;
           const clock = cohort ? Number(this.player.currentTime) : NaN;
-          if (cohort && (!Number.isFinite(clock) || clock < cohort.frontier)) throw new SourceError(false, 'superseded');
+          if (cohort && (!Number.isFinite(clock) || (clock < cohort.frontier && !this.cohortStalledAtFrontier(cohort, clock)))) throw new SourceError(false, 'superseded');
           if (wholeBuffer) {
             // A successful updateend alone does not establish a whole clear. Read the actual
             // current buffer strictly: unreadable or residual ranges retain all captured charges.
@@ -909,6 +979,8 @@ export class HlsSource {
             for (const entry of removed) this.retained.delete(entry);
             const retired = this.cohorts.get(buffer);
             if (retired && retired.entries.every(entry => !this.retained.has(entry))) this.cohorts.delete(buffer);
+          } else if (placedBefore?.length) {
+            this.refundEvictedPrefix(buffer, generation, placedBefore, from <= 0 ? nativeTo : undefined);
           }
           resolve();
         } catch (error) { reject(error instanceof SourceError ? error : new SourceError(false, 'buffer removal unverified')); }
@@ -1286,8 +1358,14 @@ export class HlsSource {
     const media = await this.fetchSegmentMedia(segment.url, signal);
     const clock = this.live && track === this.tracks[0];
     const before = this.spans(track.buffer);
+    let charged: RetainedSegment | undefined;
     try {
       if (!current()) return undefined;
+      if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
+        await this.evictPlayedPrefix(generation);
+        this.assertCurrent(generation);
+        if (!current()) return undefined;
+      }
       if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
         await this.sealCohorts(generation);
         await this.retirePlayedCohorts(generation);
@@ -1307,20 +1385,27 @@ export class HlsSource {
         // free() and native listeners can yield/reenter. Reprove the freeze at
         // the final admission point, before either charging or native append.
         if (!current() || this.cohorts.has(buffer)) return false;
-        this.charge(buffer, generation, media.data.byteLength, 'media');
+        charged = this.charge(buffer, generation, media.data.byteLength, 'media', true);
         return true;
       });
       if (!appended) return 'deferred';
       track.deferred = undefined;
     } finally { media.release(); }
     if (!current()) return undefined;
+    const after = this.spans(track.buffer);
+    if (charged && after.length) {
+      const prevMax = before.length ? before[before.length - 1]![1] : -Infinity;
+      const afterMax = after[after.length - 1]![1];
+      const noEarlierStart = !before.length || after[0]![0] >= before[0]![0] - 0.05;
+      if (afterMax > prevMax && noEarlierStart) charged.end = afterMax;
+      this.refundEvictedPrefix(buffer, generation);
+    }
     track.next = segment.number + 1;
     this.measureSegment(track, media.data.byteLength, segment.duration);
     if (!clock) return undefined;
     // Where it landed: the stretch of the buffer that is new. It follows the last segment when
     // the device places segments in sequence (or the stream's clock simply went on); after a
     // change of programme on a device that does not, it is a stretch somewhere else.
-    const after = this.spans(track.buffer);
     const last = this.placed[this.placed.length - 1];
     let landed: [number, number] | undefined;
     const grown = last ? after.find(([start, end]) => start <= last.end + 0.25 && end > last.end + 0.05) : undefined;
@@ -1391,6 +1476,9 @@ export class HlsSource {
       while (generation === this.generation && !this.closed) {
         if (this.audioHold) return 'held';
         await this.retirePlayedCohorts(generation);
+        await this.evictPlayedPrefix(generation);
+        if (generation !== this.generation || this.closed) return;
+        if (this.audioHold) return 'held';
         const position = this.target ?? this.position();
         let fed = false, finished = true;
         if (this.live) this.cross();
@@ -1440,7 +1528,10 @@ export class HlsSource {
           if (this.audioHold) return 'held';
           fed = true;
           if (debugConsole) trace(`hls ${track.kind} segment ${segment.number} (${segment.start.toFixed(2)}+${segment.duration.toFixed(2)}) buffered ${this.ranges(track)} at ${Number(this.player.currentTime).toFixed(2)}`);
-          if (!this.live && !this.cohorts.has(track.buffer) && position > BEHIND_S * 2) await this.remove(track.buffer, 0, position - BEHIND_S + this.offset, generation);
+          if (!this.live && !this.cohorts.has(track.buffer) && position > BEHIND_S) {
+            const trimTo = position - BEHIND_S + this.offset;
+            if (this.hasEvictableBehind(track.buffer, generation, trimTo)) await this.remove(track.buffer, 0, trimTo, generation);
+          }
         }
         if (this.audioHold) return 'held';
         if (this.live && fed) await this.trim(generation);
@@ -1473,7 +1564,7 @@ export class HlsSource {
     this.pending.clear();
     this.arrival?.reject(new SourceError(false, 'closed'));
     this.arrival = undefined;
-    for (const request of [...this.requests]) { try { request.abort(); } catch { /* finished */ } }
+    for (const request of [...this.requests]) safeAbortXhr(request);
     this.requests.clear();
     this.mediaWaiters.length = 0;
     this.retained.clear();

@@ -302,8 +302,19 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
       const leaf = activeRegistry.entryAddress(id);
       return leaf ? activeRegistry.child(leaf) : undefined;
     }
-    if (activeRegistry.config(id)?.enabled === false) return undefined;
-    return (leaves ? activeRegistry.entryTarget(id) : undefined) ?? activeRegistry.host(id);
+    const targetConfig = activeRegistry.config(id);
+    if (targetConfig?.enabled === false) return undefined;
+    if (leaves) {
+      const entry = activeRegistry.entryTarget(id);
+      if (entry) return entry;
+      // On Android TV, a region with declared child order whose leaves are not yet attached
+      // (e.g. a Home shelf mounting below Popular on This Server) must not fall back to its
+      // empty TVFocusGuideView host (which returns false from requestFocus and lets Android
+      // FocusFinder escape sideways to TVRail). Regions without declared order still fall back
+      // to their guide host.
+      if (targetConfig?.order && targetConfig.order.length > 0) return undefined;
+    }
+    return activeRegistry.host(id);
   };
   const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;

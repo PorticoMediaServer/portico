@@ -72,7 +72,10 @@ test('a missing final stream URL still fails closed after the deferred SDK heade
   assert.equal(request.aborted, false);
   request.finish();
   await assert.rejects(opening, error => code(error) === 'event_redirect');
-  assert.equal(request.aborted, true);
+  // At readyState === 4 (DONE), handlers are detached without re-aborting libcurl.
+  assert.equal(request.aborted, false);
+  assert.equal(request.onload, null);
+  assert.equal(request.onreadystatechange, null);
 });
 
 test('a redirected SDK response is refused before any stream piece is exposed', async () => {
