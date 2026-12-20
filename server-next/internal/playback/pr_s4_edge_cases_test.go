@@ -118,7 +118,7 @@ func (e *pinningSpyEngine) Start(_ context.Context, r StartRequest) (Stream, err
 	return Stream{Grant: grant, URL: "/v1/media/" + grant + "/file", Mode: r.Plan.Mode}, nil
 }
 
-func (e *pinningSpyEngine) Stop(string)                       {}
+func (e *pinningSpyEngine) Stop(string)                         {}
 func (e *pinningSpyEngine) Ready(context.Context, string) error { return nil }
 
 func TestMidSessionReplanPinsEngineExceptOnFailureOrExplicitReplan(t *testing.T) {

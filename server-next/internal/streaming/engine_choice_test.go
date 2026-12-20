@@ -146,11 +146,11 @@ func TestSubtitleNeedsBurnIn(t *testing.T) {
 	apple := appleTVProfile()
 	mpv := mpvProfile(apple)
 	for _, test := range []struct {
-		name                   string
-		engine                 ClientProfile
-		kind, mode, container  string
-		besideStream           bool
-		want                   bool
+		name                  string
+		engine                ClientProfile
+		kind, mode, container string
+		besideStream          bool
+		want                  bool
 	}{
 		{"no subtitle", apple, "", "hls", "mkv", false, false},
 		{"a kind the engine does not draw", apple, SubtitleASS, "direct", "mp4", false, true},
