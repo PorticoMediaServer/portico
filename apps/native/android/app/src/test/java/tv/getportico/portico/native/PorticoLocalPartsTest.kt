@@ -13,8 +13,6 @@ class PorticoLocalPartsTest {
     check(PorticoLocalParts.target(parts, 10.01) == (1 to 0L))
     check(PorticoLocalParts.target(parts, 21.01) == (1 to 11000L))
     check(PorticoLocalParts.target(parts, 40.0) == (1 to 20020L))
-    val edl = PorticoLocalParts.edl(parts) { it.removePrefix("file://") }
-    check(edl == "edl://%23%/Downloads/copy/one.mp4,3.0,10.01;%23%/Downloads/copy/two.mp4,0.0,20.02")
     var refused = false
     try { PorticoLocalParts.read(rows.mapIndexed { n, row -> if(n == 1) row + ("url" to "file:///private/other.mp4") else row }, rows[0]["url"] as String) { it.startsWith("file:///Downloads/copy/") } }
     catch (_: IllegalStateException) { refused = true }

@@ -31,7 +31,7 @@ test('rows the device keeps say This device, and so do quality and delivery, whi
 
 test('Quality & data does not offer the retired Player or passthrough controls', () => {
   for (const platform of ['web', 'phone', 'tv'] as const) {
-    const quality = settingsStructure({platform, owner: false, capabilities: {playerEngines: true, audioPassthrough: true}})
+    const quality = settingsStructure({platform, owner: false, capabilities: {audioPassthrough: true}})
       .headings.flatMap(heading => heading.pages).find(page => page.id === 'quality');
     assert.ok(quality, 'Quality & data remains available');
     const ids = quality.sections.flatMap(section => section.rows).flatMap(row => row.kind === 'composite' ? [row.id] : []);

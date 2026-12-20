@@ -6,7 +6,7 @@ import {CapabilityPublisher} from '../../../../../packages/client-core/src/playb
 import {NativeCapabilityReadiness} from './capability-readiness';
 import {localV1Http} from '../../../../../packages/client-core/src/playback-v1/local-http';
 import {serviceText} from '../../../../../packages/client-core/src/presentation/service-text';
-import {parseEngineFeatures} from './engine-choice';
+import {parseEngineFeatures} from './engine-features';
 import {deviceCapabilityDocument} from './capability-document.ios';
 import type {NativeFacts} from './device-profile';
 import {NativeListeningV1Adapter, type NativeListeningBridge} from './NativeListeningAdapter';
@@ -37,7 +37,7 @@ function transport(module: EngineModule, event: string): NativePlaybackTransport
   return {acquire: owner => module.acquire(owner), command: value => module.command(value), release: lease => module.release(lease),
     subscribe: listener => { const subscription = emitter.addListener(event, listener); return () => subscription.remove(); }};
 }
-export type NativePlaybackFactoryOptions = Omit<NativePlaybackRuntimeOptions, 'transport' | 'engines' | 'engineFeatures' | 'nativeListening' | 'requestId' | 'capabilitiesReady' | 'disposeCapabilities' | 'timers'> & Readonly<{appVersion: string}>;
+export type NativePlaybackFactoryOptions = Omit<NativePlaybackRuntimeOptions, 'transport' | 'engineFeatures' | 'nativeListening' | 'requestId' | 'capabilitiesReady' | 'disposeCapabilities' | 'timers'> & Readonly<{appVersion: string}>;
 
 /** Binds real platform modules. There is no alternate renderer/engine, demo session or URL. */
 export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryOptions): NativePlaybackAdapterReturn {
@@ -87,8 +87,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
     ...(nativeDynamicRangeMatchingAvailable() ? {nativeDynamicRangeMatching: true as const} : {}),
     ...(pipSupported ? {pictureInPictureControls: true as const} : {}), engineFeatures: () => nativeFeatures,
     requestId, transport: nativeTransport, nativeListening: listening, capabilitiesReady: ready,
-    disposeCapabilities: () => { closed = true; offSettings(); capabilitiesEvent?.remove(); pictureEvent?.remove(); capabilityHttp.dispose(); appState?.remove(); void native.purgeAudioCache?.().catch(() => {}); },
-    engines: {initial: 'native', transport: kind => kind === 'native' ? nativeTransport : undefined, choose: () => 'native'}});
+    disposeCapabilities: () => { closed = true; offSettings(); capabilitiesEvent?.remove(); pictureEvent?.remove(); capabilityHttp.dispose(); appState?.remove(); void native.purgeAudioCache?.().catch(() => {}); }});
   // The retained view reports what actually started, stopped or was unavailable.
   const pictureEvent = pipSupported ? emitter.addListener('PorticoPictureInPicture', (fact: unknown) => {runtime.admitPictureInPicture(fact);}) : undefined;
   const appState = AppState.addEventListener('change', state => { if (state === 'active') {void publishCapabilities();void runtime.refreshAuthority().catch(() => {});} else void runtime.flush().catch(() => {}); });

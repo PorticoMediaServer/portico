@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativePlaybackCoordinator} from '../src-next/platform/playback/NativePlaybackCoordinator.ts';
 import {NativePlaybackRuntime} from '../src-next/platform/playback/runtime.ts';
-import {chooseEngine} from '../src-next/platform/playback/engine-choice.ts';
 import {engineSubtitleRender} from '../src-next/platform/playback/engine-media.ts';
 import {deviceCapabilityDocument} from '../src-next/platform/playback/capability-document.ts';
 
@@ -153,34 +152,18 @@ test('runtime forwards sanitized fact.errorDetail into playback.engineFailed ins
   assert.equal(calls[1]!.detail, '');
 });
 
-test('Media3 bitmap subtitle capability stays honest at text until server container gating lands, while render metadata carries ordinal/kindOrdinal', () => {
-  const androidDoc = deviceCapabilityDocument({setting: 'automatic', native: null, mpv: null, mpvAvailable: true, appVersion: '0.1.0', device: {television: true, pad: false, family: 'androidtv'}});
-  const advertised = androidDoc.engines.native.subtitleRendering ?? [];
-  assert.deepEqual([...advertised], ['text']);
-  for (const kind of ['pgs', 'vobsub', 'dvb'] as const) {
-    assert.equal(
-      chooseEngine({
-        setting: 'automatic',
-        mpvAvailable: true,
-        planEngine: 'native',
-        requiredSubtitleRendering: kind,
-        nativeSubtitleRendering: ['text', 'pgs', 'vobsub', 'dvb'],
-      }),
-      'native',
-      `${kind} stays on Media3 when bitmap rendering is advertised`,
-    );
-  }
-  assert.equal(
-    chooseEngine({
-      setting: 'automatic',
-      mpvAvailable: true,
-      planEngine: 'native',
-      requiredSubtitleRendering: 'ass',
-      nativeSubtitleRendering: advertised,
-    }),
-    'mpv',
-    'ASS still routes to mpv when available',
-  );
+test('Media3 advertises bitmap subtitles and dynamic libass ASS while carrying ordinal/kindOrdinal metadata', () => {
+  const androidWithoutLibass = deviceCapabilityDocument({native: null, appVersion: '0.1.0', device: {television: true, pad: false, family: 'androidtv'}});
+  assert.deepEqual([...(androidWithoutLibass.engines.native.subtitleRendering ?? [])], ['text', 'pgs', 'vobsub', 'dvb']);
+  assert.equal(androidWithoutLibass.engines.mpv, undefined);
+
+  const androidWithLibass = deviceCapabilityDocument({
+    native: {libassAvailable: true} as never,
+    appVersion: '0.1.0',
+    device: {television: true, pad: false, family: 'androidtv'},
+  });
+  assert.deepEqual([...(androidWithLibass.engines.native.subtitleRendering ?? [])], ['text', 'pgs', 'vobsub', 'dvb', 'ass']);
+  assert.equal(androidWithLibass.engines.mpv, undefined);
 
   const session: any = {id: 's1', generation: 1, streamUrl: '/v1/media/g1/movie.mkv', mode: 'direct', duration: 120, resumeSeconds: 0};
   const v1: any = {

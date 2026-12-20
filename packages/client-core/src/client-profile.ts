@@ -817,6 +817,11 @@ export type AndroidNativeFacts={
  audio?:{maxOutputChannels?:number;route?:string};
  /** The app's own renderers beyond text (a real ASS or PGS renderer in the app). */
  subtitleRendering?:SubtitleRendering[];
+ /** Device hardware facts reported by `PorticoCapabilities.facts()`. */
+ memoryBytes?:number;
+ processorCount?:number;
+ ffmpegAudioAvailable?:boolean;
+ libassAvailable?:boolean;
 };
 
 export function androidProfile(options:{family?:'android'|'androidtv'|'firetv';television?:boolean;osVersion?:string;model?:string;tablet?:boolean},facts:AndroidNativeFacts|null):CapabilityDocument{

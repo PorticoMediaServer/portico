@@ -14,7 +14,7 @@ import type {ReadingPreferences} from '../preference-effects.ts';
 /** `awayLimit`: the Streaming document's away-from-home limit, read optionally for a page that only shows it.
  * The rebuilt server settings documents include `storage`, `remote-access`, `notices`, `titleData` and `segments`. */
 export type SettingsBindingForm='signInPolicy'|'runtime'|'streamLimits'|'connectivity'|'awayLimit'|'connectivityStatus'|'maintenance'|'preferences'|'device'|'remote'|'managedRoute'|'logs'|'library'|'metadata'|'segments'|'backups'|'storage'|'remote-access'|'notices'|'titleData';
-export type SettingsBinding=Readonly<{form:SettingsBindingForm;key:string;scope?:PreferenceScope;readOnly?:boolean;scale?:number;codec?:'insecure-connections'|'history-retention'|'number-choice'|'unlimited'|'domain'|'interface'|'remote-policy'|'away-quality'|'update-checks'|'window-mode'|'days'|'still-watching'|'music-quality-choice'|'video-quality-choice'|'inherited-watched-threshold'|'surround'|'player-engine'|'tv-support'|'boolean'|'artwork-size'|'server-notices'|'hardware-selection'|'backup-schedule'|'backup-days';fields?:Readonly<Record<string,string>>;window?:'heavy'|'backup'}>;
+export type SettingsBinding=Readonly<{form:SettingsBindingForm;key:string;scope?:PreferenceScope;readOnly?:boolean;scale?:number;codec?:'insecure-connections'|'history-retention'|'number-choice'|'unlimited'|'domain'|'interface'|'remote-policy'|'away-quality'|'update-checks'|'window-mode'|'days'|'still-watching'|'music-quality-choice'|'video-quality-choice'|'inherited-watched-threshold'|'surround'|'tv-support'|'boolean'|'artwork-size'|'server-notices'|'hardware-selection'|'backup-schedule'|'backup-days';fields?:Readonly<Record<string,string>>;window?:'heavy'|'backup'}>;
 export type SettingsBindingSources=Readonly<{configuration?:SettingsConfiguration;preferences?:PreferenceSnapshot;forms?:Readonly<Partial<Record<SettingsBindingForm,Readonly<Record<string,unknown>>>>>;device?:Readonly<Record<string,unknown>>;deviceDefaults?:Readonly<Record<string,unknown>>}>;
 export type SettingsBindingValue=Readonly<{current:unknown;effective:unknown;default:unknown;source:string;configOnly:boolean;applicationMode?:string}>;
 export type SettingsBindingPatch=Readonly<{form:SettingsBindingForm;values:Readonly<Record<string,unknown>>}>;
@@ -27,7 +27,6 @@ const bindings:Readonly<Record<string,SettingsBinding>>={
  'signin.pinAttempts':{form:'signInPolicy',key:'pinAttempts'},
  'signin.requireTwoStep':{form:'signInPolicy',key:'requireTwoStep'},
  'metadata.artworkSize':{form:'metadata',key:'artworkMaxEdge',codec:'artwork-size'},
- 'device.player':{form:'device',key:'playerEngine',codec:'player-engine'},
  'device.receive':{form:'device',key:'receiveFromDevices',codec:'boolean'},
  'device.lossNotices':{form:'device',key:'lossNotices',codec:'boolean'},
  'device.autoPictureInPicture':{form:'device',key:'autoPictureInPicture',codec:'boolean'},
@@ -262,7 +261,6 @@ function presented(binding:SettingsBinding,v:unknown,sources:SettingsBindingSour
  if(binding.codec==='boolean')return typeof v==='boolean'?v:undefined;
  if(binding.codec==='insecure-connections')return v==='never'||v==='local'||v==='always'?v:undefined;
  if(binding.codec==='surround')return typeof v==='boolean'?(v?'stereo':'asis'):undefined;
- if(binding.codec==='player-engine')return v==='automatic'?'auto':v==='native'||v==='mpv'?v:undefined;
 
  if(binding.key==='planningPolicy')return v==='minimize_server_work'||v==='maximum_fidelity'?'least':v==='maximum_compatibility'?'most':undefined;
  if(binding.codec==='update-checks'){const feed=defaultFeed(sources);return v===''?'never':feed===undefined?undefined:v===feed?'auto':'custom';}
@@ -403,7 +401,6 @@ export function settingsBindingPatch(binding:SettingsBinding,value:unknown,sourc
  if(binding.codec==='server-notices'&&value!=='owner'&&value!=='owner-and-admins')throw new Error('Invalid notice audience.');
  if(binding.codec==='hardware-selection'&&!validHardwareSelection(value))throw new Error('Invalid setting value.');
  if(binding.codec==='surround'){if(value!=='asis'&&value!=='stereo')throw new Error('Invalid setting value.');raw=value==='stereo';}
- if(binding.codec==='player-engine'){if(value!=='auto'&&value!=='native'&&value!=='mpv')throw new Error('Invalid setting value.');raw=value==='auto'?'automatic':value;}
  if(binding.form==='preferences')return preferenceBindingPatch(binding,{[binding.key]:raw},sources);
  if(binding.key==='planningPolicy')raw=value==='least'?'maximum_fidelity':value==='most'?'maximum_compatibility':undefined;
  if(value==='custom'&&binding.codec!=='window-mode')throw new Error('Custom is derived.');

@@ -133,10 +133,10 @@ android {
         main.assets.srcDirs += layout.buildDirectory.dir("generated/portico/assets")
     }
 
-    // One APK carries every architecture in `reactNativeArchitectures`, as before. The mpv engine
-    // adds roughly 8 MB of download per architecture, so a build for sideloading or a store that
-    // takes APKs can be split: -PporticoAbiSplits=true also writes one APK per architecture
-    // beside the universal one. (An app bundle is split by the store without this.)
+    // One APK carries every architecture in `reactNativeArchitectures`, as before. A build for
+    // sideloading or a store that takes APKs can be split: -PporticoAbiSplits=true also writes
+    // one APK per architecture beside the universal one. (An app bundle is split by the store
+    // without this.)
     splits {
         abi {
             enable project.findProperty("porticoAbiSplits")?.toString() == "true"
@@ -196,8 +196,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-session:$media3")
-    // The second player engine: libmpv (LGPL build) and its JNI bridge. See portico-mpv/build.gradle.
-    implementation project(":portico-mpv")
     // Media3 extensions: patent-clean LGPL-2.1 FFmpeg audio decoder + native libass ASS/SSA renderer.
     implementation project(":portico-media")
     // Google Cast: only in the build for devices with Google Play services (never Fire OS).

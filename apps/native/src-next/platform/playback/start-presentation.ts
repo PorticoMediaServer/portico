@@ -69,15 +69,15 @@ export function captureNativeStartPresentation(offer: NativeStartArtworkOffer | 
 }
 
 export type NativeStartPresentationOwner = NonNullable<ReturnType<typeof captureNativeStartPresentation>>;
-export type NativeFirstVideoFrame = NativeBinding & Readonly<{engine: 'native' | 'mpv'; instanceId: string}>;
+export type NativeFirstVideoFrame = NativeBinding & Readonly<{engine: 'native'; instanceId: string}>;
 
 /** Only coordinator-admitted facts may reach here. Other readiness facts never
  * become first-frame proof, and no missing/mismatched binding is substituted. */
 export function nativeFirstVideoFrame(fact: unknown, binding: NativeBinding | undefined, engine: string, instanceId: string | undefined): NativeFirstVideoFrame | undefined {
-  if (!binding || !instanceId || !['native', 'mpv'].includes(engine) || !fact || typeof fact !== 'object' || Array.isArray(fact)) return undefined;
+  if (!binding || !instanceId || engine !== 'native' || !fact || typeof fact !== 'object' || Array.isArray(fact)) return undefined;
   const value = fact as {type?: unknown; instanceId?: unknown; binding?: Partial<NativeBinding>};
   if (value.instanceId !== instanceId) return undefined;
   if (value.type !== 'firstFrame' || !value.binding || typeof value.binding !== 'object' || Array.isArray(value.binding)
     || (['lease', 'intentId', 'sessionId', 'generation', 'itemId'] as const).some(field => value.binding![field] !== binding[field])) return undefined;
-  return Object.freeze({...binding, engine: engine as 'native' | 'mpv', instanceId});
+  return Object.freeze({...binding, engine: 'native', instanceId});
 }

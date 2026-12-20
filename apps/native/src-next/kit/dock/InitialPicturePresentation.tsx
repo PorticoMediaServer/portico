@@ -13,7 +13,7 @@ const current = (offer: NativeStartPresentation) => {try {return !offer.signal.a
 type Props = Readonly<{offer: NativeStartPresentation; host: React.RefObject<View | null>; full: DockRect; dock?: DockRect; docked: boolean; firstFrame: boolean; controller: PlayerMorphController; travel: number}>;
 
 /** Pixels and visual clocks only. The one native Surface keeps producing below
- * the opaque UI shutter: disabling surfaceActive would detach Android/mpv and
+ * the opaque UI shutter: disabling surfaceActive would detach Android Media3 and
  * could prevent the very firstFrame fact this presenter must wait for. */
 export function InitialPicturePresentation({offer, host, full, dock, docked, firstFrame, controller, travel}: Props) {
   const motion = useMotion(), theme = useTheme(), reduce = motion.reduce;

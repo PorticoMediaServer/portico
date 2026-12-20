@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 import tv.getportico.portico.TelevisionDisplay
+import tv.getportico.portico.media.PorticoLibassNative
 
 /**
  * `NativeModules.PorticoPlaybackModule`: the lease, the commands and the facts of the app's one
@@ -55,7 +56,7 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
           "liveChannels" to true,
           "musicSessions" to true,
           "audioTrackSwitching" to true,
-          "subtitleRendering" to PorticoMedia3BitmapSubtitles.CAPABILITY_RENDERING_KINDS,
+          "subtitleRendering" to PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(PorticoLibassNative.isAvailable()),
           "chapters" to false))
 
   /** Music's Match sample rate, this device's own value (smart/strict/off). The listening

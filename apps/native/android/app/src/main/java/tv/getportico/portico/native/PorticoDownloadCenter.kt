@@ -221,7 +221,7 @@ internal object PorticoDownloadCenter {
     val id = request["id"] as? String
     val url = request["url"] as? String
     val wanted = (request["sha256"] as? String)?.lowercase() ?: ""
-    val bytes = PorticoMpvSupport.integer(request["bytes"])
+    val bytes = PorticoPlaybackSupport.integer(request["bytes"])
     if (!safeIdentifier(id) || (wanted.isNotEmpty() && !SHA256.matches(wanted) || wanted.isEmpty() && !safeIdentifier(request["sourceId"] as? String)) || bytes == null || bytes <= 0 || url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return null
     id!!
     val entry = entries[id] ?: HashMap()
@@ -254,7 +254,7 @@ internal object PorticoDownloadCenter {
     active.remove(id)?.let { it.stopped = "superseded"; it.call?.cancel() }
     // What is already on the device belongs to one exact file. It is continued under any address
     // for that same file, and thrown away only when the file asked for now is a different one.
-    if (entry["sha256"] != wanted || wanted.isEmpty() && (entry["sourceId"] != request["sourceId"] || PorticoMpvSupport.integer(entry["bytes"]) != bytes)) dropPartial = true
+    if (entry["sha256"] != wanted || wanted.isEmpty() && (entry["sourceId"] != request["sourceId"] || PorticoPlaybackSupport.integer(entry["bytes"]) != bytes)) dropPartial = true
     if (filesToDelete.isNotEmpty() || dropPartial) {
       val part = partial(id)
       // Serialize obsolete part and partial+etag deletion on fileWork so a superseded worker
@@ -291,7 +291,7 @@ internal object PorticoDownloadCenter {
     active.remove(id)?.let { it.stopped = "superseded"; it.call?.cancel() }
     val file = currentFile(entry)
     val digest = (file["sha256"] as? String)?.lowercase() ?: ""
-    val bytes = PorticoMpvSupport.integer(file["bytes"])
+    val bytes = PorticoPlaybackSupport.integer(file["bytes"])
     if (digest.isNotEmpty() && !SHA256.matches(digest) || digest.isEmpty() && !safeIdentifier(file["sourceId"] as? String) || bytes == null || bytes <= 0) {
       entry["state"] = "failed"; entry["error"] = "verification_failed"; entry["waiting"] = ""
       save(); changed(id, true); release()
@@ -518,8 +518,8 @@ internal object PorticoDownloadCenter {
     val claims = receipt["claims"] as Map<*, *>
     val publication = claims["publication"] as Map<*, *>
     val artifact = claims["artifact"] as Map<*, *>
-    val bytes = PorticoMpvSupport.integer(entry["bytes"]) ?: error("state_identity")
-    check(claims["itemId"] == entry["itemId"] && artifact["sha256"] == entry["sha256"] && PorticoMpvSupport.integer(artifact["bytes"]) == bytes)
+    val bytes = PorticoPlaybackSupport.integer(entry["bytes"]) ?: error("state_identity")
+    check(claims["itemId"] == entry["itemId"] && artifact["sha256"] == entry["sha256"] && PorticoPlaybackSupport.integer(artifact["bytes"]) == bytes)
     listOf(entry["itemId"], meta["owner"], entry["sha256"], bytes.toString(), receipt["keyId"], receipt["payload"], receipt["signature"],
       publication["sourceId"], publication["revision"], publication["format"], publication["documentSha256"]).map { (it as String).also { value -> check(value.isNotEmpty()) } }
   } catch (_: Exception) { null }

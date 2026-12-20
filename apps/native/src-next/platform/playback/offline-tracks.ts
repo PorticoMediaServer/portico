@@ -73,13 +73,10 @@ export class NativeOfflineTracks {
   private publish(change: Partial<NativeLocalTracksSnapshot> = {}): void {this.snapshot = Object.freeze({...this.snapshot, ...change});}
   configure(engine: string, instance: string | undefined, rendering: readonly string[], availableRendering: readonly string[] = rendering, timingSupported = true): void {
     if (engine !== this.engine || instance !== this.instance) {
-      // The object owns exactly one admitted file/binding. Cross-engine restoration uses
-      // only container proof; engine IDs/indices remain commands for that engine alone.
-      const retained = !this.retainedAudio && engine === 'mpv' && this.engine === 'mpv' ? this.pendingAudio : undefined;
       this.engine = engine; this.instance = instance; this.audio = []; this.catalogRevision = undefined;
-      this.pendingAudio = retained ? Object.freeze({...retained, revision: ++this.audioRevision}) : undefined;
-      this.restoringAudio = !retained && !!this.retainedAudio;
-      this.awaitingAudioReadback = !!retained || this.restoringAudio;
+      this.pendingAudio = undefined;
+      this.restoringAudio = !!this.retainedAudio;
+      this.awaitingAudioReadback = this.restoringAudio;
       this.engineReady = false;
       this.publish({audio: [], audioTrackId: undefined});
     }
@@ -104,22 +101,20 @@ export class NativeOfflineTracks {
       this.publish({subtitleError: !!fact.error || undefined}); return 'changed';
     }
     if (fact.type === 'mediaInfo' && Array.isArray(fact.audioTracks)) {
-      const catalog = this.engine === 'native' && integer(fact.audioTrackCatalogRevision, 1, Number.MAX_SAFE_INTEGER) ? fact.audioTrackCatalogRevision : undefined;
-      if (this.engine !== 'mpv' && catalog === undefined) return;
+      const catalog = integer(fact.audioTrackCatalogRevision, 1, Number.MAX_SAFE_INTEGER) ? fact.audioTrackCatalogRevision : undefined;
+      if (catalog === undefined) return;
       if (fact.audioTracks.length > 64) return this.restoringAudio ? this.failRestoration() : undefined;
       const audio: Audio[] = [], selected: string[] = [], ids = new Set<string>();
       for (const value of fact.audioTracks.slice(0, 64)) {
         if (!record(value) || value.external === true) continue;
-        const streamIndex = this.engine === 'mpv' && integer(value.streamIndex, 0, 65535) ? value.streamIndex : undefined;
-        const id = this.engine === 'mpv' ? streamIndex === undefined ? '' : `a${streamIndex}`
-          : typeof value.id === 'string' && value.id.length <= 512 && text(value.id) === value.id ? value.id : '';
+        const id = typeof value.id === 'string' && value.id.length <= 512 && text(value.id) === value.id ? value.id : '';
         if (!id || ids.has(id)) return this.restoringAudio ? this.failRestoration() : undefined;
         ids.add(id);
         const identity = sourceIdentity(value.sourceTrackIdentity);
         const track: Audio = Object.freeze({id, codec: text(value.codec), language: text(value.language), title: text(value.title),
           ...(integer(value.channels, 1, 64) ? {channels: value.channels} : {}),
           default: value.default === true, commentary: value.commentary === true, visualImpaired: value.visualImpaired === true,
-          atmos: value.atmos === true, ...(streamIndex === undefined ? {} : {streamIndex}),
+          atmos: value.atmos === true,
           ...(identity ? {sourceTrackIdentity: identity} : {})});
         audio.push(track); if (value.selected === true) selected.push(id);
       }
@@ -148,13 +143,12 @@ export class NativeOfflineTracks {
     }
     const pending = this.pendingAudio;
     if (!pending || fact.audioTrackRevision !== pending.revision) return;
-    const mpv = this.engine === 'mpv';
-    if (mpv ? fact.streamIndex !== pending.streamIndex : fact.trackId !== pending.id || fact.catalogRevision !== pending.catalogRevision) return;
-    if (fact.type === (mpv ? 'audioTrackApplied' : 'localAudioTrackApplied')) {
+    if (fact.trackId !== pending.id || fact.catalogRevision !== pending.catalogRevision) return;
+    if (fact.type === 'localAudioTrackApplied') {
       this.awaitingAudioReadback = false;
       this.publish({audioTrackId: pending.id}); return 'changed';
     }
-    if (fact.type === (mpv ? 'audioTrackFailed' : 'localAudioTrackFailed')) {
+    if (fact.type === 'localAudioTrackFailed') {
       this.pendingAudio = undefined; this.retainedAudio = undefined; this.awaitingAudioReadback = false; return 'failed';
     }
   }
@@ -178,21 +172,18 @@ export class NativeOfflineTracks {
     }
   }
   private commandFor(audio: Audio): PendingAudio {
-    return Object.freeze({id: audio.id, revision: ++this.audioRevision,
-      ...(this.engine === 'mpv' ? {streamIndex: audio.streamIndex} : {catalogRevision: this.catalogRevision})});
+    return Object.freeze({id: audio.id, revision: ++this.audioRevision, catalogRevision: this.catalogRevision});
   }
   private failRestoration(): 'failed' {
     this.pendingAudio = undefined; this.retainedAudio = undefined; this.restoringAudio = false; this.awaitingAudioReadback = false;
     this.publish({audio: this.audio, audioTrackId: undefined}); return 'failed';
   }
   audioCommand(): NativeAudioTrackCommand | null {
-    const pending = this.pendingAudio;
-    return this.engine === 'mpv' && pending?.streamIndex !== undefined
-      ? {binding: this.binding, revision: pending.revision, streamIndex: pending.streamIndex} : null;
+    return null;
   }
   localAudioCommand(): NativeLocalAudioTrackCommand | null {
     const pending = this.pendingAudio;
-    return this.engine === 'native' && pending?.catalogRevision !== undefined
+    return pending?.catalogRevision !== undefined
       ? {binding: this.binding, revision: pending.revision, catalogRevision: pending.catalogRevision, trackId: pending.id} : null;
   }
   subtitleCommand(style: unknown, visible: boolean): Record<string, unknown> {
@@ -205,7 +196,7 @@ export class NativeOfflineTracks {
       origin: 'sidecar', language: selected.language, title: selected.title, offsetUs: String(this.snapshot.subtitleOffsetMs * 1000),
       // Apple VTT already carries its saved correction. Its separate session delta must
       // not reinterpret the baked offset field used by older/native commands.
-      ...(this.engine === 'native' ? {localSessionOffsetUs: String(this.snapshot.subtitleOffsetMs * 1000)} : {}), refreshRevision: 0, style,
+      localSessionOffsetUs: String(this.snapshot.subtitleOffsetMs * 1000), refreshRevision: 0, style,
       ...(rich ? {...(selected.textUrl ? {documentUrl: selected.textUrl} : {}), render: {kind: selected.format, url: selected.url,
         ...(selected.format === 'vobsub' ? {companionUrl: selected.url.replace(/\.idx$/i, '.sub')} : {}),
         ...(selected.fonts?.length ? {fonts: selected.fonts} : {})}}

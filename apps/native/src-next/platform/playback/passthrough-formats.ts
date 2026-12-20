@@ -21,5 +21,5 @@ export function limitPassthroughFormats(document: CapabilityDocument, choices: P
     return [{...entry, variants, ...(entry.objectAudio ? {objectAudio: entry.objectAudio.filter(value => value !== 'dtsx' || allowed('dtsx'))} : {})}];
   });
   const engine = (value: CapabilityDocument['engines']['native']) => ({...value, ...(value.audioPassthrough ? {audioPassthrough: filter(value.audioPassthrough)} : {})});
-  return {...document, engines: {native: engine(document.engines.native), ...(document.engines.mpv ? {mpv: engine(document.engines.mpv)} : {})}};
+  return {...document, engines: {native: engine(document.engines.native)}};
 }

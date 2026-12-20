@@ -17,15 +17,7 @@ me_die() { printf '\033[1;31m[media-engine] error:\033[0m %s\n' "$*" >&2; exit 1
 # ---------------------------------------------------------------------------------------------
 # Neutral paths. A release library must not carry the build machine's folders (the work
 # directory, the person's home folder, where the toolchain is installed): they say nothing useful
-# to anyone else and make two builds of the same sources differ. Three things put them there:
-#
-#   1. File names the compiler writes into the code (__FILE__ in asserts, debug info). Every C,
-#      C++ and Objective-C compile gets -ffile-prefix-map, -fdebug-prefix-map and
-#      -fmacro-prefix-map (me_path_map_cflags).
-#   2. Configuration strings a library reports about itself (FFmpeg's av*_configuration(), mpv's
-#      "Configuration:" line and config folder, OpenSSL's "compiler:" line and module folders).
-#      These are rewritten in the generated header before anything is compiled (me_neutralize).
-#   3. Run paths: there are none in the Android libraries.
+# to anyone else and make two builds of the same sources differ.
 #
 # verify.py fails a build in which any library still contains the work directory, the home
 # folder, or a /home/ or /Users/ path.
@@ -50,7 +42,7 @@ me_path_map_pairs() {  # <toolchain dir>
     return 0
 }
 
-me_path_map_cflags() {  # <toolchain dir> -> flags for every C/C++/Objective-C compile
+me_path_map_cflags() {  # <toolchain dir> -> flags for every C/C++ compile
     local pair out=""
     while read -r pair; do
         # The flags travel through word-split variables (CFLAGS, configure lines): a folder with a
@@ -79,31 +71,23 @@ add(root, "/portico-media-engine-recipe")
 add(toolchain, neutral_toolchain)
 add(home, "~")
 pairs.sort(key=lambda p: len(p[0]), reverse=True)  # the longest (most specific) folder first
-import re
 def neutral(text):
     for old, new in pairs:
         if old:
             text = text.replace(old, new)
     return text
-def char_array(match):
-    # OpenSSL's buildinf.h spells its "compiler:" line as an array of single characters.
-    chars = re.findall(r"'(\\.|[^\\'])'", match.group(2))
-    flags = "".join(c[1] if c.startswith("\\") else c for c in chars if c != "\\0")
-    body = "".join(("\n    " if i % 16 == 0 else "") + "'" + ("\\" + c if c in "\\'" else c) + "'," for i, c in enumerate(neutral(flags)))
-    return match.group(1) + body + "\n'\\0'\n" + match.group(3)
 for name in files:
     with open(name, encoding="utf-8", errors="surrogateescape") as f:
         text = f.read()
-    text = re.sub(r"(compiler_flags\[\] = \{)(.*?)(\};)", char_array, text, flags=re.S)
     text = neutral(text)
     with open(name, "w", encoding="utf-8", errors="surrogateescape") as f:
         f.write(text)
 EOF
 }
 
-# Free space check: the builds are large; stop early rather than half way through.
+# Free space check: stop early rather than half way through.
 me_check_disk() {
-    local need_gb="${1:-20}" free_kb
+    local need_gb="${1:-10}" free_kb
     mkdir -p "$ME_WORK"
     free_kb=$(df -Pk "$ME_WORK" | awk 'NR==2 {print $4}')
     (( free_kb / 1048576 >= need_gb )) || me_die "Less than ${need_gb} GB free under $ME_WORK."
@@ -192,18 +176,17 @@ EOF
     done
 }
 
-# Tools pinned in the lock, installed under the work directory: meson, ninja and cmake (pip, in a
+# Tools pinned in the lock, installed under the work directory: meson and ninja (pip, in a
 # venv), nasm (from its pinned source).
 me_tools() {
     local venv="$ME_TOOLS/venv"
-    local meson ninja cmake
-    meson=$(me_lock tool meson version); ninja=$(me_lock tool ninja version); cmake=$(me_lock tool cmake version)
+    local meson ninja
+    meson=$(me_lock tool meson version); ninja=$(me_lock tool ninja version)
     if [[ ! -x "$venv/bin/meson" ]] || [[ "$("$venv/bin/meson" --version)" != "$meson" ]] \
-        || [[ "$("$venv/bin/cmake" --version 2>/dev/null | head -1)" != "cmake version $cmake" ]] \
         || ! "$venv/bin/ninja" --version 2>/dev/null | grep -q "^$ninja"; then
-        me_say "Installing meson $meson, ninja $ninja, cmake $cmake"
+        me_say "Installing meson $meson, ninja $ninja"
         python3 -m venv "$venv"
-        "$venv/bin/pip" install --quiet --disable-pip-version-check "meson==$meson" "ninja==$ninja" "cmake==$cmake"
+        "$venv/bin/pip" install --quiet --disable-pip-version-check "meson==$meson" "ninja==$ninja"
     fi
     export PATH="$venv/bin:$PATH"
 
@@ -221,20 +204,15 @@ me_tools() {
     export PATH="$ME_TOOLS/nasm/bin:$PATH"
 
     command -v pkg-config >/dev/null || me_die "pkg-config is missing (Ubuntu: apt install pkgconf; Mac: brew install pkgconf)."
-    command -v perl >/dev/null || me_die "perl is missing (OpenSSL's build needs it)."
 }
 
 # ---------------------------------------------------------------------------------------------
 # The shared recipe.
 
-# FFmpeg: LGPL 2.1 (no gpl, version3 or nonfree), shared libraries, a player's subset: decoders
-# (excluding patented software Dolby/DTS decoders eac3, truehd, mlp and dca; expired-patent ac3
-# and open/PCM codecs stay enabled), demuxers, parsers and bitstream filters (kept so HDMI
-# bitstream passthrough works); no encoders, muxers or devices; network protocols for HTTP(S)
-# and HLS; TLS through OpenSSL. Nothing is autodetected: each external library is named, so a
-# stray library on the build machine can never end up linked.
-# Filters: only those mpv inserts by itself (deinterlacing, rotation, flips) and the plumbing
-# around them; the engines set no user filters. (All filters would add about 3.5 MB.)
+# FFmpeg: LGPL 2.1 (no gpl, version3 or nonfree), shared libraries, lean patent-clean audio
+# decoding subset ONLY (libavcodec, libswresample, libavutil): expired-patent AC-3 and open/PCM
+# codecs only; patented software Dolby/DTS decoders (eac3, truehd, mlp, dca) are strictly
+# excluded. No video decoders, no demuxers, no muxers, no encoders, no filters, no network.
 me_ffmpeg_common_flags() {
     printf '%s\n' \
         --disable-gpl --disable-version3 --disable-nonfree \
@@ -242,56 +220,17 @@ me_ffmpeg_common_flags() {
         --enable-shared --disable-static --enable-pic \
         --disable-programs --disable-doc --disable-debug \
         --disable-avdevice --disable-devices \
-        --disable-encoders --disable-muxers \
-        --enable-decoders --enable-demuxers --enable-parsers --enable-bsfs \
+        --disable-avformat --disable-avfilter --disable-swscale \
+        --disable-everything \
+        --enable-avcodec --enable-swresample --enable-avutil \
+        --disable-network \
+        --enable-decoder=ac3,alac,flac,opus,vorbis,mp2,mp3,mp3float,aac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be,pcm_u8,pcm_alaw,pcm_mulaw,pcm_bluray,pcm_dvd \
         --disable-decoder=eac3,truehd,mlp,dca \
-        --disable-filters \
-        --enable-filter=bwdif,yadif,w3fdif,rotate,transpose,hflip,vflip,crop,pad,format,scale,null,anull,aformat,aresample,setpts,asetpts,fps,hwdownload,hwupload,hwmap \
-        --enable-swresample --enable-swscale --enable-avfilter \
-        --enable-network \
-        --disable-protocols \
-        --enable-protocol=file,http,https,tcp,tls,crypto,data,async,cache,subfile,httpproxy \
-        --enable-openssl \
-        --enable-libdav1d \
-        --enable-zlib \
         --enable-pthreads \
-        --disable-iconv --disable-bzlib --disable-lzma --disable-libxml2 --disable-sdl2 \
+        --disable-iconv --disable-bzlib --disable-lzma --disable-zlib --disable-libxml2 --disable-sdl2 \
         --disable-xlib --disable-libxcb --disable-vulkan --disable-securetransport \
-        --enable-hwaccels \
+        --disable-jni --disable-mediacodec \
         --enable-optimizations --enable-runtime-cpudetect
-}
-
-# OpenSSL: a shared libcrypto and libssl for a TLS client. No engines or providers loaded from
-# disk, no legacy provider, no tests, docs or programs, and none of the algorithms and protocols
-# an HTTPS client never negotiates (national and obsolete ciphers, SRP, SCTP, QUIC,
-# CMS, timestamping, certificate transparency, SLH-DSA). TLS 1.2 and 1.3 with every mainstream
-# cipher suite, including the hybrid post-quantum key exchange, stay.
-me_openssl_common_flags() {
-    printf '%s\n' shared no-tests no-docs no-apps no-module no-engine no-dynamic-engine no-legacy \
-        no-comp no-zlib no-ssl3 no-weak-ssl-ciphers no-ui-console \
-        no-idea no-camellia no-seed no-aria no-sm2 no-sm3 no-sm4 no-whirlpool no-mdc2 no-rc2 no-rc4 \
-        no-rc5 no-md4 no-bf no-cast no-srp no-sctp no-quic no-ct no-cms no-ts no-slh-dsa
-}
-
-me_mpv_common_flags() {
-    printf '%s\n' \
-        -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dtests=false -Dfuzzers=false \
-        -Dbuild-date=false -Dmanpage-build=disabled -Dhtml-build=disabled -Dpdf-build=disabled \
-        -Dlua=disabled -Djavascript=disabled -Dcplugins=disabled \
-        -Dlibarchive=disabled -Dlibbluray=disabled -Ddvdnav=disabled -Dcdda=disabled -Ddvbin=disabled \
-        -Drubberband=disabled -Dvapoursynth=disabled -Dzimg=disabled -Djpeg=disabled -Dsdl2-audio=disabled \
-        -Dsdl2-video=disabled -Dsdl2-gamepad=disabled -Dlibavdevice=disabled -Dshaderc=disabled \
-        -Dspirv-cross=disabled -Dsixel=disabled -Dcaca=disabled -Dopenal=disabled -Djack=disabled \
-        -Dpipewire=disabled -Dpulse=disabled -Dalsa=disabled -Dsndio=disabled -Doss-audio=disabled \
-        -Dx11=disabled -Dwayland=disabled -Ddrm=disabled -Dgbm=disabled -Dvaapi=disabled -Dvdpau=disabled \
-        -Dcuda-hwaccel=disabled -Dcuda-interop=disabled \
-        -Dlcms2=enabled -Duchardet=enabled -Diconv=enabled -Dzlib=enabled
-}
-
-me_libplacebo_common_flags() {
-    printf '%s\n' -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dd3d11=disabled \
-        -Dlcms=enabled -Ddovi=disabled -Dlibdovi=disabled -Dxxhash=disabled -Dunwind=disabled \
-        -Dshaderc=disabled
 }
 
 me_libass_common_flags() {
@@ -316,19 +255,11 @@ me_fribidi_common_flags() {
     printf '%s\n' -Ddocs=false -Dbin=false -Dtests=false
 }
 
-me_dav1d_common_flags() {
-    printf '%s\n' -Denable_tools=false -Denable_tests=false -Denable_examples=false -Denable_docs=false
-}
-
-me_lcms2_common_flags() {
-    printf '%s\n' -Dtests=disabled -Dutils=false -Djpeg=disabled -Dtiff=disabled -Dfastfloat=false -Dthreaded=false
-}
-
 # Writes a short record of how a platform was built: versions from the lock, tool versions seen.
 me_write_build_info() {
     local platform="$1" dest="$2"
     python3 -I - "$ME_LOCK" "$platform" "$dest" <<'EOF'
-import json, sys, subprocess, platform as host, datetime
+import json, sys, subprocess, platform as host
 lock = json.load(open(sys.argv[1]))
 def run(*cmd):
     try:
@@ -341,8 +272,7 @@ info = {
     "components": {k: v["version"] for k, v in lock["components"].items() if sys.argv[2] in v["platforms"]},
     "toolsSeen": {
         "meson": run("meson", "--version"), "ninja": run("ninja", "--version"),
-        "cmake": run("cmake", "--version"), "nasm": run("nasm", "-v"),
-        "pkg-config": run("pkg-config", "--version"), "perl": run("perl", "-e", "print $^V"),
+        "nasm": run("nasm", "-v"), "pkg-config": run("pkg-config", "--version"),
     },
     "buildHost": host.platform(),
 }

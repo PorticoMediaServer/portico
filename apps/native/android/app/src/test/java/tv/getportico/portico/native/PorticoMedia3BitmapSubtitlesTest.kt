@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import tv.getportico.portico.media.PorticoLibassNative
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
@@ -319,5 +320,23 @@ class PorticoMedia3BitmapSubtitlesTest {
     )!!
     assertEquals(54, topCue.top)
     assertFalse(topCue.top == lifted.top)
+  }
+
+  @Test
+  fun capabilityRenderingKindsExposeBitmapAndDynamicAssBasedOnLibassAvailability() {
+    try {
+      PorticoLibassNative.setAvailabilityOverrideForTest(false)
+      assertEquals(
+          listOf("text", "pgs", "vobsub", "dvb"),
+          PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(PorticoLibassNative.isAvailable()),
+      )
+      PorticoLibassNative.setAvailabilityOverrideForTest(true)
+      assertEquals(
+          listOf("text", "pgs", "vobsub", "dvb", "ass"),
+          PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(PorticoLibassNative.isAvailable()),
+      )
+    } finally {
+      PorticoLibassNative.setAvailabilityOverrideForTest(null)
+    }
   }
 }

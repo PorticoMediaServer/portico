@@ -8,10 +8,10 @@ test('the download sheet warns only when the device player cannot open the origi
   assert.equal(devicePlayerOpens('', 'android'), undefined, 'no container fact means no warning');
 });
 
-test('mpv and the chosen engine decide whether the original warning is drawn', () => {
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: false, player: 'automatic'}), true);
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: true, player: 'automatic'}), false, 'mpv plays the original');
-  assert.equal(originalMayNotPlay('matroska', {platform: 'apple', mpv: true, player: 'native'}), true, 'the viewer chose the device player alone');
-  assert.equal(originalMayNotPlay('mp4', {platform: 'apple', mpv: false, player: 'automatic'}), false);
-  assert.equal(originalMayNotPlay('', {platform: 'android', mpv: false, player: 'automatic'}), false);
+test('the device player container support decides whether the original warning is drawn', () => {
+  assert.equal(originalMayNotPlay('matroska', {platform: 'apple'}), true);
+  assert.equal(originalMayNotPlay('matroska', {platform: 'android'}), false, 'Android Media3 plays Matroska');
+  assert.equal(originalMayNotPlay('avi', {platform: 'android'}), true, 'Android Media3 does not open AVI');
+  assert.equal(originalMayNotPlay('mp4', {platform: 'apple'}), false);
+  assert.equal(originalMayNotPlay('', {platform: 'android'}), false);
 });

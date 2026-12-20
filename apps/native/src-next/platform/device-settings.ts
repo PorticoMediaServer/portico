@@ -1,18 +1,17 @@
 import {passthroughFormats, readPassthroughFormats, type PassthroughFormat} from './playback/passthrough-formats';
 import type {CompositeId} from '../../../../packages/client-core/src/presentation/settings-structure';
-import {engineSettings, parseEngineSetting} from './playback/engine-choice';
 import type {NativeQueueStore} from './queue-storage';
 import {insecureChoicesFor, parseInsecureConnections} from '../../../../packages/client-core/src/connection-policy';
 import {acceptConnectionPreference, nativeConnectionPolicy} from './connection-preference';
 
-export type NativePlaybackDeviceSetting = 'playerEngine' | 'forceStereo' | 'disablePassthrough' | 'disableHdr' | 'tvHdr' | 'tvSurround' | 'music.sampleRateMatching' | 'lossNotices' | 'autoPictureInPicture' | 'receiveFromDevices' | 'matchFrameRate' | 'matchDynamicRange' | 'allowInsecure' | 'readerHintSeen';
+export type NativePlaybackDeviceSetting = 'forceStereo' | 'disablePassthrough' | 'disableHdr' | 'tvHdr' | 'tvSurround' | 'music.sampleRateMatching' | 'lossNotices' | 'autoPictureInPicture' | 'receiveFromDevices' | 'matchFrameRate' | 'matchDynamicRange' | 'allowInsecure' | 'readerHintSeen';
 type Owner = Readonly<{current: () => boolean; subscribePreferences: (listener: () => void) => () => void}>;
 type Ports = Readonly<{storage: Pick<NativeQueueStore, 'change'>; readRecord: () => unknown; acceptRecord: (raw: unknown) => void}>;
 const sources = new WeakMap<Owner, NativeDeviceSettings>();
 const object = (raw: unknown): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && !Array.isArray(raw);
 const ended = () => Object.assign(new Error('native_device_settings_retired'), {name: 'AbortError'});
 export function nativeDeviceSettingSupported(id: string): id is NativePlaybackDeviceSetting {
-  return id === 'playerEngine' || id === 'forceStereo' || id === 'disablePassthrough' || id === 'disableHdr' || id === 'tvHdr' || id === 'tvSurround' || id === 'music.sampleRateMatching' || id === 'lossNotices' || id === 'autoPictureInPicture' || id === 'receiveFromDevices' || id === 'matchFrameRate' || id === 'matchDynamicRange' || id === 'allowInsecure' || id === 'readerHintSeen';
+  return id === 'forceStereo' || id === 'disablePassthrough' || id === 'disableHdr' || id === 'tvHdr' || id === 'tvSurround' || id === 'music.sampleRateMatching' || id === 'lossNotices' || id === 'autoPictureInPicture' || id === 'receiveFromDevices' || id === 'matchFrameRate' || id === 'matchDynamicRange' || id === 'allowInsecure' || id === 'readerHintSeen';
 }
 
 /** The installation fields consumed by the actual playback runtime. The
@@ -28,7 +27,6 @@ export class NativeDeviceSettings {
     const raw = this.ports.readRecord(), record = object(raw) ? raw : {};
     if (id === 'matchFrameRate' || id === 'matchDynamicRange') return record[id] === 'off' ? 'off' : 'auto';
     if (id === 'allowInsecure') return parseInsecureConnections(record[id]);
-    if (id === 'playerEngine') return parseEngineSetting(record.playerEngine);
     if (id === 'music.sampleRateMatching') return record[id] === 'strict' || record[id] === 'off' ? record[id] as string : record[id] === 'smart' ? 'smart' : undefined;
     // The TV output choices are tri-state: an absent key means the viewer has
     // never overridden what the TV reports, which is not the same as Off.
@@ -61,8 +59,7 @@ export class NativeDeviceSettings {
   write = async (id: CompositeId | 'lossNotices' | 'matchFrameRate' | 'matchDynamicRange' | 'allowInsecure' | 'readerHintSeen', value: string | boolean): Promise<void> => {
     this.assert();
     if (!nativeDeviceSettingSupported(id)) throw Object.assign(new Error('native_device_setting_unsupported'), {code: 'unsupported'});
-    if (id === 'playerEngine' ? !engineSettings.some(setting => setting === value)
-      : id === 'matchFrameRate' || id === 'matchDynamicRange' ? value !== 'auto' && value !== 'off'
+    if (id === 'matchFrameRate' || id === 'matchDynamicRange' ? value !== 'auto' && value !== 'off'
       : id === 'allowInsecure' ? !insecureChoicesFor(nativeConnectionPolicy().platform).some(choice => choice === value)
       : id === 'music.sampleRateMatching' ? typeof value !== 'string' || !['smart', 'strict', 'off'].includes(value)
       : typeof value !== 'boolean') throw new Error('native_device_setting_value_invalid');

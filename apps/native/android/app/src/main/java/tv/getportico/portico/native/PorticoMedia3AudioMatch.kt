@@ -179,7 +179,7 @@ internal object PorticoMedia3AudioMatch {
       "in" -> "id"
       "iw" -> "he"
       "ji" -> "yi"
-      else -> PorticoMpvSupport.baseLanguage(primary).ifEmpty { primary }
+      else -> PorticoPlaybackSupport.baseLanguage(primary).ifEmpty { primary }
     }
     return if (mapped.isEmpty() || mapped == "und" || mapped == "unk" || mapped == "zxx") null else mapped
   }

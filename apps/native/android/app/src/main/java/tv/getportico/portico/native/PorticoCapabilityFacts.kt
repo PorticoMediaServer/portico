@@ -11,10 +11,10 @@ import tv.getportico.portico.media.PorticoFfmpegAudioLibrary
  * Amlogic's Codec2/OMX MPEG-2 hardware decoders (`c2.amlogic.mpeg2.*`, `omx.amlogic.mpeg2.*`)
  * output garbled green/magenta tiled horizontal scanlines on Android TV devices (e.g. Amlogic
  * S805X2 / onn Google TV) through SurfaceView + `hwc_di`. Excluding them consistently across
- * ExoPlayer codec selection, device capability probing, and mpv `hwdec-codecs` lets ExoPlayer
- * fall back to the AOSP software MPEG-2 decoder (`c2.android.mpeg2.decoder`) when present, lets
- * mpv decode MPEG-2 in FFmpeg software, and keeps server capability reporting truthful so devices
- * without a working MPEG-2 decoder transcode cleanly instead of showing corrupted frames.
+ * ExoPlayer codec selection and device capability probing lets ExoPlayer fall back to the AOSP
+ * software MPEG-2 decoder (`c2.android.mpeg2.decoder`) when present, and keeps server capability
+ * reporting truthful so devices without a working MPEG-2 decoder transcode cleanly instead of
+ * showing corrupted frames.
  */
 internal object PorticoVideoCodecs {
   fun isBrokenHardwareDecoder(codecName: String?, mimeType: String?): Boolean {
@@ -22,28 +22,6 @@ internal object PorticoVideoCodecs {
     val mime = mimeType?.lowercase(Locale.ROOT)
     if (mime != null && mime != "video/mpeg2") return false
     return name.startsWith("c2.amlogic.mpeg2") || name.startsWith("omx.amlogic.mpeg2")
-  }
-
-  /**
-   * Hardware decoders that stall or enter a `MediaCodec::reclaim` surface loop when driven by
-   * mpv's synchronous NDK AMediaCodec path, even though Media3/ExoPlayer's async adapter decodes
-   * them cleanly.
-   *
-   * On Amlogic S805X2 / onn Google TV sticks (Android 14), mpv's `c2.amlogic.hevc.decoder` and
-   * `c2.amlogic.avc.decoder` surface integration repeatedly tears down and reclaims the decoder
-   * (e.g. 10-bit HDR10 MKVs and H.264 + PGS subtitle remuxes). Excluding Amlogic HEVC and AVC from
-   * mpv's hardware decoder inventory keeps ExoPlayer's working hardware paths intact while letting
-   * mpv decode cleanly in FFmpeg software instead of failing at 0:00 in a MediaCodec reclaim loop.
-   */
-  fun isBrokenMpvHardwareDecoder(codecName: String?, mimeType: String?): Boolean {
-    if (isBrokenHardwareDecoder(codecName, mimeType)) return true
-    val name = codecName?.lowercase(Locale.ROOT) ?: return false
-    val mime = mimeType?.lowercase(Locale.ROOT)
-    val amlogicHevc = (mime == null || mime == "video/hevc") &&
-        (name.startsWith("c2.amlogic.hevc") || name.startsWith("omx.amlogic.hevc"))
-    val amlogicAvc = (mime == null || mime == "video/avc") &&
-        (name.startsWith("c2.amlogic.avc") || name.startsWith("omx.amlogic.avc"))
-    return amlogicHevc || amlogicAvc
   }
 }
 

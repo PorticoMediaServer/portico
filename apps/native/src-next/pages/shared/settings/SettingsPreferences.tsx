@@ -18,7 +18,7 @@ import {NativeApplePassthroughRow, NativeDynamicRangeRow, NativeFrameRateRow, Na
 import {NativeServerOfflineNoticeRow} from './ServerOfflineNoticeRow';
 import {passthroughFormats} from '../../../platform/playback/passthrough-formats';
 import {captionPaint} from '../../../platform/playback/caption-style';
-import {playerEngineHints, useSettingsPreferences, type SettingsPreferencesProps} from './useSettingsPreferences';
+import {useSettingsPreferences, type SettingsPreferencesProps} from './useSettingsPreferences';
 
 const SKIP_KEYS: readonly string[] = ['playback.introSkip', 'playback.creditsSkip', 'playback.recapSkip'];
 
@@ -26,7 +26,7 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
   const {page, ports, controller, runtime, devicePreferences, region, column, reportedOutputs, awayLimitLabel, onStreaming, onQuality, verticalEdges} = props;
   const {t, state, isTV, android, apple, navigation, device, rowIds, hostedRows, sections, hasAdvanced, advanced, setAdvanced,
     visible, enabled, change, showSafeMode, showDynamicRange, skipMatrix, managementURL, actionError, setActionError, actionBusy, confirmFlight,
-    shown, openConfirm, closeConfirm, confirm, cancel, engineShown, openEngine, closeEngine, selectEngine,
+    shown, openConfirm, closeConfirm, confirm, cancel,
     choices, setChoices, languages, setLanguages, firstLanguage} = useSettingsPreferences(props);
   return <><SettingsControlRows id={region} entry={hostedRows ? rowIds[0] : undefined}
     // A TV's Switch server page enters through its chooser's region (pages/tv/accounts/ServerChooserPage).
@@ -92,10 +92,9 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
             return <SettingsRow key={id} testID={id} {...copy} value={selected.length ? defaultI18n.list(selected.map(language => language.label)) : t('next.shell.native.noLanguages')}
               onPress={() => setLanguages({testID: id, title: copy.label, help: copy.description, value: selected, available, limit: MAX_LANGUAGES, apply: next => change(row, next.map(language => language.id))})}/>;
           }
-          const options = control.type === 'choice' ? control.choices.map(choice => {
-            const hint = id === 'playerEngine' ? playerEngineHints[String(choice.value)] : undefined;
-            return {value: String(choice.value), label: t(choice.label, choice.labelValues), description: hint ? t(hint) : undefined};
-          }) : localeChoices(defaultI18n, String(value)).map(choice => ({value: choice.id, label: choice.label}));
+          const options = control.type === 'choice'
+            ? control.choices.map(choice => ({value: String(choice.value), label: t(choice.label, choice.labelValues)}))
+            : localeChoices(defaultI18n, String(value)).map(choice => ({value: choice.id, label: choice.label}));
           const current = String(value);
           const currentLabel = options.find(option => option.value === current)?.label;
           return <SettingsRow key={id} testID={id} {...copy} value={currentLabel}
@@ -103,15 +102,6 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
               if (control.type === 'choice') {const choice = control.choices.find(choice => String(choice.value) === next); if (choice) change(row, choice.value);}
               else change(row, next);
             }})}/>;
-        }
-        if (control.type === 'choice' && id === 'playerEngine') {
-          const offered = control.choices;
-          const options = offered.map(choice => {
-            const hint = playerEngineHints[String(choice.value)];
-            return {value: String(choice.value), label: t(choice.label, choice.labelValues), description: hint ? t(hint) : undefined};
-          });
-          return <SettingsRow key={id} testID={id} {...copy} value={options.find(option => option.value === String(value))?.label}
-            readable={state.busy} onPress={state.busy ? undefined : () => openEngine(row, value, offered, options)}/>;
         }
         const choiceList = control.type === 'choice' ? control.choices : undefined;
         if (isTV && control.type === 'switch') {
@@ -172,10 +162,6 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
     {isTV && <Menu testID="settings-value-sheet" open={choices !== undefined} onOpenChange={open => {if (!open) setChoices(undefined);}} presentation="sideSheet"
       title={choices?.title} description={choices?.help} initialFocusId={choices?.value}
       items={choices ? choices.options.map(option => ({id: option.value, label: option.label, description: option.description, selected: option.value === choices.value, onSelect: () => {const apply = choices.apply; setChoices(undefined); apply(option.value);}})) : []}/>}
-    {engineShown && <Menu testID="settings-player-engine-sheet" open onOpenChange={open => {if (!open && engineShown) closeEngine(engineShown);}} presentation="sheet"
-      title={t('next.settingsSpec.account.device.advanced.groups.3.rows.0.label')} initialFocusId={engineShown.value}
-      items={engineShown.options.map(option => ({id: option.value, label: option.label, description: option.description, selected: option.value === engineShown.value,
-        onSelect: () => selectEngine(option.value)}))}/>}
     {isTV && <Dialog testID="settings-language-sheet" open={languages !== undefined} onOpenChange={open => {if (!open) setLanguages(undefined);}} title={languages?.title} description={languages?.help} placement="side" width={frameSpec.settings.languageWidth} initialFocusRef={firstLanguage}>
       {languages && <LanguageList initialFocusRef={firstLanguage} testID={languages.testID} label={languages.title} value={languages.value} available={languages.available} limit={languages.limit} onChange={languages.apply}/>}
     </Dialog>}

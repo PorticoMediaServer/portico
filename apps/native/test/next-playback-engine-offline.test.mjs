@@ -84,13 +84,13 @@ function clock() {
       if (!job) break; jobs.delete(job[0]); time = job[1].at; job[1].fn();} time = end;}, jobs};
 }
 
-async function fixture(engine = 'mpv', local = false, withOptions = true, parts, extraOptions = {}) {
+async function fixture(local = false, withOptions = true, parts, extraOptions = {}) {
   const runtime = Object.create(NativePlaybackRuntime.prototype), timers = clock(), commands = [], observations = [], listeners = new Set();
   let current = true, listener, sequence = 0, reportedAudio, probes = 0;
   const state = {intentId: 1, playbackRun: 1, phase: 'ready', intent: 'playing', itemId: 'item', positionSeconds: 30,
     session: {id: local ? 'local:copy:1' : 'session', generation: 1, mode: local ? 'local' : 'direct', streamUrl: local ? 'file:///Downloads/copy/media' : 'https://invalid.test/media'}};
   const accepted = {id: 'session', itemId: 'item', kind: 'vod', role: 'local', versionId: 'version', presentation: {generation: 1, mode: 'direct', audioTrackId: 'a7', quality: {mode: 'original'}}};
-  const settings = {engine: 'automatic', videoRate: 1, audiobookRate: 1, passthroughFormats: {dd: 'off'},
+  const settings = {videoRate: 1, audiobookRate: 1, passthroughFormats: {dd: 'off'},
     subtitles: {size: 'medium', color: 'white', background: 'translucent', position: 'bottom', font: 'default', keepStyling: true, useSystemCaptionStyle: false}};
   const service = {getSnapshot: () => state, subscribe(fn) {listeners.add(fn); return () => listeners.delete(fn);},
     recovering(id, on) {assert.equal(id, state.intentId); state.recovering = on || undefined;},
@@ -101,18 +101,17 @@ async function fixture(engine = 'mpv', local = false, withOptions = true, parts,
   };
   let instances = 0, currentInstance = 'instance';
   const transport = {acquire: async () => {
-    currentInstance = ++instances === 1 ? 'instance' : `${engine}-${instances}`;
+    currentInstance = ++instances === 1 ? 'instance' : `native-${instances}`;
     return {lease: `lease-${instances}`, instanceId: currentInstance};
   }, release: async () => {},
     command: async command => {commands.push(command);}, subscribe(fn) {listener = fn; return () => {listener = undefined;};}};
-  const coordinator = new NativePlaybackCoordinator(service, transport, () => 'owner', () => parts ? {url: state.session.streamUrl, localParts: parts} : state.session.streamUrl, fact => runtime.acceptFact(fact),
-    {initial: engine, choose: () => engine, transport: () => transport});
+  const coordinator = new NativePlaybackCoordinator(service, transport, () => 'owner', () => parts ? {url: state.session.streamUrl, localParts: parts} : state.session.streamUrl, fact => runtime.acceptFact(fact));
   Object.assign(runtime, {lastPlayState: state.intent, routeWasReady: true, retired: false, factDepth: 0, factPublication: false, playback: service, coordinator, expanded: true, displaySubtitles: true,
     options: withOptions ? {itemId: 'item', versions: [{id: 'version', audio: [{id: 'a1'}, {id: 'a7'}]}]} : undefined,
     recovery: new recovery.NativePlaybackRecovery(timers), audioTrackSelection: new audio.NativeAudioTrackSelection(),
     subtitleStyles: new styles.NativeSubtitleStyleChoices(),
     choices: {get: (_key, _playback, fallback) => fallback, has: () => false},
-    o: {settings: () => settings, nativeLocalSubtitleTiming: true, engineFeatures: () => ({subtitleRendering: ['text']}), engines: {transport: () => transport},
+    o: {settings: () => settings, nativeLocalSubtitleTiming: true, engineFeatures: () => ({subtitleRendering: ['text']}), transport,
       api: {mediaUrl: unused, getRouteConnection: () => ({}), getRouteSnapshot: () => ({phase: 'ready'}), recoverRoute: async () => {probes++;}}, ...extraOptions},
     path: {setRate() {}, setTracks(id) {reportedAudio = id;}, setAutomatic() {}, engineFact(fact) {observations.push(fact);}},
     active: () => current, currentSession: () => local ? undefined : accepted,
@@ -124,7 +123,6 @@ async function fixture(engine = 'mpv', local = false, withOptions = true, parts,
   const emit = (type, extra = {}) => {const command = commands.at(-1); listener({type, instanceId: currentInstance, binding: command.binding,
     lastCommandRevision: command.commandRevision, factSequence: ++sequence, position: state.positionSeconds, paused: state.intent === 'paused', ...extra});};
   return {runtime, coordinator, state, accepted, commands, timers, observations, emit, settings,
-    async switchTo(next) {engine = next; coordinator.reconsiderEngine(); await drain();},
     captureFacts() {const send = listener, command = commands.at(-1), instanceId = currentInstance;
       return (type, extra = {}) => send({type, instanceId, binding: command.binding,
         lastCommandRevision: command.commandRevision, factSequence: ++sequence, position: state.positionSeconds, paused: false, ...extra});},
@@ -141,18 +139,8 @@ async function fixture(engine = 'mpv', local = false, withOptions = true, parts,
     dispose() {runtime.recovery.clear(); off(); coordinator.stop();}};
 }
 
-test('runtime sends the accepted nonfirst mpv audio and reports only its applied result', async t => {
-  const f = await fixture(); t.after(() => f.dispose());
-  const command = f.commands.at(-1); assert.equal(command.audioTrack.streamIndex, 7); assert.equal(f.reportedAudio(), undefined);
-  assert.equal(f.runtime.audioTrackSelection.getSnapshot().state, 'pending');
-  f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 1}); assert.equal(f.reportedAudio(), undefined);
-  f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 7}); assert.equal(f.reportedAudio(), 'a7');
-  f.accepted.presentation.mode = 'stream'; f.runtime.applyOptions(); await drain();
-  assert.equal(f.commands.at(-1).audioTrack, undefined, 'stream delivery carries no direct file selection');
-});
-
 test('runtime sends Media3 audio-ordinal metadata once options arrive and gates reported audio on applied state', async t => {
-  const f = await fixture('native', false, false, undefined, {androidDisplayMatching: true}); t.after(() => f.dispose());
+  const f = await fixture(false, false, undefined, {androidDisplayMatching: true}); t.after(() => f.dispose());
   assert.equal(f.commands.at(-1).audioTrack, undefined, 'Media3 waits for options metadata before sending direct audio track');
   assert.equal(f.reportedAudio(), undefined);
   f.runtime.options = {
@@ -170,17 +158,21 @@ test('runtime sends Media3 audio-ordinal metadata once options arrive and gates 
   const command = f.commands.at(-1);
   assert.deepEqual(plain(command.audioTrack), {revision: command.audioTrack.revision, streamIndex: 7, audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'eac3', channels: 2});
   assert.equal(f.reportedAudio(), undefined, 'reported audio remains gated until native acknowledges applied');
+  f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 1});
+  assert.equal(f.reportedAudio(), undefined, 'mismatched stream index is ignored');
   f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 7});
   assert.equal(f.reportedAudio(), 'a7');
+  f.accepted.presentation.mode = 'stream'; f.runtime.applyOptions(); await drain();
+  assert.equal(f.commands.at(-1).audioTrack, undefined, 'stream delivery carries no direct file selection');
 });
 
 test('non-Android native engines (Apple AVPlayer) do not gate direct audio reporting on Media3 options', async t => {
-  const f = await fixture('native', false, false); t.after(() => f.dispose());
+  const f = await fixture(false, false); t.after(() => f.dispose());
   assert.equal(f.reportedAudio(), 'a7');
 });
 
 test('local rate facts agree with the speed configured on the engine', async t => {
-  const f = await fixture('native', true); t.after(() => f.dispose());
+  const f = await fixture(true); t.after(() => f.dispose());
   f.runtime.local = () => ({kind: 'audiobook'});
   f.runtime.choices.get = (key, _identity, fallback) => key === 'speed' ? 1.5 : fallback;
   f.runtime.applyOptions(); await drain();
@@ -190,7 +182,7 @@ test('local rate facts agree with the speed configured on the engine', async t =
 
 test('online and downloaded titles keep Play and seek available at the end', async t => {
   for (const local of [false, true]) {
-    const f = await fixture('native', local); t.after(() => f.dispose());
+    const f = await fixture(local); t.after(() => f.dispose());
     const fence = {...f.runtime.fence(), itemId: 'item'};
     f.accepted.presentation.decision = {};
     Object.assign(f.state, {phase: 'ended', intent: 'paused', positionSeconds: 120, duration: 120});
@@ -204,12 +196,12 @@ test('online and downloaded titles keep Play and seek available at the end', asy
   }
 });
 
-test('direct mpv starts with its accepted audio before options arrive and refuses contradictory offers', async t => {
-  const f = await fixture('mpv', false, false); t.after(() => f.dispose());
-  assert.ok(f.commands.length > 0); assert.ok(f.commands.every(command => command.audioTrack?.streamIndex === 7));
+test('Media3 direct playback omits audioTrack when options contradict the accepted audio track', async t => {
+  const f = await fixture(false, false, undefined, {androidDisplayMatching: true}); t.after(() => f.dispose());
   f.runtime.options = {itemId: 'item', versions: [{id: 'version', audio: [{id: 'a1'}]}]};
   f.runtime.applyOptions(); await drain();
-  assert.equal(f.state.phase, 'error'); assert.equal(f.commands.at(-1).paused, true);
+  assert.equal(f.commands.at(-1).audioTrack, undefined);
+  assert.equal(f.reportedAudio(), undefined);
 });
 
 test('a lone network failure plus stationary progress still reaches the runtime Retry error', async t => {
@@ -230,7 +222,7 @@ test('route loss without an engine error reaches the existing failed state and p
   assert.equal(f.state.phase, 'error'); assert.equal(f.state.intent, 'paused');
   assert.equal(f.runtime.failure.reason, 'connection');
   assert.equal(f.state.positionSeconds, 30);
-  const local = await fixture('native', true); t.after(() => local.dispose());
+  const local = await fixture(true); t.after(() => local.dispose());
   local.runtime.o.api.getRouteSnapshot = () => ({phase: 'reconnecting'});
   local.runtime.routeChanged(); local.timers.advance(100_000);
   assert.equal(local.state.phase, 'ready'); assert.equal(local.state.recovering, undefined);
@@ -289,7 +281,7 @@ test('a returning route clears Reconnecting on a paused open player without anot
 });
 
 test('re-entrant Pause and Play are tracked even when the last published snapshot still says playing', async t => {
-  const f = await fixture('native'); t.after(() => f.dispose());
+  const f = await fixture(); t.after(() => f.dispose());
   f.runtime.o.api.getRouteSnapshot = () => ({phase: 'reconnecting'});
   f.runtime.routeChanged(); f.timers.advance(60_000);
   f.runtime.snapshot = {playback: {...f.state}};
@@ -318,7 +310,7 @@ test('verified native readiness clears the same outage while a paused tick does 
 });
 
 test('local subtitle and Media3 audio commands use admitted local facts and the global passthrough policy', async t => {
-  const f = await fixture('native', true); t.after(() => f.dispose());
+  const f = await fixture(true); t.after(() => f.dispose());
   f.runtime.localTracks = new offline.NativeOfflineTracks({entryId: 'copy', itemId: 'item', playId: 'play', fileUrl: f.state.session.streamUrl,
     durationSeconds: 60, startSeconds: 0, extras: {backdropUrl: '', subtitles: [{id: 'captions', revision: 2, format: 'vtt', language: 'en', title: 'English',
       default: true, forced: false, url: 'file:///Downloads/copy/extras/sub.vtt'}]}}, {intentId: 1, sessionId: f.state.session.id, generation: 1});
@@ -336,8 +328,7 @@ test('local subtitle and Media3 audio commands use admitted local facts and the 
 });
 
 test('Apple local subtitles use the supported rich renderer, saved VTT fallback and session timing', async t => {
-  const f = await fixture('native', true); t.after(() => f.dispose());
-  f.runtime.o.engines.transport = () => undefined;
+  const f = await fixture(true); t.after(() => f.dispose());
   f.runtime.o.engineFeatures = () => ({subtitleRendering: ['text', 'ass', 'pgs']});
   f.runtime.localTracks = new offline.NativeOfflineTracks({entryId: 'copy', itemId: 'item', playId: 'play', fileUrl: f.state.session.streamUrl,
     durationSeconds: 60, startSeconds: 0, extras: {backdropUrl: '', subtitles: [
@@ -363,43 +354,9 @@ test('Apple local subtitles use the supported rich renderer, saved VTT fallback 
 });
 
 test('the coordinator drops old-source audio acknowledgements before they reach the runtime', async t => {
-  const f = await fixture(); t.after(() => f.dispose()); const command = f.commands.at(-1);
+  const f = await fixture(false, true, undefined, {androidDisplayMatching: true}); t.after(() => f.dispose()); const command = f.commands.at(-1);
   f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 7, binding: {...command.binding, generation: 0}});
   assert.equal(f.runtime.audioTrackSelection.getSnapshot().state, 'pending'); assert.equal(f.reportedAudio(), undefined);
-});
-
-test('offline runtime preserves a proven source choice across engines and fences old engine readback', async t => {
-  const f = await fixture('native', true); t.after(() => f.dispose());
-  f.runtime.localTracks = new offline.NativeOfflineTracks({entryId: 'copy', itemId: 'item', playId: 'play', fileUrl: f.state.session.streamUrl,
-    durationSeconds: 60, startSeconds: 0}, {intentId: 1, sessionId: f.state.session.id, generation: 1});
-  const identity = trackId => ({container: 'isobmff', trackId});
-  f.runtime.applyOptions(); await drain();
-  f.emit('mediaInfo', {audioTrackCatalogRevision: 5, audioTracks: [
-    {id: 'local-1', selected: true, sourceTrackIdentity: identity('137')}, {id: 'local-2', sourceTrackIdentity: identity('902')},
-  ]});
-  f.runtime.localTracks.choose({audioTrackId: 'local-2'}); f.runtime.applyOptions(); await drain();
-  const native = f.commands.at(-1).localAudioTrack, retired = f.captureFacts();
-  f.emit('localAudioTrackApplied', {audioTrackRevision: native.revision, catalogRevision: 5, trackId: 'local-2'});
-  await f.switchTo('mpv');
-  assert.equal(f.commands.at(-1).localAudioTrack, undefined); assert.equal(f.commands.at(-1).audioTrack, undefined);
-  retired('mediaInfo', {audioTrackCatalogRevision: 9, audioTracks: [{id: 'foreign', sourceTrackIdentity: identity('902')}]});
-  assert.deepEqual(f.runtime.localTracks.getSnapshot().audio, []);
-  f.emit('mediaInfo', {audioTracks: [{streamIndex: 7, selected: true, sourceTrackIdentity: identity('137')},
-    {streamIndex: 1, sourceTrackIdentity: identity('902')}]}); await drain();
-  const mpv = f.commands.at(-1).audioTrack;
-  assert.equal(mpv.streamIndex, 1); assert.ok(mpv.revision > native.revision);
-  retired('localAudioTrackApplied', {audioTrackRevision: native.revision, catalogRevision: 5, trackId: 'local-2'});
-  f.emit('audioTrackApplied', {audioTrackRevision: native.revision, streamIndex: 1});
-  assert.equal(f.runtime.localTracks.getSnapshot().audioTrackId, undefined);
-  f.emit('audioTrackApplied', {audioTrackRevision: mpv.revision, streamIndex: 1});
-  assert.equal(f.runtime.localTracks.getSnapshot().audioTrackId, 'a1');
-  await f.switchTo('native');
-  f.emit('mediaInfo', {audioTrackCatalogRevision: 1, audioTracks: [{id: 'replacement', selected: true, sourceTrackIdentity: identity('902')}]});
-  await drain(); const restored = f.commands.at(-1).localAudioTrack;
-  assert.equal(restored.catalogRevision, 1); assert.equal(restored.trackId, 'replacement'); assert.ok(restored.revision > mpv.revision);
-  assert.equal(f.commands.at(-1).audioTrack, undefined); assert.equal(f.runtime.localTracks.getSnapshot().audioTrackId, undefined);
-  f.emit('localAudioTrackApplied', {audioTrackRevision: restored.revision, catalogRevision: 1, trackId: restored.trackId});
-  assert.equal(f.runtime.localTracks.getSnapshot().audioTrackId, 'replacement');
 });
 
 // #2945's three player fixes, held here so a copy of an older runtime cannot drop them unnoticed.
@@ -412,14 +369,10 @@ test('the speed asked of the player stands while it reports none, and a paused r
   assert.equal(f.runtime.effectiveRate, 1.25, 'a paused player reports rate 0: the speed shown stays the one it plays at');
 });
 
-
-
-test('the offline coordinator sends the whole private file list unchanged across engine replacement', async t => {
+test('the offline coordinator sends the whole private file list unchanged', async t => {
   const parts = [{url: 'file:///Downloads/copy/media', offsetSeconds: 0, durationSeconds: 100, startSeconds: 0},
     {url: 'file:///Downloads/copy/second', offsetSeconds: 100, durationSeconds: 200, startSeconds: 0}];
-  const f = await fixture('mpv', true, true, parts); t.after(() => f.dispose());
-  assert.deepEqual(plain(f.commands.at(-1).localParts), parts);
-  await f.switchTo('native');
+  const f = await fixture(true, true, parts); t.after(() => f.dispose());
   assert.deepEqual(plain(f.commands.at(-1).localParts), parts);
   assert.equal(f.commands.at(-1).source, parts[0].url);
   assert.equal(f.commands.at(-1).binding.sessionId, 'local:copy:1');

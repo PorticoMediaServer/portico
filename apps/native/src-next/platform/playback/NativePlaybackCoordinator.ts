@@ -23,17 +23,6 @@ export interface NativePlaybackTransport {
   release(lease: string): Promise<unknown>;
   subscribe(listener: (fact: any) => void): () => void;
 }
-/**
- * More than one player engine (ENGINE-CONTRACT.md). `choose` names the engine for what is playing
- * now; it is asked on every change of the playback snapshot, before a lease is taken, so a title
- * never starts on one engine only to be moved to another. `transport` is that engine's channel, or
- * undefined when this build does not have it (the coordinator then stays where it is).
- */
-export type EngineSelection = Readonly<{
-  initial: string;
-  choose(snapshot: PlaybackSnapshot): string;
-  transport(engine: string): NativePlaybackTransport | undefined;
-}>;
 const key = (b: NativeBinding) =>
   JSON.stringify([b.lease, b.intentId, b.sessionId, b.generation, b.itemId]);
 /** Sole RN command adapter. Construction is inert; view lifetime is unrelated to this lease. */
@@ -58,9 +47,7 @@ export class NativePlaybackCoordinator {
   private subtitles: unknown = null;
   private audioTrack: unknown = null;
   private localAudioTrack: unknown = null;
-  private engines?: EngineSelection;
-  private engine = 'native';
-  private engineEpoch = 0;
+  private readonly engine = 'native';
   private routeReady=true;
   private routeRevision=0;
   private routeOrigin='';
@@ -81,18 +68,15 @@ export class NativePlaybackCoordinator {
     ownerId: () => string,
     source: (snapshot: PlaybackSnapshot) => NativeMediaSource,
     accept: (fact: any) => void,
-    engines?: EngineSelection,
   ) {
     this.service = service;
     this.transport = transport;
     this.ownerId = ownerId;
     this.source = source;
     this.accept = accept;
-    this.engines = engines;
-    if (engines) this.engine = engines.initial;
   }
   getSnapshot = () => this.lease?.lease ?? '';
-  /** The engine in use (or about to be): "native" or "mpv". Published with the lease. */
+  /** The engine in use: always "native". Published with the lease. */
   getEngine = () => this.engine;
   /** Identity of the actual acquired renderer instance, for read-only frame proof. */
   getInstanceId = () => this.lease?.instanceId;
@@ -173,30 +157,6 @@ export class NativePlaybackCoordinator {
   }
   /** Actual native track identity from this downloaded file's current catalogue. */
   setLocalAudioTrack(value: unknown) {this.localAudioTrack = value; this.schedule();}
-  /** Ask again which engine should be playing (the viewer changed the Player setting). */
-  reconsiderEngine() {
-    this.schedule();
-  }
-  /**
-   * Moves playback to another engine. The lease on the old engine is released, which makes the
-   * service ask for the position already reached as a seek; the new engine then starts there.
-   * The session, and so the queue, are untouched.
-   */
-  private switchEngine(engine: string, transport: NativePlaybackTransport) {
-    if (this.lease) this.release();
-    // An earlier acquisition may still return a lease. Its stale path releases that lease
-    // before resolving, so wait for it as well as the current engine's release.
-    if (this.pendingAcquisition) this.releaseBarrier = Promise.all([this.releaseBarrier, this.pendingAcquisition]);
-    this.pendingAcquisition = undefined;
-    this.unsubscribeFacts?.();
-    this.transport = transport;
-    this.engine = engine;
-    this.engineEpoch++;
-    this.acquiring = false;
-    this.lastSemantic = '';
-    this.unsubscribeFacts = this.transport.subscribe(this.fact);
-    this.publish();
-  }
   private release() {
     const lease = this.lease;
     this.lease = null;
@@ -228,11 +188,6 @@ export class NativePlaybackCoordinator {
     if (!state.session || !state.itemId) {
       if (this.lease) this.release();
       return;
-    }
-    if (this.engines) {
-      const wanted = this.engines.choose(state);
-      const next = wanted === this.engine ? undefined : this.engines.transport(wanted);
-      if (next) this.switchEngine(wanted, next);
     }
     if (!this.lease) {
       if (state.phase === 'error'||!this.connected()) return;
@@ -312,10 +267,6 @@ export class NativePlaybackCoordinator {
         !!state.failedSeek || !!state.seekError,
       rate: state.channel?1:this.rate,
       timelineOriginMs,
-      // mpv places itself on a channel by the server's clock epochs rather than program dates.
-      // Only the start of each epoch after the first is sent, so the command changes when an
-      // epoch begins, not with every segment.
-      ...(this.engine==='mpv'&&timelineOriginMs!==null&&state.linear?.media.clocks?.length?{linearClock:state.linear.media.clocks.map((c,i)=>i===0?{offsetMs:c.offsetMs}:{startMs:c.startMs,offsetMs:c.offsetMs})}:{}),
       pendingSeek: listening?null:state.pendingSeek ?? null,
       audio,
       audioRender: null,
@@ -350,13 +301,12 @@ export class NativePlaybackCoordinator {
   private async acquire() {
     this.acquiring = true;
     const life = this.lifecycle,
-      epoch = this.engineEpoch,
       transport = this.transport,
       intent = this.service.getSnapshot().intentId;
     let expired = false;
     const expire = () => {
       expired = true;
-      if (this.active && life === this.lifecycle && epoch === this.engineEpoch) {
+      if (this.active && life === this.lifecycle) {
         this.acquiring = false;
         this.service.fail(
           intent,
@@ -364,7 +314,7 @@ export class NativePlaybackCoordinator {
         );
       }
     };
-    // Two budgets: the previous engine's release, then this engine's start. One shared 5 s budget let a
+    // Two budgets: the previous lease's release, then this start. One shared 5 s budget let a
     // slow release (a slow TV box, a debug build) use up the start's time, so a start that would have
     // succeeded was failed with "Playback could not continue".
     let timer = setTimeout(expire, RELEASE_BUDGET_MS);
@@ -372,18 +322,16 @@ export class NativePlaybackCoordinator {
     try {
       await this.releaseBarrier;
       clearTimeout(timer);
-      if (expired || !this.active || life !== this.lifecycle || epoch !== this.engineEpoch) return;
+      if (expired || !this.active || life !== this.lifecycle) return;
       timer = setTimeout(expire, START_BUDGET_MS);
       const lease = await transport.acquire(this.ownerId());
       if (
         expired ||
         !this.active ||
         life !== this.lifecycle ||
-        epoch !== this.engineEpoch ||
         !this.service.getSnapshot().session ||
         intent !== this.service.getSnapshot().intentId
       ) {
-        // The lease belongs to the engine it was asked of, which may no longer be the current one.
         try { await transport.release(lease.lease); }
         catch (error) { staleReleaseFailed = true; throw error; }
         return;
@@ -397,14 +345,14 @@ export class NativePlaybackCoordinator {
       this.schedule();
     } catch (error) {
       if (staleReleaseFailed) throw error;
-      if (this.active && life === this.lifecycle && epoch === this.engineEpoch)
+      if (this.active && life === this.lifecycle)
         this.service.fail(
           intent,
           serviceText('queuePlayer.startFailed'),
         );
     } finally {
       clearTimeout(timer);
-      if (life === this.lifecycle && epoch === this.engineEpoch) {
+      if (life === this.lifecycle) {
         this.acquiring = false;
         this.schedule();
       }

@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PorticoCaptionLineEdgeTest {
   private fun edge(background: String?, box: Int, systemBox: Boolean = false) =
-      PorticoMpvSupport.captionLineEdge(background?.let { mapOf("background" to it, "useSystemCaptionStyle" to false) }, systemBox, box, 40f)
+      PorticoPlaybackSupport.captionLineEdge(background?.let { mapOf("background" to it, "useSystemCaptionStyle" to false) }, systemBox, box, 40f)
 
   @Test fun outlineAndDropShadowDrawNoBox() {
     val outline = edge("outline", 0xB3000000.toInt())

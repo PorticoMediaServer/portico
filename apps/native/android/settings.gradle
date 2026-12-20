@@ -3,8 +3,6 @@ plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
 rootProject.name = 'Portico'
 include ':app'
-// libmpv and its JNI bridge, for the mpv player engine.
-include ':portico-mpv'
 // LGPL-2.1 FFmpeg audio decoder and native libass ASS/SSA subtitle renderer for Media3.
 include ':portico-media'
 includeBuild('../node_modules/@react-native/gradle-plugin')

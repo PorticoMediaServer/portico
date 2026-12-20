@@ -125,13 +125,13 @@ test('detectLiteEffects enables lite synchronously on Fire TV and asynchronously
     }
   }
 
-  // Low-RAM Android phone detected via PorticoMpvPlaybackModule.facts().
+  // Low-RAM Android phone detected via PorticoCapabilities.facts().
   {
     const {mod, restore} = await loadPolicy({
       os: 'android',
       isTV: false,
       nativeModules: {
-        PorticoMpvPlaybackModule: {facts: async () => ({memoryBytes: 3 * GiB, processorCount: 8})},
+        PorticoCapabilities: {facts: async () => ({memoryBytes: 3 * GiB, processorCount: 8})},
       },
     });
     try {
@@ -143,7 +143,7 @@ test('detectLiteEffects enables lite synchronously on Fire TV and asynchronously
     }
   }
 
-  // Low-core Android TV falling back to PorticoCapabilities.facts() when mpv module is absent.
+  // Low-core Android TV detected via PorticoCapabilities.facts().
   {
     const {mod, restore} = await loadPolicy({
       os: 'android',
@@ -166,7 +166,7 @@ test('detectLiteEffects enables lite synchronously on Fire TV and asynchronously
     const {mod: iosMod, restore: restoreIos} = await loadPolicy({
       os: 'ios',
       isTV: false,
-      nativeModules: {PorticoMpvPlaybackModule: {facts: async () => {iosCalls++; return {memoryBytes: 2 * GiB, processorCount: 2};}}},
+      nativeModules: {PorticoCapabilities: {facts: async () => {iosCalls++; return {memoryBytes: 2 * GiB, processorCount: 2};}}},
     });
     try {
       assert.equal(await iosMod.detectLiteEffects(), false);
@@ -181,7 +181,6 @@ test('detectLiteEffects enables lite synchronously on Fire TV and asynchronously
       os: 'android',
       isTV: false,
       nativeModules: {
-        PorticoMpvPlaybackModule: {facts: () => Promise.reject(new Error('bridge unavailable'))},
         PorticoCapabilities: {facts: () => {throw new Error('sync failure');}},
       },
     });
@@ -247,7 +246,7 @@ test('manual overrides (globalThis.__PORTICO_EFFECTS_TIER__ and setLiteEffects) 
       os: 'android',
       isTV: false,
       nativeModules: {
-        PorticoMpvPlaybackModule: {facts: () => new Promise(resolve => {resolveFacts = resolve;})},
+        PorticoCapabilities: {facts: () => new Promise(resolve => {resolveFacts = resolve;})},
       },
     });
     try {

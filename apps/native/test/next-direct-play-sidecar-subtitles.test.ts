@@ -9,7 +9,7 @@ import type {NativePlaybackTransport} from '../src-next/platform/playback/Native
 // `session.presentation` WITHOUT incrementing `presentation.generation`.
 // `NativePlaybackRuntime` must refresh its `SubtitleService` whenever the live `Session` object
 // changes at the same generation so `applyPlaybackOptions` immediately dispatches the new
-// subtitle command to the native engine (AVPlayer / ExoPlayer / mpv).
+// subtitle command to the native engine (AVPlayer / Media3).
 
 const viewer = {authority: 'local' as const, serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1', role: 'member' as const};
 const authority = {serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1', epoch: '["fam_1",false]', viewerFence: 'vf_1', privacyFence: 'pf_1'};
@@ -157,11 +157,10 @@ function directPlayHarness(initialSubtitleTrackId: string | null) {
     session: () => ({accessToken: 'a', installationId: 'dev_1', expiresAt: '2099-01-01T00:00:00Z', sessionFamilyId: 'fam_1', tokenGeneration: '1', authorizationHorizon: '2099-01-02T00:00:00Z', viewer}),
     subscribeAuthority: () => () => {},
     events: {on: () => () => {}, onResync: () => () => {}, subscribe: () => () => {}, prime: async () => {}} as any,
-    settings: () => ({engine: 'native', videoRate: 1, audiobookRate: 1, skips: {intro: 'off', recap: 'off', credits: 'off'}, subtitles: {size: 'medium', background: 'translucent', color: 'white', position: 'bottom', font: 'default', keepStyling: true, useSystemCaptionStyle: false}, autoPictureInPicture: false}),
+    settings: () => ({videoRate: 1, audiobookRate: 1, skips: {intro: 'off', recap: 'off', credits: 'off'}, subtitles: {size: 'medium', background: 'translucent', color: 'white', position: 'bottom', font: 'default', keepStyling: true, useSystemCaptionStyle: false}, autoPictureInPicture: false}),
     subscribeSettings: () => () => {},
     requestId: () => `req_${++reqId}`,
     transport,
-    engines: {initial: 'native', transport: () => transport, choose: () => 'native'},
     engineFeatures: () => ({pictureInPicture: true, airPlayVideo: true, liveChannels: true, musicSessions: true, audioTrackSwitching: false, subtitleRendering: ['text', 'ass', 'pgs', 'vobsub', 'dvb'], chapters: false}),
     capabilitiesReady: async () => {},
     disposeCapabilities: () => {},

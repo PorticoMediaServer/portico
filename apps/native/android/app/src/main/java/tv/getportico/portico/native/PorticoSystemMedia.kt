@@ -56,7 +56,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       override fun release() = built.release()
     }
   }
-  /** The engine that has the video changed (a lease taken or given up, a title moved to the other engine). */
+  /** The player that has the video changed (a lease taken or given up). */
   internal val reattach: () -> Unit = { main.post { if (!invalidated && info != null && activePlayer() !== wrapped) publish() } }
 
   init { current = this }
@@ -125,28 +125,14 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   /** The Picture in Picture window was closed: the film stops with it. */
   internal fun dismissed() = command("pause", "route")
 
-  /**
-   * From a player engine that manages its own sound (mpv): another app took the audio, or gave
-   * it back. Media3 says the same through its player listener below.
-   */
-  internal fun engineCommand(name: String, reason: String) = command(name, reason)
-
-  /**
-   * The engine that has the video: mpv while it holds a lease with media open, otherwise the
-   * Media3 player. The system sees one video session whichever engine plays.
-   */
-  private fun defaultActivePlayer(): Player? {
-    val mpv = PorticoMpvController.shared
-    if (mpv != null && mpv.mediaOpen) return mpv.sessionPlayer
-    return PorticoPlaybackController.shared?.player
-  }
+  /** The Media3 player that currently owns the video session. */
+  private fun defaultActivePlayer(): Player? = PorticoPlaybackController.shared?.player
 
   private fun activePlayer(): Player? = playerProvider()
 
   private fun watch(on: Boolean) {
     val native = PorticoPlaybackController.shared?.attachmentListeners
-    val mpv = PorticoMpvController.shared?.attachmentListeners
-    if (on) { native?.add(reattach); mpv?.add(reattach) } else { native?.remove(reattach); mpv?.remove(reattach) }
+    if (on) native?.add(reattach) else native?.remove(reattach)
   }
 
   private fun publish() {

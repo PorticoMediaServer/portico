@@ -12,7 +12,6 @@ import java.util.Map;
 import org.junit.Test;
 
 public final class PorticoIsoAudioIdentityTest {
-  private static final String MOV = "mov,mp4,m4a,3gp,3g2,mj2";
   private static byte[] join(byte[]... parts) {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     for (byte[] part : parts) out.write(part, 0, part.length);
@@ -45,12 +44,9 @@ public final class PorticoIsoAudioIdentityTest {
   @Test public void provesContainerIdsAndNeverRelabelsThemAsStreamIndices() {
     PorticoIsoAudioIdentity proof = parse(join(ftyp(), box("moov", track(137, 0, "soun", "mp4a"), track(902, 1, "soun", "ac-3"))));
     assertEquals(Map.of("container", "isobmff", "trackId", "137"), proof.media3("video/mp4", "137"));
-    assertEquals(proof.media3("audio/mp4", "902"), proof.mpv(MOV, 902, false));
+    assertEquals(Map.of("container", "isobmff", "trackId", "902"), proof.media3("audio/mp4", "902"));
     for (String id : new String[]{"0", "1", "2", "0137", "137x", "track137"}) assertNull(proof.media3("audio/mp4", id));
     assertNull(proof.media3("audio/webm", "137")); assertNull(proof.media3(null, "137"));
-    assertNull(proof.mpv("matroska,webm", 137, false)); assertNull(proof.mpv("mp4", 137, false));
-    for (Object id : new Object[]{"137", 1, 137.5, Double.NaN, Double.POSITIVE_INFINITY, -137, 2147483648L}) assertNull(proof.mpv(MOV, id, false));
-    assertNull(proof.mpv(MOV, 137, true));
   }
 
   @Test public void skipsHugeMediaBytesAndFindsTailMoovWithinReadBudget() {

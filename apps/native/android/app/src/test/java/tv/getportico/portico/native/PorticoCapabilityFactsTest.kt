@@ -201,22 +201,17 @@ class PorticoCapabilityFactsTest {
   }
 
   @Test
-  fun amlogicHevcAndAvcDecodersAreExcludedOnlyForMpvWhileExoPlayerKeepsThem() {
-    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.hevc.decoder", "video/hevc"))
-    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.avc.decoder", "video/avc"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.hevc.decoder", "video/hevc"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("C2.AMLOGIC.HEVC.DECODER", "VIDEO/HEVC"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("OMX.amlogic.hevc.decoder.awesome", "video/hevc"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.avc.decoder", "video/avc"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("C2.AMLOGIC.AVC.DECODER", "VIDEO/AVC"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("OMX.amlogic.avc.decoder.awesome", "video/avc"))
-    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.mpeg2.decoder", "video/mpeg2"))
-    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.android.hevc.decoder", "video/hevc"))
-    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.qti.hevc.decoder", "video/hevc"))
-    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.android.avc.decoder", "video/avc"))
-    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.qti.avc.decoder", "video/avc"))
-    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.hevc.decoder", "video/avc"))
-    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.avc.decoder", "video/hevc"))
+  fun media3SubtitleCapabilitiesAdvertiseBitmapKindsAndDynamicAssNeverMpvOrSsa() {
+    val withoutLibass = PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(libassAvailable = false)
+    assertEquals(listOf("text", "pgs", "vobsub", "dvb"), withoutLibass)
+    assertFalse("ass must only be advertised when native libass is available", "ass" in withoutLibass)
+    assertFalse("ssa is not in server subtitleRenderingDomain", "ssa" in withoutLibass)
+    assertFalse("mpv must never be advertised", "mpv" in withoutLibass)
+
+    val withLibass = PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(libassAvailable = true)
+    assertEquals(listOf("text", "pgs", "vobsub", "dvb", "ass"), withLibass)
+    assertFalse("ssa is not in server subtitleRenderingDomain", "ssa" in withLibass)
+    assertFalse("mpv must never be advertised", "mpv" in withLibass)
   }
 
   @Test

@@ -80,8 +80,8 @@ test('arguments take the variant, architecture, output and reader bundle', () =>
 });
 
 test('arguments take a media engine built in another checkout', () => {
-  assert.equal(parseArguments(['--libmpv-dir', '/engine/out/android']).libmpvDir, '/engine/out/android');
-  assert.equal(parseArguments([]).libmpvDir, null);
+  assert.equal(parseArguments(['--media-engine-dir', '/engine/out/android']).mediaEngineDir, '/engine/out/android');
+  assert.equal(parseArguments([]).mediaEngineDir, null);
 });
 
 test('arguments reject a variant Gradle does not define', () => {
@@ -236,16 +236,16 @@ test('an unacquired fleet lock is reported, not hidden', async () => {
 });
 
 test('the build asks Gradle for an embedded bundle and passes --offline through', () => {
-  const args = gradleArguments({variant: 'googleDebug', abi: 'x86_64', libmpvDir: null, offline: true}, '/a/android');
+  const args = gradleArguments({variant: 'googleDebug', abi: 'x86_64', mediaEngineDir: null, offline: true}, '/a/android');
   assert.equal(args[0], '/a/android/gradlew');
   assert.equal(args[1], ':app:assembleGoogleDebug');
   assert.ok(args.includes('-PreactNativeArchitectures=x86_64'));
   assert.ok(args.includes('-PporticoEmbeddedJs=true'));
   assert.ok(args.includes('--offline'));
-  const release = gradleArguments({variant: 'googleRelease', abi: 'arm64-v8a', libmpvDir: '/engine', offline: false}, '/a/android');
+  const release = gradleArguments({variant: 'googleRelease', abi: 'arm64-v8a', mediaEngineDir: '/engine', offline: false}, '/a/android');
   assert.equal(release[1], ':app:assembleGoogleRelease');
   assert.ok(!release.includes('--offline'));
-  assert.ok(release.includes('-PporticoLibmpvDir=/engine'));
+  assert.ok(release.includes('-PporticoMediaEngineDir=/engine'));
 });
 
 test('a failed build reports its exit code', async () => {
