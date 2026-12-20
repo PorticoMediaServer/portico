@@ -165,6 +165,22 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
     if (tvKind === 'local') await inspectRef.current(address); else await startTV('portico');
   };
 
+  const openPorticoCredentials = async () => {
+    const enteredStage = stageRef.current;
+    const current = () => lifetime.current && activeRef.current && stageRef.current === enteredStage;
+    if (!current()) return;
+    preparedAuthSource.current = undefined;
+    account.current?.dispose(); const next = account.current = new NativePorticoSignIn();
+    const available = await next.prepare();
+    if (!current() || account.current !== next) {
+      if (account.current === next) {next.dispose(); account.current = undefined; preparedAuthSource.current = undefined;}
+      return;
+    }
+    preparedAuthSource.current = next; setOptions(available); setTVKind('portico');
+    stageRef.current = 'tv-credentials';
+    setPassword(''); setCode(''); setRecoveryCode(''); setRecovery(false); setStage('tv-credentials');
+  };
+
   // When the other device declines a code, immediately request a fresh one (once per declined opening)
   // while preserving a helpful status note, rather than stranding the user on an empty card.
   useEffect(() => {
@@ -184,5 +200,5 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
   useEffect(() => {if (stage === 'address') tvDoorTried.current = false;}, [stage]);
 
   const renderedTV = stage === 'tv' ? tvView?.opening : undefined;
-  return {tvState, tvKind, tvDeclined, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode};
+  return {tvState, tvKind, tvDeclined, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode, openPorticoCredentials};
 }

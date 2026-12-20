@@ -8,7 +8,9 @@
     <field id="active" type="boolean" alwaysNotify="true" onChange="onActive"/>
     <!-- Set when a server has signed this TV in: {origin, serverName, session, profiles}. -->
     <field id="signedIn" type="assocarray"/>
-    <!-- Set when the viewer leaves: "door" (Back to the front door) or "local" (Use a local server). -->
+    <!-- Why sign-in is showing when it is not a first run ("You were signed out of ..."). -->
+    <field id="notice" type="string" onChange="onNotice"/>
+    <!-- Set when the viewer chooses "Use a local server" ("local"). -->
     <field id="leave" type="string" alwaysNotify="true"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
     <function name="start"/>
