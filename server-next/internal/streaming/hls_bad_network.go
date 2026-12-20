@@ -52,10 +52,14 @@ func hlsAbandonedAfterForTest(v time.Duration) time.Duration {
 	return previous
 }
 
-// restartBudget is one session's producer-restart allowance.
+// restartBudget is one session's producer-restart allowance. When rapid
+// scrubbing exhausts the window budget, the newest target is coalesced so the
+// player lands on its latest seek position once the window refills.
 type restartBudget struct {
-	window time.Time
-	count  int
+	window        time.Time
+	count         int
+	pendingTarget int
+	hasPending    bool
 }
 
 // segmentWait is one shared wait for one segment of one session.
@@ -110,6 +114,14 @@ func (h *HLS) freeAbandoned() {
 // the same outcome its poll already handles: the segment is not there yet, and
 // the retryable answer says so.
 func (h *HLS) restartAllowedLocked(id string) bool {
+	allowed, _ := h.restartAllowedForLocked(id, -1)
+	return allowed
+}
+
+// restartAllowedForLocked enforces the per-session restart budget and coalesces
+// the newest seek target (>= 0) while the budget is exhausted. Once the window
+// refills, callers receive the coalesced target if no newer target overrides it.
+func (h *HLS) restartAllowedForLocked(id string, target int) (bool, int) {
 	now := time.Now()
 	if h.restarts == nil {
 		h.restarts = map[string]*restartBudget{}
@@ -121,12 +133,38 @@ func (h *HLS) restartAllowedLocked(id string) bool {
 	}
 	if now.Sub(budget.window) >= hlsRestartWindow {
 		budget.window, budget.count = now, 0
+		if target < 0 && budget.hasPending {
+			target = budget.pendingTarget
+		}
+		budget.hasPending, budget.pendingTarget = false, 0
 	}
 	if budget.count >= hlsRestartBudget {
-		return false
+		if target >= 0 {
+			budget.pendingTarget, budget.hasPending = target, true
+		}
+		return false, target
 	}
 	budget.count++
-	return true
+	budget.hasPending, budget.pendingTarget = false, 0
+	return true, target
+}
+
+// takePendingSeekLocked returns and clears a coalesced seek target once the
+// session's restart budget window has refilled.
+func (h *HLS) takePendingSeekLocked(id string) (int, bool) {
+	if h.restarts == nil {
+		return 0, false
+	}
+	budget := h.restarts[id]
+	if budget == nil || !budget.hasPending {
+		return 0, false
+	}
+	if time.Since(budget.window) < hlsRestartWindow {
+		return 0, false
+	}
+	target := budget.pendingTarget
+	budget.window, budget.count, budget.hasPending, budget.pendingTarget = time.Now(), 0, false, 0
+	return target, true
 }
 
 // awaitSegment waits for a segment that is being produced, sharing the wait

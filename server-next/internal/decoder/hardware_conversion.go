@@ -15,6 +15,10 @@ type ConversionRequest struct {
 	// Source facts are never inferred from the requested output codec/depth.
 	SourceVideoCodec          string
 	SourceBitDepth            int
+	SourceChromaSubsampling   string
+	SourceWidth               int
+	SourceHeight              int
+	SourceVideoStream         *int
 	SourceHasMasteringDisplay bool
 	// HDR10+ carry is explicit intent over measured source facts. Empty intent
 	// keeps the encoder's default-off behavior, regardless of bundle capability.
@@ -120,10 +124,10 @@ func CanReshapeDolbyVision(facts *ToolchainFacts, probe HardwareProbe, profile i
 	if !facts.VulkanAvailable {
 		return false
 	}
-	if !toneMap && targetRange != "sdr" {
+	if !toneMap {
 		return facts.Filters["libplacebo"]
 	}
-	return toneMap
+	return len(facts.Filters) == 0 || facts.Filters["libplacebo"]
 }
 
 // BuildConversion turns a rung into ffmpeg arguments. A hardware backend that
@@ -314,14 +318,14 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 			native = native && r.Toolchain.Filters[filter]
 		}
 		if r.ToneMap && !native && !macReshape && !reshapeDV && r.Toolchain != nil && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) &&
-			((!r.Toolchain.VulkanAvailable && !r.Toolchain.OpenCLAvailable) || spec.upload != "") {
+			!r.Toolchain.VulkanAvailable && (!r.Toolchain.OpenCLAvailable || spec.upload != "") {
 			return out, errors.New("hdr_tone_mapping_filter_unavailable")
 		}
 		if reshapeDV && !macReshape {
-			// A profile without a base layer needs libplacebo's reshaping.
-			// Reshaping without tone mapping also checks the filter itself.
-			reshapeOnly := !r.ToneMap && target.DynamicRange != "sdr"
-			if r.Toolchain == nil || !r.Toolchain.VulkanAvailable || reshapeOnly && !r.Toolchain.Filters["libplacebo"] || !reshapeOnly && !r.ToneMap {
+			// A profile without a base layer needs libplacebo's reshaping for HDR,
+			// tone-mapped SDR, or unmapped SDR when tone mapping is off.
+			if r.Toolchain == nil || !r.Toolchain.VulkanAvailable || (!r.ToneMap && !r.Toolchain.Filters["libplacebo"]) ||
+				(len(r.Toolchain.Filters) > 0 && !r.Toolchain.Filters["libplacebo"]) {
 				return out, errors.New("dolby_vision_reshaping_unavailable")
 			}
 			native = false
@@ -331,7 +335,8 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 			useNativeDeinterlace = false
 		}
 		decode := ExecutionSoftware
-		qualifiedDecode := !r.SoftwareDecode && !r.DisableHardwareDecode && r.Probe.DecodeCodecs[hardwareDecodeKey(r.SourceVideoCodec, r.SourceBitDepth)]
+		qualifiedDecode := !r.SoftwareDecode && !r.DisableHardwareDecode &&
+			hardwareDecodeQualified(r.Probe.DecodeCodecs, r.SourceVideoCodec, r.SourceBitDepth, r.SourceChromaSubsampling, r.SourceWidth, r.SourceHeight)
 		if backend != BackendSoftware && spec.device != nil {
 			out.Input = append(out.Input, spec.device(r.Probe.Device)...)
 			// Device initialization alone is software decode.
@@ -426,6 +431,10 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				}
 			}
 		} else {
+			scaled := false
+			hasDownscale := r.MaxWidth > 0 || r.MaxHeight > 0
+			bitmapBurn := r.BurnIn != nil && isBitmapBurnIn(r.BurnIn.Format)
+			textBurn := r.BurnIn != nil && !bitmapBurn
 			if macReshape {
 				colour := dolbyVisionSDR
 				if target.DynamicRange == "hdr10" {
@@ -442,15 +451,21 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 					filters = append(filters, softwareDolbyVision(algorithm, colour, pixel))
 				}
 			} else if r.ToneMap {
-				if r.Toolchain != nil && r.Toolchain.VulkanAvailable && (reshapeDV || spec.upload == "" && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"])) {
+				if r.Toolchain != nil && r.Toolchain.VulkanAvailable && (reshapeDV || !r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) {
+					lpScale := ""
+					if hasDownscale && !bitmapBurn && len(hdr10PlusOptions) == 0 {
+						lpScale = libplaceboScaleArgs(r.MaxWidth, r.MaxHeight, r.SourceSAR)
+						scaled = true
+						scaleExecution = ExecutionHardware
+					}
 					if spec.upload == "" {
 						out.Input = append(out.Input, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
-						filters = append(filters, "format=yuv420p10le,hwupload,libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p,hwdownload,format=yuv420p")
+						filters = append(filters, "format=yuv420p10le,hwupload,libplacebo="+lpScale+"tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p,hwdownload,format=yuv420p")
 					} else {
 						// Keep -filter_hw_device on the encoder device so spec.upload
 						// re-uploads libplacebo's system frames to the GPU encoder.
 						out.Input = append(out.Input, "-init_hw_device", "vulkan=tone")
-						filters = append(filters, "format=yuv420p10le,libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p")
+						filters = append(filters, "format=yuv420p10le,libplacebo="+lpScale+"tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p")
 					}
 					toneExecution = ExecutionHardware
 				} else if r.Toolchain != nil && r.Toolchain.OpenCLAvailable && spec.upload == "" && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) {
@@ -458,26 +473,50 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 					filters = append(filters, "format=p010,hwupload,tonemap_opencl=tonemap="+algorithm+":desat=0:format=nv12,hwdownload,format=nv12")
 					toneExecution = ExecutionHardware
 				} else {
-					filters = append(filters, SoftwareToneMap(algorithm))
+					if hasDownscale && !reshapeDV && !bitmapBurn && len(hdr10PlusOptions) == 0 {
+						filters = append(filters, zscaleBoundedScaleFilter(r.MaxWidth, r.MaxHeight))
+						scaled = true
+					}
+					filters = append(filters, SoftwareToneMapFor(algorithm, target.SourceRange))
 				}
 			}
-			// A Dolby Vision profile without a base layer keeps its HDR range
-			// through libplacebo's reshaping alone; there is no tone mapping
-			// to apply when the target range is HDR10 or HLG.
-			if !macReshape && !r.ToneMap && reshapeDV && target.DynamicRange != "sdr" &&
+			// A Dolby Vision profile without a base layer reshapes through
+			// libplacebo when keeping HDR (HDR10/HLG) or when tone mapping is
+			// disabled for an SDR target (unmapped SDR with reshaping).
+			if !macReshape && !r.ToneMap && reshapeDV &&
 				r.Toolchain != nil && r.Toolchain.VulkanAvailable && r.Toolchain.Filters["libplacebo"] {
-				transfer := "smpte2084"
-				if target.DynamicRange == "hlg" {
-					transfer = "arib-std-b67"
+				lpScale := ""
+				if hasDownscale && !bitmapBurn && len(hdr10PlusOptions) == 0 {
+					lpScale = libplaceboScaleArgs(r.MaxWidth, r.MaxHeight, r.SourceSAR)
+					scaled = true
+					scaleExecution = ExecutionHardware
+				}
+				lpParams := ""
+				lpFormat := "yuv420p10le"
+				if target.DynamicRange == "sdr" {
+					lpParams = "tonemapping=clip:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p"
+					lpFormat = "yuv420p"
+				} else {
+					transfer := "smpte2084"
+					if target.DynamicRange == "hlg" {
+						transfer = "arib-std-b67"
+					}
+					lpParams = "colorspace=bt2020nc:color_primaries=bt2020:color_trc=" + transfer + ":format=yuv420p10le"
 				}
 				if spec.upload == "" {
 					out.Input = append(out.Input, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
-					filters = append(filters, "format=yuv420p10le,hwupload,libplacebo=colorspace=bt2020nc:color_primaries=bt2020:color_trc="+transfer+":format=yuv420p10le,hwdownload,format=yuv420p10le")
+					filters = append(filters, "format=yuv420p10le,hwupload,libplacebo="+lpScale+lpParams+",hwdownload,format="+lpFormat)
 				} else {
 					out.Input = append(out.Input, "-init_hw_device", "vulkan=tone")
-					filters = append(filters, "format=yuv420p10le,libplacebo=colorspace=bt2020nc:color_primaries=bt2020:color_trc="+transfer+":format=yuv420p10le")
+					filters = append(filters, "format=yuv420p10le,libplacebo="+lpScale+lpParams)
 				}
 				toneExecution = ExecutionHardware
+			}
+			if textBurn && !scaled && len(hdr10PlusOptions) == 0 {
+				// Burn text/ASS subtitles after square-pixel scaling so authored
+				// ASS layouts scale cleanly via original_size without stretching.
+				filters = append(filters, boundedScaleFilter(BackendSoftware, r.MaxWidth, r.MaxHeight, r.SourceSAR))
+				scaled = true
 			}
 			if r.BurnIn != nil {
 				burnInput := *r.BurnIn
@@ -494,7 +533,9 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				out.Stages = append(out.Stages, HardwareStage{"subtitle_burn_in", ExecutionSoftware})
 			}
 			if len(hdr10PlusOptions) == 0 {
-				filters = append(filters, boundedScaleFilter(BackendSoftware, r.MaxWidth, r.MaxHeight, r.SourceSAR))
+				if !scaled {
+					filters = append(filters, boundedScaleFilter(BackendSoftware, r.MaxWidth, r.MaxHeight, r.SourceSAR))
+				}
 				if target.DynamicRange != "sdr" {
 					filters = append(filters, "format="+pixel)
 				}
@@ -514,7 +555,7 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 			out.Video = append(out.Video, "-filter_complex", composite)
 		} else if len(filters) > 0 {
 			if out.VideoMap != "" {
-				out.Video = append(out.Video, "-filter_complex", "[0:v:0]"+strings.Join(filters, ",")+"[burn_output]")
+				out.Video = append(out.Video, "-filter_complex", sourceVideoPad(r.SourceVideoStream)+strings.Join(filters, ",")+"[burn_output]")
 			} else {
 				out.Video = append(out.Video, "-vf", strings.Join(filters, ","))
 			}

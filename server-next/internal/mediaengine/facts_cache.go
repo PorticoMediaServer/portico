@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -322,8 +324,9 @@ func (e *Engine) keepPlaybackFacts(fileID int64, place db.FileOnDisk, facts medi
 }
 
 // refineVideoPlan runs decoded-frame HDR and cadence probes only when the initial plan
-// genuinely requires them (transcoding, tone mapping, DV7 remux rewrite, or recovering an
-// HDR10+/DV7 refusal), skipping both on Direct Play and playback-options previews.
+// genuinely requires them (transcoding, tone mapping, DV7 remux rewrite, recovering an
+// HDR10+/DV7 refusal, or lazy cadence verification on unknown-field-order broadcast files
+// and devices that forbid interlaced/VFR), skipping both on playback-options previews.
 func (e *Engine) refineVideoPlan(
 	ctx context.Context,
 	tools *toolset,
@@ -353,19 +356,18 @@ func (e *Engine) refineVideoPlan(
 			return facts, plan, planErr
 		}
 	}
-	if plan.Strategy == streaming.DeliveryOriginal {
-		return facts, plan, nil
-	}
 	updated := false
-	needHDR := !facts.FrameHDRChecked && (plan.ToneMap ||
-		(plan.VideoAction == "convert" && needsPrePlanFrameHDR(video)) ||
-		(plan.VideoAction == "copy" && video.DolbyVisionProfile == 7 && !video.DolbyVisionMetadataKnown))
-	if needHDR {
-		facts = e.observeToneMappingSourceFor(ctx, r.Version.FileID, path, place, remoteID, facts)
-		request.File.Streams = facts.Streams
-		updated = true
+	if plan.Strategy != streaming.DeliveryOriginal {
+		needHDR := !facts.FrameHDRChecked && (plan.ToneMap ||
+			(plan.VideoAction == "convert" && needsPrePlanFrameHDR(video)) ||
+			(plan.VideoAction == "copy" && video.DolbyVisionProfile == 7 && !video.DolbyVisionMetadataKnown))
+		if needHDR {
+			facts = e.observeToneMappingSourceFor(ctx, r.Version.FileID, path, place, remoteID, facts)
+			request.File.Streams = facts.Streams
+			updated = true
+		}
 	}
-	if plan.VideoAction == "convert" && !facts.FrameCadenceChecked && needsFrameCadenceInspection(video) {
+	if !facts.FrameCadenceChecked && needsLazyCadenceProbe(path, facts.Container, video, request.Device, plan) {
 		facts = e.observeFrameCadenceFor(ctx, r.Version.FileID, path, place, remoteID, facts)
 		request.File.Streams = facts.Streams
 		updated = true
@@ -374,4 +376,69 @@ func (e *Engine) refineVideoPlan(
 		plan, planErr = e.planWithHardware(ctx, tools, *request)
 	}
 	return facts, plan, planErr
+}
+
+func isBroadcastContainer(path, container string) bool {
+	switch strings.ToLower(strings.TrimSpace(filepath.Ext(path))) {
+	case ".ts", ".m2ts", ".mpg", ".mpeg", ".vob":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(container)) {
+	case "mpegts", "mpeg", "mpegvideo", "vob":
+		return true
+	}
+	return false
+}
+
+func deviceForbidsInterlacedOrVFR(doc *streaming.CapabilityDocument, plan streaming.DeliveryPlan, codec string) (forbidsInterlaced, forbidsVFR bool) {
+	if doc == nil {
+		return false, false
+	}
+	engine := doc.Engines.Native
+	if plan.Engine == streaming.EngineMPV && doc.Engines.MPV != nil {
+		engine = doc.Engines.MPV
+	}
+	if engine == nil {
+		return false, false
+	}
+	for _, v := range engine.Video {
+		if v.Codec != codec {
+			continue
+		}
+		forbidsInterlaced = !v.Interlaced
+		if len(v.FrameRateModes) > 0 {
+			forbidsVFR = true
+			for _, m := range v.FrameRateModes {
+				if strings.EqualFold(m, "variable") || strings.EqualFold(m, "vfr") {
+					forbidsVFR = false
+					break
+				}
+			}
+		} else if plan.Strategy != streaming.DeliveryOriginal {
+			// Copy routes reject VFR unless the device explicitly declares variable support.
+			forbidsVFR = true
+		}
+		return forbidsInterlaced, forbidsVFR
+	}
+	return false, false
+}
+
+func needsLazyCadenceProbe(path, container string, video *streaming.SourceVideo, doc *streaming.CapabilityDocument, plan streaming.DeliveryPlan) bool {
+	if !needsFrameCadenceInspection(video) {
+		return false
+	}
+	if plan.VideoAction == "convert" {
+		return true
+	}
+	forbidsInterlaced, forbidsVFR := deviceForbidsInterlacedOrVFR(doc, plan, video.Codec)
+	if video.InterlaceAnalysis == "" {
+		if isBroadcastContainer(path, container) || forbidsInterlaced || forbidsVFR {
+			return true
+		}
+	}
+	suspectedVFR := video.FrameRateMode == "" && video.AverageFrameRate != "" && video.DeclaredFrameRate != "" && video.AverageFrameRate != video.DeclaredFrameRate
+	if suspectedVFR && forbidsVFR {
+		return true
+	}
+	return false
 }

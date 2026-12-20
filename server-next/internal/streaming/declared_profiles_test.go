@@ -543,11 +543,21 @@ func TestDeclaredProfilesNeverPassTrueHDOverBluetooth(t *testing.T) {
 }
 func TestPeakRateClosesOriginalAndCopiedVideo(t *testing.T) {
 	s := videoSource("mp4", "h264", avcDetail, SourceAudio{Codec: "aac", Channels: 2})
+	s.BitRate = 8_000_000
 	s.MaxBitRate = 60_000_000
+	// Average quality ceilings compare against average bitrate, not transient peaks.
 	p := decide(t, s, chromeProfile(), func(in *DeliveryInput) { in.Target.MaxVideoBitrateBPS = 20_000_000 })
+	if p.Strategy != DeliveryOriginal {
+		t.Fatalf("expected original when average bitrate fits ceiling, got %s", p.Strategy)
+	}
+	// Unobserved average bitrate falls back to MaxBitRate against quality ceilings.
+	s.BitRate = 0
+	p = decide(t, s, chromeProfile(), func(in *DeliveryInput) { in.Target.MaxVideoBitrateBPS = 20_000_000 })
 	if p.Strategy != DeliveryVideoConversion {
 		t.Fatal(p.Strategy)
 	}
+	// Hardware decoder peak ceilings still enforce Video.MaxBitRate.
+	s.BitRate = 8_000_000
 	s.Video.MaxBitRate = 60_000_000
 	client := chromeProfile()
 	client.Video[0].MaxBitrateBPS = 20_000_000

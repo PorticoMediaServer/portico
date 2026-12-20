@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
 )
 
 func TestProbeQueryRejectsUntrustedArguments(t *testing.T) {
@@ -84,7 +86,7 @@ func TestProbeQueryCommandIsConfinedAndFixed(t *testing.T) {
 			"-protocol_whitelist",
 			"http,tcp",
 			"-format_whitelist",
-			"mov,matroska,mp3,flac,ogg,wav,aac,mpegts,avi",
+			mediaexec.LocalInputFormats,
 			"-probesize",
 			"8388608",
 			"-analyzeduration",

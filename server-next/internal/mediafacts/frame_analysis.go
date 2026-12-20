@@ -36,6 +36,13 @@ func analyzeFrames(raw []byte, d *StreamDetail) {
 		}
 		if i > 0 {
 			delta := timestamp - previous
+			if delta > 1.0 {
+				// Multi-window probes jump between seek positions (e.g. start,
+				// 10%, 50%). Treat a gap > 1s as a new contiguous sample window
+				// rather than a VFR frame interval.
+				previous = timestamp
+				continue
+			}
 			if delta <= 0 {
 				valid = false
 			} else {

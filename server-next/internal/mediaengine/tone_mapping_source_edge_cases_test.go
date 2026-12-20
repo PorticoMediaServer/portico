@@ -42,22 +42,23 @@ func TestObserveFactsCachePreservesConcurrentHDRAndCadenceFlags(t *testing.T) {
 	e.facts.Put(key, base)
 
 	// A concurrent Play starting with stale facts (FrameCadenceChecked == false) calls
-	// observeToneMappingSource; even when the probe cannot open the remote file, the
-	// cached entry must retain FrameCadenceChecked and the cadence details.
+	// observeToneMappingSource; when the probe cannot open the remote file, the
+	// cached entry must retain FrameCadenceChecked and the cadence details without
+	// falsely setting FrameHDRChecked on failure.
 	stale := mediafacts.Facts{
 		Streams: []mediafacts.Stream{
 			{Index: 0, Type: "video", Codec: "hevc"},
 		},
 	}
 	got := e.observeToneMappingSource(context.Background(), place.Path, place, 1, stale)
-	if !got.FrameCadenceChecked || !got.FrameHDRChecked {
-		t.Fatalf("expected both flags preserved, got HDR=%v Cadence=%v", got.FrameHDRChecked, got.FrameCadenceChecked)
+	if !got.FrameCadenceChecked || got.FrameHDRChecked {
+		t.Fatalf("expected Cadence preserved and failed HDR unchecked, got HDR=%v Cadence=%v", got.FrameHDRChecked, got.FrameCadenceChecked)
 	}
 	if got.Streams[0].Detail.FrameRateMode != "variable" {
 		t.Fatalf("cadence detail was clobbered: %+v", got.Streams[0].Detail)
 	}
 	cached, ok := e.facts.Peek(key)
-	if !ok || !cached.FrameCadenceChecked || !cached.FrameHDRChecked || cached.Streams[0].Detail.FrameRateMode != "variable" {
-		t.Fatalf("cached entry lost concurrent cadence result: %+v", cached)
+	if !ok || !cached.FrameCadenceChecked || cached.FrameHDRChecked || cached.Streams[0].Detail.FrameRateMode != "variable" {
+		t.Fatalf("cached entry lost concurrent cadence result or persisted failed HDR: %+v", cached)
 	}
 }

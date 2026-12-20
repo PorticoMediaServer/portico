@@ -2,8 +2,12 @@ package mediaengine
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os/exec"
+	"sync"
+	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
@@ -13,6 +17,94 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediatools"
 	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
 )
+
+const (
+	frameProbeNegativeTTL = 5 * time.Minute
+	maxFrameProbeNegCache = 2048
+)
+
+var frameProbeNow = time.Now
+
+type frameProbeFlight struct {
+	done chan struct{}
+	ok   bool
+}
+
+type frameProbeTracker struct {
+	mu       sync.Mutex
+	inflight map[string]*frameProbeFlight
+	failed   map[string]time.Time
+}
+
+var frameProbes = &frameProbeTracker{
+	inflight: map[string]*frameProbeFlight{},
+	failed:   map[string]time.Time{},
+}
+
+func (t *frameProbeTracker) key(e *Engine, kind, source string) string {
+	return fmt.Sprintf("%p:%s:%s", e, kind, source)
+}
+
+func (t *frameProbeTracker) begin(e *Engine, kind, source string) (call *frameProbeFlight, leader bool, negCached bool) {
+	k := t.key(e, kind, source)
+	now := frameProbeNow()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if until, ok := t.failed[k]; ok {
+		if now.Before(until) {
+			return nil, false, true
+		}
+		delete(t.failed, k)
+	}
+	if existing := t.inflight[k]; existing != nil {
+		return existing, false, false
+	}
+	call = &frameProbeFlight{done: make(chan struct{})}
+	t.inflight[k] = call
+	return call, true, false
+}
+
+func (t *frameProbeTracker) finish(e *Engine, kind, source string, call *frameProbeFlight, succeeded, cancelled bool) {
+	k := t.key(e, kind, source)
+	now := frameProbeNow()
+	t.mu.Lock()
+	if t.inflight[k] == call {
+		delete(t.inflight, k)
+	}
+	if succeeded {
+		delete(t.failed, k)
+	} else if !cancelled {
+		if len(t.failed) >= maxFrameProbeNegCache {
+			for fk, until := range t.failed {
+				if !now.Before(until) {
+					delete(t.failed, fk)
+				}
+			}
+			if len(t.failed) >= maxFrameProbeNegCache {
+				clear(t.failed)
+			}
+		}
+		t.failed[k] = now.Add(frameProbeNegativeTTL)
+	}
+	call.ok = succeeded
+	close(call.done)
+	t.mu.Unlock()
+}
+
+func (t *frameProbeTracker) clearFor(e *Engine) {
+	prefix := fmt.Sprintf("%p:", e)
+	t.mu.Lock()
+	for k := range t.failed {
+		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
+			delete(t.failed, k)
+		}
+	}
+	t.mu.Unlock()
+}
+
+func isProbeCanceled(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled))
+}
 
 // needsPrePlanFrameHDR reports whether frame-level HDR inspection must run
 // before Direct Play/Remux planning: Dolby Vision Profile 7 needs observed
@@ -47,9 +139,9 @@ func needsFrameCadenceInspection(video *streaming.SourceVideo) bool {
 }
 
 // HEVC/AV1/VP9 mastering, HDR10+, and Dolby Vision RPU/EL metadata can live on
-// decoded frames, absent from the header probe. A completed or failed attempt
-// shares the existing file-version facts cache, so an unreadable first frame
-// delays only the first Play of that version.
+// decoded frames, absent from the header probe. Concurrent Plays share one
+// in-flight probe; failures stay in an in-memory negative cache for 5 minutes
+// without marking FrameHDRChecked or persisting to SQLite.
 func (e *Engine) observeToneMappingSource(ctx context.Context, path string, place db.FileOnDisk, remoteID int64, facts mediafacts.Facts) mediafacts.Facts {
 	return e.observeToneMappingSourceFor(ctx, 0, path, place, remoteID, facts)
 }
@@ -84,37 +176,38 @@ func (e *Engine) observeToneMappingSourceFor(ctx context.Context, fileID int64, 
 		}
 		facts = known
 	}
-	// Publish the attempt before reading. Another Play can use the processor
-	// immediately; success below replaces this with the measured metadata.
-	facts.FrameHDRChecked = true
-	e.facts.Put(key, facts)
 	e.mu.Unlock()
-	file, closeFile, err := e.toneMappingInput(ctx, place, remoteID)
-	if err != nil {
+
+	call, leader, negCached := frameProbes.begin(e, "hdr", key)
+	if negCached {
 		return facts
 	}
-	defer closeFile()
-	bridge, err := inputbridge.Open(ctx, file, place.Size)
-	if err != nil {
-		return facts
+	if !leader {
+		select {
+		case <-call.done:
+			if call.ok {
+				e.mu.Lock()
+				if known, ok := e.facts.Get(key); ok {
+					facts = known
+				}
+				e.mu.Unlock()
+			}
+			return facts
+		case <-ctx.Done():
+			return facts
+		}
 	}
-	defer bridge.Close()
-	reservation, err := bridge.Reserve()
-	if err != nil {
-		return facts
-	}
-	defer reservation.Close()
-	binary := e.probe.Binary
-	if binary == "" {
-		_, binary = mediatools.ResolvePair()
-	}
-	binary, err = exec.LookPath(binary)
-	if err != nil {
-		return facts
-	}
-	raw, err := decoder.RunAnalysisProbe(ctx, e.processes, "playback-hdr:"+key, binary, bridge.URL(), reservation,
+
+	succeeded := false
+	var probeErr error
+	defer func() {
+		frameProbes.finish(e, "hdr", key, call, succeeded, !succeeded && isProbeCanceled(ctx, probeErr))
+	}()
+
+	raw, err := e.runFrameProbe(ctx, "playback-hdr:"+key, place, remoteID,
 		decoder.AnalysisProbeSpec{Kind: decoder.ProbeFrameHDR, StreamIndex: &video.Index})
 	if err != nil {
+		probeErr = err
 		return facts
 	}
 	// Re-read cached facts under lock so a concurrent cadence check on the same
@@ -125,18 +218,24 @@ func (e *Engine) observeToneMappingSourceFor(ctx context.Context, fileID int64, 
 		merged = known
 	}
 	merged.Streams = append([]mediafacts.Stream(nil), merged.Streams...)
-	if stream < len(merged.Streams) && mediafacts.ApplyFrameHDR(raw, &merged.Streams[stream].Detail) != nil {
+	if stream >= len(merged.Streams) {
+		e.mu.Unlock()
+		return facts
+	}
+	if err := mediafacts.ApplyFrameHDR(raw, &merged.Streams[stream].Detail); err != nil {
+		probeErr = err
 		e.mu.Unlock()
 		return facts
 	}
 	merged.FrameHDRChecked = true
 	e.facts.Put(key, merged)
 	e.mu.Unlock()
+	succeeded = true
 	e.keepPlaybackFacts(fileID, place, merged)
 	return merged
 }
 
-// observeFrameCadence reads a bounded window of decoded frame timestamps and
+// observeFrameCadence reads bounded windows of decoded frame timestamps and
 // interlace flags to detect PAFF/MBAFF interlacing and VFR before planning.
 func (e *Engine) observeFrameCadence(ctx context.Context, path string, place db.FileOnDisk, remoteID int64, facts mediafacts.Facts) mediafacts.Facts {
 	return e.observeFrameCadenceFor(ctx, 0, path, place, remoteID, facts)
@@ -166,35 +265,38 @@ func (e *Engine) observeFrameCadenceFor(ctx context.Context, fileID int64, path 
 		}
 		facts = known
 	}
-	facts.FrameCadenceChecked = true
-	e.facts.Put(key, facts)
 	e.mu.Unlock()
-	file, closeFile, err := e.toneMappingInput(ctx, place, remoteID)
-	if err != nil {
+
+	call, leader, negCached := frameProbes.begin(e, "cadence", key)
+	if negCached {
 		return facts
 	}
-	defer closeFile()
-	bridge, err := inputbridge.Open(ctx, file, place.Size)
-	if err != nil {
-		return facts
+	if !leader {
+		select {
+		case <-call.done:
+			if call.ok {
+				e.mu.Lock()
+				if known, ok := e.facts.Get(key); ok {
+					facts = known
+				}
+				e.mu.Unlock()
+			}
+			return facts
+		case <-ctx.Done():
+			return facts
+		}
 	}
-	defer bridge.Close()
-	reservation, err := bridge.Reserve()
+
+	succeeded := false
+	var probeErr error
+	defer func() {
+		frameProbes.finish(e, "cadence", key, call, succeeded, !succeeded && isProbeCanceled(ctx, probeErr))
+	}()
+
+	raw, err := e.runFrameProbe(ctx, "playback-cadence:"+key, place, remoteID,
+		decoder.AnalysisProbeSpec{Kind: decoder.ProbeFrameCadence, StreamIndex: &video.Index, Duration: facts.Duration})
 	if err != nil {
-		return facts
-	}
-	defer reservation.Close()
-	binary := e.probe.Binary
-	if binary == "" {
-		_, binary = mediatools.ResolvePair()
-	}
-	binary, err = exec.LookPath(binary)
-	if err != nil {
-		return facts
-	}
-	raw, err := decoder.RunAnalysisProbe(ctx, e.processes, "playback-cadence:"+key, binary, bridge.URL(), reservation,
-		decoder.AnalysisProbeSpec{Kind: decoder.ProbeFrameCadence, StreamIndex: &video.Index})
-	if err != nil {
+		probeErr = err
 		return facts
 	}
 	e.mu.Lock()
@@ -203,15 +305,48 @@ func (e *Engine) observeFrameCadenceFor(ctx context.Context, fileID int64, path 
 		merged = known
 	}
 	merged.Streams = append([]mediafacts.Stream(nil), merged.Streams...)
-	if stream < len(merged.Streams) && mediafacts.ApplyFrameCadence(raw, &merged.Streams[stream].Detail) != nil {
+	if stream >= len(merged.Streams) {
+		e.mu.Unlock()
+		return facts
+	}
+	if err := mediafacts.ApplyFrameCadence(raw, &merged.Streams[stream].Detail); err != nil {
+		probeErr = err
 		e.mu.Unlock()
 		return facts
 	}
 	merged.FrameCadenceChecked = true
 	e.facts.Put(key, merged)
 	e.mu.Unlock()
+	succeeded = true
 	e.keepPlaybackFacts(fileID, place, merged)
 	return merged
+}
+
+func (e *Engine) runFrameProbe(ctx context.Context, probeKey string, place db.FileOnDisk, remoteID int64, spec decoder.AnalysisProbeSpec) ([]byte, error) {
+	file, closeFile, err := e.toneMappingInput(ctx, place, remoteID)
+	if err != nil {
+		return nil, err
+	}
+	defer closeFile()
+	bridge, err := inputbridge.Open(ctx, file, place.Size)
+	if err != nil {
+		return nil, err
+	}
+	defer bridge.Close()
+	reservation, err := bridge.Reserve()
+	if err != nil {
+		return nil, err
+	}
+	defer reservation.Close()
+	binary := e.probe.Binary
+	if binary == "" {
+		_, binary = mediatools.ResolvePair()
+	}
+	binary, err = exec.LookPath(binary)
+	if err != nil {
+		return nil, err
+	}
+	return decoder.RunAnalysisProbe(ctx, e.processes, probeKey, binary, bridge.URL(), reservation, spec)
 }
 
 func (e *Engine) toneMappingInput(ctx context.Context, place db.FileOnDisk, remoteID int64) (io.ReaderAt, func(), error) {

@@ -227,7 +227,8 @@ func videoCodecString(p *DeliveryPlan) string {
 			profile, _ := deliveredDolbyVision(p)
 			return fmt.Sprintf("%s.%02d.%02d", entry, profile, p.Trace.Video.DolbyVisionLevel)
 		}
-		level := 120
+		level := 0
+		tier := byte('L')
 		if p.VideoAction == "convert" {
 			w, h := convertedDimensions(*p)
 			rate := 0.0
@@ -246,17 +247,24 @@ func videoCodecString(p *DeliveryPlan) string {
 		if p.VideoAction == "convert" && p.ConversionTarget != nil {
 			main10 = p.ConversionTarget.BitDepth == 10
 		}
-		if p.VideoAction == "copy" && p.Trace != nil && p.Trace.Video != nil {
+		if p.VideoAction == "copy" {
+			if p.Trace == nil || p.Trace.Video == nil || p.Trace.Video.Level <= 0 {
+				// Omit CODECS when a copied HEVC stream's level was not observed
+				// rather than inventing L120 (Level 4.0) for 4K/high-level video.
+				return ""
+			}
 			v := p.Trace.Video
 			main10 = v.BitDepth > 8
-			if v.Level > 0 {
-				level = v.Level
-			}
+			level = v.Level
+			tier = hevcTierFlag(v, p.Trace.BitRate)
+		}
+		if level <= 0 {
+			return ""
 		}
 		if main10 {
-			return fmt.Sprintf("hvc1.2.4.L%d.B0", level)
+			return fmt.Sprintf("hvc1.2.4.%c%d.B0", tier, level)
 		}
-		return fmt.Sprintf("hvc1.1.6.L%d.B0", level)
+		return fmt.Sprintf("hvc1.1.6.%c%d.B0", tier, level)
 	case "av1":
 		level, depth, profile := 8, 8, 0
 		if p.VideoAction == "convert" {
@@ -317,6 +325,37 @@ func videoCodecString(p *DeliveryPlan) string {
 		return ""
 	}
 	return ""
+}
+
+func hevcTierFlag(v *TraceVideo, containerBitRate int64) byte {
+	if v == nil || v.Level < 120 {
+		return 'L'
+	}
+	if strings.Contains(strings.ToLower(v.Profile), "high") {
+		return 'H'
+	}
+	rate := v.BitRate
+	if rate <= 0 {
+		rate = containerBitRate
+	}
+	if rate <= 0 {
+		return 'L'
+	}
+	// ITU-T H.265 Table A.9 Main tier max bitrates (bps) for levels >= 4.0.
+	mainTierMax := map[int]int64{
+		120: 12_000_000,
+		123: 20_000_000,
+		150: 25_000_000,
+		153: 40_000_000,
+		156: 60_000_000,
+		180: 60_000_000,
+		183: 120_000_000,
+		186: 240_000_000,
+	}
+	if limit, ok := mainTierMax[v.Level]; ok && rate > limit {
+		return 'H'
+	}
+	return 'L'
 }
 
 func manifestQuoted(s string) string {
@@ -429,7 +468,18 @@ func hlsMasterManifest(p *DeliveryPlan) []byte {
 	peak := videoRate + max(audioRate, 192000)
 	average := peak
 	if p.VideoAction == "convert" && p.ConversionTarget != nil && p.ConversionTarget.RateControl == "quality" && p.ConversionTarget.VideoBitrateBPS == 0 {
-		peak = 200_000_000 + max(audioRate, 192000)
+		_, h := convertedDimensions(*p)
+		if h <= 0 {
+			h = 1080
+		}
+		codecRate := decoder.CodecVideoBitrate(p.OutputVideoCodec, h)
+		peakVideo := min(max(videoRate, codecRate)*3/2, max(codecRate*2, 20_000_000))
+		if h <= 1080 {
+			peakVideo = min(peakVideo, 25_000_000)
+		} else {
+			peakVideo = min(peakVideo, 50_000_000)
+		}
+		peak = peakVideo + max(audioRate, 192000)
 	}
 	fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,AVERAGE-BANDWIDTH=%d", peak, average)
 	if completeCodecs && len(codecs) > 0 {

@@ -127,7 +127,7 @@ func probeRate(s string) float64 {
 		return 0
 	}
 	v := n / d
-	if math.IsNaN(v) || math.IsInf(v, 0) || v > 1000 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v >= 300 {
 		return 0
 	}
 	return math.Round(v*1000) / 1000
@@ -369,7 +369,7 @@ func exactProbeRate(s string) (int, int) {
 	}
 	n, e := strconv.Atoi(a)
 	d, f := strconv.Atoi(b)
-	if e != nil || f != nil || n <= 0 || d <= 0 || n > 1000000000 || d > 1000000000 || float64(n)/float64(d) > 1000 {
+	if e != nil || f != nil || n <= 0 || d <= 0 || n > 1000000000 || d > 1000000000 || float64(n)/float64(d) >= 300 {
 		return 0, 0
 	}
 	return n, d
