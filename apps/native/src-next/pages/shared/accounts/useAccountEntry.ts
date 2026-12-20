@@ -353,13 +353,13 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     return () => {active = false;};
   }, [resumeWelcome, tvDoor]);
   // TV always lands directly on the QR code sign-in screen (never a bare front-door stage).
-  const autoStartTV = tvDoor && !resumeAccount && stage === 'welcome' && appActive && !stageError;
+  const autoStartTV = tvDoor && !resumeAccount && stage === 'welcome' && appActive && !stageError && !busy;
   useEffect(() => {
-    if (!autoStartTV || tvDoorTried.current) return;
+    if (!autoStartTV || tvDoorTried.current || acting.current) return;
     tvDoorTried.current = true;
     resume.current();
   }, [autoStartTV, tvDoorTried]);
-  useCodeRetry(tvDoor && stage === 'welcome' && appActive && Boolean(stageError) && !busy, () => {
+  useCodeRetry(tvDoor && stage === 'welcome' && appActive && !busy, () => {
     resume.current();
   });
 
