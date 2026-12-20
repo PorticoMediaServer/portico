@@ -1738,8 +1738,9 @@ sub onVideoState()
     clockState()
     state = m.video.state
     if state = "finished"
-        ' the end of the title, or a stream that stopped short of it
-        if m.live <> true and (m.duration <= 0 or m.last >= m.duration - 5) then ended() else again(true)
+        ' the end of the title, or a stream that stopped short of it: if playback never started
+        ' (m.hasPlayed <> true), a finished event is always a premature failure, never completion.
+        if m.live <> true and m.hasPlayed = true and (m.duration <= 0 or m.last >= m.duration - 5) then ended() else again(true)
     else if state = "error"
         again(false)
     else if state = "playing"
@@ -2622,6 +2623,7 @@ sub fresh()
 end sub
 
 sub hideAll()
+    busy(invalid)
     closeOptions()
     if m.miniGuide <> invalid
         m.miniGuide.visible = false
@@ -2784,6 +2786,7 @@ end sub
 
 sub showFinished()
     stopSession()
+    busy(invalid)
     hideAll()
     item = m.top.item
     art = pick(item.images, ["backdrop", "still"])
