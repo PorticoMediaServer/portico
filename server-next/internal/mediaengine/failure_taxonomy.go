@@ -5,26 +5,32 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
 	"github.com/PorticoMediaServer/portico/server-next/internal/playback"
 	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
 )
 
-func (e *Engine) planWithHardwareClassified(ctx context.Context, t *toolset, r streaming.PlanRequest) (streaming.DeliveryPlan, error) {
+func (e *Engine) planWithHardwareClassified(ctx context.Context, t *toolset, r *streaming.PlanRequest) (streaming.DeliveryPlan, error) {
 	var first streaming.DeliveryPlan
 	var firstErr error
+	var chosen decoder.HardwareProbe
 	for n, p := range e.hardwareCandidates(ctx, t, true) {
-		r.Hardware = p
+		probe := p
 		if r.Settings.SoftwareDecode {
-			r.Hardware.DecodeCodecs = nil
+			probe.DecodeCodecs = nil
 		}
-		plan, err := streaming.PlanWithTrace(r)
+		cand := *r
+		cand.Hardware = probe
+		plan, err := streaming.PlanWithTrace(cand)
 		if n == 0 || err == nil {
-			first, firstErr = plan, err
+			first, firstErr, chosen = plan, err, probe
 		}
 		if err == nil && (plan.VideoAction != "convert" || plan.HardwareBackend != "" && plan.HardwareBackend != "software") {
+			r.Hardware = probe
 			return plan, nil
 		}
 	}
+	r.Hardware = chosen
 	return first, firstErr
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -474,6 +475,7 @@ func (s *Service) replaced(sess *session) func(Stream) {
 			sess.Generation++
 			sess.generationAt = s.now()
 			sess.generationBytes = 0
+			slog.Info("playback stream replaced", "session_id", sess.ID, "reason", "engine_replaced", "generation", sess.Generation)
 		}
 	}
 }
@@ -636,12 +638,16 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		s.sampleLocked(sess, *ch.PositionMs, sess.playedMs, now)
 	}
 	if ch.SeekMs != nil && ch.SeekID != sess.SeekID {
+		sess.endedReported = false
 		s.sampleLocked(sess, *ch.SeekMs, sess.playedMs, now)
 		sess.SeekID = ch.SeekID
 	} else {
 		ch.SeekMs = nil
 	}
 	if (ch.State == StatePlaying || ch.State == StatePaused) && ch.State != sess.State {
+		if ch.State == StatePlaying {
+			sess.endedReported = false
+		}
 		s.setStateLocked(sess, ch.State, now)
 		s.changedLocked(sess)
 	}

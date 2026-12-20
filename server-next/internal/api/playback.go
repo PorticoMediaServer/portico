@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -148,6 +149,24 @@ func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter 
 // The refusals of playback. Each says what happened in plain words and whether trying again
 // can help.
 func playbackError(err error) error {
+	mapped := mapPlaybackError(err)
+	if mapped == nil || errors.Is(mapped, context.Canceled) {
+		return mapped
+	}
+	var apiErr *Error
+	if errors.As(mapped, &apiErr) {
+		if apiErr.Status >= 500 {
+			slog.Warn("playback api error", "status", apiErr.Status, "code", apiErr.Code, "error", err)
+		} else if apiErr.Status >= 400 {
+			slog.Info("playback api error", "status", apiErr.Status, "code", apiErr.Code)
+		}
+	} else {
+		slog.Warn("playback api error", "status", http.StatusInternalServerError, "error", mapped)
+	}
+	return mapped
+}
+
+func mapPlaybackError(err error) error {
 	var invalid *playback.Invalid
 	var limit *playback.LimitReached
 	var prob *playback.ProblemError

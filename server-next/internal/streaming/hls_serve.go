@@ -255,12 +255,19 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 				return "", ErrGrantEnded
 			}
 			state, status, changed := s.state, s.output, s.changed
+			curCount := hlsSegmentCount(s.duration)
+			if t := h.timelines[id]; t != nil {
+				curCount = t.count()
+			}
 			h.mu.Unlock()
 			if e := finishedStreamError(state); e != nil {
 				return "", e
 			}
 			if status == "failed" {
 				return "", errMediaConversionFailed
+			}
+			if curCount > 0 && index >= curCount {
+				return "", ErrGrantEnded
 			}
 			current := filepath.Join(h.outputDir(id), name)
 			if current != path {
@@ -289,6 +296,18 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 			if ready(path) {
 				continue
 			}
+			h.mu.Lock()
+			if s := h.streams[id]; s != nil {
+				c := hlsSegmentCount(s.duration)
+				if t := h.timelines[id]; t != nil {
+					c = t.count()
+				}
+				if c > 0 && index >= c {
+					h.mu.Unlock()
+					return "", ErrGrantEnded
+				}
+			}
+			h.mu.Unlock()
 			if err := h.start(ctx, id, index); err != nil {
 				return "", err
 			}

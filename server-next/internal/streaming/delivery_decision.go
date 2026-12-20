@@ -263,8 +263,6 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 	if mode := normalizedFrameRateMode(v.FrameRateMode); mode != "" {
 		if len(c.FrameRateModes) > 0 && !containsString(c.FrameRateModes, mode) {
 			out = append(out, RouteRejection{RejectFrameRateMode, mode})
-		} else if copying && mode == "variable" && !containsString(c.FrameRateModes, "variable") {
-			out = append(out, RouteRejection{RejectFrameRateMode, mode})
 		}
 	}
 	if v.Interlaced && !c.Interlaced {

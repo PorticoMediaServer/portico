@@ -52,6 +52,7 @@ func TestTheWebAppIsServedFromItsFolder(t *testing.T) {
 		!strings.Contains(csp, "font-src 'self' blob:") ||
 		!strings.Contains(csp, "connect-src 'self' https://*.portico.direct ") ||
 		!strings.Contains(csp, "img-src 'self' blob: data: https://*.portico.direct https://*.direct.getportico.tv https://pictures.getportico.tv;") ||
+		!strings.Contains(csp, "media-src 'self' blob: data:;") ||
 		page.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(page.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("the page: %d %q %v", page.Code, body, page.Header())
 	}

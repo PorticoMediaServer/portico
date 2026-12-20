@@ -1,6 +1,7 @@
 package streaming
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediafacts"
@@ -63,6 +64,67 @@ func TestVideoSafetyGuardsRefFramesAnamorphicVFRAndBaseline(t *testing.T) {
 	}
 	if rej := videoRejections(vfr, baseline, direct, false, false); !hasRejection(rej, RejectFrameRateMode) {
 		t.Fatalf("expected baseline to reject VFR, got %+v", rej)
+	}
+	if rej := videoRejections(vfr, baseline, hls, false, true); !hasRejection(rej, RejectFrameRateMode) {
+		t.Fatalf("expected explicit frameRateModes=[constant] to still reject VFR copy-remux, got %+v", rej)
+	}
+
+	// Wave 4 P1-1: Clients that omit frameRateModes (Roku, iOS, Vega) tolerate VFR during
+	// copy-remux rather than forcing a video transcode on VFR HEVC MKV sources.
+	vfrHEVC := videoSource("mkv", "hevc", mediafacts.StreamDetail{
+		StreamBreadth: mediafacts.StreamBreadth{ChromaSubsampling: "4:2:0", FrameRateMode: "variable"},
+		Profile:       "Main 10",
+		Level:         120,
+		BitDepth:      10,
+		Width:         1920,
+		Height:        816,
+		FrameRate:     23.976,
+		DynamicRange:  mediafacts.RangeSDR,
+	}, SourceAudio{Index: 1, Codec: "aac", Channels: 2, StreamDetail: mediafacts.StreamDetail{SampleRate: 48000, BitRate: 192000}})
+	for _, profileName := range []string{"roku_4k", "ios", "vega"} {
+		var doc CapabilityDocument
+		if err := json.Unmarshal(profileDocument(t, profileName), &doc); err != nil {
+			t.Fatal(err)
+		}
+		p, err := planDelivery(DeliveryInput{
+			Source:             vfrHEVC,
+			Device:             &doc,
+			Server:             plannerToolchain(),
+			Policy:             openPolicy(),
+			Target:             QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+			Config:             DefaultDeliveryConfiguration(),
+			TranscodingEnabled: true,
+			FMP4Output:         true,
+		})
+		if err != nil {
+			t.Fatalf("%s: planDelivery failed: %v", profileName, err)
+		}
+		if p.VideoAction == "convert" {
+			t.Fatalf("%s: VFR HEVC MKV with omitted frameRateModes should not force video convert; got strategy=%s action=%s trace=%+v",
+				profileName, p.Strategy, p.VideoAction, p.Trace.Routes)
+		}
+		// Explicitly restricting frameRateModes to ["constant"] must still force transcode.
+		restricted := doc
+		for i := range restricted.Engines.Native.Video {
+			restricted.Engines.Native.Video[i].FrameRateModes = []string{"constant"}
+		}
+		pr, err := planDelivery(DeliveryInput{
+			Source:             vfrHEVC,
+			Device:             &restricted,
+			Server:             plannerToolchain(),
+			Policy:             openPolicy(),
+			Target:             QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+			Config:             DefaultDeliveryConfiguration(),
+			TranscodingEnabled: true,
+			FMP4Output:         true,
+		})
+		if err != nil {
+			t.Fatalf("%s restricted: planDelivery failed: %v", profileName, err)
+		}
+		if pr.VideoAction != "convert" {
+			t.Fatalf("%s restricted: explicit frameRateModes=[constant] must force convert, got strategy=%s action=%s",
+				profileName, pr.Strategy, pr.VideoAction)
+		}
 	}
 
 	// H.264 Level 4.1 DPB limit at 1080p is 4 ref frames: refs=16 must be rejected.

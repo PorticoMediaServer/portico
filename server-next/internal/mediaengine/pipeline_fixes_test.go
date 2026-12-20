@@ -126,7 +126,7 @@ func TestPlanWithHardwarePreservesGPUForBurnInReplan(t *testing.T) {
 		},
 		BurnIn: &streaming.BurnInSpec{ResourceID: "sub-2", Revision: 1, Format: "pgs"},
 	}
-	plan, err := e.planWithHardware(ctx, tools, req)
+	plan, err := e.planWithHardware(ctx, tools, &req)
 	if err != nil {
 		t.Fatalf("planWithHardware failed: %v", err)
 	}

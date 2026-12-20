@@ -477,6 +477,11 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 	throttled, relocating, progressed := w.throttled, w.relocating, w.produced >= from
 	h.mu.Unlock()
 	if err != nil && !throttled && ctx.Err() == nil {
+		count := hlsSegmentCount(plan.Duration)
+		if from > 0 && count > 1 && from >= count-1 && !progressed && strings.TrimSpace(tail.String()) == "" {
+			h.noteRenditionEnd(id, r, dir, from, count)
+			return
+		}
 		failed(classifyConverterFailure(tail.String()))
 	}
 	// What a run did is decided from the run itself, never from what the converter printed
