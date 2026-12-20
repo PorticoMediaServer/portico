@@ -74,10 +74,12 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
     target.value = animate
       ? withTiming(next, motion.timing('slow', repeatStroke.current ? 'linear' : 'inOut'), finished => {
         'worklet';
-        if (finished !== false) {
+        if (finished !== false && driving.value) {
           scrollTo(scrollRef, horizontal ? next : 0, horizontal ? 0 : next, false);
           animating.value = false;
           driving.value = false;
+        } else if (finished !== false) {
+          animating.value = false;
         }
       })
       : next;

@@ -92,13 +92,13 @@ test('Bug 2 (onn. P1-1): FocusAnchor clears driving on settle, TV Row drops Moti
     new URL('../src-next/kit/layout/FocusAnchor.ts', import.meta.url),
     'utf8',
   );
-  assert.match(focusAnchorSource, /if \(finished !== false\) \{[\s\S]*animating\.value = false;[\s\S]*driving\.value = false;/);
+  assert.match(focusAnchorSource, /if \(finished !== false && driving\.value\) \{[\s\S]*animating\.value = false;[\s\S]*driving\.value = false;/);
 
   const rowSource = fs.readFileSync(
     new URL('../src-next/kit/layout/Row.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(rowSource, /<MotionItem key=\{focusId\} enter=\{!theme\.isTV && !!seen\.current && !seen\.current\.has\(focusId\)\} exit=\{false\} staticLayout=\{theme\.isTV\}/);
+  assert.match(rowSource, /const androidTV = theme\.isTV && Platform\?\.OS === 'android';\s*return <MotionItem key=\{focusId\} enter=\{!androidTV && !!seen\.current && !seen\.current\.has\(focusId\)\} exit=\{false\} staticLayout=\{androidTV\}/);
   const motionItemSource = fs.readFileSync(
     new URL('../src-next/kit/layout/MotionItem.tsx', import.meta.url),
     'utf8',
@@ -109,7 +109,7 @@ test('Bug 2 (onn. P1-1): FocusAnchor clears driving on settle, TV Row drops Moti
     new URL('../src-next/kit/cards/primitives.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(cardPrimitivesSource, /if \(\(!eligible \|\| layerCovered\) && nativeFocused\) setFocused\(false\)/);
+  assert.match(cardPrimitivesSource, /focused = nativeFocused && eligible && !layerCovered && \(!theme\.isTV \|\| topLayer\)/);
 
   // PreviewDebounce updates same-id rebuilt objects immediately without restarting the 250ms debounce timer.
   let currentEntry = {id: 'show:1', title: 'Morning Tide', revision: 1};
@@ -196,7 +196,7 @@ test('Bug 4 (onn. P1-3): Android TV watch-transport wires explicit sequential Le
   const order = ['watch-previous', 'watch-skip-back', 'watch-toggle', 'watch-skip-forward', 'watch-next', 'watch-option-subtitles', 'watch-option-audio', 'watch-option-quality'];
   registry.configure({id: 'watch-controls', entryRegion: 'watch-transport', enabled: true});
   registry.configure({id: 'watch-seek-region', parent: 'watch-controls', entry: 'watch-seek', order: ['watch-seek'], stops: {left: true, right: true}, edges: {down: 'watch-transport'}, enabled: true});
-  registry.configure({id: 'watch-transport', parent: 'watch-controls', orientation: 'horizontal', order, entry: 'watch-toggle', stops: {down: true, left: true, right: true}, edges: {up: 'watch-seek-region'}, enabled: true});
+  registry.configure({id: 'watch-transport', parent: 'watch-controls', orientation: 'horizontal', order, explicitOrderEdges: true, entry: 'watch-toggle', stops: {down: true, left: true, right: true}, edges: {up: 'watch-seek-region'}, enabled: true});
 
   const tags: Record<string, number> = {
     'watch-seek': 3000,
@@ -209,9 +209,10 @@ test('Bug 4 (onn. P1-3): Android TV watch-transport wires explicit sequential Le
     'watch-option-audio': 3007,
     'watch-option-quality': 3008,
   };
-  registry.attach({regionId: 'watch-seek-region', childId: 'watch-seek'}, {nativeTag: tags['watch-seek']!, requestTVFocus() {}});
+  const makeHost = (tag: number) => ({nativeTag: tag, requestTVFocus() {}} as unknown as registryModule.FocusHost);
+  registry.attach({regionId: 'watch-seek-region', childId: 'watch-seek'}, makeHost(tags['watch-seek']!));
   for (const id of order) {
-    registry.attach({regionId: 'watch-transport', childId: id}, {nativeTag: tags[id]!, requestTVFocus() {}});
+    registry.attach({regionId: 'watch-transport', childId: id}, makeHost(tags[id]!));
   }
 
   let subBinding: any;

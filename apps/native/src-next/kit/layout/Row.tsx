@@ -281,9 +281,10 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
           const itemTestID = focus ? focusTestID(focus.id, focusId) : testID ? `${testID}-item-${encodeURIComponent(focusId)}` : undefined;
           const slotStyle = {position: 'absolute' as const, left: trackLeading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight};
           const slotBody = <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>{card(slot, itemTestID)}</FocusItem>;
-          // On TV, disable Reanimated layout/enter worklets on windowed shelf slots so horizontal
+          // On Android TV, disable Reanimated layout/enter worklets on windowed shelf slots so horizontal
           // FocusAnchor scrolling never fights Fabric LayoutAnimation commits.
-          return <MotionItem key={focusId} enter={!theme.isTV && !!seen.current && !seen.current.has(focusId)} exit={false} staticLayout={theme.isTV}
+          const androidTV = theme.isTV && Platform?.OS === 'android';
+          return <MotionItem key={focusId} enter={!androidTV && !!seen.current && !seen.current.has(focusId)} exit={false} staticLayout={androidTV}
             onLayout={growItems ? measureCard : undefined} style={slotStyle}>{slotBody}</MotionItem>;
         })}
       </View>

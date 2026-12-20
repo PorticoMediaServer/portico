@@ -80,9 +80,6 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
     declaredStyleComplete: typeof style !== 'function'}, binding.ref);
   const [nativeFocused, setNativeFocused] = useState(false);
   const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
-  useEffect(() => {
-    if ((nativeDisabled || layerCovered) && nativeFocused) setNativeFocused(false);
-  }, [layerCovered, nativeDisabled, nativeFocused]);
   const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
   const [hovered, setHovered] = useState(false);
   const [pressedState, setPressedState] = useState(false);
@@ -157,9 +154,6 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
     declaredStyleComplete: typeof style !== 'function'}, binding.ref);
   const [nativeFocused, setNativeFocused] = useState(false);
   const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
-  useEffect(() => {
-    if ((nativeDisabled || layerCovered) && nativeFocused) setNativeFocused(false);
-  }, [layerCovered, nativeDisabled, nativeFocused]);
   // W-9 (2eec0520): under a covered layer a control is inert. Under a layer a route or the player covers it is also natively
   // not focusable: that layer can never hold or take focus. Before that, the covered Music library kept native
   // focus under a music page on Android TV and the remote's keys went nowhere. Under a page `Modal` (`CoveredSignal`) it stays

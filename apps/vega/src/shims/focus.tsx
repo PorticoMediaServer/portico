@@ -332,11 +332,15 @@ export function focusHostWithRetry(
   if (initialTag !== null && !committedFocusableTags.has(initialTag) && !detachedFocusableTags.has(initialTag)) {
     unsubCommit = awaitFocusableTagCommit(initialTag, attempt);
   }
-  for (const delay of delays) {
-    const timer = setTimeout(attempt, delay);
+  delays.forEach((delay, index) => {
+    const isLast = index === delays.length - 1;
+    const timer = setTimeout(() => {
+      attempt();
+      if (isLast) stop();
+    }, delay);
     (timer as {unref?: () => void}).unref?.();
     timers.push(timer);
-  }
+  });
   return stop;
 }
 
