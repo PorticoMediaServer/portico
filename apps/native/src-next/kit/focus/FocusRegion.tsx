@@ -159,12 +159,11 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
       sentDestination.current = undefined;
       return;
     }
-    // On Kepler and Android TV, while a memory region already owns focus, intra-region moves
-    // do not need to re-push guide destinations (Android TVFocusGuideView tracks lastFocusedElement
-    // natively via autoFocus, and Kepler's shim updates React state). Once focus leaves (`!ownsFocus`)
-    // or `enabled` flips, the remembered entry handle is pushed cleanly.
+    // On Kepler, while a memory region already owns focus, intra-region moves do not need
+    // to re-push guide destinations (Kepler's shim updates React state inside setDestinations).
+    // Once focus leaves (`!ownsFocus`) or `enabled` flips, the remembered entry handle is pushed cleanly.
     const os = platformOS();
-    if ((os === 'kepler' || os === 'android') && ownsFocus && entryPolicy !== 'entry' && !clearingEntryGuide && sentEnabled.current === enabled) return;
+    if (os === 'kepler' && ownsFocus && entryPolicy !== 'entry' && !clearingEntryGuide && sentEnabled.current === enabled) return;
     const target = entryPolicy === 'entry' && ownsFocus ? undefined : registry.entryTarget(id);
     // Imperative destination API accepts real host handles (installed RN TV types).
     const handle = nativeHandle(target), host = native.current;

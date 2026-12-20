@@ -128,12 +128,12 @@ test('Bug 2 (onn. P1-1): FocusAnchor clears driving on settle, TV Row drops Moti
     await host.unmount();
   }
 
-  // FocusRegion skips redundant setDestinations calls while a memory region already owns focus on Android TV.
+  // FocusRegion skips redundant setDestinations calls while a memory region already owns focus on Kepler.
   const focusRegionSource = fs.readFileSync(
     new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(focusRegionSource, /\(os === 'kepler' \|\| os === 'android'\) && ownsFocus && entryPolicy !== 'entry'/);
+  assert.match(focusRegionSource, /os === 'kepler' && ownsFocus && entryPolicy !== 'entry'/);
 });
 
 // ── Bug 3 — Android TV P1-2: Down From Popular Escapes Into TVRail ─────────
