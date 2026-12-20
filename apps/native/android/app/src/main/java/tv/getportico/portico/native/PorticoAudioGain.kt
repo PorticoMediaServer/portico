@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import tv.getportico.portico.media.PorticoFfmpegAudioLibrary
+import tv.getportico.portico.media.PorticoFfmpegAudioRenderer
 
 /** Issued once when the bound source is installed, never filled in from a later commit. */
 internal class PorticoAudioSourceTag(
@@ -494,13 +496,18 @@ internal class PorticoAudioRenderers(context: Context, private val gain: Portico
     val start = out.size
     super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
         audioSink, eventHandler, eventListener, out)
-    if (audioSink !is PorticoMusicSink) return
-    for (index in start until out.size) {
-      if (out[index].javaClass == androidx.media3.exoplayer.audio.MediaCodecAudioRenderer::class.java) {
-        out[index] = PorticoGainAudioRenderer(context, getCodecAdapterFactory(), mediaCodecSelector,
-            enableDecoderFallback, eventHandler, eventListener, audioSink, gain)
-        break
+    if (audioSink is PorticoMusicSink) {
+      for (index in start until out.size) {
+        if (out[index].javaClass == androidx.media3.exoplayer.audio.MediaCodecAudioRenderer::class.java) {
+          out[index] = PorticoGainAudioRenderer(context, getCodecAdapterFactory(), mediaCodecSelector,
+              enableDecoderFallback, eventHandler, eventListener, audioSink, gain)
+          break
+        }
       }
+    }
+    // Append AFTER platform MediaCodec/Gain renderer so hardware/system decoders remain priority 1.
+    if (PorticoFfmpegAudioLibrary.isAvailable()) {
+      out.add(PorticoFfmpegAudioRenderer(eventHandler, eventListener, audioSink))
     }
   }
 

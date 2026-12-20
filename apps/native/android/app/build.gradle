@@ -198,6 +198,8 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3")
     // The second player engine: libmpv (LGPL build) and its JNI bridge. See portico-mpv/build.gradle.
     implementation project(":portico-mpv")
+    // Media3 extensions: patent-clean LGPL-2.1 FFmpeg audio decoder + native libass ASS/SSA renderer.
+    implementation project(":portico-media")
     // Google Cast: only in the build for devices with Google Play services (never Fire OS).
     googleImplementation "com.google.android.gms:play-services-cast-framework:22.1.0"
     // The provider sign-in browser (PorticoAccountAuth).

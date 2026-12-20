@@ -1,0 +1,324 @@
+package tv.getportico.portico.native
+
+import android.graphics.Bitmap
+import android.view.View
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.text.CueGroup
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.extractor.text.CuesWithTiming
+import androidx.media3.extractor.text.SubtitleParser
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import tv.getportico.portico.media.PorticoLibassController
+import tv.getportico.portico.media.PorticoLibassNative
+import tv.getportico.portico.media.PorticoLibassSubtitleParserFactory
+import tv.getportico.portico.media.PorticoLibassSubtitleView
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
+class PorticoLibassTest {
+  @After
+  fun tearDown() {
+    PorticoLibassNative.setAvailabilityOverrideForTest(null)
+  }
+
+  private val sampleHeader = """
+      [Script Info]
+      ScriptType: v4.00+
+      PlayResX: 1920
+      PlayResY: 1080
+
+      [V4+ Styles]
+      Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+      Style: Default,Arial,54,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,20,20,20,1
+
+      [Events]
+      Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+  """.trimIndent()
+
+  private fun assFormat(id: String = "4", lang: String = "eng", label: String = "Signs & Songs"): Format =
+      Format.Builder()
+          .setId(id)
+          .setSampleMimeType(MimeTypes.TEXT_SSA)
+          .setLanguage(lang)
+          .setLabel(label)
+          .setInitializationData(listOf(
+              "Format: Start, End, ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect, Text".toByteArray(Charsets.UTF_8),
+              sampleHeader.toByteArray(Charsets.UTF_8),
+          ))
+          .build()
+
+  @Test
+  fun embeddedMkvHeaderChunkIngestionUsesRealMedia3PresentationTimeAndNeverScansSystemFonts() {
+    val backend = FakeLibassBackend(available = true)
+    val controller = PorticoLibassController(
+        backend = backend,
+        mainPoster = { it.run() },
+        workerExecutor = Executor { it.run() },
+        fontFileExists = { it == "/system/fonts/Roboto-Regular.ttf" || it == "/system/fonts/NotoSansCJK-Regular.ttc" },
+    )
+    val factory = PorticoLibassSubtitleParserFactory(controller)
+
+    val fmt = assFormat()
+    assertTrue(factory.supportsFormat(fmt))
+    val parser = factory.create(fmt)
+
+    // Activate embedded ASS track with +500ms offset
+    assertTrue(controller.activateEmbeddedTrack(fmt, offsetMs = 500L))
+    assertTrue(controller.isActive)
+    assertTrue(controller.shouldSuppressPlainTextSubtitles)
+    assertNull("libass must NEVER scan /system/fonts into heap", backend.lastFontsDir)
+    assertEquals("/system/fonts/Roboto-Regular.ttf", backend.lastConfiguredFontPath)
+    assertNotNull("CodecPrivate should have been sent to libass", backend.lastCodecPrivate)
+    assertTrue(String(backend.lastCodecPrivate!!, Charsets.UTF_8).contains("[V4+ Styles]"))
+
+    // Real Media3 1.10.1 MatroskaExtractor SSA sample shape: start is ALWAYS 0:00:00:00 and end is duration.
+    // The true start time arrives at playback time on CueGroup.presentationTimeUs.
+    val emittedCues = ArrayList<CuesWithTiming>()
+    val sample = "Dialogue: 0:00:00:00,0:00:03:50,1,0,Default,,0,0,0,,{\\pos(960,540)}Styled sign".toByteArray(Charsets.UTF_8)
+    parser.parse(sample, 0, sample.size, SubtitleParser.OutputOptions.allCues()) { emittedCues.add(it) }
+    assertEquals(1, emittedCues.size)
+    assertEquals("chunk must not be fed with 0ms before real sample presentation time arrives", 0, backend.chunks.size)
+
+    // Media3 shifts sample start to real presentationTimeUs = 45.2s
+    val cueGroupAt45s = CueGroup(emittedCues[0].cues, 45_200_000L)
+    val visibleWhileActive = controller.onPlaybackCues(cueGroupAt45s)
+    assertTrue("plain-text cues MUST be suppressed while libass is active", visibleWhileActive.isEmpty())
+    assertEquals(1, backend.chunks.size)
+    assertEquals(45_200L, backend.chunks[0].timecodeMs)
+    assertEquals(3_500L, backend.chunks[0].durationMs)
+    assertEquals("1,0,Default,,0,0,0,,{\\pos(960,540)}Styled sign", String(backend.chunks[0].data, Charsets.UTF_8))
+
+    // Render frame applies subtitleOffsetMs (46000ms playback - 500ms offset = 45500ms libass time)
+    val bmp = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+    assertEquals(PorticoLibassNative.RENDER_DRAWN, controller.renderFrame(46_000L, bmp, forceRender = true))
+    assertEquals(45_500L, backend.lastRenderTimeMs)
+
+    // Disabling libass at playback time strips hidden markers and preserves plain-text fallback cues!
+    controller.disable()
+    val visibleAfterDisable = controller.onPlaybackCues(cueGroupAt45s)
+    assertEquals(1, visibleAfterDisable.size)
+    assertEquals("Styled sign", visibleAfterDisable[0].text.toString())
+
+    // CJK script selects CJK system font instead of Roboto tofu boxes
+    assertEquals("/system/fonts/NotoSansCJK-Regular.ttc", controller.selectSystemFontForText("日本語の字幕"))
+
+    // Re-activate and test seek reset + release
+    assertTrue(controller.activateEmbeddedTrack(fmt, offsetMs = 0L))
+    val flushesBefore = backend.flushCount
+    parser.reset()
+    assertEquals(flushesBefore + 1, backend.flushCount)
+
+    controller.release()
+    assertFalse(controller.isActive)
+    assertFalse(controller.shouldSuppressPlainTextSubtitles)
+    assertEquals(1, backend.releaseCount)
+    bmp.recycle()
+  }
+
+  @Test
+  fun unavailableLibassFallsBackTransparentlyToMedia3SsaParser() {
+    val backend = FakeLibassBackend(available = false)
+    val controller = PorticoLibassController(backend = backend, mainPoster = { it.run() })
+    val factory = PorticoLibassSubtitleParserFactory(controller)
+
+    val fmt = assFormat()
+    assertFalse(controller.isAvailable())
+    assertFalse(controller.shouldSuppressPlainTextSubtitles)
+
+    // Parser factory delegates cleanly to Media3's built-in SsaParser without crashing
+    val parser = factory.create(fmt)
+    val emitted = ArrayList<CuesWithTiming>()
+    val sample = "Dialogue: 0:00:01:00,0:00:03:00,1,0,Default,,0,0,0,,Fallback plain text".toByteArray(Charsets.UTF_8)
+    parser.parse(sample, 0, sample.size, SubtitleParser.OutputOptions.allCues()) { emitted.add(it) }
+
+    assertEquals("SsaParser fallback should emit plain-text cues", 1, emitted.size)
+    assertEquals("Fallback plain text", emitted[0].cues[0].text.toString())
+    assertEquals(0, backend.createCount)
+  }
+
+  @Test
+  fun sidecarAssAndAttachedFontsLoadViaOkHttpWithOffsetApplied() {
+    val server = MockWebServer()
+    val assScript = "$sampleHeader\nDialogue: 0,0:00:02.00,0:00:05.00,Default,,0,0,0,,Hello sidecar\n"
+    val fakeFontBytes = byteArrayOf(0x00, 0x01, 0x00, 0x00, 0x54, 0x54, 0x46, 0x21)
+    server.enqueue(MockResponse().setResponseCode(200).setBody(assScript))
+    server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(fakeFontBytes)))
+    server.start()
+
+    try {
+      val backend = FakeLibassBackend(available = true)
+      val latch = CountDownLatch(1)
+      var finalStatus: String? = null
+      val controller = PorticoLibassController(backend = backend, mainPoster = { it.run() })
+      val client = OkHttpClient.Builder().build()
+
+      val started = controller.loadSidecarUrl(
+          url = server.url("/v1/media/subtitles/grant1/res1/1/original.ass").toString(),
+          dataSourceFactory = OkHttpDataSource.Factory(client),
+          fontUrls = listOf("CustomFont.ttf" to server.url("/v1/media/subtitles/grant1/res1/1/fonts/CustomFont.ttf").toString()),
+          offsetMs = -250L,
+          onStatus = { status ->
+            finalStatus = status
+            latch.countDown()
+          },
+      )
+      assertTrue(started)
+      assertTrue("sidecar fetch should complete promptly", latch.await(5, TimeUnit.SECONDS))
+      assertEquals("", finalStatus)
+      assertTrue(controller.isActive)
+      assertTrue(controller.hasContent)
+      assertEquals(1, backend.addedFonts.size)
+      assertEquals("CustomFont.ttf", backend.addedFonts[0].first)
+      assertTrue(String(backend.lastLoadedData!!, Charsets.UTF_8).contains("Hello sidecar"))
+
+      // Negative offset (-250ms) advances subtitle clock (2000ms - (-250ms) = 2250ms)
+      val bmp = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+      controller.renderFrame(2_000L, bmp, forceRender = true)
+      assertEquals(2_250L, backend.lastRenderTimeMs)
+      bmp.recycle()
+      controller.release()
+      assertEquals(1, backend.releaseCount)
+    } finally {
+      server.shutdown()
+    }
+  }
+
+  @Test
+  fun libassSubtitleViewLifecycleAllocatesCappedBitmapAndCleansUpDeterministically() {
+    val backend = FakeLibassBackend(available = true)
+    val controller = PorticoLibassController(backend = backend, mainPoster = { it.run() }, workerExecutor = Executor { it.run() })
+    assertTrue(controller.loadSidecarData("$sampleHeader\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Test\n".toByteArray()))
+
+    // 4K viewport caps backing bitmap to 1080p preserving aspect ratio
+    assertEquals(1920 to 1080, PorticoLibassSubtitleView.computeBackingSize(3840, 2160))
+    assertEquals(1920 to 800, PorticoLibassSubtitleView.computeBackingSize(3840, 1600))
+    assertEquals(1280 to 720, PorticoLibassSubtitleView.computeBackingSize(1280, 720))
+
+    val view = PorticoLibassSubtitleView(RuntimeEnvironment.getApplication())
+    assertEquals(View.GONE, view.visibility)
+    assertFalse(view.hasBackingBitmapForTest())
+
+    view.layout(0, 0, 1280, 720)
+    view.bind(controller, active = true, positionMs = { 2_000L }, isPlaying = { false })
+    assertEquals(View.VISIBLE, view.visibility)
+    assertTrue(view.hasBackingBitmapForTest())
+    assertFalse("VSync must not run while paused", view.isVsyncScheduledForTest())
+    assertEquals(1, backend.renderCalls)
+
+    // Unchanged frame performs zero redundant draws
+    backend.nextRenderResult = PorticoLibassNative.RENDER_UNCHANGED
+    view.requestRender(force = false)
+    assertEquals(2, backend.renderCalls)
+
+    // Clearing hides view and deterministically recycles backing bitmap
+    view.clear()
+    assertEquals(View.GONE, view.visibility)
+    assertFalse(view.hasBackingBitmapForTest())
+    assertFalse(view.isVsyncScheduledForTest())
+
+    controller.release()
+    assertEquals(1, backend.releaseCount)
+  }
+
+  @Test
+  fun assSubtitleCommandParsingAndEmbeddedMatchingHandleRawAndTranscodedMimes() {
+    assertNull(PorticoMedia3AssSubtitles.parseRequest(null))
+    assertNull(PorticoMedia3AssSubtitles.parseRequest(mapOf("mode" to "off")))
+    assertNull(PorticoMedia3AssSubtitles.parseRequest(mapOf("mode" to "track", "render" to mapOf("kind" to "pgs", "embedded" to mapOf("ordinal" to 0.0)))))
+
+    val parsed = PorticoMedia3AssSubtitles.parseRequest(mapOf(
+        "mode" to "track",
+        "resourceId" to "sub-ass-1",
+        "resourceRevision" to 2.0,
+        "offsetUs" to "250000",
+        "style" to mapOf("keepStyling" to true),
+        "render" to mapOf(
+            "kind" to "ass",
+            "url" to "https://s/v1/media/subtitles/g/sub-ass-1/2/original.ass",
+            "offsetMs" to 350.0,
+            "fonts" to listOf(mapOf("name" to "Anime.ttf", "url" to "https://s/v1/media/subtitles/g/sub-ass-1/2/fonts/Anime.ttf")),
+            "embedded" to mapOf("ordinal" to 1.0, "subtitleCount" to 2.0, "kindOrdinal" to 0.0, "kindCount" to 1.0, "language" to "jpn", "title" to "Signs"),
+        ),
+    ))
+    assertNotNull(parsed)
+    assertTrue(parsed!!.embeddedPresent)
+    assertTrue(parsed.keepStyling)
+    assertEquals(350L, parsed.offsetMs)
+    assertEquals(1, parsed.fonts.size)
+
+    // Matches Media3 1.10+ transcoded application/x-media3-cues with codecs=text/x-ssa
+    val candidates = listOf(
+        PorticoMedia3AssSubtitles.Candidate.fromFormat(
+            "srt-0",
+            Format.Builder().setId("1").setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES).setCodecs(MimeTypes.APPLICATION_SUBRIP).setLanguage("eng").build(),
+        ),
+        PorticoMedia3AssSubtitles.Candidate.fromFormat(
+            "ass-1",
+            Format.Builder().setId("9").setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES).setCodecs(MimeTypes.TEXT_SSA).setLanguage("ja").setLabel("Signs").build(),
+        ),
+    )
+    assertEquals(
+        PorticoMedia3AssSubtitles.Result.Matched("ass-1", "ordinal_verified"),
+        PorticoMedia3AssSubtitles.match(candidates, parsed),
+    )
+  }
+
+  private data class ChunkRecord(val data: ByteArray, val timecodeMs: Long, val durationMs: Long)
+
+  private class FakeLibassBackend(private val available: Boolean) : PorticoLibassNative.Backend {
+    var createCount = 0
+    var flushCount = 0
+    var releaseCount = 0
+    var renderCalls = 0
+    var lastRenderTimeMs = -1L
+    var nextRenderResult = PorticoLibassNative.RENDER_DRAWN
+    var lastCodecPrivate: ByteArray? = null
+    var lastLoadedData: ByteArray? = null
+    var lastFontsDir: String? = null
+    var lastConfiguredFontPath: String? = null
+    val addedFonts = ArrayList<Pair<String, ByteArray>>()
+    val chunks = ArrayList<ChunkRecord>()
+
+    override fun isAvailable(): Boolean = available
+    override fun create(): Long = if (available) (++createCount).toLong() else 0L
+    override fun setFontsDir(handle: Long, fontsDir: String?) { lastFontsDir = fontsDir }
+    override fun addFont(handle: Long, name: String, data: ByteArray) { addedFonts.add(name to data) }
+    override fun configureFonts(handle: Long, defaultFontPath: String?, defaultFamily: String?) { lastConfiguredFontPath = defaultFontPath }
+    override fun setFrameSize(handle: Long, width: Int, height: Int) {}
+    override fun setStorageSize(handle: Long, width: Int, height: Int) {}
+    override fun setFontScale(handle: Long, scale: Double) {}
+    override fun createTrack(handle: Long): Boolean = true
+    override fun loadData(handle: Long, data: ByteArray): Boolean { lastLoadedData = data; return true }
+    override fun processCodecPrivate(handle: Long, data: ByteArray): Boolean { lastCodecPrivate = data; return true }
+    override fun processData(handle: Long, data: ByteArray): Boolean = true
+    override fun processChunk(handle: Long, data: ByteArray, timecodeMs: Long, durationMs: Long): Boolean {
+      chunks.add(ChunkRecord(data, timecodeMs, durationMs))
+      return true
+    }
+    override fun flushEvents(handle: Long) { flushCount++ }
+    override fun renderFrame(handle: Long, timeMs: Long, bitmap: Bitmap, forceRender: Boolean): Int {
+      renderCalls++
+      lastRenderTimeMs = timeMs
+      return nextRenderResult
+    }
+    override fun release(handle: Long) { releaseCount++ }
+  }
+}

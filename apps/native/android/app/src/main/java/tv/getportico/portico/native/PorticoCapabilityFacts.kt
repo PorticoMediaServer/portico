@@ -3,6 +3,7 @@ package tv.getportico.portico.native
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import java.util.Locale
+import tv.getportico.portico.media.PorticoFfmpegAudioLibrary
 
 /**
  * Hardware video decoders known to emit severely corrupted frames on specific vendor HALs.
@@ -217,5 +218,29 @@ internal object PorticoCapabilityAudio {
           ((previous?.objectAudio ?: emptyList()) + entry.objectAudio).distinct())
     }
     return found.values.toList()
+  }
+
+  /**
+   * Merges MediaCodec-probed audio decoders with Portico's patent-clean LGPL-2.1 FFmpeg audio
+   * decoders when [ffmpegAvailable] is `true`, clamping FFmpeg channel ceilings to the device's
+   * effective [maxOutputChannels]. Never adds patented software Dolby/DTS codecs (`eac3`,
+   * `truehd`, `mlp`, `dts`).
+   */
+  fun mergeAudioDecoders(
+    mediaCodecDecoders: Map<String, Int>,
+    ffmpegAvailable: Boolean,
+    maxOutputChannels: Int,
+  ): Map<String, Int> {
+    val merged = LinkedHashMap<String, Int>(mediaCodecDecoders.size + 8)
+    for ((codec, channels) in mediaCodecDecoders) {
+      merged[codec] = channels.coerceIn(1, 16)
+    }
+    if (!ffmpegAvailable) return merged
+    for ((codec, channels) in PorticoFfmpegAudioLibrary.capabilityAudioCodecs(maxOutputChannels)) {
+      if (PorticoFfmpegAudioLibrary.isCodecNameAllowed(codec)) {
+        merged[codec] = maxOf(merged[codec] ?: 0, channels.coerceIn(1, 16))
+      }
+    }
+    return merged
   }
 }

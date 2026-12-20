@@ -399,6 +399,14 @@ def verify_android(args, r: Report) -> dict:
                 f"{where}: libavformat.so does not load OpenSSL as separate libraries")
         inventory[abi] = inv
     r.check((root / "include" / "mpv" / "client.h").is_file(), "android: libmpv's headers are missing")
+    for rel in (
+        ("libavcodec", "avcodec.h"),
+        ("libavutil", "frame.h"),
+        ("libswresample", "swresample.h"),
+        ("ass", "ass.h"),
+        ("ass", "ass_types.h"),
+    ):
+        r.check((root / "include").joinpath(*rel).is_file(), f"android: media-engine header include/{'/'.join(rel)} is missing")
     return inventory
 
 

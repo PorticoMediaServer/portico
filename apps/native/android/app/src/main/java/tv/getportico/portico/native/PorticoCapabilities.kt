@@ -24,6 +24,8 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
+import tv.getportico.portico.media.PorticoFfmpegAudioLibrary
+import tv.getportico.portico.media.PorticoLibassNative
 
 /**
  * `NativeModules.PorticoCapabilities`: what only the system knows about this device right now —
@@ -109,13 +111,17 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
       val rawDisplayHdr = displayHdrTypes(display)
       val probedVideo = probeVideoDecoders(codecs)
       val allowHdr10Plus = PorticoCapabilityHdr.allowHdr10Plus(rawDisplayHdr, probedVideo)
+      val outputs = try { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
+      val output = PorticoCapabilityAudio.output(outputs, PorticoMpvDevice.isTelevision, hdmiPlug())
+      val ffmpegAudioAvailable = PorticoFfmpegAudioLibrary.isAvailable()
+      val libassAvailable = PorticoLibassNative.isAvailable()
       result.putArray("decoders", videoDecodersArray(probedVideo, allowHdr10Plus))
-      result.putArray("audioDecoders", audioDecoders(codecs))
+      result.putArray("audioDecoders", audioDecoders(codecs, ffmpegAudioAvailable, output.channels))
       result.putArray("displayHdr", Arguments.fromList(PorticoCapabilityHdr.filterDisplayHdr(rawDisplayHdr, allowHdr10Plus)))
       result.putMap("screen", screen(display))
       result.putArray("subtitleRendering", Arguments.fromList(PorticoMedia3BitmapSubtitles.CAPABILITY_RENDERING_KINDS))
-      val outputs = try { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
-      val output = PorticoCapabilityAudio.output(outputs, PorticoMpvDevice.isTelevision, hdmiPlug())
+      result.putBoolean("ffmpegAudioAvailable", ffmpegAudioAvailable)
+      result.putBoolean("libassAvailable", libassAvailable)
       result.putArray("passthrough", passthrough(output))
       result.putMap("audio", Arguments.createMap().apply {
         putInt("maxOutputChannels", output.channels)
@@ -240,7 +246,11 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
 
   // --- audio -----------------------------------------------------------------------------
 
-  private fun audioDecoders(codecs: List<MediaCodecInfo>): WritableArray {
+  private fun audioDecoders(
+    codecs: List<MediaCodecInfo>,
+    ffmpegAudioAvailable: Boolean,
+    maxOutputChannels: Int,
+  ): WritableArray {
     val found = LinkedHashMap<String, Int>()
     for (info in codecs) {
       for (type in info.supportedTypes) {
@@ -249,8 +259,9 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
         found[codec] = maxOf(found[codec] ?: 0, channels.coerceIn(1, 16))
       }
     }
+    val merged = PorticoCapabilityAudio.mergeAudioDecoders(found, ffmpegAudioAvailable, maxOutputChannels)
     val out = Arguments.createArray()
-    for ((codec, channels) in found) out.pushMap(Arguments.createMap().apply { putString("codec", codec); putInt("maxChannels", channels) })
+    for ((codec, channels) in merged) out.pushMap(Arguments.createMap().apply { putString("codec", codec); putInt("maxChannels", channels) })
     return out
   }
 
