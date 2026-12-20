@@ -20,7 +20,6 @@ func IsTransientDecoderDetail(detail string) bool {
 	for _, marker := range []string{
 		"transient_decoder_timeout",
 		"previous call to start exceeded timeout",
-		"exceeded timeout",
 		"resource_busy",
 		"insufficient_resource",
 		"error_insufficient_resource",
@@ -28,13 +27,6 @@ func IsTransientDecoderDetail(detail string) bool {
 	} {
 		if strings.Contains(lower, marker) {
 			return true
-		}
-	}
-	if strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout") {
-		for _, ctx := range []string{"start", "starting", "codec", "decoder"} {
-			if strings.Contains(lower, ctx) {
-				return true
-			}
 		}
 	}
 	return false

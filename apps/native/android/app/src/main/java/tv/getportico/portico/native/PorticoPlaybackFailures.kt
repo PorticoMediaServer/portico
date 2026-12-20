@@ -123,7 +123,6 @@ internal object PorticoPlaybackFailures {
     val network = if (httpStatus >= 400) httpStatus in 500..599 || httpStatus == 408 || httpStatus == 429
         else !localSource && errorCode in NETWORK_ERRORS
     val engine = when {
-      transientDecoderTimeout && errorCode in TRANSIENT_TIMEOUT_ELIGIBLE_CODES -> "engine_error"
       errorCode in DECODE_ERRORS -> "decode_error"
       passthroughExhausted && errorCode in AUDIO_OUTPUT_ERRORS -> "decode_error"
       errorCode in SOURCE_ERRORS -> "source_not_supported"

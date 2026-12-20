@@ -600,19 +600,22 @@ sub onFocus()
     ring.height = h + out * 2
 end sub
 
-' GPU-composited scale growth: avoids per-frame MaskGroup.maskSize re-rasterization and child layout churn.
+' Roku MaskGroup ignores parent scale, so box and over scale while clip grows by maskSize.
 sub grow(s as float)
     if m.w = 0 then return
     if s = m.lastScale then return
     m.lastScale = s
+    if m.redraw = invalid then m.redraw = 0
     item = m.top.itemContent
+    aside = (item <> invalid and item.overlay = true and item.whole = true and item.art <> "")
     m.box.scale = [s, s]
+    m.over.scale = [s, s]
+    w = m.w * s
+    h = m.h * s
     if item <> invalid and item.under = true
         ' words under a picture stay their size and place; only the picture grows, and its inset progress line with it
         m.over.scale = [1, 1]
         if m.track <> invalid and m.track.visible
-            w = m.w * s
-            h = m.h * s
             inset = 12 * s
             barW = w - inset * 2
             m.track.translation = [(m.w - w) / 2 + inset, (m.h + h) / 2 - 14 * s]
@@ -620,8 +623,37 @@ sub grow(s as float)
             m.bar.translation = m.track.translation
             if item.progress >= 0 then m.bar.width = barW * item.progress
         end if
-    else
-        m.over.scale = [s, s]
+    end if
+    shiftY = 0
+    if m.shiftY <> invalid then shiftY = m.shiftY
+    m.clip.translation = [(m.w - w) / 2, (m.h - h) / 2 + shiftY]
+    m.clip.maskSize = [w, h + m.redraw]
+    m.lastMaskW = w
+    m.lastMaskH = h
+    m.art.width = w
+    m.art.height = h
+    m.art.translation = [0, 0]
+    if m.tiles <> invalid and m.tiles.visible
+        for i = 0 to 3
+            tile = m.tiles.getChild(i)
+            if tile <> invalid
+                tile.width = w / 2
+                tile.height = h / 2
+                tile.translation = [(i mod 2) * w / 2, int(i / 2) * h / 2]
+            end if
+        end for
+    end if
+    if aside
+        ' a cover on a wide card: whole, at the right, with the title and progress beside it on the plate
+        m.art.width = h - 24 * s
+        m.art.height = h - 24 * s
+        m.art.translation = [w - h + 12 * s, 12 * s]
+    end if
+    m.shade.visible = (item <> invalid and item.overlay = true and not aside)
+    if m.shade.visible
+        m.shade.width = w
+        m.shade.height = h * 0.62
+        m.shade.translation = [0, h - h * 0.62]
     end if
 end sub
 

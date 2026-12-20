@@ -1,5 +1,7 @@
 package tv.getportico.portico.native
 
+import android.app.ActivityManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Base64
 import com.facebook.react.ReactApplication
@@ -52,6 +54,7 @@ class PorticoRuntime(context: ReactApplicationContext) : ReactContextBaseJavaMod
     // The layout this process was started with (the Layout setting, or what the device says).
     values["television"] = TelevisionDisplay.isTelevision
     values["layout"] = TelevisionDisplay.choice(reactApplicationContext)
+    totalMemoryBytes()?.let { values["totalMemoryBytes"] = it }
     hostedUrl()?.let { values["hostedUrl"] = it }
     if (BuildConfig.DEBUG) testLogin()?.let { values["testLogin"] = it }
     return values
@@ -59,6 +62,19 @@ class PorticoRuntime(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
   /** React has drawn its first frame: the native boot view goes, without animation. */
   @ReactMethod fun bootDrawn() {PorticoBoot.reactDrew()}
+
+  /** Physical device RAM in bytes so JS motion policy resolves lite tier synchronously on frame 0. */
+  private fun totalMemoryBytes(): Double? = try {
+    val am = reactApplicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    if (am == null) null
+    else {
+      val info = ActivityManager.MemoryInfo()
+      am.getMemoryInfo(info)
+      if (info.totalMem > 0L) info.totalMem.toDouble() else null
+    }
+  } catch (_: Exception) {
+    null
+  }
 
   /** The Portico Account origin the build names (`-PporticoHostedUrl=…`), as Info.plist's PorticoHostedURL. */
   private fun hostedUrl(): String? = try {

@@ -16,11 +16,11 @@ import tv.getportico.portico.MainApplication
 class PorticoAndroidPerfTest {
 
   @Test
-  fun memoryTrimThresholdEvictsAtRunningLowUiHiddenBackgroundAndAbove() {
+  fun memoryTrimThresholdEvictsUnderPressureButNotUiHidden() {
     assertFalse(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
     assertTrue(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
     assertTrue(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
-    assertTrue(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
+    assertFalse(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
     assertTrue(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND))
     assertTrue(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_MODERATE))
     assertTrue(MainApplication.shouldEvictMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
@@ -36,14 +36,14 @@ class PorticoAndroidPerfTest {
   }
 
   @Test
-  fun lowMemoryLoadControlCapsTargetBufferBytesTo16MiB() {
+  fun lowMemoryLoadControlCapsTargetBufferBytesTo32MiB() {
     val lowMem = PorticoPlaybackController.configureLoadControl(DefaultLoadControl.Builder(), lowMemoryDevice = true).build()
     val normal = PorticoPlaybackController.configureLoadControl(DefaultLoadControl.Builder(), lowMemoryDevice = false).build()
 
     val targetBytesField = DefaultLoadControl::class.java.getDeclaredField("targetBufferBytesOverwrite").apply { isAccessible = true }
     val prioritizeField = DefaultLoadControl::class.java.getDeclaredField("prioritizeTimeOverSizeThresholds").apply { isAccessible = true }
 
-    assertEquals(16 * 1024 * 1024, targetBytesField.getInt(lowMem))
+    assertEquals(32 * 1024 * 1024, targetBytesField.getInt(lowMem))
     assertFalse(prioritizeField.getBoolean(lowMem))
     assertEquals(-1, targetBytesField.getInt(normal))
   }

@@ -20,14 +20,15 @@
     <Group id="frame">
       <!-- In a grid, focus moves from card to card, so the card draws its own ring (a row draws one at its slot). -->
       <Poster id="ownRing" uri="pkg:/images/focus-14.9.png" visible="false"/>
-      <!-- GPU-composited scale wrapper around the plate and masked artwork so focus animation never mutates maskSize. -->
+      <!-- Roku MaskGroup ignores parent scale, so the plate/generated cover scale inside box
+           while clip sits beside it and grows by maskSize in Card.brs. -->
       <Group id="box">
         <Poster id="plate" uri="pkg:/images/round-14.9.png"/>
-        <MaskGroup id="clip">
-          <Poster id="art" loadWidth="214" loadHeight="320" loadDisplayMode="scaleToZoom"/>
-          <Poster id="shade" uri="pkg:/images/card-shade.png" visible="false"/>
-        </MaskGroup>
       </Group>
+      <MaskGroup id="clip">
+        <Poster id="art" loadWidth="214" loadHeight="320" loadDisplayMode="scaleToZoom"/>
+        <Poster id="shade" uri="pkg:/images/card-shade.png" visible="false"/>
+      </MaskGroup>
       <Group id="over">
         <Label id="title" visible="false" ellipsizeOnBoundary="true"/>
         <Label id="sub" visible="false"/>

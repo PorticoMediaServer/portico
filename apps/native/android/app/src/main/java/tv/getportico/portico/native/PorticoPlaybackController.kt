@@ -2291,7 +2291,9 @@ internal class PorticoPlaybackController(private val context: Context) {
   ) {
     val position = if (routeResume || routeFailed) routePosition else sourcePosition()
     val localSource = source?.startsWith("file:", ignoreCase = true) == true
-    val transientTimeout = PorticoPlaybackFailures.isTransientDecoderTimeout(error)
+    // Only flag transient startup timeouts before first frame so mid-stream codec errors
+    // continue escalating via normal decode_error fallback paths.
+    val transientTimeout = !hasPlayed && PorticoPlaybackFailures.isTransientDecoderTimeout(error)
     val fact = PorticoPlaybackFailures.classify(
         errorCode = error.errorCode,
         httpStatus = httpStatus,
@@ -2336,10 +2338,10 @@ internal class PorticoPlaybackController(private val context: Context) {
           .filterNot { PorticoVideoCodecs.isBrokenHardwareDecoder(it.name, mimeType) }
     }
 
-    /** 16 MiB target buffer on <= 2.5 GiB devices so Media3 does not retain its 131 MiB video default. */
-    internal const val LOW_MEMORY_TARGET_BUFFER_BYTES = 16 * 1024 * 1024
+    /** 32 MiB target buffer on <= 2.5 GiB devices: 75% below Media3's 131 MiB default while keeping headroom for 4K remuxes. */
+    internal const val LOW_MEMORY_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
 
-    /** Configures Media3's buffer policy, capping low-RAM devices to 16 MiB so memory pressure does not starve hardware decoders. */
+    /** Configures Media3's buffer policy, capping low-RAM devices to 32 MiB so memory pressure does not starve hardware decoders. */
     internal fun configureLoadControl(builder: DefaultLoadControl.Builder, lowMemoryDevice: Boolean): DefaultLoadControl.Builder {
       if (lowMemoryDevice) {
         builder.setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)

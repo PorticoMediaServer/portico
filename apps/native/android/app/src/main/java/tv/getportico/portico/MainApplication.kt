@@ -75,8 +75,9 @@ class MainApplication : Application(), ReactApplication {
   companion object {
     internal const val MEMORY_WARNING_EVENT = "portico.memoryWarning"
 
-    /** Evict in-memory image caches at RUNNING_LOW, UI_HIDDEN, BACKGROUND, and higher levels. */
+    /** Evict in-memory image caches under real memory pressure, skipping UI_HIDDEN (Home button) so return keeps artwork warm. */
     internal fun shouldEvictMemoryCaches(level: Int): Boolean =
-        level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN &&
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
   }
 }

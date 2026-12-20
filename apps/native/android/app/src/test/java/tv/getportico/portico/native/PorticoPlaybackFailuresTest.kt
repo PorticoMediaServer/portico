@@ -226,17 +226,18 @@ class PorticoPlaybackFailuresTest {
         causeDetails = listOf("Decoder init failed: unsupported HEVC Main10 profile"),
     ))
 
-    // Transient timeouts classify as engine_error (immediate session fallback without 7-day decode_error strike).
+    // Transient startup timeouts keep decode_error so the active session still escalates to
+    // server fallback while the [transient_decoder_timeout] detail marker prevents a 7-day strike.
     expect(
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
         transientDecoderTimeout = true,
-        engine = "engine_error",
+        engine = "decode_error",
         uncertain = false,
     )
     expect(
         PlaybackException.ERROR_CODE_DECODING_FAILED,
         transientDecoderTimeout = true,
-        engine = "engine_error",
+        engine = "decode_error",
         uncertain = false,
     )
     // Permanent unsupported format remains decode_error.
