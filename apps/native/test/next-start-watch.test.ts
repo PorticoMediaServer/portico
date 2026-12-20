@@ -178,3 +178,22 @@ test('NativeStartWatch supports untitled fallback naming, Live no-deadline mode,
   assert.equal(f.timers.pending, 0);
   assert.equal(f.watch.fields(undefined).starting, undefined);
 });
+
+test('entryDisplay uses canonical playbackIdentity heading and subtitle for episodes so StartingDock never pops', () => {
+  const std = entryDisplay({
+    id: 'ep-1', kind: 'episode', title: 'Infected',
+    show: {id: 'sh-1', name: 'The Last of Us'},
+    seasonNumber: 1, episodeNumber: 2, posterUrl: '/still.jpg',
+  } as never);
+  assert.equal(std.title, 'The Last of Us');
+  assert.equal(std.subtitle, 'S1 E2 · Infected');
+  assert.equal(std.posterUrl, '/still.jpg');
+
+  const dated = entryDisplay({
+    id: 'ep-2', kind: 'episode', title: 'November Broadcast',
+    show: {id: 'sh-2', name: 'The Daily Hour'},
+    dateBased: true, airDate: '2026-11-22',
+  } as never);
+  assert.equal(dated.title, 'The Daily Hour');
+  assert.equal(dated.subtitle, 'Nov 22, 2026 · November Broadcast');
+});

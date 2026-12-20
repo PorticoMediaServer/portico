@@ -17,11 +17,11 @@ import type {DockBarFrame} from './model';
  * as a top-right floating mini-pill — with Stop taking preferred focus. On touch, it draws in the
  * bottom dock slot. Untitled (a catalogue or group start before its first entry is known), it reads
  * "Starting…" with its kind's icon when known, and is named in place once the runtime learns it. */
-export function StartingDock({title, icon, artwork, reason, onStop, frame, testID = 'playback-starting-dock'}: {
-  title?: string; icon?: IconName; artwork?: ArtworkSource; reason?: string; onStop: () => void; frame: DockBarFrame; testID?: string;
+export function StartingDock({title, subtitle, icon, artwork, reason, onStop, frame, testID = 'playback-starting-dock'}: {
+  title?: string; subtitle?: string; icon?: IconName; artwork?: ArtworkSource; reason?: string; onStop: () => void; frame: DockBarFrame; testID?: string;
 }) {
   const theme = useTheme(), t = defaultI18n.t, tv = theme.isTV;
-  const second = reason ?? (title ? t('next.dock.starting') : undefined);
+  const second = reason ?? subtitle ?? (title ? t('next.dock.starting') : undefined);
   const label = [title ?? t('next.dock.starting'), second].filter(Boolean).join(', ');
   if (tv) {
     const artSize = 140;

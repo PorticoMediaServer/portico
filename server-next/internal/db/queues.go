@@ -250,6 +250,7 @@ func (d *DB) QueueEntries(ctx context.Context, v Viewer, publicID string, from, 
 	}
 	for n := range out {
 		out[n].Item.Images = images[out[n].Item.ID]
+		out[n].Item.Author = items[n].Author
 	}
 	return out, q, nil
 }

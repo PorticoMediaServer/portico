@@ -576,3 +576,85 @@ func TestQueueEntriesLimitClamped(t *testing.T) {
 		t.Fatalf("limit=999999 returned %d entries, want clamped to 200", len(page.Items))
 	}
 }
+
+// Queue entries carry complete display identity (rootTitle, dateBased, releaseDate, author)
+// so players render the exact canonical heading before full item detail hydration arrives.
+func TestQueueEntriesCarryDisplayIdentity(t *testing.T) {
+	t.Parallel()
+	th := newTheatre(t)
+	ctx := context.Background()
+	shows := th.libs[db.LibraryShows]
+	showKey, seasonKey, datedSeasonKey := db.ItemKey{Kind: db.KeyName, Key: "daily-show"}, db.ItemKey{Kind: db.KeyName, Key: "s1"}, db.ItemKey{Kind: db.KeyName, Key: "s2026"}
+	s1, e2, y2026, day326 := 1, 2, 2026, 326
+	if _, err := th.s.db.Import(ctx, db.ImportBatch{
+		LibraryID: shows.ID, PathID: shows.Paths[0].ID, Scan: 3, Dirs: []db.ImportDir{{}},
+		Files: []db.ImportFile{
+			{FileRef: db.FileRef{Name: "std.mkv"}, Role: db.FileMedia, Size: 1, DurationMS: 1800_000, Streams: []db.Stream{{Kind: db.StreamVideo, Codec: "h264"}, {Kind: db.StreamAudio, Codec: "aac", Default: true}}},
+			{FileRef: db.FileRef{Name: "dated.mkv"}, Role: db.FileMedia, Size: 1, DurationMS: 1800_000, Streams: []db.Stream{{Kind: db.StreamVideo, Codec: "h264"}, {Kind: db.StreamAudio, Codec: "aac", Default: true}}},
+		},
+		Items: []db.ImportItem{
+			{Kind: db.KindShow, Keys: []db.ItemKey{showKey}, Title: "The Daily Hour"},
+			{Kind: db.KindSeason, Keys: []db.ItemKey{seasonKey}, Parent: &showKey, Title: "Season 1", IndexNumber: &s1},
+			{Kind: db.KindEpisode, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "std.mkv"}}, Parent: &seasonKey, Title: "Regular Episode", IndexNumber: &e2, ParentIndex: &s1, ReleaseDate: "2026-01-10",
+				Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "std.mkv"}}}}}},
+			{Kind: db.KindSeason, Keys: []db.ItemKey{datedSeasonKey}, Parent: &showKey, Title: "Season 2026", IndexNumber: &y2026},
+			{Kind: db.KindEpisode, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "dated.mkv"}}, Parent: &datedSeasonKey, Title: "November Broadcast", IndexNumber: &day326, ParentIndex: &y2026, ReleaseDate: "2026-11-22",
+				Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "dated.mkv"}}}}}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	viewer := db.Viewer{UserID: 1, ProfileID: 1}
+	eps, err := th.s.db.Items(ctx, viewer, db.ItemQuery{Library: shows.PublicID, Kinds: []db.ItemKind{db.KindEpisode}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdID, datedID string
+	for _, it := range eps.Items {
+		if it.Title == "Regular Episode" {
+			stdID = it.PublicID
+		}
+		if it.Title == "November Broadcast" {
+			datedID = it.PublicID
+		}
+	}
+	if stdID == "" || datedID == "" {
+		t.Fatalf("missing imported episodes: std=%q dated=%q", stdID, datedID)
+	}
+	epQueue := th.create(QueueCreate{Source: playqueue.QueueSource{Items: []string{stdID, datedID}}})
+	if len(epQueue.Window) != 2 {
+		t.Fatalf("episode queue window len = %d, want 2", len(epQueue.Window))
+	}
+	stdEntry, datedEntry := epQueue.Window[0], epQueue.Window[1]
+	if stdEntry.RootTitle != "The Daily Hour" || stdEntry.DateBased || stdEntry.ReleaseDate != "2026-01-10" {
+		t.Fatalf("standard episode queue entry = %+v", stdEntry)
+	}
+	if datedEntry.RootTitle != "The Daily Hour" || !datedEntry.DateBased || datedEntry.ReleaseDate != "2026-11-22" {
+		t.Fatalf("date-based episode queue entry = %+v", datedEntry)
+	}
+
+	// Audiobook queue entry carries first credited author.
+	bookLib, err := th.s.db.CreateLibrary(ctx, "Audiobooks", db.LibraryAudiobooks, "en", []string{t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := th.s.db.Import(ctx, db.ImportBatch{
+		LibraryID: bookLib.ID, PathID: bookLib.Paths[0].ID, Scan: 1, Dirs: []db.ImportDir{{}},
+		Files: []db.ImportFile{{FileRef: db.FileRef{Name: "martian.m4b"}, Role: db.FileMedia, Size: 1, DurationMS: 36_000_000, Streams: []db.Stream{{Kind: db.StreamAudio, Codec: "aac", Default: true}}}},
+		Items: []db.ImportItem{{
+			Kind: db.KindAudiobook, Keys: []db.ItemKey{{Kind: db.KeyFile, Key: "martian.m4b"}}, Title: "The Martian",
+			Credits:  []db.ImportCredit{{Name: "Andy Weir", Role: db.RoleAuthor}},
+			Versions: []db.ImportVersion{{Parts: []db.ImportPart{{File: db.FileRef{Name: "martian.m4b"}}}}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	books, err := th.s.db.Items(ctx, viewer, db.ItemQuery{Library: bookLib.PublicID, Kinds: []db.ItemKind{db.KindAudiobook}})
+	if err != nil || len(books.Items) != 1 {
+		t.Fatalf("imported books = %d, err = %v", len(books.Items), err)
+	}
+	bookQueue := th.create(QueueCreate{Source: playqueue.QueueSource{Items: []string{books.Items[0].PublicID}}})
+	if len(bookQueue.Window) != 1 || bookQueue.Window[0].Author != "Andy Weir" {
+		t.Fatalf("audiobook queue entry = %+v, want Author=Andy Weir", bookQueue.Window)
+	}
+}

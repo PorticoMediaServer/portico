@@ -1668,6 +1668,9 @@
           "embeddedAudioSwitching": {
             "type": "boolean"
           },
+          "embeddedSubtitles": {
+            "type": "boolean"
+          },
           "evidence": {
             "type": "string"
           },
@@ -13223,8 +13226,14 @@
             "description": "Added is true for what the person added, as against what came with the album, show or list being played.",
             "type": "boolean"
           },
+          "author": {
+            "type": "string"
+          },
           "available": {
             "description": "Available is false for a title whose file is missing: it says so and the next one plays.",
+            "type": "boolean"
+          },
+          "dateBased": {
             "type": "boolean"
           },
           "durationMs": {
@@ -13263,6 +13272,9 @@
           },
           "position": {
             "type": "integer"
+          },
+          "releaseDate": {
+            "type": "string"
           },
           "rootId": {
             "type": "string"

@@ -120,4 +120,120 @@ test('useTitle skips server-generated placeholder artwork for backdrops so Porti
     },
   );
   assert.equal(hybridView.art.path, '/v1/images/real-bd');
+
+  // Episode and season routes show the show's name immediately before workspace loads.
+  const episodeSeedView = await makeView({
+    id: 'ep-1',
+    kind: 'episode',
+    libraryId: 'lib-tv',
+    title: 'Infected',
+    show: {id: 'sh-1', name: 'The Last of Us'},
+  });
+  assert.equal(episodeSeedView.title, 'The Last of Us');
+
+  const seasonSeedView = await makeView({
+    id: 'se-1',
+    kind: 'season',
+    libraryId: 'lib-tv',
+    title: 'Season 1',
+    show: {id: 'sh-1', name: 'The Last of Us'},
+  });
+  assert.equal(seasonSeedView.title, 'The Last of Us');
+});
+
+test('useBook, useAlbum, and useAuthorSeries skip server-generated placeholder covers as ambient glow while keeping covers', async () => {
+  const artwork = (path?: string) => path ? {uri: `https://server.test${path}`, cacheKey: path} : undefined;
+  const ambient = (path?: string) => path ? {uri: `https://server.test${path}?size=ambient-v2`, cacheKey: `amb:${path}`} : undefined;
+  const runtime = {artwork, ambient, text: {t: defaultI18n.t, locale: 'en-US'}, reportError: () => {}};
+
+  const {useBook} = await screenModule(new URL('../src-next/pages/shared/book/useBook.ts', import.meta.url), {
+    react: {...React, default: React},
+    '../../../../../../packages/i18n/src': {defaultI18n},
+    '../../../../../../packages/client-core/src/image-meta': imageMeta,
+    '../../../../../../packages/client-core/src/presentation/kit-model/text': kitText,
+    '../../../../../../packages/client-core/src/presentation/errors': errors,
+    '../../../screens/downloads/request': {askNativeDownload: () => {}},
+    '../../../screens/watch/download-request': {nativeDownloadRequest: () => undefined},
+    './book-place': {bookPlace: () => undefined},
+  });
+  const bookEntry = {
+    id: 'bk-1', kind: 'book', title: 'Generated Book', posterUrl: '/v1/images/fb-book',
+    imageMeta: {poster: {width: 960, height: 960, generated: true}},
+  };
+  const bookSnapshot = {phase: 'ready', entity: bookEntry, sections: [], finished: false};
+  let bookView: any;
+  const bookHost = createFabricHookHost(() => {
+    bookView = useBook({
+      controller: {subscribe: () => () => {}, getSnapshot: () => bookSnapshot} as any,
+      entry: bookEntry as any,
+      runtime: runtime as any,
+      actions: {menu: () => {}} as any,
+    });
+  });
+  await bookHost.mount();
+  await act(() => {});
+  await bookHost.unmount();
+  assert.ok(bookView.cover, 'book cover still renders placeholder card');
+  assert.equal(bookView.glow, undefined, 'book glow skips generated placeholder');
+
+  const {useAuthorSeries} = await screenModule(new URL('../src-next/pages/shared/book/useAuthorSeries.ts', import.meta.url), {
+    react: {...React, default: React},
+    '../../../../../../packages/i18n/src': {defaultI18n},
+    '../../../../../../packages/client-core/src/image-meta': imageMeta,
+    '../../../../../../packages/client-core/src/presentation/kit-model/text': kitText,
+    '../../../../../../packages/client-core/src/presentation/errors': errors,
+    '../../../screens/destinations/audiobooks/presentation': {audiobookAuthorInitials: () => 'AW'},
+  });
+  const authorEntry = {
+    id: 'au-1', kind: 'author', title: 'Andy Weir', posterUrl: '/v1/images/fb-author',
+    imageMeta: {poster: {width: 960, height: 960, generated: true}},
+  };
+  const authorSnapshot = {phase: 'ready', entity: authorEntry, sections: [{id: 'books', entries: [bookEntry]}]};
+  let authorView: any;
+  const authorHost = createFabricHookHost(() => {
+    authorView = useAuthorSeries({
+      controller: {subscribe: () => () => {}, getSnapshot: () => authorSnapshot} as any,
+      entry: authorEntry as any,
+      runtime: runtime as any,
+      actions: {menu: () => {}} as any,
+      openEntry: () => {},
+    }, true);
+  });
+  await authorHost.mount();
+  await act(() => {});
+  await authorHost.unmount();
+  assert.equal(authorView.glow, undefined, 'author/series glow skips generated placeholder');
+  assert.deepEqual(authorView.ambientCovers, [], 'author ambientCovers skips generated placeholders');
+
+  const {useAlbum} = await screenModule(new URL('../src-next/pages/shared/music/useAlbum.ts', import.meta.url), {
+    react: {...React, default: React},
+    '../../../../../../packages/i18n/src': {defaultI18n},
+    '../../../../../../packages/client-core/src/image-meta': imageMeta,
+    '../../../../../../packages/client-core/src/presentation/errors': errors,
+    '../../../kit/theme': {useTheme: () => ({form: 'phone'})},
+    '@portico/design': {isTabletForm: () => false},
+    '../../../screens/destinations/music/use-playing-item': {usePlayingItem: () => undefined},
+    './music-rows': {favoriteAction: () => ({}), similarPaging: () => ({}), songList: () => ({rows: []})},
+  });
+  const albumEntry = {
+    id: 'al-1', kind: 'album', title: 'Generated Album', posterUrl: '/v1/images/fb-album',
+    imageMeta: {poster: {width: 960, height: 960, generated: true}},
+  };
+  const albumSnapshot = {phase: 'ready', songs: [], similar: [], songPage: {offset: 0}, favorite: false};
+  let albumView: any;
+  const albumHost = createFabricHookHost(() => {
+    albumView = useAlbum({
+      controller: {subscribe: () => () => {}, getSnapshot: () => albumSnapshot} as any,
+      entry: albumEntry as any,
+      runtime: runtime as any,
+      actions: {menu: () => {}} as any,
+      openEntry: () => {},
+      onBack: () => {},
+    });
+  });
+  await albumHost.mount();
+  await act(() => {});
+  await albumHost.unmount();
+  assert.ok(albumView.cover, 'album cover still renders placeholder card');
+  assert.equal(albumView.glow, undefined, 'album glow skips generated placeholder');
 });

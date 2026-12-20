@@ -2,6 +2,7 @@ import type {RefObject} from 'react';
 import type {View} from 'react-native';
 import {useSyncExternalStore} from 'react';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import type {FactPart} from '../../../../../../packages/client-core/src/presentation/kit-model';
 import {durationText} from '../../../../../../packages/client-core/src/presentation/kit-model/text';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
@@ -58,6 +59,7 @@ export function useAuthorSeries({controller, entry, runtime, actions, openEntry}
   const author = series ? books[0]?.author ?? books[0]?.subtitle : undefined;
   const narrators = [...new Set([...(entity.narrators ?? []), ...books.flatMap(book => book.narrators ?? [])])];
   const coverPath = series ? books[0]?.posterUrl ?? entity.posterUrl : entity.posterUrl;
+  const glowPath = series ? realArtworkUrl(books[0], 'poster') ?? realArtworkUrl(entity, 'poster') : realArtworkUrl(entity, 'poster') ?? realArtworkUrl(books[0], 'poster');
   const facts: FactPart[] = [];
   if (entity.count !== undefined) facts.push({id: 'books', text: t('next.kit.books', {count: entity.count}), role: 'identity'});
   if (entity.duration !== undefined) facts.push({id: 'length', text: duration(entity.duration)!, role: 'context'});
@@ -73,8 +75,8 @@ export function useAuthorSeries({controller, entry, runtime, actions, openEntry}
     series, title, kicker: series ? t('next.kit.seriesKind') : t('title.kind', {kind: entry.kind}),
     cover: series ? runtime.artwork(coverPath) : undefined,
     covers: series ? [] : books.flatMap(book => {const art = runtime.artwork(book.posterUrl); return art ? [art] : [];}),
-    ambientCovers: tv && !series ? books.slice(0, 4).flatMap(book => {const art = runtime.ambient(book.posterUrl); return art ? [art] : [];}) : [],
-    initials: audiobookAuthorInitials(title), glow: runtime.ambient(coverPath ?? books[0]?.posterUrl),
+    ambientCovers: tv && !series ? books.slice(0, 4).flatMap(book => {const art = runtime.ambient(realArtworkUrl(book, 'poster')); return art ? [art] : [];}) : [],
+    initials: audiobookAuthorInitials(title), glow: runtime.ambient(glowPath),
     byline: author || authorEntry ? {text: author ?? authorEntry!.title, onPress: authorEntry ? () => openEntry(authorEntry) : undefined} : undefined,
     facts,
     // A series resumes "chapter N" of the book you are in when its progress names the chapter (41c), as that book's own page

@@ -15,7 +15,7 @@ import {markPresentedInPlayer} from './presented.ts';
 import {createWebQueueListPort, type WebQueueListLifetime, type WebQueueListPort} from './queue-list.ts';
 import {captureQueueSource, type WebPlaybackQueueSource} from './queue-source.ts';
 import {selectionSegments, selectionStartSeconds} from './selection.ts';
-import {entryStartDisplay, queueEntrySubject} from './subject.ts';
+import {entryStartDisplay, queueEntrySubject, queueSeedSubject, refineSubject} from './subject.ts';
 import type {WebPlaybackVersionChoice, WebPlaybackVersionChoices} from './versions.ts';
 import type {WebPlaybackAuthority, WebPlaybackEnvironment, WebPlaybackInfoRead, WebPlaybackRuntimeSnapshot, WebPlaybackScreenLifetime, WebPlaybackSource, WebPlaybackStartDisplay, WebPlaybackVersionStart} from './types.ts';
 import {METADATA_RETRY_MS, START_DEADLINE_MS, START_HELD_POLL_MS, problem, startDeadlineError, startStopped, validSeconds, type Bookmark, type GroupTransportCommand, type LocalQueueLease, type Stack, type Starting} from './runtime-types.ts';
@@ -421,7 +421,7 @@ function queueFactsInstead(stack: Stack, itemId: string, current: () => boolean,
   if (!current()) return undefined;
   const entry = currentQueueEntry(stack, itemId), fallback = entry && queueEntrySubject(entry);
   if (!entry || !fallback) throw error;
-  stack.subject = fallback; stack.itemId = itemId; stack.libraryId = entry.libraryId; stack.posterUrl = entry.posterUrl; stack.backdropUrl = undefined;
+  stack.subject = refineSubject(stack.subject, fallback); stack.itemId = itemId; stack.libraryId = entry.libraryId; stack.posterUrl = entry.posterUrl; stack.backdropUrl = undefined;
   if (fallback.kind === 'music' && !stack.placed) stack.expanded = false;
   stack.placed = true;
   return undefined;
@@ -434,6 +434,18 @@ export function selectSource(host: QueueRuntimeHost, stack: Stack, playback: Pla
   host.clearSourceResources(stack);
   stack.sessionKey = key;
   const itemId = playback.itemId, abort = new AbortController(); stack.metadataAbort = abort;
+  // Never leave the previous item's subject on the stack while the next item's metadata hydrates.
+  if (!stack.subject || stack.subject.kind === 'channel' || stack.subject.item.id !== itemId) {
+    const queued = currentQueueEntry(stack, itemId);
+    const seeded = queued && queueSeedSubject(queued);
+    stack.subject = seeded;
+    stack.itemId = itemId;
+    stack.libraryId = queued?.libraryId;
+    stack.posterUrl = queued?.posterUrl;
+    stack.backdropUrl = queued?.backdropUrl;
+    stack.showId = queued?.showId;
+    stack.seasonId = queued?.seasonId;
+  }
   const current = () => host.current(stack) && stack.sessionKey === key && !abort.signal.aborted;
   const read = async () => {
     if (stack.metadataItemId !== itemId || !stack.libraryId || !stack.subject) {
@@ -442,7 +454,7 @@ export function selectSource(host: QueueRuntimeHost, stack: Stack, playback: Pla
       if (item) {
         if (!current()) return;
         if (item.id !== itemId || !item.available) problem('invalid_playback_item');
-        stack.subject = item.subject; stack.itemId = itemId; stack.metadataItemId = itemId; stack.libraryId = item.libraryId;
+        stack.subject = refineSubject(stack.subject, item.subject); stack.itemId = itemId; stack.metadataItemId = itemId; stack.libraryId = item.libraryId;
         stack.posterUrl = item.posterUrl; stack.backdropUrl = item.backdropUrl;
         stack.showId = item.showId; stack.seasonId = item.seasonId;
         if (stack.subject.kind === 'music' && !stack.placed) stack.expanded = false;

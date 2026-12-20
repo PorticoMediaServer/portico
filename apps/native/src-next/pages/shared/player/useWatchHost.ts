@@ -238,9 +238,13 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     }).catch(() => {});
     return () => abort.abort();
   }, [noticeKey, expanded, lossNotice?.key]);
+  const queuedItem = fence?.kind === 'queue' ? source.queue?.view?.items?.find(item => item.entryId === fence.entryId) : undefined;
+  const isEpisodeWithShow = (source.entry?.kind === 'episode' && !!source.entry.show?.id)
+    || (source.subject?.kind === 'video' && source.subject.item.kind === 'episode' && !!(source.subject.item.show?.id || (fence?.kind === 'queue' && fence.showId)))
+    || (queuedItem?.kind === 'episode' && !!(queuedItem.showId || (fence?.kind === 'queue' && fence.showId)));
   const input = useMemo<PlayerPresentationInput>(() => ({window: {width: window.width, height: window.height}, posture, docked: !expanded, panelOpen: !isTV && panelOpen,
-    upNext: !isTV && !!fence && fence.kind === 'queue' && source.entry?.kind === 'episode' && !!source.entry.show?.id, safeTop: isTV ? 0 : safeTop}),
-    [window.width, window.height, posture, expanded, panelOpen, isTV, fence, source.entry, safeTop]);
+    upNext: !isTV && !!fence && fence.kind === 'queue' && isEpisodeWithShow, safeTop: isTV ? 0 : safeTop}),
+    [window.width, window.height, posture, expanded, panelOpen, isTV, fence, isEpisodeWithShow, safeTop]);
   const television = useMemo(() => isTV ? nativeWatchTVPresentation(input.window, !expanded, panelOpen ? state.panel : undefined) : undefined, [isTV, input.window, expanded, panelOpen, state.panel]);
   const layout = useMemo(() => isTV ? television?.layout : resolvePlayerPresentation(input), [input, isTV, television]);
   // The full-window player has no system status bar: the layer rule's own entry, mounted while it fills the window.

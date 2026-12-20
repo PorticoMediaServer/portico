@@ -41,7 +41,7 @@ import {wirelessPlayback} from './airplay.ts';
 import {browserNativeHlsPolicy} from './native-hls.ts';
 import {documentVisibility} from './page-visibility.ts';
 import {SubtitleSurface} from './subtitle-surface.ts';
-import {entryStartDisplay, entrySubject, queueEntrySubject} from './subject.ts';
+import {entryStartDisplay, entrySubject, queueSeedSubject, refineSubject} from './subject.ts';
 import {playbackEnvironment} from './environment.ts';
 import {browserClientProfile} from './client-profile.ts';
 import type {WebPlaybackQueueSource} from './queue-source.ts';
@@ -571,7 +571,7 @@ export class WebShellPlaybackRuntime {
       check();
       if (!this.current(previous) || serial !== this.operation) problem('stale_selection_context');
       if (item.id !== captured.itemId || item.libraryId !== captured.libraryId || !item.available) problem('invalid_playback_target');
-      const subject = item.subject;
+      const subject = refineSubject(captured.display?.subject, item.subject);
       starting.identify({subject, ...(item.posterUrl ?? item.backdropUrl ? {posterUrl: item.posterUrl ?? item.backdropUrl} : {}), ...(item.backdropUrl ? {backdropUrl: item.backdropUrl} : {}), ...(item.imageMeta ? {imageMeta: item.imageMeta} : {})});
       if (captured.storedResume !== undefined && (typeof captured.storedResume !== 'boolean' || captured.storedResume && (subject.kind !== 'audiobook' || captured.versionId !== undefined))) problem('invalid_playback_target');
       const options = await readDeadline.race(previous.optionsClient.options(item.id, {}, reading));
@@ -855,10 +855,15 @@ export class WebShellPlaybackRuntime {
       selectSourceImpl(queueHostOf(this), stack, playback, session);
       const offers = this.offers(stack, playback), fence = this.fence(stack, playback, session, offers);
       if (this.policyAdvanceFence && (!fence || !sameFence(this.policyAdvanceFence, fence))) this.policyAdvanceFence = undefined;
+      // Only expose a subject whose item matches the active item/fence; never flash a previous episode's title on advance.
+      const matchedSubject = !stack.subject ? undefined
+        : playback.channel || fence?.kind === 'channel' ? (stack.subject.kind === 'channel' ? stack.subject : undefined)
+        : stack.subject.kind !== 'channel' && (!playback.itemId || stack.subject.item.id === playback.itemId) && (!fence || fence.kind !== 'queue' || stack.subject.item.id === fence.itemId) ? stack.subject
+        : undefined;
       let presentation: WebPlaybackPresentation | undefined;
-      if (fence && stack.subject) {
+      if (fence && matchedSubject) {
         this.choices.begin(fence.playback); this.choices.bindSource(fence);
-        const savedSpeed = stack.subject.kind === 'music' || stack.subject.kind === 'channel' ? 1 : stack.subject.kind === 'audiobook' ? this.source.settings.audiobookSpeed() : this.source.settings.videoSpeed();
+        const savedSpeed = matchedSubject.kind === 'music' || matchedSubject.kind === 'channel' ? 1 : matchedSubject.kind === 'audiobook' ? this.source.settings.audiobookSpeed() : this.source.settings.videoSpeed();
         const speed = this.group?.matches(fence) ? this.groupRate : this.choices.get('speed', fence.playback, savedSpeed);
         stack.service.setPlaybackRate(speed); stack.web.setRate(speed);
         const rawTimingPosition = playback.pendingSeek?.positionSeconds ?? playback.positionSeconds;
@@ -868,11 +873,11 @@ export class WebShellPlaybackRuntime {
         // receipt/window separately; never rename occurrence IDs to pass that parser.
         let local: DockPlayback;
         if (fence.kind === 'channel') {
-          if (stack.subject.kind !== 'channel') problem('invalid_playback_subject');
+          if (matchedSubject.kind !== 'channel') problem('invalid_playback_subject');
           local = {fence, kind: 'live', queue: null, ...timing};
         } else {
-          if (stack.subject.kind === 'channel') problem('invalid_playback_subject');
-          local = {fence, kind: stack.subject.kind, queue: null, ...timing};
+          if (matchedSubject.kind === 'channel') problem('invalid_playback_subject');
+          local = {fence, kind: matchedSubject.kind, queue: null, ...timing};
         }
         const transition = sameFence(this.dock.getSnapshot().local?.fence, fence) ? this.dock.update(local) : this.dock.start(local);
         // Replacement pre-applied the retiring source's effects. No old fence can command the
@@ -885,7 +890,7 @@ export class WebShellPlaybackRuntime {
           queue && queue !== receipt.view && queue.current?.id === fence.sessionId && queue.current.generation === fence.generation && queue.queue.currentEntryId === fence.entryId;
         const completion = confirmed && queueState.completion?.sessionId === fence.sessionId && queueState.completion.intentId === playback.intentId ? queueState.completion : null;
         const listening = stack.queue.listening.getSnapshot();
-        const listeningFinished = confirmed && stack.subject.kind !== 'video' &&
+        const listeningFinished = confirmed && matchedSubject.kind !== 'video' &&
           (!queue.next.available || listening.stopped);
         // Start the end countdown only after the actual controller has published its hold.
         // With a zero countdown, consuming an earlier raw media end loses the advance.
@@ -898,7 +903,7 @@ export class WebShellPlaybackRuntime {
         const policyDuration = Number.isFinite(playback.duration) && playback.duration >= 0 ? Math.min(playback.duration, 1e9) : 0;
         const rawPolicyPosition = Number.isFinite(playback.positionSeconds) ? playback.positionSeconds : 0;
         const policyPosition = policyDuration > 0 ? Math.max(0, Math.min(rawPolicyPosition, policyDuration)) : Math.max(0, Math.min(rawPolicyPosition, 1e9));
-        const result = fence.kind === 'queue' ? this.policy.update({fence, nowMs: (this.env.timers?.now ?? Date.now)(), positionSeconds: policyPosition, durationSeconds: policyDuration, rate: speed, playing: local.playing, expanded: stack.expanded, ended: !!completion && !inGroup, kind: stack.subject.kind === 'video' ? stack.subject.item.kind : stack.subject.kind, modes, postPlay: inGroup ? null : queue?.postPlay ?? null, ...(playback.phase === 'error' ? {attention: playback.ended?.reason === 'terminated' ? 'owner-stopped' as const : 'playback-error' as const} : {})}) : null;
+        const result = fence.kind === 'queue' ? this.policy.update({fence, nowMs: (this.env.timers?.now ?? Date.now)(), positionSeconds: policyPosition, durationSeconds: policyDuration, rate: speed, playing: local.playing, expanded: stack.expanded, ended: !!completion && !inGroup, kind: matchedSubject.kind === 'video' ? matchedSubject.item.kind : matchedSubject.kind, modes, postPlay: inGroup ? null : queue?.postPlay ?? null, ...(playback.phase === 'error' ? {attention: playback.ended?.reason === 'terminated' ? 'owner-stopped' as const : 'playback-error' as const} : {})}) : null;
         this.policyView = result?.view ?? null;
         for (const command of result?.commands ?? []) {
           if (command.kind === 'expand') { stack.expanded = true; this.dock.expand(fence); }
@@ -911,7 +916,7 @@ export class WebShellPlaybackRuntime {
         const finished = !inGroup && !!(completion && !this.policyView?.attention && (!completion.nextAvailable || !completion.postPlay.autoplay || this.policyView?.replay) || listeningFinished);
         // f6e Replay restarts this held occurrence; attention still owns the
         // modal and must not be relabelled as the ordinary finished card.
-        const stillWatchingReplay = fence.kind === 'queue' && stack.subject.kind === 'video' && !!completion
+        const stillWatchingReplay = fence.kind === 'queue' && matchedSubject.kind === 'video' && !!completion
           && this.policyView?.attention === 'still-watching' && !this.group?.active()
           && session?.kind === 'vod' && session.role === 'local' && !!session.versionId
           && session.itemId === fence.itemId && session.queue?.queueId === queue?.queue.id && session.queue?.entryId === fence.entryId;
@@ -932,10 +937,10 @@ export class WebShellPlaybackRuntime {
           }
         }
         const externalAudio = stack.web.slot.usesExternalVolume ? stack.web.slot.observe() : undefined;
-        presentation = {fence, subject: stack.subject, kind: stack.subject.kind === 'channel' ? 'video' : stack.subject.kind, posterUrl: stack.posterUrl, backdropUrl: stack.backdropUrl, durationSeconds: playback.duration, positionSeconds: local.positionSeconds, playing: local.playing, expanded: stack.expanded, finished, controls, volume: externalAudio?.volume ?? this.video?.volume ?? 1, muted: externalAudio?.muted ?? this.video?.muted ?? false, rate: speed, policy: this.policyView, ...(playback.channel && playback.linear ? {seekWindow: {startSeconds: Number(playback.linear.media.windowStartUs) / 1e6, endSeconds: Number(playback.linear.media.windowEndUs) / 1e6}} : {})};
+        presentation = {fence, subject: matchedSubject, kind: matchedSubject.kind === 'channel' ? 'video' : matchedSubject.kind, posterUrl: stack.posterUrl, backdropUrl: stack.backdropUrl, durationSeconds: playback.duration, positionSeconds: local.positionSeconds, playing: local.playing, expanded: stack.expanded, finished, controls, volume: externalAudio?.volume ?? this.video?.volume ?? 1, muted: externalAudio?.muted ?? this.video?.muted ?? false, rate: speed, policy: this.policyView, ...(playback.channel && playback.linear ? {seekWindow: {startSeconds: Number(playback.linear.media.windowStartUs) / 1e6, endSeconds: Number(playback.linear.media.windowEndUs) / 1e6}} : {})};
         this.renderSubtitles(stack);
       }
-      this.snapshot = Object.freeze({nativeVideoSurfaceActive: !!fence && stack.subject?.kind === 'video' && stack.web.slot.nativeSurfaceActive, authority: this.authority, sequence: ++this.sequence, playback, dock: this.dock.getSnapshot(), fence, subject: stack.subject, presentation, presentations: this.presentations(presentation), queueView: stack.queue.getSnapshot().view, bookChapters: fence?.kind === 'queue' ? stack.queue.bookChaptersView() : null, session, offers, options: stack.options, problem: this.runtimeProblem, disposed: false,
+      this.snapshot = Object.freeze({nativeVideoSurfaceActive: !!fence && matchedSubject?.kind === 'video' && stack.web.slot.nativeSurfaceActive, authority: this.authority, sequence: ++this.sequence, playback, dock: this.dock.getSnapshot(), fence, subject: matchedSubject, presentation, presentations: this.presentations(presentation), queueView: stack.queue.getSnapshot().view, bookChapters: fence?.kind === 'queue' ? stack.queue.bookChaptersView() : null, session, offers, options: stack.options, problem: this.runtimeProblem, disposed: false,
         ...(stack.capacityWait?.isCurrent() ? {capacityWait: stack.capacityWait} : {}),
         ...(stack.startFailure?.isCurrent() ? {startFailure: stack.startFailure} : {}),
         ...this.startingFields(stack, !!presentation)});
@@ -1022,7 +1027,7 @@ export class WebShellPlaybackRuntime {
     // A start that came without the card's facts is named by its queue's own current entry.
     if (state && this.startingState === state && !state.display && state.stack === stack) {
       const view = stack.queue.getSnapshot().view, entry = view?.items.find(value => value.entryId === view.queue.currentEntryId);
-      const subject = entry && queueEntrySubject(entry);
+      const subject = entry && queueSeedSubject(entry);
       if (subject) state.display = {subject};
     }
     const live = this.startingState;

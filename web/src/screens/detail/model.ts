@@ -1,5 +1,6 @@
 import type {ContentEntry, ContentView} from '@core/library-content.ts';
 import {holderViewOf} from '@core/items.ts';
+import {contentEntrySubject} from '@core/presentation/content-entry-subject.ts';
 import {cardText, titleFactParts, type CardSubject, type TextEnvironment, type TitleFacts, type FactPart} from '@core/presentation/kit-model';
 
 /** A title with a page of its own in its library (the one its card opens: a show, a season, an artist, an album, an
@@ -31,18 +32,7 @@ export function instantDate(value: string | null | undefined, language: string):
 
 /** Same semantic TitleKind projection for Search, browse and details; no joined subtitle parsing. */
 export function entrySubject(entry: ContentEntry): CardSubject {
-  if (entry.kind === 'radio') return {id: entry.id, kind: 'radio', title: entry.displayTitle ?? entry.title};
-  const episode = entry.kind !== 'episode' ? undefined : entry.dateBased === true
-    ? {mode: 'date' as const, day: entry.airDate}
-    : entry.absoluteNumber !== undefined
-    ? {mode: 'absolute' as const, number: entry.absoluteNumber}
-    : entry.airDate && entry.episodeNumber === undefined ? {mode: 'date' as const, day: entry.airDate}
-    : entry.special === true || entry.seasonNumber === 0 ? {mode: 'special' as const}
-    : {mode: 'seasonal' as const, season: entry.seasonNumber, episode: entry.episodeNumber};
-  return {id: entry.id, kind: entry.kind, title: entry.displayTitle ?? entry.title, year: entry.year, contentRating: entry.contentRating,
-    durationSeconds: entry.duration, positionSeconds: entry.progressSeconds, genres: entry.genres, seasonCount: entry.seasonCount,
-    artist: entry.artist?.name, album: entry.album?.name, author: entry.author,
-    show: entry.show ? {id: entry.show.id, title: entry.show.name} : undefined, episode};
+  return contentEntrySubject(entry);
 }
 export function entryCard(entry: ContentEntry, env: TextEnvironment, context: 'search' | 'ordinary' | 'in-show' = 'ordinary') {
   return cardText(entrySubject(entry), context, env);

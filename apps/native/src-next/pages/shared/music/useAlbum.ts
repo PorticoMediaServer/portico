@@ -2,6 +2,7 @@ import type {RefObject} from 'react';
 import type {View} from 'react-native';
 import {useMemo, useState, useSyncExternalStore} from 'react';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import type {FactPart} from '../../../../../../packages/client-core/src/presentation/kit-model';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
@@ -96,7 +97,7 @@ export function useAlbum({controller, entry, runtime, actions, selection, openEn
     [t('title.albumType'), entry.albumType], [t('title.genres'), entry.genres?.join(', ')], [t('title.added'), date(entry.addedAt)]] as const)
     .flatMap(([label, value]) => value ? [{label, values: [{text: value}]}] : []) : [];
   return {
-    title, kicker: tablet ? {label: t('next.browse.native.album')} : undefined, cover: runtime.artwork(entry.posterUrl), glow: runtime.ambient(entry.posterUrl ?? entry.backdropUrl), artistName,
+    title, kicker: tablet ? {label: t('next.browse.native.album')} : undefined, cover: runtime.artwork(entry.posterUrl), glow: runtime.ambient(realArtworkUrl(entry, 'poster') ?? realArtworkUrl(entry, 'backdrop')), artistName,
     byline: artistName ? {text: artistName, onPress: () => {const artist = controller.artistEntry(); if (artist) openEntry(artist);}} : undefined,
     facts, badges: snapshot.albumDetails?.badges,
     play: () => run(controller.play()), shuffle: () => run(controller.play(undefined, true)),
