@@ -264,3 +264,43 @@ func TestTailWriterPreservesFirstErrorLineAndClassifies(t *testing.T) {
 		t.Fatalf("classifyConverterFailure = %q, want %q", got, FailureOutOfSpace)
 	}
 }
+
+func TestStagedConversionCountsTowardMaxConversions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	streams, err := New(context.Background(), Options{
+		Folder:   filepath.Join(dir, "work"),
+		Settings: staticSettings(DeliveryConfiguration{MaxConversions: 1}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = streams.Shutdown(context.Background()) })
+
+	first := &stream{
+		id:      "staged-1",
+		session: "pbs_1",
+		grant:   "grant-1",
+		mode:    "hls",
+		plan:    &DeliveryPlan{Mode: "hls", VideoAction: "convert"},
+		changed: make(chan struct{}),
+	}
+	if _, err := streams.stage(first, nil); err != nil {
+		t.Fatalf("first stage: %v", err)
+	}
+	second := &stream{
+		id:      "staged-2",
+		session: "pbs_2",
+		grant:   "grant-2",
+		mode:    "hls",
+		plan:    &DeliveryPlan{Mode: "hls", VideoAction: "convert"},
+		changed: make(chan struct{}),
+	}
+	if _, err := streams.stage(second, nil); !errors.Is(err, ErrConversionCapacity) {
+		t.Fatalf("second concurrent stage err = %v, want ErrConversionCapacity", err)
+	}
+	streams.stop(first)
+	if _, err := streams.stage(second, nil); err != nil {
+		t.Fatalf("stage after rollback err = %v, want nil", err)
+	}
+}

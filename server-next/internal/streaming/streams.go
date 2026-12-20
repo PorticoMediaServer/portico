@@ -415,7 +415,9 @@ func (s *Streams) admitExcludingLocked(plan *DeliveryPlan, replacingStream *stre
 		return ""
 	}
 	total, hardware, software := 0, 0, 0
-	for _, other := range s.byGrant {
+	// Scan h.streams (not just s.byGrant) so staged conversions that have not yet
+	// reached commitSwap still count toward MaxConversions / hardware / software limits.
+	for _, other := range s.hls.streams {
 		if other == replacingStream || excludedSession(other.session) {
 			continue
 		}
