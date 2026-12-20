@@ -78,6 +78,16 @@ const (
 	// the argument list stays well inside the Windows command-line limit. A run
 	// that reaches the end of its list stops and the next request continues.
 	copyWindowSegments = 900
+	// copySeekVideoDropBSF discards video packets before the planned keyframe
+	// when input-side -ss snaps backward to an earlier sparse Cue (e.g. Matroska
+	// clusters that do not index every keyframe). Because copy seeks add +2ms to
+	// position, the target keyframe arrives near pts*tb == -0.002s; latching at
+	// the first keyframe with pts*tb >= -0.008s keeps the exact planned keyframe,
+	// never emits leading non-keyframes, and drops pre-cut open-GOP RASL frames.
+	copySeekVideoDropBSF = "noise=drop='if(key*gte(pts*tb,-0.008),st(0,1));not(ld(0))+lt(pts*tb,-0.008)'"
+	// copySeekAudioDropBSF drops copied audio packets preceding a mid-file copy
+	// seek target so muxed audio starts at the same cut as the copied picture.
+	copySeekAudioDropBSF = "noise=drop='lt(pts*tb,-0.008)'"
 )
 
 var errCopyTimeline = errors.New("source keyframes cannot be indexed for copying")
@@ -319,6 +329,44 @@ func copySegmentArgs(t *copyTimeline, from int, staging string, fragmented ...bo
 		return append(args, filepath.Join(staging, "segment-%06d.mp4"))
 	}
 	return append(args, filepath.Join(staging, "segment-%06d.ts"))
+}
+
+// applyCopySeekDropBSF prepends packet-drop bitstream filters for a mid-file
+// copy-remux run that used input-side -ss so segment numbering and timestamps
+// start on the exact planned keyframe rather than an earlier Cue GOP.
+func applyCopySeekDropBSF(args []string, plan *DeliveryPlan) []string {
+	if plan == nil || plan.VideoAction != "copy" {
+		return args
+	}
+	args = prependBSF(args, "-bsf:v", copySeekVideoDropBSF)
+	if plan.AudioAction == "copy" && len(plan.Renditions) == 0 {
+		args = prependBSF(args, "-bsf:a", copySeekAudioDropBSF)
+	}
+	return args
+}
+
+func prependBSF(args []string, flag, filter string) []string {
+	filter = strings.TrimSpace(filter)
+	if filter == "" {
+		return args
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] != flag {
+			continue
+		}
+		existing := strings.TrimSpace(args[i+1])
+		if existing == filter || strings.HasPrefix(existing, filter+",") || strings.Contains(existing, ","+filter) {
+			return args
+		}
+		out := append([]string(nil), args...)
+		if existing == "" {
+			out[i+1] = filter
+		} else {
+			out[i+1] = filter + "," + existing
+		}
+		return out
+	}
+	return append(args, flag, filter)
 }
 
 // promoteCopySegments moves finished segments from a window's staging directory
