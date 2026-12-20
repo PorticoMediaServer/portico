@@ -614,7 +614,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       const state = bound.getState();
       const mediaExpanded = shellMediaExpanded(playback!.getSnapshot(), Platform.isTV);
       freshness.setHomeOpen(state.homeVisible && !mediaExpanded);
-      freshness.setQueriesPaused(mediaExpanded);
+      freshness.setQueriesPaused?.(mediaExpanded);
     };
     freshness.setActive(AppState.currentState === 'active'); updateHomeFreshness(); freshness.attach(events);
     // The directory did not answer at sign-in: one automatic try after a short wait; after that the

@@ -29,7 +29,7 @@ function nodes(node: any): any[] {
   return [node, ...nodes(node.children), ...nodes(node.props?.children)];
 }
 
-test('Wave A P0-1: motion-policy initializes lite synchronously from PorticoRuntime totalMemoryBytes', async () => {
+test('motion-policy initializes lite synchronously from PorticoRuntime totalMemoryBytes', async () => {
   let capCalls = 0;
   const mod = await screenModule(
     new URL('../src-next/platform/motion-policy.ts', import.meta.url),
@@ -50,7 +50,7 @@ test('Wave A P0-1: motion-policy initializes lite synchronously from PorticoRunt
   assert.equal(capCalls, 0, 'synchronous runtime memory fast path avoids async capability IPC');
 });
 
-test('Wave A P0-1: Focusable switches to LiteFocusable whenever motion.lite is true on Android TV', async () => {
+test('Focusable exports LiteFocusable directly whenever synchronous lite tier is enabled on Android TV', async () => {
   const react = {...React, default: React};
   let sharedValueCalls = 0;
   let animatedStyleCalls = 0;
@@ -71,7 +71,7 @@ test('Wave A P0-1: Focusable switches to LiteFocusable whenever motion.lite is t
     'react-native-reanimated': reanimated,
     '@portico/design': {fieldSpec: design.fieldSpec, focusSpec: design.focusSpec},
     '../theme': {useTheme: () => theme},
-    '../useMotion': {useMotion: () => ({lite, transforms: true, effects: {glow: false}, timing: () => ({duration: 120})})},
+    '../useMotion': {getLiteEffects: () => lite, useMotion: () => ({lite, transforms: true, effects: {glow: false}, timing: () => ({duration: 120})})},
     './control-model': controlModel,
     './useFocusedMenu': {useFocusedMenu() {}},
     '../overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({interactive: true})},
@@ -95,7 +95,7 @@ test('Wave A P0-1: Focusable switches to LiteFocusable whenever motion.lite is t
   }
 });
 
-test('Wave A P1-3: NativeWatchPanelOptions seeds from runtime options and retains cache across abortPending', async () => {
+test('NativeWatchPanelOptions seeds from runtime options and retains cache across abortPending', async () => {
   const fence = playbackFence({
     kind: 'queue',
     playback: {scope: {serverId: 's', accountId: 'a', profileId: 'p', controllerId: 'c', controllerEpoch: 'e', commandLaneId: 'l', authority: 'local'}, run: 1},
@@ -131,7 +131,7 @@ test('Wave A P1-3: NativeWatchPanelOptions seeds from runtime options and retain
   }
 });
 
-test('Wave A P1-4: getCachedNativeFacts deduplicates concurrent calls and invalidates on portico.capabilities event', async () => {
+test('getCachedNativeFacts deduplicates concurrent calls and invalidates on portico.capabilities event', async () => {
   let calls = 0;
   let version = '1.0.0';
   const eventHandlers = new Map<string, Set<() => void>>();
@@ -187,13 +187,13 @@ test('Wave A P1-4: getCachedNativeFacts deduplicates concurrent calls and invali
   assert.deepEqual(refreshed, {appVersion: '1.0.2'});
 });
 
-test('Wave A P0-5: bootstrap subscribes to portico.memoryWarning alongside AppState memoryWarning', async () => {
+test('bootstrap subscribes to portico.memoryWarning alongside AppState memoryWarning', async () => {
   const source = await readFile(new URL('../src-next/shell/bootstrap.ts', import.meta.url), 'utf8');
   assert.match(source, /DeviceEventEmitter\.addListener\('portico\.memoryWarning'/);
   assert.match(source, /AppState\.addEventListener\('memoryWarning'/);
 });
 
-test('Wave B P0-2: FocusRegistry coalesces batched attach/detach bursts into one microtask emit with immediate synchronous reads', async () => {
+test('FocusRegistry coalesces batched attach/detach bursts into one microtask emit with immediate synchronous reads', async () => {
   const registry = createFocusRegistry();
   const unmountRegion = registry.mountRegion('watch-panel', {});
   registry.configure({id: 'watch-panel', orientation: 'vertical'});
@@ -226,7 +226,7 @@ test('Wave B P0-2: FocusRegistry coalesces batched attach/detach bursts into one
   unmountRegion();
 });
 
-test('Wave C P1-5: Artwork and ArtworkShimmer allocate zero Animated.Value instances on lite or reduced motion', async () => {
+test('Artwork and ArtworkShimmer allocate zero Animated.Value instances on lite or reduced motion', async () => {
   const react = {...React, default: React};
   const theme = createTheme({isTV: true, width: 1920});
   let animatedValueAllocations = 0;
@@ -310,7 +310,7 @@ test('Wave C P1-5: Artwork and ArtworkShimmer allocate zero Animated.Value insta
   }
 });
 
-test('Wave C P0-3, P1-2, P2-5: Metro inlineRequires, lazy i18n/settings-spec proxies, single KeplerRailScrim, and lite grid overscan', async () => {
+test('Metro inlineRequires, lazy i18n/settings-spec proxies, single KeplerRailScrim, and lite grid overscan hold', async () => {
   const nativeMetro = require_('../metro.config.js');
   const transformOpts = await nativeMetro.transformer.getTransformOptions();
   assert.equal(transformOpts.transform.inlineRequires, true, 'apps/native metro.config.js enables inlineRequires');

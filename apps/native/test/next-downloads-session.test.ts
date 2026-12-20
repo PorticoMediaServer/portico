@@ -84,7 +84,7 @@ const localApi = () => {
   return api;
 };
 const bootModules: Record<string, Record<string, unknown>> = {
-  'react-native': {NativeModules: {}, NativeEventEmitter: class {addListener() {return {remove: noop};}}, AppState: {currentState: 'active', addEventListener: () => ({remove: noop})}, Dimensions: {get: () => ({width: 390, height: 844}), addEventListener: () => ({remove: noop})}, Platform: {OS: 'ios', isTV: false}},
+  'react-native': {NativeModules: {}, NativeEventEmitter: class {addListener() {return {remove: noop};}}, DeviceEventEmitter: {addListener: () => ({remove: noop})}, AppState: {currentState: 'active', addEventListener: () => ({remove: noop})}, Dimensions: {get: () => ({width: 390, height: 844}), addEventListener: () => ({remove: noop})}, Platform: {OS: 'ios', isTV: false}},
   '../screens/settings-live/lifetime': {NativeScreenLifetime: class {}},
   '../screens/settings-live/device-client-report': {sendNativeDeviceReport: noop},
   '../screens/settings-live/together-playback': {bindNativeTogether: subscribe},
@@ -148,7 +148,7 @@ const bootModules: Record<string, Record<string, unknown>> = {
   './account-binding': {createNativeShellAccountBinding: () => ({assertCurrent: async () => {}})},
   // Home freshness has its own suites; this shell test only needs it inert.
   './freshness': {NativeReadOrder: class {}, nativeQueuedRefresh: () => async () => {},
-    NativeShellFreshness: class {attach = noop; dispose = noop; setActive = noop; setHomeOpen = noop; invalidateHome = noop; loadAuxiliary = noop;}},
+    NativeShellFreshness: class {attach = noop; dispose = noop; setActive = noop; setHomeOpen = noop; setQueriesPaused = noop; invalidateHome = noop; loadAuxiliary = noop;}},
   '../platform/home-action-diagnostics': {homeActionDiagnostics: {libraryMenu: noop}},
 };
 const downloadsModule = await offlineModule(new URL('../src-next/screens/downloads/device.ts', import.meta.url), deviceModules) as typeof import('../src-next/screens/downloads/device');

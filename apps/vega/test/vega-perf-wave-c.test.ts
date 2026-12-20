@@ -14,7 +14,7 @@ const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 (globalThis as {require?: unknown}).require = createRequire(new URL('../src/shims/motion.ts', import.meta.url));
 const {rest} = await import('../src/shims/snap.tsx');
 
-test('Wave C P0-3: Vega metro.config.js enables inlineRequires and wires svg-lite', async () => {
+test('Vega metro.config.js enables inlineRequires and wires svg-lite', async () => {
   const config = require_(path.join(app, 'metro.config.js'));
   const transformOpts = await config.transformer.getTransformOptions();
   assert.equal(transformOpts.transform.inlineRequires, true, 'Vega metro.config.js enables inlineRequires');
@@ -39,7 +39,7 @@ test('Wave C P0-3: Vega metro.config.js enables inlineRequires and wires svg-lit
   );
 });
 
-test('Wave C P1-1: getCachedFocusedTag hoists FocusManager.getFocused() to one call per microtask wave', async () => {
+test('getCachedFocusedTag hoists FocusManager.getFocused() to one call per microtask wave', async () => {
   resetFocusableTagTracking();
   let calls = 0;
   let current = 42;
@@ -69,7 +69,7 @@ test('Wave C P1-1: getCachedFocusedTag hoists FocusManager.getFocused() to one c
   }
 });
 
-test('Wave C P2-1: Vega snap rest() scrolls synchronously when deterministic slot origin is provided', () => {
+test('Vega snap rest() scrolls synchronously when deterministic slot origin is provided', () => {
   let measureCalls = 0;
   const scrolled: number[] = [];
   const scroller = {
