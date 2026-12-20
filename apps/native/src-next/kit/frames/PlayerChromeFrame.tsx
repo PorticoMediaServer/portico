@@ -14,7 +14,7 @@ export type PlayerReadouts = Readonly<{position: ReactNode; /** With a minus sig
 /** The video player's four drawn forms: upright (the 16:9 strip and the watch page), a phone on its side, the wide form
  * (tablet-play) and TV. */
 export type PlayerForm = 'upright' | 'sideways' | 'wide' | 'tv';
-type PlayerFocus = Pick<FocusRegionProps, 'id' | 'entry' | 'entryRegion' | 'entryPolicy' | 'orientation' | 'order' | 'stops' | 'edges' | 'enabled'>;
+type PlayerFocus = Pick<FocusRegionProps, 'id' | 'entry' | 'entryRegion' | 'entryPolicy' | 'orientation' | 'order' | 'explicitOrderEdges' | 'stops' | 'edges' | 'enabled'>;
 export type PlayerChromeFrameProps = Readonly<{
   /** The video surface, or the frozen frame when playback failed. */
   picture: ReactNode;

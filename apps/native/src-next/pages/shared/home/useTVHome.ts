@@ -247,12 +247,12 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       focusedRowIndex,
       focusedRowIndex >= 0 ? focusedRowIndex + 1 : -1,
       focusedRowIndex >= 0 ? focusedRowIndex + 2 : -1,
-      focusedRowIndex >= 0 ? focusedRowIndex + 3 : -1,
+      !lite && focusedRowIndex >= 0 ? focusedRowIndex + 3 : -1,
       capturedRowIndex,
       capturedRowIndex >= 0 ? capturedRowIndex + 1 : -1,
-      capturedRowIndex >= 0 ? capturedRowIndex + 2 : -1,
+      !lite && capturedRowIndex >= 0 ? capturedRowIndex + 2 : -1,
     ],
-    lite && revealCount < rows.length ? liteOverscan : 3,
+    lite && revealCount < rows.length ? liteOverscan : lite ? 2 : 3,
     lite && revealCount < rows.length ? revealCount : undefined,
   );
   // F04: only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.

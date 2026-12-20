@@ -312,13 +312,13 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   member.open = available;
   member.label = props.accessibilityLabel;
   useEffect(() => {
-    if (!wants) return;
+    if (!wants || !available) return;
     // Under the keyboard the request waits (see `typing.ts`).
     if (isTyping()) { preferAfterTyping(member); return; }
     // The next frame lets a control that has just appeared finish layout first.
     const frame = requestAnimationFrame(() => (node.current as FocusNode | null)?.requestTVFocus?.());
     return () => cancelAnimationFrame(frame);
-  }, [wants, member]);
+  }, [wants, available, member]);
   useEffect(() => (available ? guides.join(member) : undefined), [available, guides, member]);
   const focused = useCallback<NonNullable<SdkProps['onFocus']>>(event => {
     if (latestEdgeState.current.active) syncEdges(true);

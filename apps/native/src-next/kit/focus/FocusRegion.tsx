@@ -91,14 +91,14 @@ export const FocusRegion = forwardRef<View, FocusRegionProps>(function FocusRegi
   if (!isTV) {
     const {id, entry: _entry, entryRegion: _entryRegion, parent: _parent, entryPolicy: _entryPolicy, order: _order,
       neighbors: _neighbors, screenStart: _screenStart, edges: _edges, grid: _grid, timeGrid: _timeGrid,
-      stops: _stops, orientation: _orientation, hold: _hold, loadingHold: _loadingHold, enabled: _enabled,
+      stops: _stops, orientation: _orientation, explicitOrderEdges: _explicitOrderEdges, hold: _hold, loadingHold: _loadingHold, enabled: _enabled,
       destinations: _destinations, testID, ...view} = props;
     return <View {...view} testID={testID} ref={ref}><RegionContext.Provider value={id}>{children}</RegionContext.Provider></View>;
   }
   return parent ? <Region {...props} onFocusChange={onFocusChange} ref={ref}>{children}</Region>
     : <FocusProvider><Region {...props} onFocusChange={onFocusChange} ref={ref}>{children}</Region></FocusProvider>;
 });
-const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, entryRegion, parent: configuredParent, entryPolicy = 'memory', order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation = 'free', hold = false, loadingHold = false, enabled: declared = true, destinations, onFocusChange, children, testID, ...view}, ref) {
+const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, entryRegion, parent: configuredParent, entryPolicy = 'memory', order, explicitOrderEdges, neighbors, screenStart, edges, grid, timeGrid, stops, orientation = 'free', hold = false, loadingHold = false, enabled: declared = true, destinations, onFocusChange, children, testID, ...view}, ref) {
   // A region in a layer a route or the player covers takes no focus either (nor do its controls: `Focusable`, `CardFrame`).
   const layerCovered = useLayerCovered(), enabled = declared && !layerCovered;
   const parent = useContext(RegionContext);
@@ -113,7 +113,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   const nativeGuideLive = useRef(true);
   const lastLiveDestinations = useRef<readonly View[] | undefined>(undefined);
   const [, setGuideClearTick] = useState(0);
-  const config = {id, entry, entryRegion, parent: configuredParent !== undefined ? configuredParent || undefined : parent, entryPolicy, order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, loadingHold, enabled};
+  const config = {id, entry, entryRegion, parent: configuredParent !== undefined ? configuredParent || undefined : parent, entryPolicy, order, explicitOrderEdges, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, loadingHold, enabled};
   useLayoutEffect(() => {registry.configure(config);});
   useLayoutEffect(() => {
     const registrationOwner = owner.current;
@@ -369,12 +369,12 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
         if (onBoundary) edgeProps[key[direction]] = selfHandle;
       }
     }
-    // On Android TV and Kepler (`leaves`), spatial FocusFinder can stall or jump across
-    // absoluteFill/horizontal row boundaries (e.g. Discover shelves and the TV player bottom bar).
-    // Wire explicit sequential intra-region edges whenever the region supplies an explicit visual
-    // `config.order` (never mount-order fallback).
+    // On Kepler everywhere, and on Android TV for opted-in overlay bars (`explicitOrderEdges`,
+    // such as the TV player bottom bar), wire explicit sequential intra-region edges from
+    // `config.order` so spatial FocusFinder cannot jump across unrelated controls while normal
+    // Android TV shelves retain spatial Left/Right navigation.
     const explicitOrder = config.order;
-    if (leaves && !config.hold && regionId && explicitOrder && explicitOrder.length > 1 && (config.orientation === 'horizontal' || config.orientation === 'vertical')) {
+    if ((isKepler || (leaves && config.explicitOrderEdges === true)) && !config.hold && regionId && explicitOrder && explicitOrder.length > 1 && (config.orientation === 'horizontal' || config.orientation === 'vertical')) {
       const index = explicitOrder.indexOf(childId);
       if (index >= 0) {
         const prevKey = config.orientation === 'horizontal' ? 'nextFocusLeft' : 'nextFocusUp';
