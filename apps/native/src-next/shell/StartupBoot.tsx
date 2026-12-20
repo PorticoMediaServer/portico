@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, Easing, Image, Platform, StyleSheet, Text, View} from 'react-native';
+import {AccessibilityInfo, Image, Platform, StyleSheet, Text, View} from 'react-native';
 import Svg, {Circle} from 'react-native-svg';
-import Reanimated, {cancelAnimation, Easing as ReanimatedEasing, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withTiming} from 'react-native-reanimated';
+import Reanimated, {cancelAnimation, Easing as ReanimatedEasing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming} from 'react-native-reanimated';
 import {defaultI18n} from '../../../../packages/i18n/src';
 import {Layer} from '../kit/shell/Layer';
 import {nativeType, useTheme} from '../kit/theme';
@@ -112,47 +112,82 @@ export function BootWaitLine({active, serverName, testID}: {active: boolean; ser
 
 function BootMessage({visible, size, children}: {visible: boolean; size: number; children: string}) {
   const theme = useTheme(), motion = useMotion();
-  const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const reduce = motion.reduce, standardDuration = motion.duration('standard');
+  const opacity = useSharedValue(visible ? 1 : 0);
   const lastVisible = useRef(visible);
   useEffect(() => {
     if (lastVisible.current === visible) return;
     lastVisible.current = visible;
-    const fade = Animated.timing(opacity, {toValue: visible ? 1 : 0, duration: motion.duration('standard'),
-      easing: motion.reduce ? Easing.linear : Easing.bezier(.2, .8, .2, 1), useNativeDriver: true});
-    fade.start(); return () => fade.stop();
-  }, [visible, motion, opacity]);
-  return <Animated.View style={{position: 'absolute', left: 0, right: 0, opacity}}><Text accessible={false}
-    style={[nativeType({size, lineHeight: size * 1.45, weight: 600, tracking: 0}, theme.textScale), {color: theme.colors.textSecondary, textAlign: 'center'}]}>{children}</Text></Animated.View>;
+    opacity.value = withTiming(visible ? 1 : 0, {
+      duration: standardDuration,
+      easing: reduce ? ReanimatedEasing.linear : ReanimatedEasing.bezier(.2, .8, .2, 1),
+      reduceMotion: ReduceMotion.Never,
+    });
+  }, [visible, reduce, standardDuration, opacity]);
+  useEffect(() => () => cancelAnimation(opacity), [opacity]);
+  const style = useAnimatedStyle(() => ({opacity: opacity.value}));
+  return <Reanimated.View style={[{position: 'absolute', left: 0, right: 0}, style]}><Text accessible={false}
+    style={[nativeType({size, lineHeight: size * 1.45, weight: 600, tracking: 0}, theme.textScale), {color: theme.colors.textSecondary, textAlign: 'center'}]}>{children}</Text></Reanimated.View>;
 }
 
 function BootSpinner({shown, size, stroke}: {shown: boolean; size: number; stroke: number}) {
   const theme = useTheme(), motion = useMotion();
-  const turn = useRef(new Animated.Value(0)).current, pulse = useRef(new Animated.Value(1)).current, opacity = useRef(new Animated.Value(shown ? 1 : 0)).current;
+  const reduce = motion.reduce, slowDuration = motion.duration('slow');
+  // Run rotation and pulse on the UI thread (Reanimated) so heavy JS boot work mounting Home
+  // underneath cannot freeze the spinner at 0deg on Fabric / New Architecture or Vega.
+  const turn = useSharedValue(0), pulse = useSharedValue(reduce ? .4 : 1), opacity = useSharedValue(shown ? 1 : 0);
   const lastShown = useRef(shown);
   useEffect(() => {
     if (lastShown.current === shown) return;
     lastShown.current = shown;
-    const fade = Animated.timing(opacity, {toValue: shown ? 1 : 0, duration: motion.duration('slow'),
-      easing: motion.reduce ? Easing.linear : Easing.bezier(.2, .8, .2, 1), useNativeDriver: true});
-    fade.start(); return () => fade.stop();
-  }, [shown, motion, opacity]);
+    opacity.value = withTiming(shown ? 1 : 0, {
+      duration: slowDuration,
+      easing: reduce ? ReanimatedEasing.linear : ReanimatedEasing.bezier(.2, .8, .2, 1),
+      reduceMotion: ReduceMotion.Never,
+    });
+  }, [shown, reduce, slowDuration, opacity]);
+  useEffect(() => () => cancelAnimation(opacity), [opacity]);
   useEffect(() => {
-    turn.setValue(0); pulse.setValue(motion.reduce ? .4 : 1);
+    cancelAnimation(turn);
+    cancelAnimation(pulse);
     if (!shown) return;
-    const loop = Animated.loop(motion.reduce ? Animated.sequence([
-      Animated.timing(pulse, {toValue: 1, duration: 800, easing: Easing.linear, useNativeDriver: true, isInteraction: false}),
-      Animated.timing(pulse, {toValue: .4, duration: 800, easing: Easing.linear, useNativeDriver: true, isInteraction: false}),
-    ]) : Animated.timing(turn, {toValue: 1, duration: 1_000, easing: Easing.linear, useNativeDriver: true, isInteraction: false}));
-    loop.start(); return () => loop.stop();
-  }, [shown, motion, turn, pulse]);
+    turn.value = 0;
+    pulse.value = reduce ? .4 : 1;
+    if (reduce) {
+      pulse.value = withRepeat(
+        withSequence(
+          withTiming(1, {duration: 800, easing: ReanimatedEasing.linear, reduceMotion: ReduceMotion.Never}),
+          withTiming(.4, {duration: 800, easing: ReanimatedEasing.linear, reduceMotion: ReduceMotion.Never}),
+        ),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      );
+    } else {
+      turn.value = withRepeat(
+        withTiming(360, {duration: 1_000, easing: ReanimatedEasing.linear, reduceMotion: ReduceMotion.Never}),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      );
+    }
+    return () => {
+      cancelAnimation(turn);
+      cancelAnimation(pulse);
+    };
+  }, [shown, reduce, turn, pulse]);
+  const spinnerStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value * pulse.value,
+    transform: [{rotate: `${turn.value}deg`}],
+  }));
   const radius = (size - stroke) / 2, circumference = 2 * Math.PI * radius;
-  return <Animated.View accessible={false} style={{width: size, height: size, opacity}}>
-    <Animated.View style={{opacity: pulse, transform: [{rotate: turn.interpolate({inputRange: [0, 1], outputRange: ['0deg', '360deg']})}]}}>
-      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} accessible={false}>
-        <Circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={theme.colors.text} strokeOpacity={.16} strokeWidth={stroke}/>
-        <Circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={theme.colors.accentStrong} strokeWidth={stroke}
-          strokeDasharray={`${circumference / 4} ${circumference * 3 / 4}`} transform={`rotate(-90 ${size / 2} ${size / 2})`}/>
-      </Svg>
-    </Animated.View>
-  </Animated.View>;
+  return <Reanimated.View accessible={false} style={[{width: size, height: size}, spinnerStyle]}>
+    <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} accessible={false}>
+      <Circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={theme.colors.text} strokeOpacity={.16} strokeWidth={stroke}/>
+      <Circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={theme.colors.accentStrong} strokeWidth={stroke}
+        strokeDasharray={`${circumference / 4} ${circumference * 3 / 4}`} transform={`rotate(-90 ${size / 2} ${size / 2})`}/>
+    </Svg>
+  </Reanimated.View>;
 }
