@@ -203,7 +203,7 @@ sub collectionWords()
         m.actions.buttons = [{id: "all", text: "Play all", icon: "play"}, {id: "shuffle", text: "Shuffle", icon: "shuffle"}]
         m.actions.visible = true
     end if
-    if pick(full.images, ["backdrop"]) <> ""
+    if pickReal(full, ["backdrop"]) <> ""
         m.top.art = pageArt(full)
     else if slot.state = "ok"
         m.top.art = pageArt(slot.items[0])

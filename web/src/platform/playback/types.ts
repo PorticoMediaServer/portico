@@ -2,6 +2,7 @@ import type {BookChaptersView} from '@core/book-chapters.ts';
 import type {HttpLocalApi, PlaybackOptions as ServiceOptions, PlaybackSnapshot} from '@core/index.ts';
 import type {AudiobookPreferences} from '@core/audiobook-preferences.ts';
 import type {ContentEntry, ContentScope} from '@core/library-content.ts';
+import type {ImageMetaMap} from '@core/image-meta.ts';
 import type {PlaybackSubject} from '@core/presentation/kit-model/index.ts';
 import type {PlayerOffersData} from '@core/player-offers.ts';
 import type {EventsClient} from '@core/playback-v1/events.ts';
@@ -32,7 +33,7 @@ export type WebPlaybackAuthority = V1Viewer & Readonly<{epoch: string | number; 
 export type WebPlaybackStart = Readonly<{entry: ContentEntry; target: NonNullable<ContentEntry['playback']>; origin?: Readonly<{kind: 'home-row'; rowId: string}>}>;
 export type WebPlaybackVersionStart = Readonly<{itemId: string; versionId: string; context: SelectionContext; signal: AbortSignal}>;
 /** O-159: the pressed card's own facts, so an accepted start is drawn at once (the starting dock). */
-export type WebPlaybackStartDisplay = Readonly<{subject: PlaybackSubject; posterUrl?: string; /** The title's backdrop, for the starting player's picture. */ backdropUrl?: string}>;
+export type WebPlaybackStartDisplay = Readonly<{subject: PlaybackSubject; posterUrl?: string; /** The title's backdrop, for the starting player's picture. */ backdropUrl?: string; imageMeta?: ImageMetaMap}>;
 /** `from` is the list a row was pressed in (an artist's top songs) when that, not the item's own
  * show, album or book, is what plays on; absent, the server's `PlaybackOptions.container` is. */
 export type WebPlaybackScreenTarget = Readonly<{libraryId: string; itemId: string; startSeconds: number; versionId?: string; storedResume?: boolean; display?: WebPlaybackStartDisplay; from?: Selector}>;

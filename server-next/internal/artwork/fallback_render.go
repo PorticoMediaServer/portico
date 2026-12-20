@@ -93,7 +93,8 @@ var bayer4 = [4][4]float64{
 	{0.46875, -0.03125, 0.34375, -0.15625},
 }
 
-func fallbackDimensions(aspect FallbackAspect, size string) (int, int) {
+// FallbackDimensions returns the pixel dimensions of one generated fallback card variant ("small" or "large").
+func FallbackDimensions(aspect FallbackAspect, size string) (int, int) {
 	large := size == "large"
 	switch aspect {
 	case AspectSquare:

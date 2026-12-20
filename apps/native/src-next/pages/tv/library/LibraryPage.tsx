@@ -1,5 +1,6 @@
 import React, {useCallback} from 'react';
 import {heroSpec} from '@portico/design';
+import {realBackdropArt} from '../../../../../../packages/client-core/src/image-meta';
 import {BrowseFrame, type BrowseHeaderProps} from '../../../kit/frames';
 import {BrowseGrid} from '../../../kit/frames/BrowseGrid';
 import {BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
@@ -48,7 +49,7 @@ export function LibraryPage(props: LibraryProps) {
     resetKey: `${state.library.id}:${state.tab.id}`,
   });
   const discoverArtPath = !state.collection && !view.failure && discoverHero && stagedHero
-    ? (stagedHero.entry.backdropUrl ?? stagedHero.entry.stillUrl ?? stagedHero.entry.posterUrl)
+    ? realBackdropArt(stagedHero.entry)
     : undefined;
   const usesShellBackdrop = useTVBackdropStage('base', {
     artPath: discoverArtPath,
@@ -67,7 +68,7 @@ export function LibraryPage(props: LibraryProps) {
   const mixRow = mix && <MusicMixesRow port={mix.port} artwork={runtime.artwork} reportError={runtime.reportError}
     active={active.visible} focus={mix.focus} onCardFocus={mix.onCardFocus} onLayout={mix.onLayout}/>;
   const renderArtwork = (candidate: TVFocusHeroCandidate, context: ArtworkRenderContext) => {
-    const artPath = candidate.entry.backdropUrl ?? candidate.entry.stillUrl ?? candidate.entry.posterUrl;
+    const artPath = realBackdropArt(candidate.entry);
     return <HomeHeroArt ambient={runtime.ambient(artPath)}
       picture={discoverHero?.showBackdrops !== false ? runtime.artwork(artPath) : undefined}
       context={context} width={heroSpec.tvHome.canvasWidth} height={tvFocusHeroSpec.backdropHeight} visible={active.visible}/>;

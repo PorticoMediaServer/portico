@@ -572,7 +572,7 @@ export class WebShellPlaybackRuntime {
       if (!this.current(previous) || serial !== this.operation) problem('stale_selection_context');
       if (item.id !== captured.itemId || item.libraryId !== captured.libraryId || !item.available) problem('invalid_playback_target');
       const subject = item.subject;
-      starting.identify({subject, ...(item.posterUrl ?? item.backdropUrl ? {posterUrl: item.posterUrl ?? item.backdropUrl} : {}), ...(item.backdropUrl ? {backdropUrl: item.backdropUrl} : {})});
+      starting.identify({subject, ...(item.posterUrl ?? item.backdropUrl ? {posterUrl: item.posterUrl ?? item.backdropUrl} : {}), ...(item.backdropUrl ? {backdropUrl: item.backdropUrl} : {}), ...(item.imageMeta ? {imageMeta: item.imageMeta} : {})});
       if (captured.storedResume !== undefined && (typeof captured.storedResume !== 'boolean' || captured.storedResume && (subject.kind !== 'audiobook' || captured.versionId !== undefined))) problem('invalid_playback_target');
       const options = await readDeadline.race(previous.optionsClient.options(item.id, {}, reading));
       readDeadline.clear();

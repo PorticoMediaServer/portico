@@ -5,6 +5,7 @@ import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {createNativeEntryActions} from '../../../screens/destinations/entry-actions';
 import type {NativeSelection} from '../../../shell/native-selection';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import type {FactPart} from '../../../../../../packages/client-core/src/presentation/kit-model';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
@@ -80,7 +81,7 @@ export function usePerson({page, role, collection, groups, runtime, actions, sel
   return {
     name: person.name, initials: person.name.split(/\s+/u).filter(Boolean).slice(0, 2).map(word => [...word][0]).join(''),
     portrait: runtime.artwork(person.portraitUrl),
-    glow: runtime.ambient(known.find(entry => entry.backdropUrl || entry.posterUrl)?.backdropUrl ?? known.find(entry => entry.posterUrl)?.posterUrl),
+    glow: runtime.ambient(known.map(entry => realArtworkUrl(entry, 'backdrop')).find(Boolean) ?? known.map(entry => realArtworkUrl(entry, 'poster')).find(Boolean)),
     facts: [...(person.roles.length ? [{id: 'roles', text: defaultI18n.list(person.roles), role: 'identity' as const}] : []), ...(dates ? [{id: 'dates', text: dates, role: 'context' as const}] : [])],
     biography: person.biography ? {text: person.biography,
       readMore: {label: t(expanded ? 'web.person.showLess' : 'web.person.readMore'), expanded, onPress: () => setExpanded(value => !value)}} : undefined,

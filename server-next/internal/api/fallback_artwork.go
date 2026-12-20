@@ -96,16 +96,30 @@ func itemFallbackSpec(it db.Item) (role string, kind artwork.FallbackKind, aspec
 // its primary card slot when no real primary picture exists. Backdrops, logos and banners are
 // left absent when missing so detail screens keep clean ambient backgrounds.
 func (s *Server) itemImages(it db.Item) map[string]string {
+	images, _ := s.itemImagesAndMeta(it)
+	return images
+}
+
+// itemImagesAndMeta returns an item's artwork map alongside its imageMeta dimensions, marking any
+// server-generated editorial fallback role with Generated: true so clients never treat placeholder
+// cards as full-screen hero or detail backdrops.
+func (s *Server) itemImagesAndMeta(it db.Item) (map[string]string, map[string]ImageMeta) {
 	out := imageMap(it.Images)
+	meta := s.itemImageMeta(it.Images)
 	if hasPrimaryArtwork(out) {
-		return out
+		return out, meta
 	}
 	if role, kind, aspect := itemFallbackSpec(it); role != "" {
 		if address := s.fallbackAddress(kind, aspect, it.PublicID); address != "" {
 			out[role] = address
+			w, h := artwork.FallbackDimensions(aspect, "large")
+			if meta == nil {
+				meta = map[string]ImageMeta{}
+			}
+			meta[role] = ImageMeta{Width: w, Height: h, Generated: true}
 		}
 	}
-	return out
+	return out, meta
 }
 
 // personImages returns a person's artwork map, supplying a server-generated portrait silhouette

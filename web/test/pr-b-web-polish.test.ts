@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fittedWebLogoSize, HERO_LOGO_FALLBACK_TIMEOUT_MS} from '../src/kit/layout/Lockup.tsx';
 import {homeFocusCandidate} from '../src/screens/home/focus-candidate.ts';
+import {heroArtworkTreatment} from '../src/screens/home/model.ts';
 import {selectDiscoverHero} from '../src/screens/browse/discover-hero.ts';
 import {createShowBindings} from '../src/screens/detail/show-bindings.ts';
 import {createViewerQueries} from '../../packages/client-core/src/query/viewer-queries.ts';
@@ -109,4 +110,69 @@ test('createShowBindings hydrates show personal state from 1-RTT ?include=season
     binding.dispose();
     queries.dispose();
   }
+});
+
+test('Web Home and Discover heroes skip server-generated placeholder cards so Portico default backdrop renders', () => {
+  const env = {t: defaultI18n.t, locale: 'en-US'} as any;
+  const generatedMovie: any = {
+    id: 'm-1',
+    kind: 'movie',
+    libraryId: 'lib-movies',
+    title: 'Timecode H264 1080p',
+    posterUrl: '/v1/images/fb-movie',
+    imageMeta: {poster: {width: 800, height: 1200, generated: true}},
+  };
+  const generatedEpisode: any = {
+    id: 'ep-1',
+    kind: 'episode',
+    libraryId: 'lib-tv',
+    title: 'Pilot',
+    show: {id: 'show-1', name: 'Morning Tide'},
+    stillUrl: '/v1/images/fb-ep',
+    posterUrl: '/v1/images/fb-ep',
+    imageMeta: {
+      thumb: {width: 1280, height: 720, generated: true},
+      still: {width: 1280, height: 720, generated: true},
+      poster: {width: 1280, height: 720, generated: true},
+    },
+  };
+  const realMovie: any = {
+    id: 'm-2',
+    kind: 'movie',
+    libraryId: 'lib-movies',
+    title: 'Dune',
+    posterUrl: '/v1/images/real-poster',
+    imageMeta: {poster: {width: 1000, height: 1500}},
+  };
+
+  const movieHero = homeFocusCandidate(generatedMovie, env);
+  assert.equal(movieHero.artwork.backdropUrl, undefined);
+  assert.equal(movieHero.artwork.posterUrl, undefined);
+  assert.equal(heroArtworkTreatment(movieHero.artwork, true), 'colour');
+
+  const epHero = homeFocusCandidate(generatedEpisode, env);
+  assert.equal(epHero.artwork.backdropUrl, undefined);
+  assert.equal(epHero.artwork.posterUrl, undefined);
+  assert.equal(heroArtworkTreatment(epHero.artwork, true), 'colour');
+
+  // Discover hero skips generated placeholders and prefers entries with real artwork.
+  const discover = selectDiscoverHero(
+    [{id: 'recently_added', heading: {key: 'library.landing.recently_added', fallback: 'Recently Added'}, entries: [generatedMovie, realMovie]} as any],
+    'movies',
+    env,
+    defaultI18n.t,
+  );
+  assert.equal(discover?.id, 'm-2');
+  assert.equal(discover?.artwork.posterUrl, '/v1/images/real-poster');
+
+  // When every entry only has generated placeholder art, Discover hero falls back to default Portico backdrop ('colour').
+  const discoverGeneratedOnly = selectDiscoverHero(
+    [{id: 'recently_added', heading: {key: 'library.landing.recently_added', fallback: 'Recently Added'}, entries: [generatedMovie]} as any],
+    'movies',
+    env,
+    defaultI18n.t,
+  );
+  assert.equal(discoverGeneratedOnly?.artwork.backdropUrl, undefined);
+  assert.equal(discoverGeneratedOnly?.artwork.posterUrl, undefined);
+  assert.equal(heroArtworkTreatment(discoverGeneratedOnly!.artwork, true), 'colour');
 });

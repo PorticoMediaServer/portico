@@ -1,5 +1,6 @@
 import {useLayoutEffect, useRef} from 'react';
 import {defaultI18n} from '@i18n';
+import {realBackdropArt} from '@core/image-meta.ts';
 import {playbackIdentity, type TextEnvironment} from '@core/presentation/kit-model/index.ts';
 import type {WebPlaybackStartDisplay, WebPlaybackStarting} from '../../platform/playback/types';
 import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
@@ -13,7 +14,7 @@ export {startsInPlayer} from './start-display';
 
 /** The title's picture behind a start or its failure: the backdrop, else the poster, dimmed. */
 export function StartPicture({display, artwork}: {display: WebPlaybackStartDisplay; artwork: ShellArtwork}) {
-  const source = display.backdropUrl ?? display.posterUrl;
+  const source = realBackdropArt(display, {includeStill: false});
   const pixels = Math.min(1920, Math.round((globalThis.innerWidth || 1280) * artworkDpr()));
   return <div className={styles.picture} aria-hidden="true">
     {source && <Artwork source={artwork.foreground(source, pixels, 16 / 9, {group: 'playback', priority: 'high'})} alt="" width="100%" height="100%"/>}

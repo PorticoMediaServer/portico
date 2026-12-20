@@ -1,4 +1,5 @@
 import type {DetailProjection} from '@core/detail.ts';
+import {realArtworkUrl} from '@core/image-meta.ts';
 import type {ArtworkSource} from '../../kit/artwork/types';
 import type {WatchCollectionNext} from './collection-next';
 
@@ -41,7 +42,8 @@ export function watchEndCard(data: DetailProjection | undefined, poster: (entry:
     if (related.length === 12) break;
   }
   const canRate = data.actions.some(action => action.enabled && action.id === 'rating'), genres = data.metadata.genres.map(genre => genre.name).filter(Boolean);
-  const backdropArt = data.item.backdropUrl && backdrop ? backdrop(data.item.backdropUrl) : undefined;
+  const backdropUrl = realArtworkUrl(data.item, 'backdrop');
+  const backdropArt = backdropUrl && backdrop ? backdrop(backdropUrl) : undefined;
   return Object.freeze({
     title: data.item.title,
     ...(typeof data.item.year === 'number' ? {year: data.item.year} : {}),

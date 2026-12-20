@@ -2,6 +2,7 @@ import {refreshCatalogueMetadata} from '@core/query/catalogue-actions.ts';
 import {t, locale, environment as env} from './text';
 import {cloneElement, useId, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject} from 'react';
 import type {DetailProjection} from '@core/detail.ts';
+import {realArtworkUrl, realBackdropArt} from '@core/image-meta.ts';
 import type {ContentEntry} from '@core/library-content.ts';
 import type {DownloadOptionsView} from '@core/downloads.ts';
 import type {BrowserDownloadTarget} from '../../platform/browser-download';
@@ -180,7 +181,7 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
   const phone = width < 1024;
   // Up to 1024 the year and genres lead (phone-detail d1), as the page had them.
   const parts = phone ? [...all.filter(part => part.id === 'year' || part.id === 'genres'), ...all.filter(part => part.id !== 'year' && part.id !== 'genres')] : all;
-  const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, 1920, 16 / 9, {priority: 'high', tier: 'large'});
+  const picture = realArtworkUrl(item, 'still') ?? realArtworkUrl(item, 'backdrop') ?? realArtworkUrl(item, 'poster'), foreground = art.foreground(picture, 1920, 16 / 9, {priority: 'high', tier: 'large'});
   const logo = item.logoUrl ? art.foreground(item.logoUrl, 500, 3, {priority: 'high', tier: 'small'}) : undefined;
   return <TitleFrame
     art={showBackdrops && <TitleArtwork key={phone ? 'phone' : 'desktop'} artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(picture)} foreground={foreground} />}
@@ -196,7 +197,8 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
   const [copyNode, setCopyNode] = useState<HTMLDivElement | null>(null);
   const {reduced} = useLayoutMotion();
   // The route owner supplies the one claim; nothing is taken during render.
-  const foreground = art.foreground(item.backdropUrl ?? item.posterUrl, 1920, 16 / 9, {priority: 'high', tier: 'large'});
+  const picture = realBackdropArt(item, {includeStill: false});
+  const foreground = art.foreground(picture, 1920, 16 / 9, {priority: 'high', tier: 'large'});
 
   useTitleCopyEntrance(copyNode, item.id, reduced, !!artworkClaim);
   const directed = metadata.credits.filter(credit => credit.role.toLowerCase() === 'director');
@@ -207,7 +209,7 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
     const phoneParts = [...parts.filter(part => part.id === 'year' || part.id === 'genres'), ...parts.filter(part => part.id !== 'year' && part.id !== 'genres')];
     return <header className={styles.phoneHero}>
       <div className={styles.phonePicture}>
-        {showBackdrops && <TitleArtwork key="phone" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.phoneHeroArt} treatment="phone" fetchPriority="high" source={art.ambient(item.backdropUrl ?? item.posterUrl)} foreground={foreground} position="22% 30%" />}
+        {showBackdrops && <TitleArtwork key="phone" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.phoneHeroArt} treatment="phone" fetchPriority="high" source={art.ambient(picture)} foreground={foreground} position="22% 30%" />}
         <div className={styles.phoneCopy} ref={setCopyNode}><Lockup title={item.title} long platform="phone-web" /><TitleFactsLine parts={phoneParts} genres={genres} /></div>
       </div>
       <TitleActions binding={binding} data={data} />
@@ -215,7 +217,7 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
     </header>;
   }
   return <header className={styles.hero}>
-    {showBackdrops && <TitleArtwork key="desktop" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.heroArt} treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(item.backdropUrl ?? item.posterUrl)} foreground={foreground} />}
+    {showBackdrops && <TitleArtwork key="desktop" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.heroArt} treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(picture)} foreground={foreground} />}
     <div className={styles.copy} ref={setCopyNode}>
       {data.collections?.[0] && <CollectionLink collection={data.collections[0]} onOpen={() => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.openEntry({id: data.collections![0].id, libraryId: data.scope.libraryId, kind: 'collection', title: data.collections![0].name, navigation: {view: 'collection', entityId: data.collections![0].id}}); })} />}
       <Lockup title={item.title} platform={phone ? 'phone-web' : 'desktop'} />

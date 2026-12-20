@@ -104,6 +104,27 @@ function pick(images as dynamic, names as object) as string
     return ""
 end function
 
+' Reports whether the server marked this artwork role as a generated editorial placeholder card.
+function isGeneratedArt(item as dynamic, role as string) as boolean
+    if item = invalid or item.imageMeta = invalid then return false
+    meta = item.imageMeta[role]
+    if meta <> invalid and meta.generated = true then return true
+    if role = "still"
+        thumbMeta = item.imageMeta["thumb"]
+        if thumbMeta <> invalid and thumbMeta.generated = true then return true
+    end if
+    return false
+end function
+
+' Picks the first real (non-generated) artwork path from item.images in role order.
+function pickReal(item as dynamic, names as object) as string
+    if item = invalid or item.images = invalid then return ""
+    for each name in names
+        if item.images[name] <> invalid and not isGeneratedArt(item, name) then return item.images[name]
+    end for
+    return ""
+end function
+
 ' The picture path for a card of the given shape.
 function cardArt(item as object, shape as string) as string
     if shape = "landscape" and not isCover(item.kind) then return pick(item.images, ["still", "backdrop", "thumb", "poster"])
@@ -147,17 +168,19 @@ function oneParagraph(text as string) as string
     return createObject("roRegex", "\s*[\r\n]+\s*", "").replaceAll(text, " ")
 end function
 
-' The art a page stands on: the title's backdrop; with only a poster, "poster|<path>" (or
-' "square|<path>" for a square cover such as an audiobook or album); with no picture at all,
-' "cover|<n>", its generated cover's tint.
+' The art a page stands on: the title's real backdrop; with only a real poster, "poster|<path>"
+' (or "square|<path>" for a square cover such as an audiobook or album); when the server only
+' supplied a generated placeholder card, "" for Portico's clean default backdrop; with no picture
+' at all, "cover|<n>", its generated cover's tint.
 function pageArt(item as object) as string
-    art = pick(item.images, ["backdrop", "still", "thumb"])
+    art = pickReal(item, ["backdrop", "still", "thumb"])
     if art <> "" then return art
-    poster = pick(item.images, ["poster", "cover"])
+    poster = pickReal(item, ["poster", "cover"])
     if poster <> ""
         if isCover(item.kind) then return "square|" + poster
         return "poster|" + poster
     end if
+    if pick(item.images, ["backdrop", "still", "thumb", "poster", "cover"]) <> "" then return ""
     title = item.title
     if item.kind = "episode" and item.rootTitle <> invalid then title = item.rootTitle
     return "cover|" + coverTint(title).toStr()
