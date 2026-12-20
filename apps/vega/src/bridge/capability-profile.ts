@@ -21,6 +21,30 @@ export type VegaFacts = Readonly<{model?: string; osVersion?: string; deviceName
 export const vegaAudioDecode: readonly AudioDecodeCapability[] = Object.freeze([]);
 
 const HDR_VIDEO_CODECS = new Set(['hevc', 'av1', 'vp9']);
+const VEGA_FRAME_RATE_MODES: readonly ('constant' | 'variable')[] = ['constant', 'variable'];
+export const VEGA_FALLBACK_OS_VERSION = 'vega';
+
+/** Normalizes a Vega OS/build version string, falling back cleanly rather than emitting `""`. */
+export function normalizeVegaOsVersion(raw: unknown): string {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return String(raw);
+  if (typeof raw !== 'string') return VEGA_FALLBACK_OS_VERSION;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64 || trimmed.toLowerCase() === 'unknown') return VEGA_FALLBACK_OS_VERSION;
+  return trimmed;
+}
+
+function normalizeVegaVideoCodec(codec: ClientVideoCodec): ClientVideoCodec {
+  const frameRateModes = codec.frameRateModes?.length ? codec.frameRateModes : [...VEGA_FRAME_RATE_MODES];
+  if (codec.codec === 'h264' && codec.bitDepths?.includes(10)) {
+    const hasProbedTenBitLimit = codec.evidence === 'probed'
+      && !!codec.limits?.some(limit => limit.bitDepths?.includes(10));
+    if (!hasProbedTenBitLimit) {
+      const eightBit = codec.bitDepths.filter(depth => depth !== 10);
+      return {...codec, bitDepths: eightBit.length ? eightBit : [8], frameRateModes};
+    }
+  }
+  return {...codec, frameRateModes};
+}
 
 /**
  * Conservative unprobed Vega fallback floor: 1080p60 8-bit SDR H.264/HEVC over fMP4 HLS with
@@ -38,6 +62,7 @@ function vegaFallbackEngine(table: EngineCapabilities): EngineCapabilities {
       maxWidth: 1920,
       maxHeight: 1080,
       maxFrameRate: 60,
+      frameRateModes: [...VEGA_FRAME_RATE_MODES],
       dynamicRanges: ['sdr'],
       evidence: 'declared',
     },
@@ -50,6 +75,7 @@ function vegaFallbackEngine(table: EngineCapabilities): EngineCapabilities {
       maxWidth: 1920,
       maxHeight: 1080,
       maxFrameRate: 60,
+      frameRateModes: [...VEGA_FRAME_RATE_MODES],
       dynamicRanges: ['sdr'],
       evidence: 'declared',
     },
@@ -124,7 +150,8 @@ function vegaDocument(
   const model = typeof facts?.model === 'string' ? facts.model.trim() : '';
   // A missing platform answer is not a model name. Keep the actual system value only.
   const observedModel = model && model.length <= 64 && model.toLowerCase() !== 'unknown' ? model : undefined;
-  const declared = vegaDeclaredProfile({osVersion: facts?.osVersion, model: observedModel});
+  const osVersion = normalizeVegaOsVersion(facts?.osVersion);
+  const declared = vegaDeclaredProfile({osVersion, model: observedModel});
   if (facts?.appVersion) declared.client.appVersion = facts.appVersion;
   const fallback = vegaFallbackEngine(declared.engines.native);
   const asked = probed?.engines.native;
@@ -133,6 +160,7 @@ function vegaDocument(
         ...asked,
         name: fallback.name,
         evidence: 'probed',
+        video: asked.video?.map(normalizeVegaVideoCodec),
         transports: (asked.transports ?? []).filter(transport => transport.transport !== 'direct'),
         subtitleRendering: ['text'],
         toneMapsHdr: false,

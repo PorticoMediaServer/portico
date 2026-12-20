@@ -1,6 +1,6 @@
 import React, {useEffect, useState, useSyncExternalStore} from 'react';
 import {TVControlLabel} from './TVControlLabel';
-import {Text, View} from 'react-native';
+import {Platform, Text, View} from 'react-native';
 import {GestureDetector} from 'react-native-gesture-handler';
 import Animated, {cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import type {PlaybackFence, SegmentMarker} from '../../../../../packages/player-core/src';
@@ -512,13 +512,40 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
         <View testID="watch-skip-prompt" style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.controlGap}}>{skipNodes}</View>
       </FocusRegion>
     </Animated.View>;
+    const surfaceEnabled = !visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen;
+    const isKepler = (Platform?.OS as string | undefined) === 'kepler';
+    const transportOrder: string[] = [];
+    if (linear) {
+      if (props.onGuide) transportOrder.push('watch-guide');
+    } else if (fence.kind === 'queue' && fence.showId) {
+      transportOrder.push('watch-option-episodes');
+    }
+    if (source.playback.phase !== 'error') {
+      if (fence.kind === 'channel') {
+        if (liveCurrent && liveGuide.previous) transportOrder.push('watch-channel-down');
+      } else if (queue && source.capabilities.previous) {
+        transportOrder.push('watch-previous');
+      }
+      if (source.capabilities.seek) transportOrder.push('watch-skip-back');
+      if (source.capabilities.play || source.capabilities.pause) transportOrder.push('watch-toggle');
+      if (source.capabilities.seek) transportOrder.push('watch-skip-forward');
+      if (fence.kind === 'channel') {
+        if (liveCurrent && liveGuide.next) transportOrder.push('watch-channel-up');
+      } else if (queue && source.capabilities.next) {
+        transportOrder.push('watch-next');
+      }
+    }
+    if (source.capabilities.subtitleTrack) transportOrder.push('watch-option-subtitles');
+    if (source.capabilities.audioTrack && audioTracks > 1) transportOrder.push('watch-option-audio');
+    transportOrder.push('watch-option-quality', 'watch-options');
+    if (pipOffered) transportOrder.push('watch-pip');
     return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted}
       importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
-      <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
-      preferredFocus={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen && !promptEntry} focusable={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>}
+      <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" enabled={isKepler ? surfaceEnabled : true} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
+      preferredFocus={surfaceEnabled && !promptEntry} focusable={surfaceEnabled} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>}
         focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport', enabled: controlsEnabled},
-          transport: {id: 'watch-transport', orientation: 'horizontal', entry: barEntry, enabled: controlsEnabled, stops: {down: true},
+          transport: {id: 'watch-transport', orientation: 'horizontal', ...(isKepler ? {order: transportOrder} : {}), entry: barEntry, enabled: controlsEnabled, stops: {down: true},
             edges: {up: barUp ? 'watch-failed' : liveEdgeAction ? 'watch-live-edge' : 'watch-seek-region', right: promptEntry ? 'watch-skip' : undefined}}}}
         scrubber={seek} scrubbing={held} markers={markers} hints={hints}
         times={{position: liveTime(tvChromeVisible, pos => clockText(pos) ?? ''),

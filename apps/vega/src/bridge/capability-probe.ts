@@ -2,7 +2,75 @@ import {MediaSource, decodingInfo} from '@amazon-devices/react-native-w3cmedia';
 import {capabilityDocumentProblem, probeWebProfile, type CapabilityDocument, type DecodingAnswer, type VideoDecodingQuestion} from '../../../../packages/client-core/src/client-profile';
 import {trace} from '../debug';
 import {boundedVegaProbe, probeVegaOutputs, yieldProbeSlice, type OutputProbeOptions} from './capability-output';
+import {normalizeVegaOsVersion, VEGA_FALLBACK_OS_VERSION} from './capability-profile';
 import {readRecord, writeRecord} from './storage';
+
+export type VegaSystemInfoLike = Readonly<{
+  getOperatingSystemInfo?: () => {
+    getVersion?: () => Promise<unknown>;
+    getBuildInfo?: () => {
+      getId?: () => Promise<unknown>;
+      getDisplayName?: () => Promise<unknown>;
+    } | null | undefined;
+  } | null | undefined;
+}>;
+
+export type VegaOsVersionSources = Readonly<{
+  getSystemInfo?: () => VegaSystemInfoLike | null | undefined;
+  deviceInfo?: {
+    getSystemVersion?: () => unknown;
+    getBuildIdSync?: () => unknown;
+    getBuildId?: () => unknown;
+  };
+  platformConstants?: {Release?: unknown};
+  platformVersion?: unknown;
+}>;
+
+const usableOsVersion = (value: unknown): string => {
+  const normalized = normalizeVegaOsVersion(value);
+  return normalized === VEGA_FALLBACK_OS_VERSION ? '' : normalized;
+};
+
+/**
+ * Resolves the real Vega OS/build version from `@amazon-devices/kepler-system-info` and
+ * `DeviceInfo` with bounded timeouts, falling back cleanly rather than returning `""`.
+ */
+export async function resolveVegaOsVersion(sources?: VegaOsVersionSources): Promise<string> {
+  try {
+    const osInfo = sources?.getSystemInfo?.()?.getOperatingSystemInfo?.();
+    if (osInfo) {
+      const version = typeof osInfo.getVersion === 'function'
+        ? usableOsVersion(await boundedVegaProbe(Promise.resolve(osInfo.getVersion()), 500))
+        : '';
+      const buildInfo = typeof osInfo.getBuildInfo === 'function' ? osInfo.getBuildInfo() : null;
+      const buildId = typeof buildInfo?.getId === 'function'
+        ? usableOsVersion(await boundedVegaProbe(Promise.resolve(buildInfo.getId()), 500))
+        : '';
+      if (version && buildId && !version.includes(buildId)) {
+        const combined = usableOsVersion(`${version} (${buildId})`);
+        if (combined) return combined;
+      }
+      if (version) return version;
+      if (typeof buildInfo?.getDisplayName === 'function') {
+        const display = usableOsVersion(await boundedVegaProbe(Promise.resolve(buildInfo.getDisplayName()), 500));
+        if (display) return display;
+      }
+      if (buildId) return buildId;
+    }
+  } catch { /* optional Kepler system-info module */ }
+  const deviceInfo = sources?.deviceInfo;
+  for (const read of [deviceInfo?.getSystemVersion, deviceInfo?.getBuildIdSync, deviceInfo?.getBuildId]) {
+    if (typeof read !== 'function') continue;
+    try {
+      const value = await boundedVegaProbe(Promise.resolve(read.call(deviceInfo)), 500);
+      const candidate = usableOsVersion(value);
+      if (candidate) return candidate;
+    } catch { /* optional SDK call */ }
+  }
+  return usableOsVersion(sources?.platformConstants?.Release)
+    || usableOsVersion(sources?.platformVersion)
+    || VEGA_FALLBACK_OS_VERSION;
+}
 
 /**
  * Probes Vega OS hardware media decoders via `@amazon-devices/react-native-w3cmedia`.
@@ -18,8 +86,17 @@ import {readRecord, writeRecord} from './storage';
  */
 const H264 = 'video/mp4; codecs="avc1.640028"';
 const CAPABILITY_CACHE_ACCOUNT = 'probed-v1';
-const CAPABILITY_CACHE_SCHEMA = 1;
+const CAPABILITY_CACHE_SCHEMA = 2;
 const CACHE_HYDRATE_TIMEOUT_MS = 250;
+const H264_HIGH10_PATTERN = /\bavc1\.6e[0-9a-f]{4}\b/i;
+
+/**
+ * Vega `w3cmedia` falsely answers `MediaSource.isTypeSupported` true for H.264 High 10
+ * (`avc1.6e0028`) even though Fire TV Stick HD hardware H.264 decoders are strictly 8-bit.
+ */
+export function isH264TenBitCodec(contentType: string): boolean {
+  return H264_HIGH10_PATTERN.test(contentType);
+}
 
 export type CapabilityCacheKey = Readonly<{osVersion: string; appVersion: string}>;
 export type CapabilityProfileCache = Readonly<{
@@ -312,7 +389,7 @@ export function probeVegaPlayer(
   asked ??= (async () => {
     try {
       const supportCache = new Map<string, boolean>();
-      const cachedSupports = (type: string) => supports(type, supportCache);
+      const cachedSupports = (type: string) => (isH264TenBitCodec(type) ? false : supports(type, supportCache));
       await yieldSlice();
       if (!cachedSupports(H264)) { trace('capability probe: the device did not answer; using the declared floor'); return null; }
       const askDecoding = (question: VideoDecodingQuestion) => decoding(question, yieldSlice);

@@ -82,13 +82,14 @@ export function syncKeplerNextFocus(
   desired: NextFocusMap,
   applied: NextFocusMap,
   manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
+  force = false,
 ): void {
   const fromTag = resolveKeplerTag(node);
   if (fromTag === null || !manager) return;
   for (const direction of NEXT_FOCUS_DIRECTIONS) {
     const raw = desired[direction];
     const nextTag = typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
-    if (applied[direction] === nextTag) continue;
+    if (!force && applied[direction] === nextTag) continue;
     if (nextTag !== undefined) {
       if (typeof manager.setNextFocus === 'function') {
         try {
@@ -144,14 +145,17 @@ export function blurHostIfFocused(
   } catch { /* focus manager unavailable or view already gone */ }
 }
 
-/**
- * Moves native focus to `node` on Kepler. Fabric's `Commands.requestTVFocus` alone is dropped
- * after native `<Modal>` teardown or across rail/content handoffs; calling `FocusManager.focus(tag)`
- * directly targets Volta's native focus manager while preserving `requestTVFocus` as a fallback.
- * Never re-enters a wrapped `Pressable` `requestTVFocus` when `fallbackRequest` is omitted.
- */
-export function focusHost(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): void {
-  if (!node) return;
+const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260];
+let cancelPendingFocusConfirm: (() => void) | undefined;
+
+function cancelFocusConfirm(): void {
+  const cancel = cancelPendingFocusConfirm;
+  cancelPendingFocusConfirm = undefined;
+  cancel?.();
+}
+
+function invokeHostFocus(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): number | null {
+  if (!node) return null;
   const tag = resolveKeplerTag(node);
   if (tag !== null && typeof manager?.focus === 'function') {
     try { manager.focus(tag); } catch { /* fall through to command fallback */ }
@@ -162,6 +166,63 @@ export function focusHost(node: unknown, fallbackRequest?: () => void, manager: 
   if (typeof request === 'function') {
     try { request.call(node); } catch { /* host may have unmounted */ }
   }
+  return tag;
+}
+
+/**
+ * Moves native focus to `node` on Kepler. Fabric's `Commands.requestTVFocus` alone is dropped
+ * after native `<Modal>` teardown or across rail/content handoffs; calling `FocusManager.focus(tag)`
+ * directly targets Volta's native focus manager while preserving `requestTVFocus` as a fallback.
+ * Never re-enters a wrapped `Pressable` `requestTVFocus` when `fallbackRequest` is omitted.
+ */
+export function focusHost(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): void {
+  cancelFocusConfirm();
+  invokeHostFocus(node, fallbackRequest, manager);
+}
+
+/**
+ * Moves native focus to `node` and confirms via `FocusManager.getFocused()` with bounded retries
+ * when Volta has not yet committed `focusable: false -> true` (e.g., player controls rising or a
+ * `CoveredLayer` uncovering after Back). Stops immediately once focus lands or a newer request runs.
+ */
+export function focusHostWithRetry(
+  node: unknown,
+  fallbackRequest?: () => void,
+  manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
+  delays: readonly number[] = FOCUS_CONFIRM_DELAYS,
+  isAlive: () => boolean = () => true,
+): () => void {
+  cancelFocusConfirm();
+  const tag = invokeHostFocus(node, fallbackRequest, manager);
+  if (tag === null || typeof manager?.getFocused !== 'function' || delays.length === 0) return () => {};
+  try { if (manager.getFocused() === tag) return () => {}; } catch { return () => {}; }
+  let stopped = false;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    for (const timer of timers) clearTimeout(timer);
+    if (cancelPendingFocusConfirm === stop) cancelPendingFocusConfirm = undefined;
+  };
+  cancelPendingFocusConfirm = stop;
+  for (const delay of delays) {
+    const timer = setTimeout(() => {
+      if (stopped) return;
+      if (!isAlive()) { stop(); return; }
+      let focusedTag: number | undefined;
+      try { focusedTag = manager.getFocused?.(); } catch { stop(); return; }
+      if (focusedTag === tag) { stop(); return; }
+      if (focusedTag !== undefined && holderLive()) {
+        const holderTag = resolveKeplerTag(holder?.node());
+        if (holderTag !== null && holderTag === focusedTag) { stop(); return; }
+      }
+      invokeHostFocus(node, fallbackRequest, manager);
+      try { if (manager.getFocused?.() === tag) stop(); } catch { /* ignore */ }
+    }, delay);
+    (timer as {unref?: () => void}).unref?.();
+    timers.push(timer);
+  }
+  return stop;
 }
 
 /**
@@ -187,6 +248,9 @@ const ScopeContext = createContext<Scope | null>(null);
 let holder: Member | null = null;
 const watchers = new Set<() => void>();
 const modalWatchers = new Set<() => void>();
+const liveMembers = new Set<Member>();
+const recentMembers: Member[] = [];
+const frontClaimers = new Set<() => boolean>();
 
 function hold(member: Member | null): void {
   if (holder === member) return;
@@ -197,6 +261,65 @@ function hold(member: Member | null): void {
 export const focusHolder = (): Member | null => holder;
 
 const holderLive = (): boolean => !!holder && holder.open && holder.live && !!holder.node();
+
+/** Picks the best currently reachable mounted member when native focus is nowhere. */
+function bestLiveMember(): Member | undefined {
+  for (const member of liveMembers) {
+    if (member.prefers && member.open && member.live && member.node()) return member;
+  }
+  for (const member of recentMembers) {
+    if (liveMembers.has(member) && member.open && member.live && member.node()) return member;
+  }
+  for (const member of liveMembers) {
+    if (member.open && member.live && member.node()) return member;
+  }
+  return undefined;
+}
+
+/**
+ * Recovers lost native focus on Kepler when Volta cleared focus (`Clear the focus from the
+ * renderObject, as it is no longer focusable`) and `FocusManager.getFocused()` is `undefined`.
+ * Returns `false` immediately when native focus is still present or the keyboard owns input.
+ */
+export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): boolean {
+  if (keyboardHasBack()) return false;
+  if (typeof manager?.getFocused === 'function') {
+    try {
+      if (manager.getFocused() !== undefined) return false;
+    } catch { /* fall through */ }
+  }
+  hold(null);
+  let claimed = false;
+  for (const reclaim of [...frontClaimers]) {
+    if (reclaim()) claimed = true;
+  }
+  if (!claimed) {
+    const fallback = bestLiveMember();
+    if (!fallback) return false;
+    focusHostWithRetry(fallback.node(), undefined, manager, FOCUS_CONFIRM_DELAYS, () => fallback.open && fallback.live && !!fallback.node());
+    return true;
+  }
+  return true;
+}
+
+/** Registers a live member for focus-loss recovery tests/lifecycle. */
+export function registerLiveMember(member: Member): () => void {
+  liveMembers.add(member);
+  return () => {
+    liveMembers.delete(member);
+    const idx = recentMembers.indexOf(member);
+    if (idx >= 0) recentMembers.splice(idx, 1);
+  };
+}
+
+/** Resets global focus recovery tracking (for deterministic unit tests). */
+export function resetFocusRecoveryState(): void {
+  cancelFocusConfirm();
+  holder = null;
+  liveMembers.clear();
+  recentMembers.length = 0;
+  frontClaimers.clear();
+}
 
 /**
  * Blurs any currently focused native view before a `<Modal>` tears down its `RCTModalHostView`.
@@ -224,9 +347,11 @@ export function useGuides(): {join(member: Member): () => void; detached(member:
   return useMemo(() => ({
     join(member) {
       member.live = true;
+      liveMembers.add(member);
       for (let around = scope; around; around = around.parent) around.add(member);
       return () => {
         member.live = false;
+        liveMembers.delete(member);
         for (let around = scope; around; around = around.parent) around.remove(member);
         // Out of reach, it has lost focus for good.
         if (holder === member) hold(null);
@@ -234,6 +359,9 @@ export function useGuides(): {join(member: Member): () => void; detached(member:
     },
     detached(member) {
       member.live = false;
+      liveMembers.delete(member);
+      const idx = recentMembers.indexOf(member);
+      if (idx >= 0) recentMembers.splice(idx, 1);
       for (let around = scope; around; around = around.parent) around.detached(member);
       if (holder === member) hold(null);
     },
@@ -241,6 +369,12 @@ export function useGuides(): {join(member: Member): () => void; detached(member:
       // A screen being covered loses its controls one after another, and focus runs along them
       // on its way out: that is not the viewer choosing them.
       if (!member.open) return;
+      if (recentMembers[0] !== member) {
+        const idx = recentMembers.indexOf(member);
+        if (idx > 0) recentMembers.splice(idx, 1);
+        recentMembers.unshift(member);
+        if (recentMembers.length > HISTORY) recentMembers.length = HISTORY;
+      }
       hold(member);
       for (let around = scope; around; around = around.parent) around.focused(member);
     },
@@ -358,6 +492,12 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   state.current.front = front;
   state.current.reachable = reachable;
   const inner = useRef(0);
+  const announcedFront = useRef(false);
+  const syncParentFront = useCallback((active: boolean) => {
+    if (announcedFront.current === active) return;
+    announcedFront.current = active;
+    for (let around = parent; around; around = around.parent) around.fronts(active ? 1 : -1);
+  }, [parent]);
   const seeking = useRef<(() => void) | undefined>(undefined);
   const pending = useRef(false);
   const choosePending = useRef(false);
@@ -384,6 +524,18 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     pending.current = true;
     void Promise.resolve().then(decide);
   }, [decide]);
+  const reclaimNow = useCallback((): boolean => {
+    if (!state.current.mounted || !state.current.front || inner.current > 0 || keyboardHasBack()) return false;
+    const intended = chosen();
+    if (!intended) return false;
+    if (seeking.current) {
+      seeking.current();
+      seeking.current = undefined;
+    }
+    focusHostWithRetry(intended.node(), undefined, undefined, FOCUS_CONFIRM_DELAYS, () => intended.open && intended.live && !!intended.node());
+    claim();
+    return true;
+  }, [chosen, claim]);
   const claimIfLost = useCallback(() => {
     if (!holderLive()) claim();
   }, [claim]);
@@ -416,11 +568,13 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
       add(member) {
         const first = members.current.size === 0;
         members.current.add(member);
+        if (first && state.current.front) syncParentFront(true);
         scheduleChoose();
         if (first || !holder) claim();
       },
       remove(member) {
         members.current.delete(member);
+        if (members.current.size === 0) syncParentFront(false);
         if (!member.node()) {
           const idx = history.current.indexOf(member);
           if (idx >= 0) history.current.splice(idx, 1);
@@ -429,6 +583,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
       },
       detached(member) {
         members.current.delete(member);
+        if (members.current.size === 0) syncParentFront(false);
         const idx = history.current.indexOf(member);
         if (idx >= 0) history.current.splice(idx, 1);
         if (destinationMember.current === member) {
@@ -458,19 +613,21 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   }, [parent, scheduleChoose, claim]);
   useEffect(() => {
     if (!front) return;
-    for (let around = parent; around; around = around.parent) around.fronts(1);
+    if (members.current.size > 0) syncParentFront(true);
     claim();
     // The screen that was in front may still hold focus until it has gone.
     watchers.add(claimIfLost);
     modalWatchers.add(reclaimAfterModal);
+    frontClaimers.add(reclaimNow);
     return () => {
       watchers.delete(claimIfLost);
       modalWatchers.delete(reclaimAfterModal);
-      for (let around = parent; around; around = around.parent) around.fronts(-1);
+      frontClaimers.delete(reclaimNow);
+      syncParentFront(false);
       seeking.current?.();
       seeking.current = undefined;
     };
-  }, [front, parent, claim, claimIfLost, reclaimAfterModal]);
+  }, [front, syncParentFront, claim, claimIfLost, reclaimAfterModal, reclaimNow]);
   useEffect(() => () => {
     state.current.mounted = false;
     members.current.clear();
