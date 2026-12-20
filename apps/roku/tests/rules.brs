@@ -105,6 +105,12 @@ sub main()
         episodeCode({dateBased: true, parentIndex: 2026, index: 326}),
         episodeCode({parentIndex: 0, index: 0})
     ], ["S1 E3", "", "Nov 22, 2026", "Nov 22, 2026", "", ""])
+    same("episodeCard dateBased", [
+        episodeCard({id: "e1", kind: "episode", title: "Morning Tide 2026-11-12 04.00", dateBased: true, releaseDate: "2026-11-12", parentIndex: 2026, index: 316, durationMs: 60000, state: {watched: true}}, false).sub,
+        episodeCard({id: "e2", kind: "episode", title: "Nov 12, 2026", dateBased: true, releaseDate: "2026-11-12", index: 316, durationMs: 60000}, false).sub,
+        episodeCard({id: "e3", kind: "episode", title: "Morning Tide Special", dateBased: true, index: 316, durationMs: 60000}, false).sub,
+        episodeCard({id: "e4", kind: "episode", title: "Pilot", index: 1, durationMs: 2400000}, false).sub
+    ], ["Nov 12, 2026", "", "", "Episode 1"])
     same("time left", [timeLeftText({durationMs: 7200000, state: {positionMs: 3360000}}), timeLeftText({durationMs: 7200000, state: {}})], ["1 h 4 min left", ""])
     ' a time of day by the TV's own clock: the seconds that read 4:02 PM, 12:30 AM, noon and 9:45 AM there
     clock = createObject("roDateTime")

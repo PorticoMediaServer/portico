@@ -54,6 +54,20 @@ sub main()
     onDetail(oldEv)
     check("older server without embedded seasons falls back cleanly to /v1/items?parent=", m.apiCalls.count() = 2 and m.apiCalls[1] = "/v1/items?parent=show-old&limit=100")
 
+    ' 3. Date-based episode (e.g. Morning Tide) does not duplicate its date in describe()
+    setupShow("show-daily")
+    m.list = [{id: "s2026", kind: "season", index: 2026, title: "Season 2026", counts: {leaves: 1, unwatchedLeaves: 0}}]
+    m.seasons.index = 0
+    m.shown = "s2026"
+    m.inRow = true
+    m.loaded["s2026"] = [{
+        id: "ep-mt", kind: "episode", title: "Morning Tide 2026-11-12 04.00",
+        dateBased: true, releaseDate: "2026-11-12", parentIndex: 2026, index: 316,
+        durationMs: 60000, state: {watched: true}
+    }]
+    describe()
+    check("dateBased episode in ShowScreen.describe shows short date once without duplicating full date", m.bandCode.text = "Nov 12, 2026" and m.bandFacts.text = "1 min")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

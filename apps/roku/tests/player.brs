@@ -18,36 +18,44 @@ sub main()
     check("fontFor caches and returns the same Font node for a role", f1.isSameNode(f2))
     check("fontFor returns a distinct Font node for a different role", not f1.isSameNode(f3))
 
-    ' P0 #5c / R-1 (D11): scoped globalCaptionMode activation on explicit subtitle selection + restore on Off / exit
+    ' P0 #5c / R-1 (D11) / Wave 4 P1-D(b): scoped globalCaptionMode activation for any active text subtitle
+    ' (default, preferred, remembered, or picked here) + suppressCaptions & restore on Off / Finished / exit
     m.global = {origin: "http://home.example"}
     m.priorCaptionMode = invalid
     m.captionModeOverridden = false
-    m.video = {subtitleTrack: "", globalCaptionMode: "Instant replay", availableSubtitleTracks: [{TrackName: "cc1"}], state: "playing", position: 10.0, duration: 100.0, control: "play", errorCode: 0, errorMsg: ""}
+    m._store = {}
+    m.video = {subtitleTrack: "", globalCaptionMode: "Instant replay", suppressCaptions: false, availableSubtitleTracks: [{TrackName: "cc1"}], state: "playing", position: 10.0, duration: 100.0, control: "play", errorCode: 0, errorMsg: ""}
+    ' Starting with subtitles Off does not touch globalCaptionMode and suppresses native captions
+    drawSubtitle({subtitle: invalid, subtitles: [{trackId: "s1", format: "vtt", url: "/subs/en.vtt"}]}, false)
+    check("drawSubtitle(Off) keeps prior globalCaptionMode and suppresses native captions", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay" and m.video.suppressCaptions = true and m.captionModeOverridden = false)
+    ' Starting/reloading with a default/remembered active text subtitle automatically enters scoped On mode
     pWithSub = {subtitle: {trackId: "s1"}, subtitles: [{trackId: "s1", format: "vtt", url: "/subs/en.vtt"}]}
     drawSubtitle(pWithSub, false)
-    check("drawSubtitle(chosenHere=false) selects subtitleTrack without modifying globalCaptionMode", m.video.subtitleTrack = "http://home.example/subs/en.vtt" and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
-    drawSubtitle(pWithSub, true)
-    check("drawSubtitle(chosenHere=true) saves prior mode and temporarily enables globalCaptionMode=On", m.video.subtitleTrack = "http://home.example/subs/en.vtt" and m.video.globalCaptionMode = "On" and m.priorCaptionMode = "Instant replay" and m.captionModeOverridden = true)
-    drawSubtitle({subtitle: invalid, subtitles: []}, true)
-    check("drawSubtitle(Off, chosenHere=true) clears subtitleTrack and restores prior globalCaptionMode", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
+    check("drawSubtitle(chosenHere=false) with active subtitle enters scoped globalCaptionMode=On and unsuppresses captions", m.video.subtitleTrack = "http://home.example/subs/en.vtt" and m.video.globalCaptionMode = "On" and m.video.suppressCaptions = false and m.priorCaptionMode = "Instant replay" and m.captionModeOverridden = true and storeRead("captionRestore") = "Instant replay")
+    ' Turning subtitles Off clears subtitleTrack, suppresses captions, and restores prior globalCaptionMode
+    drawSubtitle({subtitle: invalid, subtitles: [{trackId: "s1", format: "vtt", url: "/subs/en.vtt"}]}, true)
+    check("drawSubtitle(Off, chosenHere=true) clears subtitleTrack, suppresses captions, and restores prior globalCaptionMode", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false and storeRead("captionRestore") = "")
+    ' Burned-in subtitles do not override globalCaptionMode and keep native captions suppressed
+    drawSubtitle({subtitle: {trackId: "s1", delivery: "burn"}, subtitles: [{trackId: "s1", format: "vtt", url: "/subs/en.vtt"}]}, false)
+    check("drawSubtitle(burn) keeps prior globalCaptionMode and suppresses native captions", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
 
     ' When device starts Off and user picks subtitles then exits via leave() or onCloseNow(), prior Off mode restores
     m.priorCaptionMode = invalid
     m.captionModeOverridden = false
     m.video.globalCaptionMode = "Off"
     drawSubtitle(pWithSub, true)
-    check("explicit subtitle pick from Off enables globalCaptionMode=On", m.video.globalCaptionMode = "On" and m.priorCaptionMode = "Off" and m.captionModeOverridden = true)
+    check("explicit subtitle pick from Off enables globalCaptionMode=On", m.video.globalCaptionMode = "On" and m.video.suppressCaptions = false and m.priorCaptionMode = "Off" and m.captionModeOverridden = true)
     restoreCaptionMode()
     check("restoreCaptionMode restores Off on player exit", m.video.globalCaptionMode = "Off" and m.captionModeOverridden = false)
 
-    ' When device is already On, explicit pick does not mark overridden and Off/exit keeps On
+    ' When device is already On, active subtitle does not mark overridden; Off keeps system On while suppressing captions
     m.priorCaptionMode = invalid
     m.captionModeOverridden = false
     m.video.globalCaptionMode = "On"
     drawSubtitle(pWithSub, true)
-    check("when system caption mode is already On, captionModeOverridden stays false", m.video.globalCaptionMode = "On" and m.captionModeOverridden = false)
+    check("when system caption mode is already On, captionModeOverridden stays false", m.video.globalCaptionMode = "On" and m.video.suppressCaptions = false and m.captionModeOverridden = false)
     drawSubtitle({subtitle: invalid, subtitles: []}, true)
-    check("turning subtitles Off when system was already On keeps globalCaptionMode=On", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "On")
+    check("turning subtitles Off when system was already On keeps globalCaptionMode=On and suppresses captions", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "On")
 
     ' Live TV toggleCaptions temporarily activates On and restores prior mode on Off
     m.priorCaptionMode = invalid
@@ -1022,6 +1030,256 @@ sub main()
     showFinished()
     onFinished({getData: function() as string : return "replay" : end function})
     check("onFinished(replay) clears finBack.art to free texture memory", finNodes.finBack.art = "")
+
+    ' --- Wave 4 P1-A: Stale pre-seek progress suppression & clean EOF reporting ---
+    m.sent = []
+    m._seq = {}
+    m.ended = false
+    m.failed = false
+    m.live = false
+    m.group = invalid
+    m.sheetOpen = true
+    m.controls = {visible: false}
+    m.miniGuide = {visible: false}
+    m.prompt = {visible: false, active: false}
+    m.undo = {visible: false}
+    m.undoRow = {active: false}
+    m.upNext = {visible: false}
+    m.unRow = {active: false}
+    m.finished = {visible: false}
+    m.finRow = {buttons: [], active: false}
+    m.finStars = {visible: false, active: false, stars: 0}
+    m.finRelated = {visible: false, active: false, cards: invalid}
+    m.notice = {visible: false, active: false}
+    m.wait = {visible: false}
+    m.report = {control: "start", duration: 10}
+    m.tick = {control: "start"}
+    m.hide = {control: "stop"}
+    m.settle = {control: "stop"}
+    m.again = {control: "stop"}
+    m.retry = {control: "stop"}
+    m.playedMs = 120000
+    m.clockRunning = false
+    m.hasPlayed = true
+    m.loading = false
+    m.atEof = false
+    m.seekInFlight = false
+    m.seekTarget = -1.0
+    m.seekFrom = 0.0
+    m.seekSettleUntil = 0
+    m.changeInFlight = false
+    m.stoppedForChange = false
+    m.duration = 7665.0
+    m.last = 1853.143
+    m.loadedAt = 0
+    m.pending = 7566.0
+    m.scrub = false
+    m.session = {id: "ses_lala", progressToken: "tok_lala"}
+    m.presentation = {url: "/v1/media/lala/master.m3u8", mode: "transcode", generation: 1}
+    m.video = {state: "playing", position: 1853.143, duration: 7665.0, control: "play", seek: 0.0, content: invalid, errorCode: 0, errorMsg: "", subtitleTrack: "", audioTrack: "", globalCaptionMode: "Instant replay", suppressCaptions: true, availableAudioTracks: [], availableSubtitleTracks: []}
+    m.global = {origin: "http://home.example", looks: {showBackdrops: true}, together: {phase: "idle"}}
+    m.top = {
+        item: {id: "mv_lala", kind: "movie", title: "La La Land", durationMs: 7665000, images: {}},
+        startOver: false, together: false, ready: true, closed: false, menu: invalid,
+        findNode: function(id as string) as dynamic
+            if m._nodes.doesExist(id) then return m._nodes[id]
+            return invalid
+        end function,
+        _nodes: finNodes
+    }
+
+    ' Seeking on a converted stream sends PATCH seek and ZERO stale pre-seek PUT /progress
+    applySeek()
+    check("P1-A converted applySeek sends only PATCH seek (no stale pre-seek PUT /progress)", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.seek.positionMs = 7566000 and m.seekInFlight = true and m.seekTarget = 7566.0)
+    ' Periodic progress timer while seek PATCH is in flight is suppressed
+    sendProgress()
+    check("P1-A sendProgress suppressed while seek PATCH is in flight", m.sent.count() = 1)
+    ' Stale pre-seek onPosition tick must NOT clobber m.last
+    m.video.position = 1854.0
+    onPosition()
+    check("P1-A stale pre-seek onPosition tick does not overwrite m.last", m.last = 7566.0 and m.seekTarget = 7566.0)
+    ' Seek answer arrives; before video jumps, sendProgress reports target seek position (never 1854s)
+    onSeekAnswer(ev({ok: true, data: {id: "ses_lala", presentation: {url: "/v1/media/lala/master.m3u8", mode: "transcode", generation: 1}}}, m.sent[0].ctx))
+    check("P1-A onSeekAnswer clears seekInFlight and applies video.seek", m.seekInFlight = false and m.video.seek = 7566.0 and m.seekTarget = 7566.0)
+    sendProgress()
+    check("P1-A pre-settle sendProgress reports target seek position instead of stale video.position", m.sent.count() = 2 and m.sent[1].method = "PUT" and m.sent[1].body.positionMs = 7566000)
+    ' Video settles near target -> clears m.seekTarget and tracks normal playback
+    m.video.position = 7562.0
+    onPosition()
+    check("P1-A onPosition near seekTarget clears m.seekTarget and updates m.last", m.seekTarget = -1.0 and m.last = 7562.0)
+    ' Advance to natural EOF with caption override active -> showFinished sends clean EOF position and restores caption mode
+    m.priorCaptionMode = "Instant replay"
+    m.captionModeOverridden = true
+    m.video.globalCaptionMode = "On"
+    m.video.position = 7664.0
+    onPosition()
+    m.video.position = 0.0
+    m.video.state = "finished"
+    onVideoState()
+    check("P1-A natural EOF sends clean end-of-item DELETE positionMs=7665000 (not 0 or stale pre-seek) and restores caption mode at Finished", m.sent.count() >= 3 and m.sent[2].method = "DELETE" and m.sent[2].body.positionMs = 7665000 and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false and m.finished.visible = true)
+
+    ' Direct-play applySeek reports target seek positionMs (never stale pre-seek video.position)
+    m.sent = []
+    m.ended = false
+    m.sheetOpen = true
+    m.finished.visible = false
+    m.atEof = false
+    m.seekTarget = -1.0
+    m.seekInFlight = false
+    m.session = {id: "ses_dp"}
+    m.presentation = {url: "/v1/media/dp.mp4", mode: "direct", generation: 1}
+    m.video.state = "playing"
+    m.video.position = 400.0
+    m.duration = 1800.0
+    m.last = 400.0
+    m.pending = 1200.0
+    applySeek()
+    check("P1-A direct-play applySeek reports target seek positionMs=1200000 instead of stale 400000", m.sent.count() = 1 and m.sent[0].method = "PUT" and m.sent[0].body.positionMs = 1200000 and m.video.seek = 1200.0)
+
+    ' --- Wave 4 P1-D (a)/(b)/(c): Subtitle track matching, live in-place switching, default activation, and Off ---
+    m.sent = []
+    m._seq = {}
+    m._store = {}
+    m.ended = false
+    m.live = false
+    m.sheetOpen = true
+    m.priorCaptionMode = "Instant replay"
+    m.captionModeOverridden = false
+    m.global = {origin: "http://home.example"}
+    m.session = {id: "ses_sub", versionId: "v1"}
+    m.options = {
+        versions: [{
+            id: "v1",
+            audio: [{id: "a1", language: "en"}],
+            subtitles: [
+                {id: "sub_en", language: "en", format: "srt"},
+                {id: "sub_fr", language: "fr", format: "srt"},
+                {id: "sub_es", language: "es", format: "srt"}
+            ]
+        }],
+        qualities: [{mode: "original"}, {mode: "fixed", id: "1080p-high"}]
+    }
+    subFiles = [
+        {trackId: "sub_fr", format: "vtt", url: "/v1/media/subtitles/g1/sub_fr/1.vtt"},
+        {trackId: "sub_en", format: "vtt", url: "/v1/media/subtitles/g1/sub_en/1.vtt"},
+        {trackId: "sub_es", format: "vtt", url: "/v1/media/subtitles/g1/sub_es/1.vtt"}
+    ]
+    ' (b) Initial load with remembered/default active subtitle (French) enters scoped On mode & puts active track first
+    m.video = {
+        state: "playing", position: 15.0, duration: 180.0, control: "play", content: invalid,
+        subtitleTrack: "", audioTrack: "", globalCaptionMode: "Instant replay", suppressCaptions: false,
+        availableAudioTracks: [], availableSubtitleTracks: []
+    }
+    pMp4Fr = {url: "/v1/media/h264.mp4", mode: "direct", container: "mp4", generation: 1, audioTrackId: "a1", subtitle: {trackId: "sub_fr", delivery: "sidecar"}, subtitles: subFiles, quality: {mode: "original"}}
+    builtTracks = buildSubtitleTracks(pMp4Fr)
+    load(pMp4Fr)
+    check("P1-D(b) load() with default/remembered subtitle activates scoped globalCaptionMode=On and orders active track first", m.video.globalCaptionMode = "On" and m.video.suppressCaptions = false and m.captionModeOverridden = true and builtTracks[0].TrackName = "http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt" and builtTracks[0].Language = "fr")
+
+    ' (a) Roku populates availableSubtitleTracks with webvtt/ prefixed TrackNames; onLiveTracks syncs exact TrackName
+    m.video.availableSubtitleTracks = [
+        {TrackName: "webvtt/http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt", Language: "fr", Description: "French"},
+        {TrackName: "webvtt/http://home.example/v1/media/subtitles/g1/sub_en/1.vtt", Language: "en", Description: "English"},
+        {TrackName: "webvtt/http://home.example/v1/media/subtitles/g1/sub_es/1.vtt", Language: "es", Description: "Spanish"}
+    ]
+    onLiveTracks()
+    check("P1-D(a) onLiveTracks in VOD mode matches Roku-prefixed webvtt/ TrackName", m.video.subtitleTrack = "webvtt/http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt")
+
+    ' (a) In-place switch from French -> English on direct-play MP4 swaps subtitleTrack to exact Roku TrackName without reload
+    prevContent = m.video.content
+    onMenuChosen({getData: function() as string : return "sub:sub_en" : end function})
+    m.sheetOpen = true
+    pMp4En = {url: "/v1/media/h264.mp4", mode: "direct", container: "mp4", generation: 1, audioTrackId: "a1", subtitle: {trackId: "sub_en", delivery: "sidecar"}, subtitles: subFiles, quality: {mode: "original"}}
+    onChanged(ev({ok: true, data: {id: "ses_sub", versionId: "v1", presentation: pMp4En}}, m.sent[0].ctx))
+    check("P1-D(a) in-place sidecar switch updates video.subtitleTrack to English webvtt/ TrackName without reload", m.video.subtitleTrack = "webvtt/http://home.example/v1/media/subtitles/g1/sub_en/1.vtt" and m.video.suppressCaptions = false and m.video.content.isSameNode(prevContent))
+
+    ' (a) Embedded MKV SRT tracks (no sidecar URL in availableSubtitleTracks) match Spanish by language & description
+    mkvTracks = [
+        {TrackName: "srt/0", Language: "eng", Description: "English"},
+        {TrackName: "srt/1", Language: "spa", Description: "Spanish"}
+    ]
+    pMkvEs = {url: "/v1/media/remux.mkv", mode: "direct", container: "mkv", generation: 1, subtitle: {trackId: "sub_es", delivery: "sidecar"}, subtitles: subFiles}
+    check("P1-D(a) matchSubtitleTrack matches embedded MKV Spanish SRT track when Roku omits sidecar URLs", matchSubtitleTrack(pMkvEs, mkvTracks, m.options.versions[0].subtitles, "http://home.example") = "srt/1")
+
+    ' (c) Turning Subtitles Off on a converted 1080p HLS stream dispatches PATCH trackId=invalid, clears subtitleTrack, suppresses captions, and restores caption mode
+    m.sent = []
+    m.presentation = {url: "/v1/media/conv/master.m3u8", mode: "transcode", generation: 2, audioTrackId: "a1", subtitle: {trackId: "sub_en", delivery: "sidecar"}, subtitles: subFiles, quality: {mode: "fixed", id: "1080p-high"}}
+    m.video.availableSubtitleTracks = [
+        {TrackName: "webvtt/0", Language: "eng", Description: "English"},
+        {TrackName: "webvtt/1", Language: "spa", Description: "Spanish"}
+    ]
+    drawSubtitle(m.presentation, false)
+    check("P1-D(c) converted HLS active English selects webvtt/0 with captions unsuppressed", m.video.subtitleTrack = "webvtt/0" and m.video.suppressCaptions = false and m.video.globalCaptionMode = "On")
+    onMenuChosen({getData: function() as string : return "sub:" : end function})
+    check("P1-D(c) Subtitles Off dispatches PATCH with subtitles.trackId=invalid", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.subtitles <> invalid and m.sent[0].body.subtitles.trackId = invalid)
+    m.sheetOpen = true
+    pHlsOff = {url: "/v1/media/conv/master.m3u8", mode: "transcode", generation: 2, audioTrackId: "a1", subtitle: invalid, subtitles: subFiles, quality: {mode: "fixed", id: "1080p-high"}}
+    onChanged(ev({ok: true, data: {id: "ses_sub", versionId: "v1", presentation: pHlsOff}}, m.sent[0].ctx))
+    check("P1-D(c) Subtitles Off clears subtitleTrack, sets suppressCaptions=true, and restores prior caption mode", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
+    ' Subsequent reload while Subtitles Off (e.g. quality switch) keeps suppressCaptions=true even when HLS exposes webvtt/0
+    pHlsOffReload = {url: "/v1/media/conv2/master.m3u8", mode: "transcode", generation: 3, audioTrackId: "a1", subtitle: invalid, subtitles: subFiles, quality: {mode: "fixed", id: "1080p-high"}}
+    load(pHlsOffReload)
+    onLiveTracks()
+    check("P1-D(c) reload with Subtitles Off keeps suppressCaptions=true and subtitleTrack empty", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay")
+
+    ' --- Wave 4 P1/P2: Quality switch past 85% preserves position & eliminates double-load / 410 race ---
+    m.sent = []
+    m._seq = {}
+    m.ended = false
+    m.live = false
+    m.sheetOpen = true
+    m.loading = false
+    m.atEof = false
+    m.seekTarget = -1.0
+    m.seekInFlight = false
+    m.changeInFlight = false
+    m.stoppedForChange = false
+    m.duration = 180.0
+    m.last = 170.0
+    m.hasPlayed = true
+    m.tries = 0
+    m.retry = {control: "stop", duration: 0}
+    m.again = {control: "stop", duration: 0}
+    m.session = {id: "ses_q", versionId: "v1"}
+    m.presentation = {url: "/v1/media/240p/master.m3u8", mode: "transcode", generation: 3, quality: {mode: "fixed", id: "240p"}}
+    m.options = {versions: [{id: "v1", audio: [], subtitles: []}], qualities: [{mode: "original"}, {mode: "fixed", id: "720p-high"}, {mode: "fixed", id: "240p"}]}
+    m.video = {state: "playing", position: 170.0, duration: 180.0, control: "play", content: invalid, errorCode: 0, errorMsg: "", errorInfo: invalid, subtitleTrack: "", globalCaptionMode: "Off", suppressCaptions: true, availableSubtitleTracks: []}
+    ' Switch back to Original at 2:50 of 3:00 (94% watched, past 85%)
+    onMenuChosen({getData: function() as string : return "qua:0" : end function})
+    check("quality switch stops old stream immediately and sends explicit positionMs=170000", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.positionMs = 170000 and m.video.control = "stop" and m.changeInFlight = true)
+    ' Simulate transient HTTP 410 video error & periodic progress while PATCH is in flight -> BOTH must be ignored!
+    m.video.errorCode = -1
+    m.video.errorInfo = {category: "http", errcode: 410}
+    again(false)
+    sendProgress()
+    check("transient 410 error and sendProgress during in-flight quality switch trigger zero extra requests", m.sent.count() = 1 and m.retry.control = "stop")
+    ' Even if server answers Original with startPositionMs=0 (past 85%), Roku preserves playStart=170!
+    m.sheetOpen = true
+    pOrig = {url: "/v1/media/orig.mp4", mode: "direct", container: "mp4", generation: 4, startPositionMs: 0, quality: {mode: "original"}}
+    onChanged(ev({ok: true, data: {id: "ses_q", versionId: "v1", presentation: pOrig}}, m.sent[0].ctx))
+    check("quality switch back to Original past 85% preserves playStart=170 instead of restarting at 0:00", m.video.content <> invalid and m.video.content.playStart = 170.0 and m.last = 170.0 and m.changeInFlight = false and m.retry.control = "stop")
+
+    ' Stale onRecheck from BEFORE a quality switch is fenced by recheck seq and never schedules a second reload
+    m.sent = []
+    m.tries = 0
+    m.changeInFlight = false
+    m.video.errorCode = -1
+    m.video.errorInfo = {category: "http", errcode: 503}
+    again(false)
+    staleRecheckCtx = m.sent[0].ctx
+    ' Now quality switch loads generation 5 -> bumps recheck seq
+    load({url: "/v1/media/orig2.mp4", mode: "direct", container: "mp4", generation: 5, startPositionMs: 60000, quality: {mode: "original"}})
+    ' Stale onRecheck from before load arrives -> must be dropped so m.retry stays stopped (no double-load!)
+    onRecheck(ev({ok: true, status: 200, data: {id: "ses_q", state: "active", presentation: {url: "/v1/media/orig2.mp4", mode: "direct", generation: 5}}}, staleRecheckCtx))
+    check("stale onRecheck arriving after quality switch load is dropped and never triggers double-load retry", m.retry.control = "stop")
+
+    ' Quality switch at 179.5s of 180s clamps playStart to 178s so Roku MP4 does not wrap to 0:00
+    m.sent = []
+    m.video.position = 179.5
+    m.last = 179.5
+    m.seekTarget = -1.0
+    m.presentation = {url: "/v1/media/240p/master.m3u8", mode: "transcode", generation: 5, quality: {mode: "fixed", id: "240p"}}
+    onMenuChosen({getData: function() as string : return "qua:0" : end function})
+    check("quality switch at 179.5s/180s clamps positionMs to 178000 to avoid EOF wrap to 0:00", m.sent.count() = 1 and m.sent[0].body.positionMs = 178000)
 
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub

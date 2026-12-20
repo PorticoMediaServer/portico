@@ -346,7 +346,7 @@ sub describe()
         end if
         head = episode.title
         code = episodeCode(episode)
-        if episode.releaseDate <> invalid then facts.push(dateText(episode.releaseDate))
+        if episode.releaseDate <> invalid and episode.dateBased <> true then facts.push(dateText(episode.releaseDate))
         if episode.durationMs <> invalid then facts.push(durationText(episode.durationMs))
         if full.contentRating <> invalid then facts.push(full.contentRating)
         if full.summary <> invalid then text = oneParagraph(full.summary)
