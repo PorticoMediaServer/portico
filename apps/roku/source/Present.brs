@@ -207,7 +207,7 @@ function heroFor(item as object) as object
         if item.rootTitle <> invalid then h.title = item.rootTitle
         ' Option A TV hero parity: surface compact episode code first in meta/facts, never in top eyebrow
         code = episodeCode(item)
-        if code = "" and item.dateBased <> true and item.index <> invalid then code = "Episode " + item.index.toStr()
+        if code = "" and item.dateBased <> true and item.index <> invalid and item.index > 0 then code = "Episode " + item.index.toStr()
         h.episode = code
     else if item.kind = "show" and item.counts <> invalid
         h.tag = countText(item.counts.children, "season", "seasons")

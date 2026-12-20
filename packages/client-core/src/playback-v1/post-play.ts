@@ -28,7 +28,9 @@ export function postPlaySettings(snapshot: PreferenceSnapshot): PostPlaySettings
 /** Whether `next` begins another season or another show than the episode `current`. */
 export function endsSeason(current: QueueEntry | undefined, next: QueueEntry | undefined): boolean {
   if (current?.kind !== 'episode' || !next) return false;
-  return next.kind !== 'episode' || next.showId !== current.showId || next.episode?.seasonNumber !== current.episode?.seasonNumber;
+  if (next.kind !== 'episode' || next.showId !== current.showId) return true;
+  if (current.seasonId && next.seasonId) return next.seasonId !== current.seasonId;
+  return next.episode?.seasonNumber !== current.episode?.seasonNumber;
 }
 
 /** What the player does when the current entry ends, before the next one: whether it moves on by

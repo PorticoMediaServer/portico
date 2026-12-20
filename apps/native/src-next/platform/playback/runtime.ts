@@ -27,7 +27,7 @@ import {qualityOptionRequest, type QualityOption} from '../../../../../packages/
 import {SubtitleService} from '../../../../../packages/client-core/src/subtitles';
 import {sessionSubtitlePlan} from '../../../../../packages/client-core/src/playback-v1/offers';
 import type {PlaybackSubject} from '../../../../../packages/client-core/src/presentation/kit-model';
-import {refineSubject, subjectFromDetail, subjectFromEntry, subjectFromQueueEntry} from '../../../../../packages/client-core/src/presentation/content-entry-subject';
+import {playbackKindOf, refineSubject, subjectFromDetail, subjectFromEntry, subjectFromQueueEntry} from '../../../../../packages/client-core/src/presentation/content-entry-subject';
 import {serviceText} from '../../../../../packages/client-core/src/presentation/service-text';
 import {PlaybackDock, PlayerSessionChoices, parseQueueSnapshot, playbackFence, sameFence, sameScope, type QueuePlaybackFence, type DockPlayback, type DockTransition, type PlaybackFence, type QueueScope, type RemoteDock} from '../../../../../packages/player-core/src';
 import {NativePlaybackCoordinator, type NativeBinding} from './NativePlaybackCoordinator';
@@ -269,9 +269,9 @@ export class NativePlaybackRuntime {
       fallbackDisplay: () => {
         if (this.entry) return entryDisplay(this.entry);
         if (this.subject?.kind === 'channel' && this.subject.channelName) return {title: this.subject.channelName};
-        if (this.subject) return subjectDisplay(this.subject);
         const fence = this.fence();
         const queued = fence?.kind === 'queue' ? this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId) : undefined;
+        if (this.subject) return subjectDisplay(this.subject, queued?.posterUrl ?? queued?.backdropUrl);
         return queued?.title ? subjectDisplay(queueItemSubject(queued), queued.posterUrl ?? queued.backdropUrl) : undefined;
       },
       diagnosticKind: () => this.entry?.kind ?? this.subject?.kind ?? 'unknown',
@@ -722,7 +722,7 @@ export class NativePlaybackRuntime {
     const base = {positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended'};
     if (fence.kind === 'channel') return {...base, expanded: this.isTV ? true : this.expanded, fence, kind: 'live', queue: null};
     if (fence.kind === 'local') {
-      const localKind = kindOf(this.offlineSource?.metadata.kind);
+      const localKind = playbackKindOf(this.offlineSource?.metadata.kind);
       return {...base, expanded: this.isTV && localKind === 'video' ? true : this.expanded, fence, kind: localKind, queue: null};
     }
     // A building window is not a completed server-authoritative queue projection.
@@ -732,7 +732,7 @@ export class NativePlaybackRuntime {
       : this.options?.itemId === fence.itemId ? this.options.kind
       : this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind
         ?? (this.currentSession()?.kind === 'audio' || state.session?.audio ? 'song' : undefined);
-    const resolvedKind = kindOf(kind) as 'video' | 'music' | 'audiobook';
+    const resolvedKind = playbackKindOf(kind) as 'video' | 'music' | 'audiobook';
     return {...base, expanded: this.isTV && resolvedKind === 'video' ? true : this.expanded, fence, kind: resolvedKind, queue: readyQueue};
   }
   private changed(): void {
@@ -845,8 +845,15 @@ export class NativePlaybackRuntime {
       return;
     }
     if (state.channel) return; // Live references are never catalogue/subtitle endpoint IDs.
-    if (this.entry?.id !== itemId) {this.entry = undefined; this.subject = undefined;}
-    else this.subject = subjectOf(this.entry, undefined, this.subject);
+    if (this.entry?.id !== itemId) {
+      this.entry = undefined;
+      const queuedItems = this.queue.getSnapshot().view?.items;
+      const queued = (session?.queue?.entryId ? queuedItems?.find(item => item.entryId === session.queue!.entryId) : undefined)
+        ?? queuedItems?.find(item => item.itemId === itemId);
+      this.subject = queued?.title ? queueItemSubject(queued) : undefined;
+    } else {
+      this.subject = subjectOf(this.entry, undefined, this.subject);
+    }
     const valid = () => {
       const current = this.playback.getSnapshot();
       return this.active() && epoch === this.sourceEpoch && key === this.sourceKey && !controller.signal.aborted
