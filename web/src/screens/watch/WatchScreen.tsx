@@ -404,6 +404,10 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const quality = surfaces?.quality && fence && sameFence(surfaces.quality.fence, fence) ? surfaces.quality : undefined;
   // desktop-player f4b: the film-end card stands in for the transport once nothing follows.
   const endCard = surfaces?.end && presentation?.finished && snapshot.queueView?.next.available !== true ? surfaces.end : undefined;
+  const [endBackdropFailed, setEndBackdropFailed] = useState(false);
+  const endBackdropKey = endCard?.backdrop?.key;
+  useEffect(() => { setEndBackdropFailed(false); }, [endBackdropKey]);
+  const showEndBackdrop = Boolean(endCard?.backdrop) && !endBackdropFailed;
   const tracks = surfaces?.tracks && fence && sameFence(surfaces.tracks.fence, fence) ? surfaces.tracks : undefined;
   const namedTrack = (section: 'audio' | 'subtitles', label: string | undefined) => tracks && label !== undefined && surfaces?.available.includes(section)
     ? <PlayerPill icon={section === 'subtitles' ? 'i-cc' : 'i-audio'} name={t(section === 'subtitles' ? 'player.opt.subtitles' : 'player.opt.audio')} value={label}
@@ -527,9 +531,15 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
           right={liveRight} onMiniGuideOpenChange={setLiveGuideOpen}
           onDragChange={dragging => {liveDrag.current = dragging; if (dragging) {clearTimer(); setVisible(true);} else reveal();}} canPlayPause={can(mainKind)} canSeek={can('seek')} reportError={binding.reportError}/>
       </div> : <>
-        {/* desktop-player f4b: the end card stands on its veil (over the film's blurred backdrop when it has one); the frame's
-            own scrim gives way while a card covers the stage. */}
-        {endCard && <>{endCard.backdrop && <div className={styles.endAmbient} aria-hidden="true"><Artwork source={endCard.backdrop} alt="" width="100%" height="100%" /></div>}<div className={styles.endVeil} aria-hidden="true" /></>}
+        {/* desktop-player f4b: the end card stands on Portico's standard ambient backdrop, with the film's blurred backdrop
+            and readability veil layered over it when artwork exists; the frame's own scrim gives way while a card covers the stage. */}
+        {endCard && <>
+          <div className={`portico-cover ${styles.endCover}`} aria-hidden="true" />
+          {showEndBackdrop && <>
+            <div className={styles.endAmbient} aria-hidden="true"><Artwork source={endCard.backdrop} alt="" width="100%" height="100%" shimmer={false} onError={() => setEndBackdropFailed(true)} /></div>
+            <div className={styles.endVeil} aria-hidden="true" />
+          </>}
+        </>}
         {/* frame 7: the chrome is the kit's PlayerChromeFrame over the retained video (the picture and the watch page under an
             upright phone's strip stay where the player's geometry puts them; the frame fills the chrome's box). */}
         <PlayerChromeFrame fill form={form} picture={null} chromeVisible={chromeVisible && !stillWatching && !videoGesture?.active} scrubbing={!!activeScrub && mobile}

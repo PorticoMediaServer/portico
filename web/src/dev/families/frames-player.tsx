@@ -163,7 +163,7 @@ function PlayerEndCase() {
   // The screen's own test: under 1024 wide is the phone layout (WatchScreen). Upright, the card takes the watch page's place.
   const art = useReferenceArtwork(), phone = !useWide(), upright = usePhone();
   const related = (['spirited-away', 'inside-out', 'alien', 'blade-runner', 'dune', 'barbie'] as const).map(id => ({id, title: id.split('-').map(word => word[0]!.toUpperCase() + word.slice(1)).join(' '), poster: art(`pool/movies/${id}.jpg`)}));
-  const end = <div style={{position: upright ? 'relative' : 'absolute', inset: 0, height: upright ? '100%' : undefined}}><PlayerEndCard layout={phone ? 'phone' : 'desktop'} canReplay onReplay={none} onClose={none} reportError={none} artwork={() => undefined}
+  const end = <div className="portico-cover" style={{position: upright ? 'relative' : 'absolute', inset: 0, height: upright ? '100%' : undefined}}><PlayerEndCard layout={phone ? 'phone' : 'desktop'} canReplay onReplay={none} onClose={none} reportError={none} artwork={() => undefined}
     card={{title: f('insideOut'), year: 2015, genres: ['Animation', 'Family'], related, rating: {value: null, set: async () => {}}, back: none, openRelated: none}} /></div>;
   return upright ? <Player state="paused" page={end} /> : <Player card={end} />;
 }
