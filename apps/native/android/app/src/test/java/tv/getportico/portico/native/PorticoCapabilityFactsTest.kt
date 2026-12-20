@@ -294,4 +294,68 @@ class PorticoCapabilityFactsTest {
     assertFalse("hdr10plus" in hevcHdr10Plus.decodedRanges(codecOnly))
     assertTrue("hdr10" in hevcHdr10Plus.decodedRanges(codecOnly))
   }
+
+  @Test
+  fun ffmpegAudioCapabilitiesAdvertiseOnlyPatentCleanCodecsBoundedByOutputChannels() {
+    val mediaCodecOnly = mapOf("aac" to 8, "mp3" to 2)
+
+    // When LGPL FFmpeg audio is unavailable, capabilities stay strictly MediaCodec-only
+    val withoutFfmpeg = PorticoCapabilityAudio.mergeAudioDecoders(
+        mediaCodecDecoders = mediaCodecOnly,
+        ffmpegAvailable = false,
+        maxOutputChannels = 8,
+    )
+    assertEquals(mediaCodecOnly, withoutFfmpeg)
+    assertFalse("ac3" in withoutFfmpeg)
+    assertFalse("alac" in withoutFfmpeg)
+
+    // When LGPL FFmpeg audio is available on an 8-channel HDMI sink:
+    val withFfmpegHdmi = PorticoCapabilityAudio.mergeAudioDecoders(
+        mediaCodecDecoders = mediaCodecOnly,
+        ffmpegAvailable = true,
+        maxOutputChannels = 8,
+    )
+    assertEquals(8, withFfmpegHdmi["aac"])
+    assertEquals(6, withFfmpegHdmi["ac3"])
+    assertEquals(8, withFfmpegHdmi["alac"])
+    assertEquals(8, withFfmpegHdmi["flac"])
+    assertEquals(8, withFfmpegHdmi["opus"])
+    assertEquals(8, withFfmpegHdmi["vorbis"])
+    assertEquals(2, withFfmpegHdmi["mp2"])
+    assertEquals(2, withFfmpegHdmi["mp3"])
+    assertEquals(8, withFfmpegHdmi["pcm"])
+
+    // Patented software decoders MUST NEVER be added by LGPL FFmpeg capabilities
+    for (forbidden in listOf("eac3", "truehd", "mlp", "dts", "dca")) {
+      assertFalse("$forbidden must NEVER be advertised from LGPL FFmpeg", forbidden in withFfmpegHdmi)
+    }
+
+    // Stereo phone speaker clamps FFmpeg channel ceilings to 2ch while preserving MediaCodec's probed values
+    val withFfmpegStereo = PorticoCapabilityAudio.mergeAudioDecoders(
+        mediaCodecDecoders = mediaCodecOnly,
+        ffmpegAvailable = true,
+        maxOutputChannels = 2,
+    )
+    assertEquals(2, withFfmpegStereo["ac3"])
+    assertEquals(2, withFfmpegStereo["alac"])
+    assertEquals(2, withFfmpegStereo["flac"])
+    assertEquals(2, withFfmpegStereo["pcm"])
+    assertFalse("eac3" in withFfmpegStereo)
+    assertFalse("truehd" in withFfmpegStereo)
+    assertFalse("dts" in withFfmpegStereo)
+  }
+
+  @Test
+  fun libassAvailabilityReportsFalseOnJvmAndHonorsOverride() {
+    try {
+      tv.getportico.portico.media.PorticoLibassNative.setAvailabilityOverrideForTest(null)
+      assertFalse(tv.getportico.portico.media.PorticoLibassNative.isAvailable())
+      tv.getportico.portico.media.PorticoLibassNative.setAvailabilityOverrideForTest(true)
+      assertTrue(tv.getportico.portico.media.PorticoLibassNative.isAvailable())
+      tv.getportico.portico.media.PorticoLibassNative.setAvailabilityOverrideForTest(false)
+      assertFalse(tv.getportico.portico.media.PorticoLibassNative.isAvailable())
+    } finally {
+      tv.getportico.portico.media.PorticoLibassNative.setAvailabilityOverrideForTest(null)
+    }
+  }
 }

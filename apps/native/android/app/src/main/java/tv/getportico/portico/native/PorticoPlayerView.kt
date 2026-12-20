@@ -22,6 +22,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
+import tv.getportico.portico.media.PorticoLibassSubtitleView
 
 /**
  * The picture: a surface letterboxed inside its bounds, with the app-drawn subtitle line over
@@ -30,6 +31,7 @@ import com.facebook.react.uimanager.annotations.ReactProp
 internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   val surface = SurfaceView(context)
   private val bitmapSubtitle = PorticoBitmapSubtitleView(context)
+  private val libassSubtitle = PorticoLibassSubtitleView(context)
   private val subtitle = TextView(context)
   private var subtitleBottomInset = 0f
   private val suppliedSurface: () -> android.view.Surface? = { surface.holder.surface }
@@ -42,6 +44,7 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
       visibility = if (active) View.VISIBLE else View.GONE
       if (!active) {
         bitmapSubtitle.clear()
+        libassSubtitle.clear()
         subtitle.text = ""
         subtitle.visibility = View.GONE
       }
@@ -73,6 +76,7 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     setBackgroundColor(Color.BLACK)
     addView(surface)
     addView(bitmapSubtitle)
+    addView(libassSubtitle)
     subtitle.setTextColor(Color.WHITE)
     subtitle.setBackgroundColor(0xB3000000.toInt())
     subtitle.gravity = Gravity.CENTER
@@ -94,6 +98,22 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   fun shows(player: ExoPlayer?): Boolean = binding.shows(player)
 
   fun update(controller: PorticoPlaybackController?, active: Boolean) {
+    val libassActive = active && controller?.libassSubtitleActive == true
+    if (libassActive) {
+      bitmapSubtitle.clear()
+      subtitle.text = ""
+      subtitle.visibility = View.GONE
+      libassSubtitle.bind(
+          controller = controller?.libass,
+          active = true,
+          positionMs = { controller?.libassPositionMs() ?: 0L },
+          isPlaying = { controller?.isPlayingForSubtitles() == true },
+      )
+      place(controller)
+      libassSubtitle.requestRender(force = true)
+      return
+    }
+    libassSubtitle.clear()
     val bitmapCues = if (active) controller?.bitmapSubtitleCues ?: emptyList() else emptyList()
     bitmapSubtitle.setCues(bitmapCues)
     val cue = controller?.subtitleCue
@@ -128,6 +148,10 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     if (bitmapSubtitle.visibility == View.VISIBLE) {
       bitmapSubtitle.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
       bitmapSubtitle.layout(left, top, left + w, top + h)
+    }
+    if (libassSubtitle.visibility == View.VISIBLE) {
+      libassSubtitle.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+      libassSubtitle.layout(left, top, left + w, top + h)
     }
     if (subtitle.visibility != View.VISIBLE) return
     val line = (w * 0.9f).toInt()

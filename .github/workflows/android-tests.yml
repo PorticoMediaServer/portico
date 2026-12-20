@@ -76,7 +76,7 @@ jobs:
         # checks unchanged and omit only its asset-staging prerequisite here.
         env:
           PORTICO_ROBOLECTRIC_SDK_DIR: ${{ runner.temp }}/robolectric-sdk
-        run: ./gradlew --no-daemon --continue --init-script "$GITHUB_WORKSPACE/ci/robolectric-offline.gradle" :app:testGoogleDebugUnitTest :app:testFiretvDebugUnitTest -x :portico-mpv:stageMediaEngine
+        run: ./gradlew --no-daemon --continue --init-script "$GITHUB_WORKSPACE/ci/robolectric-offline.gradle" :app:testGoogleDebugUnitTest :app:testFiretvDebugUnitTest -x :portico-mpv:stageMediaEngine -x :portico-media:stageMediaEngine
         working-directory: apps/native/android
       - name: Production Android transport, layout and URL-route harnesses
         if: ${{ !cancelled() && steps.native-deps.outcome == 'success' && steps.robolectric-sdk.outcome == 'success' }}
