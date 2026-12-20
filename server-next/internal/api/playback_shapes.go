@@ -217,6 +217,7 @@ type Presentation struct {
 // SessionEnd says why a session ended and what the viewer is told.
 type SessionEnd struct {
 	Reason  string `json:"reason"`
+	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
@@ -432,7 +433,7 @@ func (s *Server) sessionOut(v playback.Session) PlaybackSession {
 		}
 	}
 	if v.End != nil {
-		out.End = &SessionEnd{Reason: v.End.Reason, Message: v.End.Message}
+		out.End = &SessionEnd{Reason: v.End.Reason, Code: v.End.Code, Message: v.End.Message}
 	}
 	return out
 }

@@ -150,6 +150,7 @@ func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter 
 func playbackError(err error) error {
 	var invalid *playback.Invalid
 	var limit *playback.LimitReached
+	var prob *playback.ProblemError
 	switch {
 	case err == nil:
 		return nil
@@ -165,6 +166,26 @@ func playbackError(err error) error {
 		return ErrConflict("stream_limit_reached", "This account is already playing as many streams as it is allowed.")
 	case errors.As(err, &limit):
 		return ErrConflict("server_stream_limit_reached", "This server is already playing as many streams as its owner allows.")
+	case errors.As(err, &prob):
+		e := refusal(prob.Status, prob.APICode, prob.Message, prob.Retryable)
+		if prob.Retryable && prob.Status == http.StatusServiceUnavailable {
+			e.RetryAfterMs = 5000
+		}
+		return e
+	case errors.Is(err, playback.ErrConversionStorageFull):
+		p := playback.NewProblem(playback.CodeConversionStorageFull, err)
+		e := refusal(p.Status, p.APICode, p.Message, p.Retryable)
+		e.RetryAfterMs = 5000
+		return e
+	case errors.Is(err, playback.ErrDolbyVisionReshapingUnavailable):
+		p := playback.NewProblem(playback.CodeDolbyVisionReshapingUnavailable, err)
+		return refusal(p.Status, p.APICode, p.Message, p.Retryable)
+	case errors.Is(err, playback.ErrSourceCodecNotDecodable):
+		p := playback.NewProblem(playback.CodeSourceCodecNotDecodable, err)
+		return refusal(p.Status, p.APICode, p.Message, p.Retryable)
+	case errors.Is(err, playback.ErrAccountUnavailable):
+		p := playback.NewProblem(playback.CodeAccountUnavailable, err)
+		return refusal(p.Status, p.APICode, p.Message, p.Retryable)
 	case errors.Is(err, playback.ErrUnsupported):
 		return refusal(http.StatusUnprocessableEntity, "unsupported_media", "This title can't be played on this device.", false)
 	case errors.Is(err, playback.ErrConversionOff):
@@ -488,6 +509,9 @@ func (s *Server) changePlayback(r *http.Request, req PlaybackChange) (PlaybackSe
 		return PlaybackSession{}, ErrField("state", "The state is playing or paused.")
 	}
 	if live.IsLive(r.PathValue("id")) {
+		if req.Failure != nil {
+			return s.liveFailure(r, req.Failure)
+		}
 		paused := req.State == playback.StatePaused
 		return s.liveSession(r, &paused)
 	}
@@ -536,6 +560,10 @@ func (s *Server) reportPlayback(r *http.Request, req PlaybackProgress) (Playback
 		return PlaybackLease{}, err
 	}
 	if live.IsLive(r.PathValue("id")) {
+		if req.State == playback.StateError {
+			session, err := s.liveSession(r, nil)
+			return session.Lease, err
+		}
 		paused := req.State == playback.StatePaused
 		session, err := s.liveSession(r, &paused)
 		return session.Lease, err

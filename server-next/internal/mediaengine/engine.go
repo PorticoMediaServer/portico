@@ -96,9 +96,10 @@ type Engine struct {
 	facts    lruCache[mediafacts.Facts]  // by path, size and modified time
 	inflight map[string]*sourceProbeCall // deduplicates concurrent cold ffprobe calls
 	discs    lruCache[*measuredDisc]     // a disc's main feature, by its index file's path, size and modified time
-	music    lruCache[*measuredMusic]    // the same, for the exact measurement of a music file
-	loudness lruCache[*measuredLoudness] // background full-resolution loudness + Sweet Fade envelope
-	live     []measuredInput             // what was measured of each live channel's input
+	music     lruCache[*measuredMusic]    // the same, for the exact measurement of a music file
+	loudness  lruCache[*measuredLoudness] // background full-resolution loudness + Sweet Fade envelope
+	live      []measuredInput             // what was measured of each live channel's input
+	burnCache burnExtractCache            // background-cached embedded picture-subtitle extractions
 }
 
 // New starts the media engine. Asking ffmpeg what it can do takes several seconds, so it
@@ -631,7 +632,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
 		}
 	}
-	plan, err := e.planWithHardware(ctx, tools, request)
+	plan, err := e.planWithHardwareClassified(ctx, tools, request)
 	if err == nil && summaryOnly && plan.Strategy != streaming.DeliveryOriginal && !r.Preview && !isSTRM && disc == nil {
 		// Upgrade scanned audio summary facts to a full probe before starting HLS/ffmpeg
 		// so raw stream indices match even if the file carries an attached cover stream first.
@@ -642,7 +643,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			if index, ok := fileStream(r.Version, facts, r.Choice.AudioTrackID); ok {
 				request.Choice.AudioStream = &index
 			}
-			plan, err = e.planWithHardware(ctx, tools, request)
+			plan, err = e.planWithHardwareClassified(ctx, tools, request)
 		}
 	}
 	if !isSTRM && disc == nil {
@@ -658,13 +659,8 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			err = streaming.ErrTranscodingDisabled
 		}
 	}
-	switch {
-	case errors.Is(err, streaming.ErrTranscodingDisabled):
-		return playback.Plan{}, playback.ErrConversionOff
-	case errors.Is(err, streaming.ErrQualityUnavailable):
-		return playback.Plan{}, &playback.Invalid{Field: "quality", Message: "This is not a quality this title offers."}
-	case err != nil:
-		return playback.Plan{}, playback.ErrUnsupported
+	if err != nil {
+		return playback.Plan{}, classifyPlanError(plan, err)
 	}
 
 	if burn != nil && request.BurnIn == nil {
@@ -677,15 +673,12 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		}
 		if burn.picture && streaming.SubtitleNeedsBurnIn(device.Profile(plan.Engine), burn.kind, plan.Mode, true) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
-			plan, err = e.planWithHardware(ctx, tools, request)
+			plan, err = e.planWithHardwareClassified(ctx, tools, request)
 			if err == nil && !isSTRM && disc == nil {
 				facts, plan, err = e.refineVideoPlan(ctx, tools, r, &request, path, place, remoteID, facts, plan, err)
 			}
 			if err != nil {
-				if errors.Is(err, streaming.ErrTranscodingDisabled) {
-					return playback.Plan{}, playback.ErrConversionOff
-				}
-				return playback.Plan{}, playback.ErrUnsupported
+				return playback.Plan{}, classifyPlanError(plan, err)
 			}
 		} else {
 			burn = nil
@@ -806,8 +799,8 @@ func (e *Engine) Start(ctx context.Context, r playback.StartRequest) (playback.S
 	request := p.request
 	// The stream opens the file itself, by the path the scan recorded, following links
 	// (package libraryfile); the real path is only for handing to a sandboxed tool.
-	start := streaming.StartRequest{SessionID: r.SessionID, Plan: p.plan, Request: &request, Path: p.place.Path, Size: p.place.Size,
-		Modified: time.Unix(0, p.place.ModifiedNS), PositionMs: r.PositionMs, Parts: p.parts}
+	start := streaming.StartRequest{SessionID: r.SessionID, Generation: r.Generation, Replacing: r.Replacing, Plan: p.plan, Request: &request,
+		Path: p.place.Path, Size: p.place.Size, Modified: time.Unix(0, p.place.ModifiedNS), PositionMs: r.PositionMs, Parts: p.parts}
 	if p.audio != nil {
 		start.Request, start.Audio, start.SeekIndex = nil, p.audio, p.index
 	}
@@ -913,23 +906,26 @@ func (e *Engine) Start(ctx context.Context, r playback.StartRequest) (playback.S
 	if r.Failed != nil {
 		start.Failed = func(s streaming.Stream) { r.Failed(stream(s)) }
 	}
-	in, had := e.enter(r.SessionID)
-	s, err := in.streams.Start(ctx, start)
-	if err != nil && !had {
-		e.leave(r.SessionID, in)
+	e.mu.Lock()
+	prev, current := e.by[r.SessionID], e.current
+	e.mu.Unlock()
+	s, err := current.streams.Start(ctx, start)
+	if err != nil {
+		return playback.Stream{}, mapStreamStartError(err)
 	}
-	switch {
-	case errors.Is(err, streaming.ErrConversionCapacity), errors.Is(err, streaming.ErrConversionSpace):
-		// The owner's limit on conversions: the start waits and is tried again by itself.
-		return playback.Stream{}, playback.ErrBusy
-	case errors.Is(err, streaming.ErrSourceUnavailable), errors.Is(err, streaming.ErrSourceChanged):
-		return playback.Stream{}, playback.ErrSourceUnavailable
-	case errors.Is(err, streaming.ErrNoConverter):
-		return playback.Stream{}, playback.ErrConversionOff
-	case errors.Is(err, streaming.ErrIncompatible):
-		return playback.Stream{}, playback.ErrUnsupported
+	e.mu.Lock()
+	e.by[r.SessionID] = current
+	e.mu.Unlock()
+	if prev != nil && prev != current {
+		if oldStatus, ok := prev.streams.Status(r.SessionID); ok && oldStatus.Stream.Grant != "" {
+			current.streams.RecordReplacedGrant(oldStatus.Stream.Grant, r.SessionID, r.Generation)
+		}
+		prev.streams.Stop(r.SessionID)
+		e.mu.Lock()
+		e.closeIdleLocked()
+		e.mu.Unlock()
 	}
-	return stream(s), err
+	return stream(s), nil
 }
 
 func stream(s streaming.Stream) playback.Stream {
@@ -944,9 +940,7 @@ func stream(s streaming.Stream) playback.Stream {
 			out.Mode = "direct"
 		}
 	}
-	if s.Failure == streaming.FailureNotStarted {
-		out.Problem = playback.ConversionBroken
-	}
+	applyStreamFailure(&out, s.Failure)
 	return out
 }
 
@@ -973,10 +967,6 @@ func (e *Engine) Ready(ctx context.Context, sessionID string) error {
 	case errors.Is(err, streaming.ErrSegmentPreparing):
 		return context.DeadlineExceeded
 	}
-	if status, ok := e.place(sessionID).streams.Status(sessionID); ok && status.Failure != nil && status.Failure.Code == streaming.FailureNotStarted {
-		// The converter could not be started at all: the server's fault, not this device's.
-		return fmt.Errorf("%w: %v", playback.ErrConversionBroken, err)
-	}
-	// The conversion failed before it produced anything: this way of playing does not work here.
-	return fmt.Errorf("%w: %v", playback.ErrUnsupported, err)
+	status, ok := e.place(sessionID).streams.Status(sessionID)
+	return mapStreamReadyError(status, ok, err)
 }

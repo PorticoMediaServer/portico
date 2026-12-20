@@ -15967,6 +15967,9 @@
       "SessionEnd": {
         "description": "SessionEnd says why a session ended and what the viewer is told.",
         "properties": {
+          "code": {
+            "type": "string"
+          },
           "message": {
             "type": "string"
           },

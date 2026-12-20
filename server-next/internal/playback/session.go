@@ -40,7 +40,10 @@ const (
 	// StateBuffering is what a player reports while it waits for the stream. It is kept on
 	// the session as BufferingSince; the session stays playing, a stream like any other.
 	StateBuffering = "buffering"
-	StateEnded     = "ended"
+	// StateError is what a player reports on an error screen: last known position is kept,
+	// the lease is not extended, and the session transitions out of playing.
+	StateError = "error"
+	StateEnded = "ended"
 )
 
 // Why a session ended, when its own device did not stop it.
@@ -73,6 +76,7 @@ type QueueLink struct {
 // End says why a session ended and what the viewer is told.
 type End struct {
 	Reason  string `json:"reason"`
+	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
@@ -195,6 +199,9 @@ type session struct {
 	startCaller    Caller
 	startReplanned bool
 	startErr       error
+	// pendingReplace counts concurrent same-device starts that have not yet admitted their
+	// stream and will end this session once they do.
+	pendingReplace int
 }
 
 type startKey struct {
@@ -420,6 +427,29 @@ func (s *Service) Report(ctx context.Context, id string, v db.Viewer, signInID i
 		s.mu.Unlock()
 		return Session{}, ErrEnded
 	}
+	if r.State == StateError {
+		// Persist the last known valid position without extending the lease, and transition
+		// out of playing so an abandoned error screen cannot hold stream limits or transcoders.
+		if !sess.BufferingSince.IsZero() {
+			sess.BufferingSince = time.Time{}
+		}
+		wasPlaying := sess.State != StatePaused
+		s.setStateLocked(sess, StatePaused, now)
+		if wasPlaying {
+			s.changedLocked(sess)
+		}
+		pos := r.PositionMs
+		if pos <= 0 && sess.PositionMs > 0 {
+			pos = sess.PositionMs
+		}
+		if pos > 0 || r.PlayedMs > sess.playedMs {
+			s.sampleLocked(sess, pos, r.PlayedMs, now)
+		}
+		out := sess.Session
+		s.mu.Unlock()
+		s.Save(ctx, db.User, id)
+		return out, nil
+	}
 	// A jump is a position that is not where playing on from the last sample would be.
 	expected := sess.PositionMs
 	if sess.State == StatePlaying && sess.BufferingSince.IsZero() && !sess.sampleAt.IsZero() {
@@ -626,13 +656,17 @@ func (s *Service) RevokeAccess(ctx context.Context, id string) {
 }
 
 func (s *Service) end(ctx context.Context, id, reason, message string) {
+	s.endWithCode(ctx, id, reason, "", message)
+}
+
+func (s *Service) endWithCode(ctx context.Context, id, reason, code, message string) {
 	s.mu.Lock()
 	sess := s.sessions[id]
 	if sess == nil || sess.State == StateEnded {
 		s.mu.Unlock()
 		return
 	}
-	s.endLocked(sess, reason, message)
+	s.endLockedWithCode(sess, reason, code, message)
 	s.mu.Unlock()
 	s.finish(ctx, sess)
 }
@@ -640,7 +674,11 @@ func (s *Service) end(ctx context.Context, id, reason, message string) {
 // endLocked marks a session over. From here it no longer counts as a stream and its device's
 // reports are refused. finish must follow, outside the lock.
 func (s *Service) endLocked(sess *session, reason, message string) {
-	sess.State, sess.End, sess.endedAt = StateEnded, &End{Reason: reason, Message: message}, s.now()
+	s.endLockedWithCode(sess, reason, "", message)
+}
+
+func (s *Service) endLockedWithCode(sess *session, reason, code, message string) {
+	sess.State, sess.End, sess.endedAt = StateEnded, &End{Reason: reason, Code: code, Message: message}, s.now()
 	s.changedLocked(sess)
 }
 

@@ -509,8 +509,8 @@ func TestVideoConversionSeekAndQualityChange(t *testing.T) {
 	if changed.Grant == stream.Grant {
 		t.Fatal("the replacement stream kept the old grant")
 	}
-	if response := rig.get(context.Background(), stream.Grant, "master.m3u8", ""); response.Code != http.StatusNotFound {
-		t.Fatalf("the replaced stream's address answered %d", response.Code)
+	if response := rig.get(context.Background(), stream.Grant, "master.m3u8", ""); response.Code != http.StatusGone || !strings.Contains(response.Body.String(), `"stream_replaced"`) {
+		t.Fatalf("the replaced stream's address answered %d: %s", response.Code, response.Body.String())
 	}
 	rig.ready("s1")
 	rig.requireContinuous(rig.packets(changed.Grant, 5, 8), lower, 30, 48)

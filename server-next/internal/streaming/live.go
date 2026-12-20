@@ -154,7 +154,6 @@ func (s *Streams) StartLive(ctx context.Context, r LiveRequest) error {
 	if r.SessionID == "" || r.Input == nil || r.Plan.Mode != "hls" {
 		return errors.New("a live conversion needs its session, its input and an HLS plan")
 	}
-	s.StopLive(r.SessionID)
 	plan := r.Plan
 	h.selectOutputBackend(ctx, "", &plan)
 	if !diskspace.Room(h.root, diskspace.ProducerFloor) {
@@ -167,20 +166,26 @@ func (s *Streams) StartLive(ctx context.Context, r LiveRequest) error {
 	l := &liveConversion{session: r.SessionID, input: r.Input, dir: dir, plan: &plan, fetched: time.Now(),
 		channelWindow: r.ChannelWindow, changed: make(chan struct{})}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	err := h.ctx.Err()
-	if err == nil && s.live[r.SessionID] != nil {
-		err = errors.New("this live viewing was started again")
-	}
 	if err == nil {
-		err = s.admitLocked(&plan)
+		err = s.admitExcludingLocked(&plan, nil, []string{r.SessionID})
 	}
 	if err != nil {
+		h.mu.Unlock()
 		os.RemoveAll(dir)
 		return err
 	}
 	if s.live == nil {
 		s.live = map[string]*liveConversion{}
+	}
+	old := s.live[r.SessionID]
+	if old != nil {
+		old.hasWork = false
+		if old.cancel != nil {
+			old.cancel()
+			old.cancel = nil
+		}
+		old.signal()
 	}
 	s.live[r.SessionID] = l
 	var from time.Time
@@ -188,6 +193,15 @@ func (s *Streams) StartLive(ctx context.Context, r LiveRequest) error {
 		from, l.joinAt = l.input.Window()
 	}
 	s.runLiveLocked(l, from)
+	h.mu.Unlock()
+	if old != nil {
+		h.producers.Add(1)
+		go func() {
+			defer h.producers.Done()
+			old.wg.Wait()
+			os.RemoveAll(old.dir)
+		}()
+	}
 	return nil
 }
 
@@ -385,8 +399,30 @@ func (s *Streams) liveLoop(l *liveConversion, done chan struct{}) {
 			l.signal()
 			h.mu.Unlock()
 			continue
+		case e != nil && plan.VideoAction == "copy" && !converterKilled(e) && canDowngradeLiveCopy(e, diagnostic, h.configuration()):
+			// Copy-remux failed on this broadcast: automatically downgrade to safe H.264/AAC
+			// live conversion when transcoding is permitted and capacity allows.
+			safe := safeLiveConversionPlan(plan, h.configuration())
+			if s.admitExcludingLocked(&safe, nil, []string{l.session}) == nil {
+				l.plan = &safe
+				l.runs++
+				l.wantFrom = l.resumeOr(from)
+				l.hasWork = true
+				l.signal()
+				h.mu.Unlock()
+				continue
+			}
+			code := classifyLiveConverterError(e, diagnostic)
+			l.failure = &ConversionFailure{Code: code, Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
+				Backend: plan.HardwareBackend, Video: plan.OutputVideoCodec, Audio: plan.OutputAudioCodec}
+			log.Printf("Live conversion of %s failed (%s)", l.session, l.failure.Code)
+			l.signal()
+			finishLocked()
+			h.mu.Unlock()
+			return
 		case e != nil && !converterKilled(e):
-			l.failure = &ConversionFailure{Code: classifyConverterFailure(diagnostic), Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
+			code := classifyLiveConverterError(e, diagnostic)
+			l.failure = &ConversionFailure{Code: code, Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
 				Backend: plan.HardwareBackend, Video: plan.OutputVideoCodec, Audio: plan.OutputAudioCodec}
 			log.Printf("Live conversion of %s failed (%s)", l.session, l.failure.Code)
 			l.signal()

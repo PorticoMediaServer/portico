@@ -313,16 +313,21 @@ func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*ses
 		sess.State, sess.pausedSince = StatePaused, now
 	}
 
-	// Admission, replacing what this device was playing, and joining the registry are one
-	// step, so two starts at once cannot both take the last allowed stream.
+	// Admission, pending same-device replacement, and joining the registry are one step,
+	// so two starts at once cannot both take the last allowed stream. Replaced device
+	// sessions stay alive until Streams().Start() succeeds so a failed start preserves
+	// the device's existing playback.
 	s.mu.Lock()
 	var replaced []*session
+	var replacedIDs []string
 	account, total := 0, 0
 	for _, other := range s.sessions {
 		switch {
 		case other.State == StateEnded:
 		case other.Device.ID == device.ID:
 			replaced = append(replaced, other)
+			replacedIDs = append(replacedIDs, other.ID)
+		case other.pendingReplace > 0:
 		case other.ID == in.Moving && other.UserID == c.Viewer.UserID:
 		default:
 			total++
@@ -351,44 +356,61 @@ func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*ses
 		return nil, &Unplayable{Err: ErrUploadFull}
 	}
 	for _, other := range replaced {
-		s.endLocked(other, EndReplaced, "")
+		other.pendingReplace++
 	}
 	s.started++
 	sess.order = s.started
 	s.sessions[sess.ID] = sess
-	s.changedLocked(sess)
-	s.tell(StatePlaying, sess)
 	sess.op.Lock()
 	s.mu.Unlock()
-	// The play itself, and who played, are counted once it has played a second (sampleLocked),
-	// as Play history lists it: a start that never plays is in neither.
-	if s.totals != nil {
-		s.totals.Most("streams_peak", int64(total+1))
-	}
 	defer sess.op.Unlock()
-	var replacedStops []<-chan struct{}
-	for _, other := range replaced {
-		replacedStops = append(replacedStops, s.finishReplaced(ctx, other))
-	}
 
 	stream := sess.Stream
 	if in.Prepared == nil {
 		s.retryRememberedFailure(ctx, device, r)
 		stream, err = s.Streams().Start(ctx, StartRequest{SessionID: sess.ID, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position,
-			Replaced: s.replaced(sess), Failed: s.failed(sess)})
+			Generation: 1, Replacing: replacedIDs, Replaced: s.replaced(sess), Failed: s.failed(sess)})
 	}
 	s.mu.Lock()
 	if err != nil {
 		delete(s.sessions, sess.ID)
+		for _, other := range replaced {
+			if other.pendingReplace > 0 {
+				other.pendingReplace--
+			}
+		}
 		s.mu.Unlock()
 		return nil, err
 	}
 	sess.Stream = stream
 	ended := sess.State == StateEnded
+	var toFinish []*session
+	for _, other := range replaced {
+		if other.pendingReplace > 0 {
+			other.pendingReplace--
+		}
+		if !ended && other.State != StateEnded {
+			s.endLocked(other, EndReplaced, "")
+			toFinish = append(toFinish, other)
+		}
+	}
+	if !ended {
+		s.changedLocked(sess)
+		s.tell(StatePlaying, sess)
+	}
 	s.mu.Unlock()
+	// The play itself, and who played, are counted once it has played a second (sampleLocked),
+	// as Play history lists it: a start that never plays is in neither.
+	if !ended && s.totals != nil {
+		s.totals.Most("streams_peak", int64(total+1))
+	}
 	if ended {
 		// Stopped or signed out while the stream was starting.
 		s.Streams().Stop(sess.ID)
+	}
+	var replacedStops []<-chan struct{}
+	for _, other := range toFinish {
+		replacedStops = append(replacedStops, s.finishReplaced(ctx, other))
 	}
 	waitReplacedStops(replacedStops, replacedStopGrace)
 	if r.audioPicked || r.subtitlePicked {
@@ -475,14 +497,35 @@ func (s *Service) failed(sess *session) func(Stream) {
 		ready := sess.ready
 		caller := Caller{Viewer: sess.Viewer(), SignInID: sess.SignInID}
 		s.mu.Unlock()
-		if failed.Problem != "" {
-			// The server's own fault: no other way of playing would fare better, and nothing is
-			// remembered against this way of playing. The viewer is told, if this is still the
-			// stream the session plays.
+		if failed.Problem != "" || IsNonDeviceOwner(failed.ProblemOwner) {
+			// Server, storage, source, media, or policy fault: no other route for this
+			// device would fare better, and nothing is recorded in device failure memory.
+			code := failed.ProblemCode
+			msg := failed.ProblemMessage
+			if msg == "" {
+				msg = failed.Problem
+			}
+			var startErr error
+			if code != "" {
+				prob := NewProblem(code, nil)
+				if msg == "" {
+					msg = prob.Message
+				} else {
+					prob.Message = msg
+				}
+				code = prob.APICode
+				startErr = prob
+			} else if msg == ConversionBroken {
+				code = CodeConversionUnavailable
+				startErr = ErrConversionBroken
+			}
 			s.mu.Lock()
 			current := sess.Stream.Grant == failed.Grant && sess.State != StateEnded
 			if current {
-				s.endLocked(sess, EndFailed, failed.Problem)
+				if !sess.ready && sess.startErr == nil && startErr != nil {
+					sess.startErr = startErr
+				}
+				s.endLockedWithCode(sess, EndFailed, code, msg)
 			}
 			s.mu.Unlock()
 			if current {
@@ -578,9 +621,10 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	// way of playing. change holds the session's lock, which end and finish take, so it is
 	// ended here.
 	failed := func(err error) (Session, error) {
+		code, msg := endCodeMessage(err)
 		s.mu.Lock()
 		if sess.State != StateEnded {
-			s.endLocked(sess, EndFailed, "")
+			s.endLockedWithCode(sess, EndFailed, code, msg)
 		}
 		s.mu.Unlock()
 		s.Save(ctx, db.User, id)
@@ -712,19 +756,16 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		return failed(ErrUnsupported)
 	}
 	if restart {
-		s.Streams().Stop(id)
 		s.retryRememberedFailure(ctx, before.Device, r)
-		request := StartRequest{SessionID: id, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position, Replaced: s.replaced(sess), Failed: s.failed(sess)}
+		request := StartRequest{SessionID: id, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position,
+			Generation: before.Generation + 1, Replaced: s.replaced(sess), Failed: s.failed(sess)}
 		if stream, err = s.Streams().Start(ctx, request); err != nil {
 			if failedGrant != "" {
 				// The stream it had is the one that failed: there is nothing to go back to.
 				return failed(err)
 			}
-			// Playback is left as it was: the stream it had is started again.
-			old := StartRequest{SessionID: id, Item: r.item, Version: version, Plan: before.Plan, PositionMs: position, Replaced: s.replaced(sess), Failed: s.failed(sess)}
-			if _, again := s.Streams().Start(ctx, old); again != nil {
-				return failed(err)
-			}
+			// Replacement failed before admission: the existing stream was never stopped
+			// and stays alive and playable at its current URL and generation.
 			return Session{}, err
 		}
 		generation++

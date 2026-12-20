@@ -2,7 +2,6 @@ package mediaengine
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -55,12 +54,11 @@ func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, 
 		}
 	}
 	request.Choice.AssetID, request.Choice.QualityID = "live", playback.QualityOriginal
-	plan, err := e.planWithHardware(ctx, tools, request)
+	applyLiveExclusions(&request, facts, r.ExcludedRoutes, r.FailureCode)
+	plan, err := e.planWithHardwareClassified(ctx, tools, request)
 	switch {
-	case errors.Is(err, streaming.ErrTranscodingDisabled):
-		return nil, playback.ErrConversionOff
 	case err != nil:
-		return nil, playback.ErrUnsupported
+		return nil, classifyPlanError(plan, err)
 	case plan.Strategy == streaming.DeliveryOriginal:
 		return nil, nil
 	}
@@ -71,30 +69,87 @@ func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, 
 			})
 		}
 	}
-	in, _ := e.enter(r.SessionID)
-	// A viewing has one conversion: one left in an older conversion folder stops first.
-	if old := e.liveIn(r.SessionID, in); old != nil {
-		old.streams.StopLive(r.SessionID)
-	}
+	e.mu.Lock()
+	oldPlace, current := e.by[r.SessionID], e.current
+	e.mu.Unlock()
 	// A Roku seeks only inside the playlist it is given (apps/roku PlayerScreen.brs, the live window
 	// gate), so it gets the channel's retained stretch from its first playlist. Only when nothing is
 	// converted: repackaging the stretch takes seconds, converting it could hold the first picture for
 	// minutes (DEFERRED 322). A converted channel starts at the tune point, with rewind from there.
 	window := request.Device != nil && request.Device.Client.Family == "roku" && plan.VideoAction == "copy" && plan.AudioAction == "copy"
-	err = in.streams.StartLive(ctx, streaming.LiveRequest{SessionID: r.SessionID, Plan: plan, Input: live.ViewingInput{Input: r.Input},
+	err = current.streams.StartLive(ctx, streaming.LiveRequest{SessionID: r.SessionID, Plan: plan, Input: live.ViewingInput{Input: r.Input},
 		ChannelWindow: window})
-	switch {
-	case errors.Is(err, streaming.ErrConversionCapacity), errors.Is(err, streaming.ErrConversionSpace):
-		e.leave(r.SessionID, in)
-		return nil, playback.ErrBusy
-	case errors.Is(err, streaming.ErrNoConverter):
-		e.leave(r.SessionID, in)
-		return nil, playback.ErrConversionOff
-	case err != nil:
-		e.leave(r.SessionID, in)
-		return nil, err
+	if err != nil {
+		return nil, mapStreamStartError(err)
 	}
-	return &live.Play{Route: routes[plan.Strategy], Engine: plan.Engine, Container: plan.OutputContainer}, nil
+	e.mu.Lock()
+	e.by[r.SessionID] = current
+	e.mu.Unlock()
+	if oldPlace != nil && oldPlace != current {
+		oldPlace.streams.StopLive(r.SessionID)
+		e.mu.Lock()
+		e.closeIdleLocked()
+		e.mu.Unlock()
+	}
+	engine := plan.Engine
+	if engine == "" || engine == "copy" {
+		engine = streaming.EngineNative
+	}
+	return &live.Play{Route: routes[plan.Strategy], Strategy: strategies[plan.Strategy], Engine: engine, Container: plan.OutputContainer}, nil
+}
+
+func applyLiveExclusions(request *streaming.PlanRequest, facts mediafacts.Facts, excluded []string, failureCode string) {
+	if len(excluded) == 0 {
+		return
+	}
+	request.RouteFailures = map[string]map[streaming.DeliveryStrategy]streaming.RouteRejection{}
+	request.Failures = map[string][]streaming.FailureRecord{}
+	add := func(strategy streaming.DeliveryStrategy, cause string) {
+		for _, eng := range []string{streaming.EngineNative, streaming.EngineMPV} {
+			if request.RouteFailures[eng] == nil {
+				request.RouteFailures[eng] = map[streaming.DeliveryStrategy]streaming.RouteRejection{}
+			}
+			request.RouteFailures[eng][strategy] = streaming.RouteRejection{Code: streaming.RejectClientFailure}
+			rec := streaming.FailureRecord{
+				Strategy:  strategy,
+				Cause:     cause,
+				Container: "mpegts",
+			}
+			if cause == "audio_decode_error" {
+				rec.AudioCodec = facts.AudioCodec
+			}
+			request.Failures[eng] = append(request.Failures[eng], rec)
+		}
+	}
+	for _, item := range excluded {
+		switch item {
+		case playback.StrategyOriginal:
+			cause := "conversion_failed"
+			if failureCode == "audio_decode_error" {
+				cause = failureCode
+			}
+			add(streaming.DeliveryOriginal, cause)
+		case playback.StrategyRepackaged, string(streaming.DeliveryCopyRemux):
+			add(streaming.DeliveryOriginal, "conversion_failed")
+			add(streaming.DeliveryCopyRemux, "conversion_failed")
+			add(streaming.DeliveryAudioConversion, "conversion_failed")
+		case playback.StrategyAudioConverted, string(streaming.DeliveryAudioConversion):
+			add(streaming.DeliveryOriginal, "conversion_failed")
+			add(streaming.DeliveryCopyRemux, "conversion_failed")
+			add(streaming.DeliveryAudioConversion, "conversion_failed")
+		case playback.StrategyVideoConverted, string(streaming.DeliveryVideoConversion), playback.RouteConverted:
+			add(streaming.DeliveryOriginal, "conversion_failed")
+			add(streaming.DeliveryCopyRemux, "conversion_failed")
+			add(streaming.DeliveryAudioConversion, "conversion_failed")
+			add(streaming.DeliveryVideoConversion, "conversion_failed")
+		case playback.StrategySafeFallback:
+			add(streaming.DeliveryOriginal, "conversion_failed")
+			add(streaming.DeliveryCopyRemux, "conversion_failed")
+			add(streaming.DeliveryAudioConversion, "conversion_failed")
+			add(streaming.DeliveryVideoConversion, "conversion_failed")
+			add(streaming.DeliverySafeFallback, "conversion_failed")
+		}
+	}
 }
 
 // liveIn finds an older place that still holds a viewing's conversion.
@@ -127,6 +182,16 @@ func (e *Engine) StopLive(sessionID string) {
 func (e *Engine) LiveFailed(sessionID string) bool {
 	status, ok := e.place(sessionID).streams.LiveStatusOf(sessionID)
 	return ok && status.Failure != nil
+}
+
+// LiveFailure returns the classified API code and viewer message when a viewing's conversion failed.
+func (e *Engine) LiveFailure(sessionID string) (code, message string, ok bool) {
+	status, found := e.place(sessionID).streams.LiveStatusOf(sessionID)
+	if !found || status.Failure == nil {
+		return "", "", false
+	}
+	cls := streaming.ClassifyFailureCode(status.Failure.Code)
+	return cls.APICode, cls.Message, true
 }
 
 // measureLive reads the first seconds of a channel's input from live and measures them, once

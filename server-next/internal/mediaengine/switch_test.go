@@ -97,8 +97,8 @@ func TestTheConversionFolderChangesWithoutARestart(t *testing.T) {
 	if code, _, _ := h.media(after.URL); code != 200 || entries(second) == 0 {
 		t.Fatalf("the new stream answered %d with %d entries in the new folder", code, entries(second))
 	}
-	if code, _, _ := h.media(before.URL); code != http.StatusNotFound {
-		t.Fatalf("the replaced address answered %d", code)
+	if code, _, body := h.media(before.URL); code != http.StatusGone || !strings.Contains(string(body), `"stream_replaced"`) {
+		t.Fatalf("the replaced address answered %d: %s", code, body)
 	}
 	empties(first)
 

@@ -545,6 +545,8 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 	}
 	caller := CallerFrom(ctx)
 	v := s.viewings.StartWithAuth(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, caller.Stamp, caller.KeyID, ch.PublicID, in, use, held)
+	s.viewings.SetNetwork(v.ID, liveNetwork(asked, c.AtHome))
+	v.Network = liveNetwork(asked, c.AtHome)
 	if hls := s.liveHLSEngine(); hls != nil {
 		// Re-evaluate the contiguous rating-allowed rewind window before starting HLS so Roku
 		// ChannelWindow never exposes historical bytes from a disallowed programme.
@@ -626,12 +628,20 @@ func (s *Server) liveSessionOut(ctx context.Context, v live.Viewing) PlaybackSes
 			}
 		}
 	}
+	gen := v.Generation
+	if gen <= 0 {
+		gen = 1
+	}
 	out := PlaybackSession{ID: v.ID, Kind: "live", State: state, Channel: &playback.LibraryChannelLink{ID: v.ChannelID},
-		Lease:        PlaybackLease{ExpiresAt: v.Lease.UTC(), ReportEveryMs: live.ReportEvery.Milliseconds()},
-		Presentation: Presentation{Mode: "live", URL: "/v1/live/streams/" + v.Grant, Engine: "copy", Route: "original"},
+		Lease:        PlaybackLease{ExpiresAt: v.Lease.UTC(), ReportEveryMs: live.ReportEvery.Milliseconds(), Generation: gen},
+		Presentation: Presentation{Generation: gen, Mode: "live", URL: "/v1/live/streams/" + v.Grant, Engine: "native", Route: "original"},
 		Live:         &LiveWindow{OldestAt: oldest.UTC(), LiveAt: now.UTC()}}
 	if v.Play != nil {
-		out.Presentation = Presentation{Mode: "live", URL: "/v1/live/streams/" + v.Grant + "/index.m3u8", Engine: v.Play.Engine,
+		engine := v.Play.Engine
+		if engine == "" || engine == "copy" {
+			engine = "native"
+		}
+		out.Presentation = Presentation{Generation: gen, Mode: "live", URL: "/v1/live/streams/" + v.Grant + "/index.m3u8", Engine: engine,
 			Route: v.Play.Route, Container: v.Play.Container}
 	}
 	if !v.CountdownTo.IsZero() {
@@ -644,7 +654,18 @@ func (s *Server) liveSessionOut(ctx context.Context, v live.Viewing) PlaybackSes
 			out.State, out.End = playback.StateEnded, &SessionEnd{Reason: "failed", Message: "The channel stopped."}
 		}
 	} else if hls := s.liveHLSEngine(); v.Play != nil && hls != nil && hls.LiveFailed(v.ID) {
-		out.State, out.End = playback.StateEnded, &SessionEnd{Reason: "failed", Message: "This channel could not be converted for this device."}
+		end := &SessionEnd{Reason: "failed", Message: "This channel could not be converted for this device."}
+		if detailer, ok := hls.(interface {
+			LiveFailure(sessionID string) (code, message string, ok bool)
+		}); ok {
+			if code, msg, has := detailer.LiveFailure(v.ID); has {
+				end.Code = code
+				if msg != "" {
+					end.Message = msg
+				}
+			}
+		}
+		out.State, out.End = playback.StateEnded, end
 	}
 	return out
 }

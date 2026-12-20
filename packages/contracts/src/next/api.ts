@@ -4466,6 +4466,7 @@ export interface Session {
 
 export interface SessionEnd {
   reason: string;
+  code?: string;
   message?: string;
 }
 

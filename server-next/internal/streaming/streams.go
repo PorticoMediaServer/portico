@@ -54,6 +54,12 @@ type Streams struct {
 	// never interleave.
 	byGrant   map[string]*stream
 	bySession map[string]*stream
+	// genByID records each active stream's session generation; replaced remembers
+	// recently superseded grants for 2 minutes so stale URLs answer 410 stream_replaced.
+	// Both are guarded by hls.mu.
+	genByID  map[string]int
+	replaced replacedGrantCache
+	now      func() time.Time
 	// live is each live viewing's HLS, by viewing (live.go); also guarded by hls.mu.
 	live map[string]*liveConversion
 	// subtitleCacheMu serializes bounded disk-cache pruning for extracted embedded subtitles.
@@ -63,8 +69,13 @@ type Streams struct {
 // StartRequest is one stream to serve.
 type StartRequest struct {
 	// SessionID is the playback session this stream belongs to. A session has
-	// one stream; starting another replaces it, and the old address stops working.
+	// one stream; starting another replaces it once the replacement is admitted.
 	SessionID string
+	// Generation is the session presentation generation for this stream (optional).
+	Generation int
+	// Replacing names same-device sessions pending teardown once this stream is admitted,
+	// excluded from conversion capacity counts so a device never blocks its own switch.
+	Replacing []string
 	// Plan is how the file reaches the device, from Plan.
 	Plan DeliveryPlan
 	// Request is what Plan was made from. With it, a stream whose picture turns
@@ -188,7 +199,8 @@ func New(ctx context.Context, o Options) (*Streams, error) {
 		processes = &processpool.Supervisor{Limit: 4}
 	}
 	h.processes = processes
-	s := &Streams{hls: h, libraries: libraries, processes: processes, byGrant: map[string]*stream{}, bySession: map[string]*stream{}}
+	s := &Streams{hls: h, libraries: libraries, processes: processes, byGrant: map[string]*stream{}, bySession: map[string]*stream{},
+		genByID: map[string]int{}, now: time.Now}
 	h.replace = s.replace
 	return s, nil
 }
@@ -282,8 +294,8 @@ func (s *Streams) Start(ctx context.Context, r StartRequest) (Stream, error) {
 		changed: make(chan struct{}), replaced: r.Replaced, failedHook: r.Failed, served: -1, audio: r.Audio, seekIndex: r.SeekIndex,
 		openInput: open, disc: r.Disc != nil, parts: append([]JoinedPart(nil), r.Parts...), initialPosition: float64(r.PositionMs) / 1000,
 	}
-	s.Stop(r.SessionID)
-	if err := s.install(st); err != nil {
+	old, err := s.stage(st, r.Replacing)
+	if err != nil {
 		return Stream{}, err
 	}
 	if mode == "hls" {
@@ -293,36 +305,105 @@ func (s *Streams) Start(ctx context.Context, r StartRequest) (Stream, error) {
 			return Stream{}, err
 		}
 	}
+	if err := s.commitSwap(st, old, r.Generation); err != nil {
+		s.stop(st)
+		return Stream{}, err
+	}
+	if old != nil {
+		s.stop(old)
+	}
 	return st.public(), nil
 }
 
-func (s *Streams) install(st *stream) error {
+func (s *Streams) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func (s *Streams) stage(st *stream, replacing []string) (*stream, error) {
+	h := s.hls
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ctx.Err() != nil {
+		return nil, h.ctx.Err()
+	}
+	old := s.bySession[st.session]
+	if err := s.admitExcludingLocked(st.plan, old, replacing); err != nil {
+		return nil, err
+	}
+	h.streams[st.id] = st
+	return old, nil
+}
+
+func (s *Streams) commitSwap(st, old *stream, generation int) error {
 	h := s.hls
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.ctx.Err() != nil {
 		return h.ctx.Err()
 	}
-	if s.bySession[st.session] != nil {
+	if s.bySession[st.session] != old {
 		// Another start for this session won the race; it is the stream now.
 		return errors.New("this playback session was started again")
 	}
-	if err := s.admitLocked(st.plan); err != nil {
-		return err
+	if s.genByID == nil {
+		s.genByID = map[string]int{}
 	}
-	h.streams[st.id] = st
+	gen := generation
+	if gen <= 0 {
+		if old != nil {
+			gen = s.genByID[old.id] + 1
+		}
+		if gen <= 0 {
+			gen = 1
+		}
+	}
+	s.genByID[st.id] = gen
+	if old != nil {
+		if old.state == streamLive {
+			old.state = streamStopped
+		}
+		delete(s.byGrant, old.grant)
+		s.replaced.record(old.grant, old.session, gen, s.clock())
+		h.signalLocked(old)
+	}
 	s.byGrant[st.grant] = st
 	s.bySession[st.session] = st
 	return nil
+}
+
+// RecordReplacedGrant records a superseded grant (for example when a session swaps across
+// conversion folders) so stale requests answer 410 stream_replaced for two minutes.
+func (s *Streams) RecordReplacedGrant(oldGrant, sessionID string, newGeneration int) {
+	if oldGrant == "" {
+		return
+	}
+	s.hls.mu.Lock()
+	s.replaced.record(oldGrant, sessionID, newGeneration, s.clock())
+	s.hls.mu.Unlock()
 }
 
 // admitLocked holds a new picture conversion to the owner's limits: all
 // conversions, and those on the hardware encoder or in software. A play that
 // needs no picture conversion is never held back. Caller holds hls.mu.
 func (s *Streams) admitLocked(plan *DeliveryPlan) error {
+	return s.admitExcludingLocked(plan, nil, nil)
+}
+
+func (s *Streams) admitExcludingLocked(plan *DeliveryPlan, replacingStream *stream, replacingSessions []string) error {
 	cfg := s.hls.configuration()
 	if plan.VideoAction != "convert" || cfg.MaxConversions <= 0 && cfg.MaxHardwareConversions <= 0 && cfg.MaxSoftwareConversions <= 0 {
 		return nil
+	}
+	excludedSession := func(id string) bool {
+		for _, r := range replacingSessions {
+			if r == id {
+				return true
+			}
+		}
+		return false
 	}
 	hardwarePlan := func(p *DeliveryPlan) bool { return p.HardwareBackend != "" && p.HardwareBackend != "software" }
 	// Qualification carries the same observed physical ID as the owner's hardware read.
@@ -335,6 +416,9 @@ func (s *Streams) admitLocked(plan *DeliveryPlan) error {
 	}
 	total, hardware, software := 0, 0, 0
 	for _, other := range s.byGrant {
+		if other == replacingStream || excludedSession(other.session) {
+			continue
+		}
 		if other.mode != "hls" || other.state != streamLive || other.plan.VideoAction != "convert" {
 			continue
 		}
@@ -350,6 +434,9 @@ func (s *Streams) admitLocked(plan *DeliveryPlan) error {
 	// A live channel's conversion for one device counts as any other: a second device
 	// converting the same channel is one more conversion.
 	for _, other := range s.live {
+		if excludedSession(other.session) {
+			continue
+		}
 		if other.plan.VideoAction != "convert" || other.ended || other.failure != nil {
 			continue
 		}
@@ -475,6 +562,7 @@ func (s *Streams) stop(st *stream) {
 	}
 	h.mu.Lock()
 	delete(h.streams, st.id)
+	delete(s.genByID, st.id)
 	h.mu.Unlock()
 }
 
@@ -566,6 +654,9 @@ func (s *Streams) grant(grant string) (*stream, error) {
 	defer s.hls.mu.Unlock()
 	st := s.byGrant[grant]
 	if st == nil || st.state != streamLive {
+		if rep, ok := s.replaced.lookup(grant, s.clock()); ok {
+			return nil, &GrantReplacedError{SessionID: rep.sessionID, NewGeneration: rep.newGeneration}
+		}
 		// A failed stream is hidden behind the same answer as one that ended.
 		return nil, ErrGrantEnded
 	}
@@ -573,13 +664,13 @@ func (s *Streams) grant(grant string) (*stream, error) {
 }
 
 // Serves reports whether an address of ServeMedia belongs to a stream that is
-// live here, for a server that runs more than one set of streams.
+// live or recently replaced here, for a server that runs more than one set of streams.
 func (s *Streams) Serves(grant, file string) bool {
 	if grant == "subtitles" {
 		grant, _, _ = strings.Cut(file, "/")
 	}
 	_, err := s.grant(grant)
-	return err == nil
+	return err == nil || errors.Is(err, ErrGrantReplaced)
 }
 
 // replace swaps a stream for the same conversion under a new plan and a new
@@ -602,6 +693,15 @@ func (s *Streams) replace(id string, plan *DeliveryPlan, position float64) bool 
 	}
 	old.state = streamStopped
 	delete(s.byGrant, old.grant)
+	if s.genByID == nil {
+		s.genByID = map[string]int{}
+	}
+	nextGen := s.genByID[old.id] + 1
+	if nextGen <= 1 {
+		nextGen = 2
+	}
+	s.genByID[next.id] = nextGen
+	s.replaced.record(old.grant, old.session, nextGen, s.clock())
 	h.streams[next.id] = next
 	s.byGrant[next.grant] = next
 	s.bySession[next.session] = next

@@ -45,6 +45,12 @@ type Viewing struct {
 	// Play is how the device plays the channel when it cannot take the source's own stream:
 	// nil for the source's MPEG-TS as it is.
 	Play *Play
+	// Generation counts the presentations this viewing has had (starts at 1, bumped on fallback).
+	Generation int
+	// Network is local, remote, or cellular as negotiated at tune time.
+	Network string
+	// ExcludedRoutes are routes/strategies that already failed on this viewing.
+	ExcludedRoutes []string
 }
 
 // Play is HLS made for one device from a channel's shared input, for a device that cannot
@@ -52,6 +58,8 @@ type Viewing struct {
 type Play struct {
 	// Route is repackaged (the source's picture and sound, in HLS) or converted.
 	Route string
+	// Strategy is the internal delivery rung (repackaged, audio_converted, video_converted, safe_fallback).
+	Strategy string
 	// Engine is the device's player that plays it; Container is mpegts_hls or fmp4_hls.
 	Engine, Container string
 }
@@ -69,6 +77,10 @@ type Conversion struct {
 	Preferences map[string]string
 	// Network is local, remote or cellular.
 	Network string
+	// ExcludedRoutes lists routes/strategies already reported broken for this live viewing.
+	ExcludedRoutes []string
+	// FailureCode is the latest player failure code that triggered fallback re-planning.
+	FailureCode string
 }
 
 // Viewings holds every live viewing.
@@ -141,7 +153,7 @@ func (v *Viewings) StartWithAuth(userID, profileID, signInID int64, stamp db.Tok
 	delete(v.held, held)
 	w := &Viewing{ID: "lvs_" + token(10), UserID: userID, ProfileID: profileID, SignInID: signInID, Stamp: stamp, KeyID: keyID,
 		ChannelID: channelID, Grant: token(24), Input: in, done: make(chan struct{}), use: use, Lease: v.now().Add(Lease),
-		Away: use.Away, Name: use.Name, StartedAt: v.now()}
+		Away: use.Away, Name: use.Name, StartedAt: v.now(), Generation: 1}
 	v.byID[w.ID], v.byGrant[w.Grant] = w, w
 	snap := *w
 	v.mu.Unlock()
@@ -267,6 +279,40 @@ func (v *Viewings) SetPlay(id string, play *Play) (Viewing, bool) {
 		return Viewing{}, false
 	}
 	w.Play = play
+	return *w, true
+}
+
+// SetNetwork records the viewing's connection class (local, remote, or cellular) for re-planning.
+func (v *Viewings) SetNetwork(id, network string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if w := v.byID[id]; w != nil {
+		w.Network = network
+	}
+}
+
+// ApplyFallback atomically swaps a viewing onto a fallback presentation when its generation
+// still matches expectedGen, rotates its grant, records the excluded routes, and bumps Generation.
+func (v *Viewings) ApplyFallback(id string, userID int64, expectedGen int, excluded []string, play *Play) (Viewing, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	w := v.byID[id]
+	if w == nil || w.UserID != userID {
+		return Viewing{}, false
+	}
+	if expectedGen > 0 && w.Generation != expectedGen {
+		return *w, false
+	}
+	delete(v.byGrant, w.Grant)
+	w.Grant = token(24)
+	v.byGrant[w.Grant] = w
+	w.Play = play
+	w.ExcludedRoutes = append([]string(nil), excluded...)
+	if w.Generation <= 0 {
+		w.Generation = 1
+	}
+	w.Generation++
+	w.Lease = v.now().Add(Lease)
 	return *w, true
 }
 

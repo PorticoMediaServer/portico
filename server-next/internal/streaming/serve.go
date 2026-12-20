@@ -72,6 +72,7 @@ func (s *Streams) ServeMedia(w http.ResponseWriter, r *http.Request, grant, file
 	default:
 		w.Header().Set("Content-Type", "video/mp2t")
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, r, file, info.ModTime(), &guardedReader{ReadSeeker: f, check: check})
 }
 
@@ -177,9 +178,13 @@ func serveManifest(w http.ResponseWriter, r *http.Request, f *os.File, name stri
 
 // mediaError answers a media request that cannot be served, in the API's one
 // error format. What is over, unknown or not this stream's is a 404 that says
-// nothing more; what is not ready yet is retryable.
+// nothing more; a superseded grant answers 410 stream_replaced; what is not
+// ready yet is retryable.
 func mediaError(w http.ResponseWriter, err error) {
+	var replaced *GrantReplacedError
 	switch {
+	case errors.As(err, &replaced):
+		writeReplacedMediaError(w, replaced)
 	case errors.Is(err, ErrSegmentPreparing), errors.Is(err, ErrHLSArtifactUnavailable):
 		w.Header().Set("Retry-After", "1")
 		writeMediaError(w, http.StatusServiceUnavailable, "segment_preparing", ErrSegmentPreparing.Error(), true)
@@ -197,6 +202,32 @@ func mediaError(w http.ResponseWriter, err error) {
 	default:
 		writeMediaError(w, http.StatusInternalServerError, "media_conversion_failed", errMediaConversionFailed.Error(), false)
 	}
+}
+
+func writeReplacedMediaError(w http.ResponseWriter, rep *GrantReplacedError) {
+	requestID := w.Header().Get("X-Request-Id")
+	if requestID == "" {
+		var b [10]byte
+		_, _ = rand.Read(b[:])
+		requestID = "req_" + hex.EncodeToString(b[:])
+		w.Header().Set("X-Request-Id", requestID)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusGone)
+	payload := map[string]any{
+		"code":      "stream_replaced",
+		"message":   ErrGrantReplaced.Error(),
+		"retry":     false,
+		"requestId": requestID,
+	}
+	if rep != nil && rep.SessionID != "" {
+		payload["sessionId"] = rep.SessionID
+	}
+	if rep != nil && rep.NewGeneration > 0 {
+		payload["newGeneration"] = rep.NewGeneration
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": payload})
 }
 
 func writeMediaError(w http.ResponseWriter, status int, code, message string, retry bool) {
