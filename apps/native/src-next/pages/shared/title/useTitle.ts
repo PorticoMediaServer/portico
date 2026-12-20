@@ -115,7 +115,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
   const removal = useRef<AbortController | undefined>(undefined), [removing, setRemoving] = useState(false), [removed, setRemoved] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
   useEffect(() => () => removal.current?.abort(), []);
-  const title = workspace?.show.title ?? entry.displayTitle ?? detail?.item.title ?? entry.title;
+  const title = workspace?.show.title ?? (entry.kind === 'episode' || entry.kind === 'season' ? entry.show?.name : undefined) ?? entry.displayTitle ?? detail?.item.title ?? entry.title;
   const backdrop = realArtworkUrl(workspace?.show, 'backdrop') ?? realArtworkUrl(detail?.item, 'backdrop') ?? realArtworkUrl(entry, 'backdrop')
     ?? realArtworkUrl(detail?.item, 'still') ?? realArtworkUrl(entry, 'still')
     ?? realArtworkUrl(workspace?.show, 'poster') ?? realArtworkUrl(detail?.item, 'poster') ?? realArtworkUrl(entry, 'poster');

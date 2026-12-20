@@ -8,6 +8,7 @@ import {GestureDetector} from 'react-native-gesture-handler';
 import Animated, {useAnimatedStyle} from 'react-native-reanimated';
 import {sameFence, type PlaybackFence} from '../../../../packages/player-core/src';
 import type {V1QueueEditIntent} from '../../../../packages/client-core/src/playback-v1/v1-queue-player';
+import {realArtworkUrl} from '../../../../packages/client-core/src/image-meta';
 import {useTheme} from '../kit/theme';
 import {focusTestID} from '../kit/focus';
 import {tvFocusIds} from './tv-focus';
@@ -375,7 +376,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     && snapshot.firstVideoFrame.generation === initial.fence.generation;
   const Surface = adapter.Surface;
   const presentation: DockPresentation | undefined = fence && snapshot.subject ? {fence, identity: liveWaitingIdentity(playbackIdentity(snapshot.subject, 'dock', runtime.text), snapshot.playback, () => runtime.text.t('next.dock.channelSourceWaiting')),
-    artwork: audioArtwork ?? runtime.artwork(snapshot.entry?.posterUrl), ambient: runtime.ambient(snapshot.entry?.posterUrl), durationSeconds: snapshot.playback.duration > 0 ? snapshot.playback.duration : undefined,
+    artwork: audioArtwork ?? runtime.artwork(snapshot.entry?.posterUrl), ambient: runtime.ambient(realArtworkUrl(snapshot.entry, 'poster')), durationSeconds: snapshot.playback.duration > 0 ? snapshot.playback.duration : undefined,
     seekWindow: snapshot.seekWindow ? {start: snapshot.seekWindow.startSeconds, end: snapshot.seekWindow.endSeconds} : undefined,
     finished: snapshot.playback.phase === 'ended', skipBackSeconds: runtime.skipBackSeconds, skipForwardSeconds: runtime.skipForwardSeconds, capabilities: snapshot.capabilities} : undefined;
   const cast=playOnState?.cast,castSource=cast?.source;
@@ -475,7 +476,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
           onAction={command => {void action(command).catch(runtime.reportError);}}/>}
         {/* O-159 / UX-12: an accepted Play is drawn at once; full-screen on TV, bottom dock on touch. */}
         {!dockSuppressed && snapshot.starting && !snapshot.dock.local && !snapshot.retired && sameAuthority(snapshot.authority, authority) && (!theme.isTV || (!snapshot.startFailure && !snapshot.capacityWait)) && <StartingDock key={snapshot.starting.key}
-          title={snapshot.starting.display.title} icon={snapshot.starting.display.icon}
+          title={snapshot.starting.display.title} subtitle={snapshot.starting.display.subtitle} icon={snapshot.starting.display.icon}
           reason={snapshot.starting.reason === 'channel_source' ? runtime.text.t('next.dock.channelSourceWaiting') : undefined}
           artwork={snapshot.starting.display.localArtwork ? {uri: snapshot.starting.display.localArtwork, cacheKey: snapshot.starting.display.localArtwork} : snapshot.starting.display.posterUrl ? runtime.artwork(snapshot.starting.display.posterUrl) : undefined}
           onStop={snapshot.starting.stop} frame={dockBarFrame(theme.isTV ? 'tv' : theme.platform, undefined, insets.bottom, contentInset)}/>}

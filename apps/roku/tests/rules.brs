@@ -97,7 +97,14 @@ sub main()
     same("server list read", [listedServers("eyJzZXJ2ZXJzIjpbeyJzZXJ2ZXJJZCI6InNydl9hIiwibmFtZSI6IsOcbsOvY29kZSBob21lIn1dfQ")[0].name, listedServers(invalid).count().toStr()], ["Ünïcode home", "0"])
 
     same("duration", [durationText(3840000), durationText(3120000), durationText(3600000), durationText(20000)], ["1 h 4 min", "52 min", "1 h", "1 min"])
-    same("episode", [episodeCode({parentIndex: 1, index: 3}), episodeCode({index: 3})], ["S1 E3", ""])
+    same("episode", [
+        episodeCode({parentIndex: 1, index: 3}),
+        episodeCode({index: 3}),
+        episodeCode({dateBased: true, releaseDate: "2026-11-22", parentIndex: 2026, index: 326}),
+        episodeCode({dateBased: true, releaseDate: "2026-11-22", parentIndex: 0, index: 0}),
+        episodeCode({dateBased: true, parentIndex: 2026, index: 326}),
+        episodeCode({parentIndex: 0, index: 0})
+    ], ["S1 E3", "", "Nov 22, 2026", "Nov 22, 2026", "", ""])
     same("time left", [timeLeftText({durationMs: 7200000, state: {positionMs: 3360000}}), timeLeftText({durationMs: 7200000, state: {}})], ["1 h 4 min left", ""])
     ' a time of day by the TV's own clock: the seconds that read 4:02 PM, 12:30 AM, noon and 9:45 AM there
     clock = createObject("roDateTime")

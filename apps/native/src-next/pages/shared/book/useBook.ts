@@ -2,6 +2,7 @@ import type {RefObject} from 'react';
 import type {View} from 'react-native';
 import {useState, useSyncExternalStore} from 'react';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import type {FactPart} from '../../../../../../packages/client-core/src/presentation/kit-model';
 import {durationText} from '../../../../../../packages/client-core/src/presentation/kit-model/text';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
@@ -84,7 +85,7 @@ export function useBook({controller, entry, runtime, actions, openEntry}: BookPa
   const failed = snapshot.phase === 'error' || snapshot.phase === 'refresh-required' ? presented(snapshot.error, snapshot.phase === 'refresh-required') : undefined;
   const more = snapshot.continuation, moreFailed = more && more.phase !== 'loading' ? presented(more.error, more.phase === 'refresh-required') : undefined;
   return {
-    title: entity.displayTitle ?? entity.title, author: entity.author, cover: runtime.artwork(entity.posterUrl), glow: runtime.ambient(entity.posterUrl),
+    title: entity.displayTitle ?? entity.title, author: entity.author, cover: runtime.artwork(entity.posterUrl), glow: runtime.ambient(realArtworkUrl(entity, 'poster')),
     kicker: series || seriesEntry ? {label: series?.position ? t('title.seriesAndBook', {series: series.name, number: series.position}) : series?.name ?? seriesEntry!.title,
       onPress: seriesEntry && openEntry ? () => openEntry(seriesEntry) : undefined} : undefined,
     byline: entity.author || authorEntry ? {text: entity.author ?? authorEntry!.title, onPress: authorEntry && openEntry ? () => openEntry(authorEntry) : undefined} : undefined,

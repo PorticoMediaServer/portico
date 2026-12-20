@@ -72,9 +72,14 @@ export function entryFromItem(item: Item, libraryId?: string): ContentEntry | un
     seasonCount: item.kind === 'show' ? counts?.children : undefined,
     available: item.available, missing: item.available === false ? true : undefined,
     genres: item.tags?.filter(tag => tag.kind === 'genre').map(tag => tag.name),
-    // An episode names its show: from the title's own page (root), or on a list from rootTitle beside rootId; a show the
-    // profile may not see is named by neither.
-    show: item.kind === 'episode' ? item.root ? {id: item.root.id, name: item.root.title} : item.rootId && item.rootTitle ? {id: item.rootId, name: item.rootTitle} : undefined : undefined,
+    // An episode or season names its show: from the title's own page (root/parent), or on a list from rootTitle beside
+    // rootId; a show the profile may not see is named by neither.
+    show: item.kind === 'episode' || item.kind === 'season'
+      ? item.root ? {id: item.root.id, name: item.root.title}
+        : item.rootId && item.rootTitle ? {id: item.rootId, name: item.rootTitle}
+        : item.kind === 'season' && item.parent ? {id: item.parent.id, name: item.parent.title}
+        : undefined
+      : undefined,
     ...numbered,
     // A book or comic library's series names its publication (its run of issues names it, the server's rule), so it
     // opens the reading series page, or a magazine's or newspaper's periodical page, on every client and in every list;

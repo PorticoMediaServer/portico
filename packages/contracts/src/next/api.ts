@@ -466,6 +466,7 @@ export interface CapabilityEngine {
   audioPassthrough?: CapabilityAudioCodec[];
   transports?: CapabilityTransport[];
   subtitleRendering?: string[];
+  embeddedSubtitles?: boolean;
   toneMapsHdr?: boolean;
   embeddedAudioSwitching?: boolean;
   liveChannels?: boolean;
@@ -3717,6 +3718,9 @@ export interface QueueEntry {
   parentTitle?: string;
   rootId?: string;
   rootTitle?: string;
+  dateBased?: boolean;
+  releaseDate?: string;
+  author?: string;
   images: Record<string, string>;
   libraryId?: string;
   segmentId?: string;

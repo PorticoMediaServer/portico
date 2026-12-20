@@ -9,7 +9,17 @@ export * from './file-info-pages.ts';
 export * from './file-info-session.ts';
 export {DATABASE_BUSY, WRITER_CAPACITY, WRITER_RETRY_BUDGET_MS, resendableRefusal, retryWriterCapacity, writerRetryDelayMs} from './writer-capacity.ts';
 export * from './reading-mark-all.ts';
-export {contentEntrySubject} from './presentation/content-entry-subject.ts';
+export {
+  contentEntrySubject,
+  playbackKindOf,
+  subjectFromEntry,
+  subjectFromQueueEntry,
+  subjectFromItem,
+  subjectFromDetail,
+  refineSubject,
+  type QueueEntrySubjectInput,
+  type ItemSubjectInput,
+} from './presentation/content-entry-subject.ts';
 export * from './reading.ts';
 export * from './route-identity.ts';
 export * from './clone-portable-dto.ts';

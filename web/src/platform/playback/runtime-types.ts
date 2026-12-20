@@ -8,6 +8,7 @@ import {serviceText} from '@core/presentation/service-text.ts';
 import type {SubtitlePreferences} from '@core/preference-effects.ts';
 import type {PlaybackOptions, Selector} from '@core/playback-v1/types.ts';
 import type {PlaybackSubject} from '@core/presentation/kit-model/index.ts';
+import {subjectFromQueueEntry} from '@core/presentation/content-entry-subject.ts';
 import type {GuideChannel} from '@core/channel-guide.ts';
 import type {PendingChoiceProgress} from '@core/pending-track-choice.ts';
 import type {SubtitleLines} from '@core/subtitle-originals.ts';
@@ -130,12 +131,22 @@ export const compatibleVideo = (value: VideoLike): value is VideoLike & Subtitle
 /** A downloaded title's own stored facts, as the playback subject its dock names. */
 export function localMemberSubject(member: WebLocalQueueMember): Exclude<PlaybackSubject, {kind: 'channel'}> {
   const title = member.title, kind = title.kind as 'movie' | 'episode' | 'extra' | 'song' | 'audiobook_file';
-  const item = {id: member.itemId, kind, title: title.title, durationSeconds: member.durationMs / 1000,
-    ...(title.year > 0 ? {year: title.year} : {}), ...(title.artist ? {artist: title.artist} : {}),
+  return subjectFromQueueEntry({
+    itemId: member.itemId,
+    kind,
+    title: title.title,
+    durationMs: member.durationMs,
+    ...(title.year > 0 ? {year: title.year} : {}),
+    ...(title.artist ? {artist: title.artist} : {}),
     ...(kind === 'song' && title.parentTitle ? {album: title.parentTitle} : {}),
-    ...(kind === 'episode' ? {show: {id: title.parentId, title: title.parentTitle}, episode: {mode: 'seasonal' as const,
-      ...(title.groupNumber === null ? {} : {season: title.groupNumber}), ...(title.number === null ? {} : {episode: title.number})}} : {})};
-  return {kind: kind === 'song' ? 'music' : kind === 'audiobook_file' ? 'audiobook' : 'video', item};
+    ...(kind === 'episode' ? {
+      showId: title.parentId,
+      showTitle: title.parentTitle,
+      ...(title.groupNumber !== null || title.number !== null
+        ? {episode: {...(title.groupNumber === null ? {} : {seasonNumber: title.groupNumber}), ...(title.number === null ? {} : {number: title.number})}}
+        : {}),
+    } : {}),
+  }) as Exclude<PlaybackSubject, {kind: 'channel'}>;
 }
 
 /** The first downloaded title is the one the start loads; a kind this client doesn't know isn't named. */

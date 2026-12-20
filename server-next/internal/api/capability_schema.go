@@ -56,6 +56,7 @@ type CapabilityEngine struct {
 	AudioPassthrough       []CapabilityAudioCodec    `json:"audioPassthrough,omitempty"`
 	Transports             []CapabilityTransport     `json:"transports,omitempty"`
 	SubtitleRendering      []string                  `json:"subtitleRendering,omitempty"`
+	EmbeddedSubtitles      *bool                     `json:"embeddedSubtitles,omitempty"`
 	ToneMapsHDR            bool                      `json:"toneMapsHdr,omitempty"`
 	EmbeddedAudioSwitching bool                      `json:"embeddedAudioSwitching,omitempty"`
 	LiveChannels           bool                      `json:"liveChannels,omitempty"`

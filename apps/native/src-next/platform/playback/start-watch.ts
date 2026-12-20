@@ -1,6 +1,9 @@
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
 import type {Timers} from '../../../../../packages/client-core/src/playback-v1/sessions';
 import type {Session} from '../../../../../packages/client-core/src/playback-v1/types';
+import {subjectFromEntry} from '../../../../../packages/client-core/src/presentation/content-entry-subject';
+import {playbackIdentity, type PlaybackSubject} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {defaultI18n} from '../../../../../packages/i18n/src';
 import {sameFence, type DockPlayback, type PlaybackFence} from '../../../../../packages/player-core/src';
 import type {NativePlaybackRuntimeSnapshot, NativePlaybackStarting, NativePlaybackStartTimedOut, NativeStartDisplay} from './types';
 
@@ -10,8 +13,14 @@ export const NATIVE_START_DRAWN_MS = 5000;
  * drawn within this time, accepted or not; otherwise "Couldn't start playback". */
 export const NATIVE_START_DEADLINE_MS = 20_000;
 
+export const subjectDisplay = (subject: PlaybackSubject, posterUrl?: string): NativeStartDisplay => {
+  const identity = playbackIdentity(subject, 'dock', {t: defaultI18n.t, locale: defaultI18n.locale});
+  const subtitle = identity.subtitle.map(part => part.text).filter(Boolean).join(' · ') || undefined;
+  return Object.freeze({title: identity.title, ...(subtitle ? {subtitle} : {}), ...(posterUrl ? {posterUrl} : {})});
+};
+
 export const entryDisplay = (entry: ContentEntry): NativeStartDisplay =>
-  Object.freeze({title: entry.title, ...(entry.posterUrl ?? entry.backdropUrl ? {posterUrl: entry.posterUrl ?? entry.backdropUrl} : {})});
+  subjectDisplay(subjectFromEntry(entry), entry.posterUrl ?? entry.backdropUrl);
 
 export type NativeStartHandle = Readonly<{
   stopWith: (stop: () => void) => void;

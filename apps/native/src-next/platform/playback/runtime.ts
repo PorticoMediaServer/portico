@@ -26,7 +26,8 @@ import type {SegmentInput} from '../../../../../packages/client-core/src/playbac
 import {qualityOptionRequest, type QualityOption} from '../../../../../packages/client-core/src/playback-v1/quality';
 import {SubtitleService} from '../../../../../packages/client-core/src/subtitles';
 import {sessionSubtitlePlan} from '../../../../../packages/client-core/src/playback-v1/offers';
-import type {PlaybackSubject, CardSubject} from '../../../../../packages/client-core/src/presentation/kit-model';
+import type {PlaybackSubject} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {refineSubject, subjectFromDetail, subjectFromEntry, subjectFromQueueEntry} from '../../../../../packages/client-core/src/presentation/content-entry-subject';
 import {serviceText} from '../../../../../packages/client-core/src/presentation/service-text';
 import {PlaybackDock, PlayerSessionChoices, parseQueueSnapshot, playbackFence, sameFence, sameScope, type QueuePlaybackFence, type DockPlayback, type DockTransition, type PlaybackFence, type QueueScope, type RemoteDock} from '../../../../../packages/player-core/src';
 import {NativePlaybackCoordinator, type NativeBinding} from './NativePlaybackCoordinator';
@@ -48,7 +49,7 @@ import {mediaRecovered, NativePlaybackRecovery} from './playback-recovery';
 import {NativeAudioTrackSelection} from './audio-track-selection';
 import {NativeOfflineTracks} from './offline-tracks';
 import {nativeListeningFor} from './native-listening-kinds';
-import {NATIVE_START_DEADLINE_MS, NATIVE_START_DRAWN_MS, NativeStartWatch, entryDisplay} from './start-watch';
+import {NATIVE_START_DEADLINE_MS, NATIVE_START_DRAWN_MS, NativeStartWatch, entryDisplay, subjectDisplay} from './start-watch';
 import {NativeChannelRunner} from './runtime-channel';
 import {NativeExternalPresentation} from './runtime-external';
 import {reopenOfflineBookmark, restartOfflinePlayback, startOfflinePlayback, type NativeOfflineHost} from './runtime-offline';
@@ -64,39 +65,12 @@ export {NATIVE_START_DRAWN_MS, NATIVE_START_DEADLINE_MS};
 
 const authorityKey = (value: PlaybackAuthority) => JSON.stringify([value.serverId, value.accountId, value.profileId, value.epoch, value.privacyFence ?? value.viewerFence]);
 const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter';
-const kindOf = (kind: string | undefined): 'video' | 'music' | 'audiobook' => kind === 'song' || kind === 'track' ? 'music' : kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter' ? 'audiobook' : 'video';
-const subjectOf = (entry: ContentEntry, detail?: DetailProjection): PlaybackSubject => {
-  const item = detail?.item, episode = item?.episode;
-  const card: CardSubject = {
-    id: entry.id, kind: entry.kind, title: entry.title,
-    artist: item?.song?.artist ?? entry.artist?.name, album: item?.song?.albumTitle ?? entry.album?.name,
-    author: entry.author, durationSeconds: entry.duration,
-    ...(episode
-      ? {show: {id: episode.showId, title: episode.showTitle}, episode: episode.numbering === 'date' ? {mode: 'date' as const, day: episode.airDate} : episode.numbering === 'absolute' ? {mode: 'absolute' as const, number: episode.number} : episode.numbering === 'special' ? {mode: 'special' as const} : {mode: 'seasonal' as const, season: episode.seasonNumber ?? undefined, episode: episode.number}}
-      : {
-          ...(entry.show?.name ? {show: {id: entry.show.id, title: entry.show.name}} : {}),
-          ...(entry.episodeNumber === undefined ? {} : {episode: {mode: 'seasonal' as const, season: entry.seasonNumber, episode: entry.episodeNumber}}),
-        }),
-  };
-  const kind = kindOf(entry.kind);
-  return {kind, item: card};
+const subjectOf = (entry: ContentEntry, detail?: DetailProjection, seed?: PlaybackSubject): PlaybackSubject => {
+  const base = refineSubject(seed, subjectFromEntry(entry));
+  return detail ? refineSubject(base, subjectFromDetail(detail)) : base;
 };
 type QueueViewItem = NonNullable<NativePlaybackRuntimeSnapshot['queue']['view']>['items'][number];
-const queueItemKind = (kind: string): CardSubject['kind'] =>
-  kind === 'song' || kind === 'track' ? 'song'
-    : kind === 'audiobook' || kind === 'audiobook_file' || kind === 'book' || kind === 'chapter' ? 'audiobook_file'
-    : kind === 'episode' ? 'episode'
-    : kind === 'extra' ? 'extra'
-    : 'movie';
-const queueItemSubject = (item: QueueViewItem): PlaybackSubject => {
-  const card: CardSubject = {
-    id: item.itemId, kind: queueItemKind(item.kind), title: item.title,
-    artist: item.artist, album: item.album,
-    durationSeconds: item.durationMs !== undefined ? item.durationMs / 1000 : undefined,
-    ...(item.episode ? {episode: {mode: 'seasonal' as const, season: item.episode.seasonNumber, episode: item.episode.number}} : {}),
-  };
-  return {kind: kindOf(item.kind), item: card};
-};
+const queueItemSubject = (item: QueueViewItem): PlaybackSubject => subjectFromQueueEntry(item);
 type Bookmark = Readonly<{playback: DockPlayback; entry?: ContentEntry; subject?: PlaybackSubject; queueId?: string; entryId?: string; channel?: ChannelReference; offline?: NativeOfflineSource}>;
 type SourceDetail = {
   service: DetailService; sourceEpoch: number; sourceKey: string;
@@ -295,9 +269,10 @@ export class NativePlaybackRuntime {
       fallbackDisplay: () => {
         if (this.entry) return entryDisplay(this.entry);
         if (this.subject?.kind === 'channel' && this.subject.channelName) return {title: this.subject.channelName};
+        if (this.subject) return subjectDisplay(this.subject);
         const fence = this.fence();
         const queued = fence?.kind === 'queue' ? this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId) : undefined;
-        return queued?.title ? {title: queued.title, ...(queued.posterUrl ?? queued.backdropUrl ? {posterUrl: queued.posterUrl ?? queued.backdropUrl} : {})} : undefined;
+        return queued?.title ? subjectDisplay(queueItemSubject(queued), queued.posterUrl ?? queued.backdropUrl) : undefined;
       },
       diagnosticKind: () => this.entry?.kind ?? this.subject?.kind ?? 'unknown',
       isChannelStalled: () => {const playback = this.playback.getSnapshot(); return !!playback.channel && !!playback.linearStalled;},
@@ -871,7 +846,7 @@ export class NativePlaybackRuntime {
     }
     if (state.channel) return; // Live references are never catalogue/subtitle endpoint IDs.
     if (this.entry?.id !== itemId) {this.entry = undefined; this.subject = undefined;}
-    else this.subject = subjectOf(this.entry);
+    else this.subject = subjectOf(this.entry, undefined, this.subject);
     const valid = () => {
       const current = this.playback.getSnapshot();
       return this.active() && epoch === this.sourceEpoch && key === this.sourceKey && !controller.signal.aborted
@@ -899,7 +874,7 @@ export class NativePlaybackRuntime {
       if (!card || card.id !== itemId) return;
       const kind = raw.kind === 'audiobook' ? 'audiobook_file' : card.kind;
       if (!['movie', 'episode', 'extra', 'song', 'audiobook_file'].includes(kind)) return;
-      this.entry = {...this.entry, ...card, kind: kind as ContentEntry['kind']}; this.subject = subjectOf(this.entry);
+      this.entry = {...this.entry, ...card, kind: kind as ContentEntry['kind']}; this.subject = subjectOf(this.entry, undefined, this.subject);
       const detailApi = {request: async <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
         if (!valid() || !signal) throw new Error('Playback detail source retired.');
         // DetailService owns its read signal; bind that actual request to this source too.
@@ -918,7 +893,7 @@ export class NativePlaybackRuntime {
         // Step 7: a moved Detail fence is a newer answer for this item; the service's parser checks
         // server/library/item scope, and a 401/403 clears its data (and so this projection).
         const data = this.detailProjection();
-        this.subject = this.entry ? subjectOf(this.entry, data) : undefined;
+        this.subject = this.entry ? subjectOf(this.entry, data, this.subject) : data ? refineSubject(this.subject, subjectFromDetail(data)) : undefined;
         this.changed();
       });
       void detail.select({itemId, libraryId: item.libraryId});

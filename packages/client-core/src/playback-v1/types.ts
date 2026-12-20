@@ -346,7 +346,7 @@ export type QueueHeader = Readonly<{
 
 /** A private preparation of the next entry's audio (spec §18.2): frame 0 only until committed. */
 export type PreparedNext = Readonly<{token: string; expiresAt: string; entryId: string; itemId: string; presentation: Presentation}>;
-export type QueueEntry = Readonly<{entryId: string; position: number; itemId: string; libraryId?: string; kind: string; title: string; durationMs?: number; available: boolean; segmentId?: string; album?: string; artistId?: string; artist?: string; showId?: string; seasonId?: string; episode?: Readonly<{seasonNumber: number; number: number}>; backdropUrl?: string;
+export type QueueEntry = Readonly<{entryId: string; position: number; itemId: string; libraryId?: string; kind: string; title: string; durationMs?: number; available: boolean; segmentId?: string; album?: string; artistId?: string; artist?: string; author?: string; showId?: string; showTitle?: string; seasonId?: string; dateBased?: boolean; releaseDate?: string; episode?: Readonly<{seasonNumber: number; number: number}>; backdropUrl?: string;
   /** A song's album (a book file's book), with its disc and track (spec §18.5); absent when unknown. */
   albumId?: string; disc?: number; track?: number;
   /** The title's poster (inherited from its season, show, album or book) and an episode's own still, when they exist. */
@@ -420,6 +420,9 @@ export function parseEntry(v: unknown): QueueEntry {
   const rootId = typeof v.rootId === 'string' && v.rootId ? id(v.rootId, 'root id') : undefined;
   const parentTitle = typeof v.parentTitle === 'string' && v.parentTitle ? v.parentTitle : undefined;
   const rootTitle = typeof v.rootTitle === 'string' && v.rootTitle ? v.rootTitle : undefined;
+  const dateBased = v.dateBased === true;
+  const releaseDate = typeof v.releaseDate === 'string' && v.releaseDate ? v.releaseDate : undefined;
+  const author = typeof v.author === 'string' && v.author ? v.author : undefined;
   const images = obj(v.images) ? v.images : {};
   const episode = kind === 'episode', song = kind === 'track';
   const entry: QueueEntry = Object.freeze({entryId: id(v.entryId, 'entry id'), position: num(v.position), itemId: available ? id(v.itemId, 'item id') : typeof v.itemId === 'string' ? v.itemId : '', kind, title: str(v.title), durationMs: optNum(v.durationMs), available,
@@ -428,8 +431,9 @@ export function parseEntry(v: unknown): QueueEntry {
     ...(typeof v.libraryId === 'string' && v.libraryId ? available ? {libraryId: id(v.libraryId, 'library id')} : {} : {}),
     // The queue segment it came with ("Playing from"); a malformed one is dropped, not fatal.
     ...(typeof v.segmentId === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(v.segmentId) ? {segmentId: v.segmentId} : {}),
-    ...(episode && rootId ? {showId: rootId} : {}), ...(episode && parentId ? {seasonId: parentId} : {}),
-    ...(episode && index !== undefined ? {episode: Object.freeze({seasonNumber: parentIndex ?? 0, number: index})} : {}),
+    ...(episode && rootId ? {showId: rootId} : {}), ...(episode && rootTitle ? {showTitle: rootTitle} : {}), ...(episode && parentId ? {seasonId: parentId} : {}),
+    ...(episode && dateBased ? {dateBased: true} : {}), ...(releaseDate ? {releaseDate} : {}), ...(author ? {author} : {}),
+    ...(episode && !dateBased && index !== undefined ? {episode: Object.freeze({seasonNumber: parentIndex ?? 0, number: index})} : {}),
     ...(song && parentId ? {albumId: parentId} : {}), ...(song && parentTitle ? {album: parentTitle} : {}),
     ...(song && rootId ? {artistId: rootId} : {}), ...(song && rootTitle ? {artist: rootTitle} : {}),
     ...(song && index !== undefined ? {track: index} : {}), ...(song && parentIndex ? {disc: parentIndex} : {}),

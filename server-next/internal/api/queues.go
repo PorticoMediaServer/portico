@@ -112,6 +112,9 @@ type QueueEntry struct {
 	ParentTitle string            `json:"parentTitle,omitempty"`
 	RootID      string            `json:"rootId,omitempty"`
 	RootTitle   string            `json:"rootTitle,omitempty"`
+	DateBased   bool              `json:"dateBased,omitempty"`
+	ReleaseDate string            `json:"releaseDate,omitempty"`
+	Author      string            `json:"author,omitempty"`
 	Images      map[string]string `json:"images"`
 	// LibraryID is the library the title is in, so a player can open it and act on it.
 	LibraryID string `json:"libraryId,omitempty"`
@@ -290,7 +293,8 @@ func (s *Server) entriesOut(q db.Queue, entries []db.QueueEntry) []QueueEntry {
 		out = append(out, QueueEntry{EntryID: playqueue.EntryID(e.EntryID), Position: e.Index, ItemID: e.Item.PublicID,
 			Kind: e.Item.Kind.String(), Title: e.Item.Title, Added: e.Added, Available: e.Available, DurationMs: e.Item.DurationMS,
 			Year: e.Item.Year, Index: e.Item.IndexNumber, ParentIndex: e.Item.ParentIndex, ParentID: e.Item.ParentPublicID,
-			ParentTitle: e.ParentTitle, RootID: e.Item.RootPublicID, RootTitle: e.Item.RootTitle, Images: images,
+			ParentTitle: e.ParentTitle, RootID: e.Item.RootPublicID, RootTitle: e.Item.RootTitle,
+			DateBased: datedEpisode(e.Item), ReleaseDate: e.Item.ReleaseDate, Author: e.Item.Author, Images: images,
 			LibraryID: e.Item.LibraryID})
 		if !e.Added {
 			out[len(out)-1].SegmentID = segment

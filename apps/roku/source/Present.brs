@@ -1,7 +1,9 @@
 ' How an item from the server is worded and pictured. Pure functions: no nodes, no requests.
 
 function episodeCode(item as object) as string
+    if item.dateBased = true then return shortDateText(item.releaseDate)
     if item.parentIndex = invalid or item.index = invalid then return ""
+    if item.parentIndex = 0 and item.index = 0 then return ""
     return "S" + item.parentIndex.toStr() + " E" + item.index.toStr()
 end function
 
@@ -205,7 +207,7 @@ function heroFor(item as object) as object
         if item.rootTitle <> invalid then h.title = item.rootTitle
         ' Option A TV hero parity: surface compact episode code first in meta/facts, never in top eyebrow
         code = episodeCode(item)
-        if code = "" and item.index <> invalid then code = "Episode " + item.index.toStr()
+        if code = "" and item.dateBased <> true and item.index <> invalid then code = "Episode " + item.index.toStr()
         h.episode = code
     else if item.kind = "show" and item.counts <> invalid
         h.tag = countText(item.counts.children, "season", "seasons")
@@ -295,6 +297,17 @@ function creditNames(credits as dynamic, role as string, most as integer) as str
         end if
     end for
     return out
+end function
+
+' "Mar 1, 2024" from "2024-03-01" or a full timestamp, matching client-core episodeLabel.
+function shortDateText(iso as dynamic) as string
+    if iso = invalid or len(iso) < 10 then return ""
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    month = mid(iso, 6, 2).toInt()
+    day = mid(iso, 9, 2).toInt()
+    year = left(iso, 4).toInt()
+    if month < 1 or month > 12 or day < 1 or day > 31 or year < 1 then return ""
+    return months[month - 1] + " " + day.toStr() + ", " + left(iso, 4)
 end function
 
 ' "March 1, 2024" from "2024-03-01" or a full timestamp.

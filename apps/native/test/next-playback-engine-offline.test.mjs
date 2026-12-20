@@ -14,6 +14,7 @@ import * as captions from '../src-next/platform/playback/caption-style.ts';
 import * as external from '../src-next/platform/playback/external-presentation.ts';
 import * as failures from '../src-next/platform/playback/playback-failure.ts';
 import * as failureClassifier from '../../../packages/client-core/src/failure-classifier.ts';
+import * as contentEntrySubject from '../../../packages/client-core/src/presentation/content-entry-subject.ts';
 import * as styles from '../src-next/platform/playback/subtitle-style-choices.ts';
 import * as intent from '../src-next/platform/playback/start-intent.ts';
 import * as videoPolicy from '../src-next/platform/playback/video-policy.ts';
@@ -52,6 +53,7 @@ const {NativePlaybackRuntime} = await sourceModule(new URL('../src-next/platform
   '../../../../../packages/client-core/src/playback-v1/types': {parseDiscTitleRef: unused, parseSession: unused},
   '../../../../../packages/client-core/src/playback-v1/quality': {qualityOptionRequest: unused}, '../../../../../packages/client-core/src/subtitles': {SubtitleService: unused}, '../../../../../packages/client-core/src/playback-v1/offers': {sessionSubtitlePlan: unused},
   '../../../../../packages/client-core/src/failure-classifier': failureClassifier,
+  '../../../../../packages/client-core/src/presentation/content-entry-subject': contentEntrySubject,
   '../../../../../packages/client-core/src/presentation/service-text': {serviceText},
   '../../../../../packages/client-core/src/server-clock': {serverNow: () => Date.now()},
   '../../../../../packages/player-core/src': {PlaybackDock: unused, PlayerSessionChoices: unused, activeSegment: unused, skipsAutomatically: unused,
@@ -64,7 +66,7 @@ const {NativePlaybackRuntime} = await sourceModule(new URL('../src-next/platform
   './subtitle-controls': {boundSubtitleControls: unused},
   './playback-failure': failures, './playback-recovery': recovery, './audio-track-selection': audio, './offline-tracks': offline,
   './native-listening-kinds': {nativeListeningFor: unused, serverPlaybackV1Kinds: unused},
-  './start-watch': {NATIVE_START_DRAWN_MS: 5000, NATIVE_START_DEADLINE_MS: 20_000, NativeStartWatch: unused, entryDisplay: unused},
+  './start-watch': {NATIVE_START_DRAWN_MS: 5000, NATIVE_START_DEADLINE_MS: 20_000, NativeStartWatch: unused, entryDisplay: unused, subjectDisplay: unused},
   './runtime-channel': {NativeChannelRunner: unused},
   './runtime-external': {NativeExternalPresentation: unused},
   './runtime-offline': {reopenOfflineBookmark: unused, restartOfflinePlayback: unused, startOfflinePlayback: unused},
