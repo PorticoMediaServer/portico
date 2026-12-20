@@ -595,11 +595,12 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
         if (!next.playback) return;
         const operation = new AbortController();
         const wsShow = controller.getSnapshot().workspace?.data?.show;
-        const showSeed = next.kind === 'episode' && !next.show?.name && (wsShow?.title || entry.show?.name)
-          ? (next.show?.id ? {...next.show, name: wsShow?.title ?? entry.show?.name}
-            : wsShow ? {id: wsShow.id, name: wsShow.title} : entry.show)
+        const showName = wsShow?.title || entry.show?.name;
+        const showSeed: ContentEntry['show'] = next.kind === 'episode' && !next.show?.name && showName
+          ? (next.show?.id ? {...next.show, name: showName}
+            : wsShow ? {id: wsShow.id, name: showName} : entry.show)
           : undefined;
-        const seeded = showSeed ? {...next, show: showSeed} : next;
+        const seeded: ContentEntry = showSeed ? {...next, show: showSeed} : next;
         void ports.playback.start({entry: seeded, target: seeded.playback!,
           lifetime: {signal: operation.signal, isCurrent: () => alive() && ports.current() === ports.authority && host.fence.kind === 'queue'}}).catch(ports.title.reportError);
       }}/>;
