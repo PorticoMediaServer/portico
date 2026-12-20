@@ -82,7 +82,7 @@ func TestDeviceSubtitleRenderingDecidesOriginalDeliveryOrBurn(t *testing.T) {
 	}
 	setRendering := func(kinds []string) {
 		t.Helper()
-		profile, err := os.ReadFile(filepath.Join("..", "streaming", "profiles", "chromium.json"))
+		profile, err := os.ReadFile(filepath.Join("..", "streaming", "profiles", "android.json"))
 		if err != nil {
 			t.Fatal(err)
 		}

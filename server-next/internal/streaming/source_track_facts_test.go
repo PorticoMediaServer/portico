@@ -116,8 +116,16 @@ func TestOriginalAudioUsesEngineDefaultWithoutEmbeddedSwitching(t *testing.T) {
 		t.Fatal("ordinal zero was mistaken for an enforced engine selection", plan)
 	}
 	plan = decide(t, source, client, func(in *DeliveryInput) { in.HasAudioChoice, in.AudioStream = true, 2 })
-	if plan.Strategy != DeliveryOriginal || plan.AudioStream != 2 || !routeEvaluation(plan.Trace, DeliveryOriginal).Admissible {
-		t.Fatal("flagged default at ordinal 2 was needlessly remuxed", plan)
+	if plan.Strategy != DeliveryCopyRemux || plan.AudioStream != 2 || routeEvaluation(plan.Trace, DeliveryOriginal).Admissible {
+		t.Fatal("non-first audio stream must remux without embedded switching even when flagged default", plan)
+	}
+	// When the first stream is also the default (or no later track is flagged default), direct play holds.
+	firstDefault := videoSource("mp4", "h264", mediafacts.StreamDetail{Width: 1920, Height: 1080, BitDepth: 8, DynamicRange: mediafacts.RangeSDR},
+		SourceAudio{Codec: "aac", Channels: 2, Language: "eng", Default: true},
+		SourceAudio{Codec: "aac", Channels: 2, Language: "fra"})
+	plan = decide(t, firstDefault, client, func(in *DeliveryInput) { in.HasAudioChoice, in.AudioStream = true, 1 })
+	if plan.Strategy != DeliveryOriginal || plan.AudioStream != 1 || !routeEvaluation(plan.Trace, DeliveryOriginal).Admissible {
+		t.Fatal("first default audio track was needlessly remuxed", plan)
 	}
 	client.EmbeddedAudioSwitching = true
 	plan = decide(t, source, client, func(in *DeliveryInput) { in.HasAudioChoice, in.AudioStream = true, 1 })

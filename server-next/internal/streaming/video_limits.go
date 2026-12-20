@@ -25,11 +25,11 @@ func (l ClientVideoLimit) appliesTo(depth int) bool {
 }
 
 func (l ClientVideoLimit) fits(width, height int, rate float64) bool {
-	return (l.MaxWidth == 0 || width <= l.MaxWidth) && (l.MaxHeight == 0 || height <= l.MaxHeight) && (l.MaxFrameRate == 0 || rate <= l.MaxFrameRate+0.01)
+	return dimensionsFit(width, height, l.MaxWidth, l.MaxHeight) && (l.MaxFrameRate == 0 || rate <= l.MaxFrameRate+0.01)
 }
 
 func (l ClientVideoLimit) sizeFits(width, height int) bool {
-	return (l.MaxWidth == 0 || width <= l.MaxWidth) && (l.MaxHeight == 0 || height <= l.MaxHeight)
+	return dimensionsFit(width, height, l.MaxWidth, l.MaxHeight)
 }
 
 // decodesDepth reports whether the codec decodes pictures of this depth at all:

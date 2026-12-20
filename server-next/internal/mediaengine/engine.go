@@ -547,9 +547,13 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		}
 	}
 	choice := &request.Choice
-	choice.AssetID, choice.SubtitleOff = r.Version.PublicID, r.Choice.SubtitlesOff
-	if index, ok := fileStream(r.Version, facts, r.Choice.AudioTrackID); ok {
-		choice.AudioStream = &index
+	choice.AssetID, choice.SubtitleOff, choice.Engine = r.Version.PublicID, r.Choice.SubtitlesOff, r.Engine
+	if r.Choice.AudioTrackID != "" {
+		if index, ok := fileStream(r.Version, facts, r.Choice.AudioTrackID); ok {
+			choice.AudioStream = &index
+		} else if !isSTRM && disc == nil && len(facts.Streams) > 0 {
+			return playback.Plan{}, &playback.Invalid{Field: "audio.trackId", Message: "This version has no such audio track."}
+		}
 	}
 	q := r.Choice.Quality
 	choice.QualityID = playback.QualityOriginal
@@ -640,8 +644,12 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			facts = full
 			request.File.Container, request.File.VideoCodec, request.File.AudioCodec = facts.Container, facts.VideoCodec, facts.AudioCodec
 			request.File.Duration, request.File.Width, request.File.Height, request.File.Streams = facts.Duration, facts.Width, facts.Height, facts.Streams
-			if index, ok := fileStream(r.Version, facts, r.Choice.AudioTrackID); ok {
-				request.Choice.AudioStream = &index
+			if r.Choice.AudioTrackID != "" {
+				if index, ok := fileStream(r.Version, facts, r.Choice.AudioTrackID); ok {
+					request.Choice.AudioStream = &index
+				} else {
+					return playback.Plan{}, &playback.Invalid{Field: "audio.trackId", Message: "This version has no such audio track."}
+				}
 			}
 			plan, err = e.planWithHardwareClassified(ctx, tools, request)
 		}
@@ -665,13 +673,16 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 
 	if burn != nil && request.BurnIn == nil {
 		// Nobody asked for burning. A subtitle made of pictures is burned all the same when
-		// the player this plan chose does not draw that kind. A capable player fetches
-		// the original packets beside the stream. Text still has its WebVTT fallback.
+		// the player this plan chose cannot render that kind in this delivery mode and container.
 		device := streaming.BaselineCapabilityDocument()
 		if request.Device != nil {
 			device = *request.Device
 		}
-		if burn.picture && streaming.SubtitleNeedsBurnIn(device.Profile(plan.Engine), burn.kind, plan.Mode, true) {
+		subContainer := subtitleSourceContainer(plan, facts, place.Path)
+		if burn.track.Sidecar || burn.track.Downloaded != "" {
+			subContainer = ""
+		}
+		if burn.picture && streaming.SubtitleNeedsBurnIn(device.Profile(plan.Engine), burn.kind, plan.Mode, subContainer, true) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
 			plan, err = e.planWithHardwareClassified(ctx, tools, request)
 			if err == nil && !isSTRM && disc == nil {
@@ -724,6 +735,12 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 	if detail.burn = burn; burn != nil {
 		out.Subtitle = &playback.SubtitleInForce{TrackID: r.Choice.SubtitleTrackID, Kind: burn.kind, Delivery: "burn"}
 	}
+	subDevice := streaming.BaselineCapabilityDocument()
+	if request.Device != nil {
+		subDevice = *request.Device
+	}
+	subProfile := subDevice.Profile(plan.Engine)
+	subContainer := subtitleSourceContainer(plan, facts, place.Path)
 	for _, track := range r.Version.Tracks {
 		format := subtitleFormat(track)
 		if track.Kind != db.StreamSubtitle {
@@ -740,14 +757,8 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		if served {
 			detail.subtitles = append(detail.subtitles, text)
 		}
-		switch {
-		case !chosen || burn != nil:
-		case served && kind != "text" && request.Device != nil && request.Device.Profile(plan.Engine).RendersSubtitle(kind):
-			out.Subtitle = &playback.SubtitleInForce{TrackID: id, Kind: kind, Delivery: "device"}
-		case out.Mode == "direct" && !track.Sidecar && track.Downloaded == "":
-			out.Subtitle = &playback.SubtitleInForce{TrackID: id, Kind: track.Codec, Delivery: "device"}
-		case served:
-			out.Subtitle = &playback.SubtitleInForce{TrackID: id, Kind: "text", Delivery: "sidecar"}
+		if chosen && burn == nil {
+			out.Subtitle = subtitleInForceForTrack(subProfile, plan, track, id, kind, subContainer, served)
 		}
 	}
 	// What the file holds against what plays here (the player's info sheet, music's signal line

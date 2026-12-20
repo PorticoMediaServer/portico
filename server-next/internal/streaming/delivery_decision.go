@@ -71,8 +71,9 @@ const (
 	NoteOverrideNoHDR                   = "viewer_override_disable_hdr"
 	NoteDolbyVisionEnhancementDiscarded = "dolby_vision_enhancement_layer_discarded"
 	NoteDolbyVisionFELDiscarded         = "dolby_vision_fel_residual_discarded"
-	NoteCodecDemoted                    = "device_codec_demoted_after_repeated_failures"
-	NoteSafeFallback                    = "safe_fallback_terminal_rung"
+	NoteCodecDemoted             = "device_codec_demoted_after_repeated_failures"
+	NoteSafeFallback             = "safe_fallback_terminal_rung"
+	NoteExplicitAudioUnavailable = "explicit_audio_track_unavailable"
 )
 
 type RouteRejection struct {
@@ -243,14 +244,18 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 		out = append(out, RouteRejection{RejectVideoBitDepth, fmt.Sprintf("%d-bit", v.BitDepth)})
 	}
 	dispW, dispH := displayDimensions(v.Width, v.Height, v.SampleAspectRatio)
-	if (c.MaxWidth > 0 && (v.Width > c.MaxWidth || dispW > c.MaxWidth)) || (c.MaxHeight > 0 && (v.Height > c.MaxHeight || dispH > c.MaxHeight)) {
+	if !dimensionsFit(v.Width, v.Height, c.MaxWidth, c.MaxHeight) || !dimensionsFit(dispW, dispH, c.MaxWidth, c.MaxHeight) {
 		out = append(out, RouteRejection{RejectResolution, fmt.Sprintf("%dx%d", max(v.Width, dispW), max(v.Height, dispH))})
 	}
 	if c.MaxFrameRate > 0 && v.FrameRate > c.MaxFrameRate+0.01 {
 		out = append(out, RouteRejection{RejectFrameRate, fmt.Sprintf("%.3f", v.FrameRate)})
 	}
-	if c.MaxBitrateBPS > 0 && max(v.BitRate, v.MaxBitRate) > int64(c.MaxBitrateBPS) {
-		out = append(out, RouteRejection{RejectVideoBitrate, fmt.Sprintf("%d", max(v.BitRate, v.MaxBitRate))})
+	videoRate := max(v.BitRate, v.MaxBitRate)
+	if videoRate == 0 && v.sourceBitRate > 0 {
+		videoRate = v.sourceBitRate
+	}
+	if c.MaxBitrateBPS > 0 && videoRate > int64(c.MaxBitrateBPS) {
+		out = append(out, RouteRejection{RejectVideoBitrate, fmt.Sprintf("%d", videoRate)})
 	}
 	if v.ChromaSubsampling != "" && len(c.ChromaSubsampling) > 0 && !containsString(c.ChromaSubsampling, v.ChromaSubsampling) {
 		out = append(out, RouteRejection{RejectChroma, v.ChromaSubsampling})
@@ -363,6 +368,16 @@ func h264MaxRefFrames(level, width, height int) int {
 	return refs
 }
 
+// dimensionsFit reports whether a coded or display picture fits a decoder's
+// bounding box, comparing long and short edges when both axes are bounded so
+// portrait clips (e.g. 1080x1920) fit landscape ceilings (1920x1080).
+func dimensionsFit(w, h, maxW, maxH int) bool {
+	if maxW > 0 && maxH > 0 {
+		return max(w, h) <= max(maxW, maxH) && min(w, h) <= min(maxW, maxH)
+	}
+	return (maxW == 0 || w <= maxW) && (maxH == 0 || h <= maxH)
+}
+
 func displayDimensions(width, height int, sar string) (int, int) {
 	if width <= 0 || height <= 0 || sar == "" || sar == "1:1" || sar == "0:1" {
 		return width, height
@@ -437,6 +452,8 @@ func audioRejections(a *SourceAudio, client ClientProfile, t ClientTransport) []
 		out = append(out, RouteRejection{RejectAudioBitDepth, fmt.Sprint(sourceAudioDepth(a))})
 	}
 	if c.MaxSampleRate > 0 && a.SampleRate > c.MaxSampleRate {
+		out = append(out, RouteRejection{RejectAudioSampleRate, fmt.Sprintf("%d", a.SampleRate)})
+	} else if len(c.SampleRates) > 0 && a.SampleRate > 0 && !containsInt(c.SampleRates, a.SampleRate) {
 		out = append(out, RouteRejection{RejectAudioSampleRate, fmt.Sprintf("%d", a.SampleRate)})
 	}
 	return out
@@ -647,12 +664,15 @@ func convertedSampleRate(a *SourceAudio, codec string, output *ClientAudioCodec)
 	if output != nil && output.MaxSampleRate > 0 && output.MaxSampleRate < limit {
 		limit = output.MaxSampleRate
 	}
-	if codec == "flac" && a.SampleRate > 0 && a.SampleRate <= limit {
+	rateAllowed := func(rate int) bool {
+		return output == nil || len(output.SampleRates) == 0 || containsInt(output.SampleRates, rate)
+	}
+	if codec == "flac" && a.SampleRate > 0 && a.SampleRate <= limit && rateAllowed(a.SampleRate) {
 		return a.SampleRate, true
 	}
 	chosen := 0
 	for _, rate := range convertedAudioRates[codec] {
-		if rate > limit {
+		if rate > limit || !rateAllowed(rate) {
 			continue
 		}
 		if a.SampleRate == 0 && rate == 48000 {

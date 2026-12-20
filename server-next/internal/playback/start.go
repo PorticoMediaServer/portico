@@ -710,6 +710,9 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	if pinnedVersion {
 		a.VersionID = before.VersionID
 	}
+	if ch.Failure == nil && !ch.Replan && before.Plan.Player != "" {
+		a.engine = before.Plan.Player
+	}
 	if a.Network == "" {
 		a.Network = before.Network
 	}

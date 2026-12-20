@@ -446,6 +446,7 @@ func Handle[Req, Resp any](s *Server, pattern string, access Access, fn func(r *
 			s.writeError(w, r, err)
 			return
 		}
+		r = r.WithContext(context.WithValue(r.Context(), responseHeadersKey{}, w.Header()))
 		resp, err := fn(r, req)
 		if err != nil {
 			s.writeError(w, r, err)
@@ -499,6 +500,16 @@ func Handle[Req, Resp any](s *Server, pattern string, access Access, fn func(r *
 // status other than 200 (201 for something created, 202 for a start still preparing).
 // Returning 0 leaves the status alone.
 type replier interface{ reply(h http.Header) int }
+
+type responseHeadersKey struct{}
+
+// setResponseHeader sets a header on the current Handle response, including
+// 204 No Content handlers that return None without changing their schema.
+func setResponseHeader(r *http.Request, key, value string) {
+	if h, ok := r.Context().Value(responseHeadersKey{}).(http.Header); ok && value != "" {
+		h.Set(key, value)
+	}
+}
 
 // ReturnsETag reports whether responses of type t emit an ETag header via replier.
 func ReturnsETag(t reflect.Type) bool {

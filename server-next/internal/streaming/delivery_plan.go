@@ -469,12 +469,16 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	if in.Source != nil && !source.DetailKnown {
 		trace.Notes = append(trace.Notes, NoteDetailUnobserved)
 	}
+	trace.Notes = append(trace.Notes, client.NormalizationNotes...)
 
 	explicit := -1
 	if in.HasAudioChoice {
 		explicit = in.AudioStream
 	}
 	audio, chosenBy := chooseAudioWithPolicy(source.Audio, explicit, in.CarriedAudioLanguage, in.PreferredAudioLanguages, in.OriginalLanguage, in.AudioTrackChoice, in.PreferAudioDescription, client)
+	if explicit >= 0 && chosenBy != "explicit" {
+		trace.Notes = append(trace.Notes, NoteExplicitAudioUnavailable)
+	}
 	var defaultAudio *SourceAudio
 	if len(source.Audio) > 0 {
 		defaultAudio = &source.Audio[0]
@@ -487,6 +491,9 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	}
 	video := source.Video
 	if video != nil {
+		vc := *video
+		vc.sourceBitRate = source.BitRate
+		video = &vc
 		p.SourceVideoCodec, p.OutputVideoCodec = video.Codec, video.Codec
 		if video.Index >= 0 {
 			idx := video.Index
@@ -612,8 +619,9 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			}
 			if audio != nil {
 				r = append(r, audioRejections(audio, client, t)...)
-				// Without embedded switching, the original plays its engine-default track.
-				if len(source.Audio) > 1 && !client.EmbeddedAudioSwitching && audio.Index != defaultAudio.Index {
+				// Without embedded switching, original play is only safe when the chosen
+				// track is both the first audio stream and the container default.
+				if len(source.Audio) > 1 && !client.EmbeddedAudioSwitching && (audio.Index != source.Audio[0].Index || audio.Index != defaultAudio.Index) {
 					r = append(r, RouteRejection{RejectAudioTrack, fmt.Sprintf("track %d", audio.Ordinal+1)})
 				}
 			}
@@ -830,10 +838,14 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	// other route is admissible, play the engine-default track if the matching
 	// direct transport can decode it. The trace reports the substituted track.
 	if len(candidates) == 0 {
-		if original := routeEvaluation(trace, DeliveryOriginal); original != nil && len(original.Rejections) == 1 && original.Rejections[0].Code == RejectAudioTrack && defaultAudio != nil {
+		fallbackAudio := defaultAudio
+		if len(source.Audio) > 0 && audio != nil && audio.Index != source.Audio[0].Index {
+			fallbackAudio = &source.Audio[0]
+		}
+		if original := routeEvaluation(trace, DeliveryOriginal); original != nil && len(original.Rejections) == 1 && original.Rejections[0].Code == RejectAudioTrack && fallbackAudio != nil {
 			for _, t := range client.Transports {
-				if t.Transport != TransportDirect || !containersAllow(t.Containers, source.Container) || len(audioRejections(defaultAudio, client, t)) > 0 ||
-					bitrateOver(max(defaultAudio.BitRate, defaultAudio.MaxBitRate), in.Target.MaxAudioBitrateBPS) {
+				if t.Transport != TransportDirect || !containersAllow(t.Containers, source.Container) || len(audioRejections(fallbackAudio, client, t)) > 0 ||
+					bitrateOver(max(fallbackAudio.BitRate, fallbackAudio.MaxBitRate), in.Target.MaxAudioBitrateBPS) {
 					continue
 				}
 				if video != nil && len(videoRejections(video, client, t, in.Target.AllowHDR, false)) > 0 {
@@ -841,7 +853,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 				}
 				original.Admissible = true
 				trace.Notes = append(trace.Notes, NoteFirstAudioTrackPlayed)
-				audio = defaultAudio
+				audio = fallbackAudio
 				p.SourceAudioCodec, p.OutputAudioCodec, p.AudioStream = audio.Codec, audio.Codec, audio.Index
 				trace.Audio = traceAudioSource(audio, "only_reachable_track", len(source.Audio))
 				candidates = append(candidates, candidate{DeliveryOriginal, costDirect, "direct", TransportDirect, []string{ReasonDirectPlayCompatible}, 0})

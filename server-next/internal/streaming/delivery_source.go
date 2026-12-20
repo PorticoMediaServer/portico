@@ -12,6 +12,9 @@ type SourceVideo struct {
 	Index int    `json:"index"`
 	Codec string `json:"codec"`
 	mediafacts.StreamDetail
+	// sourceBitRate carries the container average bitrate for fallback checks
+	// when per-stream BitRate and MaxBitRate are both 0 (common in MKV).
+	sourceBitRate int64
 }
 
 type SourceAudio struct {
