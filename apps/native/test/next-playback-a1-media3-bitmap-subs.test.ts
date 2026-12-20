@@ -4,7 +4,7 @@ import {NativePlaybackCoordinator} from '../src-next/platform/playback/NativePla
 import {NativePlaybackRuntime} from '../src-next/platform/playback/runtime.ts';
 import {chooseEngine} from '../src-next/platform/playback/engine-choice.ts';
 import {engineSubtitleRender} from '../src-next/platform/playback/engine-media.ts';
-import {androidNativeSubtitleRendering} from '../src-next/platform/playback/capability-document.ts';
+import {deviceCapabilityDocument} from '../src-next/platform/playback/capability-document.ts';
 
 const flush = () => new Promise<void>(resolve => queueMicrotask(() => queueMicrotask(resolve)));
 
@@ -154,7 +154,9 @@ test('runtime forwards sanitized fact.errorDetail into playback.engineFailed ins
 });
 
 test('Media3 bitmap subtitle capability stays honest at text until server container gating lands, while render metadata carries ordinal/kindOrdinal', () => {
-  assert.deepEqual([...androidNativeSubtitleRendering], ['text']);
+  const androidDoc = deviceCapabilityDocument({setting: 'automatic', native: null, mpv: null, mpvAvailable: true, appVersion: '0.1.0', device: {television: true, pad: false, family: 'androidtv'}});
+  const advertised = androidDoc.engines.native.subtitleRendering ?? [];
+  assert.deepEqual([...advertised], ['text']);
   for (const kind of ['pgs', 'vobsub', 'dvb'] as const) {
     assert.equal(
       chooseEngine({
@@ -174,7 +176,7 @@ test('Media3 bitmap subtitle capability stays honest at text until server contai
       mpvAvailable: true,
       planEngine: 'native',
       requiredSubtitleRendering: 'ass',
-      nativeSubtitleRendering: androidNativeSubtitleRendering,
+      nativeSubtitleRendering: advertised,
     }),
     'mpv',
     'ASS still routes to mpv when available',
