@@ -142,6 +142,7 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
 
   // Review P1 invariants: canonical language normalization, transient decoder guard, PiP Idle reconciliation, L-6 setForeground deferral.
   const failuresH = read('Native/PorticoPlaybackFailures.h');
+  const systemMediaM = read('Native/PorticoSystemMedia.m');
   const connectionsTs = read('src-next/platform/server-connections.ts');
   assert.match(controllerM, /canonicalLanguageIdentifierFromString:/);
   assert.match(controllerM, /PorticoErrorIsTransientDecoder\(top\)/);
@@ -149,4 +150,11 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
   assert.match(failuresH, /if\(!interrupted&&!transientDecoder\)/);
   assert.match(failuresH, /error\.code==-11850\)delivery=YES;/);
   assert.match(connectionsTs, /if \(previous !== 'active' && playbackForegroundGuard\?\.\(\)\)/);
+
+  // tvOS SDK availability: AVAudioSessionInterruptionReasonKey is unavailable on tvOS.
+  for (const src of [controllerM, systemMediaM]) {
+    assert.match(src, /#import <TargetConditionals\.h>/);
+    assert.match(src, /#if !TARGET_OS_TV[\s\S]*?AVAudioSessionInterruptionReasonKey[\s\S]*?#endif/);
+    assert.doesNotMatch(src, /@available\(iOS 14\.5,\s*tvOS 14\.5/);
+  }
 });
