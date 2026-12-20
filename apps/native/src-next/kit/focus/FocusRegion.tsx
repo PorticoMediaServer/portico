@@ -336,21 +336,22 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     }
     // On Kepler, Volta's spatial FocusFinder can stall across absoluteFill/horizontal row boundaries
     // (e.g. Discover shelves and the TV player bottom bar). Wire explicit sequential intra-region
-    // edges along `order` so Left/Right (horizontal) and Up/Down (vertical) traversal is deterministic.
-    if (isKepler && !config.hold && regionId && order && order.length > 1 && (config.orientation === 'horizontal' || config.orientation === 'vertical')) {
-      const index = order.indexOf(childId);
+    // edges only when the region supplies an explicit visual `config.order` (never mount-order fallback).
+    const explicitOrder = config.order;
+    if (isKepler && !config.hold && regionId && explicitOrder && explicitOrder.length > 1 && (config.orientation === 'horizontal' || config.orientation === 'vertical')) {
+      const index = explicitOrder.indexOf(childId);
       if (index >= 0) {
         const prevKey = config.orientation === 'horizontal' ? 'nextFocusLeft' : 'nextFocusUp';
         const nextKey = config.orientation === 'horizontal' ? 'nextFocusRight' : 'nextFocusDown';
         if (edgeProps[prevKey] == null) {
           for (let i = index - 1; i >= 0; i--) {
-            const handle = nativeHandle(activeRegistry.child({regionId, childId: order[i]!}));
+            const handle = nativeHandle(activeRegistry.child({regionId, childId: explicitOrder[i]!}));
             if (handle != null && handle !== selfHandle) { edgeProps[prevKey] = handle; break; }
           }
         }
         if (edgeProps[nextKey] == null) {
-          for (let i = index + 1; i < order.length; i++) {
-            const handle = nativeHandle(activeRegistry.child({regionId, childId: order[i]!}));
+          for (let i = index + 1; i < explicitOrder.length; i++) {
+            const handle = nativeHandle(activeRegistry.child({regionId, childId: explicitOrder[i]!}));
             if (handle != null && handle !== selfHandle) { edgeProps[nextKey] = handle; break; }
           }
         }

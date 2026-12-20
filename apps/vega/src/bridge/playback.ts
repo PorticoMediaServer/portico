@@ -290,7 +290,11 @@ class Engine {
     this.on('pause', () => this.publish('rateStatus'));
     // Running dry while playing is a stall; waiting for a seek or for the first picture is not.
     this.on('waiting', () => { this.waiting = true; this.midPlayFreeze = undefined; if (this.shown && !this.seek) this.publish('stalled'); });
-    this.on('seeked', () => { if (this.restoring) { if (this.restoring.started) this.restored(true); } else this.sought(true); });
+    this.on('seeked', () => {
+      if (this.restoring) { if (this.restoring.started) this.restored(true); }
+      // Ignore late `seeked` events from an earlier seek while a coalesced burst seek is still waiting to commit.
+      else if (!this.seekCommitTimer) this.sought(true);
+    });
     this.on('ended', () => { this.over = true; this.publish('ended'); });
     this.on('error', () => {
       const code = Number((this.player.error as {code?: number} | null)?.code);

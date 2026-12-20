@@ -14,7 +14,7 @@ export type IconProps = Omit<SvgProps, 'children' | 'viewBox' | 'role' | 'access
 /** Labels come from the caller's i18n catalogue; otherwise the glyph is decorative. */
 export function Icon({name, size = 24, width = size, height = size, color = colors.text, accessibilityLabel, ...props}: IconProps) {
   const labelled = Boolean(accessibilityLabel);
-  return <Svg key={Platform?.OS === 'kepler' ? name : undefined} {...props} width={width} height={height} color={color} viewBox={nextIcons[name].viewBox}
+  return <Svg key={(Platform?.OS as string | undefined) === 'kepler' ? name : undefined} {...props} width={width} height={height} color={color} viewBox={nextIcons[name].viewBox}
     accessible={labelled} accessibilityLabel={accessibilityLabel} accessibilityRole={labelled ? 'image' : undefined}
     accessibilityElementsHidden={!labelled} importantForAccessibility={labelled ? 'yes' : 'no-hide-descendants'} focusable={false}>
     <IconGlyph name={name} />

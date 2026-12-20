@@ -157,7 +157,7 @@ const sharedTVEvents = createRemoteEventMultiplexer(
     const handler = new Vega.TVEventHandler();
     handler.enable(undefined, (_component, event) => {
       const raw = event as {eventType?: string; eventKeyAction?: number} | null | undefined;
-      if (raw && typeof raw.eventType === 'string' && (raw.eventKeyAction === 0 || raw.eventKeyAction === undefined)) {
+      if (raw && typeof raw.eventType === 'string' && raw.eventKeyAction === 0) {
         const key = raw.eventType === 'enter' ? 'select' : raw.eventType;
         if (RECOVERY_KEYS.has(key)) recoverLostFocus();
       }
