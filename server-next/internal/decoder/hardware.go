@@ -768,9 +768,6 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		d.cache = map[string]HardwareProbe{}
 	}
 	d.cache[key] = out
-	if d.Run == nil && d.Devices == nil && d.CachedRuntimeIdentity == nil && out.Identity != "" {
-		storeBootHardwareProbe(key, out)
-	}
 	if out.Available {
 		clearDeviceCircuit(backend, device)
 	} else if recovery {
@@ -838,15 +835,6 @@ func (d *HardwareDetector) SelectCachedContext(ctx context.Context, executable, 
 		}
 		cellKey := identity + "/" + string(backend) + "/" + device
 		cached, ok := d.cache[cellKey]
-		if !ok && d.Run == nil && d.Devices == nil && d.CachedRuntimeIdentity == nil {
-			if warmed, hit := lookupBootHardwareProbe(cellKey); hit {
-				if d.cache == nil {
-					d.cache = map[string]HardwareProbe{}
-				}
-				d.cache[cellKey] = warmed
-				cached, ok = warmed, true
-			}
-		}
 		if !ok || deviceNeedsProbe(backend, device) {
 			cold = true
 			break

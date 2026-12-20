@@ -340,7 +340,7 @@ func DolbyVisionBaseRange(profile, compatibility int) string {
 		return "sdr"
 	case 7:
 		return "hdr10"
-	case 8, 10:
+	case 8, 10, 20:
 		switch compatibility {
 		case 1:
 			return "hdr10"

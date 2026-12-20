@@ -113,12 +113,26 @@ func inspectHVCCBox(data []byte) (bodyLen int, numArrays int, nalTypes map[byte]
 	return len(body), numArrays, nalTypes, nil
 }
 
+func ffmpegHasBSF(ctx context.Context, ffmpeg, name string) bool {
+	out, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-bsfs").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.TrimSpace(line) == name {
+			return true
+		}
+	}
+	return false
+}
+
 func TestHEVCMain10FMP4CopyPopulatesHVCCBox(t *testing.T) {
 	ffmpeg := decodertest.QualifiedFFmpeg(t)
 	ffprobe := decodertest.QualifiedFFprobe(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	root := t.TempDir()
+	hasDoviRPU := ffmpegHasBSF(ctx, ffmpeg, "dovi_rpu")
 
 	// Build a synthetic 10-bit HEVC HDR10 + EAC3 MP4 with in-band parameter sets,
 	// strip hvcC arrays (mimicking hev1/in-band WEB-DL MKV like Hubie Halloween),
@@ -164,25 +178,65 @@ func TestHEVCMain10FMP4CopyPopulatesHVCCBox(t *testing.T) {
 		t.Fatalf("create standard mkv: %v %s", err, out)
 	}
 
+	// Also build an in-band empty-hvcC HEVC Main 10 MKV with per-frame picture-hash
+	// SEI (hash=2), matching real HDR10+/SEI WEB-DLs where every keyframe carries
+	// different SEI bytes. presentationOriginInit must strip SEI arrays (39/40) from
+	// hvcC so init.mp4 stays byte-identical across segments and seeks.
+	rawSEIMP4 := filepath.Join(root, "inband_sei_src.mp4")
+	if out, err := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+		"-t", "12",
+		"-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
+		"-x265-params", "profile=main10:repeat-headers=1:hash=2:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:keyint=48:min-keyint=48:scenecut=0:log-level=error",
+		"-tag:v", "hev1",
+		"-c:a", "eac3", "-b:a", "384k",
+		rawSEIMP4).CombinedOutput(); err != nil {
+		t.Fatalf("create hev1 sei mp4: %v %s", err, out)
+	}
+	seiBytes, err := os.ReadFile(rawSEIMP4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptySEIMP4, err := patchMP4EmptyHVCC(seiBytes)
+	if err != nil {
+		t.Fatalf("patch empty sei hvcC: %v", err)
+	}
+	patchedSEIMP4 := filepath.Join(root, "inband_sei_empty.mp4")
+	if err := os.WriteFile(patchedSEIMP4, emptySEIMP4, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inbandSEIMKV := filepath.Join(root, "inband_sei_hdr10_eac3.mkv")
+	if out, err := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-y", "-i", patchedSEIMP4, "-c", "copy", inbandSEIMKV).CombinedOutput(); err != nil {
+		t.Fatalf("remux inband sei mkv: %v %s", err, out)
+	}
+
 	timeline := &copyTimeline{Boundaries: []float64{0, 6, 12}}
 	for _, tc := range []struct {
-		name     string
-		source   string
-		extraBSF string
+		name        string
+		source      string
+		extraBSF    string
+		requireDovi bool
 	}{
-		{"inband_empty_hvcc_mkv", inbandMKV, ""},
-		{"inband_empty_hvcc_mkv_with_dovi_strip", inbandMKV, "dovi_rpu=strip=1"},
-		{"standard_hdr10_mkv", standardMKV, ""},
+		{"inband_empty_hvcc_mkv", inbandMKV, "", false},
+		{"inband_empty_hvcc_mkv_per_frame_sei", inbandSEIMKV, "", false},
+		{"inband_empty_hvcc_mkv_with_dovi_strip", inbandMKV, "dovi_rpu=strip=1", true},
+		{"standard_hdr10_mkv", standardMKV, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.requireDovi && !hasDoviRPU {
+				t.Skip("ffmpeg lacks dovi_rpu bitstream filter")
+			}
+			// Share one outdir across from=0 and from=1 so publishMP4Init enforces
+			// byte-identical init.mp4 across both multi-segment runs and seeks.
+			outdir := filepath.Join(root, fmt.Sprintf("%s-out", tc.name))
+			if err := os.MkdirAll(outdir, 0700); err != nil {
+				t.Fatal(err)
+			}
 			var firstInit []byte
 			for _, from := range []int{0, 1} {
 				stage := filepath.Join(root, fmt.Sprintf("%s-stage-%d", tc.name, from))
-				outdir := filepath.Join(root, fmt.Sprintf("%s-out-%d", tc.name, from))
 				if err := os.MkdirAll(stage, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(outdir, 0700); err != nil {
 					t.Fatal(err)
 				}
 				args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-fflags", "+genpts+discardcorrupt"}
@@ -218,6 +272,9 @@ func TestHEVCMain10FMP4CopyPopulatesHVCCBox(t *testing.T) {
 				if bodyLen <= 23 || numArrays < 3 || !nalTypes[32] || !nalTypes[33] || !nalTypes[34] {
 					t.Fatalf("from=%d hvcC missing VPS/SPS/PPS: len=%d arrays=%d nalTypes=%v", from, bodyLen, numArrays, nalTypes)
 				}
+				if nalTypes[39] || nalTypes[40] {
+					t.Fatalf("from=%d hvcC still contains SEI array(s): nalTypes=%v", from, nalTypes)
+				}
 				if from == 0 {
 					firstInit = initData
 				} else if !bytes.Equal(firstInit, initData) {
@@ -227,7 +284,7 @@ func TestHEVCMain10FMP4CopyPopulatesHVCCBox(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				joined := filepath.Join(outdir, "joined.mp4")
+				joined := filepath.Join(outdir, fmt.Sprintf("joined-%d.mp4", from))
 				if err := os.WriteFile(joined, append(append([]byte(nil), firstInit...), segData...), 0600); err != nil {
 					t.Fatal(err)
 				}

@@ -165,27 +165,60 @@ func TestTruncatePublishedManifestAndPlanVideoMap(t *testing.T) {
 	}
 }
 
-func TestRestartBudgetCoalescesNewestSeekTargetOnRefill(t *testing.T) {
+func TestConversionGraphPropagatesSourceDecodeFactsAndVideoStream(t *testing.T) {
+	idx := 2
+	plan := DeliveryPlan{
+		Profile:          DeliveryProfileLegacy,
+		Mode:             "hls",
+		VideoAction:      "convert",
+		OutputVideoCodec: "h264",
+		AudioAction:      "none",
+		SourceVideoCodec: "h264",
+		VideoStream:      &idx,
+		HardwareBackend:  string(decoder.BackendVAAPI),
+		ConversionProbe: &decoder.HardwareProbe{
+			Backend:      decoder.BackendVAAPI,
+			Available:    true,
+			Device:       "/dev/dri/renderD128",
+			DecodeCodecs: map[string]bool{"h264:8:420:4096x2304": true, "h264:8": true},
+		},
+		Trace: &DecisionTrace{
+			Video: &TraceVideo{
+				Codec:             "h264",
+				BitDepth:          8,
+				ChromaSubsampling: "4:2:2",
+				Width:             1920,
+				Height:            1080,
+			},
+		},
+	}
+	graph, err := plan.conversionGraph(&decoder.BurnIn{File: filepath.Join(t.TempDir(), "sub.sup"), Format: "pgs", Width: 1920, Height: 1080}, 0)
+	if err != nil {
+		t.Fatalf("conversionGraph: %v", err)
+	}
+	for _, st := range graph.Stages {
+		if st.Operation == decoder.StageDecode && st.Execution == decoder.ExecutionHardware {
+			t.Fatalf("4:2:2 source must fall back to software decode, got stages=%+v", graph.Stages)
+		}
+	}
+	if !strings.Contains(strings.Join(graph.Video, " "), "[0:2]") {
+		t.Fatalf("expected filter graph to reference explicit video stream [0:2], got %v", graph.Video)
+	}
+}
+
+func TestRestartBudgetAllowsRapidScrubBurstAndRefills(t *testing.T) {
 	h := &HLS{}
 	for i := 0; i < hlsRestartBudget; i++ {
-		if ok, _ := h.restartAllowedForLocked("s1", i); !ok {
+		if !h.restartAllowedLocked("s1") {
 			t.Fatalf("restart %d unexpectedly refused", i)
 		}
 	}
-	// Exhausted: rapid scrubs coalesce to the newest target (99).
-	if ok, _ := h.restartAllowedForLocked("s1", 40); ok {
-		t.Fatal("expected budget exhaustion")
-	}
-	if ok, _ := h.restartAllowedForLocked("s1", 99); ok {
-		t.Fatal("expected budget exhaustion")
-	}
-	if _, ok := h.takePendingSeekLocked("s1"); ok {
-		t.Fatal("pending seek must wait until window refills")
+	if h.restartAllowedLocked("s1") {
+		t.Fatal("expected budget exhaustion after hlsRestartBudget restarts")
 	}
 	h.restarts["s1"].window = time.Now().Add(-hlsRestartWindow - time.Second)
-	target, ok := h.takePendingSeekLocked("s1")
-	if !ok || target != 99 {
-		t.Fatalf("expected coalesced target 99 on refill, got target=%d ok=%v", target, ok)
+	if !h.restartAllowedLocked("s1") {
+		t.Fatal("expected restart budget to refill after window")
 	}
 }
 

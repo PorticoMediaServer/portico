@@ -43,9 +43,9 @@ type probeRecipe struct {
 
 func cadenceReadIntervals(duration float64) string {
 	switch {
-	case duration > 30:
+	case duration > 120:
 		return fmt.Sprintf("0%%+#80,%.3f%%+#80,%.3f%%+#80", duration*0.10, duration*0.50)
-	case duration > 10:
+	case duration > 30:
 		return fmt.Sprintf("0%%+#120,%.3f%%+#120", duration*0.50)
 	default:
 		return "%+#240"

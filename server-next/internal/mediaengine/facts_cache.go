@@ -423,6 +423,14 @@ func deviceForbidsInterlacedOrVFR(doc *streaming.CapabilityDocument, plan stream
 	return false, false
 }
 
+func isInterlaceProneCodec(codec string) bool {
+	switch strings.ToLower(strings.TrimSpace(codec)) {
+	case "mpeg2video", "vc1":
+		return true
+	}
+	return false
+}
+
 func needsLazyCadenceProbe(path, container string, video *streaming.SourceVideo, doc *streaming.CapabilityDocument, plan streaming.DeliveryPlan) bool {
 	if !needsFrameCadenceInspection(video) {
 		return false
@@ -431,8 +439,8 @@ func needsLazyCadenceProbe(path, container string, video *streaming.SourceVideo,
 		return true
 	}
 	forbidsInterlaced, forbidsVFR := deviceForbidsInterlacedOrVFR(doc, plan, video.Codec)
-	if video.InterlaceAnalysis == "" {
-		if isBroadcastContainer(path, container) || forbidsInterlaced || forbidsVFR {
+	if video.InterlaceAnalysis == "" && (isBroadcastContainer(path, container) || isInterlaceProneCodec(video.Codec)) {
+		if forbidsInterlaced || isBroadcastContainer(path, container) {
 			return true
 		}
 	}
