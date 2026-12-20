@@ -7,8 +7,8 @@ import {mpvDeviceClass, mpvDisplayRanges, mpvEngineCapabilities, softwareLimit, 
 
 export type {CapabilityDocument};
 
-/** Subtitle kinds Android Media3 renders natively: styled app text + embedded PGS/VobSub/DVB bitmaps. */
-export const androidNativeSubtitleRendering: readonly SubtitleRendering[] = Object.freeze(['text', 'pgs', 'vobsub', 'dvb']);
+/** Subtitle kinds advertised for Android Media3 until server-next gates bitmap delivery by container/mode. */
+export const androidNativeSubtitleRendering: readonly SubtitleRendering[] = Object.freeze(['text']);
 
 /**
  * The device's capability document (`PUT /v1/me/devices/current/capabilities`): the one

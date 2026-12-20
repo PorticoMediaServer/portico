@@ -901,6 +901,17 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (bitmapRequest != null && bitmapRequest.embeddedPresent) {
       subtitles.invalidate()
       if (appliedBitmapSubtitleKey != bitmapRequest.key || !bitmapSubtitleActive) {
+        bitmapSubtitleActive = false
+        player?.let { engine ->
+          val params = engine.trackSelectionParameters
+          val hasTextOverride = params.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }
+          if (!params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || hasTextOverride) {
+            engine.trackSelectionParameters = params.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+          }
+        }
         updateBitmapCues(emptyList())
         pendingBitmapSubtitle = bitmapRequest
         appliedBitmapSubtitleKey = null
