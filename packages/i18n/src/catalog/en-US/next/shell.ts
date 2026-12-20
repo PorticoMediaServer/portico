@@ -23,7 +23,7 @@ export const shellMessages = {
   /** The phone Settings sheet's Dashboard card (owner-dashboard 1b): one plain line, no counts. */
   'next.shell.dashboardSummary': 'Now playing and health',
   'next.shell.ownerOnly': 'Owner only',
-  /** A server page shared with administrators (owner-server 33, 43a; owner-people 24a). */
+  /** A server page shared with administrators. */
   'next.shell.ownerAndAdministrators': 'Owner and administrators',
   'next.shell.owner': 'Owner',
   'next.shell.administrator': 'Administrator',

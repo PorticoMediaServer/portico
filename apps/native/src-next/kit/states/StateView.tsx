@@ -5,7 +5,7 @@ import {nativeType, useTheme} from '../theme';
 import type {StateContentProps} from './types';
 import {StateActionButton} from './StateActionButton';
 
-/** A caller that draws a state at authored geometry, such as connect.html 10's 88 circle,
+/** A caller that draws a state at authored geometry, such as an 88 px status circle,
  * 40 glyph and 34 under it. Everything else keeps the component's own sizes. */
 export type StateViewProps = StateContentProps & Readonly<{variant?: 'inline' | 'centered' | 'panel' | 'search';
   iconMetrics?: Readonly<{size: number; glyphSize: number; marginBottom?: number}>;

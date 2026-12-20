@@ -167,14 +167,14 @@ function frames() as object
             markX: 120, markY: 72, whoTitleBottom: 391, facesY: 470, facePitch: 296, whoNoteY: 860,
             pinX: 240, pinWidth: 640, pinFaceY: 238, pinTitleY: 462, pinNameY: 540, boxesY: 619, pinRememberY: 790, pinNoteY: 860, keysX: 1176, keysY: 219, hintsY: 988, factorBodyY: 512, factorBoxesY: 640, factorTitleY: 420, noteY: 760, pressY: 976, localTitleY: 127, localBodyY: 229, nearbyLabelY: 300, nearbyRowsY: 340, elsewhereLabelY: 700, localButtonsY: 740, localNoteY: 840,
             ' a Portico Account's code page: its title's bottom line, steps, buttons and terms;
-            ' the server chooser (connect.html frame 7) at `pageX`: "Signed in as", title, words, the
+            ' the server chooser at `pageX`: "Signed in as", title, words, the
             ' rows' room from `rowsY`, the buttons under it, and the vertically balanced loading state
             activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
             chooserEyebrowY: 200, chooserTitleY: 236, chooserBodyY: 336, rowsY: 412, rowsHeight: 376, chooserButtonsY: 828,
             chooserWaitEyebrowY: 396, chooserWaitTitleY: 432, chooserWaitRowY: 552,
-            ' under the chooser's buttons when every server is away (connect.html frame 37): the countdown and the help line
+            ' under the chooser's buttons when every server is away: the countdown and the help line
             chooserCountY: 924, chooserHelpY: 960,
-            ' a Portico Account with no server (connect.html frames 35 and 38): the header, the notice's
+            ' a Portico Account with no server: the header, the notice's
             ' slot, the two tiles; the invitation's page (frame 36): its two boxes, the keyboard, the side
             startEyebrowY: 140, startTitleY: 172, startBodyY: 266, noticeY: 356,
             tilesY: 466, tileHeight: 450, joinTileX: 190, joinTileWidth: 820, setupTileX: 1032, setupTileWidth: 790,

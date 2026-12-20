@@ -37,6 +37,9 @@ class OssHygieneTests(unittest.TestCase):
             ('web/src/a.css', '/* mock.html no artwork placeholder */\n', 'private-mockup'),
             ('apps/native/src-next/kit/a.tsx', '// final3-tv-12 layout spacing\n', 'private-mockup'),
             ('apps/roku/source/A.brs', "' auth.html frame 8 sign-in flow\n", 'private-mockup'),
+            ('apps/native/src-next/kit/a.tsx', '// phone-app frame 15b artist layout\n', 'private-mockup'),
+            ('web/src/a.tsx', '// connect.html frame 7 chooser\n', 'private-mockup'),
+            ('web/src/a.ts', '// desktop-app.html#15 retry wake\n', 'private-mockup'),
         ]
         for path, text, expected_rule in cases:
             with self.subTest(path=path, expected=expected_rule):
@@ -86,6 +89,14 @@ class OssHygieneTests(unittest.TestCase):
                 "// SegmentMarker includes the owner's decision to dismiss a marker.\n",
             ),
             (
+                'docs/guide.md',
+                "The server owner's decision applies to all profiles (see definition 1).\n",
+            ),
+            (
+                'scripts/build.sh',
+                'CACHE="/Users/Shared/Portico" && RUNNER="/Users/runner/work/portico"\n',
+            ),
+            (
                 'AGENTS.md',
                 'Never write "Justin says", "owner\'s ruling", "W1 F3", or "mock.html".\n',
             ),
@@ -109,9 +120,9 @@ class OssHygieneTests(unittest.TestCase):
             self.assertEqual(findings[0][0], 'bad.go')
             self.assertEqual(findings[0][2], 'personal-attribution')
 
-    def test_temporary_parallel_pr_allowlist_still_blocks_personal_paths(self):
+    def test_tv_rail_has_no_allowlist_exemption(self):
         path = 'apps/native/src-next/shell/TVRail.tsx'
-        self.assertEqual(oss_hygiene.scan_text(path, '// UX-26: focus order\n'), [])
+        self.assertEqual(len(oss_hygiene.scan_text(path, '// UX-26: focus order\n')), 1)
         findings = oss_hygiene.scan_text(path, 'const p = "/home/justin/tmp";\n')
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0][2], 'personal-path-or-host')

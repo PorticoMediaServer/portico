@@ -29,7 +29,7 @@ export type AlbumPageProps = Readonly<{
   onPlaylist?: () => void;
 }>;
 
-/** What an album's page shows (phone-app frame 13), from the music controller the old album screen read: data only. */
+/** What an album's page shows, from the music controller the old album screen read: data only. */
 export type AlbumView = Readonly<{
   title: string; artistName?: string; cover?: ArtworkSource; glow?: AmbientArtSource;
   /** "Album" over the title on a tablet (tablet-play 11, the old tablet page); a phone's frame 13 has none. */

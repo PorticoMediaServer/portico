@@ -51,7 +51,7 @@ export function useFullScreenSurface(active: boolean, doc: Document | undefined 
   return active && covered;
 }
 
-/** b / desktop-app.html#16: one quiet line under the top bar while
+/** one quiet line under the top bar while
  * the server stops answering. It goes by itself when the connection is back.
  * Only the desktop host offers Downloads; a browser has none, so its line is not
  * interactive and hides under full-screen surfaces. */

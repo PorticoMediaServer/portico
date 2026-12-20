@@ -42,14 +42,14 @@ const shortcutItems: ShellAction[] = [
   {id: 'together', icon: 'i-people', label: t('next.shell.watchTogether'), onAction: none},
 ];
 
-/** The Settings index (desktop-settings f1, phone-web 9): the shell's own `SettingsNav` as the frame's
+/** The Settings index: the shell's own `SettingsNav` as the frame's
  * list, with the profile card and the quick tiles at phone width. */
 function Index({selected, query = '', onQuery, onOpen}: {selected: string; query?: string; onQuery?: (value: string) => void; onOpen: (id: string) => void}) {
   const phone = useFrameForm() === 'phone';
   return <SettingsNav layout={phone ? 'phone' : 'desktop'} accountName={sample.current.name} serverName={serverName} viewerRole="owner" account={sample.accountNav} server={sample.serverNav}
     selectedId={selected} onNavigate={onOpen} query={query} onQueryChange={onQuery ?? none} matches={query ? sample.settingsSearch : undefined} selectedSearchResult={query ? {pageId: 'languages', rowId: 'show-subtitles'} : undefined} onSearchResult={none} />;
 }
-/** desktop-settings f1 and: Saved, section help, a switch with dependent rows under it, inline selects, the
+/** Settings playback sections: Saved indicator, section help, a switch with dependent rows under it, inline selects, the
  * three-column choice matrix with Changed and Reset, a collapsed Advanced row and the subtitle preview. */
 function PlaybackSections() {
   const art = useReferenceArtwork(), [autoplay, setAutoplay] = useState(true), [credits, setCredits] = useState(false), [wait, setWait] = useState('10');
@@ -84,7 +84,7 @@ function SettingsList({search = false}: {search?: boolean}) {
     profile={<SettingsProfileCard profile={sample.current} description={sample.accountDescription} onPress={none} />} shortcuts={<ShortcutTiles compact items={shortcutItems} />}
     list={<Index selected={page ?? (phone ? '' : 'playback')} query={query} onQuery={setQuery} onOpen={setPage} />} page={page || !phone ? playback : undefined} /></Page>;
 }
-/** An owner page (owner-people, desktop-settings f4-f10): the server strip, header buttons, page tabs with counts and a
+/** An owner page: the server strip, header buttons, page tabs with counts and a
  * list of accounts and a device waiting for approval. */
 function PeopleSections() {
   const [device, setDevice] = useState<'pending' | 'allowed' | 'blocked'>('pending');
@@ -111,9 +111,10 @@ function SettingsOwner() {
 /** A settings page shown alone (tablets SC-8): Back, the gutter and the page's column limit. */
 const SettingsAlone = () => <Page current="settings"><OwnerPage back={none} /></Page>;
 
-/** The owner's Integrations page (owner-server 16, 23, phone 38-40) with its two switches (* client-core `IntegrationSwitchesSource`): the Jellyfin-compatible routes and Assistants, each off until the owner turns
- * it on. No mock-up draws the switches: they lead the Assistants tab as one "Connections" section of switch rows. A save
- * the server refused leaves the switch as it was and says so as rule 9's error row in that section (`failed`). */
+/** The server owner's Integrations page with its two switches (client-core `IntegrationSwitchesSource`): the
+ * Jellyfin-compatible routes and Assistants, each off until enabled. They lead the Assistants tab as one
+ * "Connections" section of switch rows. A save the server refused leaves the switch unchanged and shows an
+ * inline error row in that section (`failed`). */
 function IntegrationsSections({failed = false}: {failed?: boolean}) {
   const [routes, setRoutes] = useState(true), [assistants, setAssistants] = useState(!failed);
   return <>
@@ -196,7 +197,7 @@ function ActionsMenu() {
       <MenuGroup label={f('ownerOnly')} ownerOnly><MenuItem icon="i-edit">{f('editDetails')}</MenuItem><MenuItem icon="i-trash" destructive>{f('deleteMedia')}</MenuItem></MenuGroup>
     </SheetFrame></Page>;
 }
-/** A short choice drops from its trigger and leaves it in view (phone-app 4b, 18): the sort order of a library. */
+/** A short choice drops from its trigger and leaves it in view: the sort order of a library. */
 function ChoicePopover() {
   const anchor = useRef<HTMLDivElement>(null), [order, setOrder] = useState('added');
   const options = [['title', 'sortTitle'], ['added', 'sortAdded'], ['released', 'sortReleased'], ['rating', 'sortRating']] as const;

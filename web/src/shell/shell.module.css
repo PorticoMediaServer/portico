@@ -55,7 +55,7 @@
 .profileRow > svg { flex: none; color: var(--color-text-tertiary); }
 .shell[data-pointer='coarse'] button:not([data-compact-hit-target]), .shell[data-pointer='coarse'] a { min-height: 44px; min-width: 44px; }
 
-/* b / desktop-app.html#16: one quiet line under the top bar while the
+/* one quiet line under the top bar while the
  server stops answering. It never covers the page and leaves by itself. */
 .away { position: fixed; z-index: var(--layer-navigation); top: 88px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 18px 0 14px; border-radius: 20px; white-space: nowrap; background: color-mix(in srgb, var(--color-ink) 90%, transparent); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--color-ink) 80%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent); font-size: var(--type-nav-size); font-weight: var(--type-nav-weight); line-height: var(--type-nav-line); color: var(--color-text-secondary); }
 .shell[data-navigation='rail'] .away, .shell[data-navigation='sidebar'] .away { top: 16px; }
@@ -139,7 +139,7 @@
 .dashboardCard > span > svg { color: var(--color-text-tertiary); flex: none; }
 .dashboardCard:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 
-/* desktop-app.html frame 5 .capshade: the authored 52 px gradient from the page's
+/* the authored 52 px gradient from the page's
    ink, ending clear, so the Windows caption symbols stay readable over a scroll. */
 .captionShade { position: fixed; inset: 0 0 auto var(--shell-nav-width); height: 52px; z-index: var(--layer-navigation); pointer-events: none; opacity: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 90%, transparent) 0, color-mix(in srgb, var(--color-ink) 66%, transparent) 30px, color-mix(in srgb, var(--color-ink) 0%, transparent) 52px); }
 .captionShade[data-on] { opacity: 1; }

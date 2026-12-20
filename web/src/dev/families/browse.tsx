@@ -1,3 +1,4 @@
+import {devArtOrigin} from '../reference-origin';
 import {useEffect, useMemo, useState, type ComponentType, type ReactNode} from 'react';
 import {defaultI18n, formatMessage, type MessageValues} from '@i18n';
 import {parseBrowseCapabilities, parseBrowseResult, type BrowseCapabilities, type BrowseNode, type BrowseSortSelection} from '@core/browse';
@@ -53,7 +54,7 @@ function useReferenceArt() {
     for (const album of albums) {
       const slug = album.title === 'Abbey Road (2019 Mix)' ? 'abbey-road-2019-mix' : album.title === 'After Hours' ? 'after-hours' : undefined;
       if (runtime && slug) {
-        const url = `http://127.0.0.1:8787/assets/pool/albums/${slug}.jpg`;
+        const url = `${devArtOrigin}/assets/pool/albums/${slug}.jpg`;
         sources.set(album.id, runtime.source({url, cacheKey: url}));
       }
     }
@@ -235,7 +236,7 @@ function drawnTrackRows(variant: 'album' | 'top-songs' | 'songs', env: Parameter
     return {id: `drawn-${variant}-${index}`, number: index + 1, text: cardText({id: `drawn-${variant}-${index}`, kind: 'song', title, artist, album, durationSeconds}, 'song-row', env),
       plays: Number(cells[variant === 'songs' ? 5 : 2]!.textContent), addedAt: variant === 'songs' ? '2026-10-17T12:00:00Z' : undefined,
       playing: row.classList.contains('playing'), favorite: row.classList.contains('faved'),
-      artwork: image ? <img className={styles.trackArt} src={`http://127.0.0.1:8787/${image}`} alt=""/> : undefined};
+      artwork: image ? <img className={styles.trackArt} src={`${devArtOrigin}/${image}`} alt=""/> : undefined};
   });
 }
 function tableCase(variant: 'album' | 'top-songs' | 'songs' | 'chapters' | 'compact' | 'sparse' | 'disc' | 'search', drawn = false, platform: BrowsePlatform = 'desktop'): ComponentType {

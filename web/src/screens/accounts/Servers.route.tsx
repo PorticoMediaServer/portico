@@ -124,7 +124,7 @@ function ChooserHeader({initial}: {initial?: string}) {
     {initial && <span className={styles.avatar}><ProfileAvatarFace initial={initial} size={30} /></span>}
   </header>;
 }
-/** connect.html frame 6 at the authored mobile-web viewport: the list, opening, waiting,
+/** the list, opening, waiting,
  * can't-reach, loading and list-failed states. It has no browser chrome of its own. */
 export function MobileServerChooser({rows, initial, attempt, busy = false, notice, formatSeen = formatSeenDate, onChoose, onRefresh, onLocal, onDifferentAccount, onCheckNow, onOther, onCancel}: MobileChooserProps) {
   const showPortico = rows.some(row => row.signIn === 'portico');
@@ -351,7 +351,7 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
       const result = entry.getSnapshot();
       if (result.server && (result.phase === 'password' || result.phase === 'portico')) {setOrigin(result.origin); setMode('entry');}
     });}} />;
-  // connect.html frames 1 and 6: the chooser is a page at every width (desktop draws the list on the page, never a
+  // the chooser is a page at every width (desktop draws the list on the page, never a
   // dialog over an empty one).
   const rows = mobileChooserRows(choices, directory);
   const presented = error ? presentError(error, 'sign-in', {operation: 'load'}) : undefined;

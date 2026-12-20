@@ -2,7 +2,7 @@
 <!-- Signing in on a television: opens directly on the Portico Account QR code screen (AccountPages),
  with "Use a local server" as a secondary action leading to LAN discovery / typed address, a local
  server's device code + QR card, or a password typed with Roku's keyboard.
- Every part is placed from frames.signIn in init. -->
+ Every part is placed from frames().signIn in init. -->
 <component name="SignInScreen" extends="Group">
   <interface>
     <field id="active" type="boolean" alwaysNotify="true" onChange="onActive"/>

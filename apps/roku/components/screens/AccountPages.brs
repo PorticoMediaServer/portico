@@ -504,7 +504,7 @@ sub checked()
     reopen = (m.allOffline = true)
     m.allOffline = (m.servers.count() > 0 and m.servers[0].state = "offline")
     drawList()
-    ' every server away (connect.html frame 37): the list says so and checks again by itself; the
+    ' every server away: the list says so and checks again by itself; the
     ' first one to answer opens at once
     if m.allOffline
         m.top.findNode("signedInAs").text = "Your Portico Account is signed in"
@@ -681,7 +681,7 @@ sub onExchange(event as object)
     else if result.status = 0 or result.status = 429 or result.status = 503
         showState("waiting", "", retryAfterOf(result))
     else if (result.error.code = "not_a_member" or result.error.code = "left_server" or result.error.code = "account_off") and m.servers.count() <= 1
-        ' the account's only server let it go (connect.html frame 38): the start page, with what happened
+        ' the account's only server let it go: the start page, with what happened
         showStart({title: "You no longer have access to " + m.server.name + ".", body: result.error.message})
     else if result.error.code = "not_a_member" or result.error.code = "left_server" or result.error.code = "account_off"
         showState("refused", result.error.message)
@@ -892,7 +892,7 @@ function thisDevice() as object
     return {installationId: installationId(), name: info.getFriendlyName(), platform: "roku", app: "portico-roku", appVersion: createObject("roAppInfo").getVersion()}
 end function
 
-' --- the pages for what can go wrong (connect.html frames 8 to 13 and 35) --------------------
+' --- the pages for what can go wrong --------------------
 
 sub showState(kind as string, why = "" as string, retryAfter = 0 as integer)
     ' a join that goes wrong on the way says why on its own page, where the code can be tried again

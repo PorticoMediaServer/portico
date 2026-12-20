@@ -1,5 +1,4 @@
-// List changes from the native Saved view go through its transport wrapper, and still name the list's revision
-// .
+// List changes from the native Saved view go through its transport wrapper and preserve the list's revision.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativeSavedViewDestination} from '../src-next/screens/saved/view-model.ts';

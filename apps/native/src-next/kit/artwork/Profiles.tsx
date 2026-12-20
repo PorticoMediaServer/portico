@@ -141,7 +141,7 @@ export function ProfilePicker({profiles, onSelect, onAdd, addNote, onManage, sel
   const faceSize = layout === 'tv' ? 216 : phone ? 90 : 160;
   const retainsDisabledFocus = (profile: ProfileOption, forwarded: ReturnType<NonNullable<typeof profileProps>> | undefined) =>
     nativeScope ? !profile.unavailableReason && (focusBusy || forwarded?.focusableWhenDisabled === true) : forwarded?.focusableWhenDisabled === true;
-  // J-30 (b/13c): faces are centred at any count; on phone a short last row (or just two profiles)
+  // Faces are centred at any count; on phone a short last row (or just two profiles)
   // sits in the middle like the rows above it, never against the left edge.
   // Tiles keep their own height: stretched in the iPad row they grew to the window's height and pushed the heading off the top.
   const tiles = <View style={{flexDirection: 'row', alignItems: layout === 'row' ? 'flex-start' : 'stretch', flexWrap: phone ? 'wrap' : 'nowrap', justifyContent: 'center', columnGap: phone ? 0 : layout === 'tv' ? 60 : 32, rowGap: phone ? 26 : 0}}>

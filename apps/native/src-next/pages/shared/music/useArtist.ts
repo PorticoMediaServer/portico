@@ -27,7 +27,7 @@ export type ArtistPageProps = Readonly<{
   selection?: NativeSavedSelectionPort; openEntry: (entry: ContentEntry) => void; onBack: () => void;
 }>;
 
-/** What an artist's page shows (phone-app frame 15b), from the music controller the old artist screen read: data only. */
+/** What an artist's page shows, from the music controller the old artist screen read: data only. */
 export type ArtistView = Readonly<{
   title: string; initials: string;
   /** The artist's circle: their albums' covers (the old page's circle). */

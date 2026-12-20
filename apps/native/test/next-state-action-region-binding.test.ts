@@ -202,7 +202,7 @@ test('the actual TVPeoplePanel failure retry registers in its region and re-read
   } finally {lifetime.dispose(); await host.unmount();}
 });
 
-// c: a phone page state may carry a kicker over its heading (the owner's server tag) and stack its actions
+// A phone page state may carry a kicker over its heading (the server tag) and stack its actions
 // full width, as StateLayout's phone stack does; without them the actions stay side by side, as before.
 test('a state view draws its kicker above the heading and, when asked, stacks its actions full width', async () => {
   const {Platform} = await import('react-native');

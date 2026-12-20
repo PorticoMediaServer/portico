@@ -61,7 +61,7 @@ export function ReadResumeCard(props: ReadResumeCardProps) {return <Resume {...p
 
 export type QuickTileProps = CardProps & {artwork?: ArtworkSource | null; artworkFallback?: ReactNode; artworkProps?: Omit<ArtworkProps, 'source' | 'fallback' | 'width' | 'height'>; height?: number} & ({playing: true; onPause: () => void} | {playing?: false; onPause?: never});
 /** A quick tile at its form's height (frameSpec.quickTile); on a phone only the playing tile keeps room for its Pause, the
- * others none (phone-app 15a, two across). */
+ * others none. */
 export function QuickTile(props: QuickTileProps) {
   const t = useTheme(), phone = t.form === 'phone', width = props.width ?? frameSpec.quickTile.width[t.form], height = props.height ?? frameSpec.quickTile.height[t.form];
   return <CardFrame {...props} width={width} overlay={s => <CardOverlays props={props} hovered={s.hovered || !!props.playing} holding={s.holding} height={height} playSize={36} pause={props.playing ? props.onPause : undefined} />}>

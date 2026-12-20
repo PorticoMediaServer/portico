@@ -261,7 +261,7 @@ export function useStorageKeep(context: NativeShellBootstrapContext, t: Translat
     setDays: (value: string) => {if (notices) void run(() => saveNoticesKeep(documents, notices, Number(value)));}};
 }
 
-/** The page's tabs as the shared settings list draws them (owner-server 8): Space, Limits and retention, Backups. */
+/** The page's tabs as the shared settings list draws them: Space, Limits and retention, Backups. */
 export function useStorageTabs(t: Translate) {
   const tabs = settingsSpec.find(section => section.scope === 'server' && section.id === 'storage')?.tabs ?? [];
   const [tab, setTab] = useState<string>(tabs[0]?.id ?? 'space');

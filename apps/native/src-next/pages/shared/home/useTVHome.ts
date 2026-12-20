@@ -81,7 +81,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   // The recovery session lives here, at the screen's stable scope, so the service clearing
   // its error for the length of a retry cannot unmount it or restart its schedule.
   const recovery = useTvHomeRecovery({runtime, authority, error: snapshot.error, active: active && foreground, resolved: !!document, enabled: true});
-  // states.html 5 dims the rail while the mounted recovery is the only thing to read. The lease
+  // Dim the rail while the mounted recovery state is the only content to read. The lease
   // is that recovery's own ticket: it ends with the opening, and a stale release compares
   // against the current lease, so it can never clear a successor's.
   const railLease = recovery.visible ? recovery.session?.ticket : undefined;
@@ -255,14 +255,14 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   );
   // F04: only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.
   // The drawn skeleton rows are demanded too: they are not in `rows` until they load, so leaving them out
-  // parked every deferred row after a restore forever (E-tv-02, E-mobile-08).
+  // parked every deferred row after a restore forever.
   const rowDemand = JSON.stringify([...rows.filter((_row, index) => mountedRows.has(index)).map(row => row.id), ...pendingRows.map(row => row.id)]);
   // TV: skeleton rows have no focus target, so Down from the hero and the first native focus would otherwise skip
   // them to Customize and scroll Home to the bottom. Customize waits until no row is still loading.
   const holdCustomize = pendingRows.length > 0;
   const mixes = useSyncExternalStore(runtime.mixes?.subscribe ?? noMixesSubscription, runtime.mixes?.getSnapshot ?? noMixesSnapshot);
   const hasMixes = mixes?.phase === 'ready' && mixes.rows.length > 0;
-  // Owner, 18 Nov (TV Home): Home opens on the first Continue Watching card under a moderate hero that follows focus; there is
+  // TV Home opens on the first Continue Watching card under a moderate hero that follows focus; there is
   // no rotating spotlight with buttons. So the spotlight offers no focus stop: the start is the first row's first card, Up
   // from that row stops there, and the hero shows the focused card (FocusPreviewHero).
   const regionMap = useMemo(
@@ -300,7 +300,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const rowsViewportHeight = useSharedValue(viewportHeight - heroHeight);
   const rowsViewportHeightRef = useRef(viewportHeight - heroHeight);
 
-  // Cold-launch timing (P2-74 4b): the first commit with Home's document on screen, once per process.
+  // Cold-launch timing: record the first commit with Home's document on screen, once per process.
   useEffect(() => {if (document && current()) logBootMilestone('home-painted', {rows: document.rows.length});}, [document, current]);
   // The restore has already read Home: a mount reads only when nothing has been read yet.
   useEffect(() => {if (current() && !runtime.home.getSnapshot().document) {noteHomeRead('mount'); void runtime.home.load();}}, [current, runtime]);
@@ -312,7 +312,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     const timers = [skeletonTiming.delayMs, skeletonTiming.slowMs].map(at => setTimeout(() => setLoadingElapsed(at), at));
     return () => timers.forEach(clearTimeout);
   }, [snapshot.phase]);
-  // E-mobile-29: one timer per live expiry (live-expiry.ts). Unrelated document updates (row
+  // One timer per live expiry (live-expiry.ts). Unrelated document updates (row
   // hydration) keep it; only a re-read that brings back the same or an expired expiry backs off.
   const liveTimer = useRef<{expiry: string; timer: ReturnType<typeof setTimeout>} | undefined>(undefined);
   const liveMemory = useRef<LiveRereadMemory>({stalls: 0});

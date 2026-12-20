@@ -46,7 +46,7 @@ function SwitchRow({label, help, on, onChange, first, dependent}: {label: string
     toggle={{checked: on, visual: <Switch checked={on} focusable={false} accessibilityLabel={label}/>}} onPress={() => onChange(!on)}/>
     : <SettingsRow first={first} dependent={dependent} label={label} description={help} control={<Switch checked={on} onCheckedChange={onChange} accessibilityLabel={label}/>}/>;
 }
-/** desktop-settings f1, tablet f12: Saved, section help, a switch with dependent rows, values, the choice
+/** Settings playback sections: Saved indicator, section help, a switch with dependent rows, values, and the choice
  * matrix with Changed and Reset. */
 function PlaybackSections() {
   const [autoplay, setAutoplay] = useState(true), [credits, setCredits] = useState(false);
@@ -70,7 +70,7 @@ const tiles = ([['profiles', 'i-swap', 'next.shell.switchProfile'], ['servers', 
   .map(([id, icon, key]) => ({id, icon, label: t(key), onPress: none, trailing: id === 'notifications' ? <Badge/> : undefined}));
 function Badge() { const theme = useTheme(); return <Text style={[theme.type.captionStrong, {color: theme.colors.white}]}>{f('badge')}</Text>; }
 /** The Settings list as drawn per form: /17 (the profile is the card above, so no Profile row; Language &
- * region, Privacy, This device; server rows carry their values), desktop-settings f1 and tablet f12 (the full list with
+ * region, Privacy, This device; server rows carry their values), the full settings layout (the full list with
  * counts). */
 const navPage = (page: {id: string; label: string; icon: string; trailing?: string; count?: number; warning?: boolean; cluster?: string}) =>
   ({id: page.id, label: page.label, icon: page.icon as IconName, stateValue: page.trailing ?? (page.count === undefined ? undefined : String(page.count)), majorIssue: page.warning, cluster: page.cluster as never});
@@ -81,7 +81,7 @@ function Index({selected, onOpen, query = ''}: {selected: string; onOpen: (id: s
     selectedId={selected} onNavigate={onOpen} mode={form === 'tv' ? 'account' : 'combined'}
     searchResults={query ? {matches, query, selectedRowId: 'show-subtitles', onNavigate: none} : undefined}/>;
 }
-/** desktop-settings f2: a search field with its glyph, no label over it. */
+/** a search field with its glyph, no label over it. */
 function Search({value, onChange}: {value: string; onChange: (value: string) => void}) {
   const frame = useFrameMetrics();
   return <View style={{marginHorizontal: frame.form === 'phone' ? frame.gutter : 0, marginBottom: frame.headingGap}}><TextField variant="search" leadingIcon="i-search" accessibilityLabel={t('next.shell.searchSettings')} placeholder={t('next.shell.searchSettings')} value={value} onChangeText={onChange}/></View>;
@@ -108,9 +108,10 @@ function SettingsOwner() {
   return <Page destination={{kind: 'settings'}}><SettingsSurface bar={{title: t('next.shell.settings'), action: {label: t('next.overlays.done'), onPress: none}}}
     list={<Index selected="people" onOpen={setPage}/>} page={page || form !== 'phone' ? <OwnerPage back={() => setPage(undefined)}/> : undefined}/></Page>;
 }
-/** The owner's Integrations page (owner-server 16, 23, phone 38-40) with its two switches (* client-core `IntegrationSwitchesSource`): the Jellyfin-compatible routes and Assistants, each off until the owner turns
- * it on. No mock-up draws the switches: they lead the Assistants tab as one "Connections" section of switch rows. A save
- * the server refused leaves the switch as it was and says so as rule 9's error row in that section (`failed`). */
+/** The server owner's Integrations page with its two switches (client-core `IntegrationSwitchesSource`): the
+ * Jellyfin-compatible routes and Assistants, each off until enabled. They lead the Assistants tab as one
+ * "Connections" section of switch rows. A save the server refused leaves the switch unchanged and shows an
+ * inline error row in that section (`failed`). */
 /** `over`: an overlay opened from this page. It is drawn inside the page so that, on a phone, it opens over the Settings
  * sheet the page is in (a second sheet opened beside the first never shows on iOS). */
 function IntegrationsPage({failed = false, back, over}: {failed?: boolean; back?: () => void; over?: ReactNode}) {
@@ -189,7 +190,7 @@ const OverlayActions = () => { const settled = useSettled(); return <Over>{ancho
   {([['i-play', fx('play')], ['i-plus', f('addMyList')], ['i-check', f('markWatched')], ['i-info', f('fileInfo')]] as const).map(([icon, label]) => <MenuRow key={label} testID={`actions-${icon}`} icon={icon} label={label} onPress={none}/>)}
   <MenuRow testID="actions-delete" icon="i-trash" label={f('deleteMedia')} destructive onPress={none}/>
 </SheetFrame>}</Over>; };
-/** A short choice drops from its own trigger and leaves it in view (phone-app 4b, 18): the library's sort order. */
+/** A short choice drops from its own trigger and leaves it in view: the library's sort order. */
 function OverlayChoice() {
   const anchor = useRef<View>(null), theme = useTheme(), settled = useSettled(), [order, setOrder] = useState<'sortTitle' | 'sortAdded' | 'sortReleased' | 'sortRating'>('sortAdded');
   return <OverlaysProvider><Page destination={{kind: 'libraries'}}><View style={{paddingTop: 60, gap: theme.space.sm}}>

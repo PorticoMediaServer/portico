@@ -9,7 +9,7 @@ import {useTheme} from '../theme';
 import {MusicWindow} from './MusicWindow';
 
 export type TrackWindowProps = Readonly<{
-  /** A heading over the rows, drawn with them as one section: quiet (phone-app frame 15b's "Top songs") or a section heading
+  /** A heading over the rows, drawn with them as one section: quiet or a section heading
    * with muted words at its end (collections 41a's "Chapters  17"), or its count right after the title (collections 43's TV
    * "Chapters 17"). */
   heading?: Readonly<{title: string; quiet?: boolean; trailing?: string; count?: string}>;
@@ -27,7 +27,7 @@ export type TrackWindowProps = Readonly<{
   inset?: boolean;
 }>;
 
-/** An album's songs or a book's chapters inside a music scroller (`musicScroller`; phone-app frame 13, collections 41a): its track rows, only the ones in view
+/** An album's songs or a book's chapters inside a music scroller: its track rows, only the ones in view
  * mounted, as the old album screen windowed them. A row taller at a larger text size gets the room it needs. */
 export function TrackWindow({heading, rows, variant, select, onPlay, onMore, onFavorite, onFocusRow, onBlurRow, inset = true, opens}: TrackWindowProps) {
   const theme = useTheme(), scale = Math.max(1, theme.fontScale * theme.textScale);

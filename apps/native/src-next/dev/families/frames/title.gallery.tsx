@@ -282,7 +282,7 @@ function Songs({rows, ranked = false}: {rows: readonly TrackRowData[]; ranked?: 
   return <View>{rows.map((row, index) => <SongRow key={row.id} row={row} index={index} ranked={ranked} onPlay={none} onMore={none} onEnter={none}/>)}</View>;
 }
 const moreLikeAfterHours = [['pool/albums/random-access-memories.jpg', 'Random Access Memories', '2013'], ['pool/albums/thriller.jpg', 'Thriller', '1982'], ['pool/albums/hit-me-hard-and-soft.jpg', 'Hit Me Hard and Soft', '2024'], ['pool/albums/21.jpg', '21', '2011']] as const;
-/** An album on a phone (phone-app frame 13): its cover over a glow from it, the artist as a link under the title, Play,
+/** An album on a phone: its cover over a glow from it, the artist as a link under the title, Play,
  * Shuffle and Download, ⋯ at the top, its numbered songs (the playing one marked), a window at a time, and More like this as
  * square covers with the server's reason. */
 function PhoneAlbum() {
@@ -316,7 +316,7 @@ function Album() {
 }
 const artistAlbums = [['pool/albums/abbey-road-2019-mix.jpg', 'Abbey Road (2019 Mix)', '1969']] as const;
 const similarArtists = [['pool/albums/rumours.jpg', 'Fleetwood Mac'], ['pool/albums/the-wall.jpg', 'Pink Floyd'], ['pool/albums/thriller.jpg', 'Michael Jackson'], ['pool/albums/21.jpg', 'Adele']] as const;
-/** An artist on a phone (phone-app frame 15b): the circle of their albums over a glow from them, the counts and genre,
+/** An artist on a phone: the circle of their albums over a glow from them, the counts and genre,
  * Play and Shuffle sharing the row with ⋯, Top songs (the playing one marked), their albums as square covers, and similar
  * artists as circles with the server's reason. */
 function PhoneArtist() {

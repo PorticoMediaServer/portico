@@ -80,7 +80,7 @@
 .phoneTabs { padding-inline: var(--shell-gutter); }
 .scopeChips { display: flex; align-items: center; gap: 8px; }
 .scopeSeparator { width: 1px; height: 22px; margin: 0 4px; background: var(--color-line); flex: none; }
-/* Wide: the kit LibraryHeader, then the cards on the page gutter. Phone: its own title row (phone-app 4d). */
+/* Wide: the kit LibraryHeader, then the cards on the page gutter. Phone: its own title row. */
 .libraries { padding-bottom: 72px; }
 .librariesBody { padding: 28px var(--shell-gutter) 0; }
 .librariesHead h1 { margin: 0 0 28px; font-size: var(--type-page-title-size); line-height: var(--type-page-title-line); font-weight: var(--type-page-title-weight); letter-spacing: var(--type-page-title-tracking); }
@@ -104,6 +104,6 @@
 .songBadge { flex: none; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--color-text) 30%, transparent); border-radius: 4px; padding: 2px 5px; color: var(--color-text-secondary); font-size: var(--type-fixed-size-12px); line-height: var(--type-fixed-line-1); font-weight: var(--type-fixed-weight-600); font-variant-numeric: tabular-nums; }
 
 /* Expanded touch libraries keep their results live beside the Filters region. */
-/* phone-app 4d: the Libraries title with Edit pins at its right. */
+/* the Libraries title with Edit pins at its right. */
 .librariesHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .editPins[data-variant=text] { flex: none; color: var(--color-accent-strong); }

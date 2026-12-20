@@ -27,10 +27,10 @@ import styles from './settings.module.css';
 const noPresentation = () => () => {};
 const emptyPresentation = () => undefined;
 export type SettingsContext = Readonly<{section: SettingsSection; panelId?: string; tabId?: string; recordId?: string;
-  /** The page's own tab (`section.tabs`, owner-server 8, live-owner 1), for a page that draws itself. */
+  /** The page's own tab, for a page that draws itself. */
   pageTab?: string}>;
 /** The groups one page tab holds. A tab made only of Advanced groups (Limits and retention) draws them as its own
- * sections, open, as owner-server 9 draws it; otherwise they stay under the tab's Advanced. */
+ * sections, open, as expanded sections; otherwise they stay under the tab's Advanced. */
 function tabHolder(section: SettingsSection, tab: SettingsSectionTab): SettingsHolder {
   const advanced = (tab.advanced ?? []).map(index => section.advanced!.groups![index]!);
   if (!tab.groups.length) return {groups: advanced};

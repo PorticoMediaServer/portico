@@ -9,7 +9,7 @@ import {useArtist, type ArtistPageProps} from '../../shared/music/useArtist';
 
 const t = defaultI18n.t;
 
-/** An artist's page on a phone and a tablet (phone-app frame 15b; a tablet adds its song table, Details and the heart): `TitleFrame` with the circle of their albums over the page wash from
+/** An artist's page on a phone and a tablet: `TitleFrame` with the circle of their albums over the page wash from
  * them, the counts and genre, Play and Shuffle sharing the row with ⋯, Top songs, their releases as rows of square covers
  * (paged by the server), and similar artists as circles. */
 export function ArtistPage(props: ArtistPageProps) {

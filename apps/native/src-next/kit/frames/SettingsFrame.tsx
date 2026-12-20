@@ -23,7 +23,7 @@ const InListPlace = createContext(false);
 
 export type SettingsListFrameProps = Readonly<{
   /** The sheet's bar while the list shows (Settings, Done) on a phone; wider forms draw its title over the search, as the
-   * page's title beside it (desktop-settings f1, tablet f12). */
+   * page's title beside it. */
   bar: SheetBarProps;
   backdrop?: ReactNode;
   /** The list: search, the Account groups, then the Server band (`SettingsNav`). */
@@ -90,7 +90,7 @@ export type SettingsPageFrameProps = Readonly<{
   showTVBack?: boolean;
   /** The bar's one text action in a sheet (Done, Save). */
   action?: SheetBarProps['action'];
-  /** Beside the title: Saving or "✓ Saved" (desktop-settings f1, tablet f12). */
+  /** Beside the title: Saving or "✓ Saved". */
   status?: 'saving' | 'saved';
   /** The page's own buttons beside the title ("Invite someone", "Add account"); in a phone's sheet the bar's `action` instead. */
   actions?: ReactNode;
@@ -142,7 +142,7 @@ function SettingsPageBody({title, back, showTVBack, action, status, actions, ser
       {back && <Button icon="i-left" variant="link" size="compact" iconColor={theme.colors.textSecondary}
         textStyle={{color: theme.colors.textSecondary}} disabled={back.disabled} testID={back.testID} onPress={back.onPress}>{back.label}</Button>}
       <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: theme.space.sm, paddingRight: theme.isTV ? frame.rightGutter + tvDockClear : undefined, marginTop: server ? frame.headerGap : theme.isTV ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, marginBottom: theme.isTV ? 0 : frame.headerGap}}>
-        {/* "✓ Saved" follows the title, the page's own buttons keep the far end (desktop-settings f1). */}
+        {/* "✓ Saved" follows the title, the page's own buttons keep the far end. */}
         <Text accessibilityRole="header" style={[theme.type.pageTitle, {flexShrink: 1, color: theme.colors.text}]}>{title}</Text>
         {saved && <View style={{marginBottom: theme.space.xs}}>{saved}</View>}<View style={{flex: 1}}/>
         {(actions || own) && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.controlGap}}>{actions}{own}</View>}

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Who's watching: one row of faces, then the PIN pad for a profile that has a PIN
-and from its Forgot PIN? the hand-off to a phone or computer.
- Every part is placed from frames.signIn in init. -->
+ and from its Forgot PIN? the hand-off to a phone or computer.
+ Every part is placed from frames().signIn in init. -->
 <component name="ProfilesScreen" extends="Group">
   <interface>
     <field id="serverName" type="string"/>

@@ -9,7 +9,7 @@ export type PinsSnapshot = Readonly<{
   libraries?: LibraryNavigationPins; resources?: PinOrder; error?: unknown;
 }>;
 
-/** Edit pins on web (phone-app 4c/4d, the same operations the native pin editor uses): library pins and the pinned
+/** Edit pins on web: library pins and the pinned
  * collections, views and playlists, bound to one viewer. It owns no visual composition and never reorders the
  * shell's library facts optimistically. */
 export class PinsController {

@@ -96,7 +96,7 @@ function NotificationsPopover({open = true, anchorRef, onClose}: ShellPopoverPro
   </Popover></>;
 }
 
-/** One section of: an audience at the page's view, drawn as a heading and its notices. */
+/** One notifications feed section: an audience at the page's view, drawn as a heading and its notices. */
 type FeedSection = Readonly<{audience: NotificationAudience; view: InboxView; title: ReactNode}>;
 function NotificationsFeed({captured, mode, limit, onDone, service: given, section, head = false}: {captured: Captured; mode: 'page' | 'popover'; head?: boolean; limit?: number; onDone?: () => void;
   /** The shell's inbox unless a page brings its own (the phone page's Server section). */

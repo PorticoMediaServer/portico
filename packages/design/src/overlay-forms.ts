@@ -5,7 +5,7 @@
  *
  * Drawn from: phone-detail 9-12 (menus and File info as sheets with "title subtitle · Done"), live-owner 13a-c (a task
  * sheet: "Cancel · centred title", Back + primary or one full-width action at the foot), select 22 (a confirmation:
- * equal halves, the destructive one a solid red fill), phone-app 4b and 18 (a short choice drops from its trigger over a
+ * equal halves, the destructive one a solid red fill), and a compact menu (a short choice drops from its trigger over a
  * dimmed page), mobile settings pages pushed inside the Settings sheet ("‹ Settings · centred title · action"),
  * tablet f4 and tablet-play f2 (side panels: title, a round × at the top right, real buttons at the foot), tablet f9 and
  * desktop-detail f2 (a card's menu is a popover beside the card), desktop-detail f9b and desktop-listen now-states

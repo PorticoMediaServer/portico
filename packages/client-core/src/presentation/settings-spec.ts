@@ -26,7 +26,7 @@ export type SettingsRow = Readonly<{id: string; label: MessageId; help?: Message
 export type SettingsGroup = Readonly<{title?: MessageId; description?: MessageId; platforms?: readonly SettingsPlatform[]; rows: readonly SettingsRow[]}>;
 export type SettingsHolder = Readonly<{groups?: readonly SettingsGroup[]; advanced?: Readonly<{groups?: readonly SettingsGroup[]}>}>;
 export type SettingsPanel = SettingsHolder & Readonly<{title?: MessageId; newTitle?: MessageId; searchName?: MessageId; tabs?: readonly (SettingsHolder & Readonly<{id: string; title: MessageId}>)[]; footer?: Readonly<{primary: MessageId; secondary?: MessageId}>}>;
-/** A page's own tab (owner-server 8, live-owner 1): which of the section's groups and Advanced groups it holds, by index.
+/** A page's own tab: which of the section's groups and Advanced groups it holds, by index.
  * Every group is in exactly one tab. A client that does not draw tabs reads `groups` as before and loses nothing. */
 export type SettingsSectionTab = Readonly<{id: string; title: MessageId; groups: readonly number[]; advanced?: readonly number[]}>;
 export type SettingsSection = SettingsHolder & Readonly<{scope: 'account' | 'server'; id: string; title: MessageId; navGroup: string; icon: string; kind: string; platforms?: readonly SettingsPlatform[]; panels?: Readonly<Record<string, SettingsPanel>>; configOnly: readonly Readonly<{key: string; label: MessageId}>[];

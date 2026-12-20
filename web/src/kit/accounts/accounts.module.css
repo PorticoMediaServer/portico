@@ -1,6 +1,5 @@
-/* Exact public/auth geometry from b, 13 and 14 (812dacac).
- Browser chrome belongs to the browser and is excluded from content comparisons. */
-/* w: desktop auth pages sit in a centred frame at most 1440 px wide, the
+/* Desktop auth page geometry; browser chrome is excluded from content layout. */
+/* Desktop auth pages sit in a centred frame at most 1440 px wide, the
  column inset 64 px up to a 1280 px window and growing a tenth of every extra pixel to 112 px. The
  wordmark, the column and Terms and Privacy share this edge; right-hand elements mirror it. Phone
  layouts set their own edges below; under 1280 px nothing moves.
@@ -8,7 +7,7 @@
  against each user's own containing block, the full-width stage or setup host. */
 :global(:root) { --auth-left: calc(max(0px, (100% - 1440px) / 2) + clamp(64px, calc(64px + (100% - 1440px) * .1), 112px)); }
 .stage[data-layout="state"] { --state-left: var(--auth-left); }
-/* w: the column's content grows with the window, one shared factor: 1 up to 1280 px,
+/* The column's content grows with the window, one shared factor: 1 up to 1280 px,
  rising in even 32 px steps to 1.25 from 1920 px (1.0625 at 1440). Zoom scales the content's own
  type, spacing, controls and hit targets crisply; each column width above multiplies by it, so the
  column widens with its content. The wordmark and Terms/Privacy stay as they are, on the same edge.
