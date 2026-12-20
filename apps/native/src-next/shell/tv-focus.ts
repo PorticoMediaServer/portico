@@ -49,6 +49,21 @@ export function sameDestination(a: ShellDestination, b: ShellDestination): boole
   return tvRailDestinationId(a) === tvRailDestinationId(b);
 }
 
+/** Whether pressing Back from TV Home content opens the left navigation rail before exiting the app.
+ * Android TV and Fire TV / Vega OS open the rail first and exit on a second Back from the rail;
+ * Apple tvOS keeps Apple's Menu-to-root-then-exit convention so Menu is never trapped at Home start. */
+export function tvHomeBackOpensRail(platformOS: string | undefined): boolean {
+  return platformOS === 'android' || platformOS === 'kepler';
+}
+
+export type TVHomeBackAction = 'open-rail' | 'close-rail' | 'yield';
+
+/** Decide what Back does on the top-level TV Home page when no modal, overlay, or player is open. */
+export function resolveTVHomeBackAction(platformOS: string | undefined, inRail: boolean): TVHomeBackAction {
+  if (tvHomeBackOpensRail(platformOS)) return inRail ? 'yield' : 'open-rail';
+  return inRail ? 'close-rail' : 'yield';
+}
+
 /** tv-detail.html, collections.html 16-21 and 43: a page pushed over a rail page keeps the closed rail at its left
  * (focus map Choice 16), an audiobook's page (collections 43) too. Album and artist pages (drawn by music navigation,
  * outside the route layer) and the reading pages (old screens that name no start focus, so focus would

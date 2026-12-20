@@ -205,14 +205,19 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const regionScope = focusScope ?? latchedScope.current;
   const headFocusedRef = useRef(false);
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
+  const pageView = useRef<View>(null), scrollY = useRef(0), targetScrollY = useRef(0), focusedHost = useRef<unknown>(null), whereNow = useRef(where), tabsHeight = useRef(0);
   useEffect(() => {
     headFocusedRef.current = false;
+    focusedHost.current = null;
+    targetScrollY.current = 0;
     setWhere('head');
     if (tv && !scroller) scroll.current?.scrollTo({y: 0, animated: false});
   }, [regionScope, scroller, tv]);
   useEffect(() => {
     if (loading && tv) {
       headFocusedRef.current = false;
+      focusedHost.current = null;
+      targetScrollY.current = 0;
       setWhere('head');
     }
   }, [loading, tv]);
@@ -234,17 +239,11 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // Folded, a scrim of ink deepens over the whole page (the art's own opacity is left alone: on Android it would drop the
   // art's faded edge and leave a hard line where the art box ends).
   const scrimStyle = useAnimatedStyle(() => ({opacity: fold.value * (1 - frameSpec.hero.title.tvCollapsedArt)}));
-  const align = () => {
-    if (!tv || scroller || cover) return;
-    const y = where === 'head' ? 0 : ys.current.content + ys.current.column + (ys.current.sections[where] ?? 0) - bandHeight;
-    scroll.current?.scrollTo({y: Math.max(0, y), animated: !motion.reduce});
+  const scrollToY = (y: number, animated = !motion.reduce) => {
+    const next = Math.max(0, y);
+    targetScrollY.current = next;
+    scroll.current?.scrollTo({y: next, animated});
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(align, [where, bandHeight]);
-  // Within one section (Details: About, the cast, the collection) focus can move to a control below the screen or up
-  // under the band: the page moves just enough to show it whole, with room for its ring. The page has no other mover on
-  // TV (its ScrollView does not scroll by itself).
-  const pageView = useRef<View>(null), scrollY = useRef(0), whereNow = useRef(where), tabsHeight = useRef(0);
   // Touch: bring a part to just under the compact bar and the pinned tabs (FrameReveal), from where it is on screen now.
   const revealTouch = (host: unknown) => {
     const node = host as View | null;
@@ -254,15 +253,29 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     }));
   };
   whereNow.current = where;
-  const reveal = (host: unknown) => {
+  // Within one section (Details: About, the cast, the collection) focus can move to a control below the screen or up
+  // under the band: the page moves just enough to show it whole, including bottom caption/role text and focus room.
+  // The page has no other mover on TV (its ScrollView does not scroll by itself).
+  const reveal = (host: unknown, baseY?: number) => {
     const node = host as View | null, page = pageView.current;
     if (!node || !page || scroller) return;
     requestAnimationFrame(() => node.measureLayout(page, (_x, y, _w, h) => {
-      const room = theme.space.xl, top = y - room, bottom = y + h + room, band = folded ? bandHeight : 0;
-      const target = bottom > scrollY.current + window.height ? bottom - window.height : top < scrollY.current + band ? top - band : undefined;
-      if (target !== undefined) scroll.current?.scrollTo({y: Math.max(0, target), animated: !motion.reduce});
+      const currentY = baseY ?? (tv ? targetScrollY.current : scrollY.current);
+      const topRoom = theme.space.xl;
+      const bottomRoom = tv ? Math.max(theme.space.xl, frame.bottomClear) + theme.space.sm : theme.space.xl;
+      const top = y - topRoom, bottom = y + h + bottomRoom, band = folded || (tv && whereNow.current !== 'head') ? bandHeight : 0;
+      const target = bottom > currentY + window.height ? bottom - window.height : top < currentY + band ? top - band : undefined;
+      if (target !== undefined) scrollToY(target);
     }, () => {}));
   };
+  const align = () => {
+    if (!tv || scroller || cover) return;
+    const y = where === 'head' ? 0 : Math.max(0, ys.current.content + ys.current.column + (ys.current.sections[where] ?? 0) - bandHeight);
+    scrollToY(y);
+    if (where !== 'head' && focusedHost.current) reveal(focusedHost.current, y);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(align, [where, bandHeight]);
   // The tabs follow the section that holds focus, also when the page's own tab is set from elsewhere (its place restored
   // on the way back from the player) while focus stays in a section.
   const sectionTabs = useRef<readonly (string | undefined)[]>([]);
@@ -456,27 +469,28 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       {tv && !scroller && !loading ? sections.map((section, index) => {
         const upEdge = index === 0 ? actionsId : sectionRegionId(index - 1);
         const downEdge = index < sections.length - 1 ? sectionRegionId(index + 1) : undefined;
-        return <TitleSectionEdgesContext.Provider key={index} value={{up: upEdge, down: downEdge}}>
-          <FocusRegion id={sectionRegionId(index)} orientation="free" edges={{up: upEdge, down: downEdge}}>
-            <FocusWithin onChange={(focused, host) => {
-              if (!focused) return;
-              // Guard fresh show/movie opens whose start target is Play in the head: ignore stray
-              // below-the-fold focus (e.g. Cast & Crew) before the hero has settled, and reclaim Play.
-              if (!explicitStartFocus && whereNow.current === 'head' && index > 0 && !headFocusedRef.current && primaryNode) {
-                (primaryNode as {requestTVFocus?: () => void}).requestTVFocus?.();
-                return;
-              }
-              const entering = whereNow.current !== index, up = typeof whereNow.current === 'number' && index < whereNow.current;
-              if (entering && cover && tv && up) {
-                const top = index === 0 ? 0 : ys.current.content + ys.current.column + (ys.current.sections[index] ?? 0) - frame.titleTop;
-                scroll.current?.scrollTo({y: Math.max(0, top), animated: !motion.reduce});
-              } else if (!entering || cover) reveal(host);
-              if (entering) setWhere(index);
-            }}>
-              <View style={{gap: frame.sectionGap}} onLayout={event => {ys.current.sections[index] = event.nativeEvent.layout.y; if (where === index) align();}}>{section.node}</View>
-            </FocusWithin>
-          </FocusRegion>
-        </TitleSectionEdgesContext.Provider>;
+        const sectionNode = <FocusRegion key={index} id={sectionRegionId(index)} orientation="free" edges={{up: upEdge, down: downEdge}}>
+          <FocusWithin onChange={(focused, host) => {
+            if (!focused) return;
+            // Guard fresh show/movie opens whose start target is Play in the head: ignore stray
+            // below-the-fold focus (e.g. Cast & Crew) before the hero has settled, and reclaim Play.
+            if (!explicitStartFocus && whereNow.current === 'head' && index > 0 && !headFocusedRef.current && primaryNode) {
+              (primaryNode as {requestTVFocus?: () => void}).requestTVFocus?.();
+              return;
+            }
+            focusedHost.current = host;
+            const entering = whereNow.current !== index, up = typeof whereNow.current === 'number' && index < whereNow.current;
+            if (entering && cover && tv && up) {
+              const top = Math.max(0, index === 0 ? 0 : ys.current.content + ys.current.column + (ys.current.sections[index] ?? 0) - frame.titleTop);
+              scrollToY(top);
+              reveal(host, top);
+            } else if (!entering || cover) reveal(host);
+            if (entering) setWhere(index);
+          }}>
+            <View style={{gap: frame.sectionGap}} onLayout={event => {ys.current.sections[index] = event.nativeEvent.layout.y; if (where === index) align();}}>{section.node}</View>
+          </FocusWithin>
+        </FocusRegion>;
+        return TitleSectionEdgesContext ? <TitleSectionEdgesContext.Provider key={index} value={{up: upEdge, down: downEdge}}>{sectionNode}</TitleSectionEdgesContext.Provider> : sectionNode;
       })
         : panel}</View>
     {aside && !loading && <View style={{width: besideAside ? form === 'expanded' ? spec.tabletSide : spec.side : undefined, alignSelf: besideAside ? undefined : 'stretch', marginRight: besideAside ? frame.rightGutter : 0, paddingHorizontal: besideAside ? 0 : frame.gutter, gap: frame.sectionGap}}>{aside}</View>}
@@ -531,7 +545,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   </View>;
   const strip = showTabs && !held && <View onLayout={event => {setTabsY(event.nativeEvent.layout.y); tabsHeight.current = event.nativeEvent.layout.height;}}>{tabBar({marginTop: stacked ? theme.space.sm : 0})}</View>;
   const page = tv ? <View ref={pageView} collapsable={false}>
-    <FocusWithin onChange={focused => {if (!focused) return; headFocusedRef.current = true; setWhere('head'); if (tv && cover) scroll.current?.scrollTo({y: 0, animated: !motion.reduce});}}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}</Animated.View></FocusWithin>
+    <FocusWithin onChange={focused => {if (!focused) return; headFocusedRef.current = true; focusedHost.current = null; setWhere('head'); if (tv && cover) scrollToY(0);}}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}</Animated.View></FocusWithin>
     {content}
   </View> : <>
     {!held && (cover && art ? <View>
@@ -557,7 +571,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {tv && art && !cover && <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, top: 0, height}}>{art}</View>}
     {tv && art && !scroller && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: theme.colors.ink}, scrimStyle]}/>}
     {scroller ? <View style={{flex: 1}}>{scroller(page, {paddingBottom: frame.bottomClear}, {at: barAt, onChange: value => {setPassed(value); if (!tabs) setTabsPinned(value);}, ...(tabs ? {pinAt: tabsY - barHeight, onPin: setTabsPinned} : {})})}</View>
-      : <ScrollView ref={scroll} style={{flex: 1}} scrollEnabled={!tv} contentContainerStyle={{paddingBottom: tv ? Math.max(frame.bottomClear, window.height - bandHeight) : frame.bottomClear}} scrollEventThrottle={32}
+      : <ScrollView ref={scroll} style={{flex: 1}} scrollEnabled={!tv} contentContainerStyle={{paddingBottom: tv ? Math.max(frame.bottomClear + theme.space.xl, window.height - bandHeight + frame.bottomClear) : frame.bottomClear}} scrollEventThrottle={32}
         onContentSizeChange={tv ? undefined : (_, contentHeight) => {
           // Back to where the page was, once it is long enough to hold that place (its panel arrives after the head).
           const offset = scrollMemory?.offset ?? 0;

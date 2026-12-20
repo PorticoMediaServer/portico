@@ -8,7 +8,7 @@ import {registerBack} from '../kit/navigation/back';
 import {registerTVMenuFallback} from '../platform/menu-key';
 import {useTVMenuCapture} from '../platform/tv-menu';
 import {CoveredLayer, CoveredSignal, createTVLayerStack, provideTVPage, requestNativeFocus, tvLayerSpecs, tvPageModal, tvRouteLayerKeys, useFocusRegistry, type FocusSnapshot} from '../kit/focus';
-import {tvFocusIds, sameDestination, tvRouteKeepsRail} from './tv-focus';
+import {resolveTVHomeBackAction, sameDestination, tvFocusIds, tvRouteKeepsRail} from './tv-focus';
 import {HomeScreen} from './HomeScreen';
 import {canYieldTVHomeMenu, homeStartModel, resolveTVHomeStart} from '../screens/home/home-start';
 import {authorityKey, canOpenLibrary, mediumRailMetrics, sameAuthority, shellLayout, type ShellDestination} from './model';
@@ -282,15 +282,46 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     opened.value = withTiming(value ? 1 : 0, motion.timing('standard'));
   }, [motion, opened, registry, shift]);
   const railVisibleRef = useRef(false);
+  const topLayerRef = useRef(topLayer); topLayerRef.current = topLayer;
+  const accountOpenRef = useRef(accountOpen); accountOpenRef.current = accountOpen;
+  const pageModalOpenRef = useRef(pageModalOpen); pageModalOpenRef.current = pageModalOpen;
   useEffect(() => {
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
     const railHasLiveFocus = () => railVisibleRef.current && registry.capture()?.regionId === ids.rail;
-    // TV rail Back runs in the `surface` scope ONLY when the rail is visible, holds live attached
-    // focus, and no player/overlay is active — never when a full-screen route (e.g. Server Settings
-    // or Switch Server) unmounted the rail while TVLayerStack retains the rail opener for Back restore.
+    const isTopHome = () => {
+      const now = runtime.getSnapshot();
+      return railVisibleRef.current
+        && topLayerRef.current === 'page'
+        && now.destination.kind === 'home'
+        && now.contentVisible !== false
+        && !now.mediaExpanded
+        && !tvListeningPresentRef.current
+        && !now.selectionActive
+        && !now.homeObscured
+        && !accountOpenRef.current
+        && !pageModalOpenRef.current;
+    };
+    const homeBackAction = (inRail: boolean) => {
+      const os = (Platform as {OS?: string} | undefined)?.OS;
+      return typeof resolveTVHomeBackAction === 'function'
+        ? resolveTVHomeBackAction(os, inRail)
+        : (os === 'android' || os === 'kepler' ? (inRail ? 'yield' : 'open-rail') : (inRail ? 'close-rail' : 'yield'));
+    };
+    // TV rail Back runs in the `surface` scope ONLY when the rail is visible and no player/overlay is active:
+    // - On Android TV and Vega OS top-level Home: Back from Home content opens the left rail; a second Back
+    //   while already focused in the rail yields so the OS exits the app cleanly.
+    // - On non-Home pages, pushed routes, and Apple tvOS: Back while focused in the rail closes the rail and
+    //   restores page focus (on tvOS, Home Menu yields to the system at homeStart).
     const off = registerBack(() => {
-      if (original?.aborted || !railHasLiveFocus()) return false;
+      if (original?.aborted) return false;
+      const inRail = railHasLiveFocus();
+      if (!inRail) {
+        if (!isTopHome() || homeBackAction(false) !== 'open-rail') return false;
+        if (registry.focusRegion(ids.rail)) {expanded(true); return true;}
+        return false;
+      }
+      if (isTopHome() && homeBackAction(true) === 'yield') return false;
       clearRailHandoff();
       railRelease.current?.(); railRelease.current = undefined;
       const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
@@ -323,9 +354,11 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     }, {
       scope: 'surface',
       active: () => {
-        if (original?.aborted || !railHasLiveFocus()) return false;
+        if (original?.aborted) return false;
         const now = runtime.getSnapshot();
-        return !now.mediaExpanded && !tvListeningPresentRef.current && !now.selectionActive && !now.homeObscured;
+        if (now.mediaExpanded || tvListeningPresentRef.current || now.selectionActive || now.homeObscured || accountOpenRef.current || pageModalOpenRef.current) return false;
+        if (railHasLiveFocus()) return true;
+        return isTopHome() && homeBackAction(false) === 'open-rail';
       },
     });
     original?.addEventListener('abort', off, {once: true});

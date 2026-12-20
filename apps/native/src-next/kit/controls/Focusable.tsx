@@ -40,6 +40,8 @@ type PressableStyleAdapterProps = Omit<PressableProps, 'style'> & {
   style?: StyleProp<ViewStyle>;
   pressableStyleInput?: PressableProps['style'];
   observeResolvedStyle?: (style: ViewStyle | undefined) => void;
+  /** Forwarded to Vega Kepler's Pressable shim without using native hasTVPreferredFocus. */
+  preferredFocus?: boolean;
 };
 
 // Reanimated 4.6 turns its style prop into an array, including functions.
@@ -47,9 +49,10 @@ type PressableStyleAdapterProps = Omit<PressableProps, 'style'> & {
 // still drives them, while Reanimated animates that same forwarded host ref.
 // Static styles stay on Reanimated's style prop for animated-handle discovery.
 const PressableStyleAdapter = forwardRef<View, PressableStyleAdapterProps>(function PressableStyleAdapter({
-  style, pressableStyleInput, observeResolvedStyle, ...props
+  style, pressableStyleInput, observeResolvedStyle, preferredFocus, ...props
 }, ref) {
-  return <Pressable {...props} ref={ref}
+  const extraProps = preferredFocus ? ({preferredFocus: true} as Record<string, unknown>) : undefined;
+  return <Pressable {...props} {...extraProps} ref={ref}
     style={state => {
       const resolved = [typeof pressableStyleInput === 'function' ? pressableStyleInput(state) : pressableStyleInput, style];
       observeResolvedStyle?.(StyleSheet.flatten(resolved));
@@ -99,7 +102,7 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
 
   const declaredEdges = Object.fromEntries((['nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight'] as const)
     .flatMap(key => props[key] == null && binding[key] != null ? [[key, binding[key]]] : []));
-  return <PressableStyleAdapter {...binding} {...props} {...declaredEdges} hasTVPreferredFocus={preferredTarget} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
+  return <PressableStyleAdapter {...binding} {...props} {...declaredEdges} preferredFocus={preferredTarget} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
     accessibilityRole={accessibilityRole}
     accessibilityActions={longPressAccessibilityAction && onLongPressAction
       ? [...(accessibilityActions ?? []).filter(action => action.name !== longPressAccessibilityAction.name), ...(waiting ? [] : [longPressAccessibilityAction])] : accessibilityActions}

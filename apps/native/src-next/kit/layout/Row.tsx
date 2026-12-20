@@ -161,9 +161,9 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   const top = room ? room.top : bleed ?? theme.spec.shelf.phonePaddingTop;
   const bottom = room ? room.bottom : bleed ?? theme.spec.shelf.phonePaddingBottom;
   const naturalExtent = trackLeading + Math.max(0, rowIndex.length * stride - (stride - itemWidth)) + trailing;
-  // Every real TV slot, including a short row's last card, must be able to
-  // reach the left safe edge. This is blank track space, never a focus target.
-  const extent = theme.isTV && rowIndex.length ? Math.max(naturalExtent, width + (rowIndex.length - 1) * stride) : naturalExtent;
+  // Clamp TV horizontal rows at their natural content extent so the final card stops at the right
+  // gutter and focus walks rightward across the last visible cards instead of pulling blank space into view.
+  const extent = naturalExtent;
   const first = Math.max(0, Math.floor((offset - trackLeading) / stride));
   const last = Math.min(rowIndex.length - 1, Math.max(first, Math.ceil((offset + width - trackLeading) / stride) - 1));
   const recovery = focus ? registry?.recovery(focus.id) ?? [] : focused ? [{childId: focused, order: previous.current?.index.order ?? []}] : [];

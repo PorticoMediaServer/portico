@@ -504,3 +504,318 @@ test('useFocusTarget caches resolveTargetEdgeState across render and useSyncExte
     await driver.unmount();
   }
 });
+
+test('TV TitleFrame reserves bottom scroll breathing room and reveals bottom Cast & Crew cards (circle + name + role) inside the viewport', async () => {
+  const design = await import('../../../packages/design/src/index.ts');
+  const {defaultI18n} = await import('../../../packages/i18n/src/index.ts');
+  const flat = (style: unknown): Record<string, unknown> => Array.isArray(style)
+    ? Object.assign({}, ...style.map(flat))
+    : style && typeof style === 'object' ? style as Record<string, unknown> : {};
+  const collect = (node: unknown): any[] => {
+    if (!node) return [];
+    if (Array.isArray(node)) return node.flatMap(collect);
+    if (typeof node !== 'object' || !('type' in node)) return [];
+    const el = node as {type: unknown; props?: {children?: unknown}};
+    return [el, ...collect(el.props?.children)];
+  };
+  const frames: FrameRequestCallback[] = [];
+  const prevRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = cb => {frames.push(cb); return frames.length;};
+  const flushFrames = () => {while (frames.length) frames.shift()!(0);};
+  const scrollCalls: Array<{y: number; animated: boolean}> = [];
+  const TitleSectionEdgesContext = React.createContext<Readonly<{up?: string; down?: string}> | undefined>(undefined);
+  const frameMetrics = {form: 'tv' as const, width: 1920, gutter: 200, rightGutter: 96, headerGap: 28, titleTop: 64, headingGap: 22, sectionGap: 44, bottomClear: 56, cardRadius: 14};
+  const tvTheme = createTheme({isTV: true, width: 1920});
+  const {TitleFrame, TitleSection} = await screenModule(new URL('../src-next/kit/frames/TitleFrame.tsx', import.meta.url), {
+    react: {...React, default: React},
+    'react-native': {
+      ScrollView: 'ScrollView',
+      StyleSheet: {absoluteFill: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, flatten: flat},
+      TVFocusGuideView: 'TVFocusGuideView',
+      Text: 'Text',
+      View: 'View',
+      useWindowDimensions: () => ({width: 1920, height: 1080}),
+    },
+    'react-native-reanimated': {
+      default: {View: 'AnimatedView'},
+      useAnimatedStyle: (fn: () => unknown) => fn(),
+      useSharedValue: (v: unknown) => React.useRef({value: v}).current,
+      withTiming: (v: unknown) => v,
+    },
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})},
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'},
+    '@portico/design': design,
+    '../../../../../packages/i18n/src/index': {defaultI18n},
+    '../layout/PreviewText': {PreviewText: 'PreviewText'},
+    '../controls/Button': {Button: 'Button'},
+    '../controls/ActionRow': {ActionRow: 'ActionRow'},
+    '../controls/Tabs': {Tabs: 'Tabs'},
+    '../controls/Focusable': {Focusable: 'Focusable'},
+    '../controls/Chip': {Chip: 'Chip'},
+    '../artwork/Circles': {PersonCircle: 'PersonCircle'},
+    '../Icon': {Icon: 'Icon'},
+    '../layout/Lockup': {Lockup: 'Lockup'},
+    '../layout/HeroTitleLogo': {HeroTitleLogo: 'HeroTitleLogo'},
+    '../layout/Hero': {HeroFactsCentred: React.createContext(false)},
+    '../layout/TopBar': {BarSurface: 'BarSurface', RoundBarButton: 'RoundBarButton', roundBarSize: 38},
+    '../shell/visual': {alpha: (c: string, o: number) => `${c}@${o}`},
+    '../states/SkeletonBlock': {SkeletonBlock: 'SkeletonBlock'},
+    '../controls/control-model': {buttonGeometry: () => ({height: 44})},
+    '../theme': {useTheme: () => tvTheme, textLines: (n: number) => ({numberOfLines: n})},
+    '../focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold'},
+    '../useMotion': {useMotion: () => ({reduce: false, lite: true, transforms: true, timing: () => ({duration: 180})})},
+    './metrics': {FrameReveal: React.createContext(() => {}), useFrameMetrics: () => frameMetrics},
+    './loading': {useFrameLoading: () => ({showSkeleton: false, arrivalStyle: {}})},
+    './PageStateFrame': {PageStateFrame: 'PageStateFrame'},
+    './title-parts': {QuoteBlock: 'QuoteBlock', TitleSectionEdgesContext, seasonColumn: {width: 330, gap: 70}},
+  });
+
+  let tree: any;
+  const host = createFabricHookHost(() => {
+    const outer = TitleFrame({
+      testID: 'watch-title-screen',
+      focusScope: 'show-cast-scroll',
+      title: 'Severance',
+      back: {label: 'Back', onPress() {}},
+      primary: {icon: 'i-play', label: 'Play S1 E1', testID: 'watch-title-play', onPress() {}},
+      seasons: {tab: 'episodes', column: React.createElement('SeasonList'), episodes: React.createElement('EpisodeShelf')},
+      children: [React.createElement(TitleSection, {key: 'details', tab: 'details'}, React.createElement('DetailsBlock'))],
+    });
+    const inner = outer.props.children;
+    tree = inner.type(inner.props);
+  });
+  await host.mount();
+  try {
+    const all = collect(tree);
+    const scroller = all.find(n => n.type === 'ScrollView');
+    assert.ok(scroller, 'TV TitleFrame mounts its vertical ScrollView');
+    const padBottom = flat(scroller.props.contentContainerStyle).paddingBottom as number;
+    const bandHeight = design.frameSpec.hero.title.tvFoldedSectionTop;
+    assert.ok(padBottom >= 1080 - bandHeight + frameMetrics.bottomClear, `TV ScrollView paddingBottom (${padBottom}) reserves bottom breathing room past folded viewport`);
+
+    // Attach ScrollView ref and pageView ref so align() and reveal(host) execute end-to-end.
+    scroller.props.ref.current = {scrollTo: (opts: {y: number; animated: boolean}) => scrollCalls.push(opts)};
+    const pageNode = all.find(n => n.type === 'View' && n.props.collapsable === false && n.props.ref);
+    assert.ok(pageNode, 'pageView container ref exists');
+    pageNode.props.ref.current = {node: 'page'};
+
+    // Simulate layout geometry: Details section starts at y = 1000 (content 400 + section 600),
+    // and its bottom Cast & Crew card sits at y = 1980, height = 260 (avatar + 2-line name + 2-line role).
+    const animatedContent = all.find(n => n.type === 'AnimatedView' && typeof n.props.onLayout === 'function' && flat(n.props.style).marginTop !== undefined);
+    animatedContent.props.onLayout({nativeEvent: {layout: {y: 400}}});
+    const sectionViews = all.filter(n => n.type === 'View' && typeof n.props.onLayout === 'function' && flat(n.props.style).gap === frameMetrics.sectionGap && flat(n.props.style).alignSelf === undefined);
+    assert.equal(sectionViews.length, 2);
+    sectionViews[0].props.onLayout({nativeEvent: {layout: {y: 0}}});
+    sectionViews[1].props.onLayout({nativeEvent: {layout: {y: 600}}});
+
+    const [headWithin, episodesWithin, detailsWithin] = all.filter(n => n.type === 'FocusWithin');
+    await act(() => {headWithin.props.onChange(true, null);});
+    await act(() => {episodesWithin.props.onChange(true, null);});
+
+    // Enter Details directly onto a bottom Cast & Crew CircleCard (y=1980, h=260).
+    scrollCalls.length = 0;
+    const castCardHost = {
+      measureLayout: (_rel: unknown, cb: (x: number, y: number, w: number, h: number) => void) => cb(200, 1980, 200, 260),
+    };
+    await act(() => {detailsWithin.props.onChange(true, castCardHost);});
+    flushFrames();
+
+    assert.ok(scrollCalls.length >= 2, 'entering Details aligns section then reveals bottom Cast & Crew card');
+    const alignedY = 400 + 600 - bandHeight;
+    assert.equal(scrollCalls[0]!.y, alignedY, 'initial align positions Details top under folded band');
+    const finalY = scrollCalls.at(-1)!.y;
+    const expectedBottomClear = Math.max(tvTheme.space.xl, frameMetrics.bottomClear) + tvTheme.space.sm;
+    assert.ok(finalY > alignedY, 'reveal scrolls further down past section top when Cast & Crew sits below the fold');
+    assert.ok(finalY + 1080 >= 1980 + 260 + expectedBottomClear, 'entire Cast & Crew card (circle + name + role + bottom margin) sits cleanly inside viewport');
+  } finally {
+    globalThis.requestAnimationFrame = prevRaf;
+    await host.unmount();
+  }
+});
+
+test('TV Home Back opens left rail before exiting on Android TV / Vega OS and preserves Apple tvOS Menu yield', async () => {
+  const focusModel = await import('../src-next/shell/tv-focus.ts');
+  const shellModel = await import('../src-next/shell/model.ts');
+  const homeStartMod = await import('../src-next/screens/home/home-start.ts');
+  const layerStack = await import('../src-next/kit/focus/layer-stack.ts');
+  const pageModal = await import('../src-next/kit/focus/tv-page-modal.ts');
+  const {createTVPageBack} = await import('../src-next/screens/destinations/tv-page-back.ts');
+  const authority = {serverId: 'srv', accountId: 'acc', profileId: 'prof', epoch: 'ep', viewerFence: 'vf'};
+  const ids = focusModel.tvFocusIds(authority);
+  const rowId = ids.row('recent');
+  const card0 = {regionId: rowId, childId: 'c0'};
+  const card4 = {regionId: rowId, childId: 'c4'};
+  const railHome = {regionId: ids.rail, childId: 'home'};
+
+  async function runScenario(os: 'android' | 'kepler' | 'ios') {
+    const registry = registryModule.createFocusRegistry();
+    const back = await screenModule(new URL('../src-next/kit/navigation/back.ts', import.meta.url), {
+      react: {...React, default: React},
+      'react-native': {BackHandler: {addEventListener: () => ({remove() {}})}},
+    });
+    const menuCaptures: boolean[] = [];
+    const {TVShell} = await screenModule(new URL('../src-next/shell/TVShell.tsx', import.meta.url), {
+      react: {...React, default: React},
+      'react-native': {Platform: {OS: os, isTV: true}, View: 'View', useWindowDimensions: () => ({width: 1920, height: 1080})},
+      'react-native-reanimated': {default: {View: 'AnimatedView'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (v: number) => React.useRef({value: v}).current, withTiming: (v: number) => v},
+      '@portico/design': {layout: {gutter: {tv: 200}}},
+      '../kit/theme': {useTheme: () => createTheme({isTV: true, width: 1920})},
+      '../kit/useMotion': {useMotion: () => ({transforms: false, timing: () => ({duration: 0})})},
+      '../kit/navigation/back': back,
+      '../platform/menu-key': {registerTVMenuFallback: () => () => {}},
+      '../platform/tv-menu': {useTVMenuCapture: (capture: boolean) => {menuCaptures.push(capture);}},
+      '../kit/focus': {...registryModule, ...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, useFocusRegistry: () => registry, requestNativeFocus: () => false},
+      './tv-focus': focusModel,
+      './HomeScreen': {HomeScreen: 'HomeScreen'},
+      '../screens/home/home-start': homeStartMod,
+      './model': shellModel,
+      './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
+      './TVRail': {TVRail: 'TVRail'},
+      './TVProfileMenu': {TVProfileMenu: () => null},
+      './NativePlaybackLayer': {NativePlaybackLayer: () => null},
+      './UnreachableLine': {ShellUnreachableLine: () => null},
+      './tv-backdrop': {createTVBackdropStore: () => ({subscribe: () => () => {}, hasLayer: () => false}), TVBackdropStageContext: React.createContext(null), TVRouteBackdropTransparentContext: React.createContext(false)},
+      './TVBackdropStage': {KeplerRailScrim: 'KeplerRailScrim', TVBackdropStage: 'TVBackdropStage'},
+    });
+    const {useTVPageBack} = await screenModule(new URL('../src-next/screens/destinations/useTVPageBack.ts', import.meta.url), {
+      react: {...React, default: React},
+      '../../kit/focus': {useFocusRegistry: () => registry},
+      './tv-page-back': {createTVPageBack},
+      '../../kit/navigation/back': back,
+    });
+
+    registry.configure({id: ids.rail, orientation: 'vertical', entry: 'home', order: ['home', 'settings']});
+    registry.attach(railHome, {requestTVFocus() {registry.didFocus(railHome);}});
+    registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1', 'c2', 'c3', 'c4'], edges: {left: ids.rail}});
+    registry.attach(card0, {requestTVFocus() {registry.didFocus(card0);}});
+    registry.attach(card4, {requestTVFocus() {registry.didFocus(card4);}});
+    const settingsCard = {regionId: 'settings.pages', childId: 'profile'};
+    registry.configure({id: settingsCard.regionId, orientation: 'vertical', entry: 'profile', order: ['profile']});
+    registry.attach(settingsCard, {requestTVFocus() {registry.didFocus(settingsCard);}});
+
+    let destination: any = {kind: 'home'};
+    const doc = {
+      rows: [{id: 'recent', title: 'Recently Added', kind: 'recent', artworkShape: 'poster', entries: [{id: 'c0', libraryId: 'm', kind: 'movie', title: 'C0'}], start: 0, endpoint: '', privacySensitivity: '', policyState: '', priority: 0, required: false, hideable: true, reorderable: true, critical: false, cursorCapable: false, total: 5, limit: 20, hasMore: false, nextCursor: ''}],
+      spotlight: [],
+      layout: {revision: 1, rowOrder: ['recent'], hiddenRowIds: []},
+    };
+    const snapshot = () => ({
+      authority, destination, libraries: [], hasLiveTV: false, profile: {id: 'prof', name: 'Owner'},
+      account: {actions: []}, selectionActive: false, contentVisible: true,
+      homeVisible: destination.kind === 'home', homeObscured: false, mediaExpanded: false,
+    });
+    const runtime: any = {
+      home: {subscribe: () => () => {}, getSnapshot: () => ({document: doc, phase: 'ready'})},
+      navigation: {subscribe: () => () => {}, getSnapshot: () => ({route: {kind: 'shell', destination}, revision: 1, authority}), presentationStack: () => [{occurrence: '1', route: {kind: 'shell', destination}}]},
+      getSnapshot: snapshot,
+      onDestination(next: any) {destination = next;},
+      scrollToTop() {},
+      registerScrollToTop: () => () => {},
+      renderRoutes: (opts: any) => opts?.rail ?? null,
+      renderSelection: () => null,
+      renderDestination: () => null,
+    };
+
+    const shellHost = createFabricHookHost(() => TVShell({runtime, snapshot: snapshot()}));
+    const pageBackHost = createFabricHookHost(() => useTVPageBack(runtime, {kind: 'home'}, true, {
+      backEnabled: !focusModel.tvHomeBackOpensRail(os),
+      registerTop: true,
+      current: () => destination.kind === 'home',
+      start: () => card0,
+      atTop: () => true,
+      scrollTop() {},
+    }));
+    await act(async () => {await shellHost.mount(); await pageBackHost.mount();});
+    try {
+      if (os === 'android' || os === 'kepler') {
+        // 1. Back from partway through a Home shelf (Card 4) opens left rail instead of exiting.
+        await act(() => {registry.didFocus(card4);});
+        assert.equal(back.dispatchBack(), true, `${os}: Back from Home Card 4 opens left rail`);
+        assert.equal(registry.capture()?.regionId, ids.rail, `${os}: focus moves into left rail`);
+
+        // 2. Second Back while already in the left rail on Home yields cleanly to exit app.
+        assert.equal(back.dispatchBack(), false, `${os}: second Back in left rail on Home yields to exit`);
+
+        // 3. Back from Home Row 0 Card 0 also opens left rail first.
+        await act(() => {registry.didFocus(card0);});
+        assert.equal(back.dispatchBack(), true, `${os}: Back from Home Card 0 opens left rail`);
+        assert.equal(registry.capture()?.regionId, ids.rail);
+        assert.equal(back.dispatchBack(), false, `${os}: second Back in rail exits cleanly`);
+
+        // 4. Back while in left rail on Settings still closes rail back to Settings (does not exit).
+        destination = {kind: 'settings'};
+        await act(async () => {await shellHost.rerender();});
+        await act(() => {registry.didFocus(settingsCard); registry.didFocus(railHome);});
+        assert.equal(back.dispatchBack(), true, `${os}: Back from rail on Settings closes rail back to page`);
+        assert.equal(registry.capture()?.regionId, settingsCard.regionId);
+      } else {
+        // Apple tvOS: Back/Menu from Card 4 returns to Card 0 (homeStart), then next Menu yields to Apple TV home screen.
+        await act(() => {registry.didFocus(card4);});
+        assert.equal(menuCaptures.at(-1), true, 'tvOS captures Menu while deep in a shelf (Card 4)');
+        let handled = false;
+        await act(() => {handled = back.dispatchBack();});
+        assert.equal(handled, true, 'tvOS Menu from Card 4 returns to Card 0');
+        assert.equal(registry.capture()?.childId, 'c0', 'tvOS landed back on Row 0 Card 0');
+        assert.equal(menuCaptures.at(-1), false, 'tvOS releases Menu capture at root Home start so Menu yields straight to Apple TV home screen');
+        assert.equal(back.dispatchBack(), false, 'tvOS Menu at Home start yields cleanly');
+      }
+    } finally {
+      await pageBackHost.unmount();
+      await shellHost.unmount();
+    }
+  }
+
+  await runScenario('android');
+  await runScenario('kepler');
+  await runScenario('ios');
+});
+
+test('LiteFocusable forwards preferredFocus cleanly without emitting disallowed hasTVPreferredFocus', async () => {
+  const {focusSpec} = await import('../../../packages/design/src/index.ts');
+  const controlModel = await import('../src-next/kit/controls/control-model.ts');
+  const {LiteFocusable} = await screenModule(new URL('../src-next/kit/controls/Focusable.tsx', import.meta.url), {
+    react: {...React, default: React},
+    'react-native': {
+      Platform: {OS: 'kepler', isTV: true},
+      Pressable: 'Pressable',
+      StyleSheet: {create: (s: any) => s, flatten: (s: any) => s},
+      View: 'View',
+    },
+    'react-native-reanimated': {
+      default: {createAnimatedComponent: (c: any) => c, View: 'AnimatedView'},
+      useAnimatedStyle: (fn: () => unknown) => fn(),
+      useSharedValue: (v: unknown) => React.useRef({value: v}).current,
+      withTiming: (v: unknown) => v,
+    },
+    '@portico/design': {fieldSpec: {focusGlow: true}, focusSpec},
+    '../theme': {useTheme: () => createTheme({isTV: true, width: 1920})},
+    '../useMotion': {useMotion: () => ({lite: true, transforms: true, reduce: false, timing: () => ({duration: 0})})},
+    './control-model': controlModel,
+    './useFocusedMenu': {useFocusedMenu() {}},
+    '../overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({visible: true, interactive: true, root: true})},
+    '../overlays/OverlayHost': {useInTopLayer: () => true},
+    '../focus': {
+      useCovered: () => false,
+      useLayerCovered: () => false,
+      useFocusTarget: ({preferred, preferredBlocked}: {preferred?: boolean; preferredBlocked?: boolean}) => ({
+        ref() {}, testID: 'play-btn', waiting: false, preferred: !!preferred && !preferredBlocked, onFocus() {}, onBlur() {},
+      }),
+    },
+    '../dev-observation': {useNativeObservation: (_f: unknown, ref: unknown) => ({ref, recordFocus() {}, recordDeclaredStyle() {}})},
+    './touch-focus': {focusFromTouch: () => false, noteTouch() {}},
+  });
+
+  let tree: any;
+  const host = createFabricHookHost(() => {
+    const adapterEl = LiteFocusable.render({focusId: 'play', preferredFocus: true, children: 'Play'}, null);
+    tree = adapterEl.type.render(adapterEl.props, null);
+  });
+  await host.mount();
+  try {
+    assert.equal(tree.type, 'Pressable');
+    assert.equal(tree.props.preferredFocus, true, 'LiteFocusable passes preferredFocus=true to Pressable');
+    assert.equal(tree.props.hasTVPreferredFocus, undefined, 'LiteFocusable never emits hasTVPreferredFocus');
+  } finally {
+    await host.unmount();
+  }
+});

@@ -7,9 +7,9 @@ import type {NativeShellRuntime} from '../../shell/runtime';
 import {createTVPageBack} from './tv-page-back';
 
 export function useTVPageBack(runtime: NativeShellRuntime, destination: ShellDestination, enabled: boolean,
-  page: Readonly<{scope?: string; registerTop?: boolean; current: () => boolean; start: () => FocusAddress | undefined; atTop: () => boolean; scrollTop: () => void}>) {
+  page: Readonly<{scope?: string; registerTop?: boolean; backEnabled?: boolean; current: () => boolean; start: () => FocusAddress | undefined; atTop: () => boolean; scrollTop: () => void}>) {
   const registry = useFocusRegistry(), latest = useRef(page); latest.current = page;
-  const key = JSON.stringify(destination), scope = page.scope, registerTop = page.registerTop;
+  const key = JSON.stringify(destination), scope = page.scope, registerTop = page.registerTop, backEnabled = page.backEnabled ?? true;
   useLayoutEffect(() => {
     if (!enabled) return;
     const original = runtime.retirementSignal;
@@ -31,11 +31,11 @@ export function useTVPageBack(runtime: NativeShellRuntime, destination: ShellDes
     const cleanup = () => {original?.removeEventListener('abort', retire); retire();};
     original?.addEventListener('abort', retire, {once: true});
     if (original?.aborted) {cleanup(); return;}
-    remove = registerBack(owner.back, {scope: 'page', active: isPageVisible});
+    remove = backEnabled ? registerBack(owner.back, {scope: 'page', active: isPageVisible}) : undefined;
     // Registration may synchronously invoke a pending jump and retire this runtime.
     if (!alive) {remove?.(); return cleanup;}
     removeTop = registerTop ? runtime.registerScrollToTop(JSON.parse(key), owner.top) : undefined;
     if (!alive) removeTop?.();
     return cleanup;
-  }, [enabled, key, registry, runtime, scope, registerTop]);
+  }, [backEnabled, enabled, key, registry, runtime, scope, registerTop]);
 }

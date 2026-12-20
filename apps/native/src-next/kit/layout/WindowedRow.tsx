@@ -69,8 +69,9 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
   useEffect(() => {if (focused !== undefined) collection.pin(focused);}, [collection, focused]);
   useEffect(() => () => collection.pin(undefined), [collection]);
   const naturalExtent = trackLeading + Math.max(0, total * stride - columnGap) + trailing;
-  // As Row: on TV every card, a short row's last one included, can reach the left slot (blank track, never a stop).
-  const extent = theme.isTV && total > 0 && width > 0 ? Math.max(naturalExtent, width + (total - 1) * stride) : naturalExtent;
+  // Clamp TV horizontal rows at their natural content extent so the final card stops at the right
+  // gutter instead of scrolling blank track space into view.
+  const extent = naturalExtent;
   const reported = useSharedValue(-1), offset = anchor.offset;
   const onScroll = useAnimatedScrollHandler(event => {
     offset.value = event.contentOffset.x;
