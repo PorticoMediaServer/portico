@@ -9,16 +9,13 @@ import {defaultI18n} from '../../packages/i18n/src/index.ts';
 const visible = (id: string, environment: SettingsEnvironment) => settingsRowVisible(settingsRowIndex.get(id)!.row, environment);
 test('native OS variants expose one actual row without recreating removed hardware controls', () => {
   const desktop = {platform: 'desktop', role: 'owner', signIn: 'local'} as const;
-  assert.equal(visible('device.player', {...desktop, os: 'windows'}), false);
-  assert.equal(visible('device.player', {platform: 'phone', os: 'android'}), true);
-  assert.equal(visible('device.player', {platform: 'phone', os: 'ios'}), false);
   assert.equal(visible('device.matchFrameRateDesktop', {...desktop, os: 'windows'}), true);
   assert.equal(visible('device.matchFrameRateDesktop', {...desktop, os: 'linux'}), false);
   assert.equal(visible('device.sampleRateMatchingMac', {...desktop, os: 'macos'}), true);
   assert.equal(visible('device.sampleRateMatching', {...desktop, os: 'macos'}), false);
   assert.equal(visible('device.passthroughFormatsMac', {...desktop, os: 'macos'}), true);
   assert.equal(visible('device.passthroughFormats', {...desktop, os: 'macos'}), false);
-  for (const id of ['quality.playerEngine', 'audioSubtitles.burnIn', 'audioSubtitles.passthroughFormats', 'streaming.hardwareDevice']) assert.equal(settingsRowIndex.has(id), false);
+  for (const id of ['device.player', 'quality.playerEngine', 'audioSubtitles.burnIn', 'audioSubtitles.passthroughFormats', 'streaming.hardwareDevice']) assert.equal(settingsRowIndex.has(id), false);
 });
 test('desktop inherits web sections and parent platform restrictions reach child controls', () => {
   const environment = {platform: 'desktop', os: 'windows'} as const;

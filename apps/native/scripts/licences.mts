@@ -152,12 +152,8 @@ function engineComponents(platform: 'android' | 'apple', read: (rel: string) => 
   const outDir = configured ? path.resolve(configured) : path.join(root, recipe, 'out');
   const noticeDirs = (platform === 'apple' ? ['apple'] : ['android', 'apple']).map(p => path.join(outDir, p, 'notices')).filter(d => existsSync(d));
   const engineInputRels = [lockRel];
-  const lockEntries = (Object.entries(lock.components) as [string, {version: string; licence: string; platforms: string[]; url: string; prebuilt?: boolean}][])
-    .filter(([, entry]) => entry.platforms.includes(platform));
-  const allComponentsRecorded = lockEntries.length > 0
-    && lockEntries.every(([name, entry]) => recorded.has(`engine:${name}@${entry.version}`));
   const canReuseRecorded = !configured && !noticeDirs.length
-    && (engineInputRels.every(rel => inputs[rel] && recordedInputs[rel] === inputs[rel]) || allComponentsRecorded);
+    && engineInputRels.every(rel => inputs[rel] && recordedInputs[rel] === inputs[rel]);
   if (!noticeDirs.length && !canReuseRecorded) throw new Error(`licences: no ${platform} notices under ${outDir} (run ${recipe}/build-${platform}.sh, or set ${platform === 'apple' ? 'APPLE_SUBTITLE_OUT_DIR' : 'MEDIA_ENGINE_OUT_DIR'})`);
   const filesUnder = (dir: string, skip?: string): string[] => readdirSync(dir, {withFileTypes: true}).flatMap(e => {
     const full = path.join(dir, e.name);

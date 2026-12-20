@@ -1,10 +1,11 @@
 # The player engine contract
 
-Every video engine in the app implements this one contract between JavaScript and native code.
-Apple has one video engine, **AVPlayer**, exposed as **native**. Android retains its native
-Media3 and mpv engines; every mpv-specific section below applies to Android only. The player
-screen drives the platform's installed engine through `src-next/platform/playback/NativePlaybackCoordinator.ts`
-and holds a lease on one engine at a time.
+Every native video engine in the app implements this one contract between JavaScript and native code.
+Each platform ships a single native video engine exposed as **native**: **AVPlayer** on Apple
+(iOS, iPadOS, tvOS) and **Media3** (with patent-clean LGPL-2.1 FFmpeg audio and native `libass`
+ASS/SSA rendering) on Android / Android TV / Fire TV. The player screen drives the platform's
+installed engine through `src-next/platform/playback/NativePlaybackCoordinator.ts` and holds a lease
+on one engine at a time.
 
 JavaScript owns the playback session. The engine owns the player. JavaScript sends **commands**,
 each of which is the whole desired state. The engine answers with **facts**. The engine never
@@ -16,14 +17,14 @@ JavaScript and the tests match on them.
 
 ## 1. Names
 
-| | native | mpv |
-| --- | --- | --- |
-| Module | `PorticoPlaybackModule` | `PorticoMpvPlaybackModule` |
-| Fact event | `PorticoPlaybackFact` | `PorticoMpvPlaybackFact` |
-| Picture in Picture event | `PorticoPictureInPicture` | `PorticoMpvPictureInPicture` |
-| View | `PorticoPlayer` | `PorticoMpvPlayer` |
+| | native |
+| --- | --- |
+| Module | `PorticoPlaybackModule` |
+| Fact event | `PorticoPlaybackFact` |
+| Picture in Picture event | `PorticoPictureInPicture` |
+| View | `PorticoPlayer` |
 
-The names are the same on every platform. A build without an engine has no module for it (or a
+The names are the same on every platform. A build without the engine has no module for it (or a
 module whose `available` constant is false), and JavaScript then never selects it.
 
 ## 2. Module
@@ -32,16 +33,15 @@ All methods run on the main thread. Promises reject with the code shown.
 
 | Method | Resolves | Rejects |
 | --- | --- | --- |
-| `acquire(owner: string)` | `{lease: string, instanceId: string, engine: 'native' \| 'mpv'}` | `bridge_closed` (module invalidated), `owner_busy` (another owner holds the lease), `engine_unavailable` (mpv not in this build) |
+| `acquire(owner: string)` | `{lease: string, instanceId: string, engine: 'native'}` | `bridge_closed` (module invalidated), `owner_busy` (another owner holds the lease), `engine_unavailable` (engine not in this build) |
 | `command(value: object)` | `true` | `bridge_closed`; `command_rejected` with one of the messages in section 4 |
 | `release(lease: string)` | `true` (always; a lease that is not current is ignored) | never |
-| `facts()` (mpv only) | the device facts in section 8 | never |
 
 Constants (never change while the app runs):
 
 | Constant | Type | Meaning |
 | --- | --- | --- |
-| `engine` | `'native' \| 'mpv'` | Which engine this module is. |
+| `engine` | `'native'` | Which engine this module is. |
 | `available` | boolean | The engine is built in and can start. |
 | `features.pictureInPicture` | boolean | It can float its picture. mpv: false; native: true on iPhone and iPad, false on tvOS. |
 | `features.airPlayVideo` | boolean | It can send video to an AirPlay receiver. mpv: false; native: true on iPhone and iPad. |

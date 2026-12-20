@@ -50,23 +50,23 @@ test('native name/version facts need neither a fabricated document nor a refusin
   const port: SettingsDevicePort = {subscribe: () => () => {}, getSnapshot: () => ({facts: {name: {value: 'Actual computer', readOnly: true}, appVersion: '1.2.3'}})};
   assert.equal(port.getSnapshot().facts.appVersion, '1.2.3');
   assert.equal(canWriteDeviceSettings(port), false);
-  assert.equal(readDeviceSettingsBinding(settingsBinding('device.player')!, port, {}, 'device.player'), undefined);
-  await assert.rejects(writeDeviceSettingsBinding(port, {playerEngine: 'native'}, new AbortController().signal, () => true), {name: 'AbortError'});
+  assert.equal(readDeviceSettingsBinding(settingsBinding('quality.disableHdr')!, port, {}, 'quality.disableHdr'), undefined);
+  await assert.rejects(writeDeviceSettingsBinding(port, {disableHdr: true}, new AbortController().signal, () => true), {name: 'AbortError'});
 });
 test('an actual readable device document without apply stays read-only', async () => {
-  const port: SettingsDevicePort = {subscribe: () => () => {}, getSnapshot: () => ({facts: {}, document: {revision: 'native-revision', values: {playerEngine: 'native'}, defaults: {playerEngine: 'automatic'}}})};
+  const port: SettingsDevicePort = {subscribe: () => () => {}, getSnapshot: () => ({facts: {}, document: {revision: 'native-revision', values: {disableHdr: true}, defaults: {disableHdr: false}}})};
   assert.equal(canWriteDeviceSettings(port), false);
-  assert.equal(readDeviceSettingsBinding(settingsBinding('device.player')!, port, {}, 'device.player')?.current, 'native');
-  await assert.rejects(writeDeviceSettingsBinding(port, {playerEngine: 'automatic'}, new AbortController().signal, () => true), {name: 'AbortError'});
+  assert.equal(readDeviceSettingsBinding(settingsBinding('quality.disableHdr')!, port, {}, 'quality.disableHdr')?.current, true);
+  await assert.rejects(writeDeviceSettingsBinding(port, {disableHdr: false}, new AbortController().signal, () => true), {name: 'AbortError'});
 });
 test('device writes use the captured real revision and cannot begin after scope retirement', async () => {
   const calls: unknown[] = []; let current = true;
-  const port: SettingsDevicePort = {subscribe: () => () => {}, getSnapshot: () => ({facts: {}, document: {revision: 'native-revision', values: {playerEngine: 'native'}, defaults: {playerEngine: 'automatic'}}}),
+  const port: SettingsDevicePort = {subscribe: () => () => {}, getSnapshot: () => ({facts: {}, document: {revision: 'native-revision', values: {disableHdr: true}, defaults: {disableHdr: false}}}),
     apply: async (revision, patch) => {calls.push([revision, patch]);}};
   assert.equal(canWriteDeviceSettings(port), true);
-  await writeDeviceSettingsBinding(port, {playerEngine: 'automatic'}, new AbortController().signal, () => current);
-  assert.deepEqual(calls, [['native-revision', {playerEngine: 'automatic'}]]);
+  await writeDeviceSettingsBinding(port, {disableHdr: false}, new AbortController().signal, () => current);
+  assert.deepEqual(calls, [['native-revision', {disableHdr: false}]]);
   current = false;
-  await assert.rejects(writeDeviceSettingsBinding(port, {playerEngine: 'native'}, new AbortController().signal, () => current), {name: 'AbortError'});
+  await assert.rejects(writeDeviceSettingsBinding(port, {disableHdr: true}, new AbortController().signal, () => current), {name: 'AbortError'});
   assert.equal(calls.length, 1);
 });

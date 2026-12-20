@@ -1365,7 +1365,7 @@ export class NativePlaybackRuntime {
     if (!this.matches(fence)) return;
     if (fence.kind === 'local') {
       if (!this.localTracks) throw new Error(serviceText('player.opt.unavailable'));
-      this.localTracks.choose(choice); this.applyOptions(); this.coordinator.reconsiderEngine(); this.publish(); return;
+      this.localTracks.choose(choice); this.applyOptions(); this.publish(); return;
     }
     if (this.playback.hasNativeOwner()) throw new Error(serviceText('player.opt.unavailable'));
     const options = this.options, version = options?.versions.find(value => value.id === this.currentSession()?.versionId);
@@ -1478,7 +1478,7 @@ export class NativePlaybackRuntime {
         } else if (fence && sameFence(fence, effect.playback.fence)) {
           this.remember(effect.playback);
           if (effect.kind === 'pause') this.playback.pause();
-          else {this.playback.leave(); this.coordinator.reconsiderEngine();}
+          else this.playback.leave();
         }
       }
     } catch (error) {
