@@ -13,7 +13,7 @@ test('ruling31 TV hand-off uses the genuine server name and exact bounded-state 
 
 test('player panels retain the exact temporary-change and uninterrupted-listening frame copy', () => {
   const {t} = createI18n('en-US');
-  assert.equal(t('player.opt.temporaryChanges'), 'Changes here last until you stop watching.');
+  assert.equal(t('player.opt.temporaryChanges'), 'Changes here apply to this session.');
   assert.equal(t('player.opt.hearingContinues'), 'Audio continues playing in the background.');
 });
 

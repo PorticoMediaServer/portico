@@ -825,7 +825,7 @@ sub openOptions(which as integer)
         end for
     end if
     rows.push({id: "info", text: "Playback info", gapBefore: true})
-    openSheet({title: "Playback options", status: "Changes here last until you stop watching. Your defaults stay as they are in Settings.", open: ["h:sub", "h:aud", "h:qua"][which], rows: rows})
+    openSheet({title: "Playback options", status: "Changes here apply to this session. Your defaults stay as they are in Settings.", open: ["h:sub", "h:aud", "h:qua"][which], rows: rows})
 end sub
 
 ' The chapter a place falls in: the last one starting at or before it.
