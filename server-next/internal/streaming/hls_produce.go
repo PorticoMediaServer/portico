@@ -392,6 +392,10 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		if plan != nil && plan.VideoAction == "convert" && plan.AudioAction == "copy" && grid && from > 0 {
 			args = append(args, "-bsf:a", "noise=drop='lt(pts*tb,0)'")
 		}
+		if timeline != nil && plan != nil && plan.VideoAction == "copy" &&
+			((grid && from > 0 && input.InputAt == nil && !input.Positioned) || (input.Positioned && input.Skip > 0)) {
+			args = applyCopySeekDropBSF(args, plan)
+		}
 		args = append(args, "-max_muxing_queue_size", "1024")
 		if timeline != nil {
 			args = append(args, "-muxdelay", "0", "-muxpreload", "0")
