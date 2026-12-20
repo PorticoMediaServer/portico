@@ -630,19 +630,13 @@ export class WebPlayback implements PlaybackAdapter {
     let recovered = false;
     let finalEnd = false;
     try {
-      const state = await this.client.get(sessionId).then(
-        s => ({lost: false, end: s.end}),
-        e => ({lost: e instanceof PlaybackApiError && (e.status === 404 || e.status === 410), end: undefined}),
-      );
+      const outcome = await this.controller.checkStreamGone(sessionId);
       if (this.disposed || this.service !== service) return;
-      if (state.end && state.end.reason !== 'lease_expired') {
+      if (outcome === 'final') {
         finalEnd = true;
-        this.serverEnded(sessionId, state.end);
         return;
       }
-      if (state.lost || !state.end || state.end.reason === 'lease_expired') {
-        recovered = await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
-      }
+      recovered = await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
     } finally {
       this.streamGoneRecovering = false;
       const current = service.getSnapshot();

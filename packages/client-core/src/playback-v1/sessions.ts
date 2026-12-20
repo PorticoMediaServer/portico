@@ -526,6 +526,22 @@ export class PlaybackSessionController {
     this.reporter = undefined;
   }
 
+  /** Checks the server session after a media 401/403/404/410 (`stream_gone`) so an admin stop,
+   * stream-limit eviction, or removed access ends playback instead of being undone by a restart. */
+  async checkStreamGone(sessionId: string): Promise<'lapsed' | 'final'> {
+    if (this.disposed || this.state.session?.id !== sessionId) return 'final';
+    const state = await this.client.get(sessionId).then(
+      s => ({end: s.end}),
+      () => ({end: undefined}),
+    );
+    if (this.disposed || this.state.session?.id !== sessionId) return 'final';
+    if (state.end && state.end.reason !== 'lease_expired') {
+      await this.serverEnded(state.end);
+      return 'final';
+    }
+    return 'lapsed';
+  }
+
   /** The server ended our session. Why comes with the event, or from re-reading the session. */
   private async serverEnded(end?: SessionEnd) {
     const session = this.state.session;

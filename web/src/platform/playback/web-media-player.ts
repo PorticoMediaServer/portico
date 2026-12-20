@@ -22,7 +22,7 @@
  * - Everything DOM- or hls.js-shaped is behind small interfaces so the port is tested with fakes.
  */
 import {airPlaySources, wirelessPlayback, type AirPlaySource} from './airplay.ts';
-import {probeMediaUrl} from '@core/playback-v1/http.ts';
+import {probeMediaUrl, type MediaProbeInit, type MediaProbeResponse} from '@core/playback-v1/http.ts';
 import type {MediaPlayer, PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '@core/playback-v1/index.ts';
 import {channelMediaTime, channelSourceTime, type DatedFragment} from '@core/playback/channel-clock.ts';
 
@@ -121,8 +121,8 @@ export type WebPlayerTimers = Readonly<{
   clearTicker?: (ticker: unknown) => void;
 }>;
 
-export type ProbeFetchResponse = Readonly<{status: number; body?: {cancel?(): Promise<unknown> | void} | null}>;
-export type ProbeFetch = (url: string, init?: {method?: string; headers?: Record<string, string>; credentials?: RequestCredentials; cache?: RequestCache; signal?: AbortSignal}) => Promise<ProbeFetchResponse>;
+export type ProbeFetchResponse = MediaProbeResponse;
+export type ProbeFetch = (url: string, init: MediaProbeInit) => Promise<ProbeFetchResponse>;
 
 export type WebMediaPlayerOptions = Readonly<{
   /** Loads hls.js on first use (a dynamic import in the app). */
