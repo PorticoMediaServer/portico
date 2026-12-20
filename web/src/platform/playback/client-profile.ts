@@ -1,4 +1,4 @@
-import hlsPackage from 'hls.js/package.json' with {type: 'json'};
+import {version as hlsPackageVersion} from 'hls.js/package.json' with {type: 'json'};
 import {playbackEnvironment} from './environment';
 import {configureDestination} from './audio/output';
 import {browserConfigCheck, probeAudioDecode} from './audio/capabilities';
@@ -16,7 +16,7 @@ import {declareSubtitleRendering} from './subtitle-declaration.ts';
  */
 
 /** The bundled hls.js version reported in the capability document (`engines.native.version`). */
-export const hlsEngineVersion = hlsPackage.version;
+export const hlsEngineVersion = hlsPackageVersion;
 
 function engine(): {engine: string; engineVersion: string; os: string} {
   const ua = navigator.userAgent;

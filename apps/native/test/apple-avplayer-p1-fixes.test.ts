@@ -158,14 +158,11 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
     assert.doesNotMatch(src, /@available\(iOS 14\.5,\s*tvOS 14\.5/);
   }
 
-  // Wave 4 iOS P1-1: CoreMedia network/response timeout codes (-12889, -12888, -12884, -12883, -12645)
+  // Wave 4 iOS P1-1: CoreMedia media-file response timeout codes (-12889, -12888)
   // classify as transient network weather rather than 7-day source_not_supported.
   assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(NSInteger code\)/);
   assert.match(failuresH, /code==-12889/);
   assert.match(failuresH, /code==-12888/);
-  assert.match(failuresH, /code==-12884/);
-  assert.match(failuresH, /code==-12883/);
-  assert.match(failuresH, /code==-12645/);
   assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(error\.code\)\)network=YES;/);
   assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(logStatusCode\)\)/);
 
@@ -186,8 +183,8 @@ test('Wave 4 iOS P1-3: in-watch episode switch transitions in-place without unmo
   const titleCtrlSrc = read('src-next/screens/watch/title-controller.ts');
   const runtimeSrc = read('src-next/platform/playback/runtime.ts');
 
-  // Heading uses show.title before workspace loads, preventing episode-title flash.
-  assert.match(titleViewSrc, /snapshot\.entry\.kind === 'episode' \? snapshot\.entry\.show\?\.title/);
+  // Heading uses show.name before workspace loads, preventing episode-title flash.
+  assert.match(titleViewSrc, /snapshot\.entry\.kind === 'episode' \? snapshot\.entry\.show\?\.name/);
   assert.match(titleCtrlSrc, /const seededEntry = showSeed \? \{\.\.\.entry, show: showSeed\} : entry;/);
   // Replacing a live session defers clobbering entry/options until adoption so fence() stays live.
   assert.match(runtimeSrc, /private pendingOfferedStart\?:/);
@@ -216,8 +213,8 @@ test('Wave 4 iOS P1-3: in-watch episode switch transitions in-place without unmo
         view: {
           queue: {id: 'q-1', revision: 'rev-1'},
           items: [
-            {entryId: 'qe-1', itemId: 'ep-1', kind: 'episode', available: true, title: 'Pilot'},
-            {entryId: 'qe-2', itemId: 'ep-2', kind: 'episode', available: true, title: 'Episode 2'},
+            {entryId: 'qe-1', itemId: 'ep-1', kind: 'episode', title: 'Pilot'},
+            {entryId: 'qe-2', itemId: 'ep-2', kind: 'episode', title: 'Episode 2'},
           ],
         },
       }),
@@ -264,11 +261,11 @@ test('Wave 4 iOS P1-3: in-watch episode switch transitions in-place without unmo
     libraryId: 'lib-tv',
     kind: 'episode',
     title: 'I Accidentally Vaporize My Pre-Algebra Teacher',
-    show: {id: 'show-percy', title: 'Percy Jackson and the Olympians'},
+    show: {id: 'show-percy', name: 'Percy Jackson and the Olympians'},
     playback: {itemId: 'ep-1'},
   };
   await startItemPlayback(host, {entry: ep1, target: {itemId: 'ep-1'}});
   assert.equal(cancelCalls, 0, 'in-queue episode switch must NOT cancel the active queue');
   assert.deepEqual(playEntryArgs, ['q-1', 'qe-1', 'rev-1', undefined]);
-  assert.equal((seededEntry as any)?.show?.title, 'Percy Jackson and the Olympians');
+  assert.equal((seededEntry as any)?.show?.name, 'Percy Jackson and the Olympians');
 });

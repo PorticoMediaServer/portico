@@ -151,7 +151,7 @@ export async function startItemPlayback(host: NativeStartHost, input: NativePlay
     const queueView = host.queue.getSnapshot().view;
     if (activeLocal?.expanded && activeLocal.kind === 'video' && activeLocal.fence.kind === 'queue'
       && !input.versionId && !input.move && input.entry.kind === 'episode' && queueView) {
-      const targetEntry = queueView.items.find(item => item.itemId === input.target.itemId && item.available);
+      const targetEntry = queueView.items.find(item => item.itemId === input.target.itemId);
       if (targetEntry && targetEntry.entryId !== activeLocal.fence.entryId) {
         host.seedEntry?.(input.entry.id === input.target.itemId ? input.entry : undefined);
         await host.queue.playEntry(queueView.queue.id, targetEntry.entryId, queueView.queue.revision, nativeStartSeconds(input));

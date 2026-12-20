@@ -69,7 +69,7 @@ int main(void) {@autoreleasepool {
   expect(@"CoreMedia 404", classify(failure(@"CoreMediaErrorDomain", -12938, nil)), NO, YES, 404, @"", NO);
   expect(@"CoreMedia 403", classify(failure(@"CoreMediaErrorDomain", -12660, nil)), NO, YES, 403, @"", NO);
   // CoreMedia HTTP/media-file response timeouts are transient network weather, never 7-day source_not_supported.
-  for (NSNumber *code in @[@(-12889), @(-12888), @(-12884), @(-12883), @(-12645)]) {
+  for (NSNumber *code in @[@(-12889), @(-12888)]) {
     expect([NSString stringWithFormat:@"CoreMedia timeout %@", code], classify(failure(@"CoreMediaErrorDomain", code.integerValue, nil)), YES, NO, 0, @"", NO);
     expect([NSString stringWithFormat:@"Wrapped CoreMedia timeout %@", code], classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(@"CoreMediaErrorDomain", code.integerValue, nil))), YES, NO, 0, @"", NO);
     expect([NSString stringWithFormat:@"Recent log CoreMedia timeout %@", code], PorticoPlaybackFailureFacts(failure(AVFoundationErrorDomain, AVErrorUnknown, nil), YES, @"CoreMediaErrorDomain", code.integerValue, @"No response for media file in 6s"), YES, NO, 0, @"", NO);

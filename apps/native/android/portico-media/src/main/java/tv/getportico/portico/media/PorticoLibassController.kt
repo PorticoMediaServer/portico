@@ -139,7 +139,8 @@ class PorticoLibassController(
   // Per-active-track-epoch deduplication so overlapping cues never re-feed with shifted
   // presentation times and MKVs with duplicate/zero ReadOrder never have cues dropped by libass.
   private val fedChunkIds = HashSet<Long>()
-  private val usedReadOrders = HashSet<Int>()
+  private val usedReadOrders = HashMap<Int, String>()
+  private val fedContentKeys = HashSet<String>()
   private var nextSyntheticReadOrder = 0
   private var activeCodecPrivateLoaded = false
 
@@ -694,6 +695,7 @@ class PorticoLibassController(
   private fun resetTrackEpochLocked() {
     fedChunkIds.clear()
     usedReadOrders.clear()
+    fedContentKeys.clear()
     nextSyntheticReadOrder = 0
   }
 
@@ -701,19 +703,19 @@ class PorticoLibassController(
     if (chunk.isEmpty() || nativeHandle == 0L) return false
     if (!fedChunkIds.add(chunkId)) return false
     val chunkText = String(chunk, Charsets.UTF_8)
+    val prepared = deduplicateMatroskaReadOrderLocked(chunk, startMs, durationMs) ?: return false
     maybeUpgradeFontForScriptLocked(chunkText)
-    val prepared = deduplicateMatroskaReadOrderLocked(chunk)
     backend.processChunk(nativeHandle, prepared, startMs, durationMs)
     return true
   }
 
   /**
-   * Ensures every Matroska ASS chunk fed to `ass_process_chunk` carries a unique `ReadOrder`
-   * within the current track epoch. `libass` silently drops any chunk whose `ReadOrder` matches
-   * an existing event in `track->events`, which breaks MKVs whose packets share a zero/duplicate
-   * `ReadOrder`. Distinct `ReadOrder` values are preserved verbatim.
+   * Preserves `libass` duplicate suppression across backward seeks (Media3 `MatroskaExtractor`
+   * re-extracts chunks without resetting the subtitle parser) while still rewriting genuinely
+   * distinct events that collide on a duplicate/zero `ReadOrder`. Returns `null` when the exact
+   * same timed event was already fed in the current track epoch so it is never drawn twice.
    */
-  private fun deduplicateMatroskaReadOrderLocked(chunk: ByteArray): ByteArray {
+  private fun deduplicateMatroskaReadOrderLocked(chunk: ByteArray, startMs: Long, durationMs: Long): ByteArray? {
     var commaIndex = -1
     for (i in chunk.indices) {
       if (chunk[i] == ','.code.toByte()) {
@@ -721,19 +723,28 @@ class PorticoLibassController(
         break
       }
     }
-    if (commaIndex <= 0) return chunk
+    if (commaIndex <= 0) {
+      val key = "$startMs:$durationMs:${String(chunk, Charsets.UTF_8)}"
+      return if (fedContentKeys.add(key)) chunk else null
+    }
+    val payload = String(chunk, commaIndex, chunk.size - commaIndex, Charsets.UTF_8)
+    val contentKey = "$startMs:$durationMs:$payload"
+    if (!fedContentKeys.add(contentKey)) {
+      return null
+    }
     val parsedOrder = String(chunk, 0, commaIndex, Charsets.UTF_8).trim().toIntOrNull() ?: return chunk
-    if (usedReadOrders.add(parsedOrder)) {
+    if (!usedReadOrders.containsKey(parsedOrder)) {
+      usedReadOrders[parsedOrder] = contentKey
       if (parsedOrder >= nextSyntheticReadOrder) {
         nextSyntheticReadOrder = parsedOrder + 1
       }
       return chunk
     }
-    while (usedReadOrders.contains(nextSyntheticReadOrder)) {
+    while (usedReadOrders.containsKey(nextSyntheticReadOrder)) {
       nextSyntheticReadOrder++
     }
     val replacement = nextSyntheticReadOrder++
-    usedReadOrders.add(replacement)
+    usedReadOrders[replacement] = contentKey
     val prefix = replacement.toString().toByteArray(Charsets.UTF_8)
     val tailLen = chunk.size - commaIndex
     val rewritten = ByteArray(prefix.size + tailLen)

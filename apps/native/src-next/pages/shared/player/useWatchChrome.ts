@@ -355,7 +355,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     if (['up', 'down', 'left', 'right', 'select'].includes(event.key)) {
       if (onPrompt && !visible) promptRevealToToggle.current = true;
       if (!controls.key(fence)) controls.reveal(fence);
-      if (tvChromeVisible) {
+      if (tvChromeVisible && !state.panel && !state.panelReturning && !promptEntry) {
         const active = registry.capture();
         if (!active || active.regionId === 'watch-surface') toggle.current?.requestTVFocus?.();
       }

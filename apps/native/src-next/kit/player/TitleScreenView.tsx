@@ -42,7 +42,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
   if (snapshot.retired) return null;
   const watching = props.watch?.source, watchIdentity = watching?.subject ? playbackIdentity(watching.subject, 'full', text) : undefined;
   const title = workspace?.show.title
-    ?? (snapshot.entry.kind === 'episode' ? snapshot.entry.show?.title ?? (props.watch ? watchIdentity?.title : undefined) : undefined)
+    ?? (snapshot.entry.kind === 'episode' ? snapshot.entry.show?.name ?? (props.watch ? watchIdentity?.title : undefined) : undefined)
     ?? snapshot.entry.displayTitle ?? detail?.item.title ?? snapshot.entry.title;
   const backdrop = workspace?.show.backdropUrl ?? detail?.item.backdropUrl ?? snapshot.entry.backdropUrl;
   const source = props.ambient(backdrop), foreground = props.artwork(backdrop);
