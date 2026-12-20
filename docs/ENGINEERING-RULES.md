@@ -75,3 +75,5 @@ The baseline names every rule, with an empty list when none is allowed. A rule t
   - Check: `ci/quarantine.json` validation; an expired entry fails CI.
 - **No AI authors, co-authors or generated-by lines in commits.** If an AI tool helped, say so in the pull request description, as [CONTRIBUTING.md](../CONTRIBUTING.md) asks.
   - Check: `ci/commit_bylines.py` in the planner job. It looks only at authors, committers and trailer lines, never at what a message says.
+- **Public open-source comments and documentation hygiene.** Explain the technical invariant and *why* rather than citing personal rulings, internal QA walks, private audit/ticket codes, private mockup filenames, or personal machine paths. See [AGENTS.md](../AGENTS.md) and [docs/decisions/](decisions/).
+  - Check: `ci/oss_hygiene.py` in the `hygiene` job.
