@@ -36,28 +36,101 @@ const (
 	ReasonCopyTimelineUnavailable = "copy_timeline_unavailable"
 )
 
-// tailWriter keeps the end of a stream, because a converter's last words are the
-// ones that say why it stopped.
+// tailWriter keeps the first meaningful converter error line together with the
+// trailing bytes of stderr so root causes are not drowned out by trailing muxer noise.
 type tailWriter struct {
-	mu    sync.Mutex
-	limit int
-	data  []byte
+	mu           sync.Mutex
+	limit        int
+	data         []byte
+	firstLine    string
+	firstErrLine string
+	lineBuf      []byte
+	truncated    bool
 }
+
+const maxLeadDiagnosticBytes = 512
 
 func (w *tailWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.scanLinesLocked(p)
 	w.data = append(w.data, p...)
-	if len(w.data) > w.limit {
+	if w.limit > 0 && len(w.data) > w.limit {
+		w.truncated = true
 		w.data = append([]byte{}, w.data[len(w.data)-w.limit:]...)
 	}
 	return len(p), nil
 }
 
+func (w *tailWriter) scanLinesLocked(p []byte) {
+	if w.firstErrLine != "" {
+		return
+	}
+	for _, b := range p {
+		if b == '\n' || b == '\r' {
+			w.consumeLineLocked()
+			if w.firstErrLine != "" {
+				return
+			}
+			continue
+		}
+		if len(w.lineBuf) < maxLeadDiagnosticBytes {
+			w.lineBuf = append(w.lineBuf, b)
+		}
+	}
+}
+
+func (w *tailWriter) consumeLineLocked() {
+	line := strings.TrimSpace(string(w.lineBuf))
+	w.lineBuf = w.lineBuf[:0]
+	if line == "" {
+		return
+	}
+	if w.firstLine == "" {
+		w.firstLine = line
+	}
+	if w.firstErrLine == "" && isConverterErrorLine(line) {
+		w.firstErrLine = line
+	}
+}
+
+func isConverterErrorLine(line string) bool {
+	d := strings.ToLower(line)
+	for _, needle := range []string{
+		"no space left", "disk full", "not enough space",
+		"unknown encoder", "encoder not found",
+		"no such filter", "filter not found",
+		"decoder not found", "unknown decoder",
+		"decoding for stream", "could not find codec parameters",
+		"dolby_vision_reshaping_unavailable",
+		"invalid data found", "no such file", "input/output error", "permission denied",
+		"error", "failed", "cannot", "unable", "unsupported", "corrupt",
+	} {
+		if strings.Contains(d, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *tailWriter) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return string(w.data)
+	if len(w.lineBuf) > 0 && w.firstErrLine == "" {
+		w.consumeLineLocked()
+	}
+	tail := string(w.data)
+	if !w.truncated {
+		return tail
+	}
+	lead := w.firstErrLine
+	if lead == "" {
+		lead = w.firstLine
+	}
+	if lead == "" || strings.Contains(tail, lead) {
+		return tail
+	}
+	return lead + "\n" + tail
 }
 
 // sanitizeConverterOutput removes what a diagnostic must never carry: the source
@@ -82,7 +155,20 @@ func sanitizeConverterOutput(text string, secrets ...string) string {
 	}, text)
 	text = strings.TrimSpace(text)
 	if len(text) > 2000 {
-		text = text[len(text)-2000:]
+		first, rest, hasNL := strings.Cut(text, "\n")
+		first = strings.TrimSpace(first)
+		if hasNL && first != "" {
+			if len(first) > maxLeadDiagnosticBytes {
+				first = first[:maxLeadDiagnosticBytes]
+			}
+			keepTail := 2000 - len(first) - 1
+			if keepTail > 0 && len(rest) > keepTail {
+				rest = rest[len(rest)-keepTail:]
+			}
+			text = first + "\n" + rest
+		} else {
+			text = text[len(text)-2000:]
+		}
 	}
 	return text
 }
@@ -112,6 +198,8 @@ func windowConverterDiagnostic(err error, secrets ...string) string {
 func classifyConverterFailure(diagnostic string) string {
 	d := strings.ToLower(diagnostic)
 	switch {
+	case strings.Contains(d, "dolby_vision_reshaping_unavailable"):
+		return FailureDolbyVisionReshaping
 	case strings.Contains(d, "no space left"), strings.Contains(d, "disk full"), strings.Contains(d, "not enough space"):
 		return FailureOutOfSpace
 	case strings.Contains(d, "unknown encoder"), strings.Contains(d, "encoder not found"):

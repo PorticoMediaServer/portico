@@ -240,6 +240,11 @@ type StartRequest struct {
 	Version    db.PlaybackVersion
 	Plan       Plan
 	PositionMs int64
+	// Generation is the session presentation generation this stream will serve.
+	Generation int
+	// Replacing names same-device sessions that will end once this stream is admitted, so
+	// conversion capacity checks do not count the device's outgoing stream against itself.
+	Replacing []string
 	// Replaced is called when the stream gives way to another by itself (a hardware encoder
 	// that failed mid-stream carries on in software under a new address). The session then
 	// plays the new stream.
@@ -272,9 +277,12 @@ type Stream struct {
 	// AudioRender is how an app that decodes music itself plays this stream, with the
 	// stream's own addresses in it. It passes through to the app as it is.
 	AudioRender json.RawMessage
-	// Problem, on a stream handed to StartRequest.Failed, says the failure was the server's
-	// own, with what to tell the viewer: no other way of playing is tried. Empty otherwise.
-	Problem string
+	// Problem, on a stream handed to StartRequest.Failed, says the failure was not the
+	// device's doing, with what to tell the viewer: no other way of playing is tried.
+	Problem        string
+	ProblemCode    string
+	ProblemMessage string
+	ProblemOwner   FailureOwner
 }
 
 // NoEngine is the media engine of a server that has none yet: nothing can be played, and it

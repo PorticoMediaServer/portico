@@ -27,12 +27,31 @@ var certainFailures = map[string]bool{
 }
 
 func isNonRouteStartError(err error) bool {
-	return errors.Is(err, ErrConversionBroken) ||
-		errors.Is(err, ErrSourceUnavailable) ||
-		errors.Is(err, ErrBusy) ||
-		errors.Is(err, ErrConversionOff) ||
-		errors.Is(err, ErrDisc) ||
-		errors.Is(err, ErrUploadFull)
+	return IsNonDeviceFailure(err)
+}
+
+func endCodeMessage(err error) (code, msg string) {
+	if prob, ok := ProblemOf(err); ok {
+		return prob.APICode, prob.Message
+	}
+	if errors.Is(err, ErrConversionBroken) {
+		return CodeConversionUnavailable, ConversionBroken
+	}
+	return "", ""
+}
+
+func endedSessionErrorLocked(sess *session) error {
+	if sess.startErr != nil {
+		return sess.startErr
+	}
+	if sess.End != nil && sess.End.Code != "" {
+		prob := NewProblem(sess.End.Code, nil)
+		if sess.End.Message != "" {
+			prob.Message = sess.End.Message
+		}
+		return prob
+	}
+	return ErrEnded
 }
 
 func failureDuration(code string) time.Duration {
@@ -119,26 +138,52 @@ func (s *Service) currentDocRevision(ctx context.Context, userID int64, devicePu
 // ending the session and dropping its start idempotency record.
 func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool, error) {
 	s.mu.Lock()
-	ready, ended, startErr, beforeGen := sess.ready, sess.State == StateEnded, sess.startErr, sess.Generation
-	s.mu.Unlock()
-	if ended && !ready && startErr != nil {
+	if sess.State == StateEnded {
+		err := endedSessionErrorLocked(sess)
+		s.mu.Unlock()
 		s.dropStartKey(sess)
-		return Session{}, false, startErr
+		return Session{}, false, err
 	}
-	if ready || ended {
-		return s.snapshot(sess), true, nil
+	if sess.ready {
+		snap := sess.Session
+		s.mu.Unlock()
+		return snap, true, nil
 	}
+	// Renew the session lease on every preparing poll so slow startup (such as embedded
+	// subtitle extraction) never expires while the client is actively polling 202.
+	sess.LeaseUntil = s.now().Add(lease)
+	beforeGen := sess.Generation
+	s.mu.Unlock()
+
 	wait, cancel := context.WithTimeout(ctx, readyWait)
 	defer cancel()
 	err := s.Streams().Ready(wait, sess.ID)
 	switch {
 	case err == nil:
 		s.mu.Lock()
+		if sess.State == StateEnded {
+			endErr := endedSessionErrorLocked(sess)
+			s.mu.Unlock()
+			s.dropStartKey(sess)
+			return Session{}, false, endErr
+		}
 		sess.ready = true
+		sess.LeaseUntil = s.now().Add(lease)
+		snap := sess.Session
 		s.mu.Unlock()
-		return s.snapshot(sess), true, nil
+		return snap, true, nil
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-		return s.snapshot(sess), false, nil
+		s.mu.Lock()
+		if sess.State == StateEnded {
+			endErr := endedSessionErrorLocked(sess)
+			s.mu.Unlock()
+			s.dropStartKey(sess)
+			return Session{}, false, endErr
+		}
+		sess.LeaseUntil = s.now().Add(lease)
+		snap := sess.Session
+		s.mu.Unlock()
+		return snap, false, nil
 	case ctx.Err() != nil:
 		return Session{}, false, ctx.Err()
 	}
@@ -149,14 +194,11 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 		}
 		err = replanErr
 	}
-	msg := ""
-	if errors.Is(err, ErrConversionBroken) {
-		msg = ConversionBroken
-	}
+	code, msg := endCodeMessage(err)
 	s.mu.Lock()
 	sess.startErr = err
 	s.mu.Unlock()
-	s.end(ctx, sess.ID, EndFailed, msg)
+	s.endWithCode(ctx, sess.ID, EndFailed, code, msg)
 	s.dropStartKey(sess)
 	return Session{}, false, err
 }
@@ -176,6 +218,13 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 		docRevision := sess.docRevision
 		caller := sess.startCaller
 		s.mu.Unlock()
+		if alreadyEnded {
+			sess.op.Unlock()
+			if startErr != nil {
+				return Session{}, false, startErr
+			}
+			return Session{}, false, ErrEnded
+		}
 		if alreadyReady {
 			sess.op.Unlock()
 			return snap, true, nil
@@ -238,10 +287,9 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 		sess.op.Unlock()
 		return Session{}, false, readyErr
 	}
-	s.Streams().Stop(sess.ID)
 	s.retryRememberedFailure(ctx, before.Device, r)
 	stream, err := s.Streams().Start(ctx, StartRequest{SessionID: sess.ID, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position,
-		Replaced: s.replaced(sess), Failed: s.failed(sess)})
+		Generation: before.Generation + 1, Replaced: s.replaced(sess), Failed: s.failed(sess)})
 	if err != nil {
 		sess.op.Unlock()
 		return Session{}, false, err
@@ -269,11 +317,27 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 	switch {
 	case err == nil:
 		s.mu.Lock()
+		if sess.State == StateEnded {
+			endErr := endedSessionErrorLocked(sess)
+			s.mu.Unlock()
+			return Session{}, false, endErr
+		}
 		sess.ready = true
+		sess.LeaseUntil = s.now().Add(lease)
+		snap := sess.Session
 		s.mu.Unlock()
-		return s.snapshot(sess), true, nil
+		return snap, true, nil
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-		return s.snapshot(sess), false, nil
+		s.mu.Lock()
+		if sess.State == StateEnded {
+			endErr := endedSessionErrorLocked(sess)
+			s.mu.Unlock()
+			return Session{}, false, endErr
+		}
+		sess.LeaseUntil = s.now().Add(lease)
+		snap := sess.Session
+		s.mu.Unlock()
+		return snap, false, nil
 	case ctx.Err() != nil:
 		return Session{}, false, ctx.Err()
 	}

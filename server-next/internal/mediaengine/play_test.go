@@ -297,8 +297,8 @@ func TestAScannedFilmPlaysAsItIsAndConverted(t *testing.T) {
 	if len(playing.Items) != 1 || playing.Items[0].ConvertingToHeight != 240 || playing.Items[0].Hardware {
 		t.Fatalf("Now playing of the 240p conversion: %+v", playing.Items)
 	}
-	if code, _, _ = h.media(first.URL); code != http.StatusNotFound {
-		t.Fatalf("the replaced address answered %d", code)
+	if code, _, body := h.media(first.URL); code != http.StatusGone || !strings.Contains(string(body), `"stream_replaced"`) {
+		t.Fatalf("the replaced address answered %d: %s", code, body)
 	}
 	base := second.URL[:strings.LastIndex(second.URL, "/")+1]
 	code, _, master := h.media(second.URL)

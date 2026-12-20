@@ -84,16 +84,34 @@ func (e *Engine) burnLoader(p *planned, source streaming.Source) func(context.Co
 		source = e.place("").streams.LibrarySource(p.place.Path, p.place.Size, time.Unix(0, p.place.ModifiedNS))
 	}
 	return func(ctx context.Context) (*streaming.BurnSubtitle, error) {
-		// Taking a track out of a large film reads all of it once. Ten minutes covers a
-		// slow disk; the stream stopping ends it sooner.
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		defer cancel()
 		out := &streaming.BurnSubtitle{Format: b.format, OffsetUS: b.nudgeMs * 1000}
 		var err error
 		if !b.track.Sidecar && b.track.Downloaded == "" {
+			if b.picture && p.disc == nil {
+				key := burnExtractKey{
+					fileID:     p.strmFileID,
+					size:       p.place.Size,
+					modifiedNS: p.place.ModifiedNS,
+					trackIndex: b.index,
+				}
+				if key.fileID == 0 {
+					key.path = p.place.Path
+				}
+				streams := e.place("").streams
+				out.Data, err = e.burnCache.getOrExtract(ctx, e.ctx, key, func(jobCtx context.Context) ([]byte, error) {
+					return streams.SubtitleTrack(jobCtx, source, b.index, false)
+				})
+				return out, err
+			}
+			// Taking a track out of a large film reads all of it once. Ten minutes covers a
+			// slow disk; the stream stopping ends it sooner.
+			ctx, cancel := context.WithTimeout(ctx, burnExtractTimeout)
+			defer cancel()
 			out.Data, err = e.place("").streams.SubtitleTrack(ctx, source, b.index, !b.picture)
 			return out, err
 		}
+		ctx, cancel := context.WithTimeout(ctx, burnExtractTimeout)
+		defer cancel()
 		if b.track.Downloaded != "" {
 			source = downloadedSubtitle{dir: e.subtitleDir, hash: b.track.DownloadedHash}
 		} else {

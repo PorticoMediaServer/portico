@@ -71,7 +71,7 @@ func (s *Service) room(kind db.ItemKind, network, self string, deviceID int64, a
 func (s *Service) awayInUseLocked(self string, deviceID int64) int {
 	used := 0
 	for _, other := range s.sessions {
-		if other.State != StateEnded && other.ID != self && other.Device.ID != deviceID && other.Network != NetworkLocal {
+		if other.State != StateEnded && other.pendingReplace == 0 && other.ID != self && other.Device.ID != deviceID && other.Network != NetworkLocal {
 			used += other.awayKbps
 		}
 	}
