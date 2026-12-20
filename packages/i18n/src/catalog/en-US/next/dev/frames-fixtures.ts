@@ -255,7 +255,7 @@ export const framesFixtureMessages = {
   'next.frames.fixture.upNextPlayNow': 'Play now',
   'next.frames.fixture.upNextWatchCredits': 'Watch credits',
   'next.frames.fixture.optTitle': 'Playback options',
-  'next.frames.fixture.optNote': 'Changes here last until you stop watching. Your defaults stay as they are in Settings.',
+  'next.frames.fixture.optNote': 'Changes here apply to this session. Your defaults stay as they are in Settings.',
   'next.frames.fixture.optSpeed': 'Speed',
   'next.frames.fixture.optSleep': 'Sleep timer',
   'next.frames.fixture.optDone': 'Done',

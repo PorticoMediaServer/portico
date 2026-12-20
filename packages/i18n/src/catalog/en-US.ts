@@ -1683,7 +1683,7 @@ export const enUS = {
   'player.opt.speed': 'Speed',
   'player.opt.sleepTimer': 'Sleep timer',
   'player.opt.menu': 'Playback options',
-  'player.opt.temporaryChanges': 'Changes here last until you stop watching.',
+  'player.opt.temporaryChanges': 'Changes here apply to this session.',
   'player.opt.hearingContinues': 'Audio continues playing in the background.',
   'player.opt.info': 'Playback info',
   'player.opt.normalSpeed': 'Normal',
