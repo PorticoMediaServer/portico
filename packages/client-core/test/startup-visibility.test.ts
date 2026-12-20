@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PlaybackService, type PageVisibility, type PlaybackSnapshot} from '../src/index.ts';
-import {toPlaybackSession} from '../src/playback-v1/legacy-bridge.ts';
+import {toPlaybackSession} from '../src/playback-v1/session-shape.ts';
 import {parseSession} from '../src/playback-v1/types.ts';
 
 const api = {createPlayback: async () => ({id: 's1', generation: 1, streamUrl: '/v1/media/g', mode: 'direct' as const, duration: 120, resumeSeconds: 0}), stopPlayback: async () => {}, progressPlayback: async () => {}};

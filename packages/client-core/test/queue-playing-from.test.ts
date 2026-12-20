@@ -19,15 +19,15 @@ test('a queue reads what it plays from, and an entry the segment it came with', 
 
 test("the accepted window carries the label to the entry that came with it, for Now Playing's \"Playing from\"", async t => {
   const {PlaybackService} = await import('../src/index.ts');
-  const {V1PlaybackApi} = await import('../src/playback-v1/legacy-bridge.ts');
+  const {createControllerTransport} = await import('./helpers/v1-controller-transport.ts');
   const {V1QueuePlayer} = await import('../src/playback-v1/v1-queue-player.ts');
   const {QueueClient} = await import('../src/playback-v1/queue.ts');
   const items = [{...base, entryId: 'qe_1', position: 0, itemId: 'itm_a', segmentId: 'source'}, {...base, entryId: 'qe_2', position: 1, itemId: 'itm_b'}];
   const http = {send: async () => ({status: 200, headers: {}, body: {items, start: 0, total: 2, revision: 'r1'}})};
-  const api = new V1PlaybackApi(http);
+  const api = createControllerTransport(http);
   const playback = new PlaybackService(api, () => 'device');
   const player = new V1QueuePlayer({http, api, playback, viewer: {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile'}});
-  t.after(() => { player.dispose(); playback.leave(); });
+  t.after(() => { player.dispose(); playback.leave(); api.dispose(); });
   const window = await new QueueClient(http).window('q1');
   (player as unknown as {accept(h: unknown, w: unknown): void}).accept(parseQueue({...header, segments: [{id: 'source', kind: 'selector', label: 'After Hours'}]}), window);
   const view = (player.getSnapshot() as {view?: {window?: {segments: readonly {id: string; label?: string}[]; entries: readonly {entryId: string; segmentId?: string}[]}}}).view;

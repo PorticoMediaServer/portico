@@ -29,10 +29,10 @@ type Session = {
   audio?: unknown; subtitles?: unknown; quality: unknown; generation: number; positionMs: number; deviceId: string;
   /** Player failures reported on this session (each re-plans it another way). */
   failures?: number;
+  /** Superseded generations whose media grants now answer 410 stream_replaced. */
+  replacedGenerations: Set<number>;
   lastSeq: number; lastActivity: number; ended: boolean; reports: Record<string, unknown>[];
-  /** The current observer epoch, and the highest sample seq accepted under it. */
-  epoch?: string; observedSeq?: number;
-  queue?: {queueId: string; entryId: string}; transferId?: string; startedAt: number; terminatedMessage?: string; endReason?: string;
+  queue?: {queueId: string; entryId: string}; startedAt: number; terminatedMessage?: string; endReason?: string; endCode?: string;
 };
 /** A range of one snapshot's keys: `snapshot.first + local` is the entry id's ordinal, so a
  * split (a move inserts beside its target) keeps every surrounding entry's id. */
@@ -40,8 +40,7 @@ type Segment = {id: string; snapshot: string; first: number; kind: 'items' | 'se
 type Queue = {id: string; revision: number; deviceId: string; ownerKind: 'device' | 'group'; authority: string; accountId: string; profileId: string; updatedAt: number; segments: Segment[]; current: number; repeat: 'off' | 'one' | 'all'; shuffle?: {seed: number; lap: number; domain: number; first: number}; sessionId?: string;
   /** §18: the prepared next entry (private until committed), and committed answers by token. */
   prepared?: {token: string; sessionId: string; sessionGeneration: number; nextPosition: number; nextSessionId: string; expiresAt: number; revision: number};
-  committed?: Map<string, FakeResponse>};;
-type Transfer = {id: string; sourceId: string; targetDeviceId: string; committed: boolean};
+  committed?: Map<string, FakeResponse>};
 
 export type FakeServerOptions = Readonly<{
   now?: () => number;
@@ -52,6 +51,10 @@ export type FakeServerOptions = Readonly<{
   devices?: readonly {id: string; name: string; form: string}[];
   /** Refuse a start (admission, spec §5.1): return an error code, or undefined to allow. */
   admit?: (body: Record<string, unknown>) => string | undefined;
+  /** Optional policy refusal for progress reports (e.g. 403 account_unavailable). */
+  refuseProgress?: (session: Readonly<Session>) => Readonly<{status: number; code: string; message?: string}> | undefined;
+  /** Maximum server-side failure escalations before returning 422 unsupported_media (default 3). */
+  maxFailures?: number;
   /** How many 202 responses a start key gets before 201 (preparation). */
   prepareRounds?: (body: Record<string, unknown>) => number;
   /** Entries a container selector expands to (default 12). Keys are generated, never stored. */
@@ -70,9 +73,6 @@ export type FakeServerOptions = Readonly<{
   engine?: 'native' | 'mpv';
   /** The viewer's saved default quality that options report (default `original`). */
   savedQuality?: 'original' | 'automatic';
-  /** What a non-automatic quality needs the connection to carry: a change whose `throughputKbps`
-   * is below it is refused with `connection_too_slow` (default 0: never). */
-  neededKbps?: number;
   /** An item's file and facts (e.g. a `fixtures/audio-gapless/` file and its sidecar),
    * served with Range at the plan's `url`. Without one, a synthetic three-minute FLAC plan. */
   audioSource?: (itemId: string) => FakeAudioSource | undefined;
@@ -91,8 +91,19 @@ export type FakeAudioSource = Readonly<{
 /** Strong quoted ETag of the revision; `If-Match` accepts either form (spec §17). */
 const etag = (revision: number) => `"${revision}"`;
 const unquote = (v: string) => v.replace(/^W\//, '').replace(/^"(.*)"$/, '$1');
-const BYTES_CHANGING = ['versionId', 'partIndex', 'audio', 'subtitles', 'quality'] as const;
+const BYTES_CHANGING = ['versionId', 'audio', 'subtitles', 'quality'] as const;
 const WINDOW_MAX = 200;
+
+const START_KEYS: ReadonlySet<string> = new Set(['itemId', 'channel', 'queue', 'versionId', 'startPositionMs', 'startFrom', 'state', 'quality', 'audio', 'subtitles', 'network', 'discTitle', 'requestId']);
+const CHANGE_KEYS: ReadonlySet<string> = new Set(['state', 'versionId', 'quality', 'audio', 'subtitles', 'subtitleOffsetMs', 'seek', 'positionMs', 'replan', 'failure', 'skip']);
+const FAILURE_KEYS: ReadonlySet<string> = new Set(['code', 'detail', 'generation']);
+const PROGRESS_KEYS: ReadonlySet<string> = new Set(['state', 'positionMs', 'playClockMs']);
+const STOP_KEYS: ReadonlySet<string> = new Set(['positionMs', 'progressToken', 'madeAgoMs', 'playClockMs']);
+
+function hasUnknownKeys(body: Record<string, unknown>, allowed: ReadonlySet<string>): string | undefined {
+  for (const key of Object.keys(body)) if (!allowed.has(key)) return key;
+  return undefined;
+}
 
 export class FakePlaybackServer {
   readonly capabilities = new Map<string, unknown>();
@@ -101,15 +112,15 @@ export class FakePlaybackServer {
   commits = 0;
   readonly commands: {deviceId: string; command: Record<string, unknown>}[] = [];
   private sessions = new Map<string, Session>();
-  private keys = new Map<string, {body: string; status: number; response: unknown; rounds: number}>();
+  private keys = new Map<string, {body: string; status: number; response: unknown; rounds: number; sessionId?: string}>();
   private queues = new Map<string, Queue>();
   private queueKeys = new Map<string, {body: string; response: FakeResponse; createdAt: number}>();
-  private transfers = new Map<string, Transfer>();
   private events: FakeEvent[] = [];
   private eventSeq = 0;
   private waiters = new Set<() => void>();
   private streams = new Set<{push: (e: FakeEvent) => void; close: (reconnectAfterMs: number) => void; fail: (status: number) => void}>();
   private streamRefusal?: number;
+  private accountUnavailableMessage?: string;
   private failures: (number | 'offline')[] = [];
   private ids = {next: 0};
   private get nextId(): number { return this.ids.next; }
@@ -131,6 +142,15 @@ export class FakePlaybackServer {
 
   // ── Test controls ───────────────────────────────────────────────
   failNext(...outcomes: (number | 'offline')[]): void { this.failures.push(...outcomes); }
+  setAccountUnavailable(unavailable: boolean, message = 'This account is currently unavailable.'): void {
+    this.accountUnavailableMessage = unavailable ? message : undefined;
+  }
+  endSession(id: string, reason: string, code?: string, message?: string): void {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    if (message !== undefined) s.terminatedMessage = message;
+    this.end(s, reason, code);
+  }
   session(id: string): Readonly<Session> | undefined { const s = this.sessions.get(id); if (s) this.expire(s); return s; }
   queue(id: string): Readonly<Queue> | undefined { return this.queues.get(id); }
   eventLog(): readonly FakeEvent[] { return this.events; }
@@ -194,6 +214,7 @@ export class FakePlaybackServer {
     let match: RegExpExecArray | null;
 
     if ((match = /^\/v1\/media\/grant-([^/]+)\/audio$/.exec(pathOnly)) && (m === 'GET' || m === 'HEAD')) return this.audioBytes(match[1]!, h('Range'), m === 'HEAD');
+    if ((match = /^\/v1\/media\/grant-([^/]+)\/(\d+)\//.exec(pathOnly)) && (m === 'GET' || m === 'HEAD')) return this.mediaGrant(match[1]!, Number(match[2]!));
     if (m === 'PUT' && pathOnly === playbackPath('PUT /v1/devices/{id}/capabilities', {id: 'current'})) { this.capabilities.set(this.o.deviceId, body); return {status: 204, headers: {}}; }
     if (m === 'GET' && pathOnly === routePath("get_events")) return this.poll(q, r.signal);
     // Listening (music and books): the viewer's preferences and an item's context.
@@ -205,14 +226,16 @@ export class FakePlaybackServer {
     if (m === 'GET' && pathOnly === routePath('get_me')+'/devices') return {status: 200, headers: {}, body: {items: (this.o.devices ?? []).filter(d => d.id !== this.o.deviceId).map(d => ({...d, nowPlaying: this.nowPlaying(d.id)})), page: {limit: 50}}};
     if ((match = /^\/v1\/items\/([^/]+)\/playback-options$/.exec(pathOnly)) && m === 'GET') return {status: 200, headers: {}, body: this.options(decodeURIComponent(match[1]!), q)};
     if (m === 'POST' && pathOnly === routePath("start_playback_session")) return this.start(h('Idempotency-Key'), body);
-    if ((match = /^\/v1\/playback\/sessions\/([^/]+)\/transfers$/.exec(pathOnly)) && m === 'POST') return this.offer(decodeURIComponent(match[1]!), body);
-    if ((match = /^\/v1\/playback\/sessions\/([^/]+)(\/observer|\/observation)?$/.exec(pathOnly))) {
+    if ((match = /^\/v1\/playback\/sessions\/([^/]+)(\/progress)?$/.exec(pathOnly))) {
       const s = this.sessions.get(decodeURIComponent(match[1]!));
-      if (match[2] === '/observer' && m === 'POST') return this.claim(s);
-      if (match[2] === '/observation' && m === 'PUT') return this.observation(s, body);
-      if (m === 'PATCH') return this.patch(s, h('If-Match'), body);
-      if (m === 'DELETE') return this.stop(s, body);
-      if (m === 'GET') return s ? {status: 200, headers: {ETag: etag(s.revision)}, body: this.view(s)} : this.error(404, 'session_not_found');
+      if (match[2] === '/progress' && m === 'PUT') return this.progress(s, body);
+      if (match[2] === undefined && m === 'PATCH') return this.patch(s, body);
+      if (match[2] === undefined && m === 'DELETE') return this.stop(s, body);
+      if (match[2] === undefined && m === 'GET') {
+        if (!s) return this.error(404, 'session_not_found');
+        this.expire(s);
+        return {status: 200, headers: {ETag: etag(s.revision)}, body: this.view(s)};
+      }
     }
     if ((match = /^\/v1\/devices\/([^/]+)\/commands$/.exec(pathOnly)) && m === 'POST') return this.command(decodeURIComponent(match[1]!), body);
     if (m === 'POST' && pathOnly === routePath("create_queue")) return this.createQueue(h('Idempotency-Key'), body);
@@ -237,15 +260,15 @@ export class FakePlaybackServer {
         id: 'v1', label: '4K HDR · Remux', container: 'mkv', durationMs: 7_200_000, sizeBytes: 60e9, bitrateKbps: 60_000,
         parts: [{id: 'p1', index: 0, durationMs: 7_200_000}],
         video: [{id: 'v0', codec: 'hevc', profile: 'main10', bitDepth: 10, width: 3840, height: 2160, fps: 23.976, hdr: 'hdr10'}],
-        audio: [{id: 'a1', codec: 'truehd', channels: 8, layout: '7.1', atmos: true, language: 'en', title: 'English', default: true}, {id: 'a2', codec: 'aac', channels: 2, language: 'en', title: 'Commentary', commentary: true}],
+        audio: [{id: 'a1', codec: 'truehd', channels: 8, layout: '7.1', objectAudio: 'atmos', language: 'en', title: 'English', default: true}, {id: 'a2', codec: 'aac', channels: 2, language: 'en', title: 'Commentary', commentary: true}],
         subtitles: [{id: 's3', format: 'pgs', source: 'embedded', language: 'en', title: 'English SDH', sdh: true}, {id: 's4', format: 'srt', source: 'sidecar', language: 'fr', title: 'Français'}],
         futureField: 'ignored by tolerant readers',
       }],
       chapters: [{startMs: 0, title: 'Opening'}, {startMs: 600_000, title: 'Act II'}],
       markers: [{type: 'intro', startMs: 10_000, endMs: 70_000, confidence: 'detected'}, {type: 'mystery', startMs: 1, endMs: 2, confidence: 'unheard-of'}],
       qualities: canonicalQualityLadder.map(q=>q.height?{mode:'fixed',id:q.id,maxHeight:q.height,maxVideoBitrateKbps:q.videoKbps,maxAudioBitrateKbps:q.audioKbps,dataGBPerHour:q.dataGBPerHour,sameAsOriginal:false,applicable:true}:{mode:q.id,applicable:true}),
-      preferred: {versionId: 'v1', audioId: 'a1', reason: 'profile_language', quality: {mode: this.o.savedQuality ?? 'original'}},
-      plan: {versionId: 'v1', mode: 'stream', engine: this.o.engine ?? 'native', streams: [{id: 'v0', action: limited ? 'transcode' : 'copy', reasons: limited ? ['bitrate_above_request'] : []}, {id: audio, action: audio === 'a1' ? 'transcode' : 'copy', to: audio === 'a1' ? 'eac3' : undefined, reasons: audio === 'a1' ? ['audio_codec_unsupported'] : []}], quality: {mode, ...(qualityId ? {id: qualityId} : {})}},
+      preferred: {versionId: 'v1', audioId: 'a1', subtitleId: 's4', quality: {mode: this.o.savedQuality ?? 'original'}},
+      plan: {versionId: 'v1', mode: 'stream', engine: this.o.engine ?? 'native', decision: {video: {action: limited ? 'transcode' : 'copy', reasons: limited ? ['bitrate_above_request'] : []}, audio: {action: audio === 'a1' ? 'transcode' : 'copy', to: audio === 'a1' ? 'eac3' : undefined, reasons: audio === 'a1' ? ['audio_codec_unsupported'] : []}}, quality: {mode, ...(qualityId ? {id: qualityId} : {})}},
     };
   }
 
@@ -254,9 +277,9 @@ export class FakePlaybackServer {
     const quality = (s.quality ?? {mode: 'original'}) as {mode?: string; id?: string};
     const transcoded = quality.mode === 'limit' || quality.mode === 'fixed' || quality.mode === 'automatic' && !!quality.id || (s.failures ?? 0) > 1;
     return {
-      id: s.id, revision: String(s.revision), kind: s.kind, role: s.transferId ? 'receiver' : 'local', state: s.ended ? 'ended' : s.state, itemId: s.itemId, versionId: s.versionId,
+      id: s.id, revision: String(s.revision), kind: s.kind, role: 'local', state: s.ended ? 'ended' : s.state, itemId: s.itemId, versionId: s.versionId,
       ...(s.queue ? {queue: s.queue} : {}),
-      ...(s.ended ? {end: {reason: s.endReason ?? 'stopped', ...(s.terminatedMessage ? {message: s.terminatedMessage} : {})}} : {}),
+      ...(s.ended ? {end: {reason: s.endReason ?? 'stopped', ...(s.endCode ? {code: s.endCode} : {}), ...(s.terminatedMessage ? {message: s.terminatedMessage} : {})}} : {}),
       lease: {expiresAt: new Date(s.lastActivity + this.o.leaseMs).toISOString(), reportEveryMs: this.o.reportEveryMs},
       presentation: {
         generation: s.generation, mode: 'stream', url: encodedRoutePath('get_media_grant_file',{grant:'grant-'+s.id,file:String(s.generation)})+'/master.m3u8', startPositionMs: s.positionMs,
@@ -266,6 +289,18 @@ export class FakePlaybackServer {
         ...(s.kind === 'audio' ? {audioRender: this.renderPlan(s.id, s.generation, s.itemId)} : {}),
       },
     };
+  }
+
+  private mediaGrant(sessionId: string, generation: number): FakeResponse {
+    const s = this.sessions.get(sessionId);
+    if (!s) return this.error(404, 'not_found');
+    this.expire(s);
+    if (s.ended) return this.error(404, 'not_found');
+    if (s.replacedGenerations.has(generation) || generation < s.generation) {
+      return {status: 410, headers: {}, body: {error: {code: 'stream_replaced', message: 'This stream has been replaced. Reload the session.', retry: false, requestId: 'req', sessionId: s.id, newGeneration: s.generation}}};
+    }
+    if (generation !== s.generation) return this.error(404, 'not_found');
+    return {status: 200, headers: {'Content-Type': 'application/vnd.apple.mpegurl'}, body: '#EXTM3U\n'};
   }
 
   private viewerScope() { return this.o.viewer ?? {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile'}; }
@@ -338,81 +373,109 @@ export class FakePlaybackServer {
 
   private expire(s: Session) { if (!s.ended && this.now() - s.lastActivity > this.o.leaseMs) this.end(s, 'lease_expired'); }
 
-  /** Ends a session and says why, like the server: the event and a re-read both carry the reason. */
-  private end(s: Session, reason = 'stopped') {
+  /** Ends a session and says why, like the server: the event and a re-read both carry the reason and code. */
+  private end(s: Session, reason = 'stopped', code?: string) {
     if (s.ended) return;
     s.ended = true;
     s.endReason = reason;
-    this.publish('session.updated', {kind: 'session', id: s.id}, String(++s.revision), {state: 'ended', reason, ...(s.terminatedMessage ? {message: s.terminatedMessage} : {})});
+    if (code) s.endCode = code;
+    this.publish('session.updated', {kind: 'session', id: s.id}, String(++s.revision), {state: 'ended', reason, ...(s.endCode ? {code: s.endCode} : {}), ...(s.terminatedMessage ? {message: s.terminatedMessage} : {})});
     this.publish('admin.sessions');
   }
 
   private newSession(itemId: string, fields: Partial<Session>): Session {
     const id = fields.id ?? `s${++this.nextId}`; // a committed preparation reserved its id (§18.3)
-    const s: Session = {id, revision: 1, state: 'playing', kind: (this.o.audioItem ?? (i => i.startsWith('song')))(itemId) ? 'audio' : 'vod', itemId, versionId: 'v1', quality: {mode: 'original'}, generation: 1, positionMs: 0, deviceId: this.o.deviceId, lastSeq: 0, lastActivity: this.now(), ended: false, reports: [], startedAt: this.now(), ...fields};
+    const s: Session = {id, revision: 1, state: 'playing', kind: (this.o.audioItem ?? (i => i.startsWith('song')))(itemId) ? 'audio' : 'vod', itemId, versionId: 'v1', quality: {mode: 'original'}, generation: 1, positionMs: 0, deviceId: this.o.deviceId, replacedGenerations: new Set(), lastSeq: 0, lastActivity: this.now(), ended: false, reports: [], startedAt: this.now(), ...fields};
     this.sessions.set(id, s);
     this.publish('admin.sessions');
     return s;
   }
 
-  private start(key: string | undefined, body: Record<string, unknown>): FakeResponse {
-    if (!key) return this.error(428, 'idempotency_key_required');
-    const canonical = JSON.stringify(body);
-    const prior = this.keys.get(key);
-    if (prior) {
-      if (prior.body !== canonical) return this.error(422, 'idempotency_key_reused');
-      if (prior.rounds > 0) { prior.rounds--; return {status: 202, headers: {'Retry-After': '1'}, body: {variant: 'wait', retryAfterMs: 500}}; }
-      if (prior.status === 202) return this.start2(key, body, prior);
-      return {status: prior.status, headers: {'Idempotent-Replayed': 'true'}, body: prior.response};
-    }
-    const refused = this.o.admit?.(body);
-    if (refused) return this.error(403, refused);
-    const rounds = this.o.prepareRounds?.(body) ?? 0;
-    const record = {body: canonical, status: 202, response: undefined as unknown, rounds};
-    this.keys.set(key, record);
-    if (rounds > 0) { record.rounds--; return {status: 202, headers: {'Retry-After': '1'}, body: {variant: 'wait', retryAfterMs: 500}}; }
-    return this.start2(key, body, record);
-  }
-
-  private start2(_key: string, body: Record<string, unknown>, record: {status: number; response: unknown}): FakeResponse {
-    let s: Session;
-    if (typeof body.transferId === 'string') {
-      const t = this.transfers.get(body.transferId);
-      const src = t && this.sessions.get(t.sourceId);
-      if (!t || !src) return this.error(404, 'transfer_not_found');
-      s = this.newSession(src.itemId, {versionId: src.versionId, positionMs: src.positionMs, audio: src.audio, subtitles: src.subtitles, quality: src.quality, queue: src.queue, transferId: t.id});
-    } else if (body.queue && typeof (body.queue as {queueId?: unknown}).queueId === 'string') {
+  private createSessionForStart(body: Record<string, unknown>): Session | FakeResponse {
+    if (body.queue && typeof (body.queue as {queueId?: unknown}).queueId === 'string') {
       const qref = body.queue as {queueId: string; entryId: string};
       const queue = this.queues.get(qref.queueId);
       if (!queue || !this.ownsQueue(queue)) return this.error(404, 'queue_not_found');
       const itemId = this.itemOfEntry(queue, qref.entryId);
       if (!itemId) return this.error(404, 'queue_not_found');
-      s = this.newSession(itemId, {
+      const s = this.newSession(itemId, {
         queue: qref, state: body.state === 'paused' ? 'paused' : 'playing', positionMs: typeof body.startPositionMs === 'number' ? body.startPositionMs : 0,
         versionId: typeof body.versionId === 'string' ? body.versionId : 'v1', audio: body.audio, subtitles: body.subtitles, quality: body.quality ?? {mode: 'original'},
       });
       queue.sessionId = s.id;
-    } else if (typeof body.itemId === 'string' || typeof body.channelId === 'string') {
-      s = this.newSession((body.itemId ?? body.channelId) as string, {
-        ...(typeof body.channelId === 'string' ? {kind: 'channel' as const} : {}), state: body.state === 'paused' ? 'paused' : 'playing',
+      return s;
+    }
+    if (typeof body.itemId === 'string' || typeof body.channel === 'string') {
+      return this.newSession((body.itemId ?? body.channel) as string, {
+        ...(typeof body.channel === 'string' ? {kind: 'channel' as const} : {}), state: body.state === 'paused' ? 'paused' : 'playing',
         versionId: typeof body.versionId === 'string' ? body.versionId : 'v1', audio: body.audio, subtitles: body.subtitles, quality: body.quality ?? {mode: 'original'},
         positionMs: typeof body.startPositionMs === 'number' ? body.startPositionMs : body.startFrom === 'resume' ? 120_000 : 0,
       });
-    } else return this.error(400, 'invalid_request');
-    const replaced = typeof body.replacesSessionId === 'string' ? this.sessions.get(body.replacesSessionId) : undefined;
-    if (replaced && replaced.deviceId === this.o.deviceId) this.end(replaced, 'replaced');
-    record.status = 201;
-    record.response = this.view(s);
-    return {status: 201, headers: {ETag: etag(s.revision)}, body: record.response};
+    }
+    return this.error(400, 'invalid_request');
   }
 
-  private patch(s: Session | undefined, ifMatch: string | undefined, body: Record<string, unknown>): FakeResponse {
+  private start(key: string | undefined, body: Record<string, unknown>): FakeResponse {
+    if (!key) return this.error(428, 'idempotency_key_required');
+    const unknown = hasUnknownKeys(body, START_KEYS);
+    if (unknown) return this.error(400, 'invalid_request', {field: unknown});
+    if (this.accountUnavailableMessage !== undefined) return this.error(403, 'account_unavailable', {message: this.accountUnavailableMessage});
+    const canonical = JSON.stringify(body);
+    const prior = this.keys.get(key);
+    if (prior) {
+      if (prior.body !== canonical) return this.error(422, 'idempotency_key_reused');
+      const preparing = prior.sessionId ? this.sessions.get(prior.sessionId) : undefined;
+      if (preparing) {
+        this.expire(preparing);
+        if (preparing.ended) return this.error(410, 'session_ended');
+        // Renew preparing session lease on each 202 poll (matches server-next #5548).
+        preparing.lastActivity = this.now();
+      }
+      if (prior.rounds > 0) {
+        prior.rounds--;
+        return {status: 202, headers: {'Retry-After': '1'}, body: preparing ? {...this.view(preparing), retryAfterMs: 500} : {variant: 'wait', retryAfterMs: 500}};
+      }
+      if (prior.status === 202) {
+        if (preparing) {
+          prior.status = 201;
+          prior.response = this.view(preparing);
+          return {status: 201, headers: {ETag: etag(preparing.revision)}, body: prior.response};
+        }
+        return this.start2(key, body, prior);
+      }
+      return {status: prior.status, headers: {'Idempotent-Replayed': 'true'}, body: prior.response};
+    }
+    const refused = this.o.admit?.(body);
+    if (refused) return this.error(403, refused);
+    const rounds = this.o.prepareRounds?.(body) ?? 0;
+    const record: {body: string; status: number; response: unknown; rounds: number; sessionId?: string} = {body: canonical, status: 202, response: undefined, rounds};
+    this.keys.set(key, record);
+    if (rounds > 0) {
+      const created = this.createSessionForStart(body);
+      if ('status' in created) { this.keys.delete(key); return created; }
+      record.sessionId = created.id;
+      record.rounds--;
+      return {status: 202, headers: {'Retry-After': '1'}, body: {...this.view(created), retryAfterMs: 500}};
+    }
+    return this.start2(key, body, record);
+  }
+
+  private start2(_key: string, body: Record<string, unknown>, record: {status: number; response: unknown; sessionId?: string}): FakeResponse {
+    const created = this.createSessionForStart(body);
+    if ('status' in created) return created;
+    record.sessionId = created.id;
+    record.status = 201;
+    record.response = this.view(created);
+    return {status: 201, headers: {ETag: etag(created.revision)}, body: record.response};
+  }
+
+  private patch(s: Session | undefined, body: Record<string, unknown>): FakeResponse {
     if (!s) return this.error(404, 'session_not_found');
+    const unknown = hasUnknownKeys(body, CHANGE_KEYS);
+    if (unknown) return this.error(400, 'invalid_request', {field: unknown});
     this.cancelPrepared(s.id); // §18.2: a change to the current session cancels its preparation
     this.expire(s);
     if (s.ended) return this.error(410, 'session_ended');
-    if (ifMatch === undefined) return this.error(428, 'revision_required');
-    if (unquote(ifMatch) !== String(s.revision)) return {status: 412, headers: {ETag: etag(s.revision)}, body: {error: {code: 'revision_mismatch', retry: 'after_refresh', current: this.view(s), requestId: 'req'}}};
     let bytes = false;
     // Automatic quality is a place on the ladder: a step moves from where the session is.
     const asked = body.quality as {mode?: string; id?: string; step?: string} | undefined;
@@ -422,67 +485,64 @@ export class FakePlaybackServer {
       const next = asked.step === 'down' ? Math.min(ladder.length - 1, at + 1) : asked.step === 'up' ? Math.max(0, at - 1) : asked.id ? Math.max(0, ladder.indexOf(asked.id)) : at;
       body = {...body, quality: {mode: 'automatic', ...(ladder[next] ? {id: ladder[next]} : {})}};
     }
-    // A player failure re-plans the same session another way, until nothing is left (three ways).
+    // Generation-fenced failure escalation (#5539): stale generation is an idempotent no-op.
     if (body.failure !== undefined) {
-      if ((s.failures ?? 0) >= 3) return this.error(422, 'unsupported_media');
+      if (!body.failure || typeof body.failure !== 'object' || Array.isArray(body.failure)) return this.error(400, 'invalid_request');
+      const f = body.failure as Record<string, unknown>;
+      const badKey = hasUnknownKeys(f, FAILURE_KEYS);
+      if (badKey || typeof f.code !== 'string' || !f.code) return this.error(400, 'invalid_request');
+      if (typeof f.generation === 'number' && f.generation !== s.generation) {
+        s.lastActivity = this.now();
+        return {status: 200, headers: {ETag: etag(s.revision)}, body: this.view(s)};
+      }
+      const limit = this.o.maxFailures ?? 3;
+      if ((s.failures ?? 0) >= limit) return this.error(422, 'unsupported_media');
       s.failures = (s.failures ?? 0) + 1;
       bytes = true;
     }
-    if (typeof body.throughputKbps === 'number' && asked && asked.mode !== 'automatic' && body.throughputKbps < (this.o.neededKbps ?? 0)) return this.error(422, 'connection_too_slow', {reason: '720p'});
     if (typeof body.positionMs === 'number') s.positionMs = body.positionMs;
     for (const k of BYTES_CHANGING) if (k in body && JSON.stringify(body[k]) !== JSON.stringify((s as Record<string, unknown>)[k])) { (s as Record<string, unknown>)[k] = body[k]; bytes = true; }
     if (body.state === 'playing' || body.state === 'paused') s.state = body.state;
     const seek = body.seek as {positionMs?: unknown} | undefined;
     if (seek && typeof seek.positionMs === 'number') { s.positionMs = seek.positionMs; bytes = true; }
-    if (bytes) s.generation++;
+    if (bytes) {
+      s.replacedGenerations.add(s.generation);
+      s.generation++;
+    }
     s.revision++;
     s.lastActivity = this.now();
     return {status: 200, headers: {ETag: etag(s.revision)}, body: this.view(s)};
   }
 
-  /** Simulate another client changing a session (a remote PATCH), for 412 tests. */
+  /** Simulate another client changing a session (a remote PATCH). */
   bump(sessionId: string, change: Record<string, unknown> = {state: 'paused'}): void {
     const s = this.sessions.get(sessionId)!;
-    this.patch(s, String(s.revision), change);
+    this.patch(s, change);
     this.publish('session.updated', {kind: 'session', id: s.id}, String(s.revision));
   }
 
-  private epochs = 0;
-  private claim(s: Session | undefined): FakeResponse {
+  /** Progress report (`PUT /v1/playback/sessions/{id}/progress`). */
+  private progress(s: Session | undefined, body: Record<string, unknown>): FakeResponse {
+    const unknown = hasUnknownKeys(body, PROGRESS_KEYS);
+    if (unknown) return this.error(400, 'invalid_request', {field: unknown});
+    if (this.accountUnavailableMessage !== undefined) return this.error(403, 'account_unavailable', {message: this.accountUnavailableMessage});
     if (!s) return this.error(404, 'session_not_found');
+    const refused = this.o.refuseProgress?.(s);
+    if (refused) return this.error(refused.status, refused.code, refused.message ? {message: refused.message} : {});
     this.expire(s);
     if (s.ended) return this.error(410, 'session_ended');
-    s.epoch = `fake-epoch-${String(++this.epochs).padStart(11, '0')}`;
-    s.observedSeq = 0;
-    return {status: 200, headers: {}, body: {epoch: s.epoch, everyMs: 1000, leaseUntil: new Date(this.now() + 120_000).toISOString()}};
-  }
-
-  /** One observation: the latest wins and is applied at once (the real server writes it in batches). */
-  private observation(s: Session | undefined, body: Record<string, unknown>): FakeResponse {
-    if (!s) return this.error(404, 'session_not_found');
-    this.expire(s);
-    if (s.ended) return this.error(410, 'session_ended');
-    if (body.epoch !== s.epoch) return this.error(409, 'observation_epoch_changed');
     s.lastActivity = this.now();
     s.reports.push(body);
-    if (typeof body.seq === 'number' && body.seq > (s.observedSeq ?? 0) && body.generation === s.generation) {
-      s.observedSeq = body.seq;
-      s.lastSeq++;
-      if (typeof body.positionMs === 'number') s.positionMs = body.positionMs;
-      if (body.state === 'playing' || body.state === 'paused') s.state = body.state;
-      if (body.state === 'ended') this.end(s);
-      // Transfer commit: the target's first playing (or paused) report ends the source (§9.2).
-      if (s.transferId && (body.state === 'playing' || body.state === 'paused')) {
-        const t = this.transfers.get(s.transferId);
-        if (t && !t.committed) { t.committed = true; const src = this.sessions.get(t.sourceId); if (src) this.end(src, 'transferred'); }
-      }
-    }
-    // As the real server does, a channel's ack carries its current view.
-    const view = s.kind === 'channel' ? this.view(s) : undefined;
-    return {status: 200, headers: {}, body: {acceptedSeq: s.observedSeq ?? 0, leaseUntil: new Date(this.now() + 120_000).toISOString(), ...(view ? {viewTag: JSON.stringify(view).length.toString(36) + ':' + s.revision, session: view} : {})}};
+    s.lastSeq++;
+    if (typeof body.positionMs === 'number') s.positionMs = body.positionMs;
+    if (body.state === 'playing' || body.state === 'paused') s.state = body.state;
+    if (body.state === 'ended') this.end(s, 'completed');
+    return {status: 200, headers: {}, body: {expiresAt: new Date(s.lastActivity + this.o.leaseMs).toISOString(), reportEveryMs: this.o.reportEveryMs, generation: s.generation}};
   }
 
   private stop(s: Session | undefined, body: Record<string, unknown>): FakeResponse {
+    const unknown = hasUnknownKeys(body, STOP_KEYS);
+    if (unknown) return this.error(400, 'invalid_request', {field: unknown});
     if (s) this.cancelPrepared(s.id);
     if (s && !s.ended) {
       if (typeof body.positionMs === 'number') s.positionMs = body.positionMs;
@@ -506,16 +566,6 @@ export class FakePlaybackServer {
     return {status: 202, headers: {}, body: {commandId}};
   }
 
-  private offer(sessionId: string, body: Record<string, unknown>): FakeResponse {
-    const s = this.sessions.get(sessionId);
-    if (!s || s.ended) return this.error(404, 'session_not_found');
-    if (typeof body.targetDeviceId !== 'string') return this.error(400, 'invalid_request');
-    const t: Transfer = {id: `t${++this.nextId}`, sourceId: s.id, targetDeviceId: body.targetDeviceId, committed: false};
-    this.transfers.set(t.id, t);
-    this.publish('playback.transfer_offered', {kind: 'device', id: t.targetDeviceId}, undefined, {transferId: t.id, fromDeviceId: s.deviceId, itemId: s.itemId});
-    return {status: 201, headers: {}, body: {transferId: t.id}};
-  }
-
   // ── Events (§15) ────────────────────────────────────────────────
   private poll(q: URLSearchParams, signal?: AbortSignal): Promise<FakeResponse> | FakeResponse {
     const after = q.get('after') ?? undefined;
@@ -537,7 +587,8 @@ export class FakePlaybackServer {
   // ── Queues (§8) ─────────────────────────────────────────────────
   private segmentFrom(source: Record<string, unknown>): Segment | undefined {
     const id = `g${++this.nextId}`;
-    const items = (source.items as {ids?: unknown} | undefined)?.ids;
+    const rawItems = source.items;
+    const items = Array.isArray(rawItems) ? rawItems : (rawItems as {ids?: unknown} | undefined)?.ids;
     if (Array.isArray(items) && items.every(x => typeof x === 'string') && items.length <= 500) {
       const ids = [...items] as string[];
       return {id, snapshot: id, first: 0, kind: 'items', label: `${ids.length} items`, count: ids.length, keyAt: i => ids[i]!, removals: new Set()};
@@ -684,7 +735,11 @@ export class FakePlaybackServer {
     const retain = body.retainQueueIds;
     if (retain != null && (!Array.isArray(retain) || retain.length > 3 || Array.from(retain).some(id => typeof id !== 'string' || id.length < 1 || id.length > 128 || /[^A-Za-z0-9_-]/.test(id)) || new Set(retain).size !== retain.length)) return this.error(400, 'invalid_request');
     const retained = (retain ?? []) as string[];
-    const segs = Array.isArray(body.segments) ? body.segments as Record<string, unknown>[] : [];
+    const segs = Array.isArray(body.segments)
+      ? body.segments as Record<string, unknown>[]
+      : body.source && typeof body.source === 'object'
+        ? [{source: body.source, ...(body.order ? {order: body.order} : {}), ...(body.anchor ? {anchor: body.anchor} : {})}]
+        : [];
     if (!segs.length || segs.length > 16) return this.error(400, 'invalid_request');
     const sp = body.startPlayback as {state?: string; quality?: unknown; startPositionMs?: unknown} | undefined;
     if (sp?.state !== undefined && sp.state !== 'playing' && sp.state !== 'paused') return this.error(400, 'invalid_request');

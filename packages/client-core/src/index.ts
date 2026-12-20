@@ -29,6 +29,7 @@ export * from './music-mixes.ts';
 export * from './music-mixes-controller.ts';
 export * from './delivery.ts';
 export * from './client-profile.ts';
+export * from './failure-classifier.ts';
 export type {ChannelStartOptions} from './playback-v1/channel-control.ts';
 export type {ChannelReference,ChannelProjection} from './playback/linear-protocol.ts';
 export type {AudioPlan,AudioBinding,AudioSelectionSnapshot} from './audio-selection.ts';

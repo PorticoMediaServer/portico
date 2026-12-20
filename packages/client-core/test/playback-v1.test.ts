@@ -36,7 +36,7 @@ async function started(server: FakePlaybackServer, body: Record<string, unknown>
 }
 
 
-test('fake server: idempotent start, If-Match, generations, idempotent stop and lease expiry (spec §16.1–4)', async () => {
+test('fake server: idempotent start, strict request shapes, generations, progress, idempotent stop and lease expiry', async () => {
   const c = clockwork();
   const server = new FakePlaybackServer({now: c.now});
   const a = await started(server);
@@ -44,18 +44,23 @@ test('fake server: idempotent start, If-Match, generations, idempotent stop and 
   assert.equal(replay.id, a.id, 'same key, same body → same session');
   const reused = await server.handle({method: 'POST', path: '/v1/playback/sessions', headers: {'Idempotency-Key': 'k1'}, body: {itemId: 'other'}});
   assert.equal(reused.status, 422, 'idempotency_key_reused (spec §17.1)');
-  const stale = await server.handle({method: 'PATCH', path: `/v1/playback/sessions/${a.id}`, headers: {'If-Match': '0'}, body: {state: 'paused'}});
-  assert.equal(stale.status, 412);
-  assert.ok((stale.body as {error: {current: unknown}}).error.current, '412 carries the current session');
-  const paused = await server.handle({method: 'PATCH', path: `/v1/playback/sessions/${a.id}`, headers: {'If-Match': '1'}, body: {state: 'paused'}});
+  const unknownField = await server.handle({method: 'POST', path: '/v1/playback/sessions', headers: {'Idempotency-Key': 'k-bad'}, body: {itemId: 'movie-1', transferId: 't1'}});
+  assert.equal(unknownField.status, 400, 'unknown start fields are rejected');
+  const paused = await server.handle({method: 'PATCH', path: `/v1/playback/sessions/${a.id}`, body: {state: 'paused'}});
+  assert.equal(paused.status, 200);
   assert.equal((paused.body as {presentation: {generation: number}}).presentation.generation, 1, 'pausing changes no bytes');
-  const track = await server.handle({method: 'PATCH', path: `/v1/playback/sessions/${a.id}`, headers: {'If-Match': '2'}, body: {audio: {trackId: 'a2'}}});
+  const track = await server.handle({method: 'PATCH', path: `/v1/playback/sessions/${a.id}`, body: {audio: {trackId: 'a2'}}});
+  assert.equal(track.status, 200);
   assert.equal((track.body as {presentation: {generation: number}}).presentation.generation, 2, 'a track change is a new generation');
+  // Superseded generation grant returns 410 stream_replaced
+  const replaced = await server.handle({method: 'GET', path: `/v1/media/grant-${a.id}/1/master.m3u8`});
+  assert.equal(replaced.status, 410);
+  assert.equal((replaced.body as {error: {code: string}}).error.code, 'stream_replaced');
   assert.equal((await server.handle({method: 'DELETE', path: `/v1/playback/sessions/${a.id}`})).status, 204);
   assert.equal((await server.handle({method: 'DELETE', path: `/v1/playback/sessions/${a.id}`})).status, 204, 'stop is idempotent');
   const b = await started(server, {itemId: 'movie-2'}, 'k2');
   await c.advance(121_000);
-  assert.equal((await server.handle({method: 'POST', path: `/v1/playback/sessions/${b.id}/observer`, body: {generation: 1}})).status, 410, 'the lease lapsed');
+  assert.equal((await server.handle({method: 'PUT', path: `/v1/playback/sessions/${b.id}/progress`, body: {state: 'playing', positionMs: 1000, playClockMs: 1000}})).status, 410, 'the lease lapsed');
 });
 
 test('clock: best-RTT offset, server time, group position and drift correction (spec §10)', () => {

@@ -19,8 +19,7 @@ export {QUEUE_WINDOW_MAX, QueueClient, QueueView, parseQueuePlaylistSave, queueS
 export {EventsClient, type EventsClientOptions, type EventsStatus, type RawStreamEvent, type StreamOpener} from './events.ts';
 export {AdminSessionsClient} from './admin-sessions.ts';
 export {localV1Http} from './local-http.ts';
-export {AppleMediaPlayer, type AppleFact, type AppleLease, type ApplePlayerOptions, type AppleVideoEngine} from './apple-media-player.ts';
-export {V1PlaybackApi, toPlaybackSession} from './legacy-bridge.ts';
+export {toPlaybackSession} from './session-shape.ts';
 export {V1QueuePlayer, movedEntry, playbackV1ForKind, serverSupportsPlaybackV1, type QueueSessionTransport, type V1QueuePlayerOptions, type V1PlaybackTarget, type V1QueueEditIntent, type V1QueueEditPage, type V1QueueEditReader, type V1QueueEditWindowContext, type V1QueuedEntrySelection, type V1Viewer} from './v1-queue-player.ts';
 export {AutomaticQuality, audioStreamIndex, audioTrackId, fixedQualities, fixedQuality, fixedQualityOf, heightClass, isQualityChoice, offeredQualities, qualityChoiceOf, qualityChoiceOrder, qualityRequest, type AutomaticOptions, type FixedQuality, type FixedQualityId, type PlaybackChoices, type QualityChoice} from './choices.ts';
 export {sessionEndMessage} from '../session-end.ts';

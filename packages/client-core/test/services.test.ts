@@ -121,7 +121,7 @@ test("media URLs stay on the selected server's origin", async () => {
     "token",
     fake as typeof fetch
   );
-  // Playback is started, reported and stopped only through Playback Protocol v1 (V1PlaybackApi).
+  // Playback is started, reported and stopped only through Playback Protocol v1 (PlaybackSessionController).
   for (const gone of ["createPlayback", "progressPlayback", "stopPlayback", "reportRouteFailure"]) assert.equal(gone in client, false, gone);
   assert.equal(
     client.mediaUrl("/v1/media/opaque"),

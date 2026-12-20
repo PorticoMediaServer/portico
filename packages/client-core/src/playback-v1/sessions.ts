@@ -1,4 +1,10 @@
 import {appLog} from '../app-log.ts';
+import type {
+  PlaybackChange as ApiPlaybackChange,
+  PlaybackProgress as ApiPlaybackProgress,
+  PlaybackStart as ApiPlaybackStart,
+  PlaybackStop as ApiPlaybackStop,
+} from '../../../contracts/src/next/api.ts';
 import {PlaybackApiError, call, idempotencyKey, type V1Http} from './http.ts';
 import {playbackPath} from './routes.ts';
 /**
@@ -30,8 +36,7 @@ export type {SessionChangeContext} from './change-context.ts';
 export type StartTarget =
   | Readonly<{itemId: string}>
   | Readonly<{channel: string}>
-  | Readonly<{queue: Readonly<{queueId: string; entryId: string}>}>
-  | Readonly<{transferId: string}>;
+  | Readonly<{queue: Readonly<{queueId: string; entryId: string}>}>;
 
 export type StartOptions = Readonly<{
   versionId?: string;
@@ -47,10 +52,6 @@ export type StartOptions = Readonly<{
   subtitles?: Readonly<{trackId: string | null; delivery?: 'auto' | 'sidecar' | 'embeddedClient' | 'burn'}>;
   /** `cellular` when the app knows it is on mobile data; the server tells home from away. */
   network?: 'local' | 'remote' | 'cellular';
-  /** The client's own estimate of what its connection to this server carries. With Automatic the
-   * start lands on the widest quality that fits; with a fixed quality a start the connection
-   * plainly cannot carry is refused (`connection_too_slow`). */
-  throughputKbps?: number;
   /** Another device's request to play here that this start answers (playback moving here). */
   requestId?: string;
 }>;
@@ -67,11 +68,9 @@ export type SessionChange = Readonly<{
   subtitleOffsetMs?: number;
   /** Where the player is now: a change that starts a new presentation starts it there. */
   positionMs?: number;
-  /** The client's current connection estimate; checked against a quality asked for in the same change. */
-  throughputKbps?: number;
   /** The player could not play the current presentation. The server remembers that for this file
    * on this device and moves the session to the next way of playing it (`unsupported_media`: there is none). */
-  failure?: Readonly<{code: PlayerFailureCode; detail?: string}>;
+  failure?: Readonly<{code: PlayerFailureCode; detail?: string; generation?: number}>;
 }>;
 
 /** Whether a change makes the server plan the presentation again (so the player's position should travel with it). */
@@ -141,8 +140,8 @@ export class SessionsClient {
     const onPreparing = extra.onPreparing, capturePreparing = extra.capturePreparing;
     const setTimer = this.setTimer, clearTimer = this.clearTimer;
     if (typeof key !== 'string') throw new ContractError('start key');
-    let body: Record<string, unknown>;
-    try {body = JSON.parse(JSON.stringify({...target, ...options}));} catch {throw new ContractError('start request');}
+    let body: ApiPlaybackStart;
+    try {body = JSON.parse(JSON.stringify({...target, ...options} satisfies ApiPlaybackStart));} catch {throw new ContractError('start request');}
     const request = Object.freeze({method: 'POST' as const, path: playbackPath('POST /v1/playback/sessions'),
       headers: Object.freeze({'Idempotency-Key': key}), body: Object.freeze(body), signal});
     const current = () => {try {return (isCurrent ? isCurrent() === true : true) && !signal?.aborted;} catch {return false;}};
@@ -201,7 +200,8 @@ export class SessionsClient {
 
   /** A change to a running session. Only what is sent changes. */
   async patch(id: string, change: SessionChange, signal?: AbortSignal): Promise<Session> {
-    return parseSession((await call(this.http, {method: 'PATCH', path: playbackPath('PATCH /v1/playback/sessions/{id}', {id}), body: change, signal})).body);
+    const body = change satisfies ApiPlaybackChange;
+    return parseSession((await call(this.http, {method: 'PATCH', path: playbackPath('PATCH /v1/playback/sessions/{id}', {id}), body, signal})).body);
   }
 
   /** Stop, with the final position. A session the server no longer knows (it restarted, or already
@@ -209,8 +209,9 @@ export class SessionsClient {
    * position is sent when the server is back. */
   async stop(id: string, position?: number | Readonly<{progressToken: string; positionMs: number; madeAgoMs: number; playClockMs: number}>, signal?: AbortSignal): Promise<void> {
     const body = typeof position === 'number' ? {positionMs: position} : position;
+    const wireBody: ApiPlaybackStop | undefined = body ? {...body, positionMs: Math.max(0, Math.round(body.positionMs))} satisfies ApiPlaybackStop : undefined;
     const request = {method: 'DELETE', path: playbackPath('DELETE /v1/playback/sessions/{id}', {id}), ...(signal ? {signal} : {}),
-      ...(body ? {body: {...body, positionMs: Math.max(0, Math.round(body.positionMs))}} : {})} as const;
+      ...(wireBody ? {body: wireBody} : {})} as const;
     await call(this.http, request, [204, 200]).catch(e => {
       const gone = e instanceof PlaybackApiError && (e.status === 404 || e.status === 410);
       if (!gone && (e as {code?: unknown} | null)?.code !== 'sync_pending') throw e;
@@ -219,7 +220,8 @@ export class SessionsClient {
 
   /** One progress report: a single attempt with a short deadline. A failed one is replaced by the next. */
   async progress(id: string, report: ProgressReport, signal?: AbortSignal): Promise<ProgressAnswer> {
-    const r = await call(this.http, {method: 'PUT', path: playbackPath('PUT /v1/playback/sessions/{id}/progress', {id}), body: report, deadlineMs: 5000, singleAttempt: true, ...(signal ? {signal} : {})}, [200]);
+    const body = report satisfies ApiPlaybackProgress;
+    const r = await call(this.http, {method: 'PUT', path: playbackPath('PUT /v1/playback/sessions/{id}/progress', {id}), body, deadlineMs: 5000, singleAttempt: true, ...(signal ? {signal} : {})}, [200]);
     const v = obj(r.body) ? r.body : {};
     return Object.freeze({...(typeof v.expiresAt === 'string' ? {expiresAt: v.expiresAt} : {}), ...(typeof v.reportEveryMs === 'number' ? {reportEveryMs: v.reportEveryMs} : {}),
       ...(typeof v.generation === 'number' ? {generation: v.generation} : {})});
@@ -377,7 +379,6 @@ export class PlaybackSessionController {
     if (!admitted() || token !== this.startToken || this.disposed) return undefined;
     const body: StartOptions = originalOptions;
     this.lastStart = {target: originalTarget, options: originalOptions};
-    this.retireReporter();
     this.publish({phase: 'starting', error: undefined, ended: undefined, changing: false});
     try {
       const session = await this.client.start(originalTarget, body, this.key(), {signal,
@@ -388,11 +389,15 @@ export class PlaybackSessionController {
         },
         capturePreparing});
       if (!admitted() || token !== this.startToken || this.disposed) {
-        if (token === this.startToken && !this.disposed) this.publish({preparation: undefined});
+        if (token === this.startToken && !this.disposed) {
+          this.retireReporter();
+          this.publish({preparation: undefined});
+        }
         // The request may have created a session even though its caller moved on.
         if (this.state.session?.id !== session.id || this.disposed) await this.client.stop(session.id);
         return undefined;
       }
+      this.retireReporter();
       this.gate.reset();
       this.heardMs = undefined; this.heardAt = undefined;
       this.carriedFor = undefined;
@@ -402,7 +407,10 @@ export class PlaybackSessionController {
       return session;
     } catch (e) {
       const current = admitted();
-      if (token === this.startToken && !this.disposed) this.publish(current ? {phase: 'error', error: e as Error} : {preparation: undefined});
+      if (token === this.startToken && !this.disposed) {
+        this.retireReporter();
+        this.publish(current ? {phase: 'error', error: e as Error} : {preparation: undefined});
+      }
       throw e;
     }
   }
@@ -446,7 +454,7 @@ export class PlaybackSessionController {
   detachForStop(): CapturedFinalStop | undefined {
     const session = this.state.session;
     if (!session) { this.detach(); return undefined; }
-    const at = this.heardMs ?? this.state.observation?.positionMs;
+    const at = this.heardMs;
     const now = this.timers.now ?? Date.now, observedAt = this.heardAt ?? now();
     const reporter = this.reporter;
     this.reporter = undefined;
@@ -487,8 +495,8 @@ export class PlaybackSessionController {
     if (this.disposed || (this.gate.value !== undefined && session.presentation.generation < this.gate.value)) return;
     if (session.state === 'ended') { this.publish({session}); void this.serverEnded(session.end ?? {reason: 'stopped'}); return; }
     const fresh = this.gate.advance(session.presentation.generation);
-    if (!this.reporter) this.reporter = this.newReporter(session);
-    this.publish({session, phase: 'active', ended: undefined});
+    if (!this.reporter || this.reporter.snapshot().stopped) this.reporter = this.newReporter(session);
+    this.publish({session, phase: 'active', ended: undefined, error: undefined});
     if (!fresh) return;
     this.reporter.setGeneration(session.presentation.generation);
     this.loadMedia(session, autoplay, startPositionMs);
@@ -514,11 +522,25 @@ export class PlaybackSessionController {
       send: report => this.client.progress(sessionId, report),
       onLeaseRisk: () => { if (this.reporter === reporter && this.state.session?.id === sessionId) this.leaseAtRisk = true; },
       onEnded: () => { if (this.reporter === reporter && this.state.session?.id === sessionId) void this.serverEnded(); },
+      onRefused: error => { if (this.reporter === reporter && this.state.session?.id === sessionId) this.serverRefused(session, error); },
+      onStreamReplaced: () => { if (this.reporter === reporter && this.state.session?.id === sessionId) void this.sessionUpdated(sessionId); },
       // The server moved the session to another way of playing (a failure it planned around):
       // read it again and load the new address.
       onNewer: () => { if (this.reporter === reporter) void this.sessionUpdated(sessionId); },
     });
     return reporter;
+  }
+
+  /** Permanent policy/client refusal on progress (e.g. 403 account_unavailable, 403 policy_*):
+   * pause immediately and surface the server's exact reason with zero lease-expiry restart loop. */
+  private serverRefused(session: Session, error: unknown) {
+    this.retireReporter();
+    this.player.pause();
+    const end: SessionEnd = error instanceof PlaybackApiError
+      ? Object.freeze({reason: error.code, code: error.code, ...(error.serverMessage ? {message: error.serverMessage} : {})})
+      : Object.freeze({reason: 'refused'});
+    this.publish({phase: 'ended', ended: end, error: error instanceof Error ? error : new Error(String(error))});
+    this.onServerEnded?.(session, end);
   }
 
   private retireReporter() {
@@ -527,17 +549,22 @@ export class PlaybackSessionController {
   }
 
   /** Checks the server session after a media 401/403/404/410 (`stream_gone`) so an admin stop,
-   * stream-limit eviction, or removed access ends playback instead of being undone by a restart. */
-  async checkStreamGone(sessionId: string): Promise<'lapsed' | 'final'> {
+   * stream-limit eviction, or removed access ends playback instead of being undone by a restart,
+   * and a superseded grant (`410 stream_replaced`) adopts the newer generation in place. */
+  async checkStreamGone(sessionId: string): Promise<'lapsed' | 'final' | 'refreshed'> {
     if (this.disposed || this.state.session?.id !== sessionId) return 'final';
     const state = await this.client.get(sessionId).then(
-      s => ({end: s.end}),
-      () => ({end: undefined}),
+      s => ({session: s, end: s.end}),
+      () => ({session: undefined, end: undefined}),
     );
     if (this.disposed || this.state.session?.id !== sessionId) return 'final';
     if (state.end && state.end.reason !== 'lease_expired') {
       await this.serverEnded(state.end);
       return 'final';
+    }
+    if (state.session && state.session.state !== 'ended' && state.session.presentation.generation > (this.gate.value ?? 0)) {
+      this.adopt(state.session, this.autoplay(state.session));
+      return 'refreshed';
     }
     return 'lapsed';
   }
@@ -548,7 +575,20 @@ export class PlaybackSessionController {
     const token = this.startToken;
     this.retireReporter();
     let lost = false;
-    if (!end && session) end = await this.client.get(session.id).then(s => s.end, e => { lost = e instanceof PlaybackApiError && (e.status === 404 || e.status === 410); return undefined; });
+    if (!end && session) {
+      end = await this.client.get(session.id).then(
+        s => s.end,
+        e => {
+          if (e instanceof PlaybackApiError && e.status >= 400 && e.status < 500 && e.status !== 404 && e.status !== 408 && e.status !== 410 && e.status !== 429) {
+            return Object.freeze({reason: e.code, code: e.code, ...(e.serverMessage ? {message: e.serverMessage} : {})});
+          }
+          // 404/410 means the server forgot the session; a network error or 408/429/5xx while
+          // verifying a progress 404/410 is transient — treat as lapsed, never silent 'stopped'.
+          lost = true;
+          return undefined;
+        },
+      );
+    }
     if (this.disposed || token !== this.startToken || (session && this.state.session?.id !== session.id)) return; // replaced while its end was read
     // A session the server no longer knows (it restarted, or the session ran out while this
     // device was silent) starts again where it was, quietly. An administrator's stop, removed
@@ -559,7 +599,7 @@ export class PlaybackSessionController {
     else if (lost) this.lostRestartAt = now;
     const lapsed = end ? end.reason === 'lease_expired' : this.leaseAtRisk || lost;
     if (lapsed && session) {
-      const at = this.heardMs ?? this.state.observation?.positionMs ?? session.presentation.startPositionMs;
+      const at = this.heardMs ?? session.presentation.startPositionMs;
       this.leaseAtRisk = false;
       if (this.onLeaseExpired) { this.onLeaseExpired(session, at); return; }
       if (this.lastStart && 'itemId' in this.lastStart.target) {
@@ -583,7 +623,7 @@ export class PlaybackSessionController {
     const generation = this.gate.value;
     if (generation === undefined || !this.state.session || this.state.phase === 'ended') return;
     const o: PlayerObservation = Object.freeze({generation, state: reading.state, positionMs: Math.max(0, Math.round(reading.positionMs)), rate: reading.rate ?? 1, ...(reading.volume !== undefined ? {volume: reading.volume} : {}), ...(reading.muted !== undefined ? {muted: reading.muted} : {})});
-    if (o.state === 'playing' || o.state === 'paused' || o.state === 'ended' || (o.state === 'buffering' && (o.positionMs > 0 || (this.heardMs ?? this.state.session?.presentation.startPositionMs ?? 0) === 0))) {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
+    if (o.state === 'playing' || o.state === 'paused' || o.state === 'ended' || (o.state === 'buffering' && (o.positionMs > 0 || this.heardMs !== undefined))) {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
     this.publish({observation: o});
     this.reporter?.observe(o, cause);
   }
@@ -614,7 +654,7 @@ export class PlaybackSessionController {
   private playerEvent(e: PlayerEvent) {
     const o = e.observation;
     if (!this.gate.accepts(o.generation)) return;
-    if (o.state === 'playing' || o.state === 'paused' || o.state === 'ended' || (o.state === 'buffering' && (o.positionMs > 0 || (this.heardMs ?? this.state.session?.presentation.startPositionMs ?? 0) === 0))) {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
+    if (o.state === 'playing' || o.state === 'paused' || o.state === 'ended' || (o.state === 'buffering' && (o.positionMs > 0 || this.heardMs !== undefined))) {this.heardMs = o.positionMs; this.heardAt = (this.timers.now ?? Date.now)();}
     this.publish({observation: o});
     if (e.type === 'error') { appLog.write('error','playback','error',{code:e.code,sessionId:this.state.session?.id}); this.reporter?.failed(o.generation); return; }
     // PiP or AirPlay can't show an overlay the app draws: ask for the same track in the manifest,
@@ -629,19 +669,25 @@ export class PlaybackSessionController {
   /** Send a change. Changes are sent one after another, so the newest intent is the one that lands. */
   change(change: SessionChange, context?: SessionChangeContext): Promise<Session | undefined> {
     try {requireSessionChangeCurrent(context);} catch (error) {return Promise.reject(error);}
+    if (change.failure?.generation !== undefined && this.gate.value !== undefined && change.failure.generation !== this.gate.value) {
+      return Promise.resolve(undefined);
+    }
     const token = this.startToken, sessionId = this.state.session?.id;
     const holds = () => !this.disposed && token === this.startToken && sessionId === this.state.session?.id && this.state.phase === 'active';
     const owns = () => holds() && (!context || serial === this.changeSerial && sessionChangeCurrent(context));
     const check = () => {if (!owns()) throw new DOMException('Playback change retired', 'AbortError');};
     // A change that re-plans carries where the player is, so the new presentation starts there
     // and not at the last report (which can be a report interval old).
-    const at = this.heardMs ?? this.state.observation?.positionMs ?? this.state.session?.presentation.startPositionMs;
+    const at = this.heardMs ?? this.state.session?.presentation.startPositionMs;
     if (replans(change) && change.positionMs === undefined && change.seek === undefined && at !== undefined) change = {...change, positionMs: Math.max(0, Math.round(at))};
     const serial = ++this.changeSerial;
     const run = async (): Promise<Session | undefined> => {
       const session = this.state.session;
       try {
         if (!session || !owns()) {if (context) check();return undefined;}
+        if (change.failure?.generation !== undefined && this.gate.value !== undefined && change.failure.generation !== this.gate.value) {
+          return undefined;
+        }
         this.publish({changing: true});
         const updated = await this.client.patch(session.id, change, context?.signal);
         if (!owns()) {if (context) check();return undefined;} // replaced meanwhile
@@ -655,7 +701,16 @@ export class PlaybackSessionController {
         return updated;
       } catch (e) {
         if (!owns()) {if (context) check();return undefined;}
-        if (context?.recoverEnded !== false && e instanceof PlaybackApiError && (e.status === 404 || e.status === 410)) { void this.serverEnded(); return undefined; }
+        if (e instanceof PlaybackApiError && e.status === 410 && e.code === 'stream_replaced') {
+          if (session) void this.sessionUpdated(session.id);
+          if (change.failure !== undefined) throw e;
+          return undefined;
+        }
+        if (context?.recoverEnded !== false && e instanceof PlaybackApiError && (e.status === 404 || e.status === 410)) {
+          void this.serverEnded();
+          if (change.failure !== undefined) throw e;
+          return undefined;
+        }
         this.publish({error: e as Error});
         throw e;
       } finally {
@@ -698,15 +753,23 @@ export class PlaybackSessionController {
   }
 
   setAudio(trackId: string) { return this.change({audio: {trackId}}); }
-  /** Choose a quality for this session. `throughputKbps` lets the server refuse one the connection cannot carry. */
-  setQuality(quality: QualityRequest, throughputKbps?: number) { return this.change({quality, ...(throughputKbps !== undefined ? {throughputKbps: Math.max(0, Math.round(throughputKbps))} : {})}); }
+  /** Choose a quality for this session. */
+  setQuality(quality: QualityRequest) { return this.change({quality}); }
   /** Automatic quality: move one ladder step down or up from where the session is. */
   stepQuality(direction: 'down' | 'up') { return this.change({quality: {mode: 'automatic', step: direction}}); }
   setVersion(versionId: string) { return this.change({versionId}); }
   /** The engine could not play this presentation: the server re-plans the same session, at the
    * current position, another way (possibly with the other engine). Rejects with `unsupported_media`
    * when there is no other way. */
-  playerFailed(code: PlayerFailureCode, detail = '') { return this.change({failure: {code, detail: detail.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 500)}}); }
+  playerFailed(code: PlayerFailureCode, detail = '', generation = this.gate.value) {
+    return this.change({
+      failure: {
+        code,
+        detail: detail.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 500),
+        ...(generation !== undefined ? {generation} : {}),
+      },
+    });
+  }
 
   /** Skips a marker (an intro, the credits): a seek to its end. */
   skip(marker: Readonly<{id: string; endMs: number}>, _mode: 'automatic' | 'manual' = 'manual') {
@@ -739,7 +802,7 @@ export class PlaybackSessionController {
   async stop(): Promise<void> {
     const session = this.state.session;
     ++this.startToken;
-    const at = this.heardMs ?? this.state.observation?.positionMs;
+    const at = this.heardMs;
     const now = this.timers.now ?? Date.now, observedAt = this.heardAt ?? now();
     const reporter = this.reporter;
     this.reporter = undefined;

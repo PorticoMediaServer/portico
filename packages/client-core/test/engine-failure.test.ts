@@ -35,9 +35,9 @@ test('the last resort failing, or a server that cannot escalate, is a real failu
 test('escalation is bounded per session and a stale engine cannot trigger it',async()=>{
  const x=setup(()=>true);await playing(x);
  const stale=x.service.getSnapshot().intentId;
- for(let i=0;i<5;i++){const s=x.service.getSnapshot();if(s.phase==='error')break;x.service.ready(s.intentId);x.service.engineFailed(s.intentId,'decode_error','','Failed.');await tick();await tick();}
- assert.equal(x.reports.length,3);assert.equal(x.service.getSnapshot().phase,'error');
- x.service.engineFailed(stale,'decode_error','','Failed.');assert.equal(x.reports.length,3);
+ for(let i=0;i<8;i++){const s=x.service.getSnapshot();if(s.phase==='error')break;x.service.ready(s.intentId);x.service.engineFailed(s.intentId,'decode_error','','Failed.');await tick();await tick();}
+ assert.equal(x.reports.length,6);assert.equal(x.service.getSnapshot().phase,'error');
+ x.service.engineFailed(stale,'decode_error','','Failed.');assert.equal(x.reports.length,6);
 });
 
 test('a session the server cannot re-plan (a download) fails without asking',async()=>{

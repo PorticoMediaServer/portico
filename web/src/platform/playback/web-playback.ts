@@ -35,6 +35,7 @@ import {localPlayerSource, localPlayerLoadReceipt, type LocalPlayerSource, type 
 import {PlaybackSessionController, SessionsClient, type CapturedFinalStop, type SessionChange, type StartContext, type StartOptions, type StartTarget, type Timers} from '@core/playback-v1/sessions.ts';
 import {requireSessionChangeCurrent, type SessionChangeContext} from '@core/playback-v1/change-context.ts';
 import {playerFailureCommand} from '@core/player-failure-command.ts';
+import {classifyEngineFailure, isPrematureEnded} from '@core/failure-classifier.ts';
 import {toPlaybackSession} from '@core/playback-v1/session-shape.ts';
 import {parseEqualizer, type EqualizerSettings} from './audio/equalizer';
 import {saveDeviceEqualizer} from './audio/equalizer-store';
@@ -320,6 +321,8 @@ export class WebPlayback implements PlaybackAdapter {
   /** Bounds `stream_gone` automatic session recovery to at most 1× per item/playback run. */
   private streamGoneRecovering = false;
   private streamGoneRecoveredKey?: string;
+  private playedOnGen = false;
+  private loadedStartMs = 0;
   private appliedIntent?: 'playing' | 'paused';
   /** The port holds a presentation the service loaded itself; the controller is told by `observe`. */
   private direct = false;
@@ -458,6 +461,8 @@ export class WebPlayback implements PlaybackAdapter {
 
   private load(next: PlaybackSnapshot, session: PlaybackSession, handoff = false): boolean {
     const startPositionMs = Math.max(0, Math.round((next.pendingSeek?.positionSeconds ?? session.resumeSeconds) * 1000));
+    this.playedOnGen = false;
+    this.loadedStartMs = startPositionMs;
     const autoplay = next.intent === 'playing';
     const route = this.host.getRouteSnapshot?.();
     if (route?.phase === 'ready' && route.origin) this.routeOrigin = route.origin;
@@ -509,7 +514,7 @@ export class WebPlayback implements PlaybackAdapter {
   private detachControllerForStop() {
     const held = this.controller.getSnapshot();
     if (!held.session) return;
-    if (held.observation) this.positions.set(held.session.id, held.observation.positionMs);
+    if (held.observation && ['playing', 'paused', 'ended'].includes(held.observation.state)) this.positions.set(held.session.id, held.observation.positionMs);
     if (held.phase !== 'ended' && !this.retired.has(held.session.id)) {
       const captured = this.controller.detachForStop();
       if (captured) this.rememberStop(captured);
@@ -524,6 +529,8 @@ export class WebPlayback implements PlaybackAdapter {
     this.slot.hold(false);
     this.slot.unload();
     this.loadedKey = '';
+    this.playedOnGen = false;
+    this.loadedStartMs = 0;
     this.routeVerifying = false;
     this.carriedSeek = this.seekRevision = this.corrected = undefined;
     this.appliedIntent = undefined;
@@ -548,6 +555,17 @@ export class WebPlayback implements PlaybackAdapter {
     const {service, snapshot} = now, o = e.observation, intent = snapshot.intentId, seconds = o.positionMs / 1000;
     const processing = e.type !== 'error' && ['playing', 'paused', 'buffering'].includes(o.state) ? this.slot.audioProcessing : undefined;
     if (processing && snapshot.session) service.audioProcessingApplied({intentId: intent, sessionId: snapshot.session.id, generation: snapshot.session.generation}, {eqApplied: processing.eqApplied, levelingApplied: processing.levelingApplied, ...(processing.levelingApplied&&processing.levelingGainDb!==undefined?{levelingGainDb: processing.levelingGainDb}:{})});
+    const isPremature = e.type === 'state' && o.state === 'ended' && !snapshot.channel && snapshot.session?.protocol === 'v1' && isPrematureEnded({
+      positionMs: o.positionMs,
+      durationMs: Math.round((snapshot.duration || snapshot.session.duration) * 1000),
+      hasPlayed: this.playedOnGen,
+      pendingSeekMs: snapshot.pendingSeek ? Math.round(snapshot.pendingSeek.positionSeconds * 1000) : undefined,
+    });
+    if (isPremature) {
+      service.engineFailed(intent, 'source_not_supported', 'premature_eof', failure.cannotPlay, snapshot.session?.generation);
+      return;
+    }
+    if (o.state === 'playing' && o.positionMs >= this.loadedStartMs + 1000) this.playedOnGen = true;
     if (this.direct && !snapshot.channel && e.type !== 'error' && o.state !== 'idle' && o.state !== 'loading' && !this.slot.settling) this.controller.observe({state: o.state, positionMs: o.positionMs, rate: o.rate, volume: o.volume, muted: o.muted}, e.type);
     switch (e.type) {
       case 'error':
@@ -597,6 +615,22 @@ export class WebPlayback implements PlaybackAdapter {
 
   private engineError(service: PlaybackService, snapshot: PlaybackSnapshot, code: string, detail: string, positionMs: number) {
     const intent = snapshot.intentId;
+    const httpMatch = /\bHTTP\s+(\d{3})\b/i.exec(detail);
+    const httpStatus = httpMatch ? Number(httpMatch[1]) : undefined;
+    const classified = classifyEngineFailure({
+      httpStatus,
+      httpCode: /stream_replaced/i.test(detail) ? 'stream_replaced' : undefined,
+      networkError: code === 'network_error',
+      deliveryError: code === 'stream_gone',
+      engineCode: code,
+      detail,
+    });
+    if (classified.streamReplaced && snapshot.session && !snapshot.channel) {
+      // HTTP 410 stream_replaced (#5548): refresh the active session to load the newer generation
+      // instead of emitting a bogus decode_error or tearing down playback.
+      void this.controller.sessionUpdated(snapshot.session.id);
+      return;
+    }
     switch (code) {
       case 'stream_gone': {
         const session = snapshot.session;
@@ -614,9 +648,8 @@ export class WebPlayback implements PlaybackAdapter {
       case 'unsupported': service.fail(intent, failure.noStreaming); return;
       // The engine cannot play what it was given. That is not yet the viewer's problem: the
       // server is told which route failed, and the title comes back through the next one up.
-      case 'decode_error': case 'source_not_supported': case 'stalled_without_data': case 'engine_error':
-        service.engineFailed(intent, code as PlayerFailureCode, detail, failure.cannotPlay); return;
-      default: service.engineFailed(intent, 'engine_error', detail, failure.cannotPlay);
+      default:
+        service.engineFailed(intent, classified.engine ?? 'engine_error', detail, failure.cannotPlay, snapshot.session?.generation);
     }
   }
 
@@ -632,7 +665,7 @@ export class WebPlayback implements PlaybackAdapter {
     try {
       const outcome = await this.controller.checkStreamGone(sessionId);
       if (this.disposed || this.service !== service) return;
-      if (outcome === 'final') {
+      if (outcome === 'final' || outcome === 'refreshed') {
         finalEnd = true;
         return;
       }
@@ -1079,14 +1112,14 @@ export class WebPlayback implements PlaybackAdapter {
       },
       // The engine could not play the presentation: the server is told, and re-plans the same
       // session another way where the picture was. The queue and its place are untouched.
-      reportPlayerFailure: (sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number) =>
+      reportPlayerFailure: (sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number, generation?: number) =>
         playerFailureCommand({
           current: () => self.controller.getSnapshot().session?.id,
           change: (failure, positionMs) => self.controller.change({failure, positionMs}),
           retain: session => self.remember(session),
           changed: session => { for (const listener of self.changedListeners) listener(session); },
           playback: session => toPlaybackSession(session, 0),
-        }, {sessionId, code, detail, positionSeconds}),
+        }, {sessionId, code, detail, positionSeconds, generation}),
       onSessionChanged(listener: (session: Session) => void) {
         self.changedListeners.add(listener);
         return () => { self.changedListeners.delete(listener); };

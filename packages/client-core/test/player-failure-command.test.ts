@@ -61,12 +61,19 @@ test('a controller that no longer holds the session is a refusal, not a failure'
   assert.deepEqual(p.events, ['change']);
 });
 
-test('unsupported media and a gone session stay refused; every other error is transient', async () => {
-  const failure = (error: Error) => ports({current: 's1', change: async () => { throw error; }});
-  for (const error of [new PlaybackApiError(422, 'unsupported_media', 'never'), new PlaybackApiError(404, 'not_found', 'never'), new PlaybackApiError(410, 'session_ended', 'never')]) {
-    assert.deepEqual(await playerFailureCommand(failure(error), {sessionId: 's1', code: 'source_not_supported', detail: '', positionSeconds: 0}), {escalates: false});
+test('unsupported media stays refused, 404/410 is marked handled so lease recovery is not raced, and transient errors retry before returning null', async () => {
+  const failure = (error: Error) => ({...ports({current: 's1', change: async () => { throw error; }}), delay: async () => {}});
+  assert.deepEqual(
+    await playerFailureCommand(failure(new PlaybackApiError(422, 'unsupported_media', 'never')), {sessionId: 's1', code: 'source_not_supported', detail: '', positionSeconds: 0}),
+    {escalates: false},
+  );
+  for (const error of [new PlaybackApiError(404, 'not_found', 'never'), new PlaybackApiError(410, 'session_ended', 'never'), new PlaybackApiError(410, 'stream_replaced', 'never')]) {
+    assert.deepEqual(
+      await playerFailureCommand(failure(error), {sessionId: 's1', code: 'source_not_supported', detail: '', positionSeconds: 0}),
+      {escalates: false, handled: true},
+    );
   }
-  for (const error of [new PlaybackApiError(409, 'revision_mismatch', 'never'), new PlaybackApiError(503, 'unavailable', 'backoff'), new Error('nothing'), new DOMException('Playback change retired', 'AbortError')]) {
+  for (const error of [new PlaybackApiError(409, 'revision_mismatch', 'never'), new PlaybackApiError(503, 'unavailable', 'same_request'), new Error('nothing'), new DOMException('Playback change retired', 'AbortError')]) {
     assert.equal(await playerFailureCommand(failure(error), {sessionId: 's1', code: 'decode_error', detail: '', positionSeconds: 0}), null);
   }
 });

@@ -27,6 +27,10 @@ export type ProgressReporterOptions = Readonly<{
   everyMs?: number;
   /** The server no longer knows the session (404) or has ended it (410). */
   onEnded?: (status: 404 | 410) => void;
+  /** Permanent policy/client refusal (4xx other than 404/408/410/429, e.g. 403 account_unavailable). */
+  onRefused?: (error: unknown) => void;
+  /** The server answered 410 `stream_replaced`: refresh the active session without ending playback. */
+  onStreamReplaced?: () => void;
   /** The server is on a later presentation of this session than the one being played. */
   onNewer?: (generation: number) => void;
   /** Sustained failure (false) and recovery (true); one failed report says nothing. */
@@ -55,6 +59,10 @@ const unhealthyAfterFailures = 3;
 function status(error: unknown): number | undefined {
   const e = error as {status?: unknown} | null;
   return typeof e?.status === 'number' ? e.status : undefined;
+}
+function errorCode(error: unknown): string | undefined {
+  const e = error as {code?: unknown} | null;
+  return typeof e?.code === 'string' ? e.code : undefined;
 }
 
 export class ProgressReporter {
@@ -115,12 +123,13 @@ export class ProgressReporter {
     else this.schedule();
   }
 
-  /** The player failed on the current presentation: say so with the next report. */
+  /** The player failed on the current presentation: send one immediate `{state: 'error'}` report and stop periodic repeats. */
   failed(generation: number): void {
     if (this.stopped || !this.gate.accepts(generation) || !this.latest) return;
     this.mark();
     this.latest = Object.freeze({...this.latest, state: 'error'});
     this.playingSince = undefined;
+    if (this.timer !== undefined) { this.clearTimer(this.timer); this.timer = undefined; }
     void this.tick(true);
   }
 
@@ -153,7 +162,7 @@ export class ProgressReporter {
   }
 
   private schedule() {
-    if (this.stopped || this.timer !== undefined || !this.latest) return;
+    if (this.stopped || this.timer !== undefined || !this.latest || this.latest.state === 'error') return;
     // The first report goes soon after playing begins, so the server hears of it; then at the server's pace.
     const wait = this.sentState === undefined ? Math.min(this.everyMs, 2000) : this.everyMs;
     this.timer = this.setTimer(() => { this.timer = undefined; void this.tick().finally(() => this.schedule()); }, wait);
@@ -200,17 +209,30 @@ export class ProgressReporter {
       const until = answer.expiresAt ? Date.parse(answer.expiresAt) : NaN;
       if (Number.isFinite(until)) this.leaseUntil = until;
       if (typeof answer.generation === 'number' && answer.generation > generation) this.o.onNewer?.(answer.generation);
-      if (state === 'ended') this.stop();
+      if (state === 'ended' || state === 'error') this.stop();
     } catch (error) {
       if (!this.stopped) this.failure(error);
+      if (state === 'error') this.stop();
     }
   }
 
   private failure(error: unknown) {
     const s = status(error);
+    const c = errorCode(error);
+    if (s === 410 && c === 'stream_replaced') {
+      if (this.o.onStreamReplaced) this.o.onStreamReplaced();
+      else this.o.onNewer?.((this.gate.value ?? 0) + 1);
+      return;
+    }
     if (s === 404 || s === 410) {
       this.stop();
       this.o.onEnded?.(s);
+      return;
+    }
+    // Any other 4xx except 408/429 (e.g. 403 account_unavailable, 403 policy_*) is a permanent refusal.
+    if (s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 429) {
+      this.stop();
+      this.o.onRefused?.(error);
       return;
     }
     const now = this.now();
