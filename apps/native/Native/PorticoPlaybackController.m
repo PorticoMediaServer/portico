@@ -164,6 +164,15 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
    if(!view||view->_invalidated||view->_pipStopTimeoutEpoch!=epoch||view->_pipState!=PorticoPiPStateStopping)return;
    [view transitionPiPState:PorticoPiPStateIdle];
   });
+ } else if(state==PorticoPiPStateIdle){
+  // Reconcile any pause that landed while systemPaused was suppressed during PiP Starting/Stopping.
+  AVPlayerItem *item=_player.currentItem;
+  if(!_invalidated&&!_listeningOwner&&!_audioRender.active&&_lease.length&&_source.length&&!_paused&&!_seeking&&!_localOpening&&!_routeSuspended&&!_routeResume&&!_routeSeeking&&!_routeFailed&&!_displayWaiting&&item&&item.status==AVPlayerItemStatusReadyToPlay&&_player.timeControlStatus==AVPlayerTimeControlStatusPaused){
+   double duration=CMTimeGetSeconds(item.duration),position=CMTimeGetSeconds(_player.currentTime);
+   if(!(isfinite(duration)&&duration>0&&isfinite(position)&&position>=duration-1)){
+    [self emit:@"systemPaused" error:nil];
+   }
+  }
  }
 }
 - (instancetype)init {
@@ -636,7 +645,8 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 }
 static NSString *PorticoNormalizedLanguageBase(NSString *tag) {
  if(![tag isKindOfClass:NSString.class]||!tag.length)return @"";
- return [[tag.lowercaseString componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"-_"]].firstObject?:@"" copy];
+ NSString *canonical=[NSLocale canonicalLanguageIdentifierFromString:tag]?:tag;
+ return [[canonical.lowercaseString componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"-_"]].firstObject?:@"" copy];
 }
 static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  for(AVMetadataItem *meta in track.commonMetadata){
@@ -682,25 +692,25 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
      AVMediaSelectionOption *candidate=nil;
      if(matchedPlayableIndex>=0&&group.options.count==playableTracks.count)candidate=group.options[(NSUInteger)matchedPlayableIndex];
      else if(matchedRawIndex>=0&&group.options.count==audioTracks.count)candidate=group.options[(NSUInteger)matchedRawIndex];
-     NSString *trackLang=PorticoNormalizedLanguageBase(matchedTrack.extendedLanguageTag?:matchedTrack.languageCode);
-     NSString *trackTitle=PorticoAssetTrackTitle(matchedTrack);
-     if(candidate&&trackLang.length){
-      NSString *optLang=PorticoNormalizedLanguageBase(candidate.extendedLanguageTag?:candidate.locale.languageCode);
-      if(optLang.length&&![optLang isEqualToString:trackLang])candidate=nil;
-     }
-     if(!candidate&&trackLang.length){
-      NSMutableArray<AVMediaSelectionOption *> *langMatches=[NSMutableArray new];
-      for(AVMediaSelectionOption *opt in group.options){
-       NSString *optLang=PorticoNormalizedLanguageBase(opt.extendedLanguageTag?:opt.locale.languageCode);
-       if([optLang isEqualToString:trackLang])[langMatches addObject:opt];
-      }
-      if(langMatches.count==1)candidate=langMatches.firstObject;
-      else if(langMatches.count>1&&trackTitle.length){
-       NSMutableArray<AVMediaSelectionOption *> *titleMatches=[NSMutableArray new];
-       for(AVMediaSelectionOption *opt in langMatches){
-        if([opt.displayName.lowercaseString isEqualToString:trackTitle])[titleMatches addObject:opt];
+     // Use language only as a fallback when positional trackID->option counts disagree;
+     // never veto a unique positional trackID match over tag formatting differences.
+     if(!candidate){
+      NSString *trackLang=PorticoNormalizedLanguageBase(matchedTrack.extendedLanguageTag?:matchedTrack.languageCode);
+      NSString *trackTitle=PorticoAssetTrackTitle(matchedTrack);
+      if(trackLang.length){
+       NSMutableArray<AVMediaSelectionOption *> *langMatches=[NSMutableArray new];
+       for(AVMediaSelectionOption *opt in group.options){
+        NSString *optLang=PorticoNormalizedLanguageBase(opt.extendedLanguageTag?:opt.locale.languageCode);
+        if([optLang isEqualToString:trackLang])[langMatches addObject:opt];
        }
-       if(titleMatches.count==1)candidate=titleMatches.firstObject;
+       if(langMatches.count==1)candidate=langMatches.firstObject;
+       else if(langMatches.count>1&&trackTitle.length){
+        NSMutableArray<AVMediaSelectionOption *> *titleMatches=[NSMutableArray new];
+        for(AVMediaSelectionOption *opt in langMatches){
+         if([opt.displayName.lowercaseString isEqualToString:trackTitle])[titleMatches addObject:opt];
+        }
+        if(titleMatches.count==1)candidate=titleMatches.firstObject;
+       }
       }
      }
      chosen=candidate;
@@ -1030,9 +1040,9 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  * underlying code, so the app can tell the server which route failed and ask for the next one
  * instead of showing the viewer an error. */
 - (void)publishFailure:(NSError *)top {
- // E-4: decoder temporarily unavailable (-11839) is transient (background/foreground handoff or
- // hardware decoder reclamation). Retry once in place after 500 ms before escalating as a 7-day decode_error.
- if([top.domain isEqual:AVFoundationErrorDomain]&&top.code==AVErrorDecoderTemporarilyUnavailable&&_decoderRetryCount<1&&_lease.length&&_source.length&&!_routeSuspended&&!_invalidated){
+ // E-4: transient decoder lifecycle faults (-11839, -12903 kVTInvalidSessionErr, -12911)
+ // retry once in place after 500 ms (and never classify as a 7-day decode_error if exhausted).
+ if(PorticoErrorIsTransientDecoder(top)&&_decoderRetryCount<1&&_lease.length&&_source.length&&!_routeSuspended&&!_invalidated){
   NSURL *url=[NSURL URLWithString:_source];
   if(url&&PorticoAllowedSource(url)){
    _decoderRetryCount++;
