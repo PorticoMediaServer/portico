@@ -162,18 +162,30 @@ func NativeDirectSubtitleSupported(engine ClientProfile, kind, mode, container s
 	}
 }
 
+// bitmapBesideStreamSupported reports whether an engine fetches and renders
+// original bitmap subtitle files (.sup/.idx/.sub/DVB) beside an HLS stream
+// (ENGINE-CONTRACT.md §7), rather than only decoding in-band bitmap tracks from
+// a direct-play container (as Android Media3 does).
+func bitmapBesideStreamSupported(engine ClientProfile) bool {
+	if engine.Engine == EngineMPV {
+		return true
+	}
+	return strings.EqualFold(engine.EngineName, "avplayer") || strings.EqualFold(engine.Client.Family, "apple")
+}
+
 // SubtitleNeedsBurnIn reports whether a styled or image subtitle of this kind
 // has to be burned into the picture for one engine, delivery mode, and source
 // container.
 //
-// For EngineMPV, any declared subtitle kind avoids burn-in on direct play or
-// when original packets are served beside the stream (besideStream).
-// For EngineNative, bitmap kinds (pgs, vobsub, dvb) avoid burn-in ONLY on
-// direct play in a container that delivers them in-band (mkv/matroska for
-// pgs/vobsub; mpegts/ts for dvb) with EmbeddedSubtitles enabled; on any
-// HLS/remux/transcode route or other container (m2ts, vob, mp4) they require
-// burn-in. Styled text (ass/ssa) avoids burn-in both embedded on direct play
-// and as a sidecar beside HLS/remux streams.
+// For EngineMPV and Apple AVPlayer (PorticoSubtitleOverlay), any declared
+// subtitle kind avoids burn-in on direct play or when original files are served
+// beside the stream (besideStream).
+// For other EngineNative players (such as Android Media3), bitmap kinds
+// (pgs, vobsub, dvb) avoid burn-in ONLY on direct play in a container that
+// delivers them in-band (mkv/matroska for pgs/vobsub; mpegts/ts for dvb) with
+// EmbeddedSubtitles enabled; on any HLS/remux/transcode route or other container
+// (m2ts, vob, mp4) they require burn-in. Styled text (ass/ssa) avoids burn-in
+// both embedded on direct play and delivered beside HLS/remux streams.
 func SubtitleNeedsBurnIn(engine ClientProfile, kind, mode, container string, besideStream bool) bool {
 	kind = normalizeSubtitleKind(kind)
 	if kind == "" {
@@ -186,6 +198,9 @@ func SubtitleNeedsBurnIn(engine ClientProfile, kind, mode, container string, bes
 		return mode != "direct" && mode != "remote" && !besideStream
 	}
 	if isBitmapSubtitleKind(kind) {
+		if besideStream && bitmapBesideStreamSupported(engine) {
+			return false
+		}
 		return !NativeDirectSubtitleSupported(engine, kind, mode, container)
 	}
 	if mode == "direct" || mode == "remote" {

@@ -71,9 +71,9 @@ const (
 	NoteOverrideNoHDR                   = "viewer_override_disable_hdr"
 	NoteDolbyVisionEnhancementDiscarded = "dolby_vision_enhancement_layer_discarded"
 	NoteDolbyVisionFELDiscarded         = "dolby_vision_fel_residual_discarded"
-	NoteCodecDemoted             = "device_codec_demoted_after_repeated_failures"
-	NoteSafeFallback             = "safe_fallback_terminal_rung"
-	NoteExplicitAudioUnavailable = "explicit_audio_track_unavailable"
+	NoteCodecDemoted                    = "device_codec_demoted_after_repeated_failures"
+	NoteSafeFallback                    = "safe_fallback_terminal_rung"
+	NoteExplicitAudioUnavailable        = "explicit_audio_track_unavailable"
 )
 
 type RouteRejection struct {

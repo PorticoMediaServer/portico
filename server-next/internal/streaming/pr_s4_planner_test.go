@@ -177,8 +177,8 @@ func TestDeclaredEvidenceConservativeDefaultsAndClamping(t *testing.T) {
 	if h264 == nil {
 		t.Fatal("missing h264")
 	}
-	if h264.MaxLevel != 41 {
-		t.Fatalf("1080p declared h264 maxLevel = %d, want 41", h264.MaxLevel)
+	if h264.MaxLevel != 42 {
+		t.Fatalf("1080p declared h264 maxLevel = %d, want 42", h264.MaxLevel)
 	}
 	if len(h264.BitDepths) != 1 || h264.BitDepths[0] != 8 {
 		t.Fatalf("declared native h264 must strip 10-bit: %v", h264.BitDepths)
@@ -359,17 +359,17 @@ func TestMKVVideoBitrateFallsBackToContainerBitrate(t *testing.T) {
 	}
 }
 
-func TestNonSwitchableAudioDefaultSelectsNonFirstTrackRemuxes(t *testing.T) {
+func TestNonSwitchableAudioNonDefaultTrackRemuxes(t *testing.T) {
 	client := chromeProfile()
 	client.EmbeddedAudioSwitching = false
 	source := videoSource("mp4", "h264", avcDetail,
-		SourceAudio{Codec: "aac", Channels: 2, Language: "eng", Default: false},
-		SourceAudio{Codec: "aac", Channels: 2, Language: "jpn", Default: true},
+		SourceAudio{Codec: "aac", Channels: 2, Language: "eng", Default: true},
+		SourceAudio{Codec: "aac", Channels: 2, Language: "jpn", Default: false},
 	)
-	// No explicit choice: default-selects track 2 (ordinal 1 > first audio stream).
-	p := decide(t, source, client, nil)
+	// Selecting a non-default audio track when !EmbeddedAudioSwitching must remux.
+	p := decide(t, source, client, func(in *DeliveryInput) { in.HasAudioChoice, in.AudioStream = true, 2 })
 	if p.Strategy != DeliveryCopyRemux || p.AudioStream != 2 {
-		t.Fatalf("expected copy_remux for default-selected non-first audio track when !EmbeddedAudioSwitching: strategy=%s stream=%d routes=%+v",
+		t.Fatalf("expected copy_remux for non-default audio track when !EmbeddedAudioSwitching: strategy=%s stream=%d routes=%+v",
 			p.Strategy, p.AudioStream, p.Trace.Routes)
 	}
 	if !rejected(p, DeliveryOriginal, RejectAudioTrack) {

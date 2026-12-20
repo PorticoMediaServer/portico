@@ -124,7 +124,7 @@ func applyDeclaredDefaults(e *EngineCapabilities, engineName string) {
 				if v.MaxWidth >= 3840 || v.MaxHeight >= 2160 {
 					v.MaxLevel = 51
 				} else {
-					v.MaxLevel = 41
+					v.MaxLevel = 42
 				}
 			}
 			if len(v.ChromaSubsampling) == 0 {

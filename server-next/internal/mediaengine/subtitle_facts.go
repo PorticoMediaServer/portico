@@ -78,8 +78,8 @@ func subtitleInForceForTrack(profile streaming.ClientProfile, plan streaming.Del
 		return &playback.SubtitleInForce{TrackID: id, Kind: outKind, Delivery: "device"}
 	}
 	if served {
-		if kind == streaming.SubtitleASS && profile.RendersSubtitle(streaming.SubtitleASS) {
-			return &playback.SubtitleInForce{TrackID: id, Kind: streaming.SubtitleASS, Delivery: "sidecar"}
+		if kind != "text" && profile.RendersSubtitle(kind) {
+			return &playback.SubtitleInForce{TrackID: id, Kind: kind, Delivery: "device"}
 		}
 		if kind == "text" || kind == streaming.SubtitleASS {
 			return &playback.SubtitleInForce{TrackID: id, Kind: "text", Delivery: "sidecar"}

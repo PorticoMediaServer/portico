@@ -318,7 +318,7 @@ func TestMedia3SubtitleContainerAndModeGatingAndWebHonesty(t *testing.T) {
 		}
 	})
 
-	t.Run("MKV + ASS on HLS delivers sidecar without burn-in", func(t *testing.T) {
+	t.Run("MKV + ASS on HLS delivers device-rendered ASS without burn-in", func(t *testing.T) {
 		facts := mediafacts.Facts{
 			Container: "matroska", VideoCodec: "h264", AudioCodec: "truehd", Width: 1920, Height: 1080, Duration: 120,
 			Streams: []mediafacts.Stream{
@@ -335,8 +335,60 @@ func TestMedia3SubtitleContainerAndModeGatingAndWebHonesty(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if plan.Strategy != playback.StrategyAudioConverted || plan.Subtitle == nil || plan.Subtitle.Delivery != "sidecar" || plan.Subtitle.Kind != "ass" {
-			t.Fatalf("MKV + ASS on HLS audio conversion should deliver sidecar ASS without burn-in: strategy=%s sub=%+v", plan.Strategy, plan.Subtitle)
+		if plan.Strategy != playback.StrategyAudioConverted || plan.Subtitle == nil || plan.Subtitle.Delivery != "device" || plan.Subtitle.Kind != "ass" {
+			t.Fatalf("MKV + ASS on HLS audio conversion should deliver device-rendered ASS without burn-in: strategy=%s sub=%+v", plan.Strategy, plan.Subtitle)
+		}
+	})
+
+	t.Run("Apple AVPlayer keeps beside-stream PGS and ASS as Delivery=device without burn-in over HLS", func(t *testing.T) {
+		appleCaps := `{
+			"version": 2,
+			"client": {"family": "apple"},
+			"display": {"width": 3840, "height": 2160, "dynamicRanges": ["sdr", "hdr10"], "maxFrameRate": 60},
+			"engines": {
+				"native": {
+					"name": "avplayer",
+					"evidence": "probed",
+					"video": [{"codec": "h264", "profiles": ["high", "main"], "maxLevel": 51, "bitDepths": [8], "maxWidth": 3840, "maxHeight": 2160, "maxFrameRate": 60, "dynamicRanges": ["sdr"]}],
+					"audio": [{"codec": "aac", "maxChannels": 6, "maxSampleRate": 48000}],
+					"transports": [
+						{"transport": "direct", "containers": ["mp4", "mov"], "video": ["h264"], "audio": ["aac"]},
+						{"transport": "hls_fmp4", "containers": ["fmp4"], "video": ["h264"], "audio": ["aac"]}
+					],
+					"subtitleRendering": ["text", "ass", "pgs", "vobsub", "dvb"],
+					"embeddedAudioSwitching": true
+				}
+			}
+		}`
+		for _, tc := range []struct {
+			name     string
+			codec    string
+			wantKind string
+		}{
+			{"pgs", "hdmv_pgs_subtitle", "pgs"},
+			{"ass", "ass", "ass"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				facts := mediafacts.Facts{
+					Container: "matroska", VideoCodec: "h264", AudioCodec: "aac", Width: 1920, Height: 1080, Duration: 120,
+					Streams: []mediafacts.Stream{
+						{Index: 0, Type: "video", Codec: "h264", Detail: vDetail},
+						{Index: 1, Type: "audio", Codec: "aac", Channels: 2, Language: "en", Default: true},
+						{Index: 2, Type: "subtitle", Codec: tc.codec, Language: "en"},
+					},
+				}
+				eng, item, ver := testEngineWithFacts(t, "apple-"+tc.name+".mkv", facts)
+				plan, err := eng.Plan(playback.PlanRequest{
+					Item: item, Version: ver, Capabilities: json.RawMessage(appleCaps), Network: playback.NetworkLocal,
+					Choice: playback.Choice{SubtitleTrackID: "2", Quality: playback.Quality{Mode: playback.QualityOriginal}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if plan.Strategy != playback.StrategyRepackaged || plan.Subtitle == nil || plan.Subtitle.Delivery != "device" || plan.Subtitle.Kind != tc.wantKind {
+					t.Fatalf("Apple AVPlayer %s over HLS must keep remux + device delivery without burn-in: strategy=%s sub=%+v", tc.name, plan.Strategy, plan.Subtitle)
+				}
+			})
 		}
 	})
 
