@@ -210,9 +210,10 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
     ? t('count.episodes', {count: selectedSeason.episodeCount})
     : t('title.seasonProgress', {watched: selectedSeason.watchedCount ?? 0, total: selectedSeason.episodeCount});
   const remember = (y: number) => {
-    setCollapsed(old => (y > heroHeight - headerHeight) === old ? old : y > heroHeight - headerHeight);
-    if (y < bodyTop.current) {controller.remember({itemId: null, offset: y}); return;}
-    const local = Math.max(0, y - bodyTop.current);
+    const offset = Number.isFinite(y) ? Math.max(0, y) : 0;
+    setCollapsed(old => (offset > heroHeight - headerHeight) === old ? old : offset > heroHeight - headerHeight);
+    if (offset < bodyTop.current) {controller.remember({itemId: null, offset}); return;}
+    const local = Math.max(0, offset - bodyTop.current);
     const first = [...cells.current].filter(([, cell]) => cell.y + cell.height > local).sort((a, b) => a[1].y - b[1].y)[0];
     if (first) controller.remember({itemId: first[0], offset: Math.max(0, local - first[1].y)});
   };
@@ -478,9 +479,9 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
       if ((theme.isTV || selectedTab === 'episodes') && contentSize.height - contentOffset.y - layoutMeasurement.height < layoutMeasurement.height) void controller.moreEpisodes().catch(props.reportError);
     }} scrollEventThrottle={32}>
       {!episodesOnly && heroNode}
-      <View accessibilityElementsHidden={pinned || theme.isTV && tvBrowsing} importantForAccessibility={pinned || theme.isTV && tvBrowsing ? 'no-hide-descendants' : 'auto'}
-        // At rest the tabs sit on the page's art wash (W1); they take the ink only once the bar has pinned and content runs under them.
-        style={{backgroundColor: theme.isTV || !pinned ? 'transparent' : theme.colors.ink, opacity: theme.isTV && tvBrowsing ? 0 : 1, paddingLeft: theme.isTV ? 200 : 0, paddingRight: theme.isTV ? 96 : 0}}>{tabs}</View>
+      <View testID="watch-title-tabs-bar" accessibilityElementsHidden={pinned || theme.isTV && tvBrowsing} importantForAccessibility={pinned || theme.isTV && tvBrowsing ? 'no-hide-descendants' : 'auto'}
+        // Sticky tabs on phone/watch need an opaque ink backdrop so scrolling episode/body copy cannot bleed through underneath them.
+        style={{backgroundColor: theme.isTV ? 'transparent' : theme.colors.ink, opacity: theme.isTV && tvBrowsing ? 0 : 1, paddingLeft: theme.isTV ? 200 : 0, paddingRight: theme.isTV ? 96 : 0}}>{tabs}</View>
       {bodyNode}
     </ScrollView>}{pinnedBar ?? header}
     {theme.isTV && <TVTitleCompactHeader title={title} browsing={tvBrowsing} top={tvBrowseTop}>{compactTabs}</TVTitleCompactHeader>}

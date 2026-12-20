@@ -332,6 +332,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // and even when Android Fabric omits trapFocus* from getDiffProps). Fall back to `registry.child` and self-clamp
   // if a neighbor node is not yet attached so no rail item ever renders with an unclamped vertical edge.
   // On tvOS, keep vertical handles only while open so closed-rail UIFocusGuides keep single-entry targeting.
+  const isKepler = (Platform as {OS?: string} | undefined)?.OS === 'kepler';
   const wireVerticalChain = open || Platform.OS !== 'ios';
   const railNodeFor = (key: string): View | undefined =>
     itemNodes.current.get(key) ?? (registry.child({regionId: ids.rail, childId: key}) as View | undefined);
@@ -344,9 +345,11 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     const index = allRailKeys.indexOf(key);
     if (index < 0) return {};
     const selfHandle = railHandleFor(key);
-    const upHandle = (index > 0 ? railHandleFor(allRailKeys[index - 1]!) : selfHandle) ?? selfHandle;
-    const downHandle = (index < allRailKeys.length - 1 ? railHandleFor(allRailKeys[index + 1]!) : selfHandle) ?? selfHandle;
-    const leftHandle = selfHandle;
+    // On Kepler, Volta treats self-edges as an unfocusable cycle and drops vertical traversal;
+    // wire only true neighbor handles and let FocusRegion trapFocus* clamp rail boundaries.
+    const upHandle = index > 0 ? (railHandleFor(allRailKeys[index - 1]!) ?? (isKepler ? null : selfHandle)) : (isKepler ? null : selfHandle);
+    const downHandle = index < allRailKeys.length - 1 ? (railHandleFor(allRailKeys[index + 1]!) ?? (isKepler ? null : selfHandle)) : (isKepler ? null : selfHandle);
+    const leftHandle = isKepler ? null : selfHandle;
     return {
       ...(upHandle != null ? {nextFocusUp: upHandle} : {}),
       ...(downHandle != null ? {nextFocusDown: downHandle} : {}),
@@ -406,7 +409,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
             first/last items are never clipped, and fades at whichever edge has more items beyond it. */}
         <View testID="tv-rail-list" collapsable={false} style={{flex: 1, marginLeft: -railGlow, marginRight: -railGlow, marginTop: -tvRailScrollPadTop, marginBottom: -tvRailScrollPadBottom}}>
           <ScrollView ref={scrollRef} {...scroll} scrollEventThrottle={16}
-            focusable={Platform.OS === 'android' ? false : undefined}
+            focusable={Platform.OS === 'android' || isKepler ? false : undefined}
             scrollEnabled={Platform.OS === 'android' ? false : undefined}
             scrollAnimationEnabled={false}
             removeClippedSubviews={false}

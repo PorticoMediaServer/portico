@@ -502,6 +502,7 @@ export function createFocusRegistry() {
       const r = region(config.id);
       if (configKey(r.config) === configKey(config)) return;
       const previousParent = r.config.parent;
+      const enabledChanged = r.config.enabled !== config.enabled;
       removeEntryDependency(config.id, r.config.entryRegion);
       if (config.entryRegion) {
         let dependents = entryDependents.get(config.entryRegion);
@@ -511,7 +512,17 @@ export function createFocusRegistry() {
       r.navigate = undefined; r.cellOrder = undefined;
       r.config = {...config, order: config.order && [...config.order], edges: config.edges && {...config.edges}, stops: config.stops && {...config.stops}, neighbors: config.neighbors && {...config.neighbors}, screenStart: config.screenStart && {...config.screenStart}};
       if (active?.regionId === config.id) active = currentSnapshot(active);
-      emit([config.id, previousParent]);
+      // When a parent region toggles `enabled` (e.g. `watch-controls` enabling in the same commit
+      // after child `watch-seek-region` and `watch-transport` already ran their layout effects),
+      // emit every descendant too so their `entryStructureRevisions` / outgoing `nextFocus*` edges
+      // resolve immediately on frame 0 rather than staying stale until a later re-render.
+      const emitted: (string | undefined)[] = [config.id, previousParent];
+      if (enabledChanged) {
+        for (const id of regions.keys()) {
+          if (id !== config.id && belongsTo(id, config.id)) emitted.push(id);
+        }
+      }
+      emit(emitted);
     },
     attachRegion(id: string, host: FocusHost | null, owner?: object) {
       const r = host ? region(id) : regions.get(id);

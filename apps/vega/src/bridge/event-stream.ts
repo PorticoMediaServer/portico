@@ -2,6 +2,7 @@ import {base64, utf8} from './encoding';
 import {failure} from './events';
 import {parseHeaders} from './transport';
 import {checkResponse, onCredentialExposure, requestCredentials} from './credential-boundary';
+import {safeAbortXhr} from './xhr';
 
 /**
  * `PorticoRuntime.openNetworkStream`, `readNetworkStream` and `cancelNetworkStream`: the server's
@@ -49,21 +50,11 @@ type Stream = {
 
 const streams = new Map<string, Stream>();
 
-function detachXhr(xhr: XMLHttpRequest | undefined): void {
-  if (!xhr) return;
-  xhr.onreadystatechange = null;
-  xhr.onprogress = null;
-  xhr.onload = null;
-  xhr.onerror = null;
-  xhr.ontimeout = null;
-}
-
 function abortXhr(stream: Stream): void {
   const xhr = stream.xhr;
   if (!xhr) return;
   stream.xhr = undefined;
-  detachXhr(xhr);
-  try { xhr.abort(); } catch { /* already finished */ }
+  safeAbortXhr(xhr);
 }
 
 function allowed(url: unknown): URL | null {

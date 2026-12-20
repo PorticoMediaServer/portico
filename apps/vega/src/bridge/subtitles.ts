@@ -10,6 +10,7 @@
 import {trace} from '../debug';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
 import {utf8Length} from './transport';
+import {detachXhr, safeAbortXhr} from './xhr';
 import {BYTE_LIMIT, NOTHING, defaultCaptionStyle, displayAt, parseCueDocument, selectionOf, type CaptionStyle, type CueList, type Selection, type SubtitleCommand, type SubtitleDisplay} from './subtitle-cues';
 
 export type {CaptionStyle, SubtitleCommand, SubtitleDisplay};
@@ -33,15 +34,6 @@ let authorizedUntil = 0, lastRequest = 0, generation = 0, positionUs = 0;
 let request: XMLHttpRequest | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let report: (error: string) => void = noop;
-
-function detachXhr(xhr: XMLHttpRequest | undefined): void {
-  if (!xhr) return;
-  xhr.onreadystatechange = null;
-  xhr.onprogress = null;
-  xhr.onload = null;
-  xhr.onerror = null;
-  xhr.ontimeout = null;
-}
 
 /** Whether a subtitle track is currently selected (lets playback skip 10 Hz polling when off). */
 export const hasActiveSubtitles = (): boolean => selection !== null;
@@ -67,8 +59,7 @@ export function clearSubtitles(): void {
   generation++;
   const active = request;
   request = undefined;
-  detachXhr(active);
-  try { active?.abort(); } catch { /* finished */ }
+  safeAbortXhr(active);
   if (timer) clearInterval(timer);
   timer = undefined;
   selection = null;
@@ -98,8 +89,7 @@ export function applySubtitles(command: SubtitleCommand | null | undefined, sour
     generation++;
     const active = request;
     request = undefined;
-    detachXhr(active);
-    try { active.abort(); } catch { /* finished */ }
+    safeAbortXhr(active);
   }
   report = status;
   selection = next;
@@ -144,7 +134,7 @@ function fetchDocument(): void {
     // Kepler dispatches HEADERS_RECEIVED synchronously before assigning responseURL.
     if (fetching.readyState === 2 && !fetching.responseURL) return;
     if (verifiedUrl === undefined || fetching.responseURL !== verifiedUrl || fetching.status !== verifiedStatus) {
-      try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); try { fetching.abort(); } catch { /* finished */ } return; }
+      try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); safeAbortXhr(fetching); return; }
       verifiedUrl = fetching.responseURL;
       verifiedStatus = fetching.status;
     }
@@ -156,7 +146,7 @@ function fetchDocument(): void {
       }
     }
     const size = typeof loaded === 'number' && Number.isFinite(loaded) && loaded > 0 ? loaded : (fetching.responseText?.length ?? 0);
-    if (contentLengthOver || size > BYTE_LIMIT) { failed(TOO_LARGE, false); try { fetching.abort(); } catch { /* finished */ } }
+    if (contentLengthOver || size > BYTE_LIMIT) { failed(TOO_LARGE, false); safeAbortXhr(fetching); }
   };
   fetching.onreadystatechange = () => checkHeadersAndSize();
   fetching.onprogress = event => checkHeadersAndSize((event as {loaded?: number} | undefined)?.loaded);

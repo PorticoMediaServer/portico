@@ -389,7 +389,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
   const anchor = snapshot.place.anchor;
   return {retired: snapshot.retired, entry, title, logo, ...(logoDimensions ? {logoDimensions} : {}), kicker,
     art: {path: backdrop, source: props.ambient(backdrop), foreground, ref: artRef, onReady: art => {drawn.current = art;}, onError: art => {if (drawn.current === art) {drawn.current = undefined; tell();}}},
-    scroll: {offset: anchor && !anchor.itemId ? anchor.offset : 0, onOffset: y => {moved.current++; tell(); controller.remember({itemId: null, offset: y});}}, facts, primary, actions,
+    scroll: {offset: anchor && !anchor.itemId ? anchor.offset : 0, onOffset: y => {moved.current++; tell(); controller.remember({itemId: null, offset: Number.isFinite(y) ? Math.max(0, y) : 0});}}, facts, primary, actions,
     tagline: detail?.facts?.tagline || undefined, synopsis: workspace?.show.overview ?? detail?.item.overview ?? entry.overview,
     credits: [...(directors.length ? [{label: t('title.directedBy', {names: ''}).trim(), names: names(directors)}] : []), ...(castNames.length ? [{label: t('title.starring', {names: ''}).trim(), names: defaultI18n.list(castNames)}] : [])],
     tabs: {value: !show && snapshot.place.tab === 'episodes' ? 'related' : snapshot.place.tab, onValueChange: value => controller.tab(value as NativeTitleTab),

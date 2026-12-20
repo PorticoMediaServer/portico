@@ -6,6 +6,9 @@ import {
   clearRawRequestTVFocus,
   focusHostWithRetry,
   markRawRequestTVFocus,
+  noteFocusableTagLive,
+  noteFocusableTagStale,
+  resetFocusableTagTracking,
   resolveKeplerTag,
   syncKeplerNextFocus,
   Unreachable,
@@ -72,6 +75,7 @@ export function awaitPressableTagCommit(toTag: number, onCommit: () => void): ()
 /** Records a detached/unmounted Kepler Pressable tag so stale `setNextFocus` writes are dropped. */
 export function notePressableTagDetached(tag: number | null): void {
   if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
+  noteFocusableTagStale(tag);
   committedPressableTags.delete(tag);
   pendingToTagResync.delete(tag);
   detachedPressableTags.delete(tag);
@@ -84,15 +88,17 @@ export function notePressableTagDetached(tag: number | null): void {
 
 /** Resets detached/committed tag tracking (for deterministic unit tests). */
 export function resetPressableTagTracking(): void {
+  resetFocusableTagTracking();
   detachedPressableTags.clear();
   committedPressableTags.clear();
   pendingToTagResync.clear();
 }
 
-/** Sanitizes a directional next-focus tag, rejecting non-positive or already-unmounted Pressable tags. */
-export function sanitizeKeplerNextFocusTag(raw: unknown): number | undefined {
+/** Sanitizes a directional next-focus tag, rejecting non-positive, self, or already-unmounted Pressable tags. */
+export function sanitizeKeplerNextFocusTag(raw: unknown, fromTag?: number | null): number | undefined {
   const tag = resolveKeplerTag(raw);
   if (tag === null || detachedPressableTags.has(tag)) return undefined;
+  if (fromTag !== undefined && fromTag !== null && tag === fromTag) return undefined;
   return tag;
 }
 
@@ -190,7 +196,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       } else {
         appliedNextFocus.current = {};
       }
-      if (target === null) blurHostIfFocused(previousNode);
+      blurHostIfFocused(previousNode);
       notePressableTagDetached(prevTag);
       appliedFromTag.current = null;
     }
@@ -211,6 +217,8 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     if (target) {
       const nextTag = resolveKeplerTag(target);
       notePressableTagAttached(nextTag);
+      if (member.open) noteFocusableTagLive(nextTag);
+      else noteFocusableTagStale(nextTag);
       appliedFromTag.current = nextTag;
       syncedAfterLayout.current = false;
     }
@@ -239,13 +247,17 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     wasAvailable.current = active;
     latestEdgeState.current = {desired, active};
     if (!currentNode) return;
+    const fromTag = resolveKeplerTag(currentNode);
+    const edgesChanged = !sameNextFocusMap(appliedNextFocus.current, desired);
     if (!available) {
+      noteFocusableTagStale(fromTag);
       blurHostIfFocused(currentNode);
       guidesRef.current.blurred(member);
+    } else {
+      noteFocusableTagLive(fromTag);
     }
     syncEdges(false);
     if (!active) return;
-    const fromTag = resolveKeplerTag(currentNode);
     const unsubs: Array<() => void> = [];
     for (const raw of [desired.up, desired.down, desired.left, desired.right]) {
       if (raw !== undefined && raw !== fromTag && !committedPressableTags.has(raw)) {
@@ -253,7 +265,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       }
     }
     let frame: number | undefined;
-    if (becameAvailable || (fromTag !== null && !committedPressableTags.has(fromTag))) {
+    if (becameAvailable || edgesChanged || (fromTag !== null && !committedPressableTags.has(fromTag))) {
       frame = typeof requestAnimationFrame === 'function'
         ? requestAnimationFrame(() => { frame = undefined; syncEdges(true); })
         : undefined;
@@ -290,15 +302,17 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   }, [wants, member]);
   useEffect(() => (available ? guides.join(member) : undefined), [available, guides, member]);
   const focused = useCallback<NonNullable<SdkProps['onFocus']>>(event => {
+    if (latestEdgeState.current.active) syncEdges(true);
     guides.focused(member);
     snap?.();
     onFocus?.(event);
-  }, [guides, member, snap, onFocus]);
+  }, [guides, member, snap, onFocus, syncEdges]);
   const blurred = useCallback<NonNullable<SdkProps['onBlur']>>(event => {
     guides.blurred(member);
     onBlur?.(event);
   }, [guides, member, onBlur]);
   const activeEdges = !unreachable && available;
+  const selfTag = appliedFromTag.current;
   return (
     <Vega.Pressable
       ref={attach}
@@ -306,10 +320,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       onBlur={blurred}
       {...props}
       onLayout={handleLayout}
-      nextFocusUp={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusUp) : undefined}
-      nextFocusDown={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusDown) : undefined}
-      nextFocusLeft={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusLeft) : undefined}
-      nextFocusRight={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusRight) : undefined}
+      nextFocusUp={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusUp, selfTag) : undefined}
+      nextFocusDown={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusDown, selfTag) : undefined}
+      nextFocusLeft={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusLeft, selfTag) : undefined}
+      nextFocusRight={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusRight, selfTag) : undefined}
       focusable={unreachable ? false : props.focusable}
     />
   );

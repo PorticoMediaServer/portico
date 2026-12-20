@@ -17,6 +17,7 @@ import {probeVegaOutputs} from '../src/bridge/capability-output.ts';
 import {capabilityDocumentProblem, type CapabilityDocument} from '../../../packages/client-core/src/client-profile.ts';
 import * as focusShim from '../src/shims/focus.tsx';
 import type {KeplerFocusManagerLike, Member, NextFocusMap} from '../src/shims/focus.tsx';
+import {detachXhr, markXhrAborted, safeAbortXhr} from '../src/bridge/xhr.ts';
 
 for (const origin of ['http://server.test']) {
   requestCredentials(origin + '/v1/system/identity-proof', {}, JSON.stringify({baseUrl: origin, nonce: 'N'.repeat(43)}));
@@ -47,6 +48,7 @@ afterEach(async () => {
   revision = 0;
   facts = [];
   focusShim.resetFocusRecoveryState();
+  focusShim.resetFocusableTagTracking();
   resetServer();
   resetWorld();
 });
@@ -596,4 +598,263 @@ test('P1-3 regression: recoverLostFocus returns false when getFocused is missing
   } finally {
     cleanup();
   }
+});
+
+test('Wave 4 Final P0-A: sustained >160 MiB high-bitrate HLS playback continuously evicts played prefix and never deadlocks at 128 MiB MEDIA_BUDGET', async () => {
+  // 36 x 5 MiB = 180 MiB (> 128 MiB MEDIA_BUDGET, 216s playback) using a single reusable 5 MiB buffer.
+  const SEG_BYTES = 5 * 1024 * 1024;
+  const SEG_COUNT = 36;
+  const SEG_DUR = 6;
+  const scratch = Buffer.alloc(SEG_BYTES, 0x20);
+  const makeBigSegment = (n: number) => {
+    const header = JSON.stringify({pts: 1 + n * SEG_DUR, duration: SEG_DUR});
+    scratch.fill(0x20, 0, Math.min(256, SEG_BYTES));
+    scratch.write(header, 0, 'utf8');
+    return {status: 200, bytes: scratch};
+  };
+
+  let playlist = '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:7\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI="init.mp4"\n';
+  server.routes.set(base + 'init.mp4', segment({init: true}));
+  for (let n = 0; n < SEG_COUNT; n++) {
+    playlist += `#EXTINF:${SEG_DUR}.000,\ns${n}.m4s\n`;
+    server.routes.set(`${base}s${n}.m4s`, () => makeBigSegment(n));
+  }
+  server.routes.set(base + 'index.m3u8', playlist + '#EXT-X-ENDLIST\n');
+
+  const vp = new VideoPlayer();
+  await vp.initialize();
+  const failures: SourceError[] = [];
+  const hls = new HlsSource(vp as never, base + 'index.m3u8', err => failures.push(err));
+  try {
+    await hls.open(0);
+    vp.paused = false;
+    vp.currentTime = hls.elementTime(0);
+    hls.settled();
+    // Advance playback clock steadily from 0s through 210s (35 segments = 175+ MiB streamed).
+    for (let targetSec = 6; targetSec <= 210; targetSec += 6) {
+      const targetSeg = Math.min(SEG_COUNT - 1, Math.floor(targetSec / SEG_DUR));
+      await until(() => server.log.includes(`${base}s${targetSeg}.m4s`), 4000);
+      vp.currentTime = hls.elementTime(targetSec);
+      await sleep(15);
+    }
+    // Final segment (s35.m4s -> 180 MiB total streamed) must arrive with zero deadlock and zero errors!
+    await until(() => server.log.includes(`${base}s${SEG_COUNT - 1}.m4s`), 4000);
+    const fetchedMedia = new Set(server.log.filter(url => url.endsWith('.m4s')));
+    assert.equal(fetchedMedia.size, SEG_COUNT, `expected all ${SEG_COUNT} high-bitrate segments (180 MiB) to fetch without budget deadlock`);
+    assert.deepEqual(failures, [], 'sustained >160 MiB streaming must not fail or stall');
+    // Played prefix was proactively evicted so the buffer start moved well past 0s.
+    const bufferStart = (vp as any).source.buffers[0].spans[0]?.[0] ?? 0;
+    assert.ok(bufferStart > 100, `expected played prefix to be evicted past 100s, got bufferStart=${bufferStart}`);
+  } finally {
+    hls.close();
+  }
+});
+
+test('Wave 4 Final P0-A: stalled-at-frontier cohort retirement recovers when Kepler hardware halts 0.15s short of buffered.end', async () => {
+  // 28 MiB segments exceed 128 MiB MEDIA_BUDGET within the 30s ahead window (5 x 28 = 140 MiB),
+  // sealing a cohort at frontier = 25s ([1, 25]). Hardware then halts 0.15s short of 25s for >2s;
+  // cohortStalledAtFrontier must retire the sealed cohort so s4.m4s and s5.m4s fetch and play.
+  const SEG_BYTES = 28 * 1024 * 1024;
+  const SEG_COUNT = 8;
+  const SEG_DUR = 6;
+  const scratch = Buffer.alloc(SEG_BYTES, 0x20);
+  const makeBigSegment = (n: number) => {
+    const header = JSON.stringify({pts: 1 + n * SEG_DUR, duration: SEG_DUR});
+    scratch.fill(0x20, 0, Math.min(256, SEG_BYTES));
+    scratch.write(header, 0, 'utf8');
+    return {status: 200, bytes: scratch};
+  };
+
+  let playlist = '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:7\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI="init.mp4"\n';
+  server.routes.set(base + 'init.mp4', segment({init: true}));
+  for (let n = 0; n < SEG_COUNT; n++) {
+    playlist += `#EXTINF:${SEG_DUR}.000,\ns${n}.m4s\n`;
+    server.routes.set(`${base}s${n}.m4s`, () => makeBigSegment(n));
+  }
+  server.routes.set(base + 'index.m3u8', playlist + '#EXT-X-ENDLIST\n');
+
+  let clock = 1_000_000;
+  const vp = new VideoPlayer();
+  await vp.initialize();
+  const failures: SourceError[] = [];
+  const hls = new HlsSource(vp as never, base + 'index.m3u8', err => failures.push(err), undefined, () => clock);
+  try {
+    await hls.open(0);
+    vp.paused = false;
+    vp.currentTime = hls.elementTime(0);
+    hls.settled();
+    // Wait until s0..s3 (112 MiB) are buffered and s4 (which would hit 140 MiB > 128 MiB) seals the cohort.
+    await until(() => (vp as any).source.buffers[0].spans[0]?.[1] === 25, 4000);
+    await sleep(600);
+    // Simulate Kepler hardware stopping 0.15s short of buffered.end (25s -> 24.85s).
+    vp.currentTime = 24.85;
+    await sleep(500); // First pump tick records stalledAt.since = 1_000_000
+    clock += 2500;    // Advance virtual clock > COHORT_FRONTIER_STALL_MS (2000ms)
+    // Cohort must retire and resume fetching s4.m4s and s5.m4s!
+    await until(() => (vp as any).source.buffers[0].spans.some(([, end]: [number, number]) => end >= 31), 4000);
+    assert.deepEqual(failures, [], 'stalled-at-frontier cohort recovery must not fail playback');
+  } finally {
+    hls.close();
+  }
+});
+
+test('Wave 4 Final P0-B: recoverLostFocus detects stale/unmounted native tag from getFocused, blurs it, and reclaims live focus', () => {
+  const ops: Array<Readonly<{op: string; tag: number}>> = [];
+  let focusedTag: number | undefined = 999; // Stale detached RenderObject tag!
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    blur(tag) {
+      ops.push({op: 'blur', tag});
+      if (focusedTag === tag) focusedTag = undefined;
+    },
+    focus(tag) {
+      ops.push({op: 'focus', tag});
+      focusedTag = tag;
+    },
+  };
+
+  // Mark tag 999 as stale (unmounted screen) and register live tag 101 (current screen).
+  focusShim.noteFocusableTagLive(999);
+  focusShim.noteFocusableTagStale(999);
+  focusShim.noteFocusableTagLive(101);
+
+  const member: Member = {
+    prefers: true,
+    open: true,
+    live: true,
+    node: () => ({_nativeTag: 101}),
+  };
+  const cleanup = focusShim.registerLiveMember(member);
+  try {
+    assert.equal(focusShim.isStaleFocusableTag(999), true);
+    assert.equal(focusShim.isStaleFocusableTag(101), false);
+    // Untracked dangling tag (777) while live tags exist is also treated as stale.
+    assert.equal(focusShim.isStaleFocusableTag(777), true);
+
+    const recovered = focusShim.recoverLostFocus(manager);
+    assert.equal(recovered, true, 'recoverLostFocus must recover when getFocused() returns a stale tag');
+    assert.deepEqual(ops, [
+      {op: 'blur', tag: 999},
+      {op: 'focus', tag: 101},
+    ], 'must blur stale RenderObject tag and focus live member');
+    assert.equal(focusedTag, 101);
+
+    // Calling recoverLostFocus again while focusedTag is live (101) is a no-op!
+    ops.length = 0;
+    assert.equal(focusShim.recoverLostFocus(manager), false);
+    assert.deepEqual(ops, []);
+
+    // If getFocused returns an untracked dangling tag (777), recoverLostFocus blurs and reclaims.
+    focusedTag = 777;
+    assert.equal(focusShim.recoverLostFocus(manager), true);
+    assert.deepEqual(ops, [
+      {op: 'blur', tag: 777},
+      {op: 'focus', tag: 101},
+    ]);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Wave 4 Final P0-B: Kepler Pressable strips self-edges, WatchChromeView wires Kepler entryPolicy/preferredFocus, and TVRail avoids Kepler self-edges & focusable ScrollView', async () => {
+  // 1. sanitizeKeplerNextFocusTag rejects self-edges and detached tags while preserving valid neighbors.
+  const pressableShim = await loadPressableShim();
+  pressableShim.resetPressableTagTracking();
+  pressableShim.notePressableTagAttached(501);
+  pressableShim.notePressableTagAttached(502);
+  assert.equal(pressableShim.sanitizeKeplerNextFocusTag(501, 501), undefined, 'self-edge must be stripped on Kepler');
+  assert.equal(pressableShim.sanitizeKeplerNextFocusTag(502, 501), 502, 'valid neighbor handle is kept');
+  pressableShim.notePressableTagDetached(502);
+  assert.equal(pressableShim.sanitizeKeplerNextFocusTag(502, 501), undefined, 'detached neighbor tag must be rejected');
+
+  // 2. WatchChromeView wires Kepler preferredFocus on watch-toggle and entryPolicy="entry" on watch-controls/watch-transport.
+  const watchChromeSource = await readFile(
+    fileURLToPath(new URL('../../native/src-next/kit/player/WatchChromeView.tsx', import.meta.url)),
+    'utf8',
+  );
+  assert.match(watchChromeSource, /preferredFocus=\{isKeplerPlatform && controlsEnabled && !barUp\}/);
+  assert.match(watchChromeSource, /id: 'watch-controls'[\s\S]*isKepler \? \{entryPolicy: 'entry' as const\} : \{\}/);
+  assert.match(watchChromeSource, /id: 'watch-transport'[\s\S]*isKepler \? \{entryPolicy: 'entry' as const\} : \{\}/);
+
+  // 3. TVRail omits self-edges on Kepler and marks its ScrollView focusable={false} on Kepler so Down/Up stay inside the rail.
+  const tvRailSource = await readFile(
+    fileURLToPath(new URL('../../native/src-next/shell/TVRail.tsx', import.meta.url)),
+    'utf8',
+  );
+  assert.match(tvRailSource, /const isKepler = \(Platform as \{OS\?: string\} \| undefined\)\?\.OS === 'kepler';/);
+  assert.match(tvRailSource, /const leftHandle = isKepler \? null : selfHandle;/);
+  assert.match(tvRailSource, /focusable=\{Platform\.OS === 'android' \|\| isKepler \? false : undefined\}/);
+});
+
+test('Wave 4 Final P0-C: safeAbortXhr is idempotent, detaches handlers first, skips readyState===4, and guards re-entrant onabort', () => {
+  // 1. Active XHR (readyState < 4) aborts once, detaches handlers before aborting, and ignores repeat calls.
+  const events: string[] = [];
+  const activeXhr = {
+    readyState: 2,
+    onload: () => events.push('onload'),
+    onerror: () => events.push('onerror'),
+    ontimeout: () => events.push('ontimeout'),
+    onabort: () => events.push('onabort'),
+    onprogress: () => events.push('onprogress'),
+    onreadystatechange: () => events.push('onreadystatechange'),
+    abort() {
+      assert.equal(this.onload, null, 'handlers must be detached before calling xhr.abort()');
+      assert.equal(this.onabort, null);
+      events.push('abort');
+      this.readyState = 4;
+    },
+  };
+  assert.equal(safeAbortXhr(activeXhr as unknown as XMLHttpRequest), true);
+  assert.equal(safeAbortXhr(activeXhr as unknown as XMLHttpRequest), false, 'second safeAbortXhr must be a no-op');
+  assert.deepEqual(events, ['abort']);
+
+  // 2. Completed XHR (readyState === 4 / DONE) detaches handlers without invoking libcurl xhr.abort().
+  let doneAborts = 0;
+  const doneXhr = {
+    readyState: 4,
+    onload: () => {},
+    onerror: () => {},
+    ontimeout: () => {},
+    onabort: () => {},
+    onprogress: () => {},
+    onreadystatechange: () => {},
+    abort() { doneAborts++; },
+  };
+  assert.equal(safeAbortXhr(doneXhr as unknown as XMLHttpRequest), false, 'readyState === 4 must not call xhr.abort()');
+  assert.equal(doneAborts, 0);
+  assert.equal(doneXhr.onload, null);
+  assert.equal(doneXhr.onabort, null);
+
+  // 3. markXhrAborted prevents re-entrant xhr.abort() from inside an onabort handler.
+  let reentrantAborts = 0;
+  const abortingXhr = {
+    readyState: 3,
+    onload: () => {},
+    onerror: () => {},
+    ontimeout: () => {},
+    onabort: () => {},
+    onprogress: () => {},
+    onreadystatechange: () => {},
+    abort() { reentrantAborts++; },
+  };
+  markXhrAborted(abortingXhr as unknown as XMLHttpRequest);
+  assert.equal(safeAbortXhr(abortingXhr as unknown as XMLHttpRequest), false, 'already-aborting XHR must not re-enter xhr.abort()');
+  assert.equal(reentrantAborts, 0);
+
+  // 4. detachXhr clears all callbacks safely.
+  const detachTarget = {
+    onload: () => {},
+    onerror: () => {},
+    ontimeout: () => {},
+    onabort: () => {},
+    onprogress: () => {},
+    onreadystatechange: () => {},
+  };
+  detachXhr(detachTarget as unknown as XMLHttpRequest);
+  assert.equal(detachTarget.onload, null);
+  assert.equal(detachTarget.onerror, null);
+  assert.equal(detachTarget.ontimeout, null);
+  assert.equal(detachTarget.onabort, null);
+  assert.equal(detachTarget.onprogress, null);
+  assert.equal(detachTarget.onreadystatechange, null);
 });

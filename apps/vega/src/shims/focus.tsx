@@ -45,6 +45,42 @@ const NEXT_FOCUS_DIRECTIONS: readonly NextFocusDirection[] = ['up', 'down', 'lef
 const RAW_REQUEST_TV_FOCUS = Symbol('porticoRawRequestTVFocus');
 type WrappedFocusNode = FocusNode & {[RAW_REQUEST_TV_FOCUS]?: (() => void) | null};
 
+const MAX_STALE_FOCUSABLE_TAGS = 512;
+const liveFocusableTags = new Set<number>();
+const staleFocusableTags = new Set<number>();
+
+/** Records a mounted, reachable Kepler focusable tag so focus recovery distinguishes live views from dangling RenderObjects. */
+export function noteFocusableTagLive(tag: number | null): void {
+  if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
+  staleFocusableTags.delete(tag);
+  liveFocusableTags.add(tag);
+}
+
+/** Records a detached or unfocusable Kepler tag so Volta's stale `getFocused()` can be blurred and reclaimed. */
+export function noteFocusableTagStale(tag: number | null): void {
+  if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
+  liveFocusableTags.delete(tag);
+  staleFocusableTags.delete(tag);
+  staleFocusableTags.add(tag);
+  if (staleFocusableTags.size > MAX_STALE_FOCUSABLE_TAGS) {
+    const oldest = staleFocusableTags.values().next().value;
+    if (oldest !== undefined) staleFocusableTags.delete(oldest);
+  }
+}
+
+/** Returns true when a native tag returned by `FocusManager.getFocused()` is detached, unfocusable, or absent from live mounted Pressables. */
+export function isStaleFocusableTag(tag: number | undefined): boolean {
+  if (tag === undefined) return false;
+  if (staleFocusableTags.has(tag)) return true;
+  return liveFocusableTags.size > 0 && !liveFocusableTags.has(tag);
+}
+
+/** Resets live/stale focusable tag sets (for deterministic unit tests). */
+export function resetFocusableTagTracking(): void {
+  liveFocusableTags.clear();
+  staleFocusableTags.clear();
+}
+
 export function markRawRequestTVFocus(node: unknown, own: (() => void) | undefined): void {
   if (!node || typeof node !== 'object') return;
   try { (node as WrappedFocusNode)[RAW_REQUEST_TV_FOCUS] = own ?? null; } catch { /* frozen stub */ }
@@ -145,7 +181,7 @@ export function blurHostIfFocused(
   } catch { /* focus manager unavailable or view already gone */ }
 }
 
-const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260];
+const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260, 500];
 let cancelPendingFocusConfirm: (() => void) | undefined;
 
 function cancelFocusConfirm(): void {
@@ -157,6 +193,12 @@ function cancelFocusConfirm(): void {
 function invokeHostFocus(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): number | null {
   if (!node) return null;
   const tag = resolveKeplerTag(node);
+  if (tag !== null && typeof manager?.getFocused === 'function' && typeof manager?.blur === 'function') {
+    try {
+      const current = manager.getFocused();
+      if (current !== undefined && current !== tag && isStaleFocusableTag(current)) manager.blur(current);
+    } catch { /* ignore stale blur failure */ }
+  }
   if (tag !== null && typeof manager?.focus === 'function') {
     try { manager.focus(tag); } catch { /* fall through to command fallback */ }
   }
@@ -212,7 +254,7 @@ export function focusHostWithRetry(
       let focusedTag: number | undefined;
       try { focusedTag = manager.getFocused?.(); } catch { stop(); return; }
       if (focusedTag === tag) { stop(); return; }
-      if (focusedTag !== undefined && holderLive()) {
+      if (focusedTag !== undefined && !isStaleFocusableTag(focusedTag) && holderLive()) {
         const holderTag = resolveKeplerTag(holder?.node());
         if (holderTag !== null && holderTag === focusedTag) { stop(); return; }
       }
@@ -277,17 +319,24 @@ function bestLiveMember(): Member | undefined {
 }
 
 /**
- * Recovers lost native focus on Kepler when Volta cleared focus (`Clear the focus from the
- * renderObject, as it is no longer focusable`) and `FocusManager.getFocused()` is `undefined`.
- * Returns `false` immediately when native focus is still present or the keyboard owns input.
+ * Recovers lost or dangling native focus on Kepler when Volta cleared focus (`getFocused()` is
+ * `undefined`) OR still points at a detached/unfocusable `RenderObject` tag (`ERROR Volta:
+ * [AbiUtils] IView not found for the RenderObject`).
+ * Returns `false` immediately when live native focus is still present or the keyboard owns input.
  */
 export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): boolean {
   if (keyboardHasBack()) return false;
   if (typeof manager?.getFocused !== 'function') return false;
+  let focused: number | undefined;
   try {
-    if (manager.getFocused() !== undefined) return false;
+    focused = manager.getFocused();
   } catch {
     return false;
+  }
+  const stale = focused !== undefined && isStaleFocusableTag(focused);
+  if (focused !== undefined && !stale) return false;
+  if (focused !== undefined && typeof manager.blur === 'function') {
+    try { manager.blur(focused); } catch { /* dangling view may already be gone */ }
   }
   hold(null);
   let claimed = false;
@@ -316,6 +365,7 @@ export function registerLiveMember(member: Member): () => void {
 /** Resets global focus recovery tracking (for deterministic unit tests). */
 export function resetFocusRecoveryState(): void {
   cancelFocusConfirm();
+  resetFocusableTagTracking();
   holder = null;
   liveMembers.clear();
   recentMembers.length = 0;
