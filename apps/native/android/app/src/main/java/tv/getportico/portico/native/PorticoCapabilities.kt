@@ -297,13 +297,29 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
   // --- display ---------------------------------------------------------------------------
 
   private fun displayHdrTypes(display: Display?): List<String> {
-    val types: IntArray? = try {
-      if (Build.VERSION.SDK_INT >= 34) display?.mode?.supportedHdrTypes
-      else @Suppress("DEPRECATION") display?.hdrCapabilities?.supportedHdrTypes
+    // Display.getHdrCapabilities().supportedHdrTypes reflects user-disabled HDR formats in
+    // Android TV / Google TV settings, whereas Display.Mode.supportedHdrTypes reports raw
+    // sink modes. Intersect on API 34+ when both are available so disabled formats stay off.
+    val userFiltered: IntArray? = try {
+      @Suppress("DEPRECATION") display?.hdrCapabilities?.supportedHdrTypes
     } catch (_: Exception) {
       null
     }
-    return (types ?: IntArray(0)).toList().mapNotNull { HDR_TYPES[it] }.distinct()
+    val modeTypes: IntArray? = try {
+      if (Build.VERSION.SDK_INT >= 34) display?.mode?.supportedHdrTypes else null
+    } catch (_: Exception) {
+      null
+    }
+    val effective: List<Int> = when {
+      userFiltered != null && modeTypes != null -> {
+        val allowed = userFiltered.toSet()
+        modeTypes.filter { it in allowed }
+      }
+      userFiltered != null -> userFiltered.toList()
+      modeTypes != null -> modeTypes.toList()
+      else -> emptyList()
+    }
+    return effective.mapNotNull { HDR_TYPES[it] }.distinct()
   }
 
   private fun screen(display: Display?): WritableMap {

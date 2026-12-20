@@ -153,7 +153,8 @@ test('runtime forwards sanitized fact.errorDetail into playback.engineFailed ins
   assert.equal(calls[1]!.detail, '');
 });
 
-test('Media3 native bitmap subtitles stay on native engine and carry ordinal/kindOrdinal metadata', () => {
+test('Media3 bitmap subtitle capability stays honest at text until server container gating lands, while render metadata carries ordinal/kindOrdinal', () => {
+  assert.deepEqual([...androidNativeSubtitleRendering], ['text']);
   for (const kind of ['pgs', 'vobsub', 'dvb'] as const) {
     assert.equal(
       chooseEngine({
@@ -161,10 +162,10 @@ test('Media3 native bitmap subtitles stay on native engine and carry ordinal/kin
         mpvAvailable: true,
         planEngine: 'native',
         requiredSubtitleRendering: kind,
-        nativeSubtitleRendering: androidNativeSubtitleRendering,
+        nativeSubtitleRendering: ['text', 'pgs', 'vobsub', 'dvb'],
       }),
       'native',
-      `${kind} must remain on Media3 native engine`,
+      `${kind} stays on Media3 when bitmap rendering is advertised`,
     );
   }
   assert.equal(

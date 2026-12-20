@@ -18,7 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [28], manifest = Config.NONE)
 class PorticoMedia3BitmapSubtitlesTest {
   private fun candidate(
     tag: String,
@@ -250,24 +250,41 @@ class PorticoMedia3BitmapSubtitlesTest {
     assertEquals(960, standard.width)
     assertEquals(108, standard.height)
 
-    // Cropped 2.39:1 cinemascope video (1920x800) with 16:9 PGS plane avoids severe vertical squash
-    val scope = PorticoMedia3BitmapSubtitles.computeCueRect(
+    // 16:9 NTSC DVD (720x480 plane) and PAL / SD DVB (720x576 plane) honor parser fractional
+    // width/height directly (matching Media3 SubtitlePainter) without vertical stretching.
+    val ntscDvd = PorticoMedia3BitmapSubtitles.computeCueRect(
         containerWidth = 1920,
-        containerHeight = 800,
-        bitmapWidth = 960,
-        bitmapHeightPx = 108,
+        containerHeight = 1080,
+        bitmapWidth = 360,
+        bitmapHeightPx = 48,
         position = 0.25f,
         positionAnchor = Cue.ANCHOR_TYPE_START,
-        line = 0.90f,
+        line = 0.85f,
         lineType = Cue.LINE_TYPE_FRACTION,
         lineAnchor = Cue.ANCHOR_TYPE_START,
-        size = 0.5f,
-        cueBitmapHeight = 0.1f,
+        size = 360f / 720f,
+        cueBitmapHeight = 48f / 480f,
     )!!
-    assertEquals(960, scope.width)
-    assertEquals("preserves natural bitmap height instead of squashing to 80px", 108, scope.height)
-    assertTrue("clamped inside viewport bottom", scope.bottom <= 800)
-    assertTrue("clamped inside viewport top", scope.top >= 0)
+    assertEquals(960, ntscDvd.width)
+    assertEquals("NTSC 720x480 fractional height scales to 10% of 1080p without stretching", 108, ntscDvd.height)
+
+    val palDvb = PorticoMedia3BitmapSubtitles.computeCueRect(
+        containerWidth = 1920,
+        containerHeight = 1080,
+        bitmapWidth = 360,
+        bitmapHeightPx = 58,
+        position = 0.25f,
+        positionAnchor = Cue.ANCHOR_TYPE_START,
+        line = 0.85f,
+        lineType = Cue.LINE_TYPE_FRACTION,
+        lineAnchor = Cue.ANCHOR_TYPE_START,
+        size = 360f / 720f,
+        cueBitmapHeight = 58f / 576f,
+    )!!
+    assertEquals(960, palDvb.width)
+    assertEquals("PAL 720x576 fractional height scales to ~10.1% of 1080p without stretching", 109, palDvb.height)
+    assertTrue("clamped inside viewport bottom", palDvb.bottom <= 1080)
+    assertTrue("clamped inside viewport top", palDvb.top >= 0)
 
     // Bottom HUD inset lifts bottom-half cues, leaves top-half cues alone
     val lifted = PorticoMedia3BitmapSubtitles.computeCueRect(

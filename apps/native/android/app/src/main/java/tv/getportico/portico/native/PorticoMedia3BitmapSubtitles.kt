@@ -24,7 +24,10 @@ import java.util.Locale
  */
 internal object PorticoMedia3BitmapSubtitles {
   val BITMAP_RENDERING_KINDS: Set<String> = setOf("pgs", "vobsub", "dvb")
-  val CAPABILITY_RENDERING_KINDS: List<String> = listOf("text", "pgs", "vobsub", "dvb")
+  // Keep advertised capabilities strictly at ["text"] until server-next's SubtitleNeedsBurnIn
+  // distinguishes embedded-only bitmap rendering (direct-play MKV & DVB-in-TS) from beside-stream
+  // HLS / .m2ts / .vob delivery; the embedded PGS/VobSub/DVB renderer stays active whenever delivered.
+  val CAPABILITY_RENDERING_KINDS: List<String> = listOf("text")
 
   data class Request(
     val kind: String,
@@ -248,21 +251,6 @@ internal object PorticoMedia3BitmapSubtitles {
       Math.round(containerHeight * cueBitmapHeight)
     } else {
       Math.round(drawW / aspect)
-    }
-
-    // Guard against severe vertical/horizontal squashing (e.g. 16:9 PGS plane over 2.39:1 cropped video).
-    if (drawW > 0 && drawH > 0) {
-      val renderedAspect = drawW.toFloat() / drawH.toFloat()
-      val distortion = if (renderedAspect > aspect) renderedAspect / aspect else aspect / renderedAspect
-      if (distortion > 1.15f) {
-        val fitH = Math.round(drawW / aspect)
-        if (fitH <= containerHeight) {
-          drawH = fitH
-        } else {
-          drawH = containerHeight
-          drawW = Math.round(drawH * aspect)
-        }
-      }
     }
 
     drawW = drawW.coerceIn(1, containerWidth)

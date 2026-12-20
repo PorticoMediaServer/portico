@@ -108,9 +108,9 @@ const boxFacts = {
 } as const;
 const box = {television: true, pad: false, family: 'androidtv', osVersion: '14'} as const;
 
-test('the Android platform player declares native text and bitmap subtitle rendering (pgs, vobsub, dvb)', () => {
+test('the Android platform player keeps subtitleRendering honest at text while mpv advertises bitmap/ASS', () => {
   const d = deviceCapabilityDocument({setting: 'automatic', native: boxFacts as never, mpv: stick, mpvAvailable: true, appVersion: '0.1.0', device: box});
-  assert.deepEqual([...d.engines.native.subtitleRendering!], ['text', 'pgs', 'vobsub', 'dvb']);
+  assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
   assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.deepEqual([...d.engines.mpv!.subtitleRendering!], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
   // BUG-086: Android portico-mpv builds FFmpeg with --disable-muxers and --disable-decoder=eac3,truehd,mlp,dca,
