@@ -43,7 +43,8 @@ Search existing issues and open PRs before starting something new. A comment wit
 - **Link the issue** it fixes, or add a quick note explaining why the fix is obvious.
 - **Show that it works.** Explain how you reproduced the problem, how you tested the fix, and what you saw before and after. "Tests pass" isn't enough on its own.
 - **UI changes need visuals.** Upload before-and-after screenshots directly to the PR (or a short recording for motion/timing, and show focus movement for TV changes). Don't commit screenshots to the repository.
-- **Follow the [engineering rules](docs/ENGINEERING-RULES.md).**
+- **Follow the [engineering rules](docs/ENGINEERING-RULES.md) and [agent/contributor conventions](AGENTS.md).**
+- **Record major tradeoffs in ADRs.** Architectural decisions belong in [docs/decisions/](docs/decisions/), not as inline appeals to authority in comments.
 - **AI-assisted code is fine.** Just note which tool or model helped, and remember that you're still responsible for reading, testing, and standing behind every line in the PR. Also keep AI author/co-author trailers out of git commits (CI checks this).
 - **Third-party code.** Call out any copied third-party code and its license.
 - **File size limits.** CI warns on tracked files over 1 MiB, fails over 50 MiB, and rejects compiled binaries at any size.
@@ -93,3 +94,4 @@ The MIT license covers the source code only — not the Portico name, wordmark, 
 - **Bugs:** [Issues](https://github.com/PorticoMediaServer/portico/issues)
 - **Feature ideas and questions:** [Discussions](https://github.com/PorticoMediaServer/portico/discussions)
 - **Security problems:** privately, per [SECURITY.md](SECURITY.md)
+- **Community standards:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

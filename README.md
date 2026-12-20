@@ -79,7 +79,7 @@ Owners can create API keys, and members can create personal tokens where the own
 
 Portico is an opinionated project with a high bar for design and product feel, maintained by one person right now. Bug fixes, platform fixes, and well-scoped improvements are genuinely welcome — just check in via [Issues](https://github.com/PorticoMediaServer/portico/issues) or [Discussions](https://github.com/PorticoMediaServer/portico/discussions) before spending hours on a big feature or UI change.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request. Contributors and coding agents should also follow [AGENTS.md](AGENTS.md) and [docs/ENGINEERING-RULES.md](docs/ENGINEERING-RULES.md).
 
 ## Support, security, license, and trademarks
 
