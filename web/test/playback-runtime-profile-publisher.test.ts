@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {keepBrowserProfilePublished} from '../src/platform/playback/client-profile.ts';
+import {browserTonemapsHdr, keepBrowserProfilePublished} from '../src/platform/playback/client-profile.ts';
 import {installPlaybackEnvironment} from '../src/platform/playback/environment.ts';
 import {webDeclaredProfile} from '../../packages/client-core/src/client-profile.ts';
 
@@ -48,4 +48,15 @@ test('a native capability read resolved after publisher disposal cannot stamp a 
   t.after(()=>{stop();undo();if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete (globalThis as any).window;if(originalDevices)Object.defineProperty(navigator,'mediaDevices',originalDevices);else delete (navigator as any).mediaDevices;});
   await new Promise(setImmediate);stop();answer(webDeclaredProfile({app:'too-late-native'}));for(let i=0;i<5;i++)await new Promise(setImmediate);
   assert.equal(sent.length,0);
+});
+
+test('W-7: browserTonemapsHdr excludes Linux WebKitGTK and non-macOS Blink', () => {
+  assert.equal(browserTonemapsHdr({engine: 'webkit', os: 'macos'}), true);
+  assert.equal(browserTonemapsHdr({engine: 'webkit', os: 'ios'}), true);
+  assert.equal(browserTonemapsHdr({engine: 'webkit', os: 'linux'}), false);
+  assert.equal(browserTonemapsHdr({engine: 'webkit', os: ''}), false);
+  assert.equal(browserTonemapsHdr({engine: 'blink', os: 'macos'}), true);
+  assert.equal(browserTonemapsHdr({engine: 'blink', os: 'windows'}), false);
+  assert.equal(browserTonemapsHdr({engine: 'blink', os: 'linux'}), false);
+  assert.equal(browserTonemapsHdr({engine: 'gecko', os: 'macos'}), false);
 });

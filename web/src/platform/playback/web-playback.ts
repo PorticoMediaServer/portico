@@ -317,6 +317,9 @@ export class WebPlayback implements PlaybackAdapter {
   private corrected?: number;
   /** A stall of a converted stream is reported as waiting for its next piece, until it plays. */
   private preparingStall = false;
+  /** Bounds `stream_gone` automatic session recovery to at most 1× per item/playback run. */
+  private streamGoneRecovering = false;
+  private streamGoneRecoveredKey?: string;
   private appliedIntent?: 'playing' | 'paused';
   /** The port holds a presentation the service loaded itself; the controller is told by `observe`. */
   private direct = false;
@@ -380,6 +383,8 @@ export class WebPlayback implements PlaybackAdapter {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.streamGoneRecovering = false;
+    this.streamGoneRecoveredKey = undefined;
     this.startRegistration?.dispose();
     for (const off of this.offs.splice(0)) off();
     this.endRender();
@@ -524,6 +529,7 @@ export class WebPlayback implements PlaybackAdapter {
     this.appliedIntent = undefined;
     this.direct = false;
     this.asked = undefined;
+    if (!this.streamGoneRecovering) this.streamGoneRecoveredKey = undefined;
   }
 
   // ── Facts from the element ──────────────────────────────────────────────
@@ -549,7 +555,7 @@ export class WebPlayback implements PlaybackAdapter {
           this.suspendForRoute();
           return;
         }
-        this.engineError(service, intent, e.code, e.detail ?? '');
+        this.engineError(service, snapshot, e.code, e.detail ?? '', o.positionMs);
         return;
       case 'seeked':
         service.ready(intent);
@@ -589,17 +595,50 @@ export class WebPlayback implements PlaybackAdapter {
     return false;
   }
 
-  private engineError(service: PlaybackService, intent: number, code: string, detail: string) {
+  private engineError(service: PlaybackService, snapshot: PlaybackSnapshot, code: string, detail: string, positionMs: number) {
+    const intent = snapshot.intentId;
     switch (code) {
-      case 'stream_gone': service.fail(intent, failure.streamGone); return;
+      case 'stream_gone': {
+        const session = snapshot.session;
+        const itemKey = snapshot.itemId ?? session?.id;
+        if (this.streamGoneRecovering && itemKey && this.streamGoneRecoveredKey === itemKey) return;
+        if (session && itemKey && !snapshot.channel && this.lease && ['starting', 'ready'].includes(snapshot.phase) && this.streamGoneRecoveredKey !== itemKey) {
+          void this.recoverStreamGone(service, intent, session.id, positionMs, itemKey);
+          return;
+        }
+        service.fail(intent, failure.streamGone);
+        return;
+      }
       case 'network_error': service.fail(intent, failure.unreachable); return;
       case 'engine_unavailable': service.fail(intent, failure.engineUnavailable); return;
       case 'unsupported': service.fail(intent, failure.noStreaming); return;
       // The engine cannot play what it was given. That is not yet the viewer's problem: the
       // server is told which route failed, and the title comes back through the next one up.
-      case 'decode_error': case 'source_not_supported': case 'engine_error':
+      case 'decode_error': case 'source_not_supported': case 'stalled_without_data': case 'engine_error':
         service.engineFailed(intent, code as PlayerFailureCode, detail, failure.cannotPlay); return;
       default: service.engineFailed(intent, 'engine_error', detail, failure.cannotPlay);
+    }
+  }
+
+  /** Attempt 1× clean session restart at the current position when a stream/grant expires (401/403/404/410). */
+  private async recoverStreamGone(service: PlaybackService, intent: number, sessionId: string, positionMs: number, itemKey: string) {
+    this.streamGoneRecovering = true;
+    this.streamGoneRecoveredKey = itemKey;
+    service.recovering(intent, true);
+    let recovered = false;
+    try {
+      recovered = await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
+    } finally {
+      this.streamGoneRecovering = false;
+      if (!this.disposed && this.service === service) {
+        const now = service.getSnapshot();
+        service.recovering(now.intentId, false);
+      }
+    }
+    if (this.disposed || this.service !== service) return;
+    const now = service.getSnapshot();
+    if (!recovered && now.intentId === intent && now.session?.id === sessionId && now.phase !== 'error' && now.phase !== 'ended') {
+      service.fail(intent, failure.streamGone);
     }
   }
 

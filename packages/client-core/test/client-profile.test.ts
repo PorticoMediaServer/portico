@@ -49,6 +49,7 @@ test('the Roku document declares what its models take, per VIDEO.md VC-5b',()=>{
  const dv=rokuDeclaredProfile({dolbyVision:true});
  assert.deepEqual(dv.engines.native.video!.find(v=>v.codec==='hevc')!.dolbyVisionProfiles,[5]);
  assert.deepEqual(dv.engines.native.video!.find(v=>v.codec==='h264')!.dolbyVisionProfiles,[9]);
+ assert.deepEqual(dv.engines.native.video!.find(v=>v.codec==='h264')!.bitDepths,[8],'Roku never declares 10-bit H.264');
  assert.ok(dv.engines.native.video!.find(v=>v.codec==='hevc')!.codecTags!.includes('dvh1'));
  assert.ok(dv.display.dynamicRanges!.includes('dolby_vision'));
  // HDR10+ arrives on AV1, and only on the models that decode AV1.
@@ -296,11 +297,127 @@ test('Dolby Vision requires the exact runtime report and HDR display; MIME/base 
 });
 
 
-test('explicit runtime operating-point denial is not replaced with a fabricated 1080p ceiling',async()=>{
+test('explicit runtime operating-point denial drops optional codecs but preserves the H.264 720p30 floor',async()=>{
  const d=await probeWebProfile({canPlayType:()=> 'probably',mediaSourceSupports:()=>true,decodingInfo:async()=>({supported:false,smooth:false,powerEfficient:false})});
- assert.deepEqual(d.engines.native.video,[]);
+ assert.deepEqual(d.engines.native.video!.map(v=>v.codec),['h264'],'H.264 is never dropped; HEVC/AV1/VP9 are');
+ const h264=d.engines.native.video![0]!;
+ assert.deepEqual(h264.bitDepths,[8]);
+ assert.equal(h264.maxWidth,1280);
+ assert.equal(h264.maxHeight,720);
+ assert.equal(h264.maxFrameRate,30);
+ assert.equal(h264.evidence,'declared');
+ assert.deepEqual(h264.limits,[{bitDepths:[8],maxWidth:1280,maxHeight:720,maxFrameRate:30}]);
  assert.equal(d.engines.native.audio!.find(a=>a.codec==='eac3')!.objectAudio,undefined,'codec support alone is not Atmos evidence');
  assert.equal(capabilityDocumentProblem(d),null);
+});
+
+test('iPhone Safari nativeHlsPolicy first ignores ManagedMediaSource for HLS and excludes Opus from hls_fmp4',async()=>{
+ const transportsAsked:string[]=[];
+ const d=await probeWebProfile({
+  nativeHlsPolicy:'first',
+  canPlayType:type=>/mpegurl|avc1\.64|hvc1|mp4a|ac-3|ec-3|audio\/mp4; codecs="opus"/.test(type)?'probably':'',
+  // ManagedMediaSource accepts Opus and VP9, but nativeHlsPolicy:'first' plays HLS natively.
+  mediaSourceSupports:type=>/avc1\.64|hvc1|vp09|mp4a|opus/.test(type),
+  decodingInfo:async(_q,type)=>{transportsAsked.push(type!);return {supported:true,smooth:true,powerEfficient:true};},
+  identity:{platform:'web',os:'ios',platformVersion:'webkit'},
+ });
+ const p=d.engines.native;
+ assert.equal(capabilityDocumentProblem(d),null);
+ assert.equal(p.video!.some(v=>v.codec==='vp9'),false,'MMS-only VP9 is not advertised under nativeHlsPolicy first');
+ const fmp4=p.transports!.find(t=>t.transport==='hls_fmp4')!;
+ assert.ok(fmp4.video!.includes('h264')&&fmp4.video!.includes('hevc'));
+ assert.equal(fmp4.audio!.includes('opus'),false,'iOS native HLS never advertises Opus in fMP4');
+ assert.ok(transportsAsked.every(t=>t==='file'),'native-first probes file decodingInfo, not media-source');
+});
+
+test('Chromium nativeHlsPolicy never ignores canPlayType(m3u8) for HLS transports',async()=>{
+ const d=await probeWebProfile({
+  nativeHlsPolicy:'never',
+  canPlayType:type=>/mpegurl|avc1\.64|hvc1|mp4a|ac-3|ec-3/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|mp4a/.test(type),
+  decodingInfo:async()=>({supported:true,smooth:true,powerEfficient:true}),
+  identity:{platform:'web',os:'android',platformVersion:'blink'},
+ });
+ const p=d.engines.native;
+ assert.equal(capabilityDocumentProblem(d),null);
+ assert.equal(p.transports!.find(t=>t.transport==='hls_fmp4')!.video!.includes('hevc'),false,'native-only HEVC is never inherited into hls.js fMP4');
+ assert.equal(p.transports!.find(t=>t.transport==='hls_ts')!.audio!.includes('ac3'),false,'native-only AC-3 is never inherited into hls.js TS');
+ assert.equal(p.transports!.find(t=>t.transport==='hls_ts')!.audio!.includes('eac3'),false);
+});
+
+test('above-1080p operating points require powerEfficient decode; software smooth caps at 1080p',async()=>{
+ const d=await probeWebProfile(chromeLike({
+  decodingInfo:async q=>({supported:!/hvc1|dvh1/.test(q.contentType)&&q.transferFunction===undefined,smooth:true,powerEfficient:q.width<=1920&&q.height<=1080}),
+ }));
+ for(const codec of ['h264','av1','vp9']){
+  const entry=d.engines.native.video!.find(v=>v.codec===codec)!;
+  assert.equal(entry.maxWidth,1920,codec);
+  assert.equal(entry.maxHeight,1080,codec);
+  assert.equal(entry.maxFrameRate,60,codec);
+ }
+});
+
+test('hanging decodingInfo hits a single overall probe deadline and stops asking',async()=>{
+ let calls=0;
+ const started=Date.now();
+ const d=await probeWebProfile({
+  canPlayType:type=>/avc1\.64|hvc1|av01|vp09|mp4a/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|hvc1|av01|vp09|mp4a/.test(type),
+  decodingInfo:()=>{calls++;return new Promise(()=>{});},
+  probeTimeoutMs:40,
+ });
+ assert.ok(Date.now()-started<500,'overall deadline bounds hanging probes');
+ assert.equal(calls,1,'stops asking after the first timeout');
+ assert.ok(d.engines.native.video!.some(v=>v.codec==='h264'));
+ assert.equal(capabilityDocumentProblem(d),null);
+});
+
+test('Firefox (Gecko) never advertises 10-bit H.264 even when canPlayType accepts avc1.6e0028',async()=>{
+ for(const identity of [{engine:'gecko',os:'windows'},{platformVersion:'gecko',os:'windows'},{platform:'firefox',os:'linux'}]){
+  const d=await probeWebProfile({
+   identity,
+   canPlayType:type=>/avc1\.64|avc1\.6e|mp4a/.test(type)?'probably':'',
+   mediaSourceSupports:type=>/avc1\.64|avc1\.6e|mp4a/.test(type),
+   decodingInfo:async()=>({supported:true,smooth:true,powerEfficient:true}),
+  });
+  assert.deepEqual(d.engines.native.video!.find(v=>v.codec==='h264')!.bitDepths,[8],JSON.stringify(identity));
+ }
+});
+
+test('audio channel claims stay declared unless probed via audioDecodingInfo',async()=>{
+ const unprobed=await probeWebProfile(chromeLike());
+ for(const a of unprobed.engines.native.audio!)assert.equal(a.evidence,'declared',`${a.codec} without channel probe is declared`);
+ const probed=await probeWebProfile({
+  canPlayType:type=>/avc1\.64|mp4a|ec-3/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|mp4a|ec-3/.test(type),
+  audioDecodingInfo:async q=>({
+   supported:q.contentType.includes('ec-3')?Number(q.channels)<=6:Number(q.channels)<=2,
+   smooth:true,powerEfficient:true,
+  }),
+ });
+ const aac=probed.engines.native.audio!.find(a=>a.codec==='aac')!;
+ const eac3=probed.engines.native.audio!.find(a=>a.codec==='eac3')!;
+ assert.equal(aac.maxChannels,2);assert.equal(aac.evidence,'probed');
+ assert.equal(eac3.maxChannels,6);assert.equal(eac3.evidence,'probed');
+});
+
+test('AV1 4K60 uses level 5.1, 4K PQ HDR uses uhdTenBit, and MP3 in hls_fmp4 requires MP4 MIME',async()=>{
+ const askedVideo:{contentType:string;width:number;framerate:number;transferFunction?:string}[]=[];
+ const d=await probeWebProfile({
+  canPlayType:type=>/avc1\.64|av01|vp09|mp4a\.40|audio\/mpeg/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|av01|vp09|mp4a\.40|audio\/mpeg/.test(type),
+  matchMedia:q=>/dynamic-range: high/.test(q),
+  decodingInfo:async q=>{askedVideo.push({contentType:q.contentType,width:q.width,framerate:q.framerate,transferFunction:q.transferFunction});return {supported:true,smooth:q.width<=3840,powerEfficient:true};},
+ });
+ assert.ok(askedVideo.some(q=>q.width===3840&&q.framerate===60&&q.contentType.includes('av01.0.13M.08')),'AV1 4K60 uses level 5.1');
+ assert.ok(askedVideo.some(q=>q.transferFunction==='pq'&&q.width===3840&&q.contentType.includes('vp09.02.51.10')),'VP9 4K PQ uses level 5.1 uhdTenBit');
+ assert.ok(askedVideo.some(q=>q.transferFunction==='pq'&&q.width===3840&&q.contentType.includes('av01.0.13M.10')),'AV1 4K PQ uses level 5.1 uhdTenBit');
+ assert.equal(d.engines.native.transports!.find(t=>t.transport==='hls_fmp4')!.audio!.includes('mp3'),false,'audio/mpeg alone does not grant MP3 in fMP4');
+ const withMp4Mp3=await probeWebProfile({
+  canPlayType:type=>/avc1\.64|mp4a\.40|audio\/mpeg/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|mp4a\.40|audio\/mp4; codecs="mp3"/.test(type),
+ });
+ assert.equal(withMp4Mp3.engines.native.transports!.find(t=>t.transport==='hls_fmp4')!.audio!.includes('mp3'),true,'explicit MP4 MP3 grants MP3 in fMP4');
 });
 
 
