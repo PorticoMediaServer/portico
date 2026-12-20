@@ -1377,9 +1377,9 @@ export class HlsSource {
         if (!current()) return undefined;
       }
       if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
-        // Under high-bitrate (>17 Mbps) pressure where 30s behind + 30s ahead exceeds 128 MiB,
-        // tighten behind-playhead retention to 4s before sealing cohorts.
-        await this.evictPlayedPrefix(generation, 4);
+        // Under high-bitrate pressure where 30s behind + 30s ahead exceeds 128 MiB,
+        // tighten behind-playhead retention to 18s before sealing cohorts.
+        await this.evictPlayedPrefix(generation, 18);
         this.assertCurrent(generation);
         if (!current()) return undefined;
       }
