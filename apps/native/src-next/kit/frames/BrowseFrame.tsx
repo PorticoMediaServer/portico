@@ -174,8 +174,13 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
     : <ScrollView style={{flex: 1}} scrollEnabled={form === 'tv' ? false : !loading} contentContainerStyle={[pinnedPadding, {paddingBottom: pinnedBottom ?? frame.bottomClear}]}>{inlineTop}{rows}</ScrollView>;
   const tabsUpGuide = form === 'tv' && Platform.OS === 'ios' && !toolbar && !grid && header?.tabs?.region && header.tabs.value !== undefined
     ? <TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/> : null;
+  // On Android TV pinned-stage pages, trap vertical focus searches inside the rows viewport so
+  // Down from any Home/Discover shelf can never escape sideways into the full-height TVRail guide.
+  // Keep Up untrapped when a BrowseHeader (e.g. Library Discover tabs) sits above the rows viewport.
   const rowsViewport = pinnedStage
-    ? <View testID={testID ? `${testID}-rows-viewport` : undefined} onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</View>
+    ? Platform.OS === 'android'
+      ? <TVFocusGuideView testID={testID ? `${testID}-rows-viewport` : undefined} trapFocusUp={!header} trapFocusDown onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</TVFocusGuideView>
+      : <View testID={testID ? `${testID}-rows-viewport` : undefined} onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</View>
     : tabsUpGuide ? <View style={{flex: 1}}>{body}{tabsUpGuide}</View> : body;
   const page = <View style={{flex: 1}}>
     {backdrop}

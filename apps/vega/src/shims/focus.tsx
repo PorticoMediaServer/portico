@@ -48,15 +48,52 @@ type WrappedFocusNode = FocusNode & {[RAW_REQUEST_TV_FOCUS]?: (() => void) | nul
 const MAX_STALE_FOCUSABLE_TAGS = 512;
 const liveFocusableTags = new Set<number>();
 const staleFocusableTags = new Set<number>();
+const detachedFocusableTags = new Set<number>();
+const committedFocusableTags = new Set<number>();
+const pendingFocusCommitWaiters = new Map<number, Set<() => void>>();
 
 /** Records a mounted, reachable Kepler focusable tag so focus recovery distinguishes live views from dangling RenderObjects. */
 export function noteFocusableTagLive(tag: number | null): void {
   if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
   staleFocusableTags.delete(tag);
+  detachedFocusableTags.delete(tag);
   liveFocusableTags.add(tag);
 }
 
-/** Records a detached or unfocusable Kepler tag so Volta's stale `getFocused()` can be blurred and reclaimed. */
+/** Records a reachable tag whose Fabric layout has committed in Volta, flushing any waiting focus claims. */
+export function noteFocusableTagCommitted(tag: number | null): void {
+  if (tag === null || !Number.isInteger(tag) || tag <= 0 || detachedFocusableTags.has(tag)) return;
+  const first = !committedFocusableTags.has(tag);
+  committedFocusableTags.add(tag);
+  if (first) {
+    const waiters = pendingFocusCommitWaiters.get(tag);
+    if (waiters) {
+      pendingFocusCommitWaiters.delete(tag);
+      for (const retry of [...waiters]) retry();
+    }
+  }
+}
+
+/** Subscribes a focus request to fire once `tag` finishes its native Fabric layout commit in Volta. */
+export function awaitFocusableTagCommit(tag: number, onCommit: () => void): () => void {
+  if (!Number.isInteger(tag) || tag <= 0 || committedFocusableTags.has(tag) || detachedFocusableTags.has(tag)) {
+    return () => {};
+  }
+  let waiters = pendingFocusCommitWaiters.get(tag);
+  if (!waiters) {
+    waiters = new Set();
+    pendingFocusCommitWaiters.set(tag, waiters);
+  }
+  waiters.add(onCommit);
+  return () => {
+    const current = pendingFocusCommitWaiters.get(tag);
+    if (!current) return;
+    current.delete(onCommit);
+    if (current.size === 0) pendingFocusCommitWaiters.delete(tag);
+  };
+}
+
+/** Records a still-mounted but unreachable/unfocusable Kepler tag so Volta's stale `getFocused()` can be blurred and reclaimed. */
 export function noteFocusableTagStale(tag: number | null): void {
   if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
   liveFocusableTags.delete(tag);
@@ -68,17 +105,40 @@ export function noteFocusableTagStale(tag: number | null): void {
   }
 }
 
+/** Records an already-unmounted/detached Kepler tag. Volta rejects `FocusManager.blur(detachedTag)`
+ *  with `invalid tag`, so recovery must reclaim focus directly onto a live tag instead of calling blur. */
+export function noteFocusableTagDetached(tag: number | null): void {
+  if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
+  noteFocusableTagStale(tag);
+  committedFocusableTags.delete(tag);
+  pendingFocusCommitWaiters.delete(tag);
+  detachedFocusableTags.delete(tag);
+  detachedFocusableTags.add(tag);
+  if (detachedFocusableTags.size > MAX_STALE_FOCUSABLE_TAGS) {
+    const oldest = detachedFocusableTags.values().next().value;
+    if (oldest !== undefined) detachedFocusableTags.delete(oldest);
+  }
+}
+
+/** Returns true when `tag` was already unmounted/detached from Fabric. */
+export function isDetachedFocusableTag(tag: number | undefined): boolean {
+  return tag !== undefined && detachedFocusableTags.has(tag);
+}
+
 /** Returns true when a native tag returned by `FocusManager.getFocused()` is detached, unfocusable, or absent from live mounted Pressables. */
 export function isStaleFocusableTag(tag: number | undefined): boolean {
   if (tag === undefined) return false;
-  if (staleFocusableTags.has(tag)) return true;
+  if (detachedFocusableTags.has(tag) || staleFocusableTags.has(tag)) return true;
   return liveFocusableTags.size > 0 && !liveFocusableTags.has(tag);
 }
 
-/** Resets live/stale focusable tag sets (for deterministic unit tests). */
+/** Resets live/stale/detached/committed focusable tag sets (for deterministic unit tests). */
 export function resetFocusableTagTracking(): void {
   liveFocusableTags.clear();
   staleFocusableTags.clear();
+  detachedFocusableTags.clear();
+  committedFocusableTags.clear();
+  pendingFocusCommitWaiters.clear();
 }
 
 export function markRawRequestTVFocus(node: unknown, own: (() => void) | undefined): void {
@@ -175,13 +235,13 @@ export function blurHostIfFocused(
   manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
 ): void {
   const tag = resolveKeplerTag(node);
-  if (tag === null || typeof manager?.getFocused !== 'function' || typeof manager?.blur !== 'function') return;
+  if (tag === null || isDetachedFocusableTag(tag) || typeof manager?.getFocused !== 'function' || typeof manager?.blur !== 'function') return;
   try {
     if (manager.getFocused() === tag) manager.blur(tag);
   } catch { /* focus manager unavailable or view already gone */ }
 }
 
-const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260, 500];
+const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260, 500, 850];
 let cancelPendingFocusConfirm: (() => void) | undefined;
 
 function cancelFocusConfirm(): void {
@@ -196,7 +256,11 @@ function invokeHostFocus(node: unknown, fallbackRequest?: () => void, manager: K
   if (tag !== null && typeof manager?.getFocused === 'function' && typeof manager?.blur === 'function') {
     try {
       const current = manager.getFocused();
-      if (current !== undefined && current !== tag && isStaleFocusableTag(current)) manager.blur(current);
+      // Only blur still-mounted stale tags; calling blur on an already-detached tag is a no-op
+      // that logs `FocusManager::blur called with invalid tag` while `focus(liveTag)` replaces it.
+      if (current !== undefined && current !== tag && isStaleFocusableTag(current) && !isDetachedFocusableTag(current)) {
+        manager.blur(current);
+      }
     } catch { /* ignore stale blur failure */ }
   }
   if (tag !== null && typeof manager?.focus === 'function') {
@@ -224,8 +288,9 @@ export function focusHost(node: unknown, fallbackRequest?: () => void, manager: 
 
 /**
  * Moves native focus to `node` and confirms via `FocusManager.getFocused()` with bounded retries
- * when Volta has not yet committed `focusable: false -> true` (e.g., player controls rising or a
- * `CoveredLayer` uncovering after Back). Stops immediately once focus lands or a newer request runs.
+ * (plus immediate wake-up once Fabric commits `node`'s layout in Volta) when Volta has not yet
+ * committed `focusable: false -> true` (e.g., player controls rising or a `CoveredLayer` uncovering
+ * after Back). Stops immediately once focus lands or a newer request runs.
  */
 export function focusHostWithRetry(
   node: unknown,
@@ -235,32 +300,40 @@ export function focusHostWithRetry(
   isAlive: () => boolean = () => true,
 ): () => void {
   cancelFocusConfirm();
+  const initialTag = resolveKeplerTag(node);
   const tag = invokeHostFocus(node, fallbackRequest, manager);
   if (tag === null || typeof manager?.getFocused !== 'function' || delays.length === 0) return () => {};
   try { if (manager.getFocused() === tag) return () => {}; } catch { return () => {}; }
   let stopped = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let unsubCommit: (() => void) | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    unsubCommit?.();
+    unsubCommit = undefined;
     for (const timer of timers) clearTimeout(timer);
     if (cancelPendingFocusConfirm === stop) cancelPendingFocusConfirm = undefined;
   };
+  const attempt = () => {
+    if (stopped) return;
+    if (!isAlive()) { stop(); return; }
+    let focusedTag: number | undefined;
+    try { focusedTag = manager.getFocused?.(); } catch { stop(); return; }
+    if (focusedTag === tag) { stop(); return; }
+    if (focusedTag !== undefined && !isStaleFocusableTag(focusedTag) && holderLive()) {
+      const holderTag = resolveKeplerTag(holder?.node());
+      if (holderTag !== null && holderTag === focusedTag) { stop(); return; }
+    }
+    invokeHostFocus(node, fallbackRequest, manager);
+    try { if (manager.getFocused?.() === tag) stop(); } catch { /* ignore */ }
+  };
   cancelPendingFocusConfirm = stop;
+  if (initialTag !== null && !committedFocusableTags.has(initialTag) && !detachedFocusableTags.has(initialTag)) {
+    unsubCommit = awaitFocusableTagCommit(initialTag, attempt);
+  }
   for (const delay of delays) {
-    const timer = setTimeout(() => {
-      if (stopped) return;
-      if (!isAlive()) { stop(); return; }
-      let focusedTag: number | undefined;
-      try { focusedTag = manager.getFocused?.(); } catch { stop(); return; }
-      if (focusedTag === tag) { stop(); return; }
-      if (focusedTag !== undefined && !isStaleFocusableTag(focusedTag) && holderLive()) {
-        const holderTag = resolveKeplerTag(holder?.node());
-        if (holderTag !== null && holderTag === focusedTag) { stop(); return; }
-      }
-      invokeHostFocus(node, fallbackRequest, manager);
-      try { if (manager.getFocused?.() === tag) stop(); } catch { /* ignore */ }
-    }, delay);
+    const timer = setTimeout(attempt, delay);
     (timer as {unref?: () => void}).unref?.();
     timers.push(timer);
   }
@@ -304,6 +377,16 @@ export const focusHolder = (): Member | null => holder;
 
 const holderLive = (): boolean => !!holder && holder.open && holder.live && !!holder.node();
 
+function isNativeFocusStale(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): boolean {
+  if (typeof manager?.getFocused !== 'function') return false;
+  try {
+    const focused = manager.getFocused();
+    return focused !== undefined && isStaleFocusableTag(focused);
+  } catch {
+    return false;
+  }
+}
+
 /** Picks the best currently reachable mounted member when native focus is nowhere. */
 function bestLiveMember(): Member | undefined {
   for (const member of liveMembers) {
@@ -335,7 +418,9 @@ export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = k
   }
   const stale = focused !== undefined && isStaleFocusableTag(focused);
   if (focused !== undefined && !stale) return false;
-  if (focused !== undefined && typeof manager.blur === 'function') {
+  // Never call `FocusManager.blur(tag)` on an already-detached tag: Volta rejects it with
+  // `invalid tag` while still holding the dangling RenderObject; focus(liveTag) replaces it cleanly.
+  if (focused !== undefined && !isDetachedFocusableTag(focused) && typeof manager.blur === 'function') {
     try { manager.blur(focused); } catch { /* dangling view may already be gone */ }
   }
   hold(null);
@@ -559,11 +644,11 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     // Anything already holding focus stays where it is. A landing inside this region is the
     // viewer's or the native guide's, and there is no window in which it is "put right": that
     // window was a second manager, and it could take a valid in-region landing away.
-    if (holderLive()) return;
+    if (holderLive() && !isNativeFocusStale()) return;
     const intended = chosen();
     // No reachable control mounted yet: wait for the first member to join and claim focus.
     if (!intended) return;
-    const settled = () => holderLive();
+    const settled = () => holderLive() && !isNativeFocusStale();
     // Ask with bounded retries while focus is nowhere (e.g., while a Modal closes or layout settles);
     // seekFocus stops immediately via `watchers` as soon as any control takes focus.
     seeking.current = seekFocus(chosen, settled, FRONT_FOCUS_TRIES, () => { seeking.current = undefined; });

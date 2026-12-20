@@ -3,7 +3,7 @@ import {View, type ViewProps} from 'react-native';
 import Animated, {cancelAnimation, useAnimatedStyle, useSharedValue, withTiming, type EntryExitAnimationFunction, type LayoutAnimationFunction} from 'react-native-reanimated';
 import {useMotion} from '../useMotion';
 
-type MotionItemProps = ViewProps & {mode?: 'row' | 'section'; enter?: boolean; exit?: boolean};
+type MotionItemProps = ViewProps & {mode?: 'row' | 'section'; enter?: boolean; exit?: boolean; staticLayout?: boolean};
 
 function AnimatedMotionItem({mode = 'row', enter: animateEnter = true, exit: animateExit = true, style, motion, ...props}: MotionItemProps & {motion: ReturnType<typeof useMotion>}) {
   const x = useSharedValue(0), y = useSharedValue(0);
@@ -42,8 +42,8 @@ function AnimatedMotionItem({mode = 'row', enter: animateEnter = true, exit: ani
 /** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once.
  * `exit` is opt-out for windowed rows where unmounting on scroll or page tear-down must not hold zombie views.
  * On `motion.lite` (Vega / low-RAM Fire TV), renders a plain View with zero Reanimated shared values or worklets. */
-export function MotionItem({mode = 'row', enter = true, exit = true, style, ...props}: MotionItemProps) {
+export function MotionItem({mode = 'row', enter = true, exit = true, staticLayout = false, style, ...props}: MotionItemProps) {
   const motion = useMotion();
-  if (motion.lite) return <View {...props} style={style} />;
+  if (motion.lite || staticLayout) return <View collapsable={false} {...props} style={style} />;
   return <AnimatedMotionItem {...props} mode={mode} enter={enter} exit={exit} style={style} motion={motion} />;
 }

@@ -122,7 +122,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
     return () => {registry.attachRegion(id, null, registrationOwner); release();};
   }, [id, native, registry]);
   if (isTV && !id.trim()) throw new Error('A TV focus region requires a stable caller identity.');
-  const ownsFocus = registry.isRegionActive(id);
+  const ownsFocus = registry.isRegionActive(id) || (!!entryRegion && (registry.hasActiveDescendant?.(id) ?? false));
   useLayoutEffect(() => {onFocusChange?.(ownsFocus);}, [ownsFocus, onFocusChange]);
   // Native destinations prop is only passed when non-empty and unfocused (never `[]`, which can trap focus on tvOS).
   const liveDestinations = enabled && !ownsFocus && destinations && destinations.length > 0 ? destinations : undefined;
@@ -159,10 +159,12 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
       sentDestination.current = undefined;
       return;
     }
-    // On Kepler, `setDestinations` updates React state inside the TVFocusGuideView shim; while a
-    // memory region already owns focus, intra-region moves do not need to re-render the guide tree.
-    // Once focus leaves (`!ownsFocus`), the remembered entry handle is pushed once.
-    if (platformOS() === 'kepler' && ownsFocus && entryPolicy !== 'entry' && !clearingEntryGuide && sentEnabled.current === enabled) return;
+    // On Kepler and Android TV, while a memory region already owns focus, intra-region moves
+    // do not need to re-push guide destinations (Android TVFocusGuideView tracks lastFocusedElement
+    // natively via autoFocus, and Kepler's shim updates React state). Once focus leaves (`!ownsFocus`)
+    // or `enabled` flips, the remembered entry handle is pushed cleanly.
+    const os = platformOS();
+    if ((os === 'kepler' || os === 'android') && ownsFocus && entryPolicy !== 'entry' && !clearingEntryGuide && sentEnabled.current === enabled) return;
     const target = entryPolicy === 'entry' && ownsFocus ? undefined : registry.entryTarget(id);
     // Imperative destination API accepts real host handles (installed RN TV types).
     const handle = nativeHandle(target), host = native.current;
@@ -318,7 +320,7 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   };
   const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
-  const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address)) : null;
+  const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address) ?? (disabled ? undefined : native.current ?? undefined)) : null;
   const isCellGrid = !!(config?.grid || config?.timeGrid);
   if (config && childId && !isCellGrid) {
     const key = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
@@ -367,11 +369,12 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
         if (onBoundary) edgeProps[key[direction]] = selfHandle;
       }
     }
-    // On Kepler, Volta's spatial FocusFinder can stall across absoluteFill/horizontal row boundaries
-    // (e.g. Discover shelves and the TV player bottom bar). Wire explicit sequential intra-region
-    // edges only when the region supplies an explicit visual `config.order` (never mount-order fallback).
+    // On Android TV and Kepler (`leaves`), spatial FocusFinder can stall or jump across
+    // absoluteFill/horizontal row boundaries (e.g. Discover shelves and the TV player bottom bar).
+    // Wire explicit sequential intra-region edges whenever the region supplies an explicit visual
+    // `config.order` (never mount-order fallback).
     const explicitOrder = config.order;
-    if (isKepler && !config.hold && regionId && explicitOrder && explicitOrder.length > 1 && (config.orientation === 'horizontal' || config.orientation === 'vertical')) {
+    if (leaves && !config.hold && regionId && explicitOrder && explicitOrder.length > 1 && (config.orientation === 'horizontal' || config.orientation === 'vertical')) {
       const index = explicitOrder.indexOf(childId);
       if (index >= 0) {
         const prevKey = config.orientation === 'horizontal' ? 'nextFocusLeft' : 'nextFocusUp';

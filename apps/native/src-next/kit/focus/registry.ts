@@ -481,6 +481,14 @@ export function createFocusRegistry() {
     },
     recovery: (id: string): readonly FocusSnapshot[] => [active, ...[...retained.values()].flat()].filter((saved): saved is FocusSnapshot => saved?.regionId === id),
     isRegionActive: (id: string): boolean => active?.regionId === id || isRetained(id),
+    /** True when active or retained focus lives inside `id` or any descendant region whose parent chain leads to `id`. */
+    hasActiveDescendant: (id: string): boolean => {
+      if (active && belongsTo(active.regionId, id)) return true;
+      for (const chain of retained.values()) {
+        if (chain.some(saved => belongsTo(saved.regionId, id))) return true;
+      }
+      return false;
+    },
     retain(address: FocusAddress | FocusSnapshot) {
       const chain: FocusSnapshot[] = [], visited = new Set<string>();
       let saved: FocusSnapshot | undefined = 'order' in address ? address : snapshot(address);

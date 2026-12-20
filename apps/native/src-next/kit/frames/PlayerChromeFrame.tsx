@@ -118,10 +118,12 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
   const row = {flexDirection: 'row', alignItems: 'center'} as const;
   const measureBar = onControlsLayout && ((event: LayoutChangeEvent) => onControlsLayout(event.nativeEvent.layout.height));
   // Buttons keep their own height in a row, so the row is centred by a column around it, not by the row's own alignment.
-  const centre = <View pointerEvents={touch} style={[StyleSheet.absoluteFill, {justifyContent: 'center'}, shown, scrubbing && {opacity: 0}]}>
+  // Keep `collapsable={false}` on views whose `pointerEvents`/`opacity` toggle on chrome auto-hide
+  // so Android Fabric ViewFlattening cannot delete/re-create host views mid-rotation (`addViewAt` crash).
+  const centre = <View collapsable={false} pointerEvents={touch} style={[StyleSheet.absoluteFill, {justifyContent: 'center'}, shown, scrubbing && {opacity: 0}]}>
     <View style={[row, {justifyContent: 'center', gap: upright ? spec.transport.upright[form === 'phone' ? 'phone' : 'tablet'].gap : spec.transport.gap[form]}]}>{transport}</View>
   </View>;
-  const top = <View pointerEvents={touch} style={[row, {position: 'absolute', left: 0, right: 0, top: 0, alignItems: 'flex-start', gap: upright ? 0 : spec.titleGap[form],
+  const top = <View collapsable={false} pointerEvents={touch} style={[row, {position: 'absolute', left: 0, right: 0, top: 0, alignItems: 'flex-start', gap: upright ? 0 : spec.titleGap[form],
     paddingTop: upright ? spec.portrait.top : Math.max(spec.top[form], insets.top), paddingHorizontal: edge}, tv && panel ? {opacity: chromeVisible ? spec.panelDim : 0} : shown]}>
     {!tv && close}<View style={{flex: 1, minWidth: 0, alignSelf: 'center'}}>{!upright && title}</View>{clock ?? <View style={[row, {gap: upright ? 0 : theme.space.controlGap}]}>{tools}</View>}
   </View>;
@@ -130,18 +132,18 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
     <View style={[row, {flexShrink: 0, gap: spec.endGap[form]}]}>{leading}</View>
     <View style={[row, {flexShrink: 1, minWidth: 0, justifyContent: 'flex-end', gap: spec.endGap[form]}]}>{trailing}</View>
   </View>;
-  const bottom = hideBottom ? null : <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, bottom: 0}}>
+  const bottom = hideBottom ? null : <View collapsable={false} pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, bottom: 0}}>
       {!upright && !panel && !card && !banded && <View pointerEvents="box-none" style={{alignItems: 'flex-end', paddingHorizontal: edge, paddingBottom: theme.space.sm}}>{prompts}</View>}
-      {upright ? <View pointerEvents="box-none" onLayout={measureBar}>
+      {upright ? <View collapsable={false} pointerEvents="box-none" onLayout={measureBar}>
         <View pointerEvents="box-none" style={[row, {gap: theme.space.xs, paddingLeft: spec.portrait.timeInset, paddingRight: edge, paddingBottom: spec.portrait.bottom, minHeight: theme.targets.touch}]}>
           {/* The read-out gives way first, so the options at the row's end always keep the gutter. */}
-          <View style={[shown, {flexShrink: 1, minWidth: 0, overflow: 'hidden'}]}>{times.behind !== undefined ? position : times.live !== undefined ? remaining : <Text style={time}><Text style={strong}>{times.position}</Text>{times.duration !== undefined ? ` / ${times.duration}` : ''}</Text>}</View>
+          <View collapsable={false} style={[shown, {flexShrink: 1, minWidth: 0, overflow: 'hidden'}]}>{times.behind !== undefined ? position : times.live !== undefined ? remaining : <Text style={time}><Text style={strong}>{times.position}</Text>{times.duration !== undefined ? ` / ${times.duration}` : ''}</Text>}</View>
           {/* A prompt's own place in the strip, between the read-out and the options: it covers neither them nor the transport. */}
           <View pointerEvents="box-none" style={{flex: 1, minWidth: 0, alignItems: 'flex-end'}}>{!panel && !card && prompts}</View>
-          <View pointerEvents={touch} style={[row, {gap: spec.endGap[form]}, shown]}>{trailing}</View>
+          <View collapsable={false} pointerEvents={touch} style={[row, {gap: spec.endGap[form]}, shown]}>{trailing}</View>
         </View>
-        <View pointerEvents={touch} style={[shown, pane && {marginBottom: -(theme.targets.touch - spec.portrait.scrubber) / 2}]}>{scrubber}</View>
-      </View> : <View pointerEvents={touch} onLayout={measureBar} style={[{paddingHorizontal: edge, paddingBottom: Math.max(spec.bottom[form], insets.bottom)}, shown]}>
+        <View collapsable={false} pointerEvents={touch} style={[shown, pane && {marginBottom: -(theme.targets.touch - spec.portrait.scrubber) / 2}]}>{scrubber}</View>
+      </View> : <View collapsable={false} pointerEvents={touch} onLayout={measureBar} style={[{paddingHorizontal: edge, paddingBottom: Math.max(spec.bottom[form], insets.bottom)}, shown]}>
         {sideways ? <View style={[row, {gap: theme.space.controlGap}]}>{position}<View style={{flex: 1}}>{scrubber}</View>{remaining}</View>
           : <View style={{gap: spec.timesGap[form]}}>{scrubber}
             <View><View style={[row, {justifyContent: 'space-between'}, tv && scrubbing && {opacity: 0}]}>{position}{timeAction ?? remaining}</View>
@@ -157,10 +159,10 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
       </View>}
     </View>;
   const controls = <>{top}{(phone || upright) && centre}{bottom}</>;
-  const stage = <View style={upright && !pane ? {aspectRatio: spec.portrait.aspect, overflow: 'hidden'} : {flex: 1, overflow: upright ? 'visible' : 'hidden'}}>
-    <View style={[StyleSheet.absoluteFill, {overflow: 'hidden'}]}>
+  const stage = <View collapsable={false} style={upright && !pane ? {aspectRatio: spec.portrait.aspect, overflow: 'hidden'} : {flex: 1, overflow: upright ? 'visible' : 'hidden'}}>
+    <View collapsable={false} style={[StyleSheet.absoluteFill, {overflow: 'hidden'}]}>
       <View style={StyleSheet.absoluteFill}>{picture}</View>
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, banded ? undefined : shown]}>{upright ? <View style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.portrait.shade)}]}/> : <Shade/>}</View>
+      <View collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, banded ? undefined : shown]}>{upright ? <View style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.portrait.shade)}]}/> : <Shade/>}</View>
     </View>
     {tv && !!panel && <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.panelDim)}]}/>}
     {focus ? <FocusRegion {...focus.controls} pointerEvents="box-none" style={StyleSheet.absoluteFill}>{controls}</FocusRegion> : controls}

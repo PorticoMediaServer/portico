@@ -6,6 +6,8 @@ import {
   clearRawRequestTVFocus,
   focusHostWithRetry,
   markRawRequestTVFocus,
+  noteFocusableTagCommitted,
+  noteFocusableTagDetached,
   noteFocusableTagLive,
   noteFocusableTagStale,
   resetFocusableTagTracking,
@@ -42,6 +44,7 @@ export function notePressableTagAttached(tag: number | null): void {
  */
 export function notePressableTagCommitted(tag: number | null): void {
   if (tag === null || !Number.isInteger(tag) || tag <= 0 || detachedPressableTags.has(tag)) return;
+  noteFocusableTagCommitted(tag);
   const firstCommit = !committedPressableTags.has(tag);
   committedPressableTags.add(tag);
   if (firstCommit) {
@@ -51,6 +54,11 @@ export function notePressableTagCommitted(tag: number | null): void {
       for (const retry of [...waiters]) retry();
     }
   }
+}
+
+/** Returns true when Fabric has committed layout for `tag` in Volta (`onLayout` fired). */
+export function isPressableTagCommitted(tag: number | null | undefined): boolean {
+  return typeof tag === 'number' && Number.isInteger(tag) && tag > 0 && committedPressableTags.has(tag) && !detachedPressableTags.has(tag);
 }
 
 /** Subscribes a source Pressable to re-apply its `setNextFocus` once `toTag` finishes native layout. */
@@ -75,7 +83,7 @@ export function awaitPressableTagCommit(toTag: number, onCommit: () => void): ()
 /** Records a detached/unmounted Kepler Pressable tag so stale `setNextFocus` writes are dropped. */
 export function notePressableTagDetached(tag: number | null): void {
   if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
-  noteFocusableTagStale(tag);
+  noteFocusableTagDetached(tag);
   committedPressableTags.delete(tag);
   pendingToTagResync.delete(tag);
   detachedPressableTags.delete(tag);
@@ -115,6 +123,10 @@ function hasAppliedNextFocus(map: NextFocusMap): boolean {
  * Guarded, deduplicated synchronization of Kepler `FocusManager.setNextFocus`/`clearNextFocus`.
  * Skips unmounted/detached `fromTag` and `toTag` values and short-circuits unchanged tag writes
  * so Volta never logs `invalid fromTag` / `invalid toTag` errors or repeats redundant C++ calls.
+ * When `requireCommitted` is true (runtime Pressable sync), defers writing any edge whose
+ * `fromTag` or `toTag` has not yet committed layout in Volta (`onLayout`) so top-to-bottom layout
+ * waves (e.g. TVRail items) never emit `invalid toTag; cleared the requested override` and cache
+ * a rejected edge.
  */
 export function guardedSyncKeplerNextFocus(
   node: unknown,
@@ -124,12 +136,16 @@ export function guardedSyncKeplerNextFocus(
   available: boolean,
   manager?: Parameters<typeof syncKeplerNextFocus>[3],
   force = false,
+  requireCommitted = false,
 ): boolean {
   const fromTag = resolveKeplerTag(node);
   if (fromTag === null || detachedPressableTags.has(fromTag)) return false;
+  if (requireCommitted && !committedPressableTags.has(fromTag)) return false;
   const sanitizeTarget = (raw: unknown): number | undefined => {
-    const tag = sanitizeKeplerNextFocusTag(raw);
-    return tag === fromTag ? undefined : tag;
+    const tag = sanitizeKeplerNextFocusTag(raw, fromTag);
+    if (tag === undefined) return undefined;
+    if (requireCommitted && !committedPressableTags.has(tag)) return undefined;
+    return tag;
   };
   const sanitized: NextFocusMap = available
     ? {
@@ -191,12 +207,13 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const target = value ? wrapCanvasMeasure(value) : null;
     if (previousNode && previousNode !== target) {
       const prevTag = appliedFromTag.current ?? resolveKeplerTag(previousNode);
-      if (prevTag !== null && !detachedPressableTags.has(prevTag) && hasAppliedNextFocus(appliedNextFocus.current)) {
+      // Only clear edges if previousNode actually committed in Volta; ref detach during unmount
+      // may fire after Fabric removed the view, so mark it detached without spamming blur(deadTag).
+      if (prevTag !== null && committedPressableTags.has(prevTag) && !detachedPressableTags.has(prevTag) && hasAppliedNextFocus(appliedNextFocus.current)) {
         clearKeplerNextFocus(previousNode, appliedNextFocus.current);
       } else {
         appliedNextFocus.current = {};
       }
-      blurHostIfFocused(previousNode);
       notePressableTagDetached(prevTag);
       appliedFromTag.current = null;
     }
@@ -232,7 +249,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const currentNode = node.current;
     if (!currentNode) return;
     const {desired, active} = latestEdgeState.current;
-    guardedSyncKeplerNextFocus(currentNode, desired, appliedNextFocus.current, appliedFromTag, active, undefined, force);
+    guardedSyncKeplerNextFocus(currentNode, desired, appliedNextFocus.current, appliedFromTag, active, undefined, force, true);
   }, []);
   useLayoutEffect(() => {
     const currentNode = node.current;
@@ -250,8 +267,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const fromTag = resolveKeplerTag(currentNode);
     const edgesChanged = !sameNextFocusMap(appliedNextFocus.current, desired);
     if (!available) {
-      noteFocusableTagStale(fromTag);
+      // Blur while the view is still mounted in Fabric before marking stale, so Volta releases
+      // the RenderObject cleanly instead of keeping a dangling pointer after unmount.
       blurHostIfFocused(currentNode);
+      noteFocusableTagStale(fromTag);
       guidesRef.current.blurred(member);
     } else {
       noteFocusableTagLive(fromTag);
@@ -265,7 +284,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       }
     }
     let frame: number | undefined;
-    if (becameAvailable || edgesChanged || (fromTag !== null && !committedPressableTags.has(fromTag))) {
+    if (fromTag !== null && committedPressableTags.has(fromTag) && (becameAvailable || edgesChanged)) {
       frame = typeof requestAnimationFrame === 'function'
         ? requestAnimationFrame(() => { frame = undefined; syncEdges(true); })
         : undefined;
@@ -313,6 +332,11 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   }, [guides, member, onBlur]);
   const activeEdges = !unreachable && available;
   const selfTag = appliedFromTag.current;
+  const committedEdge = (raw: unknown): number | undefined => {
+    if (!activeEdges || !isPressableTagCommitted(selfTag)) return undefined;
+    const tag = sanitizeKeplerNextFocusTag(raw, selfTag);
+    return tag !== undefined && isPressableTagCommitted(tag) ? tag : undefined;
+  };
   return (
     <Vega.Pressable
       ref={attach}
@@ -320,10 +344,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       onBlur={blurred}
       {...props}
       onLayout={handleLayout}
-      nextFocusUp={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusUp, selfTag) : undefined}
-      nextFocusDown={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusDown, selfTag) : undefined}
-      nextFocusLeft={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusLeft, selfTag) : undefined}
-      nextFocusRight={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusRight, selfTag) : undefined}
+      nextFocusUp={committedEdge(props.nextFocusUp)}
+      nextFocusDown={committedEdge(props.nextFocusDown)}
+      nextFocusLeft={committedEdge(props.nextFocusLeft)}
+      nextFocusRight={committedEdge(props.nextFocusRight)}
       focusable={unreachable ? false : props.focusable}
     />
   );

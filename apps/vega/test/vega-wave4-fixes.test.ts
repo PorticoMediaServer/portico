@@ -767,13 +767,14 @@ test('Wave 4 Final P0-B: Kepler Pressable strips self-edges, WatchChromeView wir
   pressableShim.notePressableTagDetached(502);
   assert.equal(pressableShim.sanitizeKeplerNextFocusTag(502, 501), undefined, 'detached neighbor tag must be rejected');
 
-  // 2. WatchChromeView wires Kepler preferredFocus on watch-toggle and entryPolicy="entry" on watch-controls/watch-transport.
+  // 2. WatchChromeView wires Kepler preferredFocus on watch-toggle (guarded by !miniPaintPresent, never !miniExited)
+  //    and entryPolicy="entry" only on leaf watch-transport (never pinning compound watch-controls over watch-seek).
   const watchChromeSource = await readFile(
     fileURLToPath(new URL('../../native/src-next/kit/player/WatchChromeView.tsx', import.meta.url)),
     'utf8',
   );
-  assert.match(watchChromeSource, /preferredFocus=\{isKeplerPlatform && controlsEnabled && !barUp && !state\.returnTarget && !miniExited\}/);
-  assert.match(watchChromeSource, /id: 'watch-controls'[\s\S]*isKepler \? \{entryPolicy: 'entry' as const\} : \{\}/);
+  assert.match(watchChromeSource, /preferredFocus=\{isKeplerPlatform && controlsEnabled && !barUp && !state\.returnTarget && !miniPaintPresent\}/);
+  assert.doesNotMatch(watchChromeSource, /id: 'watch-controls'[^}]*entryPolicy:\s*'entry'/);
   assert.match(watchChromeSource, /id: 'watch-transport'[\s\S]*isKepler \? \{entryPolicy: 'entry' as const\} : \{\}/);
 
   // 3. TVRail omits self-edges on Kepler and marks its ScrollView focusable={false} on Kepler so Down/Up stay inside the rail.
@@ -784,6 +785,134 @@ test('Wave 4 Final P0-B: Kepler Pressable strips self-edges, WatchChromeView wir
   assert.match(tvRailSource, /const isKepler = \(Platform as \{OS\?: string\} \| undefined\)\?\.OS === 'kepler';/);
   assert.match(tvRailSource, /const leftHandle = isKepler \? null : selfHandle;/);
   assert.match(tvRailSource, /focusable=\{Platform\.OS === 'android' \|\| isKepler \? false : undefined\}/);
+});
+
+test('Wave 4 Final P0-B (TVRail & cold-start): commit-gated guardedSyncKeplerNextFocus defers uncommitted fromTag/toTag and applies TVRail Down once lower item commits', async () => {
+  const pressableShim = await loadPressableShim();
+  pressableShim.resetPressableTagTracking();
+
+  const setCalls: Array<[number, number, string]> = [];
+  const clearCalls: Array<[number, string | undefined]> = [];
+  const manager: KeplerFocusManagerLike = {
+    setNextFocus: (from, to, dir) => setCalls.push([from, to, dir]),
+    clearNextFocus: (from, dir) => clearCalls.push([from, dir]),
+  };
+
+  // Simulate TVRail top-to-bottom layout: Search(100) -> Home(101) -> Saved(102)
+  const homeNode = {_nativeTag: 101};
+  const applied: NextFocusMap = {};
+  const appliedFromTag = {current: null as number | null};
+  pressableShim.notePressableTagAttached(100);
+  pressableShim.notePressableTagAttached(101);
+  pressableShim.notePressableTagAttached(102);
+
+  // Before Home(101) commits layout, commit-gated sync must NOT call setNextFocus (eliminating invalid fromTag spam).
+  assert.equal(
+    pressableShim.guardedSyncKeplerNextFocus(homeNode, {up: 100, down: 102}, applied, appliedFromTag, true, manager, false, true),
+    false,
+  );
+  assert.deepEqual(setCalls, []);
+
+  // Search(100) and Home(101) finish layout before Saved(102) below them.
+  pressableShim.notePressableTagCommitted(100);
+  pressableShim.notePressableTagCommitted(101);
+  let resyncTriggered = 0;
+  const unsub = pressableShim.awaitPressableTagCommit(102, () => {
+    resyncTriggered++;
+    pressableShim.guardedSyncKeplerNextFocus(homeNode, {up: 100, down: 102}, applied, appliedFromTag, true, manager, true, true);
+  });
+
+  // Home syncs `up -> Search(100)` immediately, while `down -> Saved(102)` is deferred (never written pre-commit as invalid toTag).
+  assert.equal(
+    pressableShim.guardedSyncKeplerNextFocus(homeNode, {up: 100, down: 102}, applied, appliedFromTag, true, manager, true, true),
+    true,
+  );
+  assert.deepEqual(setCalls, [[101, 100, 'up']]);
+  assert.equal(applied.down, undefined, 'uncommitted toTag must not be cached as applied');
+
+  // Once Saved(102) commits layout, awaitPressableTagCommit fires and pushes `down -> Saved(102)` cleanly!
+  setCalls.length = 0;
+  pressableShim.notePressableTagCommitted(102);
+  unsub();
+  assert.equal(resyncTriggered, 1);
+  assert.deepEqual(setCalls, [
+    [101, 100, 'up'],
+    [101, 102, 'down'],
+  ]);
+  assert.equal(applied.down, 102);
+  assert.deepEqual(clearCalls, []);
+});
+
+test('Wave 4 Final P0-B (Home/Details unbrick): detached RenderObject tag skips FocusManager.blur(deadTag) and reclaims live focus directly', async () => {
+  const ops: Array<Readonly<{op: string; tag: number}>> = [];
+  let focusedTag: number | undefined = 3912; // Already-unmounted Pressable tag (IView not found)
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    blur(tag) {
+      ops.push({op: 'blur', tag});
+      if (focusedTag === tag) focusedTag = undefined;
+    },
+    focus(tag) {
+      ops.push({op: 'focus', tag});
+      focusedTag = tag;
+    },
+  };
+
+  focusShim.noteFocusableTagLive(3912);
+  focusShim.noteFocusableTagDetached(3912);
+  focusShim.noteFocusableTagLive(4100);
+  focusShim.noteFocusableTagCommitted(4100);
+
+  // blurHostIfFocused must NOT call FocusManager.blur on an already-detached tag!
+  focusShim.blurHostIfFocused({_nativeTag: 3912}, manager);
+  assert.deepEqual(ops, [], 'must not call FocusManager.blur on already-detached tag 3912');
+
+  const homeCard: Member = {
+    prefers: true,
+    open: true,
+    live: true,
+    node: () => ({_nativeTag: 4100}),
+  };
+  const cleanup = focusShim.registerLiveMember(homeCard);
+  try {
+    assert.equal(focusShim.isDetachedFocusableTag(3912), true);
+    assert.equal(focusShim.isStaleFocusableTag(3912), true);
+    assert.equal(focusShim.recoverLostFocus(manager), true);
+    assert.deepEqual(ops, [{op: 'focus', tag: 4100}], 'reclaims live tag directly without calling blur on detached tag 3912');
+    assert.equal(focusedTag, 4100);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Wave 4 Final P0-B (First-open Details / Player controls): focusHostWithRetry wakes immediately when target tag commits layout in Volta', async () => {
+  let committed = false;
+  let focusedTag: number | undefined;
+  let attempts = 0;
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    focus(tag) {
+      attempts++;
+      if (committed) focusedTag = tag;
+    },
+  };
+
+  const playButton = {_nativeTag: 5246};
+  focusShim.noteFocusableTagLive(5246);
+  // Use long timer delays to prove the immediate wake-up came from noteFocusableTagCommitted, not timer expiry.
+  const stop = focusShim.focusHostWithRetry(playButton, undefined, manager, [500, 1000], () => true);
+  try {
+    assert.equal(attempts, 1);
+    assert.equal(focusedTag, undefined);
+
+    // Fabric commits layout for watch-toggle / watch-title-play (tag 5246).
+    committed = true;
+    focusShim.noteFocusableTagCommitted(5246);
+    assert.equal(attempts, 2, 'focusHostWithRetry must retry immediately on layout commit');
+    assert.equal(focusedTag, 5246, 'target must hold live Volta focus immediately on commit');
+  } finally {
+    stop();
+  }
 });
 
 test('Wave 4 Final P0-C: safeAbortXhr is idempotent, detaches handlers first, skips readyState===4, and guards re-entrant onabort', () => {

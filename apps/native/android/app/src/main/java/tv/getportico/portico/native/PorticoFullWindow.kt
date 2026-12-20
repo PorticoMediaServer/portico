@@ -98,11 +98,16 @@ class PorticoFullWindow(private val context: ReactApplicationContext) : ReactCon
   override fun invalidate() {
     retired = true
     ui.post {
-      if (Turn.module !== this) return@post
-      val activity = Turn.activity
-      val previous = Turn.previous
-      Turn.module = null; Turn.owner = null; Turn.activity = null
-      restore(activity, previous)
+      PhoneUpright.playerOpen = false
+      if (Turn.module === this) {
+        val activity = Turn.activity
+        val previous = Turn.previous
+        Turn.module = null; Turn.owner = null; Turn.activity = null
+        restore(activity, previous)
+      } else {
+        val activity = context.currentActivity
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) PhoneUpright.apply(activity)
+      }
     }
     super.invalidate()
   }
