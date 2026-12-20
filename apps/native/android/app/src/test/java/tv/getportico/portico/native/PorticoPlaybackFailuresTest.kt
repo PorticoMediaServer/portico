@@ -2,6 +2,8 @@ package tv.getportico.portico.native
 
 import androidx.media3.common.PlaybackException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PorticoPlaybackFailuresTest {
@@ -15,9 +17,10 @@ class PorticoPlaybackFailuresTest {
     localSource: Boolean = false,
     passthroughExhausted: Boolean = false,
     reclaimExhausted: Boolean = false,
+    transientDecoderTimeout: Boolean = false,
   ) {
     assertEquals(
-        "error $code / HTTP $status / local=$localSource / ptExhausted=$passthroughExhausted / reclaimExhausted=$reclaimExhausted",
+        "error $code / HTTP $status / local=$localSource / ptExhausted=$passthroughExhausted / reclaimExhausted=$reclaimExhausted / transient=$transientDecoderTimeout",
         mapOf(
             "networkError" to network,
             "deliveryError" to delivery,
@@ -25,7 +28,7 @@ class PorticoPlaybackFailuresTest {
             "engineCode" to engine,
             "uncertain" to uncertain,
         ),
-        PorticoPlaybackFailures.classify(code, status, localSource, passthroughExhausted, reclaimExhausted),
+        PorticoPlaybackFailures.classify(code, status, localSource, passthroughExhausted, reclaimExhausted, transientDecoderTimeout),
     )
   }
 
@@ -188,6 +191,60 @@ class PorticoPlaybackFailuresTest {
             passthroughDisabled = true, passthroughFallbackTried = false, listeningActive = false,
             reclaimRetryTried = false, isLive = true, behindLiveRetryCount = 2, msSinceLastBehindLiveRetry = 60_000L,
         ),
+    )
+  }
+
+  @Test fun transientDecoderStartupTimeoutsAreDistinguishedFromPermanentCodecFailures() {
+    assertTrue(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        causeDetails = listOf("android.media.MediaCodec\$CodecException: Error 0xffffff92: previous call to start exceeded timeout in state 5/STARTING"),
+    ))
+    assertTrue(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODING_FAILED,
+        isTransientCodecException = true,
+    ))
+    assertTrue(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        isRecoverableCodecException = true,
+    ))
+    assertTrue(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        causeDetails = listOf("ERROR_INSUFFICIENT_RESOURCE while opening c2.amlogic.hevc.decoder"),
+    ))
+    // Permanent unsupported-format/profile failures must NOT be flagged as transient timeouts.
+    assertFalse(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        isTransientCodecException = true,
+        causeDetails = listOf("previous call to start exceeded timeout"),
+    ))
+    assertFalse(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        causeDetails = listOf("previous call to start exceeded timeout"),
+    ))
+    assertFalse(PorticoPlaybackFailures.isTransientDecoderTimeout(
+        errorCode = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        causeDetails = listOf("Decoder init failed: unsupported HEVC Main10 profile"),
+    ))
+
+    // Transient timeouts classify as engine_error (immediate session fallback without 7-day decode_error strike).
+    expect(
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        transientDecoderTimeout = true,
+        engine = "engine_error",
+        uncertain = false,
+    )
+    expect(
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        transientDecoderTimeout = true,
+        engine = "engine_error",
+        uncertain = false,
+    )
+    // Permanent unsupported format remains decode_error.
+    expect(
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        transientDecoderTimeout = true,
+        engine = "decode_error",
+        uncertain = false,
     )
   }
 }

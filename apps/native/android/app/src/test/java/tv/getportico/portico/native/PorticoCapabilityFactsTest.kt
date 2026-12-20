@@ -354,4 +354,38 @@ class PorticoCapabilityFactsTest {
       tv.getportico.portico.media.PorticoLibassNative.setAvailabilityOverrideForTest(null)
     }
   }
+
+  @Test
+  fun codecCapabilityScanIsCachedOncePerProcessAndRetriesAfterFailure() {
+    PorticoCapabilities.resetCodecCacheForTest()
+    try {
+      var scans = 0
+      // A failed scan returns empty without poisoning the cache.
+      val failed = PorticoCapabilities.getOrComputeCodecScan {
+        scans++
+        null
+      }
+      assertTrue(failed.videoDecoders.isEmpty())
+      assertTrue(failed.audioDecoders.isEmpty())
+      assertEquals(1, scans)
+
+      val expected = PorticoCapabilities.CachedCodecScan(
+          videoDecoders = listOf(decoder(3840, 2160)),
+          audioDecoders = mapOf("aac" to 8, "opus" to 6),
+      )
+      val first = PorticoCapabilities.getOrComputeCodecScan {
+        scans++
+        expected
+      }
+      val second = PorticoCapabilities.getOrComputeCodecScan {
+        scans++
+        error("cache hit must not rescan MediaCodecList")
+      }
+      assertEquals(2, scans)
+      assertEquals(expected, first)
+      assertEquals(expected, second)
+    } finally {
+      PorticoCapabilities.resetCodecCacheForTest()
+    }
+  }
 }

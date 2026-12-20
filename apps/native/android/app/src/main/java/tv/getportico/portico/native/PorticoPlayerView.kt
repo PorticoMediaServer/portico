@@ -34,6 +34,15 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   private val libassSubtitle = PorticoLibassSubtitleView(context)
   private val subtitle = TextView(context)
   private var subtitleBottomInset = 0f
+  private var suppressStageRelayout = false
+  private var lastSubtitleText = ""
+  private var lastSubtitleItalic = false
+  private var lastSubtitleTop = false
+  private var lastSubtitleStyle: Map<*, *>? = null
+  private var videoLeft = 0
+  private var videoTop = 0
+  private var videoW = 0
+  private var videoH = 0
   private val suppliedSurface: () -> android.view.Surface? = { surface.holder.surface }
   private val binding = PorticoSurfaceBinding<ExoPlayer>(
     visible = { active ->
@@ -45,8 +54,7 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
       if (!active) {
         bitmapSubtitle.clear()
         libassSubtitle.clear()
-        subtitle.text = ""
-        subtitle.visibility = View.GONE
+        clearPlainTextSubtitle()
       }
     },
     detach = { player ->
@@ -97,30 +105,72 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
 
   fun shows(player: ExoPlayer?): Boolean = binding.shows(player)
 
+  private fun clearPlainTextSubtitle() {
+    lastSubtitleText = ""
+    lastSubtitleItalic = false
+    lastSubtitleTop = false
+    lastSubtitleStyle = null
+    suppressStageRelayout = true
+    try {
+      if (subtitle.text.isNotEmpty()) subtitle.text = ""
+      if (subtitle.visibility != View.GONE) subtitle.visibility = View.GONE
+    } finally {
+      suppressStageRelayout = false
+    }
+  }
+
   fun update(controller: PorticoPlaybackController?, active: Boolean) {
     val libassActive = active && controller?.libassSubtitleActive == true
     if (libassActive) {
       bitmapSubtitle.clear()
-      subtitle.text = ""
-      subtitle.visibility = View.GONE
+      clearPlainTextSubtitle()
+      val wasLibassVisible = libassSubtitle.visibility == View.VISIBLE
       libassSubtitle.bind(
           controller = controller?.libass,
           active = true,
           positionMs = { controller?.libassPositionMs() ?: 0L },
           isPlaying = { controller?.isPlayingForSubtitles() == true },
       )
-      place(controller)
+      if (!wasLibassVisible || libassSubtitle.width != videoW || libassSubtitle.height != videoH) {
+        place(controller)
+      }
       libassSubtitle.requestRender(force = true)
       return
     }
-    libassSubtitle.clear()
+    if (libassSubtitle.visibility == View.VISIBLE || libassSubtitle.hasBackingBitmapForTest()) {
+      libassSubtitle.clear()
+    }
     val bitmapCues = if (active) controller?.bitmapSubtitleCues ?: emptyList() else emptyList()
+    val wasBitmapVisible = bitmapSubtitle.visibility == View.VISIBLE
     bitmapSubtitle.setCues(bitmapCues)
+    val bitmapVisibleNow = bitmapSubtitle.visibility == View.VISIBLE
+    if (bitmapVisibleNow && (!wasBitmapVisible || bitmapSubtitle.width != videoW || bitmapSubtitle.height != videoH)) {
+      place(controller)
+    }
     val cue = controller?.subtitleCue
     val text = if (active) cue?.text ?: "" else ""
-    subtitle.text = text
-    subtitle.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-    place(controller)
+    val italic = active && cue?.italic == true
+    val top = active && cue?.top == true
+    val style = controller?.subtitleStyle
+    if (text == lastSubtitleText && italic == lastSubtitleItalic && top == lastSubtitleTop && style == lastSubtitleStyle) {
+      return
+    }
+    lastSubtitleText = text
+    lastSubtitleItalic = italic
+    lastSubtitleTop = top
+    lastSubtitleStyle = style
+    // Plain-text cue updates lay out only the subtitle TextView instead of requesting a full
+    // PorticoVideoStage / ViewRoot layout pass on every dialogue line.
+    suppressStageRelayout = true
+    try {
+      subtitle.text = text
+      subtitle.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+      if (subtitle.visibility == View.VISIBLE) {
+        placeSubtitle(controller)
+      }
+    } finally {
+      suppressStageRelayout = false
+    }
   }
 
   /** React Native lays this view out but not its children: they are placed here. */
@@ -139,6 +189,10 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     }
     val left = (width - w) / 2
     val top = (height - h) / 2
+    videoLeft = left
+    videoTop = top
+    videoW = w
+    videoH = h
     surface.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
     surface.layout(left, top, left + w, top + h)
     val density = resources.displayMetrics.density
@@ -153,19 +207,38 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
       libassSubtitle.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
       libassSubtitle.layout(left, top, left + w, top + h)
     }
+    placeSubtitle(controller)
+  }
+
+  /** Measures and lays out only the plain-text subtitle TextView inside the cached video rect. */
+  private fun placeSubtitle(controller: PorticoPlaybackController?) {
     if (subtitle.visibility != View.VISIBLE) return
+    val stageW = width
+    val stageH = height
+    if (stageW <= 0 || stageH <= 0) return
+    val w = if (videoW > 0) videoW else stageW
+    val h = if (videoH > 0) videoH else stageH
+    val left = if (videoW > 0) videoLeft else 0
+    val top = if (videoH > 0) videoTop else 0
+    val density = resources.displayMetrics.density
     val line = (w * 0.9f).toInt()
     // Portico's caption style (size and background) on top of the system's own caption settings.
-    PorticoPlaybackSupport.styleCaptionLine(subtitle, context, controller?.subtitleStyle, Math.max(12 * density, Math.min(40 * density, w * 0.035f)), controller?.subtitleCue?.italic == true)
-    subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
-    val textHeight = subtitle.measuredHeight
-    val x = left + (w - line) / 2
-    val bottomInset = PorticoPlaybackSupport.captionBottomClearance(
-      controller?.subtitleStyle, height, top, h, textHeight, density, subtitleBottomInset
-    )
-    val y = if (PorticoPlaybackSupport.captionAtTop(controller?.subtitleStyle, controller?.subtitleCue?.top == true)) top + (8 * density).toInt()
-      else top + h - bottomInset - textHeight
-    subtitle.layout(x, y, x + line, y + textHeight)
+    suppressStageRelayout = true
+    try {
+      PorticoPlaybackSupport.styleCaptionLine(subtitle, context, controller?.subtitleStyle, Math.max(12 * density, Math.min(40 * density, w * 0.035f)), controller?.subtitleCue?.italic == true)
+      subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
+      val textHeight = subtitle.measuredHeight
+      val x = left + (w - line) / 2
+      val bottomInset = PorticoPlaybackSupport.captionBottomClearance(
+        controller?.subtitleStyle, stageH, top, h, textHeight, density, subtitleBottomInset
+      )
+      val y = if (PorticoPlaybackSupport.captionAtTop(controller?.subtitleStyle, controller?.subtitleCue?.top == true)) top + (8 * density).toInt()
+        else top + h - bottomInset - textHeight
+      subtitle.layout(x, y, x + line, y + textHeight)
+      subtitle.invalidate()
+    } finally {
+      suppressStageRelayout = false
+    }
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = place(PorticoPlaybackController.shared)
@@ -181,6 +254,7 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   }
 
   override fun requestLayout() {
+    if (suppressStageRelayout) return
     super.requestLayout()
     // Native children still need a measure pass while the producer is active.
     // A pending subtitle/layout request must not relayout the retired stage.
@@ -207,6 +281,7 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
   private var listening = false
   private var announced = ""
   private val refresh: () -> Unit = { attach() }
+  private val refreshSubtitles: () -> Unit = { updateSubtitles() }
 
   init { addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
 
@@ -299,13 +374,20 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
     }
   }
 
+  private fun updateSubtitles() {
+    val controller = PorticoPlaybackController.shared
+    val mine = controller != null && isAttachedToWindow && owns(controller)
+    val showing = mine && surfaceActive && !PorticoPictureInPicture.active
+    stage.update(controller, showing)
+  }
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     val controller = PorticoPlaybackController.shared
     if (controller != null && !listening) {
       listening = true
       controller.attachmentListeners.add(refresh)
-      controller.subtitleListeners.add(refresh)
+      controller.subtitleListeners.add(refreshSubtitles)
       controller.videoSizeListeners.add(refresh)
     }
     attach()
@@ -316,7 +398,7 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
     if (listening) {
       listening = false
       controller?.attachmentListeners?.remove(refresh)
-      controller?.subtitleListeners?.remove(refresh)
+      controller?.subtitleListeners?.remove(refreshSubtitles)
       controller?.videoSizeListeners?.remove(refresh)
     }
     stage.show(null)

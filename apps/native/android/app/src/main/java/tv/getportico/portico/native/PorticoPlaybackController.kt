@@ -190,6 +190,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private val visibility: (Boolean) -> Unit = { visible -> if (visible) enteredForeground() else enteredBackground() }
   private var lastProgress = ""
   private var ticking = false
+  private var subtitleTicking = false
 
   // The listening owner's hold on this player (music and audiobooks under Playback v1).
   private var listeningOwner: String? = null
@@ -574,13 +575,7 @@ internal class PorticoPlaybackController(private val context: Context) {
    */
   private fun build(music: Boolean, ownsFocus: Boolean, listening: Boolean = music): ExoPlayer {
     val http = OkHttpDataSource.Factory(mediaClient)
-    val load = DefaultLoadControl.Builder()
-    // A high-bitrate stream must not take memory the interface needs on a small device.
-    if (lowMemory(context)) {
-      // Honour the allocator's byte target even while below the duration minimum.
-      load.setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)
-          .setPrioritizeTimeOverSizeThresholds(false)
-    }
+    val load = configureLoadControl(DefaultLoadControl.Builder(), lowMemory(context))
     // A transport stream is searched further for the time asked for, so a seek in one lands.
     // MP3 and ADTS files whose seek index has been read are placed by it (PorticoSeekIndex).
     val extractors = PorticoLibassExtractorFactory(
@@ -826,6 +821,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
       // A seek inside what is already buffered never leaves READY, so no state change announces it.
       if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        syncPlainTextSubtitle()
         if (libassSubtitleActive) subtitleListeners.toList().forEach { it() }
         main.post { if (player?.playbackState == Player.STATE_READY) finishSeek() }
       }
@@ -841,6 +837,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       applyAudioTrack(command?.get("audioTrack"))
       applyPendingBitmapSubtitle()
       applyPendingAssSubtitle()
+      updateSubtitleTick()
     }
 
     override fun onCues(cueGroup: CueGroup) {
@@ -873,6 +870,8 @@ internal class PorticoPlaybackController(private val context: Context) {
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       lastProgress = ""
+      syncPlainTextSubtitle()
+      updateSubtitleTick()
       if (libassSubtitleActive) subtitleListeners.toList().forEach { it() }
     }
   }
@@ -887,6 +886,8 @@ internal class PorticoPlaybackController(private val context: Context) {
     finishSeek()
     applyPendingSeek()
     applyIntent()
+    syncPlainTextSubtitle()
+    updateSubtitleTick()
     player?.let { localAudioSelection.tracksChanged(it.currentTracks) }
   }
 
@@ -961,6 +962,15 @@ internal class PorticoPlaybackController(private val context: Context) {
   }
 
   private fun applySubtitles(chosenSubtitles: Map<String, Any?>?) {
+    try {
+      applySubtitlesInternal(chosenSubtitles)
+    } finally {
+      syncPlainTextSubtitle()
+      updateSubtitleTick()
+    }
+  }
+
+  private fun applySubtitlesInternal(chosenSubtitles: Map<String, Any?>?) {
     val assRequest = PorticoMedia3AssSubtitles.parseRequest(chosenSubtitles)
     if (assRequest != null && assRequest.keepStyling) {
       clearBitmapSubtitles()
@@ -1976,16 +1986,58 @@ internal class PorticoPlaybackController(private val context: Context) {
   }
 
   private fun startTicking() {
-    if (ticking) return
-    ticking = true
-    main.postDelayed(progressTick, 500)
-    main.postDelayed(subtitleTick, 50)
+    if (!ticking) {
+      ticking = true
+      main.postDelayed(progressTick, 500)
+    }
+    updateSubtitleTick()
   }
 
   private fun stopTicking() {
     ticking = false
     main.removeCallbacks(progressTick)
+    stopSubtitleTick()
+  }
+
+  private fun shouldRunSubtitleTick(): Boolean {
+    val engine = player ?: return false
+    val tracks = engine.currentTracks
+    val hasVideoOrUnknown = tracks.isEmpty || tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+    return shouldRunSubtitleTick(
+        ticking = ticking,
+        overlayActive = subtitles.overlayActive,
+        hasMediaItem = engine.currentMediaItem != null,
+        isPlaying = engine.isPlaying,
+        listeningActive = listeningOwner != null,
+        hasVideoOrUnknown = hasVideoOrUnknown,
+    )
+  }
+
+  private fun updateSubtitleTick() {
+    if (shouldRunSubtitleTick()) {
+      if (!subtitleTicking) {
+        subtitleTicking = true
+        main.postDelayed(subtitleTick, 50)
+      }
+    } else {
+      stopSubtitleTick()
+    }
+  }
+
+  private fun stopSubtitleTick() {
+    if (!subtitleTicking) return
+    subtitleTicking = false
     main.removeCallbacks(subtitleTick)
+  }
+
+  private fun syncPlainTextSubtitle() {
+    val engine = player ?: return
+    if (subtitles.overlayActive && engine.currentMediaItem != null) {
+      subtitles.tick(
+          if (downloadedParts.isEmpty()) engine.currentPosition * 1000
+          else (PorticoLocalParts.sourceTime(downloadedParts, sourcePosition()) * 1_000_000).toLong()
+      )
+    }
   }
 
   private val progressTick = object : Runnable {
@@ -2006,10 +2058,10 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private val subtitleTick = object : Runnable {
     override fun run() {
-      if (!ticking) return
-      val engine = player
-      if (engine != null && subtitles.overlayActive && engine.currentMediaItem != null) subtitles.tick(if (downloadedParts.isEmpty()) engine.currentPosition * 1000 else (PorticoLocalParts.sourceTime(downloadedParts, sourcePosition()) * 1_000_000).toLong())
-      main.postDelayed(this, 50)
+      subtitleTicking = false
+      if (!shouldRunSubtitleTick()) return
+      syncPlainTextSubtitle()
+      updateSubtitleTick()
     }
   }
 
@@ -2239,12 +2291,14 @@ internal class PorticoPlaybackController(private val context: Context) {
   ) {
     val position = if (routeResume || routeFailed) routePosition else sourcePosition()
     val localSource = source?.startsWith("file:", ignoreCase = true) == true
+    val transientTimeout = PorticoPlaybackFailures.isTransientDecoderTimeout(error)
     val fact = PorticoPlaybackFailures.classify(
         errorCode = error.errorCode,
         httpStatus = httpStatus,
         localSource = localSource,
         passthroughExhausted = passthroughExhausted,
         reclaimExhausted = reclaimExhausted,
+        transientDecoderTimeout = transientTimeout,
     )
     fact["instanceId"] = instanceId
     fact["type"] = "error"
@@ -2252,7 +2306,8 @@ internal class PorticoPlaybackController(private val context: Context) {
     fact["position"] = if (position.isFinite()) position else 0.0
     fact["paused"] = true
     fact["hasPlayed"] = hasPlayed
-    fact["errorDetail"] = "media3 ${error.errorCode} ${error.errorCodeName}" + (error.cause?.let { " / ${it.javaClass.simpleName}" } ?: "")
+    val transientSuffix = if (transientTimeout) " [${PorticoPlaybackFailures.TRANSIENT_DECODER_TIMEOUT_MARKER}]" else ""
+    fact["errorDetail"] = "media3 ${error.errorCode} ${error.errorCodeName}" + (error.cause?.let { " / ${it.javaClass.simpleName}" } ?: "") + transientSuffix
     fact["error"] = if (fact["networkError"] == true) "The media connection was interrupted. Verifying another route." else "This media could not be played. Check its format or try again."
     fact.putAll(rateFacts())
     publish(fact)
@@ -2280,6 +2335,29 @@ internal class PorticoPlaybackController(private val context: Context) {
           .getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
           .filterNot { PorticoVideoCodecs.isBrokenHardwareDecoder(it.name, mimeType) }
     }
+
+    /** 16 MiB target buffer on <= 2.5 GiB devices so Media3 does not retain its 131 MiB video default. */
+    internal const val LOW_MEMORY_TARGET_BUFFER_BYTES = 16 * 1024 * 1024
+
+    /** Configures Media3's buffer policy, capping low-RAM devices to 16 MiB so memory pressure does not starve hardware decoders. */
+    internal fun configureLoadControl(builder: DefaultLoadControl.Builder, lowMemoryDevice: Boolean): DefaultLoadControl.Builder {
+      if (lowMemoryDevice) {
+        builder.setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)
+            .setTargetBufferBytes(LOW_MEMORY_TARGET_BUFFER_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(false)
+      }
+      return builder
+    }
+
+    /** Gate the 20 Hz plain-text subtitle poller to active, playing video with an enabled timed-text overlay. */
+    internal fun shouldRunSubtitleTick(
+      ticking: Boolean,
+      overlayActive: Boolean,
+      hasMediaItem: Boolean,
+      isPlaying: Boolean,
+      listeningActive: Boolean,
+      hasVideoOrUnknown: Boolean,
+    ): Boolean = ticking && overlayActive && hasMediaItem && isPlaying && !listeningActive && hasVideoOrUnknown
 
     private const val MAX_INTEGER = 9007199254740991.0
     private val CONNECTION_STATES = setOf("ready", "verifying")

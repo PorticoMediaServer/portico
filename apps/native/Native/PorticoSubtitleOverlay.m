@@ -5,7 +5,45 @@
 #import "PorticoSubtitleClock.h"
 #import "PorticoLocalSubtitle.h"
 #import <CoreText/CoreText.h>
+#import <TargetConditionals.h>
 #import <Libporticosubtitle/PorticoSubtitleCore.h>
+#import <stdatomic.h>
+#import <stdlib.h>
+#import <string.h>
+
+static CGColorSpaceRef PorticoSubtitleColorSpace(void) {
+ static CGColorSpaceRef colorSpace=NULL;
+ static dispatch_once_t onceToken;
+ dispatch_once(&onceToken,^{ colorSpace=CGColorSpaceCreateDeviceRGB(); });
+ return colorSpace;
+}
+
+/* Reusable RGBA backing buffer with atomic in-use tracking so CGDataProviderCreateWithData
+ * can expose zero-copy pixel memory safely without per-frame NSData allocations or use-after-free. */
+@interface PSSubtitleBuffer : NSObject {
+@public
+ uint8_t *_bytes;
+ size_t _capacity;
+ atomic_bool _inUse;
+}
+- (BOOL)ensureCapacity:(size_t)size;
+@end
+@implementation PSSubtitleBuffer
+- (instancetype)init {if((self=[super init])){atomic_init(&_inUse,false);}return self;}
+- (BOOL)ensureCapacity:(size_t)size {
+ if(size<=_capacity&&_bytes!=NULL)return YES;
+ uint8_t *next=(uint8_t *)realloc(_bytes,size);
+ if(!next)return NO;
+ _bytes=next;_capacity=size;return YES;
+}
+- (void)dealloc {if(_bytes){free(_bytes);_bytes=NULL;_capacity=0;}}
+@end
+
+static void PorticoReleaseSubtitleBuffer(void *info,const void *data,size_t size) {
+ (void)data;(void)size;
+ PSSubtitleBuffer *buf=(__bridge_transfer PSSubtitleBuffer *)info;
+ atomic_store_explicit(&buf->_inUse,false,memory_order_release);
+}
 
 typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDenied};
 
@@ -60,14 +98,14 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
 @end
 
 @implementation PorticoSubtitleOverlay {
- dispatch_queue_t _queue;PSRenderer *_renderer;NSDictionary *_command;NSString *_source,*_loadedKey;NSUInteger _epoch;
+ dispatch_queue_t _queue;PSRenderer *_renderer;NSMutableArray<PSSubtitleBuffer *> *_bufferPool;NSDictionary *_command;NSString *_source,*_loadedKey;NSUInteger _epoch;
  NSMutableArray<PSFetch *> *_fetches;BOOL _active,_busy,_loading,_loaded;NSUInteger _imageRevision;NSTimer *_retryTimer;
 }
-- (instancetype)init {if((self=[super init])){_queue=dispatch_queue_create("tv.getportico.subtitles.render",DISPATCH_QUEUE_SERIAL);_fetches=[NSMutableArray new];}return self;}
+- (instancetype)init {if((self=[super init])){_queue=dispatch_queue_create("tv.getportico.subtitles.render",DISPATCH_QUEUE_SERIAL);_bufferPool=[NSMutableArray new];_fetches=[NSMutableArray new];}return self;}
 - (BOOL)active {return _active;}
 - (void)clearRenderer {
  _imageRevision++;_loaded=NO;_loadedKey=nil;
- dispatch_async(_queue,^{ps_close(self->_renderer);self->_renderer=NULL;});if(self.onImage)self.onImage(nil);
+ dispatch_async(_queue,^{ps_close(self->_renderer);self->_renderer=NULL;[self->_bufferPool removeAllObjects];});if(self.onImage)self.onImage(nil);
 }
 - (void)invalidate {
  _epoch++;_active=NO;_command=nil;_source=nil;_loading=NO;
@@ -194,11 +232,42 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
   [s loadFonts:named index:0 total:0 fonts:[NSMutableArray new] resource:resource epoch:epoch done:^(NSArray *fonts){finish(nil,fonts);}];
  }];
 }
+- (PSSubtitleBuffer *)checkoutBufferForSize:(size_t)size {
+ // Called exclusively on _queue. Reuse an idle buffer from our small double/triple-buffer pool
+ // so CoreAnimation can safely finish compositing the previous CGImage while we write the next.
+ for(PSSubtitleBuffer *candidate in _bufferPool){
+  if(!atomic_load_explicit(&candidate->_inUse,memory_order_acquire)){
+   if([candidate ensureCapacity:size]){
+    atomic_store_explicit(&candidate->_inUse,true,memory_order_release);
+    return candidate;
+   }
+  }
+ }
+ PSSubtitleBuffer *fresh=[PSSubtitleBuffer new];
+ if(![fresh ensureCapacity:size])return nil;
+ atomic_store_explicit(&fresh->_inUse,true,memory_order_release);
+ if(_bufferPool.count<3)[_bufferPool addObject:fresh];
+ return fresh;
+}
 - (void)renderAtSourceTime:(double)seconds size:(CGSize)pixels {
  if(!_active||!_loaded||!isfinite(seconds)||seconds<0)return;
  if(_busy)return;int width=(int)llround(pixels.width),height=(int)llround(pixels.height);
  if(width<1||height<1)return;
- double scale=MIN(1,MIN(4096.0/width,2304.0/height));width=(int)llround(width*scale);height=(int)llround(height*scale);
+ // Cap subtitle raster surface to min(screenBounds, 1920x1080) (max ~8.3 MB RGBA instead of 37.7 MB at 4K).
+#if !TARGET_OS_TV
+ CGSize screenBounds=UIScreen.mainScreen.nativeBounds.size;
+#else
+ CGFloat screenScale=UIScreen.mainScreen.scale>0?UIScreen.mainScreen.scale:1.0;
+ CGSize screenBounds=CGSizeMake(UIScreen.mainScreen.bounds.size.width*screenScale,UIScreen.mainScreen.bounds.size.height*screenScale);
+#endif
+ double maxW=1920.0,maxH=1080.0;
+ if(screenBounds.width>0&&screenBounds.height>0){
+  double screenLong=MAX(screenBounds.width,screenBounds.height),screenShort=MIN(screenBounds.width,screenBounds.height);
+  if(width>=height){maxW=MIN(1920.0,screenLong);maxH=MIN(1080.0,screenShort);}
+  else{maxW=MIN(1080.0,screenShort);maxH=MIN(1920.0,screenLong);}
+ }
+ double scale=MIN(1.0,MIN(maxW/width,maxH/height));
+ width=MAX(1,(int)llround(width*scale));height=MAX(1,(int)llround(height*scale));
  NSNumber *offset=PorticoSubtitleOverlayOffsetUS(_command);
  if(!offset){[self invalidate];if(self.onStatus)self.onStatus(@"subtitle_source_invalid");return;}
  int64_t us=(int64_t)llround(seconds*1000000-offset.doubleValue);
@@ -208,13 +277,23 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  dispatch_async(_queue,^{
   int w=0,h=0,changed=0;const uint8_t *rgba=ps_render(self->_renderer,us,width,height,&w,&h,&changed);
   UIImage *image=nil;if(rgba&&changed&&w>0&&h>0){
-   NSData *copy=[NSData dataWithBytes:rgba length:(NSUInteger)w*h*4];CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)copy);
-   CGColorSpaceRef color=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-   CGImageRef cg=CGImageCreate(w,h,8,32,w*4,color,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big,provider,NULL,NO,kCGRenderingIntentDefault);
-   if(cg){image=[UIImage imageWithCGImage:cg];CGImageRelease(cg);}CGColorSpaceRelease(color);CGDataProviderRelease(provider);
+   size_t byteSize=(size_t)w*(size_t)h*4;
+   PSSubtitleBuffer *buf=[self checkoutBufferForSize:byteSize];
+   if(buf){
+    memcpy(buf->_bytes,rgba,byteSize);
+    void *retained=(__bridge_retained void *)buf;
+    CGDataProviderRef provider=CGDataProviderCreateWithData(retained,buf->_bytes,byteSize,PorticoReleaseSubtitleBuffer);
+    if(provider){
+     CGImageRef cg=CGImageCreate(w,h,8,32,w*4,PorticoSubtitleColorSpace(),kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big,provider,NULL,NO,kCGRenderingIntentDefault);
+     if(cg){image=[UIImage imageWithCGImage:cg];CGImageRelease(cg);}
+     CGDataProviderRelease(provider);
+    }else{
+     PorticoReleaseSubtitleBuffer(retained,buf->_bytes,byteSize);
+    }
+   }
   }
   dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *s=weakSelf;if(!s)return;s->_busy=NO;if(s->_active&&s->_loaded&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&changed&&s.onImage)s.onImage(image);});
  });
 }
-- (void)dealloc {[_retryTimer invalidate];for(PSFetch *f in _fetches)[f cancel];PSRenderer *r=_renderer;dispatch_async(_queue,^{ps_close(r);});}
+- (void)dealloc {[_retryTimer invalidate];for(PSFetch *f in _fetches)[f cancel];PSRenderer *r=_renderer;NSMutableArray *pool=_bufferPool;dispatch_async(_queue,^{ps_close(r);[pool removeAllObjects];});}
 @end

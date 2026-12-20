@@ -408,3 +408,58 @@ func TestDeadPreparedStreamFallsBackToNormalStart(t *testing.T) {
 		t.Fatalf("dead Prepared stream id %s was promoted instead of starting fresh", prep.SessionID)
 	}
 }
+
+func TestTransientDecoderTimeoutEscalatesCurrentSessionWithoutRecordingRouteStrike(t *testing.T) {
+	ctx := context.Background()
+	eng := &ladderEngine{}
+	d, svc, caller, device, singleID, _, now := newEscalationHarness(t, eng)
+
+	item, err := d.PlaybackItem(ctx, caller.Viewer, singleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, ready, _, err := svc.Start(ctx, StartInput{Caller: caller, Key: "transient-timeout-1", ItemID: singleID})
+	if err != nil || !ready || sess.Plan.Strategy != StrategyOriginal {
+		t.Fatalf("start: strat=%s ready=%v err=%v", sess.Plan.Strategy, ready, err)
+	}
+
+	// Report a transient MediaCodec.start() timeout: current session MUST immediately fall back
+	// to server transcoding (gen 2), while playback_route_failures MUST stay completely clean!
+	moved, err := svc.Change(ctx, sess.ID, caller, Change{
+		Failure: &Failure{
+			Code:       "engine_error",
+			Detail:     "media3 4001 ERROR_CODE_DECODER_INIT_FAILED / DecoderInitializationException [transient_decoder_timeout]",
+			Generation: 1,
+		},
+	})
+	if err != nil || moved.Generation != 2 || moved.Plan.Strategy != StrategyVideoConverted {
+		t.Fatalf("transient decoder timeout should escalate current session to video_converted, got gen=%d strat=%s err=%v",
+			moved.Generation, moved.Plan.Strategy, err)
+	}
+
+	failures, err := d.RouteFailures(ctx, device.ID, item.Versions[0].FileID, *now)
+	if err != nil || len(failures) != 0 {
+		t.Fatalf("transient decoder timeout must NOT record a persistent strike in playback_route_failures, got %+v %v", failures, err)
+	}
+
+	// Even a legacy client sending code="decode_error" with a timeout detail must NOT poison future starts!
+	sess2, ready, _, err := svc.Start(ctx, StartInput{Caller: caller, Key: "transient-timeout-2", ItemID: singleID})
+	if err != nil || !ready || sess2.Plan.Strategy != StrategyOriginal {
+		t.Fatalf("next session must still attempt original Direct Play, got strat=%s ready=%v err=%v", sess2.Plan.Strategy, ready, err)
+	}
+	moved2, err := svc.Change(ctx, sess2.ID, caller, Change{
+		Failure: &Failure{
+			Code:       "decode_error",
+			Detail:     "previous call to start exceeded timeout in state 5/STARTING",
+			Generation: 1,
+		},
+	})
+	if err != nil || moved2.Generation != 2 || moved2.Plan.Strategy != StrategyVideoConverted {
+		t.Fatalf("legacy timeout detail should still escalate current session, got gen=%d strat=%s err=%v",
+			moved2.Generation, moved2.Plan.Strategy, err)
+	}
+	failures, err = d.RouteFailures(ctx, device.ID, item.Versions[0].FileID, *now)
+	if err != nil || len(failures) != 0 {
+		t.Fatalf("legacy timeout detail must NOT record a persistent strike, got %+v %v", failures, err)
+	}
+}

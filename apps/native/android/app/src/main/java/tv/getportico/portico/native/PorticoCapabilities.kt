@@ -108,17 +108,17 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
       // The name the owner gave this device ("Living Room"), for sign-in approvals, and the app's own version.
       result.putString("deviceName", try { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: "" } catch (_: Exception) { "" })
       result.putString("appVersion", try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
-      val codecs = try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } } catch (_: Exception) { emptyList() }
+      val scanned = cachedCodecScan()
       val display = displays.getDisplay(Display.DEFAULT_DISPLAY)
       val rawDisplayHdr = displayHdrTypes(display)
-      val probedVideo = probeVideoDecoders(codecs)
+      val probedVideo = scanned.videoDecoders
       val allowHdr10Plus = PorticoCapabilityHdr.allowHdr10Plus(rawDisplayHdr, probedVideo)
       val outputs = try { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
       val output = PorticoCapabilityAudio.output(outputs, TelevisionDisplay.isTelevision, hdmiPlug())
       val ffmpegAudioAvailable = PorticoFfmpegAudioLibrary.isAvailable()
       val libassAvailable = PorticoLibassNative.isAvailable()
       result.putArray("decoders", videoDecodersArray(probedVideo, allowHdr10Plus))
-      result.putArray("audioDecoders", audioDecoders(codecs, ffmpegAudioAvailable, output.channels))
+      result.putArray("audioDecoders", audioDecodersArray(scanned.audioDecoders, ffmpegAudioAvailable, output.channels))
       result.putArray("displayHdr", Arguments.fromList(PorticoCapabilityHdr.filterDisplayHdr(rawDisplayHdr, allowHdr10Plus)))
       result.putMap("screen", screen(display))
       result.putArray("subtitleRendering", Arguments.fromList(PorticoMedia3BitmapSubtitles.capabilityRenderingKinds(libassAvailable)))
@@ -259,11 +259,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
 
   // --- audio -----------------------------------------------------------------------------
 
-  private fun audioDecoders(
-    codecs: List<MediaCodecInfo>,
-    ffmpegAudioAvailable: Boolean,
-    maxOutputChannels: Int,
-  ): WritableArray {
+  private fun probeAudioDecoders(codecs: List<MediaCodecInfo>): Map<String, Int> {
     val found = LinkedHashMap<String, Int>()
     for (info in codecs) {
       for (type in info.supportedTypes) {
@@ -272,10 +268,26 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
         found[codec] = maxOf(found[codec] ?: 0, channels.coerceIn(1, 16))
       }
     }
-    val merged = PorticoCapabilityAudio.mergeAudioDecoders(found, ffmpegAudioAvailable, maxOutputChannels)
+    return found
+  }
+
+  private fun audioDecodersArray(
+    rawDecoders: Map<String, Int>,
+    ffmpegAudioAvailable: Boolean,
+    maxOutputChannels: Int,
+  ): WritableArray {
+    val merged = PorticoCapabilityAudio.mergeAudioDecoders(rawDecoders, ffmpegAudioAvailable, maxOutputChannels)
     val out = Arguments.createArray()
     for ((codec, channels) in merged) out.pushMap(Arguments.createMap().apply { putString("codec", codec); putInt("maxChannels", channels) })
     return out
+  }
+
+  private fun cachedCodecScan(): CachedCodecScan = getOrComputeCodecScan {
+    val codecs = try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } } catch (_: Exception) { return@getOrComputeCodecScan null }
+    CachedCodecScan(
+        videoDecoders = probeVideoDecoders(codecs),
+        audioDecoders = probeAudioDecoders(codecs),
+    )
   }
 
   /**
@@ -364,7 +376,35 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
     }
   }
 
+  internal data class CachedCodecScan(
+    val videoDecoders: List<PorticoVideoDecoder>,
+    val audioDecoders: Map<String, Int>,
+  )
+
   companion object {
+    private val codecCacheLock = Any()
+    @Volatile private var cachedCodecs: CachedCodecScan? = null
+
+    /**
+     * Caches the immutable `MediaCodecList(REGULAR_CODECS)` decoder scan once per process so
+     * repeated `facts()` calls during boot or display/audio route changes never rescan codecs.
+     */
+    internal fun getOrComputeCodecScan(scan: () -> CachedCodecScan?): CachedCodecScan {
+      cachedCodecs?.let { return it }
+      synchronized(codecCacheLock) {
+        cachedCodecs?.let { return it }
+        val result = scan() ?: return CachedCodecScan(emptyList(), emptyMap())
+        cachedCodecs = result
+        return result
+      }
+    }
+
+    internal fun resetCodecCacheForTest() {
+      synchronized(codecCacheLock) {
+        cachedCodecs = null
+      }
+    }
+
     /** The Fire OS and Android TV "surround sound" setting Media3 reads for an external receiver. */
     private const val SURROUND_SETTING = "external_surround_sound_enabled"
     private val VIDEO = mapOf(

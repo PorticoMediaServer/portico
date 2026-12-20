@@ -215,6 +215,9 @@ type Ask struct {
 	// MaxKbps, when above 0, is a ceiling no quality goes above: a Library Channel's Limited
 	// bitrate. It applies to the quality in force however it was chosen.
 	MaxKbps int
+	// ephemeralFailures are session-scoped route exclusions (e.g. transient decoder timeout)
+	// applied during replan without persisting strikes in playback_route_failures.
+	ephemeralFailures []db.RouteFailure
 }
 
 // ceiling holds a quality at or below maxKbps, a Limited Library Channel's bitrate: no viewer of
@@ -563,6 +566,9 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		if err != nil {
 			a.err = err
 			return a
+		}
+		if len(ask.ephemeralFailures) > 0 {
+			failures = append(failures, ask.ephemeralFailures...)
 		}
 		a.hasExpiredFailure = hasExpired
 		a.choice.Quality = ceiling(a.choice.Quality, ask.MaxKbps)

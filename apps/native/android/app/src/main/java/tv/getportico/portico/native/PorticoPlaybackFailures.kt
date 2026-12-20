@@ -1,5 +1,6 @@
 package tv.getportico.portico.native
 
+import android.media.MediaCodec
 import androidx.media3.common.PlaybackException
 
 internal enum class Media3RecoveryAction {
@@ -13,6 +14,7 @@ internal enum class Media3RecoveryAction {
 internal object PorticoPlaybackFailures {
   const val MAX_BEHIND_LIVE_RETRIES = 2
   const val MIN_BEHIND_LIVE_RETRY_SPACING_MS = 10_000L
+  const val TRANSIENT_DECODER_TIMEOUT_MARKER = "transient_decoder_timeout"
 
   val AUDIO_OUTPUT_ERRORS = setOf(
       PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
@@ -20,6 +22,65 @@ internal object PorticoPlaybackFailures {
       PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED,
       PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED,
   )
+
+  private val TRANSIENT_TIMEOUT_ELIGIBLE_CODES = setOf(
+      PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+      PlaybackException.ERROR_CODE_DECODING_FAILED,
+      PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+  )
+
+  /**
+   * Detects transient hardware decoder startup timeouts and resource-starvation faults (such as
+   * `MediaCodec.CodecException` with `isTransient`/`isRecoverable` or `MediaCodec.start()` timing
+   * out under memory pressure) so they trigger immediate session fallback without permanently
+   * striking the codec in server failure memory.
+   */
+  fun isTransientDecoderTimeout(error: PlaybackException): Boolean {
+    if (error.errorCode !in TRANSIENT_TIMEOUT_ELIGIBLE_CODES) return false
+    var isTransient = false
+    var isRecoverable = false
+    val details = ArrayList<String>(4)
+    for (cause in generateSequence<Throwable>(error) { it.cause }.take(8)) {
+      cause.message?.takeIf { it.isNotBlank() }?.let { details.add(it) }
+      if (cause is MediaCodec.CodecException) {
+        if (cause.isTransient) isTransient = true
+        if (cause.isRecoverable) isRecoverable = true
+        cause.diagnosticInfo?.takeIf { it.isNotBlank() }?.let { details.add(it) }
+      }
+    }
+    return isTransientDecoderTimeout(
+        errorCode = error.errorCode,
+        isTransientCodecException = isTransient,
+        isRecoverableCodecException = isRecoverable,
+        causeDetails = details,
+    )
+  }
+
+  /** Pure classification helper for transient MediaCodec timeouts, independent of Android runtime. */
+  fun isTransientDecoderTimeout(
+    errorCode: Int,
+    isTransientCodecException: Boolean = false,
+    isRecoverableCodecException: Boolean = false,
+    causeDetails: List<String> = emptyList(),
+  ): Boolean {
+    if (errorCode !in TRANSIENT_TIMEOUT_ELIGIBLE_CODES) return false
+    if (isTransientCodecException || isRecoverableCodecException) return true
+    for (raw in causeDetails) {
+      val lower = raw.lowercase()
+      if (lower.contains("previous call to start exceeded timeout") ||
+          lower.contains("exceeded timeout") ||
+          lower.contains("resource_busy") ||
+          lower.contains("insufficient_resource") ||
+          lower.contains("error_insufficient_resource")) {
+        return true
+      }
+      val hasTimeout = lower.contains("timed out") || lower.contains("timeout")
+      if (hasTimeout && (lower.contains("start") || lower.contains("starting") || lower.contains("codec") || lower.contains("decoder"))) {
+        return true
+      }
+    }
+    return false
+  }
 
   /** Choose a bounded in-engine recovery action before escalating a failure to JS/server. */
   fun chooseRecovery(
@@ -55,12 +116,14 @@ internal object PorticoPlaybackFailures {
     localSource: Boolean = false,
     passthroughExhausted: Boolean = false,
     reclaimExhausted: Boolean = false,
+    transientDecoderTimeout: Boolean = false,
   ): HashMap<String, Any?> {
     val localIoError = localSource && httpStatus < 400 && errorCode in NETWORK_ERRORS
     val delivery = httpStatus >= 400 || errorCode in DELIVERY_ERRORS || localIoError
     val network = if (httpStatus >= 400) httpStatus in 500..599 || httpStatus == 408 || httpStatus == 429
         else !localSource && errorCode in NETWORK_ERRORS
     val engine = when {
+      transientDecoderTimeout && errorCode in TRANSIENT_TIMEOUT_ELIGIBLE_CODES -> "engine_error"
       errorCode in DECODE_ERRORS -> "decode_error"
       passthroughExhausted && errorCode in AUDIO_OUTPUT_ERRORS -> "decode_error"
       errorCode in SOURCE_ERRORS -> "source_not_supported"

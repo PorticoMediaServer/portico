@@ -200,4 +200,84 @@ class PorticoSystemMediaTest {
     assertEquals(0, noisyReceiverCount())
     assertEquals(registry.created.get(), registry.released.get())
   }
+
+  @Test fun repeatedUnchangedVideoMetadataSuppressesRedundantMediaSessionNotifications() {
+    val metadataEvents = AtomicInteger(0)
+    val commandEvents = AtomicInteger(0)
+    val mod = PorticoSystemMedia(app).apply {
+      playerProvider = { player }
+      sessionFactory = { _: Context, wrapped: Player, id: String ->
+        wrapped.addListener(object : Player.Listener {
+          override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+            metadataEvents.incrementAndGet()
+          }
+          override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+            commandEvents.incrementAndGet()
+          }
+        })
+        registry.create(wrapped, id)
+      }
+    }
+
+    mod.setVideoMap(video("v1") + mapOf("canNext" to true, "canPrevious" to false, "durationSeconds" to 120.0))
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(1, metadataEvents.get())
+    assertEquals(1, commandEvents.get())
+
+    // Repeated calls with identical metadata and commands (e.g. progress/duration refresh) emit zero IPC updates.
+    mod.setVideoMap(video("v1") + mapOf("canNext" to true, "canPrevious" to false, "durationSeconds" to 121.0))
+    mod.setVideoMap(video("v1") + mapOf("canNext" to true, "canPrevious" to false, "durationSeconds" to 122.0))
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals("unchanged metadata must not re-notify MediaSession", 1, metadataEvents.get())
+    assertEquals("unchanged commands must not re-notify MediaSession", 1, commandEvents.get())
+
+    // Real title change triggers metadata update without redundant command update.
+    mod.setVideoMap(video("v2") + mapOf("canNext" to true, "canPrevious" to false))
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(2, metadataEvents.get())
+    assertEquals(1, commandEvents.get())
+
+    // Real command change triggers command update without redundant metadata update.
+    mod.setVideoMap(video("v2") + mapOf("canNext" to true, "canPrevious" to true))
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(2, metadataEvents.get())
+    assertEquals(2, commandEvents.get())
+
+    mod.invalidate()
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+  }
+
+  @Test fun listeningSessionDeduperSkipsSteadyProgressTicksAndEmitsRealTransitions() {
+    fun state(
+      sessionId: String = "s1",
+      title: String = "Track 1",
+      positionMs: Long = 10_000L,
+      playing: Boolean = true,
+      buffering: Boolean = false,
+      ended: Boolean = false,
+      rate: Float = 1.0f,
+      artwork: ByteArray? = null,
+    ) = PorticoListeningOwner.SystemState(
+        sessionId = sessionId, title = title, artist = "Artist", album = "Album", artwork = artwork,
+        durationMs = 180_000L, positionMs = positionMs, playing = playing, buffering = buffering,
+        ended = ended, rate = rate, queue = true, skipBackMs = 15_000L, skipForwardMs = 30_000L,
+    )
+
+    val initial = state(positionMs = 10_000L)
+    assertTrue(PorticoListeningSession.shouldPublishState(null, initial, 0L))
+    // 500 ms later at 1.0x -> expected 10_500 ms: steady playback tick must be skipped.
+    assertFalse(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L), 500L))
+    assertFalse(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 13_050L), 3_000L))
+    // Seek jump (>= 1500 ms off extrapolated position) must publish.
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 45_000L), 500L))
+    // Play/pause, rate, buffering, ended, metadata, and artwork transitions must publish.
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L, playing = false), 500L))
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L, rate = 1.5f), 500L))
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L, buffering = true), 500L))
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L, ended = true), 500L))
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L, title = "Track 2"), 500L))
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, state(positionMs = 10_500L, artwork = byteArrayOf(1, 2, 3)), 500L))
+    assertTrue(PorticoListeningSession.shouldPublishState(initial, null, 500L))
+    assertFalse(PorticoListeningSession.shouldPublishState(null, null, 500L))
+  }
 }

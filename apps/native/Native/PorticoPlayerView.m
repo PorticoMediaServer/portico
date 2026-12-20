@@ -9,7 +9,8 @@
 #import "PorticoSubtitleOverlay.h"
 #import "PorticoVideoSnapshot.h"
 static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
-@implementation PorticoPlayerView { AVPlayerLayer *_layer; UILabel *_subtitle; UIImageView *_richSubtitle; CADisplayLink *_subtitleClock; BOOL _presentationMissing; NSDictionary *_activePictureBinding; NSInteger _submittedPictureRequest; void (^_pendingPiPRestoreCompletion)(BOOL); NSString *_pendingPiPRestoreLease; NSInteger _pendingPiPRestoreEpoch; }
+static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
+@implementation PorticoPlayerView { AVPlayerLayer *_layer; AVPlayer *_observedPlayer; UILabel *_subtitle; UIImageView *_richSubtitle; CADisplayLink *_subtitleClock; BOOL _presentationMissing; NSString *_lastSubtitleText; BOOL _lastSubtitleItalic; BOOL _lastSubtitleTop; NSDictionary *_lastSubtitleStyle; NSDictionary *_activePictureBinding; NSInteger _submittedPictureRequest; void (^_pendingPiPRestoreCompletion)(BOOL); NSString *_pendingPiPRestoreLease; NSInteger _pendingPiPRestoreEpoch; }
 - (void)setReactTag:(NSNumber *)tag {
  if(self.reactTag&&[PorticoSnapshotViews objectForKey:self.reactTag]==self)[PorticoSnapshotViews removeObjectForKey:self.reactTag];
  [super setReactTag:tag];
@@ -25,7 +26,7 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  if(@available(iOS 17.0,tvOS 17.0,*))_richSubtitle.preferredImageDynamicRange=UIImageDynamicRangeStandard;
  [self addSubview:_richSubtitle];_subtitle=[UILabel new];_subtitle.textColor=UIColor.whiteColor;_subtitle.backgroundColor=[UIColor colorWithWhite:0 alpha:0.7];_subtitle.textAlignment=NSTextAlignmentCenter;_subtitle.numberOfLines=0;_subtitle.userInteractionEnabled=NO;_subtitle.hidden=YES;_subtitle.isAccessibilityElement=YES;[self addSubview:_subtitle];[[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(updateSubtitle) name:@"PorticoPlaybackSubtitleChanged" object:nil];[_layer addObserver:self forKeyPath:@"readyForDisplay" options:NSKeyValueObservingOptionNew context:NULL];[[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(attachLayer) name:@"PorticoPlaybackAttachmentChanged" object:nil];
  // The viewer's caption style in the device's Accessibility settings is followed as it changes.
- [[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(updateSubtitle) name:(__bridge NSString *)kMACaptionAppearanceSettingsChangedNotification object:nil];
+ [[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(captionAppearanceChanged) name:(__bridge NSString *)kMACaptionAppearanceSettingsChangedNotification object:nil];
 }return self;}
 - (void)setLease:(NSString *)lease {
  if(_lease==lease||[_lease isEqualToString:lease])return;
@@ -41,9 +42,26 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  _pendingPiPRestoreCompletion=nil;_pendingPiPRestoreLease=nil;_pendingPiPRestoreEpoch++;
  if(completion)completion(restored);
 }
+- (void)observePlayerRate:(AVPlayer *)player {
+ AVPlayer *previous=_observedPlayer;
+ if(previous==player)return;
+ if(previous)[previous removeObserver:self forKeyPath:@"rate" context:PorticoPlayerRateContext];
+ _observedPlayer=player;
+ if(player)[player addObserver:self forKeyPath:@"rate" options:0 context:PorticoPlayerRateContext];
+}
+- (BOOL)subtitleOverlayDisplayActive {
+ return _lease.length&&[_lease isEqual:_controller.lease]&&self.window!=nil&&!self.hidden&&_controller.subtitleOverlay.active&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
+}
+- (void)syncSubtitleClock {
+ if(!_subtitleClock)return;
+ BOOL overlayActive=[self subtitleOverlayDisplayActive];
+ BOOL playing=_controller.player.rate>0;
+ _subtitleClock.paused=!(overlayActive&&playing);
+ if(!overlayActive)_richSubtitle.image=nil;
+}
 - (void)subtitleFrame {
  if(_presentationMissing&&[self recoverPresentation])_presentationMissing=NO;
- if(!_lease.length||![_lease isEqual:_controller.lease]||!self.window||!_controller.subtitleOverlay.active||_controller.pipState!=PorticoPiPStateIdle||self.pictureInPicture.isPictureInPictureActive){_richSubtitle.image=nil;return;}
+ if(![self subtitleOverlayDisplayActive]){_richSubtitle.image=nil;_subtitleClock.paused=YES;return;}
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))return;CGFloat scale=self.window.screen.scale;
  if(!CGRectEqualToRect(_richSubtitle.frame,video))_richSubtitle.frame=video;
  [_controller.subtitleOverlay renderAtSourceTime:_controller.currentSubtitlePosition size:CGSizeMake(video.size.width*scale,video.size.height*scale)];
@@ -56,6 +74,7 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  else if(self.window)_controller.displayWindow=self.window;
 #endif
  AVPlayer *player=valid?_controller.player:nil;
+ [self observePlayerRate:player];
  if(_layer.player!=player){_richSubtitle.image=nil;_layer.player=player;}
  [self updateSubtitle];[self preparePictureInPicture];
  if(valid&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];
@@ -138,12 +157,29 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
   [view completePendingPiPRestore:matches];
  });
 }
+- (void)captionAppearanceChanged {
+ _lastSubtitleStyle=nil;
+ [self updateSubtitle];
+}
 - (void)updateSubtitle {
  BOOL active=_lease.length&&[_lease isEqual:_controller.lease]&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
- _subtitle.text=active?_controller.subtitleText:@"";
- _subtitle.hidden=!active||!_subtitle.text.length;
+ NSString *nextText=active?(_controller.subtitleText?:@""):@"";
+ BOOL nextItalic=active&&[_controller.subtitleCue[@"italic"] boolValue];
+ BOOL nextTop=active&&[_controller.subtitleCue[@"top"] boolValue];
+ NSDictionary *nextStyle=active?_controller.subtitleStyle:nil;
+ BOOL textChanged=![nextText isEqualToString:_lastSubtitleText?:@""];
+ BOOL styleChanged=(nextItalic!=_lastSubtitleItalic)||(nextTop!=_lastSubtitleTop)||!(nextStyle==_lastSubtitleStyle||[nextStyle isEqual:_lastSubtitleStyle]);
  if(!active)_richSubtitle.image=nil;
- [self preparePictureInPicture];[self setNeedsLayout];
+ [self syncSubtitleClock];
+ if([self subtitleOverlayDisplayActive]&&_controller.player.rate<=0)[self subtitleFrame];
+ if(!textChanged&&!styleChanged)return;
+ _lastSubtitleText=[nextText copy];
+ _lastSubtitleItalic=nextItalic;
+ _lastSubtitleTop=nextTop;
+ _lastSubtitleStyle=[nextStyle copy];
+ _subtitle.text=nextText;
+ _subtitle.hidden=!active||!nextText.length;
+ if(!_subtitle.hidden)[self layoutSubtitleLabel];
 }
 /**
  * The look of the line the app draws: Portico's caption style (the profile's size and background,
@@ -174,6 +210,25 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  BOOL restoring=self.hidden&&!hidden;[super setHidden:hidden];
  if(hidden)_presentationMissing=YES;
  if(restoring&&[self recoverPresentation])_presentationMissing=NO;
+ [self syncSubtitleClock];
+}
+- (void)layoutSubtitleLabel {
+ CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))video=self.bounds;
+ if(CGRectIsEmpty(video))return;
+ CGFloat width=video.size.width*0.9;
+ // Height-based text scaling (~5% of picture height at medium) keeps captions proportional across aspect ratios.
+ [self styleSubtitle:MAX(12,MIN(44,video.size.height*0.05))];
+ CGSize size=[_subtitle sizeThatFits:CGSizeMake(width,video.size.height*0.6)];CGFloat height=MIN(size.height+8,video.size.height*0.6);
+ CGFloat baseInset=MAX(8,video.size.height*([_controller.subtitleStyle[@"position"] isEqual:@"raised"]?.20:.08));
+ CGFloat letterboxTop=MAX(0,CGRectGetMinY(video)-CGRectGetMinY(self.bounds));
+ CGFloat topHudInset=(_subtitleTopInset>0&&isfinite(_subtitleTopInset))?MAX(0,_subtitleTopInset-letterboxTop):0;
+ CGFloat topY=MAX(MAX(CGRectGetMinY(video)+8,self.safeAreaInsets.top),CGRectGetMinY(video)+topHudInset);
+ topY=MIN(topY,MAX(CGRectGetMinY(video)+8,CGRectGetMaxY(video)-height-8));
+ CGFloat letterboxBottom=MAX(0,CGRectGetMaxY(self.bounds)-CGRectGetMaxY(video));
+ CGFloat hudInset=(_subtitleBottomInset>0&&isfinite(_subtitleBottomInset))?MAX(0,_subtitleBottomInset-letterboxBottom):0;
+ CGFloat maxBottomInset=MAX(baseInset,video.size.height-height-MAX(8,topHudInset));
+ CGFloat bottomInset=MIN(MAX(baseInset,hudInset),maxBottomInset);
+ _subtitle.frame=CGRectMake(CGRectGetMidX(video)-width/2,(([_controller.subtitleCue[@"top"]boolValue]||[_controller.subtitleStyle[@"position"] isEqual:@"top"])?topY:CGRectGetMaxY(video)-bottomInset-height),width,height);
 }
 - (void)layoutSubviews {
  [super layoutSubviews];
@@ -189,24 +244,17 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
   [self completePendingPiPRestore:matches];
  }
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))video=self.bounds;
- _richSubtitle.frame=video;CGFloat width=video.size.width*0.9;
- // Height-based text scaling (~5% of picture height at medium) keeps captions proportional across aspect ratios.
- [self styleSubtitle:MAX(12,MIN(44,video.size.height*0.05))];
- CGSize size=[_subtitle sizeThatFits:CGSizeMake(width,video.size.height*0.6)];CGFloat height=MIN(size.height+8,video.size.height*0.6);
- CGFloat baseInset=MAX(8,video.size.height*([_controller.subtitleStyle[@"position"] isEqual:@"raised"]?.20:.08));
- CGFloat letterboxTop=MAX(0,CGRectGetMinY(video)-CGRectGetMinY(self.bounds));
- CGFloat topHudInset=(_subtitleTopInset>0&&isfinite(_subtitleTopInset))?MAX(0,_subtitleTopInset-letterboxTop):0;
- CGFloat topY=MAX(MAX(CGRectGetMinY(video)+8,self.safeAreaInsets.top),CGRectGetMinY(video)+topHudInset);
- topY=MIN(topY,MAX(CGRectGetMinY(video)+8,CGRectGetMaxY(video)-height-8));
- CGFloat letterboxBottom=MAX(0,CGRectGetMaxY(self.bounds)-CGRectGetMaxY(video));
- CGFloat hudInset=(_subtitleBottomInset>0&&isfinite(_subtitleBottomInset))?MAX(0,_subtitleBottomInset-letterboxBottom):0;
- CGFloat maxBottomInset=MAX(baseInset,video.size.height-height-MAX(8,topHudInset));
- CGFloat bottomInset=MIN(MAX(baseInset,hudInset),maxBottomInset);
- _subtitle.frame=CGRectMake(CGRectGetMidX(video)-width/2,(([_controller.subtitleCue[@"top"]boolValue]||[_controller.subtitleStyle[@"position"] isEqual:@"top"])?topY:CGRectGetMaxY(video)-bottomInset-height),width,height);
+ _richSubtitle.frame=video;
+ if(!_subtitle.hidden)[self layoutSubtitleLabel];
 }
 // The display is matched to the title by the controller before the title is announced ready
 // (it used to be asked for here, at the first frame, when the title was already playing).
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+ if(context==PorticoPlayerRateContext){
+  void (^sync)(void)=^{[self syncSubtitleClock];if([self subtitleOverlayDisplayActive]&&_controller.player.rate<=0)[self subtitleFrame];};
+  if(NSThread.isMainThread)sync();else dispatch_async(dispatch_get_main_queue(),sync);
+  return;
+ }
  if(object!=_layer)return;
  void (^deliver)(void)=^{if(_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}else{[_controller displayNotReadyForLease:_lease];}};
  if(NSThread.isMainThread)deliver();else dispatch_async(dispatch_get_main_queue(),deliver);
@@ -214,12 +262,19 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 - (void)didMoveToWindow {[super didMoveToWindow];
  [NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
  [_subtitleClock invalidate];_subtitleClock=nil;
- if(self.window){_subtitleClock=[CADisplayLink displayLinkWithTarget:self selector:@selector(subtitleFrame)];[_subtitleClock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];if(_lease.length&&[_lease isEqual:_controller.lease]&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];}
+ if(self.window){
+  _subtitleClock=[CADisplayLink displayLinkWithTarget:self selector:@selector(subtitleFrame)];
+  _subtitleClock.paused=YES;
+  [_subtitleClock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+  [self syncSubtitleClock];
+  if(_lease.length&&[_lease isEqual:_controller.lease]&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];
+ }
 #if TARGET_OS_TV
  if(self.window&&_lease.length&&[_lease isEqual:_controller.lease])_controller.displayWindow=self.window;
 #endif
 }
 - (void)willMoveToWindow:(UIWindow *)newWindow {
+ if(!newWindow)_subtitleClock.paused=YES;
 #if TARGET_OS_TV
  if(self.window&&self.window!=newWindow)[_controller clearOwnedDisplayCriteria];
 #endif
@@ -227,6 +282,7 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 }
 - (void)dealloc{
  [self completePendingPiPRestore:NO];
+ [self observePlayerRate:nil];
  if(self.reactTag&&[PorticoSnapshotViews objectForKey:self.reactTag]==self)[PorticoSnapshotViews removeObjectForKey:self.reactTag];
  [NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
 #if TARGET_OS_TV

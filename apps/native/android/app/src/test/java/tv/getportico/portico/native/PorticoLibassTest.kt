@@ -1,6 +1,8 @@
 package tv.getportico.portico.native
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
 import android.view.View
 import androidx.media3.common.C
 import androidx.media3.common.DataReader
@@ -28,6 +30,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -226,25 +229,52 @@ class PorticoLibassTest {
     val view = PorticoLibassSubtitleView(RuntimeEnvironment.getApplication())
     assertEquals(View.GONE, view.visibility)
     assertFalse(view.hasBackingBitmapForTest())
+    assertFalse("render thread must be created lazily", view.hasActiveRenderThreadForTest())
 
     view.layout(0, 0, 1280, 720)
     view.bind(controller, active = true, positionMs = { 2_000L }, isPlaying = { false })
     assertEquals(View.VISIBLE, view.visibility)
+    assertTrue("render worker should complete promptly", view.awaitRenderIdleForTest())
     assertTrue(view.hasBackingBitmapForTest())
     assertFalse("VSync must not run while paused", view.isVsyncScheduledForTest())
     assertEquals(1, backend.renderCalls)
+    assertNotNull(backend.lastRenderThread)
+    assertNotEquals("libass JNI rasterization must run off the UI main thread", Looper.getMainLooper().thread, backend.lastRenderThread)
+
+    // Drawing front buffer on UI thread succeeds without recycled-bitmap errors
+    val drawTarget = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+    view.draw(Canvas(drawTarget))
+
+    // Second drawn frame swaps double buffers cleanly
+    view.requestRender(force = true)
+    assertTrue(view.awaitRenderIdleForTest())
+    assertEquals(2, backend.renderCalls)
+    view.draw(Canvas(drawTarget))
 
     // Unchanged frame performs zero redundant draws
     backend.nextRenderResult = PorticoLibassNative.RENDER_UNCHANGED
     view.requestRender(force = false)
-    assertEquals(2, backend.renderCalls)
+    assertTrue(view.awaitRenderIdleForTest())
+    assertEquals(3, backend.renderCalls)
 
-    // Clearing hides view and deterministically recycles backing bitmap
+    // Clearing hides view and deterministically recycles both backing bitmaps
     view.clear()
+    assertTrue(view.awaitRenderIdleForTest())
     assertEquals(View.GONE, view.visibility)
     assertFalse(view.hasBackingBitmapForTest())
     assertFalse(view.isVsyncScheduledForTest())
 
+    // Detaching stops the HandlerThread cleanly without leaking threads or bitmaps
+    val detachMethod = View::class.java.getDeclaredMethod("onDetachedFromWindow").apply { isAccessible = true }
+    detachMethod.invoke(view)
+    val deadline = System.currentTimeMillis() + 2_000L
+    while (view.hasActiveRenderThreadForTest() && System.currentTimeMillis() < deadline) {
+      Thread.sleep(10)
+    }
+    assertFalse("render thread must exit cleanly on detach", view.hasActiveRenderThreadForTest())
+    assertFalse(view.hasBackingBitmapForTest())
+
+    drawTarget.recycle()
     controller.release()
     assertEquals(1, backend.releaseCount)
   }
@@ -446,6 +476,7 @@ class PorticoLibassTest {
     var releaseCount = 0
     var renderCalls = 0
     var lastRenderTimeMs = -1L
+    @Volatile var lastRenderThread: Thread? = null
     var nextRenderResult = PorticoLibassNative.RENDER_DRAWN
     var lastCodecPrivate: ByteArray? = null
     var lastLoadedData: ByteArray? = null
@@ -474,6 +505,7 @@ class PorticoLibassTest {
     override fun renderFrame(handle: Long, timeMs: Long, bitmap: Bitmap, forceRender: Boolean): Int {
       renderCalls++
       lastRenderTimeMs = timeMs
+      lastRenderThread = Thread.currentThread()
       return nextRenderResult
     }
     override fun release(handle: Long) { releaseCount++ }

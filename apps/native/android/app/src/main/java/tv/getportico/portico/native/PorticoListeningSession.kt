@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -35,9 +36,12 @@ internal object PorticoListeningSession {
   private var owner: PorticoListeningOwner? = null
   private var facade: Facade? = null
   private var connection: ListenableFuture<MediaController>? = null
+  private var lastState: PorticoListeningOwner.SystemState? = null
+  private var lastPublishedAtMs: Long = 0L
 
   fun attach(context: Context, owner: PorticoListeningOwner) {
     this.owner = owner
+    resetDedupeState()
     owner.onSystemChange = { changed(context) }
   }
 
@@ -50,8 +54,54 @@ internal object PorticoListeningSession {
   /** The player the service's media session is built on. */
   fun player(): Player = facade ?: Facade(Looper.getMainLooper()).also { facade = it }
 
+  private fun resetDedupeState() {
+    lastState = null
+    lastPublishedAtMs = 0L
+  }
+
+  /**
+   * MediaSession interpolates elapsed playback position from (state, position, rate, updateTime).
+   * Only push a new MediaSession state on real transitions (item/metadata/artwork/command changes,
+   * play/pause/buffering/ended/rate changes, or seeks/discontinuities) instead of every 500 ms tick.
+   */
+  internal fun shouldPublishState(
+    previous: PorticoListeningOwner.SystemState?,
+    next: PorticoListeningOwner.SystemState?,
+    elapsedSincePreviousMs: Long,
+  ): Boolean {
+    if (previous == null || next == null) return previous !== next
+    if (previous.sessionId != next.sessionId ||
+        previous.title != next.title ||
+        previous.artist != next.artist ||
+        previous.album != next.album ||
+        previous.durationMs != next.durationMs ||
+        previous.playing != next.playing ||
+        previous.buffering != next.buffering ||
+        previous.ended != next.ended ||
+        Math.abs(previous.rate - next.rate) > 0.0001f ||
+        previous.queue != next.queue ||
+        previous.skipBackMs != next.skipBackMs ||
+        previous.skipForwardMs != next.skipForwardMs) {
+      return true
+    }
+    val prevArt = previous.artwork
+    val nextArt = next.artwork
+    if (prevArt !== nextArt && (prevArt == null || nextArt == null || !prevArt.contentEquals(nextArt))) {
+      return true
+    }
+    val moving = next.playing && !next.buffering && !next.ended
+    if (moving) {
+      val expectedMs = previous.positionMs + Math.round(elapsedSincePreviousMs.coerceAtLeast(0L) * previous.rate.toDouble())
+      return Math.abs(next.positionMs - expectedMs) >= 1500L
+    }
+    return Math.abs(next.positionMs - previous.positionMs) >= 500L
+  }
+
   private fun changed(context: Context) {
-    val active = owner?.systemState() != null
+    val state = owner?.systemState()
+    val active = state != null
+    val nowMs = SystemClock.elapsedRealtime()
+    val needsRefresh = shouldPublishState(lastState, state, nowMs - lastPublishedAtMs)
     if (active && connection == null) {
       // Connecting a controller starts the service; the service then keeps itself in the
       // foreground for as long as something plays, which is what keeps music going with the
@@ -60,8 +110,13 @@ internal object PorticoListeningSession {
         MediaController.Builder(context, SessionToken(context, ComponentName(context, PorticoListeningService::class.java))).buildAsync()
       } catch (_: Exception) { null }
     }
-    facade?.refresh()
+    if (needsRefresh) {
+      lastState = state
+      lastPublishedAtMs = nowMs
+      facade?.refresh()
+    }
     if (!active) {
+      resetDedupeState()
       connection?.let { MediaController.releaseFuture(it) }
       connection = null
     }

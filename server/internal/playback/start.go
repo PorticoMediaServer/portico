@@ -619,6 +619,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	version := sess.version
 	beforeDocRevision := sess.docRevision
 	beforeGenBytes := sess.generationBytes
+	sessionTransient := append([]db.RouteFailure(nil), sess.transientFailures...)
 	// failed ends the session when the stream the engine reported cannot be moved to another
 	// way of playing. change holds the session's lock, which end and finish take, so it is
 	// ended here.
@@ -662,6 +663,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	nextRoute := ""
 	a := ch.Ask
 	stallSteppedQuality := false
+	transientDecoderTimeout := false
 	failureRecorded := false
 	var failureUntil time.Time
 	recordFailure := func() error {
@@ -680,10 +682,22 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		return nil
 	}
 	if ch.Failure != nil {
-		// Mid-stream stall: prefer lowering quality one step cleanly over a blanket route ban
-		// when a lower quality rung exists on an automatic/original video session.
-		if ch.Failure.Code == "stalled_without_data" && failedGrant == "" && beforeGenBytes > 0 && before.Video() && a.Quality == nil &&
+		// Transient hardware decoder startup timeouts (e.g. MediaCodec.start() timeout under
+		// memory pressure) must escalate the current session immediately without recording a
+		// persistent strike in playback_route_failures that would ban HEVC Direct Play later.
+		if failedGrant == "" && isTransientDecoderTimeout(*ch.Failure) {
+			transientDecoderTimeout = true
+			activeRevision := s.currentDocRevision(ctx, c.Viewer.UserID, before.Device.PublicID, beforeDocRevision)
+			ephemeral, _ := failureRecordFor(before, version, activeRevision, Failure{
+				Code:       "decode_error",
+				Detail:     ch.Failure.Detail,
+				Generation: ch.Failure.Generation,
+			}, now)
+			sessionTransient = append(sessionTransient, ephemeral)
+		} else if ch.Failure.Code == "stalled_without_data" && failedGrant == "" && beforeGenBytes > 0 && before.Video() && a.Quality == nil &&
 			(before.Choice.Quality.Mode == QualityAutomatic || before.Choice.Quality.Mode == QualityOriginal) {
+			// Mid-stream stall: prefer lowering quality one step cleanly over a blanket route ban
+			// when a lower quality rung exists on an automatic/original video session.
 			menu := s.Engine().Qualities(version, before.Item.Kind, before.Network)
 			if stepped, stepErr := askedQuality(Quality{Mode: QualityAutomatic, Step: "down"}, before.Choice.Quality, menu); stepErr == nil &&
 				stepped != before.Choice.Quality && stepped.ID != "" {
@@ -691,7 +705,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 				stallSteppedQuality = true
 			}
 		}
-		if !stallSteppedQuality {
+		if !stallSteppedQuality && !transientDecoderTimeout {
 			if err := recordFailure(); err != nil {
 				if failedGrant != "" {
 					return failed(err)
@@ -705,6 +719,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 			}
 		}()
 	}
+	a.ephemeralFailures = sessionTransient
 	replan := ch.Replan || ch.Failure != nil || a.VersionID != "" || a.Audio != nil || a.Subtitle != nil || a.Quality != nil ||
 		a.SubtitleDelivery != "" || a.SubtitleOffsetMs != nil
 	if !replan {
@@ -795,6 +810,9 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 			sess.generationBytes = 0
 		}
 		sess.docRevision = r.docRevision
+		if transientDecoderTimeout {
+			sess.transientFailures = sessionTransient
+		}
 	}
 	out := sess.Session
 	s.mu.Unlock()

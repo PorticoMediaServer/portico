@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reads and parses pkg:/source/licences.json off the SceneGraph Render Thread. -->
+<component name="LicencesTask" extends="Task">
+  <interface>
+    <field id="data" type="assocarray"/>
+    <field id="done" type="boolean" alwaysNotify="true"/>
+  </interface>
+  <script type="text/brightscript" uri="LicencesTask.brs"/>
+</component>

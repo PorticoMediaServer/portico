@@ -5,33 +5,59 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Handler
+import android.os.HandlerThread
 import android.view.Choreographer
 import android.view.View
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight native overlay View that renders `libass`-composited styled ASS/SSA subtitle
  * frames directly over the video `SurfaceView` (alongside `PorticoBitmapSubtitleView`).
  *
- * Resource & scheduling guarantees:
+ * Resource, threading & scheduling guarantees:
  * - Runs a [Choreographer.FrameCallback] VSync loop ONLY while attached, active, and playing.
- * - Performs single-shot renders on seek, pause, offset change, track load, and layout resize.
- * - Skips redundant redraws when `libass` reports [PorticoLibassNative.RENDER_UNCHANGED].
- * - Deterministically stops VSync and recycles its backing [Bitmap] on [clear], detach, or
- *   track deactivation so no native or bitmap memory leaks across source swaps or release.
+ * - Samples playback position on the UI thread (as required by ExoPlayer) and offloads JNI
+ *   `libass` rasterization onto a dedicated single-thread [HandlerThread] using double-buffered
+ *   [Bitmap]s so complex ASS/SSA typesetting never blocks UI VSync frames.
+ * - Atomically swaps front/back buffers under [bufferLock] and calls [postInvalidate] ONLY when
+ *   `libass` reports [PorticoLibassNative.RENDER_DRAWN] or transitions to empty.
+ * - Never recycles a [Bitmap] while it is being drawn by [onDraw] or rasterized by the worker;
+ *   deterministically stops VSync, recycles both buffers, and calls [HandlerThread.quitSafely]
+ *   on [onDetachedFromWindow] so no native or bitmap memory leaks across source swaps or release.
  */
 class PorticoLibassSubtitleView(context: Context) : View(context) {
+  private data class RenderRequest(
+    val controller: PorticoLibassController,
+    val posMs: Long,
+    val targetW: Int,
+    val targetH: Int,
+    val force: Boolean,
+    val generation: Int,
+  )
+
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val dstRect = Rect()
 
   private var controller: PorticoLibassController? = null
   private var positionProvider: (() -> Long)? = null
   private var playingProvider: (() -> Boolean)? = null
-  private var active = false
+  @Volatile private var active = false
 
-  private var frameBitmap: Bitmap? = null
-  private var hasDrawnFrame = false
+  private val bufferLock = Any()
+  private var frontBitmap: Bitmap? = null
+  private var backBitmap: Bitmap? = null
+  private var frontHasFrame = false
+  private var pendingRequest: RenderRequest? = null
+  private var renderGeneration = 0
   private var forceNextRender = true
   private var vsyncRunning = false
+
+  private val workerScheduled = AtomicBoolean(false)
+  private var renderThread: HandlerThread? = null
+  private var renderHandler: Handler? = null
 
   private val choreographer: Choreographer?
     get() = try {
@@ -44,12 +70,14 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
     override fun doFrame(frameTimeNanos: Long) {
       if (!vsyncRunning) return
       vsyncRunning = false
-      renderCurrentFrame()
+      enqueueCurrentFrame()
       if (shouldRunVsync()) {
         scheduleVsync()
       }
     }
   }
+
+  private val workerDrainRunnable = Runnable { drainPendingRenders() }
 
   init {
     visibility = GONE
@@ -58,7 +86,7 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
 
   /**
    * Binds this view to a [PorticoLibassController] and playback clock providers.
-   * When [active] is `false` or [controller] is `null`, clears and frees the backing bitmap.
+   * When [active] is `false` or [controller] is `null`, clears and frees the backing bitmaps.
    */
   fun bind(
     controller: PorticoLibassController?,
@@ -77,12 +105,17 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
       return
     }
     if (controllerChanged) {
+      synchronized(bufferLock) {
+        renderGeneration++
+        frontHasFrame = false
+        pendingRequest = null
+      }
       forceNextRender = true
     }
     if (visibility != VISIBLE) {
       visibility = VISIBLE
     }
-    renderCurrentFrame()
+    enqueueCurrentFrame()
     updateVsyncLoop()
   }
 
@@ -90,17 +123,33 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
   fun requestRender(force: Boolean = true) {
     if (!active) return
     if (force) forceNextRender = true
-    renderCurrentFrame()
+    enqueueCurrentFrame()
     updateVsyncLoop()
   }
 
-  /** Stops the Choreographer VSync loop, hides the view, and recycles the backing [Bitmap]. */
+  /** Stops the Choreographer VSync loop, hides the view, and recycles both backing [Bitmap]s safely. */
   fun clear() {
     stopVsync()
     active = false
-    hasDrawnFrame = false
     forceNextRender = true
-    recycleBitmap()
+    val handlerToClean: Handler?
+    synchronized(bufferLock) {
+      renderGeneration++
+      pendingRequest = null
+      frontHasFrame = false
+      recycleFrontLocked()
+      handlerToClean = renderHandler
+      if (handlerToClean == null) {
+        recycleBackLocked()
+      }
+    }
+    handlerToClean?.post {
+      synchronized(bufferLock) {
+        if (!active) {
+          recycleBackLocked()
+        }
+      }
+    }
     if (visibility != GONE) {
       visibility = GONE
     }
@@ -110,14 +159,36 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
   /** Visible for unit tests: whether the Choreographer loop is currently scheduled. */
   fun isVsyncScheduledForTest(): Boolean = vsyncRunning
 
-  /** Visible for unit tests: whether a non-recycled backing bitmap is currently allocated. */
-  fun hasBackingBitmapForTest(): Boolean = frameBitmap?.let { !it.isRecycled } == true
+  /** Visible for unit tests: whether any non-recycled backing bitmap is currently allocated. */
+  fun hasBackingBitmapForTest(): Boolean = synchronized(bufferLock) {
+    (frontBitmap?.let { !it.isRecycled } == true) || (backBitmap?.let { !it.isRecycled } == true)
+  }
+
+  /** Visible for unit tests: whether the background render thread is currently alive. */
+  fun hasActiveRenderThreadForTest(): Boolean = synchronized(bufferLock) {
+    renderThread?.isAlive == true
+  }
+
+  /** Visible for unit tests: waits until all queued worker tasks have finished. */
+  fun awaitRenderIdleForTest(timeoutMs: Long = 5_000L): Boolean {
+    val handler = synchronized(bufferLock) { renderHandler } ?: return true
+    val latch = CountDownLatch(1)
+    if (!handler.post { latch.countDown() }) {
+      return true
+    }
+    return latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+  }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     if (w > 0 && h > 0 && active) {
+      synchronized(bufferLock) {
+        renderGeneration++
+        frontHasFrame = false
+        pendingRequest = null
+      }
       forceNextRender = true
-      renderCurrentFrame()
+      enqueueCurrentFrame()
       updateVsyncLoop()
     }
   }
@@ -126,25 +197,27 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
     super.onAttachedToWindow()
     if (active) {
       forceNextRender = true
-      renderCurrentFrame()
+      enqueueCurrentFrame()
       updateVsyncLoop()
     }
   }
 
   override fun onDetachedFromWindow() {
     stopVsync()
-    recycleBitmap()
-    hasDrawnFrame = false
     forceNextRender = true
+    shutdownRenderThread()
     super.onDetachedFromWindow()
   }
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
-    val bmp = frameBitmap ?: return
-    if (!active || !hasDrawnFrame || bmp.isRecycled || width <= 0 || height <= 0) return
-    dstRect.set(0, 0, width, height)
-    canvas.drawBitmap(bmp, null, dstRect, paint)
+    if (!active || width <= 0 || height <= 0) return
+    synchronized(bufferLock) {
+      val bmp = frontBitmap ?: return
+      if (!frontHasFrame || bmp.isRecycled) return
+      dstRect.set(0, 0, width, height)
+      canvas.drawBitmap(bmp, null, dstRect, paint)
+    }
   }
 
   private fun shouldRunVsync(): Boolean {
@@ -173,13 +246,66 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
     choreographer?.removeFrameCallback(frameCallback)
   }
 
-  private fun renderCurrentFrame() {
+  private fun ensureRenderHandlerLocked(): Handler? {
+    val existing = renderHandler
+    if (existing != null && renderThread?.isAlive == true) {
+      return existing
+    }
+    val thread = HandlerThread("portico-libass-render")
+    thread.start()
+    val handler = Handler(thread.looper)
+    renderThread = thread
+    renderHandler = handler
+    return handler
+  }
+
+  private fun shutdownRenderThread() {
+    val threadToQuit: HandlerThread?
+    val handlerToClean: Handler?
+    synchronized(bufferLock) {
+      renderGeneration++
+      pendingRequest = null
+      frontHasFrame = false
+      recycleFrontLocked()
+      threadToQuit = renderThread
+      handlerToClean = renderHandler
+      renderThread = null
+      renderHandler = null
+      if (handlerToClean == null) {
+        recycleBackLocked()
+      }
+    }
+    if (handlerToClean != null && threadToQuit != null) {
+      // Recycle the worker-owned back buffer on the worker thread after any in-flight JNI render
+      // completes, then quitSafely so zero threads or bitmaps leak and JNI never touches freed memory.
+      val posted = handlerToClean.post {
+        synchronized(bufferLock) {
+          if (renderThread == null) {
+            recycleBackLocked()
+          }
+        }
+      }
+      if (!posted) {
+        synchronized(bufferLock) {
+          if (renderThread == null) {
+            recycleBackLocked()
+          }
+        }
+      }
+      threadToQuit.quitSafely()
+    }
+  }
+
+  private fun enqueueCurrentFrame() {
     val ctrl = controller
     if (!active || ctrl == null || !ctrl.isActive || !ctrl.hasContent) {
-      if (hasDrawnFrame) {
-        hasDrawnFrame = false
-        invalidate()
+      val hadFrame = synchronized(bufferLock) {
+        val prev = frontHasFrame
+        frontHasFrame = false
+        pendingRequest = null
+        prev
       }
+      if (hadFrame) invalidate()
       return
     }
     val viewW = width
@@ -187,54 +313,136 @@ class PorticoLibassSubtitleView(context: Context) : View(context) {
     if (viewW <= 0 || viewH <= 0) return
 
     val (bmpW, bmpH) = computeBackingSize(viewW, viewH)
-    val bmp = ensureBitmap(bmpW, bmpH) ?: return
+    if (bmpW <= 0 || bmpH <= 0) return
+
+    // Sample playback position on the UI thread (ExoPlayer must only be read on its app looper).
     val posMs = (positionProvider?.invoke() ?: 0L).coerceAtLeast(0L)
     val force = forceNextRender
     forceNextRender = false
 
-    when (ctrl.renderFrame(posMs, bmp, forceRender = force)) {
-      PorticoLibassNative.RENDER_DRAWN -> {
-        hasDrawnFrame = true
-        if (visibility != VISIBLE) visibility = VISIBLE
-        invalidate()
+    val handler: Handler?
+    synchronized(bufferLock) {
+      val mergedForce = force || (pendingRequest?.force == true)
+      pendingRequest = RenderRequest(
+          controller = ctrl,
+          posMs = posMs,
+          targetW = bmpW,
+          targetH = bmpH,
+          force = mergedForce,
+          generation = renderGeneration,
+      )
+      handler = ensureRenderHandlerLocked()
+    }
+    if (handler != null && workerScheduled.compareAndSet(false, true)) {
+      if (!handler.post(workerDrainRunnable)) {
+        workerScheduled.set(false)
       }
-      PorticoLibassNative.RENDER_EMPTY -> {
-        if (hasDrawnFrame) {
-          hasDrawnFrame = false
-          invalidate()
+    }
+  }
+
+  private fun drainPendingRenders() {
+    try {
+      while (true) {
+        val req = synchronized(bufferLock) {
+          val next = pendingRequest
+          pendingRequest = null
+          next
+        } ?: break
+
+        val stale = synchronized(bufferLock) {
+          !active || req.generation != renderGeneration || !req.controller.isActive || !req.controller.hasContent
+        }
+        if (stale) continue
+
+        val backState = ensureBackBitmap(req.targetW, req.targetH) ?: continue
+        val backBmp = backState.first
+        val newlyAllocated = backState.second
+        val effectiveForce = req.force || newlyAllocated
+
+        val result = req.controller.renderFrame(req.posMs, backBmp, forceRender = effectiveForce)
+        var shouldInvalidate = false
+        synchronized(bufferLock) {
+          if (!active || req.generation != renderGeneration) {
+            return@synchronized
+          }
+          when (result) {
+            PorticoLibassNative.RENDER_DRAWN -> {
+              // Swap front and back buffers atomically; onDraw holds bufferLock while reading
+              // frontBitmap, so the old front buffer is guaranteed idle for the next worker frame.
+              val previousFront = frontBitmap
+              frontBitmap = backBmp
+              backBitmap = previousFront
+              frontHasFrame = true
+              shouldInvalidate = true
+            }
+            PorticoLibassNative.RENDER_EMPTY -> {
+              if (frontHasFrame) {
+                frontHasFrame = false
+                shouldInvalidate = true
+              }
+            }
+            PorticoLibassNative.RENDER_UNCHANGED -> {
+              // Keep the current frontBitmap intact with zero swaps or redraws.
+            }
+            else -> {
+              if (frontHasFrame) {
+                frontHasFrame = false
+                shouldInvalidate = true
+              }
+            }
+          }
+        }
+        if (shouldInvalidate) {
+          postInvalidate()
         }
       }
-      PorticoLibassNative.RENDER_UNCHANGED -> {
-        // Zero redundant redraws when libass reports no subtitle change.
+    } finally {
+      workerScheduled.set(false)
+      val hasMoreAndHandler = synchronized(bufferLock) {
+        if (pendingRequest != null && active) renderHandler else null
       }
-      else -> {
-        if (hasDrawnFrame) {
-          hasDrawnFrame = false
-          invalidate()
+      if (hasMoreAndHandler != null && workerScheduled.compareAndSet(false, true)) {
+        if (!hasMoreAndHandler.post(workerDrainRunnable)) {
+          workerScheduled.set(false)
         }
       }
     }
   }
 
-  private fun ensureBitmap(targetW: Int, targetH: Int): Bitmap? {
-    val existing = frameBitmap
+  /** Ensures [backBitmap] exists with [targetW]x[targetH] on the worker thread. */
+  private fun ensureBackBitmap(targetW: Int, targetH: Int): Pair<Bitmap, Boolean>? {
+    val existing = synchronized(bufferLock) { backBitmap }
     if (existing != null && !existing.isRecycled && existing.width == targetW && existing.height == targetH) {
-      return existing
+      return existing to false
     }
-    recycleBitmap()
-    return try {
-      val created = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-      frameBitmap = created
-      forceNextRender = true
-      created
+    if (existing != null && !existing.isRecycled) {
+      synchronized(bufferLock) {
+        if (backBitmap === existing) backBitmap = null
+      }
+      existing.recycle()
+    }
+    val created = try {
+      Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
     } catch (_: OutOfMemoryError) {
-      null
+      return null
+    }
+    synchronized(bufferLock) {
+      backBitmap = created
+    }
+    return created to true
+  }
+
+  private fun recycleFrontLocked() {
+    val existing = frontBitmap
+    frontBitmap = null
+    if (existing != null && !existing.isRecycled) {
+      existing.recycle()
     }
   }
 
-  private fun recycleBitmap() {
-    val existing = frameBitmap
-    frameBitmap = null
+  private fun recycleBackLocked() {
+    val existing = backBitmap
+    backBitmap = null
     if (existing != null && !existing.isRecycled) {
       existing.recycle()
     }

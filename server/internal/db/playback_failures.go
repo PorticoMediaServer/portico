@@ -1,11 +1,44 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 )
+
+// IsTransientDecoderDetail reports whether a failure detail describes a transient hardware
+// decoder startup timeout or resource-starvation error rather than an unsupported codec/profile.
+func IsTransientDecoderDetail(detail string) bool {
+	if detail == "" {
+		return false
+	}
+	lower := strings.ToLower(detail)
+	for _, marker := range []string{
+		"transient_decoder_timeout",
+		"previous call to start exceeded timeout",
+		"exceeded timeout",
+		"resource_busy",
+		"insufficient_resource",
+		"error_insufficient_resource",
+		"decoding_resources",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	if strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout") {
+		for _, ctx := range []string{"start", "starting", "codec", "decoder"} {
+			if strings.Contains(lower, ctx) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // RouteFailure is one remembered "this way of playing this file failed on this device".
 // When DeviceWide is true, the failure was promoted from repeated distinct-file codec failures
@@ -144,43 +177,84 @@ func (d *DB) RouteFailureLookupForRevision(ctx context.Context, deviceID, fileID
 
 // DeviceCodecDemotions returns codecs that failed on at least 2 distinct files for this
 // device under the same capability document revision and have not yet expired.
+// Transient hardware decoder timeouts/resource-starvation rows never count toward codec strikes.
 func (d *DB) DeviceCodecDemotions(ctx context.Context, deviceID int64, docRevision string, now time.Time) ([]CodecDemotion, error) {
 	nowMS := now.UnixMilli()
 	rows, err := d.read.QueryContext(ctx, `
-		SELECT player, 'video' AS kind, video_codec AS codec, 'decode_error' AS cause, max(failed_at), max(expires_at), count(DISTINCT file_id) AS strikes
+		SELECT player, file_id, code, video_codec, audio_codec, ifnull(detail, ''), failed_at, expires_at
 		FROM playback_route_failures
 		WHERE device_id = ? AND doc_revision = ? AND expires_at > ?
-		  AND code = 'decode_error'
-		  AND video_codec != '' AND video_codec != 'h264'
-		GROUP BY player, video_codec
-		HAVING count(DISTINCT file_id) >= 2
-		UNION ALL
-		SELECT player, 'audio' AS kind, audio_codec AS codec, 'audio_decode_error' AS cause, max(failed_at), max(expires_at), count(DISTINCT file_id) AS strikes
-		FROM playback_route_failures
-		WHERE device_id = ? AND doc_revision = ? AND expires_at > ?
-		  AND code = 'audio_decode_error'
-		  AND audio_codec != '' AND audio_codec != 'aac'
-		GROUP BY player, audio_codec
-		HAVING count(DISTINCT file_id) >= 2
-		ORDER BY kind, player, codec`,
-		deviceID, docRevision, nowMS,
+		  AND ((code = 'decode_error' AND video_codec != '' AND video_codec != 'h264')
+		    OR (code = 'audio_decode_error' AND audio_codec != '' AND audio_codec != 'aac'))`,
 		deviceID, docRevision, nowMS)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []CodecDemotion
+	type groupKey struct{ kind, player, codec, cause string }
+	type groupAgg struct {
+		files   map[int64]struct{}
+		failed  int64
+		expires int64
+	}
+	groups := make(map[groupKey]*groupAgg)
 	for rows.Next() {
-		var dem CodecDemotion
-		var failed, expires int64
-		if err := rows.Scan(&dem.Player, &dem.Kind, &dem.Codec, &dem.Cause, &failed, &expires, &dem.Strikes); err != nil {
+		var player, code, videoCodec, audioCodec, detail string
+		var fileID, failed, expires int64
+		if err := rows.Scan(&player, &fileID, &code, &videoCodec, &audioCodec, &detail, &failed, &expires); err != nil {
 			return nil, err
 		}
-		dem.DocRevision = docRevision
-		dem.FailedAt, dem.ExpiresAt = time.UnixMilli(failed), time.UnixMilli(expires)
-		out = append(out, dem)
+		if IsTransientDecoderDetail(detail) {
+			continue
+		}
+		var key groupKey
+		if code == "decode_error" {
+			key = groupKey{kind: "video", player: player, codec: videoCodec, cause: "decode_error"}
+		} else {
+			key = groupKey{kind: "audio", player: player, codec: audioCodec, cause: "audio_decode_error"}
+		}
+		agg := groups[key]
+		if agg == nil {
+			agg = &groupAgg{files: make(map[int64]struct{})}
+			groups[key] = agg
+		}
+		agg.files[fileID] = struct{}{}
+		if failed > agg.failed {
+			agg.failed = failed
+		}
+		if expires > agg.expires {
+			agg.expires = expires
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []CodecDemotion
+	for key, agg := range groups {
+		if len(agg.files) < 2 {
+			continue
+		}
+		out = append(out, CodecDemotion{
+			Player:      key.player,
+			Kind:        key.kind,
+			Codec:       key.codec,
+			Cause:       key.cause,
+			DocRevision: docRevision,
+			Strikes:     len(agg.files),
+			FailedAt:    time.UnixMilli(agg.failed),
+			ExpiresAt:   time.UnixMilli(agg.expires),
+		})
+	}
+	slices.SortFunc(out, func(a, b CodecDemotion) int {
+		if c := cmp.Compare(a.Kind, b.Kind); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Player, b.Player); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Codec, b.Codec)
+	})
+	return out, nil
 }
 
 // DeviceCodecDemotionsForUser returns active 2-strike device-wide codec demotions for one

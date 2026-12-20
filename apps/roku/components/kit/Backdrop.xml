@@ -24,8 +24,8 @@
     <Group id="window" translation="[576,0]">
       <Group id="pictures">
         <Poster id="tint" width="1344" height="756" loadWidth="672" loadHeight="378" loadDisplayMode="limitSize" opacity="0"/>
-        <Poster id="artA" loadWidth="1344" loadHeight="756" loadDisplayMode="limitSize" opacity="0"/>
-        <Poster id="artB" loadWidth="1344" loadHeight="756" loadDisplayMode="limitSize" opacity="0"/>
+        <Poster id="artA" loadWidth="960" loadHeight="540" loadDisplayMode="limitSize" opacity="0"/>
+        <Poster id="artB" loadWidth="960" loadHeight="540" loadDisplayMode="limitSize" opacity="0"/>
       </Group>
       <Poster id="scrim" uri="pkg:/images/art-scrim.png" width="1344" height="756" visible="false"/>
     </Group>
