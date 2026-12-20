@@ -218,4 +218,80 @@ class PorticoCapabilityFactsTest {
     assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.hevc.decoder", "video/avc"))
     assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.avc.decoder", "video/hevc"))
   }
+
+  @Test
+  fun videoCapabilitiesProbeReflectsVerifiedLimitsAndFallsBackConservativelyTo1080p30() {
+    // Verified 4K60 decoder keeps real probed values
+    val uhd = PorticoVideoCapabilitiesProbe.resolve(
+        supportedWidthsUpper = 3840,
+        supportedHeightsUpper = 2160,
+        supportedFrameRatesUpper = 240,
+        heightForWidth = { 2160 },
+        isSizeSupported = { w, h -> w <= 3840 && h <= 2160 },
+        frameRateForSize = { _, _ -> 60 },
+    )
+    assertEquals(PorticoVideoCeiling(3840, 2160, 60), uhd)
+
+    // Unverified top width falls back to largest verified standard size (1080p60), never invents 4K60
+    val hdOnly = PorticoVideoCapabilitiesProbe.resolve(
+        supportedWidthsUpper = 4096,
+        supportedHeightsUpper = 2160,
+        supportedFrameRatesUpper = 240,
+        heightForWidth = { throw IllegalArgumentException("unsupported") },
+        isSizeSupported = { w, h -> w <= 1920 && h <= 1080 },
+        frameRateForSize = { _, _ -> 60 },
+    )
+    assertEquals(PorticoVideoCeiling(1920, 1080, 60), hdOnly)
+
+    // Failed frameRateForSize never copies tiny-frame supportedFrameRatesUpper (960fps)
+    val fpsFailed = PorticoVideoCapabilitiesProbe.resolve(
+        supportedWidthsUpper = 3840,
+        supportedHeightsUpper = 2160,
+        supportedFrameRatesUpper = 960,
+        heightForWidth = { 2160 },
+        isSizeSupported = { w, h -> w == 3840 && h == 2160 },
+        frameRateForSize = { _, _ -> throw IllegalArgumentException("no fps") },
+    )
+    assertEquals(PorticoVideoCeiling(3840, 2160, 30), fpsFailed)
+
+    // Complete probe failure falls back conservatively to 1080p30, never 4K60
+    val failed = PorticoVideoCapabilitiesProbe.resolve(
+        supportedWidthsUpper = 4096,
+        supportedHeightsUpper = 2160,
+        supportedFrameRatesUpper = 120,
+        heightForWidth = { throw IllegalStateException("broken hal") },
+        isSizeSupported = { _, _ -> false },
+        frameRateForSize = { _, _ -> null },
+    )
+    assertEquals(PorticoVideoCeiling(1920, 1080, 30), failed)
+  }
+
+  @Test
+  fun hdr10PlusRequiresBothDisplayAndCodecSupport() {
+    val hevcHdr10Plus = PorticoVideoDecoder("hevc").apply {
+      hdr.add("hdr10"); hdr.add("hdr10plus"); hdr.add("hlg")
+    }
+    val hevcHdr10Only = PorticoVideoDecoder("hevc").apply {
+      hdr.add("hdr10"); hdr.add("hlg")
+    }
+
+    // Both display and codec report HDR10+ -> allowed
+    val bothAllowed = PorticoCapabilityHdr.allowHdr10Plus(listOf("hdr10", "hdr10plus"), listOf(hevcHdr10Plus))
+    assertTrue(bothAllowed)
+    assertEquals(listOf("hdr10", "hdr10plus"), PorticoCapabilityHdr.filterDisplayHdr(listOf("hdr10", "hdr10plus"), bothAllowed))
+    assertTrue("hdr10plus" in hevcHdr10Plus.decodedRanges(bothAllowed))
+
+    // Display reports HDR10+ but codec does not -> stripped from display
+    val displayOnly = PorticoCapabilityHdr.allowHdr10Plus(listOf("hdr10", "hdr10plus"), listOf(hevcHdr10Only))
+    assertFalse(displayOnly)
+    assertEquals(listOf("hdr10"), PorticoCapabilityHdr.filterDisplayHdr(listOf("hdr10", "hdr10plus"), displayOnly))
+    assertFalse("hdr10plus" in hevcHdr10Only.decodedRanges(displayOnly))
+
+    // Codec reports HDR10+ but display does not -> stripped from codec
+    val codecOnly = PorticoCapabilityHdr.allowHdr10Plus(listOf("hdr10", "hlg"), listOf(hevcHdr10Plus))
+    assertFalse(codecOnly)
+    assertEquals(listOf("hdr10", "hlg"), PorticoCapabilityHdr.filterDisplayHdr(listOf("hdr10", "hlg"), codecOnly))
+    assertFalse("hdr10plus" in hevcHdr10Plus.decodedRanges(codecOnly))
+    assertTrue("hdr10" in hevcHdr10Plus.decodedRanges(codecOnly))
+  }
 }

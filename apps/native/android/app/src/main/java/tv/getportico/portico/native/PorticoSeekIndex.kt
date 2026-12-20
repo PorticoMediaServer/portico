@@ -144,6 +144,16 @@ internal object PorticoSeekIndex {
 
   /** Builds MP3 and ADTS extractors that place by the index for media addresses that have one read. */
   class Factory(private val fallback: DefaultExtractorsFactory) : ExtractorsFactory {
+    override fun experimentalSetTextTrackTranscodingEnabled(textTrackTranscodingEnabled: Boolean): ExtractorsFactory {
+      fallback.experimentalSetTextTrackTranscodingEnabled(textTrackTranscodingEnabled)
+      return this
+    }
+
+    override fun setSubtitleParserFactory(subtitleParserFactory: androidx.media3.extractor.text.SubtitleParser.Factory): ExtractorsFactory {
+      fallback.setSubtitleParserFactory(subtitleParserFactory)
+      return this
+    }
+
     override fun createExtractors(): Array<Extractor> = fallback.createExtractors()
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
       val index = cached(uri.toString()) ?: return fallback.createExtractors(uri, responseHeaders)

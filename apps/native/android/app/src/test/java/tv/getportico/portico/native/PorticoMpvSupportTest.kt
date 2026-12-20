@@ -88,6 +88,9 @@ class PorticoMpvSupportTest {
     assertNull("two tracks share the language", support.embeddedSubtitle(mapOf("language" to "fr"), "ass", subtitles))
     assertNull("an unknown kind", support.embeddedSubtitle(mapOf("language" to "en"), "teletext", subtitles))
     assertNull("an external file is not inside the media", support.embeddedSubtitle(mapOf("ordinal" to 4.0), "text", subtitles))
+    assertFalse("ttml is not claimed", "ttml" in (support.SUBTITLE_CODECS["text"] ?: emptySet()))
+    assertFalse("dvb_teletext is not claimed", "dvb_teletext" in (support.SUBTITLE_CODECS["dvb"] ?: emptySet()))
+    assertTrue("dvb_subtitle is supported", "dvb_subtitle" in (support.SUBTITLE_CODECS["dvb"] ?: emptySet()))
   }
 
   @Test

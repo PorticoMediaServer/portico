@@ -428,7 +428,7 @@ export class NativePlaybackRuntime {
       if (this.playback.getSnapshot().intent === 'paused') this.recovery.clear();
       this.playback.recovering(this.playback.getSnapshot().intentId, false);
     }
-    this.coordinator.setConnection(!route || route.phase === 'ready');
+    this.coordinator.setConnection(!route || route.phase === 'ready', route?.origin ?? null);
     if (route && route.phase !== 'ready') this.publish();
   }
   refreshAuthority = async (): Promise<void> => {
@@ -1110,7 +1110,8 @@ export class NativePlaybackRuntime {
       }
       this.recovery.clear();
       remember();
-      if (failure.engine) this.playback.engineFailed(before.intentId, failure.engine, '', serviceText('queuePlayer.unsupported'));
+      const detail = typeof fact.errorDetail === 'string' ? fact.errorDetail.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240) : '';
+      if (failure.engine) this.playback.engineFailed(before.intentId, failure.engine, detail, serviceText('queuePlayer.unsupported'));
       else this.playback.fail(before.intentId, serviceText('queuePlayer.startFailed'));
     }
     if (fact.rateError && before.intent === 'playing') this.playback.pause();

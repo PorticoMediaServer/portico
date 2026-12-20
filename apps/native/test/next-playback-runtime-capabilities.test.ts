@@ -134,7 +134,7 @@ test('an Android device describes its own player and, with mpv, the same second 
   assert.equal(documentProblem(d), null);
   assert.equal(d.client.family, 'firetv');
   assert.equal(d.engines.native.name, 'exoplayer');
-  assert.deepEqual([...d.engines.native.subtitleRendering!], ['text'], 'the app draws plain text only, whatever ExoPlayer could draw');
+  assert.deepEqual([...d.engines.native.subtitleRendering!], ['text', 'pgs', 'vobsub', 'dvb'], 'Android Media3 renders text and embedded bitmap subtitles');
   assert.equal(d.engineSetting, 'native');
   assert.equal(d.engines.mpv?.name, 'mpv');
 });

@@ -193,7 +193,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
     // A native engine may genuinely install the rich subtitle producer too.
     // Plain cue documents retain their existing platform selection path.
     const rendering = subtitleRendering(engine);
-    const render = engineSubtitleRender(plan, state.session, rendering, resolveMediaUrl, host.getFonts(), session);
+    const render = engineSubtitleRender(plan, state.session, rendering, resolveMediaUrl, host.getFonts(), session, host.options);
     if (selected && plan.documentUrl || render) {
       const resource = selected ?? drawn?.resource;
       if (engine === 'mpv') {
@@ -214,7 +214,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   if (session && shown && shown.delivery !== 'burn') {
     const engine: EngineKind = host.coordinator.getEngine() === 'mpv' ? 'mpv' : 'native';
     const rendering = subtitleRendering(engine);
-    const render = visible ? engineSubtitleRender(null, state.session, rendering, resolveMediaUrl, host.getFonts(), session) : undefined;
+    const render = visible ? engineSubtitleRender(null, state.session, rendering, resolveMediaUrl, host.getFonts(), session, host.options) : undefined;
     const file = presentedSidecarSubtitle(host.api, session.presentation);
     const documentUrl = presentedSubtitleDocumentUrl(host.api, session.presentation);
     const offered = host.options?.versions.find(value => value.id === session.versionId)?.subtitles.find(value => value.id === shown.trackId);

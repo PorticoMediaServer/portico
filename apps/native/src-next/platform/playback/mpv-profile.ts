@@ -144,8 +144,8 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
   const chip = (codec: string): Limit => {
     const own = facts?.hardwareLimits?.[codec];
     const width = whole(own?.maxWidth), height = whole(own?.maxHeight);
-    if (!width || !height) return uhd60;
-    return {maxWidth: Math.max(width, height), maxHeight: Math.min(width, height), maxFrameRate: Math.min(240, whole(own?.maxFrameRate) ?? 60)};
+    if (!width || !height) return facts?.hardwareLimits !== undefined ? hd30 : uhd60;
+    return {maxWidth: Math.max(width, height), maxHeight: Math.min(width, height), maxFrameRate: Math.min(240, whole(own?.maxFrameRate) ?? (facts?.hardwareLimits !== undefined ? 30 : 60))};
   };
   // The chip decoder's own operating points ("4K at 30, 1080p at 60") where the device reports
   // them. Clip dimensions only: the rate at the largest size is not the rate at smaller sizes.
