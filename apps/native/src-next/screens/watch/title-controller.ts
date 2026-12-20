@@ -371,9 +371,10 @@ export class NativeTitleController {
     const actual = fromStart ? primary?.playback : target ?? (entry.id === this.entry.id ? this.workspace.getSnapshot().data?.nextUp?.playback ?? entry.playback : entry.playback);
     if (!actual || fromStart && entry.id !== data?.item.id) return;
     const workspaceShow = this.workspace.getSnapshot().data?.show;
-    const showSeed = entry.kind === 'episode' && !entry.show?.name && (workspaceShow?.title || this.entry.show?.name)
-      ? (entry.show?.id ? {...entry.show, name: workspaceShow?.title ?? this.entry.show?.name}
-        : workspaceShow ? {id: workspaceShow.id, name: workspaceShow.title} : this.entry.show)
+    const showName = workspaceShow?.title || this.entry.show?.name;
+    const showSeed: ContentEntry['show'] = entry.kind === 'episode' && !entry.show?.name && showName
+      ? (entry.show?.id ? {...entry.show, name: showName}
+        : workspaceShow ? {id: workspaceShow.id, name: showName} : this.entry.show)
       : undefined;
     const seededEntry = showSeed ? {...entry, show: showSeed} : entry;
     await this.options.playback.start({entry: seededEntry, target: actual, startIntent: fromStart ? 'start-over' : 'resume', ...(presentation ? {presentation} : {})});
