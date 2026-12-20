@@ -750,23 +750,24 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			route = DeliveryAudioConversion
 		}
 		rejections := excluded(route)
+		hardware := in.Hardware
+		if in.BurnIn {
+			hardware.NativeFilters = false
+		}
 		transport := ""
 		if audioOnly {
 			transport, _ = bestAudioConversionTransport(transports, client, nil, audio, in.Target, constrainedOutputs)
-		} else if chosen, ok := chooseVideoOutput(video, client, transports, in.Target.AllowHDR, hdr && cfg.ToneMapping, allowAudioCopy, constrainedOutputs, audio, in.Target); ok {
-			picture, transport = chosen, chosen.Transport
+		} else {
+			chosen, ok := chooseVideoOutputForServer(in.Server, hardware, video, client, transports, in.Target.AllowHDR, hdr && cfg.ToneMapping, allowAudioCopy, constrainedOutputs, audio, in.Target)
+			if ok {
+				picture, transport = chosen, chosen.Transport
+			}
 		}
 		carrier := transportNamed(transports, transport)
 		audioToDecode := audio
 		if audio != nil && allowAudioCopy && carrier != nil && len(audioRejections(audio, client, *carrier)) == 0 && serverCopyAudio(transport, audio.Codec) &&
-			!bitrateOver(max(audio.BitRate, audio.MaxBitRate), in.Target.MaxAudioBitrateBPS) &&
-			in.Source != nil &&
-			!audioOnly {
+			!bitrateOver(max(audio.BitRate, audio.MaxBitRate), in.Target.MaxAudioBitrateBPS) && in.Source != nil && !audioOnly {
 			audioToDecode = nil
-		}
-		hardware := in.Hardware
-		if in.BurnIn {
-			hardware.NativeFilters = false
 		}
 		converted := audioOutputFor(audio, client, in.Target, carrier, constrainedOutputs)
 		// The owner's tone mapping switch never takes away a base-layer Dolby
@@ -776,9 +777,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			!decoder.CanReshapeDolbyVision(in.Server, hardware, video.DolbyVisionProfile, picture.Range, hdr && picture.Range == mediafacts.RangeSDR && cfg.ToneMapping) {
 			rejections = append(rejections, RouteRejection{RejectDolbyVision, "dolby_vision_reshaping_unavailable"})
 		}
-		rejections = append(
-			rejections,
-			serverConversionRejections(in.Server, hardware, video, audioToDecode, picture.Codec, converted.Codec, hdr && picture.Range == mediafacts.RangeSDR && cfg.ToneMapping)...)
+		rejections = append(rejections, serverConversionRejections(
+			in.Server, hardware, video, audioToDecode, picture.Codec, converted.Codec, hdr && picture.Range == mediafacts.RangeSDR && cfg.ToneMapping)...)
 		if audioToDecode != nil && converted.NoRate {
 			rejections = append(rejections, RouteRejection{RejectAudioSampleRate, strconv.Itoa(audioToDecode.SampleRate)})
 		}

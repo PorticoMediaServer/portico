@@ -529,4 +529,90 @@ func TestDisplayCappedTranscodingAndUncappedDirectOrRemux(t *testing.T) {
 			t.Fatalf("without display cap, expected 4K H.264 to beat 1080p HEVC by area, got %+v (ok=%v)", chosenUncapped, ok)
 		}
 	})
+
+	t.Run("tone-mapping-off-keeps-hdr-in-software-instead-of-unmapped-hw-sdr", func(t *testing.T) {
+		roku4K := plannerProfileDoc(t, "roku_4k")
+		stripNativeVideoCodecs(&roku4K, "av1")
+		roku4K.Display = ClientDisplay{Width: 3840, Height: 2160, DynamicRanges: []string{mediafacts.RangeSDR, mediafacts.RangeHDR10}, MaxFrameRate: 60}
+		hdrAV1 := videoSource("mkv", "av1", mediafacts.StreamDetail{
+			Profile: "Main", Width: 3840, Height: 2160, FrameRate: 24, BitDepth: 10, DynamicRange: mediafacts.RangeHDR10,
+		}, aac)
+		cfg := DefaultDeliveryConfiguration()
+		cfg.ToneMapping = false
+		p, err := planDelivery(DeliveryInput{
+			Source:             hdrAV1,
+			Device:             &roku4K,
+			Server:             facts,
+			Hardware:           hwH264,
+			FMP4Output:         true,
+			Policy:             openPolicy(),
+			Target:             QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+			Config:             cfg,
+			TranscodingEnabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.VideoAction != "convert" || p.OutputVideoCodec != "hevc" || p.OutputRange != mediafacts.RangeHDR10 || p.ToneMapOff {
+			t.Fatalf("with ToneMapping=false on HDR display, expected software HEVC HDR10 (not unmapped HW SDR), got codec=%s depth=%d range=%s toneMapOff=%v",
+				p.OutputVideoCodec, p.OutputBitDepth, p.OutputRange, p.ToneMapOff)
+		}
+	})
+
+	t.Run("missing-tone-mapping-filter-falls-back-to-software-hdr-on-hdr-display", func(t *testing.T) {
+		roku4K := plannerProfileDoc(t, "roku_4k")
+		stripNativeVideoCodecs(&roku4K, "av1")
+		roku4K.Display = ClientDisplay{Width: 3840, Height: 2160, DynamicRanges: []string{mediafacts.RangeSDR, mediafacts.RangeHDR10}, MaxFrameRate: 60}
+		hdrAV1 := videoSource("mkv", "av1", mediafacts.StreamDetail{
+			Profile: "Main", Width: 3840, Height: 2160, FrameRate: 24, BitDepth: 10, DynamicRange: mediafacts.RangeHDR10,
+		}, aac)
+		noToneMapFacts := *facts
+		noToneMapFacts.Filters = map[string]bool{}
+		p, err := planDelivery(DeliveryInput{
+			Source:             hdrAV1,
+			Device:             &roku4K,
+			Server:             &noToneMapFacts,
+			Hardware:           hwH264,
+			FMP4Output:         true,
+			Policy:             openPolicy(),
+			Target:             QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true},
+			Config:             DefaultDeliveryConfiguration(),
+			TranscodingEnabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.VideoAction != "convert" || p.OutputVideoCodec != "hevc" || p.OutputRange != mediafacts.RangeHDR10 || p.ToneMap {
+			t.Fatalf("without tone-mapping filter on HDR display, expected software HEVC HDR10 fallback, got codec=%s range=%s toneMap=%v",
+				p.OutputVideoCodec, p.OutputRange, p.ToneMap)
+		}
+	})
+
+	t.Run("display-capped-original-transcode-uses-1080p-bitrate-not-4k-ceiling", func(t *testing.T) {
+		roku1080 := plannerProfileDoc(t, "roku_4k")
+		stripNativeVideoCodecs(&roku1080, "av1")
+		roku1080.Display = ClientDisplay{Width: 1920, Height: 1080, DynamicRanges: []string{mediafacts.RangeSDR}, MaxFrameRate: 60}
+		src4K := videoSource("mkv", "av1", mediafacts.StreamDetail{
+			Profile: "Main", Width: 3840, Height: 2160, FrameRate: 24, BitDepth: 10, DynamicRange: mediafacts.RangeHDR10,
+		}, aac)
+		p, err := planDelivery(DeliveryInput{
+			Source:             src4K,
+			Device:             &roku1080,
+			Server:             facts,
+			Hardware:           hwH264,
+			FMP4Output:         true,
+			Policy:             openPolicy(),
+			Target:             QualityTarget{RungID: "original", Kind: QualityAutomatic, AllowHDR: true, MaxVideoBitrateBPS: 40_000_000},
+			Config:             DefaultDeliveryConfiguration(),
+			TranscodingEnabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want1080 := decoder.CodecVideoBitrate("h264", 1080)
+		if p.TargetHeight != 1080 || p.VideoBitrateBPS != want1080 {
+			t.Fatalf("display-capped 4K->1080p transcode at Original should use 1080p bitrate (%d), got targetH=%d bitrate=%d",
+				want1080, p.TargetHeight, p.VideoBitrateBPS)
+		}
+	})
 }
