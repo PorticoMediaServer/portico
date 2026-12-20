@@ -7,12 +7,15 @@ import {compileFunction} from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {
+  beginRearmWave,
   createSettledFocusRecovery,
+  endRearmWave,
   focusHostWithRetry,
   noteFocusableTagCommitted,
   noteFocusableTagLive,
   noteFocusableTagRearmed,
   resetFocusRecoveryState,
+  seekFocus,
   SETTLED_RECOVERY_FIRST_DELAY_MS,
   SETTLED_RECOVERY_SECOND_DELAY_MS,
   type KeplerFocusManagerLike,
@@ -48,12 +51,18 @@ async function createVegaFabricHarness(manager: KeplerFocusManagerLike) {
 
   const hostsByTag = new Map<number, FakeHost>();
   const tagByTestId = new Map<string, number>();
+  const pressablePropsByTestId = new Map<string, Record<string, any>>();
   const propWrites: Array<{commit: number; id: string; tag: number; kind: 'guide' | 'pressable'; focusable: boolean | undefined}> = [];
   let commitIndex = 0;
 
+  const PressableStub = ProdReact.forwardRef((props: Record<string, any>, ref: unknown) => {
+    if (typeof props.testID === 'string') pressablePropsByTestId.set(props.testID, props);
+    return ProdReact.createElement('Pressable', {...props, ref});
+  });
+
   const keplerStub = {
     TVFocusGuideView: 'TVFocusGuideView',
-    Pressable: 'Pressable',
+    Pressable: PressableStub,
     FocusManager: manager,
     findNodeHandle: (node: unknown) => {
       if (typeof node === 'number') return node;
@@ -216,6 +225,7 @@ async function createVegaFabricHarness(manager: KeplerFocusManagerLike) {
     propWrites,
     hostsByTag,
     tagByTestId,
+    pressablePropsByTestId,
     get commitCount() { return commitIndex; },
     get pendingFrames() { return frameQueue.size; },
     async render(element: React.ReactElement) {
@@ -474,4 +484,207 @@ test('focusHostWithRetry wakes immediately when noteFocusableTagRearmed fires af
 
   stop();
   resetFocusRecoveryState();
+});
+
+test('Watch panel close remounts controls guides, re-arms root and child guides top-down, and restores focus to Pause/options', async () => {
+  let focusedTag: number | undefined = undefined;
+  // Simulate Volta rejecting focus until root guide, child guide, and target Pressable have all completed
+  // their post-unblock focusable=false -> true re-arm commits.
+  let rootRearmed = false;
+  let transportRearmed = false;
+  let targetRearmed = false;
+  const focusAttempts: number[] = [];
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    focus: tag => {
+      focusAttempts.push(tag);
+      if (rootRearmed && transportRearmed && targetRearmed) focusedTag = tag;
+    },
+    blur() {},
+  };
+  const h = await createVegaFabricHarness(manager);
+  try {
+    let optionsHost: FakeHost | null = null;
+    const Tree = ({panelOpen, panelReturning}: {panelOpen: boolean; panelReturning: boolean}) => {
+      if (panelOpen) return null;
+      const enabled = !panelReturning;
+      return h.React.createElement(
+        h.TVFocusGuideView,
+        {testID: 'watch-controls', focusable: enabled, autoFocus: true},
+        h.React.createElement(
+          h.TVFocusGuideView,
+          {testID: 'watch-transport', focusable: enabled, autoFocus: true},
+          h.React.createElement(h.Pressable, {testID: 'watch-toggle', focusable: enabled, disabled: !enabled}),
+          h.React.createElement(h.Pressable, {
+            testID: 'watch-options',
+            focusable: enabled,
+            disabled: !enabled,
+            ref: (node: FakeHost | null) => { optionsHost = node; },
+          }),
+        ),
+      );
+    };
+
+    // Panel opens (Watch chrome unmounts) -> Back closes panel (remounts disabled during panelReturning).
+    await h.render(h.React.createElement(Tree, {panelOpen: true, panelReturning: false}));
+    await h.render(h.React.createElement(Tree, {panelOpen: false, panelReturning: true}));
+    await h.drainFrames();
+    h.propWrites.length = 0;
+
+    // panelExited() flips controlsEnabled false -> true while focus restoration targets watch-options in the same commit.
+    await h.render(h.React.createElement(Tree, {panelOpen: false, panelReturning: false}));
+    assert.ok(optionsHost, 'watch-options host mounted');
+    const optionsTag = (optionsHost as FakeHost)._nativeTag;
+    (optionsHost as FakeHost).requestTVFocus?.();
+    assert.equal(focusedTag, undefined, 'initial same-commit focus is refused before guides re-arm');
+
+    // Advance frames and flip Volta acceptance as each level commits its false -> true re-arm pulse.
+    for (let i = 0; i < 12 && h.pendingFrames > 0; i++) {
+      await h.stepFrame();
+      const rootFalse = h.propWrites.find(w => w.id === 'watch-controls' && w.focusable === false);
+      const rootTrue = rootFalse && h.propWrites.find(w => w.id === 'watch-controls' && w.focusable === true && w.commit > rootFalse.commit);
+      if (rootTrue) rootRearmed = true;
+      const trFalse = rootTrue && h.propWrites.find(w => w.id === 'watch-transport' && w.focusable === false && w.commit > rootTrue.commit);
+      const trTrue = trFalse && h.propWrites.find(w => w.id === 'watch-transport' && w.focusable === true && w.commit > trFalse.commit);
+      if (trTrue) transportRearmed = true;
+      const optFalse = trTrue && h.propWrites.find(w => w.id === 'watch-options' && w.focusable === false && w.commit > trTrue.commit);
+      const optTrue = optFalse && h.propWrites.find(w => w.id === 'watch-options' && w.focusable === true && w.commit > optFalse.commit);
+      if (optTrue) targetRearmed = true;
+    }
+
+    assert.equal(rootRearmed, true, 'root watch-controls guide pulses focusable=false -> true');
+    assert.equal(transportRearmed, true, 'child watch-transport guide re-arms strictly after watch-controls');
+    assert.equal(targetRearmed, true, 'watch-options Pressable re-arms strictly after watch-transport');
+    assert.equal(focusedTag, optionsTag, 'pending focusHostWithRetry lands automatically on watch-options right after re-arm');
+    assert.ok(focusAttempts.length >= 2, 'focus was retried automatically after re-arm');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('Back to Home simultaneous CoveredLayer unblock and requestTVFocus auto-focuses remembered card after re-arm even with concurrent seekFocus', async () => {
+  let focusedTag: number | undefined = undefined;
+  let cardRearmed = false;
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    focus: tag => {
+      if (cardRearmed) focusedTag = tag;
+    },
+    blur() {},
+  };
+  const h = await createVegaFabricHarness(manager);
+  try {
+    let cardHost: FakeHost | null = null;
+    const Tree = ({covered}: {covered: boolean}) =>
+      h.React.createElement(
+        h.TVFocusGuideView,
+        {testID: 'native-shell-base', focusable: !covered, autoFocus: true},
+        h.React.createElement(
+          h.TVFocusGuideView,
+          {testID: 'home-row', focusable: !covered, autoFocus: true},
+          h.React.createElement(h.Pressable, {
+            testID: 'remembered-card',
+            focusable: !covered,
+            ref: (node: FakeHost | null) => { cardHost = node; },
+          }),
+        ),
+      );
+
+    await h.render(h.React.createElement(Tree, {covered: true}));
+    await h.drainFrames();
+    h.propWrites.length = 0;
+
+    // Back -> Home unblocks CoveredLayer and requests focus on remembered card in the same commit.
+    await h.render(h.React.createElement(Tree, {covered: false}));
+    assert.ok(cardHost, 'remembered card mounted');
+    const cardTag = (cardHost as FakeHost)._nativeTag;
+    (cardHost as FakeHost).requestTVFocus?.();
+    assert.equal(focusedTag, undefined, 'focus is refused before top-down re-arm completes');
+
+    for (let i = 0; i < 12 && h.pendingFrames > 0; i++) {
+      await h.stepFrame();
+      const cardFalse = h.propWrites.find(w => w.id === 'remembered-card' && w.focusable === false);
+      const cardTrue = cardFalse && h.propWrites.find(w => w.id === 'remembered-card' && w.focusable === true && w.commit > cardFalse.commit);
+      if (cardTrue) cardRearmed = true;
+    }
+
+    assert.equal(cardRearmed, true, 'remembered card completed top-down re-arm');
+    assert.equal(focusedTag, cardTag, 'remembered card receives native focus automatically after re-arm without any keypress');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('focusHostWithRetry stays armed past final delay while a re-arm wave is active and seekFocus does not cancel it', async () => {
+  resetFocusRecoveryState();
+  let focusedTag: number | undefined = undefined;
+  let acceptFocus = false;
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    focus: tag => {
+      if (acceptFocus) focusedTag = tag;
+    },
+  };
+  const node = {_nativeTag: 4200};
+  const waveToken = {};
+  noteFocusableTagLive(4200);
+  noteFocusableTagCommitted(4200);
+  beginRearmWave(waveToken);
+
+  // Short retry delay expires while the re-arm wave is still in flight.
+  const stop = focusHostWithRetry(node, undefined, manager, [10]);
+  // Concurrent front-guide seekFocus must not cancel the active focusHostWithRetry.
+  const stopSeek = seekFocus(
+    () => ({node: () => ({_nativeTag: 9999}), open: true, live: true, prefers: false}),
+    () => focusedTag !== undefined,
+    [0],
+  );
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(focusedTag, undefined, 'focus still pending while wave is active');
+
+  // Wave finishes after the nominal retry delay: focusHostWithRetry still wakes and lands focus.
+  acceptFocus = true;
+  noteFocusableTagRearmed(4200);
+  endRearmWave(waveToken);
+  assert.equal(focusedTag, 4200, 'extended re-arm waiter lands focus once in-flight wave drains');
+
+  stopSeek();
+  stop();
+  resetFocusRecoveryState();
+});
+
+test('focused Vega Pressable synthesizes onBlur when focusable flips false so hidden controls never retain ghost focus rings', async () => {
+  let focusedTag: number | undefined = undefined;
+  const manager: KeplerFocusManagerLike = {
+    getFocused: () => focusedTag,
+    focus: tag => { focusedTag = tag; },
+    blur: tag => { if (focusedTag === tag) focusedTag = undefined; },
+  };
+  const h = await createVegaFabricHarness(manager);
+  try {
+    let blurCount = 0;
+    let hostOnFocus: ((e: unknown) => void) | undefined;
+    const Tree = ({enabled}: {enabled: boolean}) =>
+      h.React.createElement(h.Pressable, {
+        testID: 'watch-option-subtitles',
+        focusable: enabled,
+        disabled: !enabled,
+        onFocus: () => {},
+        onBlur: () => { blurCount++; },
+      });
+
+    await h.render(h.React.createElement(Tree, {enabled: true}));
+    await h.drainFrames();
+    const tag = h.tagByTestId.get('watch-option-subtitles')!;
+    focusedTag = tag;
+    hostOnFocus = h.pressablePropsByTestId.get('watch-option-subtitles')?.onFocus;
+    assert.ok(typeof hostOnFocus === 'function', 'Pressable shim passes onFocus handler to SDK Pressable');
+    hostOnFocus({});
+
+    // Controls auto-hide flips focusable=false without Volta emitting a native blur event.
+    await h.render(h.React.createElement(Tree, {enabled: false}));
+    assert.equal(blurCount, 1, 'disabling a focused Vega Pressable synthesizes onBlur cleanly');
+  } finally {
+    await h.dispose();
+  }
 });

@@ -65,14 +65,11 @@ export const frame = {
       rowOffset: {...forms(18, 18, 18, 56), web: -40},
     },
     title: {
-      height: {...forms(330, 420, 420, 628), web: 560, mobileWeb: 290},
-      /** TV, a page whose first row shows whole under the head on arrival (tv-detail frame 11, a collection: its buttons end
-       * about 110 higher than a film's, so the head ends there). */
-      tvShortHeight: 518,
+      height: {...forms(330, 420, 420, 510), web: 560, mobileWeb: 290},
+      /** TV: shorter hero head for pages whose first row should show whole on arrival (e.g. a collection). */
+      tvShortHeight: 460,
       lockup: {...forms(40, 52, 52, 100), web: 72},
-      // R5 interim (family C): TV's action row ends about 72 above the art box's edge, and its tabs start a double header gap under it (detail-tv-2).
-      // TV (tv.html 3, current): the action row (and its ring) ends at 532 and the tab labels sit at 653 of the 1080 canvas.
-      copyBottom: {...forms(0, 36, 36, 106), web: 64},
+      copyBottom: {...forms(0, 36, 36, 28), web: 64},
       tabsGap: forms(0, 0, 0, 16),
       synopsisLines: forms(2, 2, 2, 2),
       /** A tablet on its side: the tagline, synopsis and credits keep a 530pt width over the art; the
@@ -80,22 +77,18 @@ export const frame = {
       copyWidth: 530,
       /** The tagline over the synopsis and the credits line under it are drawn inside the art box from tablet width. */
       creditsGap: 6,
-      /** TV: the synopsis, then the Starring line 20 under it (tv.html `.tv .blurb` margin 30, `.tv .starring` -10). */
+      /** TV vertical gap between the synopsis and the starring credits line. */
       tvCreditsGap: 20,
       /** The fixed action row: 18 under the art box on a phone, under the synopsis inside it elsewhere. Its height is the hero button's. */
       actionGap: forms(18, 24, 24, 30),
-      /** R5 interim (family C): a biography with Read more shows this many lines (desktop-detail f7, phone-detail d3). */
-      /** A cover page's paragraph before Read more: two on a phone (phone-detail d3 frame 7), four from a tablet up. */
+      /** A cover page's paragraph before Read more: two on a phone, four from a tablet up. */
       readMoreLines: forms(2, 4, 4, 4),
-      /** TV with focus in the panel (detail-tv-4, 5a): the art stays behind the title and tabs, dimmed to this. R5 interim. */
+      /** TV with focus in the panel: backdrop art dims to this opacity while scrolled into sections. */
       tvCollapsedArt: .4,
-      /** TV with focus in the panel (detail-tv-3): the folded title at the TV display size (it measures 62 on the frame), and
-       * the wash of ink behind it and the tabs, solid to just above its foot, so a row moving up passes under it. */
+      /** TV with focus in the panel: folded title display size and gradient ink wash stops behind the compact header. */
       tvFoldedLockup: 62, tvBand: [[1, 0], [1, .88], [0, 1]] as readonly (readonly [number, number])[],
-      /** TV, folded (detail-tv 2 to 5): fixed places from the screen's top, as rule 12 asks of a header and its tab bar: the tabs
-       * at 170 (`.ttabs`) and the section that holds focus from 262 (`.rows-tv`, `.seasons`, `.eps`). The title page's tabs on TV
-       * have the frames' rule under them, gutter to safe edge (`.ttabs` border-bottom 1.5, frames 1 to 5). */
-      tvFoldedTabsTop: 170, tvFoldedSectionTop: 262, tvTabRule: 1.5,
+      /** TV folded header geometry: compact title lockup sits at titleTop with no passive tab strip beneath it. */
+      tvFoldedTabsTop: 170, tvFoldedSectionTop: 168, tvTabRule: 1.5,
       /** A cover page's cover width per form (a poster is 1.5 times as tall): phone (220 square, 180 poster, 104 circle),
        * tablet, desktop (340), and TV (480 square). */
       cover: {square: {...forms(220, 280, 300, 480), web: 340}, poster: {...forms(180, 220, 260, 340), web: 340}, circle: {...forms(104, 160, 300, 280), web: 340}},

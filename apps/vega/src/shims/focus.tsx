@@ -52,6 +52,35 @@ const detachedFocusableTags = new Set<number>();
 const committedFocusableTags = new Set<number>();
 const pendingFocusCommitWaiters = new Map<number, Set<() => void>>();
 const pendingFocusRearmWaiters = new Map<number, Set<() => void>>();
+const activeRearmTokens = new Set<object>();
+const rearmDrainWaiters = new Set<() => void>();
+
+/** Marks a guide or Pressable focusability re-arm wave as in flight so focus retries stay armed until it settles. */
+export function beginRearmWave(token: object): void {
+  activeRearmTokens.add(token);
+}
+
+/** Marks a guide or Pressable re-arm wave complete; wakes drain waiters once all in-flight waves settle. */
+export function endRearmWave(token: object): void {
+  if (!activeRearmTokens.delete(token)) return;
+  if (activeRearmTokens.size === 0 && rearmDrainWaiters.size > 0) {
+    const waiters = [...rearmDrainWaiters];
+    rearmDrainWaiters.clear();
+    for (const wake of waiters) wake();
+  }
+}
+
+/** Returns true while any guide or Pressable focusability re-arm wave is currently in flight. */
+export function hasActiveRearmWave(): boolean {
+  return activeRearmTokens.size > 0;
+}
+
+/** Subscribes a one-shot callback to fire when all in-flight re-arm waves finish settling. */
+export function awaitRearmWaveDrain(onDrain: () => void): () => void {
+  if (activeRearmTokens.size === 0) return () => {};
+  rearmDrainWaiters.add(onDrain);
+  return () => { rearmDrainWaiters.delete(onDrain); };
+}
 
 /** Schedules a callback after the current Fabric commit flushes to Volta (next animation frame, or macrotask in headless tests). */
 export function scheduleAfterCommit(callback: () => void): () => void {
@@ -183,6 +212,8 @@ export function resetFocusableTagTracking(): void {
   committedFocusableTags.clear();
   pendingFocusCommitWaiters.clear();
   pendingFocusRearmWaiters.clear();
+  activeRearmTokens.clear();
+  rearmDrainWaiters.clear();
 }
 
 export function markRawRequestTVFocus(node: unknown, own: (() => void) | undefined): void {
@@ -286,6 +317,8 @@ export function blurHostIfFocused(
 }
 
 const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260, 500, 850];
+/** Maximum extra wait beyond the final retry delay when a top-down re-arm wave is still in flight. */
+const REARM_EXTENSION_WAIT_MS = 1500;
 let cancelPendingFocusConfirm: (() => void) | undefined;
 
 function cancelFocusConfirm(): void {
@@ -352,6 +385,8 @@ export function focusHostWithRetry(
   const timers: ReturnType<typeof setTimeout>[] = [];
   let unsubCommit: (() => void) | undefined;
   let unsubRearm: (() => void) | undefined;
+  let unsubDrain: (() => void) | undefined;
+  let waitingForDrain = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -359,6 +394,8 @@ export function focusHostWithRetry(
     unsubCommit = undefined;
     unsubRearm?.();
     unsubRearm = undefined;
+    unsubDrain?.();
+    unsubDrain = undefined;
     for (const timer of timers) clearTimeout(timer);
     if (cancelPendingFocusConfirm === stop) cancelPendingFocusConfirm = undefined;
   };
@@ -382,11 +419,33 @@ export function focusHostWithRetry(
   if (initialTag !== null && !detachedFocusableTags.has(initialTag)) {
     unsubRearm = awaitFocusableTagRearm(initialTag, attempt);
   }
+  const onWaveDrained = () => {
+    unsubDrain = undefined;
+    attempt();
+    if (waitingForDrain && !hasActiveRearmWave()) stop();
+  };
+  if (hasActiveRearmWave()) {
+    unsubDrain = awaitRearmWaveDrain(onWaveDrained);
+  }
   delays.forEach((delay, index) => {
     const isLast = index === delays.length - 1;
     const timer = setTimeout(() => {
       attempt();
-      if (isLast) stop();
+      if (!isLast || stopped) return;
+      // Keep commit/re-arm listeners alive while a top-down re-arm wave is still flushing so
+      // deep guide hierarchies on slow frames never time out before the leaf commits focusable=true.
+      if (hasActiveRearmWave()) {
+        waitingForDrain = true;
+        if (!unsubDrain) unsubDrain = awaitRearmWaveDrain(onWaveDrained);
+        const capTimer = setTimeout(() => {
+          attempt();
+          stop();
+        }, REARM_EXTENSION_WAIT_MS);
+        (capTimer as {unref?: () => void}).unref?.();
+        timers.push(capTimer);
+      } else {
+        stop();
+      }
     }, delay);
     (timer as {unref?: () => void}).unref?.();
     timers.push(timer);
@@ -703,22 +762,52 @@ export function useGuides(): {join(member: Member): () => void; detached(member:
 export function seekFocus(target: () => Member | null | undefined, done: () => boolean, tries: readonly number[] = [0], finished?: () => void): () => void {
   let over = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let unsubDrain: (() => void) | undefined;
   const stop = () => {
     if (over) return false;
     over = true;
+    unsubDrain?.();
+    unsubDrain = undefined;
     for (const timer of timers) clearTimeout(timer);
     watchers.delete(check);
     return true;
   };
   const finish = () => { if (stop()) finished?.(); };
   const check = () => { if (done()) finish(); };
-  watchers.add(check);
-  tries.forEach((delay, index) => timers.push(setTimeout(() => {
+  const tryLand = () => {
     if (over) return;
     if (done()) { finish(); return; }
-    focusHost(target()?.node());
-    if (index === tries.length - 1) timers.push(setTimeout(finish, 300));
-  }, delay)));
+    // Never cancel an active `focusHostWithRetry` (such as a Back-to-Home layer restore waiting
+    // on a Pressable's re-arm commit): invoke native focus directly only when no retry is pending
+    // and no guide re-arm wave is currently in flight.
+    if (cancelPendingFocusConfirm) return;
+    if (hasActiveRearmWave()) {
+      if (!unsubDrain) {
+        unsubDrain = awaitRearmWaveDrain(() => {
+          unsubDrain = undefined;
+          tryLand();
+        });
+      }
+      return;
+    }
+    invokeHostFocus(target()?.node());
+  };
+  watchers.add(check);
+  tries.forEach((delay, index) => {
+    const timer = setTimeout(() => {
+      tryLand();
+      if (index === tries.length - 1) {
+        const endTimer = setTimeout(() => {
+          if (!over && !done() && !cancelPendingFocusConfirm) invokeHostFocus(target()?.node());
+          finish();
+        }, 300);
+        (endTimer as {unref?: () => void}).unref?.();
+        timers.push(endTimer);
+      }
+    }, delay);
+    (timer as {unref?: () => void}).unref?.();
+    timers.push(timer);
+  });
   return () => { stop(); };
 }
 
@@ -786,8 +875,10 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   const [childWave, setChildWave] = useState(0);
   const settledRef = useRef(false);
   const wasReachable = useRef(false);
+  const wasBlocked = useRef(!reachable);
   const lastParentWave = useRef(parentWave);
   const propagateAfterRearm = useRef(false);
+  const rearmToken = useRef({});
   const setGuideRef = useCallback((node: GuideNode | null) => {
     guideNode.current = node;
     if (typeof ref === 'function') ref(node);
@@ -819,34 +910,46 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     removeTag: removeDescendantTag,
   }), [childWave, isSettled, addDescendantTag, removeDescendantTag]);
   // Hierarchical top-down post-commit focusability re-arming for Volta:
-  // 1. When a root/settled guide unblocks (`reachable: false -> true`) or mounts focusable,
-  //    wait for its own `focusable=true` commit to flush and then advance `childWave`.
-  // 2. When a child guide receives a new `parentWave` while reachable, pulse `focusable=false`
-  //    for one commit then back to `focusable=true` (skipping the `false` pulse if this guide
-  //    already holds native focus on itself or a descendant so Volta never clears focus), and
-  //    only advance `childWave` AFTER its own `focusable=true` has committed.
+  // 1. When a root guide transitions `reachable: false -> true` after having been blocked (e.g.
+  //    player `watch-controls` unblocking after a panel closes, or `CoveredLayer` uncovering on
+  //    Back), wait one commit, pulse its own `focusable=false -> true` (clearing stale Volta
+  //    guide state and re-binding `destinations`), then advance `childWave`.
+  // 2. When a child guide receives a new `parentWave` while reachable, pulse `focusable=false -> true`
+  //    (skipping the `false` pulse if this guide already holds native focus on itself or a descendant
+  //    so Volta never clears active focus), and only advance `childWave` AFTER its `focusable=true`
+  //    commit flushes.
   useEffect(() => {
+    const token = rearmToken.current;
     if (!reachable) {
       settledRef.current = false;
       wasReachable.current = false;
+      wasBlocked.current = true;
       propagateAfterRearm.current = false;
       lastParentWave.current = parentWave;
+      endRearmWave(token);
       if (rearming) setRearming(false);
       return undefined;
     }
     if (rearming) {
       settledRef.current = false;
+      beginRearmWave(token);
       return scheduleAfterCommit(() => setRearming(false));
     }
     if (parentWave !== lastParentWave.current) {
       lastParentWave.current = parentWave;
       wasReachable.current = true;
+      wasBlocked.current = false;
       if (containsFocusedDescendant()) {
         settledRef.current = true;
-        return scheduleAfterCommit(() => setChildWave(w => w + 1));
+        beginRearmWave(token);
+        return scheduleAfterCommit(() => {
+          setChildWave(w => w + 1);
+          endRearmWave(token);
+        });
       }
       settledRef.current = false;
       propagateAfterRearm.current = true;
+      beginRearmWave(token);
       setRearming(true);
       return undefined;
     }
@@ -854,17 +957,41 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
       propagateAfterRearm.current = false;
       settledRef.current = true;
       wasReachable.current = true;
-      return scheduleAfterCommit(() => setChildWave(w => w + 1));
+      wasBlocked.current = false;
+      beginRearmWave(token);
+      return scheduleAfterCommit(() => {
+        setChildWave(w => w + 1);
+        endRearmWave(token);
+      });
     }
     if (!wasReachable.current) {
       wasReachable.current = true;
       if (parentRearm && !parentRearm.isSettled()) return undefined;
+      if (!parentRearm && wasBlocked.current) {
+        wasBlocked.current = false;
+        if (!containsFocusedDescendant()) {
+          settledRef.current = false;
+          propagateAfterRearm.current = true;
+          beginRearmWave(token);
+          return scheduleAfterCommit(() => setRearming(true));
+        }
+      }
+      wasBlocked.current = false;
       settledRef.current = true;
-      return scheduleAfterCommit(() => setChildWave(w => w + 1));
+      beginRearmWave(token);
+      return scheduleAfterCommit(() => {
+        setChildWave(w => w + 1);
+        endRearmWave(token);
+      });
     }
     settledRef.current = true;
+    endRearmWave(token);
     return undefined;
   }, [reachable, rearming, parentWave, parentRearm, containsFocusedDescendant]);
+  useEffect(() => {
+    const token = rearmToken.current;
+    return () => endRearmWave(token);
+  }, []);
   // The control focused most recently that is still in reach and mounted. Failing that, the first
   // mounted control that asks to be where focus starts, or the first mounted one there is.
   const chosen = useCallback((): Member | undefined => {
@@ -1042,7 +1169,12 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   return (
     <RearmScopeContext.Provider value={rearmScope}>
       <ScopeContext.Provider value={managing ? scope : parent}>
-        <Vega.TVFocusGuideView ref={setGuideRef} {...props} focusable={rearming ? false : props.focusable} destinations={effectiveDestinations} />
+        <Vega.TVFocusGuideView
+          ref={setGuideRef}
+          {...props}
+          focusable={rearming ? false : props.focusable}
+          destinations={rearming ? undefined : effectiveDestinations}
+        />
       </ScopeContext.Provider>
     </RearmScopeContext.Provider>
   );
