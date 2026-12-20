@@ -15,7 +15,7 @@
  {"file": "14_mkv_hi10p", "route": "video_conversion", "audio": "aac"},
  {"file": "15_interlaced_mpeg2_mp2", "route": "video_conversion", "audio": "aac"},
  {"file": "16_vc1_mkv", "route": "video_conversion", "audio": "aac"},
- {"file": "17_4k_h264_level52", "route": "original", "audio": "aac"},
+ {"file": "17_4k_h264_level52", "route": "video_conversion", "audio": "aac", "note": "Declared 4K H.264 profiles default conservatively to level 5.1."},
  {"file": "18_120fps", "route": "video_conversion", "audio": "aac", "frameRate": 60},
  {"file": "19_rotated_mp4", "route": "original", "audio": "aac"},
  {"file": "20_rotated_mkv", "route": "video_conversion", "audio": "aac"},

@@ -424,19 +424,30 @@ func TestCapabilityDocumentParsing(t *testing.T) {
 	}
 	native := `"engines":{"native":{"evidence":"probed"}}`
 	for name, body := range map[string]string{
-		"no version":        `{"client":{"family":"web"},` + native + `}`,
-		"mpv alone":         `{"version":2,"client":{"family":"web"},"engines":{"mpv":{"evidence":"probed"}}}`,
-		"wrong type":        `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"probed","video":"everything"}}}`,
-		"family":            `{"version":2,"client":{"family":"Web Browser!"},` + native + `}`,
-		"evidence":          `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"trust me"}}}`,
-		"builtin evidence":  `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"builtin"}}}`,
-		"range":             `{"version":2,"client":{"family":"web"},"display":{"dynamicRanges":["hdr11"]},` + native + `}`,
-		"transport":         `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"probed","transports":[{"transport":"rtsp"}]}}}`,
-		"engine setting":    `{"version":2,"client":{"family":"web"},"engineSetting":"vlc",` + native + `}`,
-		"subtitle renderer": `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"probed","subtitleRendering":["teletext"]}}}`,
+		"no version":       `{"client":{"family":"web"},` + native + `}`,
+		"mpv alone":        `{"version":2,"client":{"family":"web"},"engines":{"mpv":{"evidence":"probed"}}}`,
+		"wrong type":       `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"probed","video":"everything"}}}`,
+		"family":           `{"version":2,"client":{"family":"Web Browser!"},` + native + `}`,
+		"evidence":         `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"trust me"}}}`,
+		"builtin evidence": `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"builtin"}}}`,
+		"engine setting":   `{"version":2,"client":{"family":"web"},"engineSetting":"vlc",` + native + `}`,
 	} {
 		if _, err := ParseCapabilityDocument([]byte(body)); err == nil {
 			t.Fatal("accepted an invalid document:", name)
+		}
+	}
+	// Unknown enum values in extensible lists are dropped gracefully with a normalization note.
+	for field, body := range map[string]string{
+		"dynamicRanges":     `{"version":2,"client":{"family":"web"},"display":{"dynamicRanges":["hdr11"]},` + native + `}`,
+		"transports":        `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"probed","transports":[{"transport":"rtsp"}]}}}`,
+		"subtitleRendering": `{"version":2,"client":{"family":"web"},"engines":{"native":{"evidence":"probed","subtitleRendering":["teletext"]}}}`,
+	} {
+		parsed, err := ParseCapabilityDocument([]byte(body))
+		if err != nil {
+			t.Fatalf("unknown %s enum was refused: %v", field, err)
+		}
+		if !containsString(parsed.NormalizationNotes, NoteCapabilityEnumDropped+":"+field) {
+			t.Fatalf("unknown %s enum did not record normalization note: %v", field, parsed.NormalizationNotes)
 		}
 	}
 	if _, err := ParseCapabilityDocument([]byte(strings.Repeat(" ", MaxCapabilityDocumentBytes+1))); err == nil {

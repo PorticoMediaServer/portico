@@ -9,6 +9,7 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/preferences"
+	"github.com/PorticoMediaServer/portico/server-next/internal/qualityladder"
 	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
 	"github.com/PorticoMediaServer/portico/server-next/internal/subtitles"
 )
@@ -202,6 +203,7 @@ func trackForPick(v db.PlaybackVersion, kind db.StreamKind, pick string) (db.Tra
 type Ask struct {
 	prepareAudio bool
 	preview      bool
+	engine       string
 	VersionID    string
 	Audio        *string
 	// Subtitle is a track id, or "" for off.
@@ -323,29 +325,69 @@ func askedQuality(q Quality, current Quality, menu []QualityOption) (Quality, er
 		id := q.ID
 		if q.Step != "" {
 			// One step from where the session is. Above the widest entry is the original.
-			var steps []string
+			var steps []QualityOption
 			for _, option := range menu {
 				if option.Mode == QualityFixed && !option.SameAsOriginal {
-					steps = append(steps, option.ID)
+					steps = append(steps, option)
 				}
 			}
 			at := -1
 			for n, step := range steps {
-				if current.ID == step {
+				if current.ID != "" && current.ID == step.ID {
 					at = n
+					break
+				}
+			}
+			curBitrate := current.MaxVideoBitrateKbps
+			if at < 0 && curBitrate == 0 && current.ID != "" {
+				if preset, ok := qualityladder.Find(current.ID); ok {
+					curBitrate = preset.VideoBitrateBPS / 1000
 				}
 			}
 			switch q.Step {
 			case "down":
-				at = min(at+1, len(steps)-1)
+				if at >= 0 {
+					at = min(at+1, len(steps)-1)
+				} else if len(steps) > 0 {
+					switch {
+					case curBitrate > 0:
+						at = len(steps) - 1
+						for n, step := range steps {
+							if step.MaxVideoBitrateKbps < curBitrate {
+								at = n
+								break
+							}
+						}
+					case current.MaxHeight > 0:
+						at = len(steps) - 1
+						for n, step := range steps {
+							if step.MaxHeight > 0 && step.MaxHeight < current.MaxHeight {
+								at = n
+								break
+							}
+						}
+					default:
+						at = 0
+					}
+				}
 			case "up":
-				at--
+				if at >= 0 {
+					at--
+				} else if len(steps) > 0 && curBitrate > 0 {
+					at = -1
+					for n := len(steps) - 1; n >= 0; n-- {
+						if steps[n].MaxVideoBitrateKbps > curBitrate {
+							at = n
+							break
+						}
+					}
+				}
 			default:
 				return Quality{}, bad
 			}
 			id = ""
 			if at >= 0 {
-				id = steps[at]
+				id = steps[at].ID
 			}
 		}
 		if id == "" || id == QualityOriginal {
@@ -530,10 +572,19 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			}
 		}
 		request := PlanRequest{PrepareAudio: ask.prepareAudio, Preview: ask.preview, Item: item, Version: version, Capabilities: capabilities,
-			Choice: a.choice, Network: out.network,
+			Choice: a.choice, Network: out.network, Engine: ask.engine,
 			Failures: failures, Preferences: prefs}
 		request.AppLanguage = c.Language
 		a.plan, a.err = s.Engine().Plan(request)
+		if a.err != nil && ask.Audio == nil && a.choice.AudioTrackID != "" {
+			var inv *Invalid
+			if errors.As(a.err, &inv) && inv.Field == "audio.trackId" {
+				// Remembered track is no longer present in the probed file: fall back to automatic selection.
+				a.choice.AudioTrackID = ""
+				request.Choice.AudioTrackID = ""
+				a.plan, a.err = s.Engine().Plan(request)
+			}
+		}
 		if a.err == nil && current == nil && ask.Subtitle == nil && a.choice.SubtitleTrackID == "" && !a.choice.SubtitlesOff {
 			audioID := a.choice.AudioTrackID
 			if audioID == "" {

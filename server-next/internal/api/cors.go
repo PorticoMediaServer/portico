@@ -45,7 +45,7 @@ const (
 	// always send Accept and read Content-Type and Content-Length.
 	corsMethods = "GET, HEAD, POST, PUT, PATCH, DELETE"
 	corsHeaders = "Authorization, Content-Type, Idempotency-Key, If-Match, If-None-Match, Range, Last-Event-ID, Cache-Control, X-Portico-Transport-Class"
-	corsExposed = "ETag, Retry-After, Location, Date, Content-Range, Accept-Ranges, Content-Disposition, X-Request-Id, X-Audio-Trim-Start, X-Audio-Trim-End, X-Audio-Frames"
+	corsExposed = "ETag, Retry-After, Location, Date, Content-Range, Accept-Ranges, Content-Disposition, X-Request-Id, X-Audio-Trim-Start, X-Audio-Trim-End, X-Audio-Frames, X-Capability-Revision"
 	// How long a browser may remember that this origin may ask. The request itself is checked
 	// against the list every time. Browsers keep it for less: two hours in Chromium.
 	corsMaxAge = "86400"

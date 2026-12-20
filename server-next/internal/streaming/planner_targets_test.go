@@ -185,10 +185,10 @@ func TestSubtitleOriginalsBesideConvertedStreamsAvoidBurn(t *testing.T) {
 	for _, kind := range []string{SubtitleASS, SubtitlePGS, SubtitleVobSub, SubtitleDVB} {
 		doc.EngineSetting = EngineSettingMPV
 		p := planDocument(t, source, doc, func(in *DeliveryInput) { in.SubtitleKind = kind; in.SubtitleBesideStream = true })
-		if SubtitleNeedsBurnIn(doc.Profile(p.Engine), kind, p.Mode, true) {
+		if SubtitleNeedsBurnIn(doc.Profile(p.Engine), kind, p.Mode, source.Container, true) {
 			t.Fatal(kind, p)
 		}
-		if !SubtitleNeedsBurnIn(doc.Profile(EngineNative), kind, p.Mode, true) {
+		if !SubtitleNeedsBurnIn(doc.Profile(EngineNative), kind, p.Mode, source.Container, true) {
 			t.Fatal("native claimed an absent renderer", kind)
 		}
 	}

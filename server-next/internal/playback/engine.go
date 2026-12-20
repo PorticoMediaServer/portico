@@ -138,6 +138,9 @@ type PlanRequest struct {
 	Capabilities json.RawMessage
 	Choice       Choice
 	Network      string
+	// Engine pins the player engine (native or mpv) on mid-session non-failure
+	// replans so track, quality, or subtitle changes keep the active player.
+	Engine string
 	// Failures are the ways of delivering this file that failed on this device and are still
 	// remembered.
 	Failures []db.RouteFailure

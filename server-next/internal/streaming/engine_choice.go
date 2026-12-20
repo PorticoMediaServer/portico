@@ -1,5 +1,7 @@
 package streaming
 
+import "strings"
+
 // planDevice plans one source for a whole capability document: it decides which
 // of the device's player engines plays the title, and returns that engine's
 // plan.
@@ -65,13 +67,17 @@ func planDevice(in DeliveryInput) (DeliveryPlan, error) {
 		}
 		return p, err
 	}
+	container := in.Container
+	if in.Source != nil && in.Source.Container != "" {
+		container = in.Source.Container
+	}
 	native, nativeErr := run(EngineNative, NoteEngineAutomatic)
-	if nativeErr == nil && !engineCompromises(native) && !SubtitleNeedsBurnIn(doc.Profile(EngineNative), in.SubtitleKind, native.Mode, in.SubtitleBesideStream) {
+	if nativeErr == nil && !engineCompromises(native) && !SubtitleNeedsBurnIn(doc.Profile(EngineNative), in.SubtitleKind, native.Mode, container, in.SubtitleBesideStream) {
 		return native, nil
 	}
 	mpv, mpvErr := run(EngineMPV, NoteEngineAutomatic)
 	if mpvErr == nil && (mpv.Strategy == DeliveryOriginal || mpv.Strategy == DeliveryCopyRemux) && !engineCompromises(mpv) &&
-		!SubtitleNeedsBurnIn(doc.Profile(EngineMPV), in.SubtitleKind, mpv.Mode, in.SubtitleBesideStream) {
+		!SubtitleNeedsBurnIn(doc.Profile(EngineMPV), in.SubtitleKind, mpv.Mode, container, in.SubtitleBesideStream) {
 		return mpv, nil
 	}
 	if nativeErr != nil {
@@ -105,18 +111,85 @@ func engineCompromises(p DeliveryPlan) bool {
 // burned into the picture whatever the engine could draw.
 const SubtitleBurnAlways = "burn"
 
+func normalizeSubtitleKind(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "dvb_subtitle", "dvbsub":
+		return SubtitleDVB
+	case "ssa":
+		return SubtitleASS
+	case "sup", "hdmv_pgs_subtitle":
+		return SubtitlePGS
+	case "idx", "dvd_subtitle", "dvdsub":
+		return SubtitleVobSub
+	default:
+		return strings.ToLower(strings.TrimSpace(kind))
+	}
+}
+
+func isBitmapSubtitleKind(kind string) bool {
+	switch kind {
+	case SubtitlePGS, SubtitleVobSub, SubtitleDVB:
+		return true
+	}
+	return false
+}
+
+// NativeDirectSubtitleSupported reports whether a native engine can render an
+// embedded subtitle of kind in-band from a direct-play container.
+//
+// Bitmap tracks on native players (e.g. Media3) are container- and delivery-
+// mode-gated: PGS and VobSub only render natively on direct play from Matroska
+// (mkv/matroska), and DVB only on direct play from MPEG-TS (mpegts/ts).
+func NativeDirectSubtitleSupported(engine ClientProfile, kind, mode, container string) bool {
+	kind = normalizeSubtitleKind(kind)
+	if kind == "" {
+		return false
+	}
+	if mode != "direct" && mode != "remote" {
+		return false
+	}
+	if !engine.EmbeddedSubtitles || !engine.RendersSubtitle(kind) {
+		return false
+	}
+	c := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(container)), ".")
+	switch kind {
+	case SubtitlePGS, SubtitleVobSub:
+		return c == "mkv" || c == "matroska"
+	case SubtitleDVB:
+		return c == "mpegts" || c == "ts"
+	default:
+		return true
+	}
+}
+
 // SubtitleNeedsBurnIn reports whether a styled or image subtitle of this kind
-// has to be burned into the picture for one engine and one delivery mode. It
-// does unless the engine draws the kind itself and the track can reach it:
-// inside the original file the engine is playing (mode "direct"), or beside a
-// stream when the server can hand the track over as it is (besideStream).
-// An empty kind is no subtitle, or text delivered beside the stream.
-func SubtitleNeedsBurnIn(engine ClientProfile, kind, mode string, besideStream bool) bool {
+// has to be burned into the picture for one engine, delivery mode, and source
+// container.
+//
+// For EngineMPV, any declared subtitle kind avoids burn-in on direct play or
+// when original packets are served beside the stream (besideStream).
+// For EngineNative, bitmap kinds (pgs, vobsub, dvb) avoid burn-in ONLY on
+// direct play in a container that delivers them in-band (mkv/matroska for
+// pgs/vobsub; mpegts/ts for dvb) with EmbeddedSubtitles enabled; on any
+// HLS/remux/transcode route or other container (m2ts, vob, mp4) they require
+// burn-in. Styled text (ass/ssa) avoids burn-in both embedded on direct play
+// and as a sidecar beside HLS/remux streams.
+func SubtitleNeedsBurnIn(engine ClientProfile, kind, mode, container string, besideStream bool) bool {
+	kind = normalizeSubtitleKind(kind)
 	if kind == "" {
 		return false
 	}
 	if kind == SubtitleBurnAlways || !engine.RendersSubtitle(kind) {
 		return true
 	}
-	return mode != "direct" && mode != "remote" && !besideStream
+	if engine.Engine == EngineMPV {
+		return mode != "direct" && mode != "remote" && !besideStream
+	}
+	if isBitmapSubtitleKind(kind) {
+		return !NativeDirectSubtitleSupported(engine, kind, mode, container)
+	}
+	if mode == "direct" || mode == "remote" {
+		return !engine.EmbeddedSubtitles && !besideStream
+	}
+	return !besideStream
 }

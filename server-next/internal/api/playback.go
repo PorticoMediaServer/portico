@@ -257,7 +257,13 @@ func (s *Server) putCapabilities(r *http.Request, req CapabilityDocument) (None,
 		// from the baseline meanwhile.
 		return None{}, ErrInvalid(err.Error())
 	}
-	return None{}, playbackError(s.db.PutDeviceCapabilities(r.Context(), CallerFrom(r.Context()).UserID, id, string(req.raw), s.now()))
+	if err := s.db.PutDeviceCapabilities(r.Context(), CallerFrom(r.Context()).UserID, id, string(req.raw), s.now()); err != nil {
+		return None{}, playbackError(err)
+	}
+	if rev := playback.CapabilityRevision(req.raw); rev != "" {
+		setResponseHeader(r, "X-Capability-Revision", rev)
+	}
+	return None{}, nil
 }
 
 func (s *Server) getDevicePlaybackFailures(r *http.Request, _ None) (DevicePlaybackFailures, error) {

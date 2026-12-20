@@ -197,6 +197,10 @@ type EngineCapabilities struct {
 	// tracks inside an original file. Without it, direct playback uses the first
 	// default-flag track, or the first track if none is flagged.
 	EmbeddedAudioSwitching bool `json:"embeddedAudioSwitching"`
+	// EmbeddedSubtitles reports whether the engine reads subtitle tracks embedded
+	// inside a direct-play container. When omitted, defaults to false for web
+	// browsers (family == "web") and true for native/mpv engines.
+	EmbeddedSubtitles *bool `json:"embeddedSubtitles,omitempty"`
 	// LiveChannels is true when a second engine (mpv) plays live channels: a
 	// timeshift window positioned on the channel's own clock. The native
 	// engine always does; a second engine that does not say so is never
@@ -247,6 +251,9 @@ type CapabilityDocument struct {
 
 	// Revision is a digest of the accepted document, assigned by the server.
 	Revision string `json:"-"`
+	// NormalizationNotes records non-fatal normalization actions (such as
+	// dropping unknown enum values) so decision traces can surface them.
+	NormalizationNotes []string `json:"-"`
 }
 
 // ClientProfile is one engine of a capability document as planning reads it:
@@ -272,13 +279,15 @@ type ClientProfile struct {
 	ToneMapsHDR            bool                     `json:"toneMapsHdr"`
 	MaxBitrateBPS          int                      `json:"maxBitrateBps"`
 	EmbeddedAudioSwitching bool                     `json:"embeddedAudioSwitching"`
+	EmbeddedSubtitles      bool                     `json:"embeddedSubtitles"`
 	LiveChannels           bool                     `json:"liveChannels,omitempty"`
 	LiveNeedsHLS           bool                     `json:"liveNeedsHls,omitempty"`
 	Overrides              CapabilityOverrides      `json:"overrides"`
 	AudioDecode            []ClientAudioDecode      `json:"audioDecode,omitempty"`
 
 	// Revision is the document's revision.
-	Revision string `json:"-"`
+	Revision           string   `json:"-"`
+	NormalizationNotes []string `json:"-"`
 }
 
 // ClientProfileVersion is the version a stored engine view carries.
@@ -662,29 +671,28 @@ func normalizeNames(values []string, fold func(string) string) []string {
 // normalize makes equal documents byte-equal so the revision is stable: nil
 // slices become empty, names fold to one spelling, lists are sorted.
 func (d *CapabilityDocument) normalize() {
+	d.NormalizationNotes = nil
 	if d.EngineSetting == "" {
 		d.EngineSetting = EngineSettingAutomatic
 	}
 	d.Client.Family = strings.ToLower(strings.TrimSpace(d.Client.Family))
 	d.Client.Form = strings.ToLower(strings.TrimSpace(d.Client.Form))
 	d.AudioOutput.Route = strings.ToLower(strings.TrimSpace(d.AudioOutput.Route))
-	if d.Display.DynamicRanges == nil {
-		d.Display.DynamicRanges = []string{}
-	}
-	sort.Strings(d.Display.DynamicRanges)
+	d.Display.DynamicRanges = filterKnownEnums(d.Display.DynamicRanges, 8, dynamicRangeDomain, "dynamicRanges", &d.NormalizationNotes)
 	for i := range d.AudioDecode {
 		d.AudioDecode[i].Codec = strings.ToLower(d.AudioDecode[i].Codec)
 		d.AudioDecode[i].Containers = lowerAll(d.AudioDecode[i].Containers)
 	}
 	if d.Engines.Native != nil {
-		d.Engines.Native.normalize()
+		d.Engines.Native.normalize(EngineNative, &d.NormalizationNotes)
 	}
 	if d.Engines.MPV != nil {
-		d.Engines.MPV.normalize()
+		d.Engines.MPV.normalize(EngineMPV, &d.NormalizationNotes)
 	}
+	sort.Strings(d.NormalizationNotes)
 }
 
-func (e *EngineCapabilities) normalize() {
+func (e *EngineCapabilities) normalize(engineName string, notes *[]string) {
 	// A device that does not say how it knows is taken to be reading its own table.
 	if e.Evidence == "" {
 		e.Evidence = EvidenceDeclared
@@ -704,16 +712,15 @@ func (e *EngineCapabilities) normalize() {
 	if e.AudioPassthrough == nil {
 		e.AudioPassthrough = []ClientAudioPassthrough{}
 	}
-	if e.Transports == nil {
-		e.Transports = []ClientTransport{}
-	}
+	e.Transports = filterTransports(e.Transports, notes)
 	for i := range e.Video {
 		v := &e.Video[i]
 		v.Codec = deviceVideoName(v.Codec)
 		v.Profiles = lowerAll(v.Profiles)
 		v.CodecTags = lowerAll(v.CodecTags)
 		fill(&v.Profiles)
-		fill(&v.DynamicRanges)
+		v.DynamicRanges = filterKnownEnums(v.DynamicRanges, 8, dynamicRangeDomain, "dynamicRanges", notes)
+		v.ChromaSubsampling = filterOptionalEnums(v.ChromaSubsampling, 4, chromaSubsamplingDomain, "chromaSubsampling", notes)
 		if len(v.CodecTags) == 0 {
 			v.CodecTags = nil
 		} else {
@@ -730,12 +737,15 @@ func (e *EngineCapabilities) normalize() {
 		sort.Ints(v.DolbyVisionProfile8Compatibility)
 		v.Limits = normalizeVideoLimits(v.Limits)
 	}
+	applyDeclaredDefaults(e, engineName)
 	for i := range e.Audio {
 		e.Audio[i].Codec = deviceAudioName(e.Audio[i].Codec)
+		e.Audio[i].Variants = filterOptionalEnums(e.Audio[i].Variants, 16, audioVariants, "audioVariants", notes)
 		fill(&e.Audio[i].ObjectAudio)
 	}
 	for i := range e.AudioPassthrough {
 		e.AudioPassthrough[i].Codec = deviceAudioName(e.AudioPassthrough[i].Codec)
+		e.AudioPassthrough[i].Variants = filterOptionalEnums(e.AudioPassthrough[i].Variants, 16, audioVariants, "audioVariants", notes)
 		fill(&e.AudioPassthrough[i].ObjectAudio)
 	}
 	for i := range e.Transports {
@@ -745,7 +755,7 @@ func (e *EngineCapabilities) normalize() {
 		t.Video = normalizeNames(t.Video, deviceVideoName)
 		t.Audio = normalizeNames(t.Audio, deviceAudioName)
 	}
-	e.SubtitleRendering = normalizeNames(e.SubtitleRendering, func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
+	e.SubtitleRendering = filterKnownEnums(e.SubtitleRendering, 8, subtitleRenderingDomain, "subtitleRendering", notes)
 }
 
 // engine returns the named engine's tables, or nil.
@@ -770,12 +780,17 @@ func (d CapabilityDocument) Profile(name string) ClientProfile {
 	if e == nil {
 		return BaselineClientProfile()
 	}
+	embeddedSubtitles := d.Client.Family != "web"
+	if e.EmbeddedSubtitles != nil {
+		embeddedSubtitles = *e.EmbeddedSubtitles
+	}
 	p := ClientProfile{
 		Version: CapabilityDocumentVersion, Client: d.Client, Engine: name, EngineName: e.Name, EngineVersion: e.Version, Evidence: e.Evidence,
 		Display: d.Display, AudioOutput: d.AudioOutput, MaxBitrateBPS: d.MaxBitrateBPS, Overrides: d.Overrides, AudioDecode: d.AudioDecode,
 		Video: append([]ClientVideoCodec{}, e.Video...), Audio: append([]ClientAudioCodec{}, e.Audio...), AudioPassthrough: append([]ClientAudioPassthrough{}, e.AudioPassthrough...),
 		Transports: e.Transports, SubtitleRendering: e.SubtitleRendering, ToneMapsHDR: e.ToneMapsHDR, EmbeddedAudioSwitching: e.EmbeddedAudioSwitching,
-		LiveChannels: e.LiveChannels || name == EngineNative, LiveNeedsHLS: e.LiveNeedsHLS, Revision: d.Revision,
+		EmbeddedSubtitles: embeddedSubtitles, LiveChannels: e.LiveChannels || name == EngineNative, LiveNeedsHLS: e.LiveNeedsHLS,
+		Revision: d.Revision, NormalizationNotes: append([]string(nil), d.NormalizationNotes...),
 	}
 	p.applyOverrides()
 	return p
@@ -833,6 +848,16 @@ func ParseClientProfile(raw []byte) (ClientProfile, error) {
 	if p.Version != CapabilityDocumentVersion {
 		return ClientProfile{}, ErrCapabilityDocumentVersion
 	}
+	if p.Engine != EngineMPV {
+		p.Engine = EngineNative
+	}
+	var rawSub struct {
+		EmbeddedSubtitles *bool `json:"embeddedSubtitles"`
+	}
+	_ = json.Unmarshal(raw, &rawSub)
+	if rawSub.EmbeddedSubtitles == nil {
+		p.EmbeddedSubtitles = p.Client.Family != "web"
+	}
 	engine := EngineCapabilities{
 		Name:              p.EngineName,
 		Version:           p.EngineVersion,
@@ -843,14 +868,11 @@ func ParseClientProfile(raw []byte) (ClientProfile, error) {
 		Transports:        p.Transports,
 		SubtitleRendering: p.SubtitleRendering,
 	}
-	engine.normalize()
+	engine.normalize(p.Engine, &p.NormalizationNotes)
 	if err := engine.validate("engine"); err != nil {
 		return ClientProfile{}, err
 	}
 	p.Video, p.Audio, p.AudioPassthrough, p.Transports, p.SubtitleRendering = engine.Video, engine.Audio, engine.AudioPassthrough, engine.Transports, engine.SubtitleRendering
-	if p.Engine != EngineMPV {
-		p.Engine = EngineNative
-	}
 	return p, nil
 }
 

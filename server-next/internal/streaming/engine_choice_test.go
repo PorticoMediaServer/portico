@@ -146,20 +146,20 @@ func TestSubtitleNeedsBurnIn(t *testing.T) {
 	apple := appleTVProfile()
 	mpv := mpvProfile(apple)
 	for _, test := range []struct {
-		name         string
-		engine       ClientProfile
-		kind, mode   string
-		besideStream bool
-		want         bool
+		name                   string
+		engine                 ClientProfile
+		kind, mode, container  string
+		besideStream           bool
+		want                   bool
 	}{
-		{"no subtitle", apple, "", "hls", false, false},
-		{"a kind the engine does not draw", apple, SubtitleASS, "direct", false, true},
-		{"a kind the engine draws, inside the file it is playing", mpv, SubtitleASS, "direct", false, false},
-		{"a kind the engine draws, but the file is being repackaged", mpv, SubtitlePGS, "hls", false, true},
-		{"a kind the engine draws, handed over beside the stream", mpv, SubtitlePGS, "hls", true, false},
-		{"burned in on request", mpv, SubtitleBurnAlways, "direct", true, true},
+		{"no subtitle", apple, "", "hls", "mkv", false, false},
+		{"a kind the engine does not draw", apple, SubtitleASS, "direct", "mp4", false, true},
+		{"a kind the engine draws, inside the file it is playing", mpv, SubtitleASS, "direct", "mkv", false, false},
+		{"a kind the engine draws, but the file is being repackaged", mpv, SubtitlePGS, "hls", "mkv", false, true},
+		{"a kind the engine draws, handed over beside the stream", mpv, SubtitlePGS, "hls", "mkv", true, false},
+		{"burned in on request", mpv, SubtitleBurnAlways, "direct", "mkv", true, true},
 	} {
-		if got := SubtitleNeedsBurnIn(test.engine, test.kind, test.mode, test.besideStream); got != test.want {
+		if got := SubtitleNeedsBurnIn(test.engine, test.kind, test.mode, test.container, test.besideStream); got != test.want {
 			t.Errorf("%s: %v, want %v", test.name, got, test.want)
 		}
 	}
