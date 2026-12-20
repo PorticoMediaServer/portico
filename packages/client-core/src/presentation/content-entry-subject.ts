@@ -162,12 +162,10 @@ export type ItemSubjectInput = Readonly<{
   bookFile?: Readonly<{localMetadata?: Readonly<{authors?: readonly string[]; narrators?: readonly string[]}>}>;
 }>;
 
-function creditedNames(credits: readonly Readonly<{role?: string; department?: string; name?: string}>[] | undefined, role: string): string | undefined {
-  const joined = (credits ?? [])
-    .filter(credit => (credit.role === role || credit.department === role) && typeof credit.name === 'string' && credit.name.trim())
-    .map(credit => credit.name!.trim())
-    .join(', ');
-  return joined || undefined;
+function primaryCreditedName(credits: readonly Readonly<{role?: string; department?: string; name?: string}>[] | undefined, role: string): string | undefined {
+  const first = (credits ?? [])
+    .find(credit => (credit.role === role || credit.department === role) && typeof credit.name === 'string' && credit.name.trim());
+  return first?.name?.trim() || undefined;
 }
 
 function episodeFromLegacy(ep: LegacyEpisodeShape): EpisodeNumbering | undefined {
@@ -217,10 +215,10 @@ export function subjectFromItem(item: ItemSubjectInput | Item | DetailItem): Pla
 
   const artist = isSong ? (raw.song?.artist || raw.root?.title || raw.rootTitle || undefined) : undefined;
   const album = isSong ? (raw.song?.albumTitle || raw.parent?.title || undefined) : undefined;
-  const bookAuthors = raw.bookFile?.localMetadata?.authors?.map(name => name.trim()).filter(Boolean).join(', ');
-  const bookNarrators = raw.bookFile?.localMetadata?.narrators?.map(name => name.trim()).filter(Boolean).join(', ');
-  const author = isBook ? (bookAuthors || creditedNames(raw.credits, 'author') || raw.author || undefined) : undefined;
-  const narrator = isBook ? (bookNarrators || creditedNames(raw.credits, 'narrator') || undefined) : undefined;
+  const bookAuthor = raw.bookFile?.localMetadata?.authors?.map(name => name.trim()).find(Boolean);
+  const bookNarrator = raw.bookFile?.localMetadata?.narrators?.map(name => name.trim()).find(Boolean);
+  const author = isBook ? (bookAuthor || primaryCreditedName(raw.credits, 'author') || raw.author || undefined) : undefined;
+  const narrator = isBook ? (bookNarrator || primaryCreditedName(raw.credits, 'narrator') || undefined) : undefined;
   const durationSeconds = raw.durationMs !== undefined ? Math.round(raw.durationMs / 1000) : raw.duration;
 
   const card: CardSubject = Object.freeze({
@@ -245,8 +243,8 @@ export function subjectFromItem(item: ItemSubjectInput | Item | DetailItem): Pla
 export function subjectFromDetail(detail: DetailProjection): PlaybackSubject {
   const base = subjectFromItem(detail.item);
   if (base.kind !== 'audiobook') return base;
-  const author = base.item.author || creditedNames(detail.metadata.credits, 'author');
-  const narrator = base.item.narrator || creditedNames(detail.metadata.credits, 'narrator');
+  const author = base.item.author || primaryCreditedName(detail.metadata.credits, 'author');
+  const narrator = base.item.narrator || primaryCreditedName(detail.metadata.credits, 'narrator');
   if (author === base.item.author && narrator === base.item.narrator) return base;
   return Object.freeze({
     kind: base.kind,
