@@ -200,6 +200,7 @@ test('useFocusTarget skips re-renders when sibling attachments do not change its
   contexts[0]!.current = registry;
 
   // Held panel: mounting 36 additional sibling rows must cause 0 re-renders on an already-mounted row.
+  const host = (nativeTag: number) => ({nativeTag, requestTVFocus() {}}) as unknown as Parameters<typeof registry.attach>[1];
   registry.configure({id: 'watch-panel', hold: true, orientation: 'vertical'});
   contexts[1]!.current = 'watch-panel';
   let panelTargetRenders = 0;
@@ -210,11 +211,11 @@ test('useFocusTarget skips re-renders when sibling attachments do not change its
   });
   await panelDriver.mount();
   try {
-    panelBound.ref({nativeTag: 100, requestTVFocus() {}});
+    panelBound.ref(host(100));
     await panelDriver.flush();
     const afterAttach = panelTargetRenders;
     for (let i = 1; i <= 36; i++) {
-      registry.attach({regionId: 'watch-panel', childId: `row-${i}`}, {nativeTag: 100 + i, requestTVFocus() {}});
+      registry.attach({regionId: 'watch-panel', childId: `row-${i}`}, host(100 + i));
     }
     await panelDriver.flush();
     assert.equal(panelTargetRenders, afterAttach, 'sibling mounts in a held panel cause zero target re-renders');
@@ -224,7 +225,7 @@ test('useFocusTarget skips re-renders when sibling attachments do not change its
 
   // Horizontal Home shelf: mounting a far card does not re-render middle cards whose edges are unchanged.
   registry.configure({id: 'row-below', orientation: 'horizontal', order: ['b0']});
-  registry.attach({regionId: 'row-below', childId: 'b0'}, {nativeTag: 500, requestTVFocus() {}});
+  registry.attach({regionId: 'row-below', childId: 'b0'}, host(500));
   registry.configure({id: 'row-top', orientation: 'horizontal', order: ['c0', 'c1', 'c2', 'c3'], edges: {down: 'row-below'}});
   contexts[1]!.current = 'row-top';
   let middleRenders = 0;
@@ -235,18 +236,18 @@ test('useFocusTarget skips re-renders when sibling attachments do not change its
   });
   await rowDriver.mount();
   try {
-    middleBound.ref({nativeTag: 201, requestTVFocus() {}});
+    middleBound.ref(host(201));
     await rowDriver.flush();
     assert.equal(middleBound.nextFocusDown, 500);
     const settled = middleRenders;
-    registry.attach({regionId: 'row-top', childId: 'c3'}, {nativeTag: 203, requestTVFocus() {}});
-    registry.attach({regionId: 'row-top', childId: 'c2'}, {nativeTag: 202, requestTVFocus() {}});
+    registry.attach({regionId: 'row-top', childId: 'c3'}, host(203));
+    registry.attach({regionId: 'row-top', childId: 'c2'}, host(202));
     await rowDriver.flush();
     assert.equal(middleRenders, settled, 'attaching sibling cards in the same shelf does not re-render unaffected cards');
 
     // Changing the resolved nextFocusDown handle DOES re-render immediately.
     registry.attach({regionId: 'row-below', childId: 'b0'}, null);
-    registry.attach({regionId: 'row-below', childId: 'b0'}, {nativeTag: 501, requestTVFocus() {}});
+    registry.attach({regionId: 'row-below', childId: 'b0'}, host(501));
     await rowDriver.flush();
     assert.equal(middleBound.nextFocusDown, 501, 'changing the resolved neighbor entry handle still updates immediately');
     assert.ok(middleRenders > settled);
