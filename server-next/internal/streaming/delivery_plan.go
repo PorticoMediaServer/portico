@@ -137,9 +137,12 @@ type DeliveryPlan struct {
 	ToneMapOff       bool   `json:"toneMapOff,omitempty"`
 	ToneMapAlgorithm string `json:"toneMapAlgorithm,omitempty"`
 	HardwareBackend  string `json:"hardwareBackend"`
+	// VideoStream is the absolute source stream index of the planned video track
+	// when known; nil falls back to 0:V:0 (non-attached programme video).
+	VideoStream *int `json:"videoStream,omitempty"`
 	// AudioStream is the absolute source stream index the session plays, -1 when
 	// the source has no audio or the plan predates track choice.
-	AudioStream    int     `json:"audioStream"`
+	AudioStream int `json:"audioStream"`
 	Deinterlace    bool    `json:"deinterlace,omitempty"`
 	MaxFrameRate   float64 `json:"maxFrameRate,omitempty"`
 	Downmix        string  `json:"downmix,omitempty"`
@@ -485,6 +488,10 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	video := source.Video
 	if video != nil {
 		p.SourceVideoCodec, p.OutputVideoCodec = video.Codec, video.Codec
+		if video.Index >= 0 {
+			idx := video.Index
+			p.VideoStream = &idx
+		}
 		trace.Video = traceVideoSource(video)
 	}
 	if audio != nil {
@@ -507,7 +514,12 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		ceiling = client.MaxBitrateBPS
 		trace.Notes = append(trace.Notes, NoteDeviceBitrate)
 	}
-	sourceRate := max(source.BitRate, source.MaxBitRate)
+	// Compare average bitrate against average quality ceilings; only fall back
+	// to peak rate when average bitrate was unobserved.
+	sourceRate := source.BitRate
+	if sourceRate == 0 {
+		sourceRate = source.MaxBitRate
+	}
 	if sourceRate == 0 && ceiling > 0 && video != nil && source.DetailKnown {
 		// A file whose streams were read but whose bitrate was never observed (no
 		// size or no duration) must not pass every ceiling on that account: it is
@@ -739,12 +751,12 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			hardware.NativeFilters = false
 		}
 		converted := audioOutputFor(audio, client, in.Target, carrier, constrainedOutputs)
-		// The owner's tone mapping switch does not take a title away: with it
-		// off an HDR picture is still converted for a device that needs a
-		// standard one, unmapped, and the plan's trace says why it looks flat.
+		// The owner's tone mapping switch never takes away a base-layer Dolby
+		// Vision title (4/7/8/9/10.1/10.2/10.4). Profiles without a base layer
+		// (5, 10.0) still require a qualified reshaping filter even for unmapped SDR.
 		if video != nil && video.DynamicRange == mediafacts.RangeDolbyVision && dolbyVisionFallback(video) == "" &&
 			!decoder.CanReshapeDolbyVision(in.Server, hardware, video.DolbyVisionProfile, picture.Range, hdr && picture.Range == mediafacts.RangeSDR && cfg.ToneMapping) {
-			rejections = append(rejections, RouteRejection{RejectDolbyVision, "no qualified reshape route"})
+			rejections = append(rejections, RouteRejection{RejectDolbyVision, "dolby_vision_reshaping_unavailable"})
 		}
 		rejections = append(
 			rejections,
@@ -845,6 +857,14 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			code = ReasonDirectStreamRefused
 		} else if policy.Transcode != "never" {
 			code = ReasonNoAdmissibleRoute
+			if route4 := routeEvaluation(trace, DeliveryVideoConversion); route4 != nil {
+				for _, r := range route4.Rejections {
+					if r.Detail == "dolby_vision_reshaping_unavailable" {
+						code = "dolby_vision_reshaping_unavailable"
+						break
+					}
+				}
+			}
 		}
 		return p, ErrDeliveryRefused{Code: code}
 	}

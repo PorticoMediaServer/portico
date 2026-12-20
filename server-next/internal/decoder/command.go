@@ -30,7 +30,7 @@ const maxLibraryFiles = 512
 // ".m3u8" lets FFmpeg's HLS demuxer (7.1+) accept it by extension.
 var tokenPath = regexp.MustCompile(`^/input/[a-f0-9]{64}(\.m3u8)?$`)
 
-const ordinaryProbeFormats = "mov,matroska,mp3,flac,ogg,wav,aac,mpegts,avi"
+const ordinaryProbeFormats = mediaexec.LocalInputFormats
 
 // ProbeCommand builds a bridge-fed ffprobe through the one media executor:
 // sandboxed where the platform can, the baseline elsewhere (mediaexec). Input is

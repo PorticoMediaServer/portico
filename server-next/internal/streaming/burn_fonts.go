@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -89,8 +90,12 @@ func (h *HLS) extractBurnFonts(ctx context.Context, input *PlaybackInput, remote
 		total += info.Size()
 	}
 	// A source may have no attachments, or contain an unusable attachment among
-	// good ones. Libass can still use the valid fonts and the confined fallback.
-	_ = runErr
+	// good ones. Log extraction errors and write the ready marker only when
+	// extraction exited cleanly so a timeout never poisons later plays with
+	// permanent fallback-only fonts.
+	if runErr != nil {
+		log.Printf("burn font extraction did not exit cleanly: %v", runErr)
+	}
 	pack, err := mediaexec.Fonts()
 	if err != nil {
 		return "", err
@@ -108,8 +113,10 @@ func (h *HLS) extractBurnFonts(ctx context.Context, input *PlaybackInput, remote
 			return "", err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(fonts, "ready"), []byte("1"), 0600); err != nil {
-		return "", err
+	if runErr == nil {
+		if err := os.WriteFile(filepath.Join(fonts, "ready"), []byte("1"), 0600); err != nil {
+			return "", err
+		}
 	}
 	return fonts, nil
 }

@@ -321,7 +321,11 @@ func probeToolchainInventory(ctx context.Context, ffmpeg string, runner toolchai
 // choosing the final configured or bundled tool; it is not a startup barrier.
 // Failure leaves CPU conversion available and grants no unmeasured GPU support.
 func ProbeToolchainRuntime(ctx context.Context, ffmpeg string) (ToolchainFacts, error) {
-	return probeToolchainRuntime(ctx, ffmpeg, runToolchainProbe)
+	out, err := probeToolchainRuntime(ctx, ffmpeg, runToolchainProbe)
+	if err == nil {
+		WarmBootHardware(ctx, ffmpeg)
+	}
+	return out, err
 }
 
 func probeToolchainRuntime(ctx context.Context, ffmpeg string, runner toolchainProbeRunner) (ToolchainFacts, error) {
@@ -336,7 +340,11 @@ func probeToolchainRuntime(ctx context.Context, ffmpeg string, runner toolchainP
 // of an FFmpeg whose inventory is already known, so a server that kept the inventory between
 // starts does not ask for it again. Each trial is one small job of at most five seconds.
 func ProbeToolchainGraphics(ctx context.Context, ffmpeg string, inventory ToolchainFacts) (ToolchainFacts, error) {
-	return tryGraphicsFilters(ctx, ffmpeg, inventory, runToolchainProbe)
+	out, err := tryGraphicsFilters(ctx, ffmpeg, inventory, runToolchainProbe)
+	if err == nil {
+		WarmBootHardware(ctx, ffmpeg)
+	}
+	return out, err
 }
 
 func tryGraphicsFilters(ctx context.Context, ffmpeg string, out ToolchainFacts, runner toolchainProbeRunner) (ToolchainFacts, error) {

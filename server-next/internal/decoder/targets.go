@@ -120,10 +120,11 @@ func (t ConversionTarget) Normalized() (ConversionTarget, error) {
 	if base := DolbyVisionBaseRange(t.DolbyVisionProfile, t.DolbyVisionCompatibility); !t.CopyDolbyVision && base != "" && t.SourceRange == "dolby_vision" {
 		t.SourceRange = base
 	}
-	// Profile 5 has no base layer. A reshaped conversion can deliver HDR10
-	// from its IPT-PQ picture, so that source/target pair is valid.
-	reshapedProfile5 := !t.CopyDolbyVision && t.DolbyVisionProfile == 5 && t.SourceRange == "dolby_vision" && t.DynamicRange == "hdr10"
-	if t.SourceRange != "" && t.DynamicRange != "sdr" && t.SourceRange != t.DynamicRange && !(t.SourceRange == "hdr10_plus" && t.DynamicRange == "hdr10") && !reshapedProfile5 {
+	// Profiles without a compatible base layer (Profile 5, Profile 10.0) can
+	// deliver HDR10 or HLG through reshaping from their IPT-PQ picture.
+	reshapedNoBase := !t.CopyDolbyVision && t.DolbyVisionProfile > 0 && DolbyVisionBaseRange(t.DolbyVisionProfile, t.DolbyVisionCompatibility) == "" &&
+		t.SourceRange == "dolby_vision" && (t.DynamicRange == "hdr10" || t.DynamicRange == "hlg")
+	if t.SourceRange != "" && t.DynamicRange != "sdr" && t.SourceRange != t.DynamicRange && !(t.SourceRange == "hdr10_plus" && t.DynamicRange == "hdr10") && !reshapedNoBase {
 		return t, errors.New("dynamic_range_conversion_unavailable")
 	}
 	if t.CopyDolbyVision &&
@@ -176,7 +177,7 @@ func (t ConversionTarget) Normalized() (ConversionTarget, error) {
 	if t.MasterDisplay != "" && !masteringDisplayPattern.MatchString(t.MasterDisplay) || t.MaxCLL != "" && !maxCLLPattern.MatchString(t.MaxCLL) {
 		return t, ErrInvalidConfiguration
 	}
-	if t.DolbyVisionProfile < 0 || t.DolbyVisionProfile > 9 || t.DolbyVisionCompatibility < 0 || t.DolbyVisionCompatibility > 6 {
+	if !validDolbyVisionProfile(t.DolbyVisionProfile) || t.DolbyVisionCompatibility < 0 || t.DolbyVisionCompatibility > 6 {
 		return t, ErrInvalidConfiguration
 	}
 	return t, nil
@@ -217,8 +218,10 @@ func softwareVideoEncoder(codec string, f *ToolchainFacts) (string, error) {
 
 func videoColorArgs(t ConversionTarget) []string {
 	// Scaling SDR does not transform its colour space. Inherit the decoder's
-	// description rather than relabelling BT.601 or full-range samples.
-	if t.DynamicRange == "sdr" && !t.ToneMap {
+	// description rather than relabelling BT.601 or full-range samples. When
+	// tone mapping is turned off for an HDR source, tag the 8-bit SDR output as
+	// BT.709 explicitly so displays do not stay in HDR mode on 8-bit video.
+	if t.DynamicRange == "sdr" && !t.ToneMap && (t.SourceRange == "" || t.SourceRange == "sdr") {
 		return nil
 	}
 	primaries, transfer, matrix := "bt709", "bt709", "bt709"
@@ -323,11 +326,21 @@ func validVideoLevel(codec string, level int) bool {
 	return false
 }
 
-func DolbyVisionBaseRange(profile, compatibility int) string {
-	if profile == 7 {
-		return "hdr10"
+func validDolbyVisionProfile(profile int) bool {
+	switch profile {
+	case 0, 4, 5, 7, 8, 9, 10, 20:
+		return true
 	}
-	if profile == 8 {
+	return false
+}
+
+func DolbyVisionBaseRange(profile, compatibility int) string {
+	switch profile {
+	case 4, 9:
+		return "sdr"
+	case 7:
+		return "hdr10"
+	case 8, 10:
 		switch compatibility {
 		case 1:
 			return "hdr10"

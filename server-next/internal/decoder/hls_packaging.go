@@ -1,6 +1,9 @@
 package decoder
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 var hlsInitName = regexp.MustCompile(`^(?:init|init-[0-9]{1,6}|audio-[0-9]{1,2}-init-[0-9]{1,6})\.mp4$`)
 
@@ -69,4 +72,49 @@ func HLSPackagingArgs(packaging, initName string) ([]string, string, error) {
 		}, "m4s", nil
 	}
 	return nil, "", ErrInvalidConfiguration
+}
+
+// MergeVideoBSF appends filter to an existing -bsf:v argument (comma-separated,
+// avoiding duplicates) or appends a new -bsf:v pair. FFmpeg overwrites earlier
+// -bsf:v options when the flag is repeated, so merging preserves every filter.
+func MergeVideoBSF(args []string, filter string) []string {
+	filter = strings.TrimSpace(filter)
+	if filter == "" {
+		return args
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] != "-bsf:v" {
+			continue
+		}
+		existing := args[i+1]
+		for _, part := range strings.Split(existing, ",") {
+			if strings.TrimSpace(part) == filter {
+				return args
+			}
+		}
+		out := append([]string(nil), args...)
+		if existing == "" {
+			out[i+1] = filter
+		} else {
+			out[i+1] = existing + "," + filter
+		}
+		return out
+	}
+	return append(args, "-bsf:v", filter)
+}
+
+// FragmentedCopyMovflags ensures -segment_format_options enables delay_moov
+// alongside empty_moov so movenc waits for the first packet's parameter sets
+// (e.g. HEVC VPS/SPS/PPS from in-band MKV streams) before writing hvcC.
+func FragmentedCopyMovflags(options string) string {
+	if strings.Contains(options, "delay_moov") {
+		return options
+	}
+	if strings.Contains(options, "+empty_moov+") {
+		return strings.Replace(options, "+empty_moov+", "+empty_moov+delay_moov+", 1)
+	}
+	if strings.Contains(options, "+empty_moov") {
+		return strings.Replace(options, "+empty_moov", "+empty_moov+delay_moov", 1)
+	}
+	return options
 }

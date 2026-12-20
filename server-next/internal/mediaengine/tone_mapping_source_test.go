@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/decodertest"
@@ -62,16 +63,39 @@ func TestToneMappingObservesFrameMasteringOnTheVideoStream(t *testing.T) {
 			t.Fatal("successful observation was not cached for this file version")
 		}
 		e.facts.Clear()
+		frameProbes.clearFor(e)
+		baseNow := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+		frameProbeNow = func() time.Time { return baseNow }
+		t.Cleanup(func() { frameProbeNow = time.Now })
+
+		// Cancelled probes must never set FrameHDRChecked or populate the negative cache.
+		canceledCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		canceled := e.observeToneMappingSource(canceledCtx, file, place, 0, facts)
+		if canceled.FrameHDRChecked {
+			t.Fatal("canceled probe must not mark FrameHDRChecked")
+		}
+
+		// Non-cancel failure must NOT set FrameHDRChecked or persist, but must
+		// suppress immediate retries via the 5-minute in-memory negative cache.
 		e.probe.Binary = filepath.Join(root, "missing-ffprobe")
 		failed := e.observeToneMappingSource(ctx, file, place, 0, facts)
-		if !failed.FrameHDRChecked || failed.Streams[1].Detail.MasterDisplay != "" {
-			t.Fatal("failed frame read was not remembered as unknown mastering data", failed)
+		if failed.FrameHDRChecked || failed.Streams[1].Detail.MasterDisplay != "" {
+			t.Fatal("failed frame read must not mark FrameHDRChecked or mutate mastering data", failed)
+		}
+		if cached, ok := e.facts.Peek(key); ok && cached.FrameHDRChecked {
+			t.Fatal("failed frame read polluted facts cache with FrameHDRChecked")
 		}
 		e.probe.Binary = probe
-		// The working tool would find mastering data in the mastered fixture.
-		// Replaying this version must use the cached unknown result immediately.
-		if replay := e.observeToneMappingSource(ctx, file, place, 0, facts); !replay.FrameHDRChecked || replay.Streams[1].Detail.MasterDisplay != "" {
-			t.Fatal("another Play retried a failed observation", replay)
+		// Within the 5-minute negative cache TTL, another Play must not retry.
+		if replay := e.observeToneMappingSource(ctx, file, place, 0, facts); replay.FrameHDRChecked || replay.Streams[1].Detail.MasterDisplay != "" {
+			t.Fatal("replay within negative cache TTL retried failed observation", replay)
+		}
+		// After the 5-minute negative cache TTL expires, retry succeeds and marks FrameHDRChecked.
+		frameProbeNow = func() time.Time { return baseNow.Add(frameProbeNegativeTTL + time.Second) }
+		recovered := e.observeToneMappingSource(ctx, file, place, 0, facts)
+		if !recovered.FrameHDRChecked || (recovered.Streams[1].Detail.MasterDisplay != "") != mastered {
+			t.Fatalf("mastered=%v after TTL expiry did not recover: %+v", mastered, recovered)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package decoder
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -28,12 +29,27 @@ type AnalysisProbeSpec struct {
 	// StreamIndex is the observed input stream index, not an FFmpeg selector.
 	// Nil retains the first-video recipe used by background analysis.
 	StreamIndex *int
+	// Duration is the known source duration in seconds. ProbeFrameCadence uses
+	// it to sample 2-3 windows (start, 10%, 50%) so progressive studio intros
+	// do not mask interlaced or VFR programme bodies.
+	Duration float64
 }
 
 type probeRecipe struct {
 	query    []string
 	limit    int64
 	deadline time.Duration
+}
+
+func cadenceReadIntervals(duration float64) string {
+	switch {
+	case duration > 30:
+		return fmt.Sprintf("0%%+#80,%.3f%%+#80,%.3f%%+#80", duration*0.10, duration*0.50)
+	case duration > 10:
+		return fmt.Sprintf("0%%+#120,%.3f%%+#120", duration*0.50)
+	default:
+		return "%+#240"
+	}
 }
 
 func analysisProbeRecipe(kind AnalysisProbeKind) (probeRecipe, error) {
@@ -93,6 +109,14 @@ func RunAnalysisProbe(
 		return nil, ErrInvalidConfiguration
 	}
 	args := recipe.args(input)
+	if spec.Kind == ProbeFrameCadence && spec.Duration > 10 {
+		for i := range args {
+			if args[i] == "-read_intervals" && i+1 < len(args) {
+				args[i+1] = cadenceReadIntervals(spec.Duration)
+				break
+			}
+		}
+	}
 	if spec.StreamIndex != nil {
 		if *spec.StreamIndex < 0 {
 			if reservation != nil {

@@ -255,7 +255,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		var inputArgs, codecArgs []string
 		var stages []decoder.HardwareStage
 		var extraInput []string
-		videoMap := "0:v:0"
+		videoMap := planVideoMap(plan)
 		if plan != nil {
 			var err error
 			graph, graphErr := plan.conversionGraph(burn, encodeThreads)
@@ -379,6 +379,9 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 				copiedAudioCodec = plan.OutputAudioCodec
 			}
 			args = append(args, decoder.HLSMuxArgs(fragmented, videoCodec, copiedAudioCodec, profile)...)
+			if fragmented && plan.VideoAction == "copy" && plan.OutputVideoCodec == "hevc" {
+				args = decoder.MergeVideoBSF(args, "hevc_mp4toannexb")
+			}
 		}
 		if plan != nil && plan.VideoAction == "convert" && plan.AudioAction == "copy" && grid && from > 0 {
 			args = append(args, "-bsf:a", "noise=drop='lt(pts*tb,0)'")
@@ -392,6 +395,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 				cuts = &copyTimeline{Boundaries: timeline.Boundaries[:last+1]}
 			}
 			pack := copySegmentArgs(cuts, from, staging, fragmented)
+			applyFragmentedCopyOptions(pack, fragmented)
 			if bookCopy {
 				for n := range pack {
 					if pack[n] == "-segment_time_delta" {
@@ -789,6 +793,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	// Record the final edge here as well as on the watcher's tick: a window that
 	// finishes inside one tick would otherwise publish no progress at all.
 	produced := from - 1
+	truncatedShort := false
 	if timeline != nil {
 		if delivery != nil && delivery.OutputContainer == "fmp4_hls" {
 			var promoteErr error
@@ -799,6 +804,22 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			}
 		} else {
 			produced = promoteCopySegments(staging, dir, from, e == nil)
+		}
+		if clean && input.Until == 0 && produced >= from && produced < timeline.count()-1 && from+copyWindowSegments >= timeline.count() {
+			nextTimeline, truncDur, truncErr := truncatePublishedManifest(dir, delivery, timeline, produced)
+			if truncErr != nil {
+				h.outputPublicationFailed(ctx, id, delivery, position, truncErr)
+				return
+			}
+			timeline, duration, truncatedShort = nextTimeline, truncDur, true
+			h.mu.Lock()
+			if h.windows[id] == owned {
+				h.timelines[id] = timeline
+				if s := h.streams[id]; s != nil {
+					s.duration = duration
+				}
+			}
+			h.mu.Unlock()
 		}
 	} else if grid {
 		if delivery != nil && delivery.OutputContainer == "fmp4_hls" {
@@ -819,7 +840,20 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		// without a tail (the picture ended before the last mark). Any other end leaves it
 		// held for the next run. A clean run that wrote nothing at all is counted as a death,
 		// so a slot that cannot be made ends in the plain failure, never in runs without end.
-		finished := clean && produced >= hlsSegmentCount(duration)-1
+		if clean && input.Until == 0 && produced >= from && produced < hlsSegmentCount(duration)-1 {
+			_, truncDur, truncErr := truncatePublishedManifest(dir, delivery, nil, produced)
+			if truncErr != nil {
+				h.outputPublicationFailed(ctx, id, delivery, position, truncErr)
+				return
+			}
+			duration, truncatedShort = truncDur, true
+			h.mu.Lock()
+			if s := h.streams[id]; s != nil && h.windows[id] == owned {
+				s.duration = duration
+			}
+			h.mu.Unlock()
+		}
+		finished := clean && (produced >= hlsSegmentCount(duration)-1 || truncatedShort)
 		emptyRun = clean && produced < from
 		if err := carryTail(dir, gridSlotName(delivery), duration, finished); err != nil {
 			h.outputPublicationFailed(ctx, id, delivery, position, err)

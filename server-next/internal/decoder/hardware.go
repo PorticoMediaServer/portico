@@ -230,13 +230,25 @@ func ValidToneMapAlgorithm(a string) bool {
 	return false
 }
 
-// SoftwareToneMap is the software HDR to SDR graph. It is also the fallback for
-// a hardware backend whose own tone mapper did not probe clean.
+// SoftwareToneMap is the software HDR10 to SDR graph. It is also the fallback
+// for a hardware backend whose own tone mapper did not probe clean.
 func SoftwareToneMap(algorithm string) string {
+	return SoftwareToneMapFor(algorithm, "hdr10")
+}
+
+// SoftwareToneMapFor builds the software HDR-to-SDR zscale+tonemap graph with
+// explicit input color tags (tin/pin/min/rin) so partially tagged HDR10/HLG
+// sources never fail zimg colorspace conversion.
+func SoftwareToneMapFor(algorithm, sourceRange string) string {
 	if !ValidToneMapAlgorithm(algorithm) {
 		algorithm = DefaultToneMapAlgorithm
 	}
-	return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=" + algorithm + ":desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+	tin := "smpte2084"
+	if sourceRange == "hlg" {
+		tin = "arib-std-b67"
+	}
+	return "zscale=t=linear:npl=100:tin=" + tin + ":pin=bt2020:min=bt2020nc:rin=tv:p=bt2020:m=bt2020nc:r=tv,format=gbrpf32le," +
+		"zscale=pin=bt2020:p=bt709,tonemap=tonemap=" + algorithm + ":desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 }
 
 type hardwareProbeCell struct {
@@ -348,8 +360,8 @@ func ReshapesDolbyVision(r ConversionRequest) bool {
 		return false
 	}
 	reshapes := r.ToneMap || r.Target != nil && r.Target.ToneMap
-	if !reshapes && r.Target != nil && r.Target.DolbyVisionProfile > 0 && DolbyVisionBaseRange(r.Target.DolbyVisionProfile, r.Target.DolbyVisionCompatibility) == "" && r.Target.DynamicRange != "sdr" {
-		// An HDR target keeps the picture's range; only the reshaping remains.
+	if !reshapes && r.Target != nil && r.Target.DolbyVisionProfile > 0 && DolbyVisionBaseRange(r.Target.DolbyVisionProfile, r.Target.DolbyVisionCompatibility) == "" {
+		// Profile 5 / 10.0 always requires reshaping (to HDR10/HLG or unmapped SDR).
 		reshapes = true
 	}
 	if !reshapes {
@@ -756,6 +768,9 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		d.cache = map[string]HardwareProbe{}
 	}
 	d.cache[key] = out
+	if d.Run == nil && d.Devices == nil && d.CachedRuntimeIdentity == nil && out.Identity != "" {
+		storeBootHardwareProbe(key, out)
+	}
 	if out.Available {
 		clearDeviceCircuit(backend, device)
 	} else if recovery {
@@ -821,7 +836,17 @@ func (d *HardwareDetector) SelectCachedContext(ctx context.Context, executable, 
 		if deviceCircuitOpen(backend, device) {
 			continue
 		}
-		cached, ok := d.cache[identity+"/"+string(backend)+"/"+device]
+		cellKey := identity + "/" + string(backend) + "/" + device
+		cached, ok := d.cache[cellKey]
+		if !ok && d.Run == nil && d.Devices == nil && d.CachedRuntimeIdentity == nil {
+			if warmed, hit := lookupBootHardwareProbe(cellKey); hit {
+				if d.cache == nil {
+					d.cache = map[string]HardwareProbe{}
+				}
+				d.cache[cellKey] = warmed
+				cached, ok = warmed, true
+			}
+		}
 		if !ok || deviceNeedsProbe(backend, device) {
 			cold = true
 			break
@@ -840,6 +865,12 @@ func (d *HardwareDetector) SelectCachedContext(ctx context.Context, executable, 
 		return HardwareProbe{Backend: BackendSoftware, Available: true, Reason: ProbeWarming, Identity: identity}, nil
 	}
 	return HardwareProbe{Backend: BackendSoftware, Available: true, Reason: ProbeEncodeFailed, Identity: identity}, nil
+}
+
+// Warm kicks off one coalesced background hardware probe for the requested
+// configuration so callers can pre-populate verdicts eagerly at boot.
+func (d *HardwareDetector) Warm(executable, configured, device string) {
+	d.warm(executable, configured, device)
 }
 
 // warm runs one background Select per (identity, configuration, device) so a
