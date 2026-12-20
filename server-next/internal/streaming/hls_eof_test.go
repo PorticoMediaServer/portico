@@ -42,14 +42,16 @@ func TestClampStartIndexNearEOF(t *testing.T) {
 // a 6-hour playback_route_failures ban).
 func TestNearEOFSeekDoesNotFailStreamOrPoisonRouteFailures(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		execErr   error
-		wantFail  bool
-		seekSlot  int
-		wantCount int
+		name       string
+		execErr    error
+		diagnostic string
+		wantFail   bool
+		seekSlot   int
+		wantCount  int
 	}{
 		{name: "near-eof-silent-exit-error", execErr: errors.New("exit status 1"), wantFail: false, seekSlot: 20, wantCount: 20},
 		{name: "near-eof-empty-clean-exit", execErr: nil, wantFail: false, seekSlot: 20, wantCount: 20},
+		{name: "near-eof-real-diagnostic-still-fails", execErr: errors.New("exit status 1"), diagnostic: "Error while decoding stream #0:0: Invalid data found", wantFail: true, seekSlot: 20, wantCount: 21},
 		{name: "mid-stream-error-still-fails", execErr: errors.New("exit status 1"), wantFail: true, seekSlot: 5, wantCount: 21},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +71,7 @@ func TestNearEOFSeekDoesNotFailStreamOrPoisonRouteFailures(t *testing.T) {
 			var execCalls atomic.Int32
 			h.execute = func(ctx context.Context, job mediaexec.Job) (error, string) {
 				execCalls.Add(1)
-				return tc.execErr, ""
+				return tc.execErr, tc.diagnostic
 			}
 			var failedCalls atomic.Int32
 			target, err := (decoder.ConversionTarget{

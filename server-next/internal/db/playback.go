@@ -723,7 +723,7 @@ func (w *stateWriter) saveProgress(sample Progress, prefs map[string]string) (fi
 			if kind != KindTrack && resumeAt.Valid {
 				at := w.now - max(ago, 0).Milliseconds()
 				cleared, clearErr := w.exec(`UPDATE user_item_state SET position_ms = NULL, position_at = max(ifnull(position_at, 0), ?3), updated_at = ?4
-					WHERE profile_id = ?1 AND item_id = ?2 AND played = 1 AND position_ms IS NOT NULL`,
+					WHERE profile_id = ?1 AND item_id = ?2 AND played = 1 AND position_ms IS NOT NULL AND ifnull(position_at, 0) <= ?3`,
 					w.viewer.ProfileID, id, at, w.now)
 				if clearErr != nil {
 					return false, clearErr

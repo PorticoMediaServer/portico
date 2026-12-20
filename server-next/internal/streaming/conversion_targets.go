@@ -74,15 +74,17 @@ func keptRange(v *SourceVideo, client ClientProfile, codec *ClientVideoCodec) st
 // chooseVideoOutput picks the picture a conversion produces for this device. ok is false
 // when no output of this server reaches the device.
 //
-// Live transcoding strongly prefers any working hardware video encoder over software
-// encoding: when the host has a qualified hardware encoder for a client-supported codec
-// (e.g. h264_vaapi), hardware outputs are always tried before software outputs so a
-// 10-bit SDR or HDR source never falls into multi-core software libx265/libsvtav1 when
-// real-time hardware encoding is available. Within a tier, HDR is preserved when the
-// tier has a 10-bit output and the display shows it; otherwise the source's bit depth
-// (8-bit when tone-mapped), larger produced picture, and codec order break ties. When
-// software fallback is required, non-AV1 codecs (H.264/HEVC) are always tried before
-// software AV1 (libsvtav1).
+// The picture is chosen for the device and the source, never for how fast this server can
+// make it (playback rule 13; the owner's decision of 11 Nov: the chip when it has the
+// capability, software otherwise, and whether the processor keeps up is not the server's to
+// decide). The source's HDR is kept wherever the device shows it and a 10-bit output carries
+// it. Otherwise, in standard range, the source's bit depth comes first, without promoting an
+// 8-bit source; but a tone-mapped picture is 8-bit standard range, as Plex makes it (owner,
+// 16 Nov 2026), so toneMapped tries only 8-bit outputs. Then, among outputs of the same bit
+// depth and range, the one that makes the larger picture for this device (a device may take
+// HEVC larger than H.264); among those that make the same picture, the chip's own; and last
+// HEVC, H.264, AV1. So a chip only ever makes a picture software would have made, in its own
+// codec.
 func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []ClientTransport, allowHDR, toneMapped, allowAudioCopy bool,
 	outputs ConversionOutputs, audio *SourceAudio, target QualityTarget) (videoOutput, bool) {
 	preferredDepth := 8
@@ -93,56 +95,37 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 		w, h := producedSize(client.videoCodec(o.Codec), o.BitDepth, v, target.MaxVideoHeight, target.MaxVideoWidth)
 		return w * h
 	}
-	var hwOutputs, swFastOutputs, swAV1Outputs []ConversionVideoOutput
-	for _, o := range outputs.Video {
-		switch {
-		case o.Hardware:
-			hwOutputs = append(hwOutputs, o)
-		case o.Codec != "av1":
-			swFastOutputs = append(swFastOutputs, o)
-		default:
-			swAV1Outputs = append(swAV1Outputs, o)
+	ordered := append([]ConversionVideoOutput{}, outputs.Video...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if (a.BitDepth == preferredDepth) != (b.BitDepth == preferredDepth) {
+			return a.BitDepth == preferredDepth
 		}
-	}
-	pickFrom := func(pool []ConversionVideoOutput) (videoOutput, bool) {
-		if len(pool) == 0 {
-			return videoOutput{}, false
+		if x, y := area(a), area(b); x != y {
+			return x > y
 		}
-		ordered := append([]ConversionVideoOutput{}, pool...)
-		sort.SliceStable(ordered, func(i, j int) bool {
-			a, b := ordered[i], ordered[j]
-			if (a.BitDepth == preferredDepth) != (b.BitDepth == preferredDepth) {
-				return a.BitDepth == preferredDepth
-			}
-			if x, y := area(a), area(b); x != y {
-				return x > y
-			}
-			return codecOrder(a.Codec) < codecOrder(b.Codec)
-		})
-		if allowHDR {
-			for _, o := range ordered {
-				if o.BitDepth < 10 {
-					continue
-				}
-				if kept := keptRange(v, client, client.videoCodec(o.Codec)); kept != "" && containsString(o.Ranges, kept) {
-					if chosen, ok := tryVideoOutput(o, kept, client, transports, outputs, audio, target, allowAudioCopy); ok {
-						return chosen, true
-					}
-				}
-			}
+		if a.Hardware != b.Hardware {
+			return a.Hardware
 		}
+		return codecOrder(a.Codec) < codecOrder(b.Codec)
+	})
+	if allowHDR {
 		for _, o := range ordered {
-			if toneMapped && o.BitDepth != 8 {
+			if o.BitDepth < 10 {
 				continue
 			}
-			if chosen, ok := tryVideoOutput(o, mediafacts.RangeSDR, client, transports, outputs, audio, target, allowAudioCopy); ok {
-				return chosen, true
+			if kept := keptRange(v, client, client.videoCodec(o.Codec)); kept != "" && containsString(o.Ranges, kept) {
+				if chosen, ok := tryVideoOutput(o, kept, client, transports, outputs, audio, target, allowAudioCopy); ok {
+					return chosen, true
+				}
 			}
 		}
-		return videoOutput{}, false
 	}
-	for _, tier := range [][]ConversionVideoOutput{hwOutputs, swFastOutputs, swAV1Outputs} {
-		if chosen, ok := pickFrom(tier); ok {
+	for _, o := range ordered {
+		if toneMapped && o.BitDepth != 8 {
+			continue
+		}
+		if chosen, ok := tryVideoOutput(o, mediafacts.RangeSDR, client, transports, outputs, audio, target, allowAudioCopy); ok {
 			return chosen, true
 		}
 	}
