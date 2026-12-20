@@ -28,7 +28,7 @@ RULES = [
      re.compile(r'''['"]retry-after['"]''', re.IGNORECASE)),
     ('throwing-cleanup', {'packages/client-core/src/cleanup.ts'},
      re.compile(r'catch\s*\(\s*(\w+)\s*\)\s*\{\s*(?:await\s+)?[\w.?!]+\.(?:dispose|close|retire|release|revoke|cleanup|stop)\([^;{}()]*\)\s*;?\s*throw\s+\1\s*;?\s*\}')),
-    # CLIENT-DATA-REVIEW §4.4: a fence is the server's; a client comparing two only learns "read again". Not counted
+    # Server data freshness: a fence is the server's; a client comparing two only learns "read again". Not counted:
     # (step 7 item 5): a fence tested against a literal, null or undefined (`typeof raw.viewerFence !== 'string'`), a
     # shape or presence check; a property read through an object named fence (`playback.fence.sessionId`); and a line
     # that keeps its compare on purpose, marked `fence-compare: kept` with the reason (KEPT below).

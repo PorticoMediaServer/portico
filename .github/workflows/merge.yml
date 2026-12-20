@@ -54,6 +54,7 @@ jobs:
           done
       - run: python3 -m unittest discover -s ci -p 'test_*.py'
       - run: python3 ci/source_guard.py
+      - run: python3 ci/oss_hygiene.py
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: ${{ runner.temp }}/gitleaks-cache/gitleaks.tar.gz
