@@ -1,8 +1,6 @@
 sub init()
     m.f = frames().settings
-    text = readAsciiFile("pkg:/source/licences.json")
     m.data = invalid
-    if text <> "" then m.data = parseJson(text)
     m.list = m.top.findNode("list")
     m.licence = m.top.findNode("licence")
     m.paragraphs = m.top.findNode("paragraphs")
@@ -13,6 +11,22 @@ sub init()
     c = colours()
     setType(m.top.findNode("licenceTitle"), "title", c.text)
     setType(m.top.findNode("licenceMeta"), "body", c.textSecondary)
+    drawList()
+    ' Parse licences.json off the SceneGraph Render Thread via LicencesTask.
+    m.loader = createObject("roSGNode", "LicencesTask")
+    if m.loader <> invalid
+        m.loader.observeFieldScoped("done", "onLicencesLoaded")
+        m.loader.control = "RUN"
+    end if
+end sub
+
+sub onLicencesLoaded()
+    if m.loader = invalid then return
+    m.data = m.loader.data
+    m.loader = invalid
+    m.list.removeChildrenIndex(m.list.getChildCount(), 0)
+    m.stops = []
+    m.row = 0
     drawList()
 end sub
 

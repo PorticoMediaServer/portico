@@ -14,6 +14,14 @@ sub init()
     m.played = m.top.findNode("played")
     m.ahead = m.top.findNode("ahead")
     m.was = m.top.findNode("was")
+    m.track = m.top.findNode("track")
+    m.at = m.top.findNode("at")
+    m.left = m.top.findNode("left")
+    m.clockLabel = m.top.findNode("clock")
+    m.ends = m.top.findNode("ends")
+    m.hints = m.top.findNode("hints")
+    m.flab = m.top.findNode("flab")
+    m.pillRing = m.top.findNode("pillRing")
     m.hide = m.top.findNode("hide")
     m.report = m.top.findNode("report")
     m.tick = m.top.findNode("tick")
@@ -22,10 +30,10 @@ sub init()
     setType(m.top.findNode("title"), "title", c.text)
     setType(m.top.findNode("code"), "meta", c.textSecondary)
     setType(m.top.findNode("sub"), "metaStrong", c.text)
-    setType(m.top.findNode("clock"), "heading", c.text)
-    setType(m.top.findNode("ends"), "meta", c.textSecondary)
-    setType(m.top.findNode("at"), "metaStrong", c.text)
-    setType(m.top.findNode("left"), "metaStrong", c.textSecondary)
+    setType(m.clockLabel, "heading", c.text)
+    setType(m.ends, "meta", c.textSecondary)
+    setType(m.at, "metaStrong", c.text)
+    setType(m.left, "metaStrong", c.textSecondary)
     setType(m.top.findNode("flabText"), "nav", c.text)
     m.video.observeField("state", "onVideoState")
     m.video.observeField("position", "onPosition")
@@ -117,19 +125,19 @@ sub init()
     m.top.findNode("sub").translation = [f.left, f.top + 54]
     m.top.findNode("times").translation = [f.left, f.top + 90]
     m.top.findNode("times").width = 1300
-    m.top.findNode("clock").translation = [f.right - 500, f.top]
-    m.top.findNode("ends").translation = [f.right - 500, f.top + 44]
-    m.top.findNode("track").width = f.right - f.left
-    m.top.findNode("track").color = c.barTrack
+    m.clockLabel.translation = [f.right - 500, f.top]
+    m.ends.translation = [f.right - 500, f.top + 44]
+    m.track.width = f.right - f.left
+    m.track.color = c.barTrack
     m.ahead.color = c.barAhead
     m.played.color = c.accentStrong
     m.was.color = c.barTick
     m.top.findNode("edge").color = c.danger
     m.top.findNode("liveDot").blendColor = c.danger
-    m.top.findNode("at").translation = [f.left, f.timeY]
-    m.top.findNode("left").translation = [f.right - 500, f.timeY]
+    m.at.translation = [f.left, f.timeY]
+    m.left.translation = [f.right - 500, f.timeY]
     m.buttons.translation = [0, f.buttonsY]
-    m.top.findNode("hints").translation = [f.left, f.buttonsY + 26]
+    m.hints.translation = [f.left, f.buttonsY + 26]
     m.top.findNode("flabPlate").blendColor = c.labelPlate
     m.top.findNode("spinner").translation = [960 - 32, f.waitY]
     m.top.findNode("spinner").blendColor = c.focus
@@ -3249,8 +3257,20 @@ sub onPosition()
     updatePrompt()
 end sub
 
+sub ensureHudNodes()
+    if m.track = invalid then m.track = m.top.findNode("track")
+    if m.at = invalid then m.at = m.top.findNode("at")
+    if m.left = invalid then m.left = m.top.findNode("left")
+    if m.clockLabel = invalid then m.clockLabel = m.top.findNode("clock")
+    if m.ends = invalid then m.ends = m.top.findNode("ends")
+    if m.hints = invalid then m.hints = m.top.findNode("hints")
+    if m.flab = invalid then m.flab = m.top.findNode("flab")
+    if m.pillRing = invalid then m.pillRing = m.top.findNode("pillRing")
+end sub
+
 sub paint()
     if not m.controls.visible then return
+    if m.track = invalid then ensureHudNodes()
     c = colours()
     duration = m.duration
     if duration <= 0 and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
@@ -3267,7 +3287,7 @@ sub paint()
         trackY = m.f.barY - 2
         height = 12
     end if
-    for each bar in [m.top.findNode("track"), m.played, m.ahead]
+    for each bar in [m.track, m.played, m.ahead]
         bar.translation = [m.f.left, trackY]
         bar.height = height
     end for
@@ -3289,16 +3309,16 @@ sub paint()
     m.knobRing.width = 80
     m.knobRing.height = 80
     m.knobRing.visible = seeking
-    m.top.findNode("at").text = clockText(position)
-    m.top.findNode("left").text = "-" + clockText(duration - position)
-    m.top.findNode("clock").text = timeOfDay(0)
-    m.top.findNode("ends").text = "Ends " + timeOfDay(int(duration - position))
+    m.at.text = clockText(position)
+    m.left.text = "-" + clockText(duration - position)
+    m.clockLabel.text = timeOfDay(0)
+    m.ends.text = "Ends " + timeOfDay(int(duration - position))
     ' while a scrub waits for OK its key hints stand where the buttons are
-    m.top.findNode("hints").visible = m.scrub
+    m.hints.visible = m.scrub
     m.buttons.visible = not m.scrub
     if m.scrub then placeHints(position, now)
     paused = (m.video.state = "paused")
-    flab = m.top.findNode("flab")
+    flab = m.flab
     flab.visible = false
     m.ring.visible = false
     for i = m.firstTransport to m.firstPill - 1
@@ -3330,7 +3350,7 @@ sub paint()
     end for
     ' the three choices
     placePills(currentChoices())
-    pillRing = m.top.findNode("pillRing")
+    pillRing = m.pillRing
     pillRing.visible = false
     for i = m.firstPill to m.row.count() - 1
         pill = m.row[i]

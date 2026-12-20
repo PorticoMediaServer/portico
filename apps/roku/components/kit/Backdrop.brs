@@ -1,6 +1,27 @@
+' Selects backdrop decode bounds: low-RAM and 720p Roku profiles decode at 960x540 (upscaled
+' smoothly behind scrims for ~50% VRAM savings); 4K-capable 1080p+ profiles decode at 1344x756.
+function backdropDecodeSize(info = invalid as dynamic) as object
+    if info = invalid then info = createObject("roDeviceInfo")
+    if info = invalid then return {w: 960, h: 540}
+    size = info.getDisplaySize()
+    dispH = 0
+    if size <> invalid and type(size) = "roAssociativeArray"
+        if size.h <> invalid then dispH = int(size.h) else if size.height <> invalid then dispH = int(size.height)
+    end if
+    if dispH > 0 and dispH <= 720 then return {w: 960, h: 540}
+    hevc4k = info.canDecodeVideo({Codec: "hevc", Profile: "main 10", Level: "5.1"})
+    if hevc4k <> invalid and hevc4k.result = true then return {w: 1344, h: 756}
+    return {w: 960, h: 540}
+end function
+
 sub init()
     m.front = m.top.findNode("artA")
     m.back = m.top.findNode("artB")
+    sz = backdropDecodeSize()
+    m.front.loadWidth = sz.w
+    m.front.loadHeight = sz.h
+    m.back.loadWidth = sz.w
+    m.back.loadHeight = sz.h
     m.pictures = m.top.findNode("pictures")
     m.poster = m.top.findNode("poster")
     m.posterMask = m.top.findNode("posterMask")
@@ -128,11 +149,18 @@ sub swap(bringIn as boolean)
     m.fade.control = "start"
 end sub
 
-' The picture that is not showing gives its memory back.
-sub release()
-    if m.back.opacity < 0.01 and m.back.uri <> "" and m.back.uri <> m.top.art then m.back.uri = ""
+' The picture that is not showing gives its memory back immediately after crossfade completes.
+sub release(force = false as boolean)
+    if m.back.uri = "" then return
+    ' Keep an in-flight load for a newer pending target; otherwise clear the outgoing back texture.
+    inFlightNext = (m.top.art <> "" and m.top.art <> m.shown and m.back.uri = m.top.art)
+    if inFlightNext then return
+    if force or m.back.opacity < 0.01
+        m.back.opacity = 0.0
+        m.back.uri = ""
+    end if
 end sub
 
 sub onFadeState()
-    if m.fade.state = "stopped" then release()
+    if m.fade.state = "stopped" then release(true)
 end sub

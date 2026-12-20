@@ -43,11 +43,28 @@ sub main()
     onRest()
     check("clearing art while art2 is in-flight leaves m.front.uri empty (no stranded texture)", m.front.uri = "" and m.shown = "")
 
-    ' Fade finishes -> release() also clears the faded-out m.back (art1)
-    m.back.opacity = 0.0
+    ' Fade finishes -> release() also clears the faded-out m.back (art1) even if opacity wasn't stepped to 0
+    m.back.opacity = 0.5
     m.fade.state = "stopped"
     onFadeState()
-    check("after fade stops, m.back.uri is cleared too", m.back.uri = "")
+    check("after fade stops, m.back.uri is cleared unconditionally", m.back.uri = "" and m.back.opacity = 0.0)
+
+    ' Low-RAM / 720p Roku profiles decode backdrops at 960x540; 4K 1080p+ profiles use 1344x756
+    sz720 = backdropDecodeSize({
+        getDisplaySize: function() as object : return {w: 1280, h: 720} : end function,
+        canDecodeVideo: function(q as object) as object : return {result: true} : end function
+    })
+    check("720p Roku downsizes backdrop decode to 960x540", sz720.w = 960 and sz720.h = 540)
+    szLowRam = backdropDecodeSize({
+        getDisplaySize: function() as object : return {w: 1920, h: 1080} : end function,
+        canDecodeVideo: function(q as object) as object : return {result: false} : end function
+    })
+    check("non-4K low-RAM Roku downsizes backdrop decode to 960x540", szLowRam.w = 960 and szLowRam.h = 540)
+    sz4k = backdropDecodeSize({
+        getDisplaySize: function() as object : return {w: 1920, h: 1080} : end function,
+        canDecodeVideo: function(q as object) as object : return {result: true} : end function
+    })
+    check("4K-capable 1080p+ Roku keeps 1344x756 backdrop decode", sz4k.w = 1344 and sz4k.h = 756)
 
     ' Square audiobook/album cover renders 1:1 with scaleToFit instead of 2:3 crop
     m.top.posterSquare = true

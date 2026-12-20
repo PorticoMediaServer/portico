@@ -26,6 +26,15 @@ var certainFailures = map[string]bool{
 	"manifest_incompatible": true,
 }
 
+// isTransientDecoderTimeout reports whether a client failure reflects a transient hardware
+// decoder startup timeout or resource-starvation fault rather than an unsupported codec/profile.
+func isTransientDecoderTimeout(f Failure) bool {
+	if f.Code != "" && f.Code != "decode_error" && f.Code != "engine_error" && f.Code != "timeout" {
+		return false
+	}
+	return db.IsTransientDecoderDetail(f.Detail)
+}
+
 func isNonRouteStartError(err error) bool {
 	return IsNonDeviceFailure(err)
 }

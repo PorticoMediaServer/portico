@@ -204,6 +204,10 @@ type session struct {
 	// regress position_ms back to a resume point.
 	endedReported   bool
 	endedReportedAt time.Time
+	// transientFailures holds in-memory route exclusions from transient hardware decoder
+	// timeouts during this session so the active session can fall back immediately without
+	// persisting a codec strike to playback_route_failures.
+	transientFailures []db.RouteFailure
 	// pendingReplace counts concurrent same-device starts that have not yet admitted their
 	// stream and will end this session once they do.
 	pendingReplace int

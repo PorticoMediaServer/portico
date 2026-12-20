@@ -142,8 +142,25 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
  [_player addObserver:self forKeyPath:@"externalPlaybackActive" options:0 context:PorticoExternalPlaybackContext];
  [_player addObserver:self forKeyPath:@"timeControlStatus" options:(NSKeyValueObservingOptionOld|NSKeyValueObservingOptionNew) context:PorticoTimeControlStatusContext];
  __weak PorticoPlaybackController *weakSelf=self;
- _subtitleTimeObserver=[_player addPeriodicTimeObserverForInterval:CMTimeMake(1,20) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){PorticoPlaybackController *view=weakSelf;if(view)[view->_subtitleSelection tick:view->_localParts.count?CMTimeMakeWithSeconds([view currentSubtitlePosition],1000000):time];}];
  _timeObserver=[_player addPeriodicTimeObserverForInterval:CMTimeMake(1,2) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){[weakSelf applyRouteResume];[weakSelf applyPendingSeek];[weakSelf emit:@"progress" error:nil];}];
+ [self updateSubtitleTimeObserver];
+}
+- (void)tickPlainTextSubtitlesOnce {
+ if(!_subtitleSelection.overlayActive||!_player.currentItem)return;
+ CMTime time=_localParts.count?CMTimeMakeWithSeconds([self currentSubtitlePosition],1000000):_player.currentTime;
+ [_subtitleSelection tick:time];
+}
+- (void)updateSubtitleTimeObserver {
+ // Only register the 20 Hz plain-text subtitle observer while a timed-text overlay is active
+ // on a non-audio-only video item outside PiP handoff.
+ BOOL needed=!_invalidated&&_player!=nil&&_player.currentItem!=nil&&_listeningOwner==nil&&!_audioRender.active&&_subtitleSelection.overlayActive&&_pipState==PorticoPiPStateIdle;
+ if(needed&&!_subtitleTimeObserver){
+  __weak PorticoPlaybackController *weakSelf=self;
+  _subtitleTimeObserver=[_player addPeriodicTimeObserverForInterval:CMTimeMake(1,20) queue:dispatch_get_main_queue() usingBlock:^(CMTime time){PorticoPlaybackController *view=weakSelf;if(view)[view->_subtitleSelection tick:view->_localParts.count?CMTimeMakeWithSeconds([view currentSubtitlePosition],1000000):time];}];
+ }else if(!needed&&_subtitleTimeObserver){
+  [_player removeTimeObserver:_subtitleTimeObserver];
+  _subtitleTimeObserver=nil;
+ }
 }
 - (void)detachPlayerObservers {
  if(_timeObserver){[_player removeTimeObserver:_timeObserver];_timeObserver=nil;}
@@ -159,6 +176,7 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
  NSInteger epoch=++_pipStopTimeoutEpoch;
  BOOL pipHandoff=(state==PorticoPiPStateStarting||state==PorticoPiPStateActive);
  [_subtitleSelection setPictureInPictureActive:pipHandoff style:_subtitleStyle];
+ [self updateSubtitleTimeObserver];
  [[NSNotificationCenter defaultCenter]postNotificationName:@"PorticoPlaybackSubtitleChanged" object:self];
  if(state==PorticoPiPStateStopping){
   __weak PorticoPlaybackController *weakSelf=self;
@@ -202,6 +220,8 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
    NSDictionary *subtitles=[view scopedAudio:view->_command[@"subtitles"] binding:view->_binding];
    if([subtitles[@"documentUrl"]isKindOfClass:NSString.class])[view->_subtitleSelection apply:subtitles item:view->_player.currentItem source:view->_source];
   }
+  [view updateSubtitleTimeObserver];
+  [[NSNotificationCenter defaultCenter]postNotificationName:@"PorticoPlaybackSubtitleChanged" object:view];
  };
  _subtitleOverlay.allowsLocalFile=^BOOL(NSURL *url){return PorticoAllowedLocalSource(url);};
  _subtitleSelection=[PorticoSubtitleSelection new];_subtitleText=@"";
@@ -332,7 +352,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  if(![_lease isEqual:lease])return;
  [_audioRender invalidate];
  [_subtitleSelection setPictureInPictureActive:NO style:nil];
- [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];_firstFrameEmitted=NO;_displayReady=NO;
+ [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];[self updateSubtitleTimeObserver];_firstFrameEmitted=NO;_displayReady=NO;
  _source=nil;_binding=nil;_command=nil;_timelineOriginMS=nil;_lease=nil;_owner=nil;_seeking=NO;_routeSuspended=NO;_routeResume=NO;_routeSeeking=NO;_routeFailed=NO;_firstFrameEmitted=NO;_displayReady=NO;_routeEpoch++;
  _subtitleStyle=nil;_displayWaiting=NO;_displayEpoch++;_pipState=PorticoPiPStateIdle;_pipStopTimeoutEpoch++;_interruptedBySystem=NO;_decoderRetryCount=0;
 #if TARGET_OS_TV
@@ -492,6 +512,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  BOOL changed=![_listeningOwner isEqual:owner];
  if(changed){[_player pause];[_audioRender pauseOutput];}
  _listeningOwner=[owner copy];_listeningState=[state copy];_listeningOrigin=[origin copy];_listeningAllowed=allowed;_listeningSeek=[seek copy];_listeningRender=[render copy];
+ [self updateSubtitleTimeObserver];
  if(!_listeningAllowed){[_player pause];[_audioRender pauseOutput];}
  [self applyListeningCommand:nil];
 }
@@ -579,6 +600,8 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [_subtitleSelection apply:_subtitleOverlay.active?nil:subtitles item:item source:_source];
  BOOL pipHandoff=(_pipState==PorticoPiPStateStarting||_pipState==PorticoPiPStateActive);
  [_subtitleSelection setPictureInPictureActive:pipHandoff style:_subtitleStyle];
+ [self updateSubtitleTimeObserver];
+ [self tickPlainTextSubtitlesOnce];
 }
 - (void)setCommand:(NSDictionary *)command {
  BOOL sameBinding=[_command[@"binding"] isEqual:command[@"binding"]];
@@ -606,12 +629,12 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
    return;
   }
   [_audioRender invalidate];
-  if(!_routeSuspended){[_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[_player pause];[_player replaceCurrentItemWithPlayerItem:nil];_routeSeeking=NO;_seeking=NO;}
+  if(!_routeSuspended){[_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[_player pause];[_player replaceCurrentItemWithPlayerItem:nil];[self updateSubtitleTimeObserver];_routeSeeking=NO;_seeking=NO;}
   _routeSuspended=YES;return;
  }
  if([command[@"audioRender"]isKindOfClass:NSDictionary.class]){
   if(nextId!=_intentId||![_source isEqual:source])_itemInstanceId=NSUUID.UUID.UUIDString;
-  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[_player pause];[_player replaceCurrentItemWithPlayerItem:nil];
+  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[_player pause];[_player replaceCurrentItemWithPlayerItem:nil];[self updateSubtitleTimeObserver];
   _intentId=nextId;_source=[source copy];_seeking=NO;NSMutableDictionary *routed=[command mutableCopy];
   if(_routeResume){NSMutableDictionary *render=[command[@"audioRender"] mutableCopy];render[@"startSeconds"]=@(_routePosition);render[@"epoch"]=@([render[@"epoch"]longLongValue]+_routeEpoch);[render removeObjectForKey:@"prepared"];[render removeObjectForKey:@"committed"];routed[@"audioRender"]=render;}
   _routeSuspended=NO;_routeResume=NO;_routeSeeking=NO;[_audioRender applyCommand:routed];return;
@@ -652,6 +675,8 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [_subtitleOverlay apply:subtitles source:_source];
  if(_subtitleOverlay.active)[_subtitleSelection apply:nil item:_player.currentItem source:_source];
  else [_subtitleSelection apply:subtitles item:_player.currentItem source:_source];
+ [self updateSubtitleTimeObserver];
+ [self tickPlainTextSubtitlesOnce];
  // Keep AirPlay available even while a subtitle overlay is active; externalPlaybackActive
  // notifies JS so captions can be burned/adapted without blocking AirPlay route selection.
  _player.allowsExternalPlayback=YES;
@@ -804,6 +829,8 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
    NSDictionary *current=[view->_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?view->_command[@"pendingSeek"]:nil;
    if(![view->_binding isEqual:capturedBinding]||view->_intentId!=intent||view->_player.currentItem!=item||view->_seekRevision!=revision||!current||[current[@"revision"] integerValue]!=revision)return;
    view->_seeking=NO;
+   [view tickPlainTextSubtitlesOnce];
+   if(view->_subtitleOverlay.active)[[NSNotificationCenter defaultCenter]postNotificationName:@"PorticoPlaybackSubtitleChanged" object:view];
    [view announceReadyAfterSeek];
    double observed=[view sourcePosition];
    BOOL applied=finished&&isfinite(observed)&&fabs(observed-target)<=landingTolerance;

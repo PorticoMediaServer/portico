@@ -244,6 +244,8 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   /** The player as the system sees it: what it shows is real, what it asks for goes to JavaScript. */
   private inner class Proxy(player: Player) : ForwardingPlayer(player) {
     private var described = MediaMetadata.EMPTY
+    private var publishedMetadata: MediaMetadata? = null
+    private var publishedCommands: Player.Commands? = null
     private val observers = LinkedHashSet<Player.Listener>()
 
     fun describe() {
@@ -254,8 +256,23 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
           .setArtist(video["subtitle"] as? String)
           .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
       artwork?.let { builder.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
-      described = builder.build()
-      observers.toList().forEach { it.onMediaMetadataChanged(described); it.onAvailableCommandsChanged(availableCommands) }
+      val nextMetadata = builder.build()
+      val metadataChanged = nextMetadata != publishedMetadata
+      if (metadataChanged) {
+        described = nextMetadata
+        publishedMetadata = nextMetadata
+      }
+      val nextCommands = availableCommands
+      val commandsChanged = nextCommands != publishedCommands
+      if (commandsChanged) {
+        publishedCommands = nextCommands
+      }
+      if (metadataChanged || commandsChanged) {
+        observers.toList().forEach {
+          if (metadataChanged) it.onMediaMetadataChanged(described)
+          if (commandsChanged) it.onAvailableCommandsChanged(nextCommands)
+        }
+      }
     }
 
     private fun flag(name: String) = info?.get(name) == true

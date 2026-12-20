@@ -229,3 +229,34 @@ func TestRouteFailuresDoNotPromoteBaselineCodecsOrCollidePerTrack(t *testing.T) 
 		t.Fatalf("expected 2 distinct track failures on file 3, got %+v %v", rows, err)
 	}
 }
+
+func TestRouteFailuresTransientDecoderTimeoutsNeverTriggerDeviceWideCodecBan(t *testing.T) {
+	ctx := context.Background()
+	d, _, deviceID, files, _, now := seedRouteFailureFixture(t)
+	exp := now.Add(7 * 24 * time.Hour)
+
+	// Two distinct files recording transient hardware decoder startup timeouts must NOT
+	// promote HEVC to a device-wide codec demotion.
+	for i, detail := range []string{
+		"media3 4001 ERROR_CODE_DECODER_INIT_FAILED / DecoderInitializationException [transient_decoder_timeout]",
+		"android.media.MediaCodec$CodecException: previous call to start exceeded timeout in state 5/STARTING",
+	} {
+		if err := d.RecordRouteFailure(ctx, deviceID, files[i], RouteFailure{
+			Player: "native", Route: "original", Strategy: "original",
+			VideoCodec: "hevc", AudioCodec: "aac", Container: "matroska",
+			DocRevision: "rev1", Cause: "decode_error", Code: "decode_error",
+			Detail: detail, FailedAt: now, ExpiresAt: exp,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	demotions, err := d.DeviceCodecDemotions(ctx, deviceID, "rev1", now)
+	if err != nil || len(demotions) != 0 {
+		t.Fatalf("transient decoder timeout failures must not trigger device-wide demotion, got %+v %v", demotions, err)
+	}
+	f3, _, err := d.RouteFailureLookupForRevision(ctx, deviceID, files[2], "rev1", now)
+	if err != nil || len(f3) != 0 {
+		t.Fatalf("future HEVC file must not inherit device-wide ban from transient timeouts, got %+v %v", f3, err)
+	}
+}
