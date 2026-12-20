@@ -165,7 +165,7 @@ test('a server that cannot record shows its unavailable state inside Recordings'
   } finally {await f.close();}
 });
 
-// phone-app's Recordings frame draws no Sort and no per-row ⋯ (the lead's call: undrawn web parity is left out).
+// phone-app's Recordings frame draws no Sort and no per-row ⋯ (undrawn web parity is left out).
 // TV keeps its drawn header, Sort and hold-OK menu; touch rows keep tap (details) and long press (the same menu).
 for (const {isTV, width, pane} of [
   {isTV: false, width: 360, pane: 320},

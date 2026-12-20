@@ -155,7 +155,7 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
   const [nativeFocused, setNativeFocused] = useState(false);
   const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
   // W-9 (2eec0520): under a covered layer a control is inert. Under a layer a route or the player covers it is also natively
-  // not focusable: that layer can never hold or take focus (lead, 19 Nov). Before that, the covered Music library kept native
+  // not focusable: that layer can never hold or take focus. Before that, the covered Music library kept native
   // focus under a music page on Android TV and the remote's keys went nowhere. Under a page `Modal` (`CoveredSignal`) it stays
   // focusable: blocking there would move tvOS focus (D7). A control still focused as it is covered draws no ring. Blur is
   // still recorded so no stale ring returns.
@@ -173,7 +173,7 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
   // not grow: a ring drawn outside it, or a row grown past its card, was cut to a line along one edge (r7 S1).
   const inner = isTV && focusKind === 'row' && !focusInset && focusTreatment === 'default';
   const activeFocus = focused && (!disabled || retainDisabledFocus);
-  // motion.html 4.1: native focus draws with quick/out tokens. Skip no-op animations on mount.
+  // Native focus draws with quick/out tokens. Skip no-op animations on mount.
   const prevTargets = useRef({scale: 1, halo: 0});
   useEffect(() => {
     const nextScale = motion.transforms && focusTreatment === 'default' && !inner && activeFocus ? focusedScale ?? focusScale(focusKind, isTV) : 1;

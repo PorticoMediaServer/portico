@@ -222,7 +222,7 @@ const loader = registerHooks({
       return {url: svgURL, shortCircuit: true};
     if (specifier === 'react-native-gesture-handler')
       return {url: gestureURL, shortCircuit: true};
-    // P2-73: the touch shell's native stack hosts each page in a plain view here.
+    // The touch shell's native stack hosts each page in a plain view here.
     if (specifier === 'react-native-screens')
       return {
         url: data(

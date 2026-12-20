@@ -23,7 +23,7 @@ export type NativeTitleEpisodeOptions = Readonly<{
   debounceMs?: number;
 }>;
 
-/** One episode opened in place under its row (Justin, 18 Oct 2026). The
+/** One episode opened in place under its row. The
  * episode's own detail owns its credits, actions and neighbour links; closing
  * it retires the read and the service. */
 export class NativeTitleEpisodeDetails {

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {SettingsSupportSource} from '../src/screens/settings/server/troubleshooting/support-source.ts';
 import {DEFAULT_SUPPORT_COMPONENTS} from '../src/screens/settings/server/troubleshooting/support-options.ts';
 
-// Troubleshooting › Support on the rebuilt server (W2 F2, 16 Nov walk: the page failed on the old
-// server's console routes). Definition 12 rules 74 to 76.
+// Troubleshooting › Support on the rebuilt server (the page failed on the old
+// server's console routes)..
 const capabilities = {items: [
   {area: 'ffmpeg', name: 'ffmpeg', state: 'works', detail: 'FFmpeg 7.1', path: '/usr/bin/ffmpeg'},
   {area: 'graphics', name: 'graphics', state: 'does_not_work', reason: 'no_graphics_device', detail: 'No graphics device works for conversions.'},

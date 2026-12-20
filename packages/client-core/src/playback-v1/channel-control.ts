@@ -1,7 +1,7 @@
 import type {ResyncReadContext} from '../resync-coordinator.ts';
 import {encodedRoutePath} from "../../../contracts/src/route-paths.ts";
 /**
- * Watching a channel on the rebuilt server (definition 11, rules 22-29): one playback session, the
+ * Watching a channel on the rebuilt server: one playback session, the
  * same one a title uses, presented as the channel view `PlaybackService` and the players already
  * read, so neither changes.
  *
@@ -15,7 +15,7 @@ import {encodedRoutePath} from "../../../contracts/src/route-paths.ts";
  *   programme's start and never past live, and at the programme's end the channel is tuned again
  *   for the next one.
  * - Controls: `PATCH {state}`; a Library Channel's seek is `PATCH {seek}`. Go to live on a live
- *   source reloads its stream. Reports (`PUT .../progress`) keep the lease. Stop: `DELETE`.
+ *   source reloads its stream. Reports (`PUT.../progress`) keep the lease. Stop: `DELETE`.
  */
 import type {ChannelDesired, ChannelProjection, ChannelReference} from '../playback/linear-protocol.ts';
 import {channelMessage} from '../playback/linear-protocol.ts';
@@ -332,7 +332,7 @@ export class V1ChannelControl implements ChannelPlayback {
         const refused = !install && admitted();
         retireLate(result);cancel();
         // An admitted start the host refused to install is a failure, never a silent no-op
-        // (P2-74 E-web-25): the caller draws its error instead of waiting forever.
+        // Surface the failure so the caller draws its error instead of waiting forever.
         if (refused) sink.error(CHANNEL_START_REFUSED, true);
         return;
       }

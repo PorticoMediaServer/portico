@@ -29,7 +29,7 @@ function useReferenceArt() {
     finally { signal.removeEventListener('abort', cancel); }
   }, classify: () => ({retryable: false})}), []);
   useEffect(() => () => runtime.dispose(), [runtime]);
-  return useMemo(() => files.map(file => runtime.source({url: `http://100.120.50.24:8787/assets/${file === 'bd-tlou.jpg' ? file : `pool/${file}`}`, cacheKey: `selection-reference:${file}`})), [runtime]);
+  return useMemo(() => files.map(file => runtime.source({url: `http://127.0.0.1:8787/assets/${file === 'bd-tlou.jpg' ? file : `pool/${file}`}`, cacheKey: `selection-reference:${file}`})), [runtime]);
 }
 function Stage({children}: {children: ReactNode}) { return <div className={styles.stage}>{children}</div>; }
 function useTargets(): readonly SelectionItemDisplay[] {

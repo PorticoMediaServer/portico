@@ -79,7 +79,7 @@ test('Songs offers distinct Unplayed and Played quick toggles and keeps other re
 
 // desktop-browse#3 :377 caption, :402 exact field order, notes/browse.md Sort menu.
 test('a reading library says Unread and Finished in the read frames order; films and audiobooks keep Watched', () => {
-  // desktop-read 1b, phone-read 2: Unread, In progress, Finished, My List; area 6 rule 5: audiobooks have Watched.
+  // Reading status filters: Unread, In progress, Finished, My List; audiobooks use Watched.
   const capabilities = caps();
   for (const kind of ['book', 'books', 'comic', 'comics']) {
     const model = browseToolbarModel(capabilities, kind, [], titleSort, env);

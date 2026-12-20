@@ -10,7 +10,7 @@ import type {NativeContentLinkTarget} from '../../platform/content-links';
 export type ShareRead = (path: string, signal: AbortSignal) => Promise<unknown>;
 const shell = (destination: ShellDestination): NativeShellRoute => Object.freeze({kind: 'shell', destination: Object.freeze(destination)});
 
-/** O-162: the native screen a shared destination opens, pushed over that server's Home (so Back
+/** The native screen a shared destination opens, pushed over that server's Home (so Back
  * lands on Home). `undefined` means Home itself. The destination vocabulary is client-core's
  * (`SERVER_DESTINATIONS`); a screen the phone has no page for (the player, a Home row) opens Home. */
 export async function shareRoute(target: ServerLinkTarget, read: ShareRead, signal: AbortSignal): Promise<NativeShellRoute | undefined> {

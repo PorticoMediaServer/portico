@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {providerOnlySignIn} from '../src/hosted-security.ts';
 
-// Justin, 1 Nov: a Portico Account that signs in only with Google or Apple is never asked to set a
+// A Portico Account that signs in only with Google or Apple is never asked to set a
 // password. Web and native read which providers from this one helper.
 const link = (provider: 'google' | 'apple', id = provider) => ({id, provider});
 

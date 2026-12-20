@@ -84,7 +84,7 @@ export function createReadBindings(context: ReadBindingContext): ReadBindings {
     return disposal;
   };
   // Leaving the route retires the reader at once, but the client lives until this binding's sessions are
-  // released: the route guard is disposed before the reader unmounts (P2-74 E-web-15). A library that is no
+  // released: the route guard is disposed before the reader unmounts. A library that is no
   // longer the viewer's stops the client at once instead, releasing nothing.
   const stopRoute = () => {
     routeLeft.abort();

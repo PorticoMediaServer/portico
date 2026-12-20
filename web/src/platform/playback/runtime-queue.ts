@@ -75,7 +75,7 @@ export type QueueRuntimeHost = Readonly<{
   sync(): void;
 }>;
 
-/** A start the server never answers must not stall Play silently (P2-74 E-web-17): after
+/** A start the server never answers must not stall Play silently: after
  * START_DEADLINE_MS the start is retired through its ordinary lifetime and reported. */
 export function createStartDeadline(host: Pick<QueueRuntimeHost, 'setTimer' | 'clearTimer'>, held?: () => boolean) {
   const controller = new AbortController();
@@ -415,8 +415,8 @@ function currentQueueEntry(stack: Stack, itemId: string) {
 }
 
 /** The item's own facts did not answer. An audio queue entry carries its real kind, title,
- * album, poster and library: play on with those, so the dock draws and Pause is there (P2-74
- * E-web-14); the next source change reads the item again. Anything else keeps the failure. */
+ * album, poster and library: play on with those, so the dock draws and Pause is there (
+ * the next source change reads the item again. Anything else keeps the failure. */
 function queueFactsInstead(stack: Stack, itemId: string, current: () => boolean, error: unknown): undefined {
   if (!current()) return undefined;
   const entry = currentQueueEntry(stack, itemId), fallback = entry && queueEntrySubject(entry);

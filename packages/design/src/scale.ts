@@ -6,7 +6,7 @@
  * window is a tablet however wide it is), `web` (a browser window from 1024) and `tv` (the 1920 x 1080 canvas).
  * The native apps never take the `web` column; a browser takes `phone`, `medium` and `web`.
  *
- * Every number is the mock-ups' own CSS value (design/ui-v1: kit.css, tablet.html, tablet-play.html, tv*.html,
+ * Shared layout measurements across phone, tablet, desktop, and TV forms.
  * desktop-*.html, phone-*.html), measured from the pages, not from screenshots. Type is `formType` in index.ts
  * (it needs the type roles); `formScale` there joins the two, so a reader sees one table.
  */

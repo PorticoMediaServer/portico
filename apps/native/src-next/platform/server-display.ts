@@ -40,7 +40,7 @@ export async function rememberNativeServerDisplay(api: HttpLocalApi, options: {
   const timer = setTimeout(cancel, 15000);
   try {
     const server = parseServerSignIn(await readServerSystem(api, abort.signal), true);
-    // Every connection that reads the server's facts negotiates with them (O-159).
+    // Every connection that reads the server's facts negotiates with them.
     negotiateNativeServer(server);
     if (!current() || abort.signal.aborted) throw cancelled();
     if (server.id !== connection.pin.serverId || server.setupRequired !== (options.setup === true) || options.signIn && server.signIn !== options.signIn) throw invalid();

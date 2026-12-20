@@ -140,7 +140,7 @@ export function SavedGridControls({filter, sort, select, list, onList, count}: {
   select?: () => void; list: boolean; onList: (value: boolean) => void; count?: string;
 }) {
   // tablet 11: the library toolbar's own parts. Filters and Sort (reading the current order) at the start; the count, grid or
-  // list, and Select last (owner, 18 Nov) at the end.
+  // list, and Select last at the end.
   const theme = useTheme();
   return <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space.xs,
     marginHorizontal: theme.gutter, marginTop: theme.space.sm}}>

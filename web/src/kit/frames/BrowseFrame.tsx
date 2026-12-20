@@ -104,14 +104,14 @@ function GridSkeleton() {
     <Skeleton quiet sheen={index === 0} style={{aspectRatio: '2 / 3', width: '100%'}} /><Skeleton quiet line width="80%" /><Skeleton quiet line small width="40%" /></div>)}</div>;
 }
 
-/** A featured title that is part-watched: its progress and the time left, drawn in the facts row (final3-tv-01, as native). An
+/** A featured title that is part-watched: its progress and the time left, drawn in the facts row (as native). An
  * episode's number and name go in `reason`, the kicker over the title. */
 export type HomeHeroEntry = HeroCandidate & Readonly<{progress?: number; remaining?: string}>;
 /** What a screen may say about Home's hero: what to feature and how to draw its art, thumbnails and buttons. Never a size. */
 export type HomeHeroProps<T extends HomeHeroEntry> = Pick<HeroProps<T>, 'candidates' | 'activeIndex' | 'onIndexChange' | 'active' | 'visible' | 'reducedMotion'
   | 'renderArtwork' | 'logoSource' | 'renderThumbnail' | 'renderActions' | 'renderMetadata' | 'renderReason' | 'titleLink' | 'onArtworkError' | 'onArtworkReady'>;
 /** Rule 14, the moderate hero, for `BrowseFrame`'s `hero`: the kit's Hero (its cross-fade and drift unchanged) at the rule's
- * fixed sizes. From tablet width its pager is the thumbnails with their names (mock.html home). */
+ * fixed sizes. From tablet width its pager is the thumbnails with their names. */
 export function HomeHero<T extends HomeHeroEntry>({renderMetadata, ...props}: HomeHeroProps<T>) {
   const platform = usePhone() ? 'phone-web' : 'desktop';
   return <Hero {...props} moderate platform={platform} renderMetadata={renderMetadata ?? (entry => entry.facts?.length || entry.progress !== undefined

@@ -351,7 +351,7 @@ test('continuation forks reject unoffered cursors and restart when the server re
  }finally{child?.dispose();s.dispose();}
 });
 
-// Step 7, lead's ruling (#674): a continuation fork is one row of the All answer. A cursor the server refuses
+// Step 7,: a continuation fork is one row of the All answer. A cursor the server refuses
 // (invalid_cursor: the viewer's access was decided again) reads the row's first page once, in place of the row; a
 // continuation that answers clears that guard, so a later refusal reads it again; a refusal straight after a re-read ends.
 // A moved revision (stale_continuation) ends the row's paging with no re-read. The main search keeps restarting (#624).

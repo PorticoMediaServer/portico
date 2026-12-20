@@ -32,7 +32,7 @@ export class ShellFeedback {
   dispose = () => { this.retired = true; this.publish(null); this.listeners.clear(); };
 }
 /** Where a toast rests: above the tab bar, and above the player bar when there is one
- * (motion.html 2.15, 3.10); with neither, R12's gap above the edge (desktop-browse). Phone values clear the home indicator too. */
+ * with neither, R12's gap above the edge (desktop-browse). Phone values clear the home indicator too. */
 export function shellToastBottom(width: number, dockVisible: boolean): string {
   return width >= 1024 ? `${dockVisible ? 108 : toastCards.expanded!.bottom}px` : `calc(${dockVisible ? 150 : 80}px + env(safe-area-inset-bottom, 0px))`;
 }

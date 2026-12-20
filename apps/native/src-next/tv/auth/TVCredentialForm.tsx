@@ -45,7 +45,7 @@ function CredentialForm(props: TVCredentialFormProps) {
   const handleOf = (host: View | null) => host && typeof findNodeHandle === 'function' ? findNodeHandle(host) ?? undefined : undefined;
   const passwordHandle = useMemo(() => handleOf(passwordHost), [passwordHost]);
   const submitHandle = useMemo(() => submitReady ? handleOf(submitHost) : undefined, [submitHost, submitReady]);
-  // BUG-010: the wide fields sit over [Continue, Back] so Down from Password geometrically aligns closer to Back.
+  // The wide fields sit over [Continue, Back] so Down from Password geometrically aligns closer to Back.
   // Aim both nextFocusDown (Android TV / Vega) and an autoFocus TVFocusGuideView (tvOS) at Continue while enabled.
   const actionAim = useMemo(() => submitHost && submitReady ? [submitHost] : [], [submitHost, submitReady]);
   const busyRef = useRef(busy); busyRef.current = busy;
@@ -58,7 +58,7 @@ function CredentialForm(props: TVCredentialFormProps) {
   const moveFocus = useCallback((childId: 'password' | 'submit') => {
     clearFocusTimer();
     registry.focus({regionId: id, childId});
-    // BUG-010: on tvOS, the modal keyboard finishes dismissing asynchronously after onSubmitEditing, which
+    // On tvOS, the modal keyboard finishes dismissing asynchronously after onSubmitEditing, which
     // can overwrite a synchronous focus move back to Username. Re-assert once dismissal settles if needed.
     if (Platform?.OS === 'ios') {
       focusTimer.current = setTimeout(() => {

@@ -131,7 +131,7 @@ test('rule 28: Control takes over what the TV plays by itself; the remote opens 
   assert.deepEqual(f.errors, []);
 });
 
-// Owner, 13 Nov: the top bar's Play on works with nothing playing; the choice is where the next playback goes.
+// The top bar's Play on works with nothing playing; the choice is where the next playback goes.
 test('with nothing playing a device is chosen, not sent; the next playback goes there once; This device ends it', async t => {
   const f = await fixture(); t.after(() => f.controller.dispose());
   f.setPlayback(f.idle);

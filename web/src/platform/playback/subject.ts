@@ -33,7 +33,7 @@ export function queueSeedSubject(entry: QueueEntrySubjectInput): PlaybackSubject
   return subjectFromQueueEntry(entry);
 }
 
-/** O-159: the pressed card's own facts for the starting dock; undefined when it can't name one. */
+/** The pressed card's own facts for the starting dock; undefined when it can't name one. */
 export function entryStartDisplay(entry: ContentEntry): Readonly<{subject: PlaybackSubject; posterUrl?: string; backdropUrl?: string; imageMeta?: ImageMetaMap}> | undefined {
   try {
     const posterUrl = entry.posterUrl ?? entry.backdropUrl;

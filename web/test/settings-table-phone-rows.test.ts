@@ -34,7 +34,7 @@ test('People, Invitations and Play history draw cards; the settings grids keep t
   for (const line of phone.split('\n').filter(line => line.includes('{') && line.startsWith('  '))) assert.match(line, /^\s+\[data-phone-(cards|actions)/, line);
   assert.match(read('../src/screens/settings/People.tsx'), /<SettingsTable phoneCards /);
   assert.match(read('../src/screens/settings/PeopleInvitations.tsx'), /<SettingsTable phoneCards=\{\{rowHeight: 156, actionsLine: true\}\} /);
-  // W2 F13 (16 Nov walk): scrolled sideways, Play history hid Played, Played for and Where at phone width.
+  // Scrolled sideways, Play history hid Played, Played for and Where at phone width.
   assert.match(read('../src/screens/dashboard/History.tsx'), /phoneCards=\{\{rowHeight: 172\}\}/);
 });
 

@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {RefreshControl} from 'react-native';
 import {useTheme} from '../theme';
 
-/** motion.html 2.13: the system pull-to-refresh on touch, tinted for ink on both platforms.
+/** The system pull-to-refresh on touch, tinted for ink on both platforms.
  * The ring stays only while `run` is pending; TV and absent work get no control. */
 export function usePullRefresh(run: (() => Promise<unknown>) | undefined, onError: (error: unknown) => void, progressViewOffset?: number) {
   const theme = useTheme(), [refreshing, setRefreshing] = useState(false), live = useRef(true), busy = useRef(false);

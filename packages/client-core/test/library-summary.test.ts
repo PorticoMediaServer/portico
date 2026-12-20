@@ -42,7 +42,7 @@ test('a folder path loses its trailing slash, so /srv/media/ is the folder /srv/
 
 test('a library card leaves out kinds it holds none of and words audiobooks as books', async () => {
  const {visibleLibraryCounts} = await import('../src/library-summary.ts');
- // phone-app 6, Anime: "8 shows · 32 episodes", not "0 movies · 8 shows · 32 episodes".
+ // Anime: "8 shows · 32 episodes", not "0 movies · 8 shows · 32 episodes".
  assert.deepEqual(visibleLibraryCounts([{kind:'movie',count:0,atLeast:false},{kind:'show',count:8,atLeast:false},{kind:'episode',count:32,atLeast:false}]).map(part=>[part.pivot,part.count]),[['shows',8],['episodes',32]]);
  assert.deepEqual(visibleLibraryCounts([{kind:'audiobook',count:8,atLeast:false}]).map(part=>part.pivot),['books']);
  // A capped count is kept even at zero; an unknown kind has no word and is left out.

@@ -64,7 +64,7 @@ export type ShellAssembly = Readonly<{
   dispose: () => void;
 }>;
 export type ShellAssembler = (context: ShellAssemblyContext) => Promise<ShellAssembly>;
-/** states.html#3 facts. Only values this launch already holds: the address the person
+/** . Only values this launch already holds: the address the person
  * saved, the cached server name, their role and the real failure code. */
 export type LaunchUnreachable = Readonly<{
   serverName?: string;
@@ -315,7 +315,7 @@ export class ShellBootstrap {
     update();
   }
 
-  /** states.html#3 / desktop-app.html#15: a retry also runs at once when the
+  /**  / desktop-app.html#15: a retry also runs at once when the
    * window comes back into view, the computer wakes or the network returns. */
   private armWaitWakers() {
     this.disarmWaitWakers();

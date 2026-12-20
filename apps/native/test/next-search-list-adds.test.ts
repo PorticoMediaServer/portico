@@ -1,6 +1,6 @@
 // Add to playlist and Add to collection from native Search, library selection, title actions and the selection screen
 // (all through NativeLoadedDestinations), end to end on the rebuilt server: the titles' pages offer the action, the rows
-// are the profile's lists, and the titles go in (area 6 rules 24, 25, 27, 33).
+// are the profile's lists, and the titles go in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativeLoadedDestinations} from '../src-next/screens/search/loaded-destinations.ts';

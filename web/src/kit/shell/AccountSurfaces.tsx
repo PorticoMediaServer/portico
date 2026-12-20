@@ -42,7 +42,7 @@ export type AccountMenuActions = Readonly<{
   manageProfiles?: () => void; addProfile?: () => void; switchProfile: (profile: ProfileIdentity) => void;
   switchServer: () => void; switchToLocalSignIn?: () => void; settings: () => void; notifications?: () => void; watchTogether: () => void; downloads?: () => void;
   feedback?: () => void; help: () => void; signOut: () => void;
-  /** Shown only while this device remembers the current profile (auth.html section 8). */
+  /** Shown only while this device remembers the current profile. */
   forgetRememberedProfile?: () => void;
 }>;
 export type AccountMenuProps = Readonly<{

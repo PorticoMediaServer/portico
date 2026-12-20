@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 // useSyncExternalStore re-renders whenever getSnapshot returns a different object; TV Saved
-// built a new one on every read and crashed with "Maximum update depth exceeded" (P2-74 E-tv-11).
+// built a new one on every read and crashed with "Maximum update depth exceeded".
 test('the TV Saved activation returns one snapshot until navigation actually changes', async () => {
   class Service {subscribe() {return () => {};} getSnapshot() {return {};} dispose() {}}
   const {createNativeTVSavedDestination} = await screenModule(new URL('../src-next/screens/destinations/saved/model.ts', import.meta.url), {

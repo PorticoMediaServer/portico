@@ -10,7 +10,7 @@ import {useTheme} from '../theme';
 import {useMotion} from '../useMotion';
 import {alpha, browseType} from './presentation';
 
-/** The Filters pane's own drawn numbers. tablet.html #4/#5 draw 24 pt padding, a 26 pt title and 50 pt footer buttons over the
+/** The Filters pane's own drawn numbers. #4/#5 draw 24 pt padding, a 26 pt title and 50 pt footer buttons over the
  * tablet's status bar and home indicator; the reading pane keeps its older numbers by passing none. */
 export type FiltersPaneGeometry = Readonly<{padding: number; titleSize: number; titleTracking: number; headerTop: number; headerBottom: number; footerTop: number; footerBottom: number; gap: number; buttonHeight?: number; safeTop: boolean; safeBottom: boolean}>;
 export const libraryFiltersTabletPane: FiltersPaneGeometry = Object.freeze({padding: 24, titleSize: 26, titleTracking: -.03, headerTop: 16, headerBottom: 6, footerTop: 16, footerBottom: 28, gap: 12, buttonHeight: 50, safeTop: true, safeBottom: true});

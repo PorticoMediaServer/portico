@@ -1,4 +1,4 @@
-/* desktop-player / states.html f8: the full player, open from the press, before its first frame. */
+/* desktop-player /: the full player, open from the press, before its first frame. */
 .player { position: fixed; inset: 0; z-index: var(--layer-dialog); background: var(--color-ink); color: var(--color-text); }
 .picture { position: absolute; inset: 0; overflow: hidden; }
 .picture > :first-child { position: absolute; inset: 0; }

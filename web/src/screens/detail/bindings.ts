@@ -53,7 +53,7 @@ export function createDetailBindings(context: ScreenContext) {
     if (service.getSnapshot().pending.length) service.cancel();
     recommendations.clear(); selected = undefined; embeddedFallback = undefined;
     // The title's own detail route supplies library identity for a bare /item/$itemId route; it
-    // serves Reading titles too, which the timed-media item read does not (E-web-23).
+    // serves Reading titles too, which the timed-media item read does not.
     // A screen that has gone says so first, whatever the shared read answered.
     const item = target.libraryId !== undefined ? undefined
       : await readTitleIdentity(context.queries, target.itemId, signal).catch(error => { life.assert(); throw error; });

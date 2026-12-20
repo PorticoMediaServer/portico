@@ -73,7 +73,7 @@ function WatchPage({paused = false}: {paused?: boolean}) {
     <View style={{marginHorizontal: frame.gutter, gap: theme.space.sm}}><SeasonBar label={f('episodesSeason')} count={f('episodesCount')} onSeasons={none} hideWatched={hide} onHideWatched={setHide}/><EpisodeRows/></View>
   </ScrollView>;
 }
-/** Under an upright live picture: the channel's page (phone-player 1c and 1e, phone-app 11): what is on, its times
+/** Under an upright live picture: the channel's page (phone-player 1c and 1e): what is on, its times
  * and what follows, Guide and Record, then what comes up on this channel. */
 function LivePage() {
   const theme = useTheme(), frame = useFrameMetrics();
@@ -125,7 +125,7 @@ function Player({state = 'playing', panel, panelWide, band, card, opened, id = `
 }
 
 /** The player's own panels, each open on the paused player where the frame places it for the form. A TV and a tablet
- * beside the picture open the lists in place under their headings (owner ruling 4, tv-player 4, tablet-play 2b); a
+ * beside the picture open the lists in place under their headings (tv-player 4, tablet-play 2b); a
  * phone and the upright form drill in from Playback options (phone-player 3 and 3b). */
 type PanelName = 'options' | 'subtitles' | 'audio' | 'quality' | 'speed';
 function PlayerPanelCase({panel}: {panel: PanelName}) {
@@ -170,7 +170,7 @@ function PlayerPanelCase({panel}: {panel: PanelName}) {
   return <Player state="paused" id={id} start={`${id}-${start[panel]}`} opened={form === 'phone' || upright ? undefined : 'subtitles'} panel={<PlayerPanel testID={`${id}-panel`} title={inPlace ? f('optTitle') : f(title[panel])} note={panel === 'options' && (!inPlace || form === 'tv') ? f('optNote') : undefined}
     back={panel === 'options' || inPlace ? undefined : back} close={close} footer={inPlace && form !== 'tv' ? f('optNote') : undefined}>{inPlace ? placed : drill}</PlayerPanel>}/>;
 }
-/** Episodes as each form draws it (owner ruling 5): a column beside the picture on a tablet (tablet-play 2a) and a side
+/** Episodes as each form draws it: a column beside the picture on a tablet (tablet-play 2a) and a side
  * sheet on a phone on its side; TV's is a band of tiles across the bottom (tv-player p1 frame 3); upright, Episodes is the
  * watch page's own tab under the picture (phone-player 4), so the case is that page. */
 function PlayerEpisodesCase() {
@@ -275,7 +275,7 @@ function PlayerInfoCase() {
 const dockArt = {video: asset('pool/tv/slow-horses--bd.jpg'), music: asset('pool/albums/after-hours.jpg'), tvMusic: asset('pool/albums/after-hours.jpg'), book: asset('pool/books/the-martian-unabridged.jpg')};
 
 /** The audio player (frame 8) with its full regions on every form: desktop-listen "now" and "book-player", tablet-play
- * 9, 10 and 12, phone-app 14 and 15, final3-tv-12. `panel` is the queue (or an audiobook's chapters, or Lyrics). */
+ * 9, 10 and 12,. `panel` is the queue (or an audiobook's chapters, or Lyrics). */
 type AudioVariant = 'music' | 'missing' | 'book' | 'loading' | 'lyrics' | 'queue';
 function Audio({variant}: {variant: AudioVariant}) {
   const theme = useTheme(), frame = useFrameMetrics(), tv = frame.form === 'tv', phone = frame.form === 'phone', id = `frames-audio-${variant}`;

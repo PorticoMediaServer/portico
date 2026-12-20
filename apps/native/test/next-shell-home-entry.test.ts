@@ -31,7 +31,7 @@ const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : 
 const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'fence'};
 const entry = {id: 'movie', libraryId: 'movies', kind: 'movie', title: 'Actual title', overview: 'Server supplied overview.', available: true,
   homeActions: {play: true, myList: true, details: true, state: {watchlisted: false}}, playback: {itemId: 'movie'}, navigation: {view: 'item', entityId: 'movie'}, watchlisted: false};
-// Owner, 18 Nov: TV Home opens on the first Continue Watching card; the spotlight has no buttons.
+// TV Home opens on the first Continue Watching card; the spotlight has no buttons.
 const row = {id: 'continue', kind: 'continue', artworkShape: 'landscape', entries: [entry]};
 const document = () => ({serverId: 'server', viewerFence: 'fence', spotlight: [{entry, reason: {text: {code: 'recently_added', fallback: 'New in Movies'}}}], rows: [row]});
 

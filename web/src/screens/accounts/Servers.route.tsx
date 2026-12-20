@@ -204,7 +204,7 @@ export {resumeAfterProfiles, chooserFailureState, type ChooserFailureState, type
 import {resumeAfterProfiles, chooserFailureState} from './chooser-resume';
 import {savedSignInUnusable} from '../../shell/connection-retry';
 
-/** At web.getportico.tv the chooser is the Portico Account's own server list (P2-66);
+/** At web.getportico.tv the chooser is the Portico Account's own server list;
  * a server's own address keeps the chooser of sign-ins saved in this browser. */
 function ServersRoute() {
   return currentWebEnvironment().hostedWeb ? <HostedServersScreen /> : <ServersScreen />;
@@ -364,5 +364,5 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
     onCheckNow={checkNow} onOther={other} onCancel={choices.some(choice => choice.selected) ? close : undefined} />;
 }
 export default defineWebScreen({id: 'servers', component: ServersRoute, chrome: 'standalone', validateSearch: raw => ({...(raw.local === true || raw.local === 'true' ? {local: true} : {}),
-  // O-161: the server a shared link names; the Hosted chooser opens it when this account can.
+  // The server a shared link names; the Hosted chooser opens it when this account can.
   ...(typeof raw.link === 'string' && /^[A-Za-z0-9._~-]{1,128}$/.test(raw.link) ? {link: raw.link} : {})})});

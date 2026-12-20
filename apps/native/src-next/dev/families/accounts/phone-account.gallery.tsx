@@ -16,7 +16,7 @@ import {MoveCodePage} from '../../../pages/touch/accounts/MoveCodePage';
 import {ServerIdentityFailureView} from '../../../kit/accounts/ServerIdentityFailureView';
 import {NativeIdentityFailure} from '../../../platform/identity-failure';
 
-// The phone and tablet sign-in screens (auth.html frames 4, 5 and 6) in the states the review desk signs against:
+// The phone and tablet sign-in screens in the states the review desk signs against:
 // at rest, filled, long values, busy and error. Each case is the whole screen, so it cancels the Kit window's gutter.
 const t = defaultI18n.t, noop = () => {};
 const P = ['phone', 'tablet'] as const;

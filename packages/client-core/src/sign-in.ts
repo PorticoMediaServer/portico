@@ -50,10 +50,10 @@ export function moveOfferDays(endsAt: string | null | undefined, now: Date = new
 export const API_LEVEL_MISMATCH = 'api_level_mismatch';
 /** Thrown before any sign-in when the server serves only majors newer than this app speaks. */
 export const APP_UPDATE_REQUIRED = 'app_update_required';
-/** The API majors this client speaks (O-159). A server is opened when the ranges overlap. */
+/** The API majors this client speaks. A server is opened when the ranges overlap. */
 export const CLIENT_API = Object.freeze({min: 1, max: API_LEVEL});
 export type ServerAPI = Readonly<{major: number; version: string; capabilities: readonly string[]; can: (capability: string) => boolean}>;
-/** O-159, Justin's rule: if a server and a client can talk, allow the connection. The refusals,
+/** If a server and a client can talk, allow the connection. The refusals,
  * decided before credentials are sent or a session is stored, are a pre-release server (no
  * negotiation facts: it needs an update) and no shared API major. Features added after 1.0
  * are gated on `can(id)`, never on version numbers; the 1.0 baseline is never gated. */

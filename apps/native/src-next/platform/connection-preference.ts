@@ -3,7 +3,7 @@ import {parseInsecureConnections, type ConnectionPolicy, type InsecureConnection
 import {NativeQueueStore} from './queue-storage';
 
 /**
- * Settings › This device › Insecure connections, for the connection race (P2-69). Every race reads
+ * Settings › This device › Insecure connections, for the connection race. Every race reads
  * it synchronously, so it is loaded once at start and kept current by the Settings write. Until it
  * has loaded, the race behaves as Never: a cold start can only be stricter than the setting.
  */

@@ -1,5 +1,5 @@
-/* The full player (states.html frames 8 and 10): the picture stays, dimmed, under the kit's state layout, whose own
-   position and type set the words; only its buttons take the pointer, so the player's rows stay usable around it. */
+/* The full player: the picture stays, dimmed, under the kit's state layout, whose own
+ position and type set the words; only its buttons take the pointer, so the player's rows stay usable around it. */
 .failure {position: absolute; inset: 0; z-index: 1; color: var(--color-text); pointer-events: none;
   background: linear-gradient(90deg, rgba(3,8,12,.82) 0, rgba(3,8,12,.55) 45%, rgba(3,8,12,.35) 100%);}
 .failure button, .failure a {pointer-events: auto;}

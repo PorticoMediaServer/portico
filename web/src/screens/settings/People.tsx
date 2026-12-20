@@ -170,7 +170,7 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
   const queryRead = useRef<AbortController | undefined>(undefined), detailRead = useRef<AbortController | undefined>(undefined), pagingRead = useRef<AbortController | undefined>(undefined);
   const quiet = useRef({page,query,personId,person,saving,loading,command,denied,live});
   const confirmOpener = useRef<HTMLElement | null>(null);
-  // Let back in (area 2 rule 39): the owner's, on someone who left; one confirmation.
+  // Let back in: the owner's, on someone who left; one confirmation.
   const [letBackIn, setLetBackIn] = useState<SettingsPersonRow>(), letBackInOpener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     quiet.current={page,query,personId,person,saving,loading,command,denied,live};
@@ -271,7 +271,7 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
     finally {if (mounted.current) setSaving(false);}
   };
   const canEdit = live && !denied && bindings.authority.isCurrent() && !!person && person.accountId !== bindings.actor.accountId && managesTier(bindings.actor.role, person.role);
-  // W2 F8: the server lists devices only of an account the viewer manages, and refuses your own (and, for an
+  // The server lists devices only of an account the viewer manages, and refuses your own (and, for an
   // administrator, the owner's), which the page read as a lost role and left Settings. Your own devices are in
   // Profile & account › Signed-in devices; another account's are here when you manage it.
   const devicesShown = !!person && person.accountId !== bindings.actor.accountId && managesTier(bindings.actor.role, person.role);
@@ -280,7 +280,7 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
     'people.username': person.username, ...(bindings.signIn === 'portico' && person.email !== undefined ? {'people.email': person.email} : {}), 'people.notes': person.notes ?? '', 'people.role': person.role === 'admin' ? 'administrator' : person.role,
     'people.libraries': person.allowedLibraries.length || chooseLibraries ? 'some' : 'all', ...(bindings.streamLimits ? {'people.maxStreams': bindings.streamLimits.read(person)} : {}),
     // The whole-account limit rows show when the server keeps this account's limits. It keeps no limit on converting
-    // and no away-from-home quality of an account's own (the server-wide limits cover it, owner ruling A5), so those rows are not shown.
+    // and no away-from-home quality of an account's own (the server-wide limits cover it), so those rows are not shown.
     ...(person.accountLimits ? {'people.awayAccess': person.limits.allowRemote ? 'allowed' : 'home',
     'people.hours': person.limits.schedule.windows.length || chooseHours ? 'set' : 'any', 'people.hoursTimezone': person.limits.schedule.timezone,
     'people.maxRating': person.limits.maxContentRating || 'none', 'people.allowUnrated': person.limits.allowUnrated, 'people.accessTokens': person.limits.accessTokens} : {}),

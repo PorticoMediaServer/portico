@@ -250,7 +250,7 @@ export class NativePeopleSource {
     } catch (error) {if (this.current() && this.mutation === token) this.fail(error); return false;}
     finally {if (this.current() && this.mutation === token) {this.mutation = undefined; this.publish({busy: false}); if (removed) void this.load();}}
   };
-  /** Let back in someone who left (area 2 rule 39): the owner's alone, on a row of the page shown. */
+  /** Let back in someone who left: the owner's alone, on a row of the page shown. */
   letBackIn = async (person: SettingsPersonRow): Promise<void> => {
     if (!this.ownerControls()) return;
     if (!this.current() || this.state.busy || this.state.loading || !this.state.people?.items.includes(person) || person.status !== 'left') return;

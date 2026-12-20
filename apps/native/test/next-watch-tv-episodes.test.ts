@@ -88,7 +88,7 @@ test('each season has an independent native row identity and next-up is only a f
   assert.equal(second.row.edges.up, 'show.actions'); assert.equal(second.row.edges.down, 'show.related');
 });
 
-// Owner, 16 Nov: a long season list (The Simpsons, 25) scrolls in its own window and says so; a short one is untouched.
+// A long season list (The Simpsons, 25) scrolls in its own window and says so; a short one is untouched.
 test('the season list fades only at an edge it really continues past, and keeps six rows and half the next on screen', () => {
   assert.equal(seasonListHeight, 6.5 * 90, 'six 84 pt rows 6 pt apart, and half of the seventh peeking in');
   assert.deepEqual(seasonListEdges(0, 5 * 90, 450), {top: false, bottom: false}, 'five seasons fit whole: no fade (tv-detail frame 5)');

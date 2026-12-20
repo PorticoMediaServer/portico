@@ -3,13 +3,13 @@ import {resolve} from 'node:path';
 import {AVOIDS} from '../../packages/i18n/scripts/lint-glossary.mjs';
 import {nextMessages} from '../../packages/i18n/src/catalog/en-US/next/index.ts';
 // Exact approved state copy supersedes the legacy glossary for these messages only.
-// states.html:1136 (updated server), :1154 (player details), :1619 (crash recovery).
+// Approved vocabulary exceptions for updated server, player details, and crash recovery states.
 const approvedStateCopy = {
   'next.overlays.reloadHelp': 'Reload to use the new version.',
   'next.overlays.reload': 'Reload',
   'next.states.reload': 'Reload',
-  // states.html#24 (crash recovery): the web's last-resort page reloads the app itself,
-  // where states.html#25 (the phone's) says Try again.
+  // Crash recovery: the web's last-resort page reloads the app itself,
+  // whereas native uses "Try again".
   'next.states.reloadPage': 'Reload',
   'next.states.playbackInfo': 'Playback info',
   // playback-info.html:735–736 names this same panel, not a title's media details.

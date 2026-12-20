@@ -14,7 +14,7 @@ const t = defaultI18n.t;
 const profileTint = (profile: ProfilePickerProfile) => profile.art === 'blue' ? colors.accountAvatar1Start : undefined;
 export function ServerProfiles({serverName, profiles, onSelect, onSwitchServer, error, autoFocusId, remember, onRememberChange}: {
   serverName: string; profiles: readonly ProfilePickerProfile[]; onSelect: (profile: ProfilePickerProfile) => void; onSwitchServer: () => void; error?: unknown; autoFocusId?: string;
-  /** Remember this profile on this device, under the faces (auth.html frame 13); omitted where the server's Remember PIN for is Off. */
+  /** Remember this profile on this device, under the faces; omitted where the server's Remember PIN for is Off. */
   remember?: boolean; onRememberChange?: (value: boolean) => void;
 }) {
   // Every same-account profile supplied by this server can be selected. Library

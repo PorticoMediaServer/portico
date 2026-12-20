@@ -30,7 +30,7 @@ export const saveInBrowser: SaveFile = (blob, name) => {
 };
 
 /**
- * Troubleshooting › Support on the rebuilt server (definition 12 rules 74 to 76): what this server can do,
+ * Troubleshooting › Support on the rebuilt server: what this server can do,
  * the data folder's permissions with Fix permissions, and a support export that is made when asked and
  * downloaded at once (`POST /v1/admin/support-export`); nothing is stored on the server, so there is no
  * export to fetch again later.

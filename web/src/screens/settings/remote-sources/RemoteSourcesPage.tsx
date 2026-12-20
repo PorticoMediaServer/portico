@@ -20,7 +20,7 @@ import {SourceWizard} from './SourceWizard';
 import {SourceDone} from './SourceDone';
 
 /**
- * Server › Remote sources, on the new server (definition 03, rules 7 to 14). Only the owner reaches it (rule 7).
+ * Server › Remote sources, on the new server. Only the owner reaches it (rule 7).
  * A source is WebDAV, an rclone remote pasted from rclone's configuration, OneDrive or Dropbox with a token pasted
  * from rclone, a new rclone remote, or Google Drive with the owner's own key or OAuth client (rules 8, 9). Nothing is
  * saved until Test connection succeeds; a source left before a folder of it is in a library is "Setup not finished"

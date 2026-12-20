@@ -52,7 +52,7 @@ export function PlayerPanel({title, note, back, close, footer, children, testID}
 
 /** One list inside a panel: an optional label, its rows on one raised card with a hairline between them, and
  * optional lines under the card saying what is happening now ("Home network, up to 1080p" / "Playing the original
- * file"). With `heading` the list opens in place under its heading (owner ruling 4: TV, and a tablet's options,
+ * file"). With `heading` the list opens in place under its heading (TV, and a tablet's options,
  * tablet-play 2b): the heading row names the list and its current value in the accent, and its rows follow while open. */
 export function PlayerPanelGroup({label, note, heading, children}: {label?: string; note?: string | readonly string[];
   heading?: Readonly<{label: string; value?: string; open: boolean; onPress: () => void; testID: string}>; children: ReactNode}) {

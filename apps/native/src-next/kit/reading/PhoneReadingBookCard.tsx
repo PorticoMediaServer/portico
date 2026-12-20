@@ -51,7 +51,7 @@ export function PhoneReadingBookCard({testID, title, author, detail, width, artw
     </View>
     <View style={{paddingTop: theme.space.tight, gap: theme.space.hairline}}
       onLayout={onCaptionLayout && (event => onCaptionLayout(event.nativeEvent.layout.height))}>
-      {/* A card in a grid or shelf: two lines, then "…" on a whole word (owner, 20 Nov); the card's label reads the whole title. */}
+      {/* A card in a grid or shelf: two lines, then "…" on a whole word; the card's label reads the whole title. */}
       <View style={{flexDirection: 'row'}}><GuideProgrammeTitle title={displayTitle} lines={2} style={[theme.type.cardTitle, {color: theme.colors.text}]}/></View>
       {displayAuthor && <Text style={[theme.type.cardSubtitle, {color: theme.colors.textTertiary}]}>{displayAuthor}</Text>}
       {displayDetail && <Text style={[theme.type.cardSubtitle, {color: theme.colors.textTertiary}]}>{displayDetail}</Text>}

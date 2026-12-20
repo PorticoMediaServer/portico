@@ -5,7 +5,7 @@ import type {DirectAccount, DirectSnapshot} from '../../../../packages/client-co
 
 /** The role a server issues to a profile's session: the account's own role for its primary
  * profile, "member" for every other profile (server identity/direct_profiles.go). Comparing a
- * session's role with the account's role alone refuses every non-primary profile (E-mobile-01/25). */
+ * session's role with the account's role alone refuses every non-primary profile (/25). */
 export function profileSessionRole(account: Pick<DirectAccount, 'role' | 'primaryProfileId'>, profileId: string): string {
   return profileId === account.primaryProfileId ? account.role : 'member';
 }
@@ -21,7 +21,7 @@ export type NativeShellAccountBinding = Readonly<{
   assertAccount: (snapshot: DirectSnapshot) => void;
   /** Identity only: the same server, account and Portico linkage, not disabled. For a snapshot
    * read under another profile's session of this account (a profile switch), whose account role
-   * the server reports as that session's role (E-tv-41). The caller checks the new session's role. */
+   * the server reports as that session's role. The caller checks the new session's role. */
   assertSameAccount: (snapshot: DirectSnapshot) => void;
 }>;
 

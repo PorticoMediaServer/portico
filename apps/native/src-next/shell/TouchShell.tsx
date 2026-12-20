@@ -50,7 +50,7 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
   const layout = shellLayout(dimensions.width, dimensions.height, false);
   /** The sidebar's own breakpoint, captured so the hook reads a plain value. */
   const wideSidebar = dimensions.width >= 1024;
-  // Touch hosts each tab's pages in a native stack (motion.html 2.9-2.11).
+  // Touch hosts each tab's pages in a native stack (-2.11).
   const stacks = runtime.stacks, slots = useMemo(() => new NativeStackSlots(), []);
   const stackTop = useSyncExternalStore(stacks?.subscribe ?? noStacks, () => topRoute(stacks), () => topRoute(stacks));
   const destination = snapshot.destination;

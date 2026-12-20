@@ -58,9 +58,9 @@ const GlowLayer = React.memo(function GlowLayer({glows, background}: {glows: rea
  * ambient glows. Phone width draws the glows as a 560 pt band at the top; tablet, desktop and
  * TV draw them over the whole window. Every screen without artwork stands on exactly this, and
  * artwork screens layer their art over it. Every effects tier, lite included, draws all three
- * glows (Justin, 29 Oct): one static radial costs nothing worth saving.
+ * glows: one static radial costs nothing worth saving.
  *
- * Only kit/shell/Layer.tsx draws it (owner, 17 Nov): it is not exported from the kit's artwork index. */
+ * Only kit/shell/Layer.tsx draws it: it is not exported from the kit's artwork index. */
 export const StandardBackdrop = React.memo(function StandardBackdrop() {
   const {colors, width, layout} = useTheme();
   const band = width < layout.breakpoint.phone;

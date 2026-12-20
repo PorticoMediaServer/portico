@@ -123,7 +123,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
   const logoDimensions = extractLogoDimensions(workspace?.show) ?? extractLogoDimensions(detail?.item) ?? extractLogoDimensions(entry);
   const logo = logoUrl ? props.artwork(logoUrl) : undefined;
 
-  // Facts: year, genres, then a movie's length or a show's seasons (final3-tv-03 "1 season"); the rating as its outlined tag
+  // Facts: year, genres, then a movie's length or a show's seasons ("1 season"); the rating as its outlined tag
   // at the end (phone-detail d1).
   const contentRating = workspace?.show.contentRating ?? detail?.facts?.contentRating ?? entry.contentRating, duration = detail?.item.duration ?? entry.duration;
   const factSource = titleFactParts({year: workspace?.show.year ?? detail?.item.year ?? entry.year, durationSeconds: show ? undefined : duration,

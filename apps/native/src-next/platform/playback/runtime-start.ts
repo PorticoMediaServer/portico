@@ -110,7 +110,7 @@ export async function startItemPlayback(host: NativeStartHost, input: NativePlay
   nativeStartSeconds(input);
   const epoch = host.beginOperation();
   const controller = new AbortController(); host.setStartController(controller);
-  // O-159: drawn at once from the pressed card; Try again belongs to this runtime, not the page.
+  // Drawn at once from the pressed card; Try again belongs to this runtime, not the page.
   let stopped = false;
   const starting = host.beginStarting(entryDisplay(input.entry), () => host.retryStart({...input, lifetime: undefined, presentation: undefined}));
   starting.stopWith(() => {stopped = true; controller.abort();});

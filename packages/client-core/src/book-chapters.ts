@@ -26,7 +26,7 @@ const ms = (v: unknown): v is number => typeof v === 'number' && Number.isFinite
 
 /** An audiobook's chapters from its item read (`GET /v1/items/{id}`), for the version `versionId`
  * (none when the item has no such version; the first when none is named): its chapter marks, or, for a book in several files without marks, its parts in
- * order, since such a book plays as one book on one clock (definition 07, rule 60). */
+ * order, since such a book plays as one book on one clock. */
 export function itemChapters(item: unknown, versionId?: string): ItemChapters | undefined {
   if (!obj(item) || !Array.isArray(item.versions)) return undefined;
   const versions = item.versions.filter(obj);

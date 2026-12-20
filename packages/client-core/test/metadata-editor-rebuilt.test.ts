@@ -1,5 +1,5 @@
 /**
- * The metadata editor on the rebuilt server (definition area 4): what an owner would lose if any of these broke.
+ * The metadata editor on the rebuilt server: what an owner would lose if any of these broke.
  * The title's document, pictures and History are read from the rebuilt routes; an edit names the revision it was
  * made from (If-Match) and sends only what changed; a change made over a newer one is refused, not overwritten; the
  * Matching tab searches, uses a match with its episode order, looks it up again and takes a wrong match off.

@@ -31,7 +31,7 @@ test('a toolbar with a view toggle and Save draws no bare text between them', as
       view: {value: 'grid', onValueChange() {}}, save: {canSave: true, onSave() {}}}));
     const nodes = elements(tree), drawn = nodes.map(node => node.type);
     assert.ok(drawn.some(type => (type as {name?: string})?.name === 'ViewToggle'), `${width}: the view toggle is drawn`);
-    // Owner, 18 Nov: a phone or tablet toolbar is one row (Filters, sort, the chips' rail, grid / list): no Save view, no count line.
+    // A phone or tablet toolbar is one row (Filters, sort, the chips' rail, grid / list): no Save view, no count line.
     assert.ok(!drawn.some(type => (type as {name?: string})?.name === 'SaveViewButton'), `${width}: no Save view on a touch toolbar`);
     for (const node of nodes) assert.deepEqual(bareText(node), [], `${width}: ${String((node.type as {name?: string})?.name ?? node.type)} holds no bare text`);
   }

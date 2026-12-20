@@ -130,7 +130,7 @@ test('passwordless (Google/Apple) accounts can delete without a password using h
   assert.equal(byTestID('account-security-delete-confirm').props.disabled, false);
 });
 
-// Justin, 1 Nov: a Google- or Apple-only Portico Account never sees Set a password. Its Password row
+// A Google- or Apple-only Portico Account never sees Set a password. Its Password row
 // says how it signs in, and Add a password waits behind More sign-in options.
 test('a Google-only account: no Password row; More sign-in options, under the group, shows Password Not set with Add a password (the hosted reset, #3392)', async context => {
   const f = await securityFixture(context, {hasPassword: false, mfaEnabled: false, providers: [{id: 'google-link', provider: 'google'}], recoveryCodesRemaining: 0});

@@ -8,8 +8,8 @@ import {useTheme} from '../theme';
 import {useMotion} from '../useMotion';
 import {colorAlpha} from '../controls/control-model';
 
-/** states.html f23: the turning ring and its one plain line over the picture, once a wait
- * has lasted three seconds. "Getting ready" while the server converts the stream (definition 07, rule 3), the
+/** The turning ring and its one plain line over the picture, once a wait
+ * has lasted three seconds. "Getting ready" while the server converts the stream, the
  * connection line otherwise. It observes the playback service's waiting facts and owns no retry, clock or transport;
  * it never takes a touch or focus. */
 const ringTurnMs = 900;

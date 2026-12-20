@@ -10,13 +10,13 @@ import {frameSpec, tvFocusRoom as focusRoomFor} from '@portico/design';
 
 export type SearchNone = Readonly<{title: string; body?: string; action?: ReactNode; testID?: string}>;
 export type SearchFrameProps = Readonly<{
-  /** The page title, drawn on a phone before anything is typed (phone-app 7). Wider forms have the shell's Search. */
+  /** The page title, drawn on a phone before anything is typed. Wider forms have the shell's Search. */
   title?: string;
   /** The search field: the kit `TextField` (`variant="search"`), focused when the page opens. */
   field: ReactNode;
-  /** Phone, while there is text: Cancel beside the field (phone-app 8). */
+  /** Phone, while there is text: Cancel beside the field. */
   cancel?: ReactNode;
-  /** TV: the on-screen keyboard under the field, in its own column (final3-tv-09). */
+  /** TV: the on-screen keyboard under the field, in its own column. */
   keyboard?: ReactNode;
   /** The scope chips with their counts (All, Movies 7, Shows 5 …): one line that scrolls sideways. */
   scopes?: ReactNode;
@@ -37,7 +37,7 @@ export type SearchFrameProps = Readonly<{
   testID?: string;
 }>;
 
-/** Search (desktop-search, phone-app 7 and 8, tablet 10, final3-tv-09). Fixed: the title (phone, before typing), the
+/** Search (desktop-search, tablet 10). Fixed: the title (phone, before typing), the
  * field with Cancel, the scope chips; on TV the field and its keyboard in a column on the left. Flexible: what is
  * under them. The field and chips stay where they are while the results scroll. */
 export function SearchFrame({title, field, cancel, keyboard, scopes, notice, none, children, list, scrollRef, overlay, visible = true, testID}: SearchFrameProps) {

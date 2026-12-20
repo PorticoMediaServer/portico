@@ -42,7 +42,7 @@ export function bindRouteFade(target: RefObject<HTMLElement | null>, routeKey: s
 }
 
 /** View Transitions own supported browsers. The older-browser fallback is the new page's
- * fade and 4 px rise (motion.html 3.1: standard 180, ease-out, as Page.module.css); Reduce
+ * fade and 4 px rise (standard 180, ease-out, as Page.module.css); Reduce
  * motion keeps the fade only. */
 export function useRouteFade(target: RefObject<HTMLElement | null>, routeKey: string | undefined, commits: RouteFadeCommits): void {
   useLayoutEffect(() => bindRouteFade(target, routeKey, commits), [target, routeKey, commits]);

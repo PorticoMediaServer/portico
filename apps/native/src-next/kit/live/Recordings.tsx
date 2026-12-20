@@ -19,7 +19,7 @@ import {useDockClearance} from '../dock/DockClearance';
 import {frameSpec} from '@portico/design';
 import {Flag, guideSpec, type GuideChannel} from './Guide';
 
-/** A recording's picture beside its words: 16:9 from tablet width; a phone's row has none (phone-app 12). */
+/** A recording's picture beside its words: 16:9 from tablet width; a phone's row has none. */
 const recordingArt = frameSpec.rowArt.recording;
 
 export type RecordingRowProps = Readonly<{
@@ -41,7 +41,7 @@ export type RecordingRowProps = Readonly<{
   more?: Readonly<{label: string; onPress: () => void}>;
 }>;
 
-/** One upcoming or recording-now row (desktop-live live-upcoming, phone-app 12). */
+/** One upcoming or recording-now row (desktop-live live-upcoming). */
 export function RecordingRow({time, range, title, flags, detail, channel, source, artwork, status, onPress, more, focus}: RecordingRowProps) {
   const theme = useTheme(), frame = useFrameMetrics(), art = recordingArt[frame.form];
   const tone = status?.tone === 'record' ? theme.colors.record : status?.tone === 'accent' ? theme.colors.accentStrong : theme.colors.textSecondary;
@@ -109,7 +109,7 @@ export function RuleCard({title, summary, next, warning = false, state, upcoming
 
 export type ConflictCardProps = Readonly<{title: string; body: string; children?: ReactNode; action?: Readonly<{label: string; onPress: () => void; focus?: RecordingRowProps['focus']}>}>;
 
-/** Recordings' conflict (desktop-live live-upcoming, phone-app 12): a card ruled in the record colour that says what
+/** Recordings' conflict (desktop-live live-upcoming): a card ruled in the record colour that says what
  * clashes and why, the airings involved, and Resolve conflict. */
 export function ConflictCard({title, body, children, action}: ConflictCardProps) {
   const theme = useTheme(), frame = useFrameMetrics();

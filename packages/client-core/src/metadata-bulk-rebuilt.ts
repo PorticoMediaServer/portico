@@ -1,5 +1,5 @@
 /**
- * Bulk metadata edit on the rebuilt server (definition 04 rules 27 to 30).
+ * Bulk metadata edit on the rebuilt server.
  *
  * The preview reads each chosen title's document (`GET /v1/admin/items/{id}/metadata`) and works
  * out here what the titles share and what is Mixed. The fields offered are those the rebuilt

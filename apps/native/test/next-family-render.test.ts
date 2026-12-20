@@ -337,7 +337,7 @@ test('wide continuation cards align episode context left and remaining time righ
 });
 
 test('a row\'s See all is the chevron after its heading on a phone and the labelled "See all ›" at its end on wider forms', async () => {
-  // tablet 1b and desktop-browse draw "See all ›" at the row's end; phone-app 2 draws "On now ›" (web's Row does the same).
+  // tablet 1b and desktop-browse draw "See all ›" at the row's end; draws "On now ›" (web's Row does the same).
   const previous = state.theme;
   try {
     for (const [width, end] of [[390, false], [820, true], [1180, true]] as const) {

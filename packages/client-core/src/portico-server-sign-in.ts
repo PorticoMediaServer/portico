@@ -39,7 +39,7 @@ export async function porticoReturnedSignIn(api: ProfileAPI, serverId: string, c
 
 /** What finishes a waiting member's move to a Portico Account: the move code the owner gave them,
  * or the one-use ticket the server answered for their old password, which is typed only on the
- * server's own page and never travels (P2-66). */
+ * server's own page and never travels. */
 export type PorticoMoveProof = Readonly<{code: string} | {ticket: string}>;
 /** The server's own check of what a waiting member holds (`POST /v1/auth/move/check`), before
  * anything is asked of Portico Services: the owner's code, or the old username and password, which

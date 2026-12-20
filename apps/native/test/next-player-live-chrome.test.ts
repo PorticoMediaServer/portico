@@ -108,7 +108,7 @@ for (const input of [{name: 'compact phone', compact: true}, {name: 'landscape p
       down.props.onPress();up.props.onPress();guide.props.onPress();actions.props.record.onPress();actions.props.more.onPress();
       assert.equal(f.calls.length, calls, 'retained controls cannot dispatch under a mini guide drawn over the picture');
     }
-    // BUG-038: Playback stopped hides transport buttons on handheld so failure text never overlaps them,
+    // Playback stopped hides transport buttons on handheld so failure text never overlaps them,
     // while Minimize remains enabled and responsive.
     f.changeGuide({open: false});
     f.changeSource({playback: {...f.source().playback, phase: 'error'}});

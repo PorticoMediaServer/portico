@@ -41,10 +41,10 @@ export type SetupView =
   | Readonly<{kind: 'admitting'}>
   | Readonly<{kind: 'renewing'}>
   | Readonly<{kind: 'starting_over'; name: string}>
-  /** The lockout warning (auth.html 1e panel 5): the address in use would be refused once setup is complete, for `reason`.
+  /** The lockout warning (e panel 5): the address in use would be refused once setup is complete, for `reason`.
    * `fixes` are only those that would let it in; `resume` is the start, about to initialize. */
   | Readonly<{kind: 'lockout'; reason: SetupLockoutReason; fixes: readonly SetupLockoutFix[]; address?: string; resume: Extract<SetupView, {kind: 'starting'}>}>
-  /** From outside the server's network the server asks for the setup code from its log (auth.html 1e panels 1–2);
+  /** From outside the server's network the server asks for the setup code from its log (e panels 1–2);
    * `resume` is the start it interrupted, which runs again with the code. */
   | Readonly<{kind: 'code'; name: string; invalid: boolean; resume: Extract<SetupView, {kind: 'starting'}> | Readonly<{kind: 'starting_over'; name: string}>}>
   | Readonly<{kind: 'library'}>

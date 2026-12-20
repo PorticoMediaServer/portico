@@ -1,4 +1,4 @@
-/** E-mobile-01/25: what happens to a freshly picked session when a check after a successful
+/** /25: what happens to a freshly picked session when a check after a successful
  * select fails. Only a proven different identity ends it on the server; a cancellation, a timeout
  * or a read that failed leaves it unpublished and unused, never signed out. Every failure names
  * its path and step (codes and classes only), release builds too. */

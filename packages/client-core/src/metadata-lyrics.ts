@@ -2,7 +2,7 @@ import type {Lyrics} from '../../contracts/src/next/api.ts';
 import {callServer, type ServerRequester} from './query/server-api.ts';
 
 /**
- * A song's lyrics on the rebuilt server (definition area 4, rule 64): what everyone sees now, lyrics the owner pastes
+ * A song's lyrics on the rebuilt server: what everyone sees now, lyrics the owner pastes
  * (plain or timed LRC; pasted lyrics are never replaced by a fetch), and Fetch lyrics, which asks LRCLIB for this song.
  */
 export type {Lyrics};

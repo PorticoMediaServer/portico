@@ -46,7 +46,7 @@ function SwitchRow({label, help, on, onChange, first, dependent}: {label: string
     toggle={{checked: on, visual: <Switch checked={on} focusable={false} accessibilityLabel={label}/>}} onPress={() => onChange(!on)}/>
     : <SettingsRow first={first} dependent={dependent} label={label} description={help} control={<Switch checked={on} onCheckedChange={onChange} accessibilityLabel={label}/>}/>;
 }
-/** desktop-settings f1, phone-app 18, tablet f12: Saved, section help, a switch with dependent rows, values, the choice
+/** desktop-settings f1, tablet f12: Saved, section help, a switch with dependent rows, values, the choice
  * matrix with Changed and Reset. */
 function PlaybackSections() {
   const [autoplay, setAutoplay] = useState(true), [credits, setCredits] = useState(false);
@@ -69,7 +69,7 @@ function PlaybackSections() {
 const tiles = ([['profiles', 'i-swap', 'next.shell.switchProfile'], ['servers', 'i-server', 'next.shell.switchServer'], ['notifications', 'i-bell', 'next.shell.notifications'], ['together', 'i-people', 'next.shell.watchTogether']] as const)
   .map(([id, icon, key]) => ({id, icon, label: t(key), onPress: none, trailing: id === 'notifications' ? <Badge/> : undefined}));
 function Badge() { const theme = useTheme(); return <Text style={[theme.type.captionStrong, {color: theme.colors.white}]}>{f('badge')}</Text>; }
-/** The Settings list as drawn per form: phone-app 16/17 (the profile is the card above, so no Profile row; Language &
+/** The Settings list as drawn per form: /17 (the profile is the card above, so no Profile row; Language &
  * region, Privacy, This device; server rows carry their values), desktop-settings f1 and tablet f12 (the full list with
  * counts). */
 const navPage = (page: {id: string; label: string; icon: string; trailing?: string; count?: number; warning?: boolean; cluster?: string}) =>
@@ -81,7 +81,7 @@ function Index({selected, onOpen, query = ''}: {selected: string; onOpen: (id: s
     selectedId={selected} onNavigate={onOpen} mode={form === 'tv' ? 'account' : 'combined'}
     searchResults={query ? {matches, query, selectedRowId: 'show-subtitles', onNavigate: none} : undefined}/>;
 }
-/** phone-app 16, desktop-settings f2: a search field with its glyph, no label over it. */
+/** desktop-settings f2: a search field with its glyph, no label over it. */
 function Search({value, onChange}: {value: string; onChange: (value: string) => void}) {
   const frame = useFrameMetrics();
   return <View style={{marginHorizontal: frame.form === 'phone' ? frame.gutter : 0, marginBottom: frame.headingGap}}><TextField variant="search" leadingIcon="i-search" accessibilityLabel={t('next.shell.searchSettings')} placeholder={t('next.shell.searchSettings')} value={value} onChangeText={onChange}/></View>;
@@ -108,8 +108,7 @@ function SettingsOwner() {
   return <Page destination={{kind: 'settings'}}><SettingsSurface bar={{title: t('next.shell.settings'), action: {label: t('next.overlays.done'), onPress: none}}}
     list={<Index selected="people" onOpen={setPage}/>} page={page || form !== 'phone' ? <OwnerPage back={() => setPage(undefined)}/> : undefined}/></Page>;
 }
-/** The owner's Integrations page (owner-server 16, 23, phone 38-40) with its two switches (definition 13 rules 33 and 37;
- * client-core `IntegrationSwitchesSource`): the Jellyfin-compatible routes and Assistants, each off until the owner turns
+/** The owner's Integrations page (owner-server 16, 23, phone 38-40) with its two switches (* client-core `IntegrationSwitchesSource`): the Jellyfin-compatible routes and Assistants, each off until the owner turns
  * it on. No mock-up draws the switches: they lead the Assistants tab as one "Connections" section of switch rows. A save
  * the server refused leaves the switch as it was and says so as rule 9's error row in that section (`failed`). */
 /** `over`: an overlay opened from this page. It is drawn inside the page so that, on a phone, it opens over the Settings
@@ -207,7 +206,7 @@ const CantReach = () => <Page destination={{kind: 'home'}}><PageStateFrame icon=
   primaryAction={{id: 'retry', label: f('tryAgainNow'), icon: 'i-retry', onPress: none}} secondaryAction={{id: 'switch', label: fx('switchServer'), icon: 'i-swap', onPress: none}} help={f('stateHelp')}/></Page>;
 const NotFound = () => <Page destination={{kind: 'libraries'}}><PageStateFrame icon="i-film" title={f('notFound')} body={f('notFoundBody')} primaryAction={{id: 'home', label: f('goHome'), onPress: none}}/></Page>;
 
-/** Sign-in and its steps on the frame (auth.html 4, 4b, 6; auth-6 mobile web): the server's own account with the saved
+/** Sign-in and its steps on the frame (b, 6; auth-6 mobile web): the server's own account with the saved
  * accounts as chips, the password's Show, the links and the terms sentence; locked out with its countdown; the two-step
  * code boxes with the recovery link; a server that uses Portico Accounts handing off. */
 const remembered = [{id: 'nana', name: 'Nana', initial: 'N', color: 'coral' as const}, {id: 'theo', name: 'Theo', initial: 'T', color: 'mint' as const}];
@@ -261,7 +260,7 @@ function ProfilePIN() {
 }
 
 /** The account menu open under the avatar over a page (desktop-search menu; tv-focus 9), and Notifications: on a
- * phone the page in the Settings sheet (phone-app 21: tabs, For you, Server · Owner only, raised cards), wider the
+ * phone the page in the Settings sheet (tabs, For you, Server · Owner only, raised cards), wider the
  * panel under the bell (desktop-search notif). */
 const accountActions = ([['notifications', 'i-bell', 'next.shell.notifications'], ['server', 'i-server', 'next.shell.switchServer'], ['settings', 'i-settings', 'next.shell.settings'], ['together', 'i-people', 'next.shell.watchTogether'],
   ['downloads', 'i-dl', 'next.shell.downloads'], ['feedback', 'i-flag', 'next.shell.feedback'], ['help', 'i-help', 'next.shell.help'], ['signout', 'i-out', 'next.shell.signOut']] as const).map(([id, icon, key]) => ({id, icon, label: t(key), onPress: none}));
@@ -295,7 +294,7 @@ function NotificationList() {
 }
 function Notifications() {
   const {form} = useFrameMetrics(), bell = useRef<View>(null), theme = useTheme(), settled = useSettled();
-  // A phone pushes Notifications inside the Settings sheet (phone-app 21; R9 `notifications`, phone).
+  // A phone pushes Notifications inside the Settings sheet (R9 `notifications`, phone).
   if (form === 'phone') return <Window><SettingsSurface bar={{title: t('next.shell.settings'), action: {label: t('next.overlays.done'), onPress: none}}} list={<Index selected="" onOpen={none}/>}
     page={<SettingsPageFrame title={f('notifications')} back={{label: t('next.shell.settings'), onPress: none}} action={{label: f('markAllRead'), onPress: none}}><NotificationList/></SettingsPageFrame>}/></Window>;
   return <OverlaysProvider><Page destination={{kind: 'home'}}><View style={{paddingTop: 60}}><PosterRow title={f('recent')} fresh/><PosterRow title={fx('newOnServer')}/></View></Page>

@@ -1,8 +1,7 @@
 /**
  * Each frame's required regions as data: one key per frame, each region's id (the frame's prop of that name in both
- * apps; a dotted id is a field of that prop), the forms that draw it and the mock-up frames it comes from (`design/ui-v1`
- * pages: `desktop-search s-all` is desktop-search.html's frame `s-all`, `phone-app 7` the seventh phone on phone-app.html;
- * or `shots/`). Both apps' frames take exactly these regions as props; a region a screen does not fill is absent, never a
+ * apps; a dotted id is a field of that prop), the forms that draw it, and its design-spec source references.
+ * Both apps' frames take exactly these regions as props; a region a screen does not fill is absent, never a
  * blank. `flexible` marks the frame's flexible region. `drawnBy` names a region the frame keeps room for but another part
  * draws (the shell's bar, R1's start focus).
  *
@@ -155,7 +154,7 @@ export const frameRegions = {
     {id: 'profiles', forms: all, from: ['desktop-search menu "Switch to"']},
     {id: 'entries', forms: all, from: ['desktop-search menu', 'account.html'], flexible: true},
   ],
-  /** The Notifications panel and page (desktop-search notif, phone-app 21). */
+  /** The Notifications panel and mobile page. */
   notifications: [
     {id: 'bar', forms: all, from: ['desktop-search notif "Notifications  ✓ Mark all read"', 'phone-app 21']},
     {id: 'audience', forms: all, from: ['desktop-search notif For you / Server']},

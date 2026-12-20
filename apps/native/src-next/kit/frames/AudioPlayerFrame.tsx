@@ -81,13 +81,13 @@ const spec = frameSpec.audio, wideSpec = spec.wide, icons = spec.icons, tvSpec =
 /** Frame 8, now playing for music and audiobooks (rule 12; R7: each form its own layout). Every region has a fixed
  * box, so a missing cover, a long title or a missing control moves nothing. The frame draws no backdrop: the layer's
  * glow from the artwork is the audio player's (`Layer kind="audio"`).
- * - A phone (phone-app 14 and 15) is one column: the bar, the artwork, the title, the scrubber and transport, then
+ * - A phone is one column: the bar, the artwork, the title, the scrubber and transport, then
  *   the next line and the bottom row; what is left of the height is shared under the transport and under the next line.
  * - A tablet and the web (desktop-listen "now", tablet-play 9 and 10) put a column as wide as the cover (title with the
  *   heart and More, the scrubber with its times at its ends, a compact transport, the pill row) beside a
  *   raised queue panel, under a bar with Close, the context, the device and More. An audiobook (book-player,
  *   tablet-play 12) has its cover beside its title, the chapter line, a book-long scrubber, and Speed and Sleep timer rows.
- * - TV (final3-tv-12): the cover, then the title column at the mock-up's places, then the queue to the safe edge. */
+ * - TV: the cover, then the title column at the mock-up's places, then the queue to the safe edge. */
 export function AudioPlayerFrame({startFocus, ...props}: AudioPlayerFrameProps) {
   const {form} = useFrameMetrics();
   return <StartFocusScope id={startFocus}>{form === 'phone' ? <PhoneAudio {...props}/> : form === 'tv' ? <TVAudio {...props}/> : <WideAudio {...props}/>}</StartFocusScope>;
@@ -153,11 +153,11 @@ function ChapterLine({chapter, loading, wide}: {chapter: NonNullable<AudioPlayer
 }
 
 /** A phone's bottom-row slot: a glyph over its label, the device with its glyph beside its label, or an audiobook's tile. */
-/** phone-app 16 `.npb button { min-width: 64px }`: the width of the bottom row's end buttons. */
+/**  `.npb button { min-width: 64px }`: the width of the bottom row's end buttons. */
 const slotEnd = 64;
 function Slot({item, loading, tile = false, inline = false, end = false}: {item: AudioControl | AudioOption; loading: boolean; tile?: boolean; inline?: boolean; end?: boolean}) {
   const theme = useTheme(), off = item.disabled || loading, value = 'value' in item ? item.value : undefined, tint = item.active ? theme.colors.accentStrong : theme.colors.text;
-  // phone-app 16 `.npb`: Lyrics and Up next are 11.5/700 in the secondary colour, the output between them 13/700 in the text colour.
+  // Lyrics and Up next are 11.5/700 in the secondary colour, the output between them 13/700 in the text colour.
   const quiet = !tile && !inline && !item.active;
   const glyph = item.icon && <Icon name={item.icon} size={frameSpec.player.promptIcon} color={tile ? item.active ? theme.colors.accentStrong : theme.colors.textSecondary : quiet ? theme.colors.textSecondary : tint}/>;
   return <Focusable ref={item.anchorRef} testID={item.testID} accessibilityRole="button" accessibilityLabel={value !== undefined ? `${item.label}, ${value}` : item.label} accessibilityState={{disabled: !!off, selected: item.active}} disabled={off} onPress={item.onPress} focusRadius={theme.baseRadii.control}
@@ -198,7 +198,7 @@ function PhoneAudio({close, more, context, source, device, artwork, cover, icon,
     <Text style={[theme.type.rowHelp, {flexShrink: 1, color: theme.colors.textSecondary, fontFamily: theme.type.groupLabel.fontFamily}]}>{upcoming.title}</Text></View>}</View>;
   const bottom = <View style={{height: spec.bottomRow[form], flexDirection: 'row', alignItems: 'center', gap: book ? theme.space.xs : 0}}>
     {book ? tiles.map(item => <Slot key={item.label} item={item} loading={loading} tile/>)
-      // phone-app 16 `.npb`: Lyrics and Up next are 64 wide at the row's ends, the output centred between them (an absent end keeps its room).
+      // Lyrics and Up next are 64 wide at the row's ends, the output centred between them (an absent end keeps its room).
       : <>{lyrics ? <Slot item={lyrics} loading={loading} end/> : <View style={{width: slotEnd}}/>}<View style={{flex: 1, height: '100%'}}>{device && <Slot item={device} loading={loading} inline/>}</View>{queue ? <Slot item={queue} loading={loading} end/> : <View style={{width: slotEnd}}/>}</>}
   </View>;
   return <View testID={testID} style={{flex: 1, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, frameSpec.sheet.footerClear)}}>
@@ -277,7 +277,7 @@ function WideAudio({close, more, context, source, device, notice, artwork, cover
   </View>;
 }
 
-/** TV (final3-tv-12): the regions at the mock-up's places from the cover's top edge, so nothing moves with the title's length. */
+/** TV: the regions at the mock-up's places from the cover's top edge, so nothing moves with the title's length. */
 function TVAudio({more, context, source, artwork, cover, icon, title, byline = [], chapter, signal, scrubber, times, transport, lyrics, playlist, favourite, speed, sleep, chapters, panel, tvFocus, panelTitle, loading = false, testID}: AudioPlayerFrameProps) {
   const theme = useTheme(), frame = useFrameMetrics(), form = 'tv' as const, art = spec.artwork[form];
   // The title that needed a second line at its role (state keyed by the title, so a new title measures afresh).
@@ -299,9 +299,9 @@ function TVAudio({more, context, source, artwork, cover, icon, title, byline = [
       <Art artwork={artwork} cover={cover} icon={icon} title={title} size={art} loading={loading}/>
       <View style={{width: spec.controlsWidth[form], marginLeft: spec.gap[form]}}>
         <View onLayout={event => setTitleHeight(event.nativeEvent.layout.height)} style={{position: 'absolute', top: tvSpec.titleTop, left: 0, right: 0}}>{loading ? <SkeletonBlock width="70%" height={titleStyle.fontSize}/> : <>
-          {/* final3-tv-12: the title is one line at its role, with the artist and album under it, all above the scrubber.
-              A title that needs a second line takes the page title's role instead, so it is never cut, never squeezed
-              (Android keeps the full line height when it shrinks text) and reserves room for the byline above the scrubber. */}
+          {/* The title is one line at its role, with the artist and album under it, all above the scrubber.
+ A title that needs a second line takes the page title's role instead, so it is never cut, never squeezed
+ (Android keeps the full line height when it shrinks text) and reserves room for the byline above the scrubber. */}
           <Text accessibilityRole="header" onTextLayout={event => {if (!long && event.nativeEvent.lines.length > 1) setLongTitle(title);}}
             style={[long ? theme.type.pageTitle : titleStyle, {color: theme.colors.text}, long ? null : {marginTop: -giveBack, marginBottom: -giveBack}]}>{title}</Text>
           {byline[0] && <Text style={[theme.type.audioByline, {marginTop: long ? theme.space.sm : theme.space.metaGap}]}>{byline[0]}</Text>}

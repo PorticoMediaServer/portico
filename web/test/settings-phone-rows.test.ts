@@ -7,7 +7,7 @@ const shell = readFileSync(new URL('../src/kit/shell/settings.module.css', impor
 const server = readFileSync(new URL('../src/screens/settings/server/server.module.css', import.meta.url), 'utf8');
 const phone = (css: string) => css.slice(css.lastIndexOf('@media (max-width: 599px) {'));
 
-// Desk B on #3317 kept a label from being crushed by a select; phone-app 18 and phone-web 9 then drew a select as its
+// Desk B on #3317 kept a label from being crushed by a select; and phone-web 9 then drew a select as its
 // value at the row's end. One rule now: a phone row wraps, its label keeps 8em, and a control that would crowd it moves
 // under it; a path, code, a typed field or a segmented choice always takes the row's width under the label.
 test('at phone width a row keeps its label readable: a select is its value at the end, a path stacks under the label', () => {

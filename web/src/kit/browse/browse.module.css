@@ -66,7 +66,7 @@
 .toolbar[data-sticky][data-stuck] { background: color-mix(in srgb, var(--color-ink) 86%, transparent); backdrop-filter: blur(22px) saturate(1.2); -webkit-backdrop-filter: blur(22px) saturate(1.2); box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 6%, transparent); }
 .toolbar[data-sticky] .toolbarMain { padding-top: 0; }
 .toolbar[data-sticky][data-stuck]::after { content: ''; position: absolute; inset: 100% 0 auto; height: 28px; background: linear-gradient(color-mix(in srgb, var(--color-ink) 70%, transparent), transparent); pointer-events: none; }
-/* Phone width: one row (owner, 18 Nov): Filters, sort, the chips' sideways rail fading at its end, grid / list pinned at the right. */
+/* Phone width: one row: Filters, sort, the chips' sideways rail fading at its end, grid / list pinned at the right. */
 .toolbar[data-platform=phone] .toolbarMain { padding: 10px var(--shell-gutter); flex-wrap: nowrap; }
 .chipRail { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 /* While chips lie past the end, the rail fades out from the end of the last whole chip (ChipRail sets --rail-cut): a partly visible

@@ -31,7 +31,7 @@ export function smallerStep(size: number, column: 'handheld' | 'desktop' | 'tenF
 }
 
 /** A page title takes the scale's next size down while it runs past this many lines, down to the display size (34 on a
- * phone, still a title); there it wraps as far as it needs. It is never cut (owner, 13 Nov: "never end a title in dots"). */
+ * phone, still a title); there it wraps as far as it needs. It is never cut ("never end a title in dots"). */
 export const pageTitleLines = 3;
 
 /** True only when a line break splits a word in the middle rather than at a space, hyphen, or soft hyphen.
@@ -80,7 +80,7 @@ export function Lockup({title, long = false, lines, size, lineRatio, tracking = 
   const base = typeScale[column][step === 'veryLong' ? 'lockupLong' : step], display = typeScale.handheld.display.size;
   // The line box is the frames' (`frameSpec.hero.lockupLine`, 1.04), not the scale's .94: a native Text clips its glyphs to
   // its line box, so at .94 the heavy face lost the tops of its round capitals (S, O) and a second line's capitals met the
-  // first line's descenders (owner, SMALL-FAULTS 1b).
+  // first line's descenders (owner, b).
   const stepType = step === 'veryLong' ? {...lockup, size: display} : base;
   const type = size !== undefined ? {size, lineHeight: lineRatio === undefined ? 'normal' as const : size * lineRatio, weight: 800 as const, tracking}
     : {...stepType, lineHeight: stepType.size * frameSpec.hero.lockupLine};

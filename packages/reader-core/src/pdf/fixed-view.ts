@@ -156,7 +156,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     host.style.touchAction=direction()==='vertical'&&view.canTurnAtFit!()?'pan-y':'none';
   };
   const clean=()=>{clearVertical();for(const fn of cleanup.splice(0))fn();};
-  // motion.html 5.1: a tap or key turn slides the outgoing and incoming spreads together (slow 320,
+  // Paged turn motion: a tap or key turn slides the outgoing and incoming spreads together (slow 320,
   // out); reduced motion cross-fades them in 160 ms. The outgoing surfaces are released only when the
   // slide ends, and a new turn first finishes the running one. Zoom, resize and continuous scrolling
   // keep the immediate swap. A released swipe instead continues from the finger: both spreads settle
@@ -421,7 +421,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       preloadAdjacent(at,layout);
     }catch(error){if(built&&!swapped)discard(built);throw error;}finally{rendering--;task.dispose();if(!rendering&&gesture?.released)settleBack();}
   }
-  // motion.html 5.1 swipe: at fit, in paged layout, a horizontal touch drag moves the spread with the
+  // Paged swipe motion: at fit, in paged layout, a horizontal touch drag moves the spread with the
   // finger (also under reduced motion: finger tracking stays) while the neighbouring spread is built
   // beside it. Past a quarter of the width or a flick it asks the chrome for the turn, and swap() settles
   // from the release; otherwise, at a book edge, or when nothing turns, it springs back.

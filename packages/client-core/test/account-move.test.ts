@@ -139,7 +139,7 @@ test('a move in progress keeps how many still wait, and the total only when the 
   assert.equal(parseOwnerSignInSettings({...base}).move, null);
 });
 
-// The owner's switch to local sign-in, or its Start over, on the rebuilt server (definition 02 rules 24 and 29): one
+// The owner's switch to local sign-in, or its Start over, on the rebuilt server: one
 // request with the new owner's username and password, the typed server name for Start over and, on a server that
 // already signs in locally, the owner's current password. The answer is the owner's new sign-in on this device.
 test('a switch to local sign-in sends the new owner credentials and answers the owner\'s new sign-in',async()=>{
@@ -161,7 +161,7 @@ test('a switch to local sign-in sends the new owner credentials and answers the 
 });
 
 
-// Change owner on a Portico Accounts server (definition 02 rules 32 and 33): the server asks Portico Services for the
+// Change owner on a Portico Accounts server: the server asks Portico Services for the
 // approval the new owner gives; the approval alone then names the new owner, with what the previous owner becomes.
 test('a change of owner asks for an approval that comes back here, then sends only the approval and the previous owner\'s choice',async()=>{
  const approval={approvalId:'apr_1',approvalUrl:'https://web.example/approve/apr_1',pollToken:'poll',expiresAt:until,pollAfterMs:5};

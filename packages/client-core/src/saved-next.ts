@@ -1,9 +1,9 @@
 /**
- * Saved on the rebuilt server: My List and Favorites (GET /v1/items?inList / ?favorite), the profile's playlists
+ * Saved on the rebuilt server: My List and Favorites (GET /v1/items?inList /?favorite), the profile's playlists
  * (GET /v1/lists?kind=playlist), a playlist's own page (GET /v1/items?list={id}, in its own order by default) and its
  * commands. Each reader answers in the shape `saved.ts` checks, so the Saved screens are unchanged.
  *
- * Definition area 6: lists rules 24 to 34; an edit names the list's revision (If-Match), so one made on an out-of-date
+ * Lists rules 24 to 34; an edit names the list's revision (If-Match), so one made on an out-of-date
  * copy is refused with "This list changed. Reload and try again" (rule 34); removing an entry offers Undo for 30 seconds,
  * which puts it back in its place (rule 32); a list is reordered only in its own order (rule 31).
  */
@@ -95,7 +95,7 @@ async function playlists(api: SavedNextApi, bound: SavedScope, selected: SavedRo
 }
 
 /** One playlist as `saved.ts` reads it: who made it, this viewer's role, and what that role may do. Anyone who sees a
- * playlist may pin it: a pin is the profile's own (its `pins` setting, area 6 rule 38). When the pins cannot be read,
+ * playlist may pin it: a pin is the profile's own (its `pins` setting). When the pins cannot be read,
  * Pin is left out and the playlist still opens. */
 async function playlistResource(api: SavedNextApi, bound: SavedScope, list: List, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const owner = list.role === 'owner';
@@ -146,7 +146,7 @@ export async function readPlaylistOrder(api: SavedNextApi, playlistId: string, c
   return {revision: revisionOf(list), entryIds: page.items.map(item => item.entryId).filter((id): id is string => !!id), nextCursor: page.nextCursor ?? ''};
 }
 
-/** Who a playlist could be shared with: everyone else on the server the viewer can see (area 6 rule 27). */
+/** Who a playlist could be shared with: everyone else on the server the viewer can see. */
 export async function readShareCandidates(api: SavedNextApi, playlistId: string, cursor: string | null, signal?: AbortSignal): Promise<{revision: number; candidates: unknown[]; nextCursor: string}> {
   const [list, shares] = await Promise.all([callServer(api, 'GET /v1/lists/{id}', {id: playlistId, signal}), callServer(api, 'GET /v1/lists/{id}/shares', {id: playlistId, signal})]);
   const shared = new Set((shares.shares ?? []).map(share => share.profileId)), start = Number(cursor ?? 0) || 0;
@@ -169,7 +169,7 @@ export async function sendRaw<T>(api: SavedNextApi, path: string, method: 'POST'
   }
   return answer.body as T;
 }
-/** An edit that names the list's revision: refused with 412 `list_changed` when the list moved on (area 6 rule 34).
+/** An edit that names the list's revision: refused with 412 `list_changed` when the list moved on.
  * An edit with no revision to name is refused here, as an out-of-date copy would be. */
 export async function edit<T>(api: SavedNextApi, path: string, method: 'PATCH' | 'PUT' | 'DELETE', revision: number | undefined, body: unknown, signal?: AbortSignal): Promise<T> {
   if (!api.requestRaw) return unsupported();
@@ -186,7 +186,7 @@ export function decodeUndo(raw: string): UndoToken {
   throw new CodedError('undo_expired', 'Too late to undo.');
 }
 
-/** Undo of a removal: the title goes back just after the entry that was in front of it (area 6 rule 32). A list's first
+/** Undo of a removal: the title goes back just after the entry that was in front of it. A list's first
  * entry has none in front, and an add with no `after` goes to the end; so its token names the entry that came after it
  * (`before`), the title is added just after that one, and then moved in front of it. The add's body is the same on a
  * repeat, so its key holds; entries are told apart by their ids, so a twin of the title is never moved, and a repeat
@@ -211,7 +211,7 @@ export async function sendPlaylistCommand(api: SavedNextApi, bound: SavedScope, 
   const receipt = (playlistId: string, list: Pick<List, 'revision'> | undefined, extra: Record<string, unknown> = {}) =>
     ({serverId: bound.serverId, viewerFence: 'viewer', operationId, playlistId, revision: list ? revisionOf(list) : (context.revision ?? 0) + 1, deleted: false, ...extra});
   // An addition names its operation as its Idempotency-Key, which Retry keeps: a repeat whose first answer was lost
-  // adds nothing twice (a playlist would take a title twice, area 6 rule 24). It overwrites nothing, so a transport
+  // adds nothing twice (a playlist would take a title twice). It overwrites nothing, so a transport
   // that cannot send headers (the pickers outside Saved) still sends it, without the key.
   const once = {'Idempotency-Key': operationId};
   const addTo = (id: string, body: ListAdd) => api.requestRaw ? sendRaw<ListAdded>(api, serverPath('POST /v1/lists/{id}/entries', {id}), 'POST', once, body, signal)
@@ -235,7 +235,7 @@ export async function sendPlaylistCommand(api: SavedNextApi, bound: SavedScope, 
     case 'remove': {
       const order = context.entries ?? [], at = order.findIndex(entry => entry.id === intent.entryId);
       const list = await edit<List>(api, entryPath(intent.entryId), 'DELETE', context.revision, undefined, signal);
-      // Undo puts the title back just after the entry in front of it (area 6 rule 32).
+      // Undo puts the title back just after the entry in front of it.
       const position = list.removed ?? {after: at > 0 ? order[at - 1]!.id : '', before: at === 0 ? order[1]?.id : undefined};
       const undo = at >= 0 ? {undoToken: encodeUndo({listId: id, itemId: order[at]!.itemId, after: '', ...position}), undoUntil: new Date(Date.now() + 30_000).toISOString().replace(/\.\d+Z$/, 'Z')} : {};
       return receipt(id, list, {entryId: intent.entryId, ...undo});

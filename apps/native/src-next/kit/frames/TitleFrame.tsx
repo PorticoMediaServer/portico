@@ -318,7 +318,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // The synopsis reads from the left on every form, under a centred title on a phone too (detail-phone d1 frames 1 and 3,
   // as the web page at phone width). Loading keeps the loaded page's boxes (rule 12): the synopsis's lines, so the tabs and the panel do not move when the words arrive.
   // The synopsis is the type scale's synopsis role (14/21 regular on a phone, phone-app `.tblurb`), not the settings intro (14.5/500),
-  // held to rule 14's two lines (owner, 17 Nov). A page with no Read more of its own opens the rest by a press on the paragraph,
+  // held to rule 14's two lines. A page with no Read more of its own opens the rest by a press on the paragraph,
   // so nothing is lost and the page keeps the frame's two lines.
   const synopsisStyle = [theme.type.synopsis, {color: theme.colors.textSecondary, maxWidth: frameSpec.settings.paragraphMax}];
   const synopsisLineHeight = theme.type.intro.lineHeight ?? theme.type.intro.fontSize ?? 20;
@@ -334,7 +334,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {synopsis !== undefined && (readMore && !readMore.expanded
       ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}
           onTruncated={truncated => setSynopsisOverflow(current => current?.text === synopsis && current.lines === spec.readMoreLines[form] && current.truncated === truncated ? current : {text: synopsis, lines: spec.readMoreLines[form], truncated})}/>
-      // TV (rule 14, Justin 17 Nov: "the synopsis keeps two lines"): two lines here, the whole synopsis in About.
+      // TV (rule 14,: "the synopsis keeps two lines"): two lines here, the whole synopsis in About.
       : tv ? <Text {...textLines?.(spec.synopsisLines.tv)} style={synopsisStyle}>{synopsis}</Text>
       : readMore || synopsisOpen ? <Text style={synopsisStyle}>{synopsis}</Text>
       : <Focusable accessibilityRole="button" accessibilityLabel={synopsis} accessibilityHint={defaultI18n.t('web.person.readMore')} onPress={() => setSynopsisOpen(true)} testID="title-synopsis">

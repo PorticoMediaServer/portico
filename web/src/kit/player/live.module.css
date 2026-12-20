@@ -112,18 +112,18 @@
   .right { grid-area: right; }
 }
 
-/* motion.html 3.7-3.9: the panel arrives with a fade and a 8px rise over standard 180 (out);
-   reduced motion keeps the fade. Its exit is the owner's PanelPresence (kit/overlays): leave in 120, `in`. */
+/* -3.9: the panel arrives with a fade and a 8px rise over standard 180 (out);
+ reduced motion keeps the fade. Its exit is the owner's PanelPresence (kit/overlays): leave in 120, `in`. */
 .miniGuide { animation: miniGuide-arrive var(--motion-standard) var(--ease-out) both; }
 @keyframes miniGuide-arrive { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .miniGuide { animation: miniGuide-arrive-fade var(--motion-reduced) linear both; } }
 :global([data-reduce-motion='true']) .miniGuide { animation: miniGuide-arrive-fade var(--motion-reduced) linear both; }
 @keyframes miniGuide-arrive-fade { from { opacity: 0; } }
 
-/* Upright (owner, 18 Nov): when the picture is a short strip with the channel's page under it, the chrome is the one
-   the native apps draw there. Guide, Record and More are icons in the top row; channel down and up sit either side of
-   the transport in the middle of the picture; the time, how far behind live, Go to live and the options are along the
-   bottom. The channel and programme are named on the page below, not in the strip. */
+/* Upright: when the picture is a short strip with the channel's page under it, the chrome is the one
+ the native apps draw there. Guide, Record and More are icons in the top row; channel down and up sit either side of
+ the transport in the middle of the picture; the time, how far behind live, Go to live and the options are along the
+ bottom. The channel and programme are named on the page below, not in the strip. */
 @container live (max-height: 320px) {
   .top { padding: 6px; flex-wrap: nowrap; }
   .mark, .identity { display: none; }

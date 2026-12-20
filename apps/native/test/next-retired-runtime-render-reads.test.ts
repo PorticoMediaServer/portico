@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {standardHomeApp} from './helpers/standard-home-app-harness.mjs';
 import {createNativeStartupRecovery} from '../src-next/shell/startup-recovery.ts';
 
-// E-tv-21: a retired runtime used to dispose itself and throw `native_shell_cancelled` from the
+// A retired runtime used to dispose itself and throw `native_shell_cancelled` from the
 // first render read, which only AppErrorBoundary caught. Render reads now return the last values.
 test('render reads of a retired runtime return its last values, retire it outside render, and never throw', async () => {
   const app = await standardHomeApp({mountUI: false});

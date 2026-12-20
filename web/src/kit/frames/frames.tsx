@@ -115,7 +115,7 @@ export function SettingsPageFrame({title, back, action, status, actions, server,
   const t = defaultI18n.t;
   return <div className={`${styles.frame} ${styles.page}`} data-pushed={header ? true : undefined}>
     <div className={styles.pageBar}><SheetBar title={title} back={back} action={action} /></div>
-    {/* The server strip leads an owner page, over its title (final3-desktop-09; phone-app 19's card under the bar). */}
+    {/* The server strip leads an owner page, over its title (final3-desktop-09; 's card under the bar). */}
     {back && <div className={styles.pageBack}><Back back={back} /></div>}
     {server && !state && <div className={styles.pageServer}>{server}</div>}
     {header ? <div className={styles.pageOwnHead}>{header}</div> : <header className={styles.pageHead}><h1 className={styles.pageTitle}>{title}</h1>

@@ -33,7 +33,7 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
     }, 180);
   });
   // `requests` makes every move() observable: false→true on `driving` and an unchanged target coalesce within a frame, so a
-  // jump to the offset the JS side believes it holds (E-tv-25: a stale 0 while native sits lower) never reached scrollTo.
+  // jump to the offset the JS side believes it holds (a stale 0 while native sits lower) never reached scrollTo.
   // Return null when idle to avoid per-frame object allocations on the UI thread.
   useAnimatedReaction(() => driving.value ? {value: target.value, requests: requests.value} : null, next => {
     if (next) scrollTo(scrollRef, horizontal ? next.value : 0, horizontal ? 0 : next.value, false);

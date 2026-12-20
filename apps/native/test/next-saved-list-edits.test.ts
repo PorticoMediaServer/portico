@@ -1,5 +1,5 @@
 // List changes from the native Saved view go through its transport wrapper, and still name the list's revision
-// (area 6 rule 34, decision R4).
+// .
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativeSavedViewDestination} from '../src-next/screens/saved/view-model.ts';

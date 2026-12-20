@@ -3,7 +3,7 @@ import test from 'node:test';
 import {standardHomeApp} from './helpers/standard-home-app-harness.mjs';
 import type {RestoredNativeShellRuntime} from '../src-next/shell/bootstrap';
 
-// P2-61 HOME-RESILIENCE (native parity with web S:bf604da7e): a slow or failed library
+// A slow or failed library directory never blocks Home startup:
 // directory never fails sign-in or blanks Home; authority answers still stop.
 
 const settle = async (ms = 0) => {await new Promise(resolve => setTimeout(resolve, ms));};

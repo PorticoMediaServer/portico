@@ -8,7 +8,7 @@ import {AccountForm} from './AccountForm';
 
 export type FoundServer = Readonly<{origin: string; name: string; host: string; setupRequired: boolean}>;
 
-/** auth.html frame 5, Find your server: servers on this network, an address for anywhere else, and the way back to a
+/** Servers on this network, an address for anywhere else, and the way back to a
  * Portico Account. Rows are the shared settings rows; the form is the shared phone account form. */
 export function PhoneFindServer({busy, error, address, found, searching, failed, localNetworkNote, onAddressChange, onContinue, onChoose,
   onSearchAgain, onPortico, onInvitation, onBack}: {

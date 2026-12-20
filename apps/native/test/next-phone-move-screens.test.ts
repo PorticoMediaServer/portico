@@ -1,5 +1,5 @@
 // @fabric-react
-// The phone's move of a member's account to a Portico Account (P2-66), on #3158's controller: the
+// The phone's move of a member's account to a Portico Account, on #3158's controller: the
 // way in on the server's page, the confirm built from trusted names, and the TV's hand-off.
 import * as accountWork from '../src-next/platform/account-work';
 import {presentError} from '../../../packages/client-core/src/presentation/errors';

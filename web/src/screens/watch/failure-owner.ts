@@ -5,7 +5,7 @@ import {browserLabel} from '../../shell/browser-label';
 import {watchPlaybackInfo} from './info-copy';
 import {watchClock} from './model';
 
-/** The owner's part of a playback failure (states.html frames 8 and 10): what this browser did, how the title was being
+/** The owner's part of a playback failure: what this browser did, how the title was being
  * sent, the server's code and when. Only for the owner of a server they manage; members see the failure without it. */
 const code = (value: string | undefined) => value && /^[a-z0-9_]{1,64}$/.test(value) ? [value] : [];
 function owner(paragraphs: readonly string[], codes: readonly string[], i18n: I18n): PlaybackFailureOwner {

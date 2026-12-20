@@ -4,7 +4,7 @@ import {ShowWorkspaceService} from '../src/show-workspace.ts';
 import {FreshnessHub} from '../src/freshness-hub.ts';
 import {createViewerQueries} from '../src/query/viewer-queries.ts';
 
-// The lead's follow-up to W1 F3 (16 Nov): a show always opened on Season 1, so once it was watched the page had
+//  (16 Nov): a show always opened on Season 1, so once it was watched the page had
 // no Play. 05-browse rule 23: the main action is the episode in progress, else the next unwatched one.
 type Ep = {watched?: boolean; positionMs?: number; playedAt?: number};
 function server(seasons: Ep[][]) {

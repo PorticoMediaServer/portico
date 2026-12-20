@@ -160,7 +160,7 @@ test('desktop paused music punctuates the canonical artist and omits punctuation
   }
 });
 
-// O-159: the starting dock is the same bar in the connecting look: title, art under a pending
+// The starting dock is the same bar in the connecting look: title, art under a pending
 // ring, "Starting…", Stop only. It never claims playing (no Pause, no progress, no expand).
 test('a starting dock draws the pressed title with a pending ring and only Stop, on desktop and phone', async () => {
   registerHooks({load(url, context, next) {

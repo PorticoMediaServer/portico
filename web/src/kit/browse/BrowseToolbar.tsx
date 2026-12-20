@@ -115,8 +115,8 @@ export type BrowseToolbarProps = Readonly<{
 }>;
 /** The phone toolbar's sideways chip rail. A chip is never shown cut (owner): while chips lie past the end, the rail fades out
  * from the end of the last chip that fits whole, so a partly visible chip is never drawn (it read as a stray "(" beside grid /
- * list, SMALL-FAULTS 29). With every chip in view there is no fade. With no room for even its first chip whole, the rail is not
- * drawn at all (lead, 19 Nov); its choices stay in Filters. */
+ * list). With every chip in view there is no fade. With no room for even its first chip whole, the rail is not
+ * drawn at all; its choices stay in Filters. */
 export function ChipRail({children, className}: {children: ReactNode; className?: string}) {
   const ref = useRef<HTMLDivElement>(null), [cut, setCut] = useState<number>(), [room, setRoom] = useState(true);
   useLayoutEffect(() => {
@@ -175,7 +175,7 @@ export function BrowseToolbar({model, labels, resultCount, resultTotal, platform
   const stuck = useStuck(sticky, topInset);
   const filters = (model.groups.length > 0 || model.filterQuick.length > 0) && <FiltersButton count={applied.length} matches={phone && applied.length > 0 ? resultTotal : undefined} open={filtersOpen} onClick={onFilters}/>;
   const quickChips = quick.map(item => <QuickToggle key={item.id} selected={item.active} onCheckedChange={checked => onQuickChange(item.id, checked)}>{item.label?.text ?? labels.quick(item)}</QuickToggle>);
-  // Phone width (owner, 18 Nov): ONE row under the tabs: Filters, sort, the applied filters and quick chips in a sideways rail
+  // Phone width: ONE row under the tabs: Filters, sort, the applied filters and quick chips in a sideways rail
   // that fades at its end, grid / list pinned at the right. No count line; Filters says how many match while a filter applies.
   if (phone) return <div ref={stuck.ref} className={[styles.toolbar, className].filter(Boolean).join(' ')} data-platform={platform} data-sticky={sticky || undefined} data-stuck={stuck.stuck || undefined} style={{top: topInset}}>
     {selection}{!(selectionActive ?? selection != null) && <div className={styles.toolbarMain}>{filters}{sort}
@@ -184,7 +184,7 @@ export function BrowseToolbar({model, labels, resultCount, resultTotal, platform
   </div>;
   return <div ref={stuck.ref} className={[styles.toolbar, className].filter(Boolean).join(' ')} data-platform={platform} data-sticky={sticky || undefined} data-stuck={stuck.stuck || undefined} style={{top: topInset}}>
     {selection}{!(selectionActive ?? selection != null) && <><div className={styles.toolbarMain}>
-      {/* Sort sits directly after Filters on every form (owner, 18 Nov); the count and grid / list end the row. */}
+      {/* Sort sits directly after Filters on every form; the count and grid / list end the row. */}
       {filters}{sort}{platform === 'tv' && onJump && <Chip onClick={onJump}>{t('next.browse.jump')}<Icon name="i-down" size={16}/></Chip>}
       {/* The divider separates Filters and Sort from what follows them; with nothing after them (Comics' Volumes and issues) it is not drawn. */}
       {(filters || sort || platform === 'tv' && onJump) && (actions != null && actions !== false || quick.length > 0) && <span className={styles.separator} aria-hidden="true"/>}

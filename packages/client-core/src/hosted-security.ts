@@ -15,7 +15,7 @@ export type MFAChallenge = {mfaRequired:true;challengeId:string;challengeToken:s
 export type ContactChallenge = {challengeId:string;maskedAddress:string;expiresAt:string};
 export type SecurityPurpose = 'password_set_or_change'|'account_deletion_preview'|'email_change'|'provider_link'|'provider_unlink'|'mfa_enroll'|'mfa_disable'|'recovery_codes'|'server_transfer';
 export type SecurityIntent = {purpose:SecurityPurpose;target:string;operationId:string};
-/** A80 (Justin's rule): only credential changes (password, email, second factor) need a fresh proof;
+/** Only credential changes (password, email, second factor) need a fresh proof;
  * account management (server removal and transfer, provider link and unlink, the deletion preview,
  * export) needs the signed-in session only. The final deletion is confirmed by typing the email. */
 export function securityPurposeNeedsProof(purpose:SecurityPurpose):boolean{return purpose==='password_set_or_change'||purpose==='email_change'||purpose==='mfa_enroll'||purpose==='mfa_disable'||purpose==='recovery_codes';}
@@ -195,11 +195,11 @@ export class HostedAccountClient {
  async nativeApple(id:string,idToken:string,displayName:string,signal?:AbortSignal){return parseIdentityTransaction(await this.request(hostedEncodedRoutePath("identity_transaction_native_apple", {"id": pathID(id)}),'POST',hostedRouteBody("identity_transaction_native_apple", {idToken,displayName}),signal),id);}
  async state(scope:AccountScope,token:string,signal?:AbortSignal){return parseSecurityState(await this.request(hostedRoutePath("account_security_get"),'GET',undefined,signal,token),scope);}
  async passwordProof(intent:SecurityIntent,password:string,factor:string,scope:AccountScope,token:string,signal?:AbortSignal){return parseRecentProof(await this.request(hostedRoutePath("account_security_proof"),'POST',hostedRouteBody("account_security_proof", {intent,password,factor}),signal,token),scope);}
- /** A80: only credential changes carry a proof (see securityPurposeNeedsProof); account management sends none. */
+ /** Only credential changes carry a proof (see securityPurposeNeedsProof); account management sends none. */
  async action(intent:SecurityIntent,proof:string|undefined,newPassword:string,scope:AccountScope,token:string,signal?:AbortSignal){return parseSecurityResult(await this.request(hostedRoutePath("account_security_action"),'POST',hostedRouteBody("account_security_action", {...intent,...(proof?{proof}:{}),newPassword}),signal,token),scope);}
- /** A80: the deletion preview needs the signed-in session only (no password proof). */
+ /** The deletion preview needs the signed-in session only (no password proof). */
  async deletionPreview(operationId:string,token:string,signal?:AbortSignal):Promise<DeletionPreview>{return parseDeletionPreview(await this.request(hostedRoutePath("account_deletion_preview"),'POST',hostedRouteBody("account_deletion_preview", {purpose:'account_deletion_preview',target:'',operationId}),signal,token));}
- /** A80: the final deletion is confirmed by the account's email (its username without one), typed by the person. */
+ /** The final deletion is confirmed by the account's email (its username without one), typed by the person. */
  async acceptDeletion(preview:DeletionPreview,confirmation:string,token:string,signal?:AbortSignal):Promise<DeletionReceipt>{const confirm=confirmation.trim();if(!confirm||confirm.length>320)throw new Error('Type your account email to confirm.');return parseDeletionReceipt(await this.request(hostedRoutePath("account_deletion_accept"),'POST',hostedRouteBody("account_deletion_accept", {deletionToken:preview.deletionToken,disposition:'',confirmation:confirm}),signal,token));}
  /** Rotate only the original family's pending code; no address or fresh proof is supplied. */
  async resendEmailChange(challengeId:string,operationId:string,scope:AccountScope,token:string,signal?:AbortSignal){
@@ -232,7 +232,7 @@ export function parseNativeAccountContinuation(raw:unknown):NativeAccountContinu
  return{version:1,binding:v.binding,expiresAt,...(v.transactionId?{transactionId:identifier(v.transactionId)}:{}),...(typeof v.completionCode==='string'?{completionCode:v.completionCode}:{}),...(v.mfa?{mfa:parseMFAChallenge(v.mfa)}:{})};
 }
 
-/** A Portico Account that signs in only with Google or Apple (Justin, 1 Nov): its linked providers,
+/** A Portico Account that signs in only with Google or Apple: its linked providers,
  * Apple before Google. Undefined when it has a password, or no provider to name. Such an account
  * has no Password row until More sign-in options reveals Add a password. */
 export function providerOnlySignIn(state: Pick<SecurityState, 'hasPassword' | 'providers'>): readonly IdentityProvider[] | undefined {

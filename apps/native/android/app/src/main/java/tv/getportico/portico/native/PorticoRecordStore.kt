@@ -328,7 +328,7 @@ internal class PorticoRecordStore(
   }
 }
 
-/** P2-51: a single native transaction owns the aggregate and its commit manifest.
+/** A single native transaction owns the aggregate and its commit manifest.
  * Inactive bounded pages are prepared first; atomic encrypted manifest replacement
  * commits all entries and the global quota together. JS never emulates this lock. */
 internal object PorticoUserMutationStore {

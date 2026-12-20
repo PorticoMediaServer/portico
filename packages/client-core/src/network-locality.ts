@@ -1,5 +1,5 @@
 /**
- * The one definition of "local" every Portico client uses (P2-69; the server's Go mirror is P2-67's).
+ * The one definition of "local" every Portico client uses (the server's Go mirror is 's).
  *
  * - Real home ranges (RFC 1918, link-local, unique local IPv6) are `lan`; loopback is `loopback`.
  * - Overlay networks (the shared 100.64/10 range Tailscale uses, Tailscale's IPv6 range and

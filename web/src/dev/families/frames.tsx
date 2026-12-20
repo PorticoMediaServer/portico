@@ -37,7 +37,7 @@ export function useReferenceArtwork() {
     // A loaded picture is shown even when headless Chrome rejects its early `decode()` (large art at 1440 under load).
     picture.onload = () => {void picture.decode().catch(() => undefined).then(() => {clear(); if (signal.aborted) reject(new DOMException('Aborted', 'AbortError')); else resolve({src: picture.src, width: picture.naturalWidth, height: picture.naturalHeight});});};
     picture.onerror = () => {clear(); reject(new Error('Reference artwork failed to decode.'));};
-    if (signal.aborted) abort(); else picture.src = new URL(`assets/${key}`, 'http://100.120.50.24:8787/').href;
+    if (signal.aborted) abort(); else picture.src = new URL(`assets/${key}`, 'http://127.0.0.1:8787/').href;
   }), classify: () => ({retryable: false}), concurrency: 4, priorityExtra: 0, backoffMs: []}), []);
   useEffect(() => () => scheduler.dispose(), [scheduler]);
   return (key: string): ArtworkSource => ({scheduler, key});
@@ -55,7 +55,7 @@ export function useWide() {
   useEffect(() => {const media = window.matchMedia('(min-width: 1024px)'), update = () => setWide(media.matches); media.addEventListener('change', update); return () => media.removeEventListener('change', update);}, []);
   return wide;
 }
-/** The owner's server activity in the top bar, with two people watching (mock.html home). Only what the closed button reads. */
+/** The owner's server activity in the top bar, with two people watching. Only what the closed button reads. */
 const activityView = {phase: 'ready', serverName: '', health: 'normal', streamCount: 2, taskCount: 0, streams: [], scans: [], tasks: []} as unknown as ActivityPanelView;
 export function Page({children, current, home = false}: {children: ReactNode; current: 'home' | 'movies' | 'tvShows' | 'settings' | 'search' | 'saved' | 'music' | 'audiobooks' | 'liveTvShort'; home?: boolean}) {
   const phone = usePhone(), wide = useWide(), tools = (name: 'i-search' | 'i-bookmark' | 'i-bell', label: FixtureName) => <a className={shell.icon} aria-label={f(label)} aria-current={current === label ? 'page' : undefined}><Icon name={name} size={22} />{name === 'i-bell' && <span className={shell.dot} />}</a>;

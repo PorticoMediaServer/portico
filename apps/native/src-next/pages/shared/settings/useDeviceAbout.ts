@@ -18,7 +18,7 @@ export function useDeviceAbout({context, lifetime, runtime, openRoute}: Props) {
       if (caller.signal.aborted || !lifetime.current()) return;
       if (system.id !== lifetime.authority.serverId || typeof system.version !== 'string' || !system.version.trim()) throw new Error('native_settings_server_version_invalid');
       setServerVersion(system.version);
-      // O-159: the server's API version names both sides of any report (absent on a pre-release server).
+      // The server's API version names both sides of any report (absent on a pre-release server).
       const api = (system as {apiVersion?: unknown}).apiVersion;
       setServerApi(typeof api === 'string' && /^\d{1,6}\.\d{1,6}$/.test(api) ? api : undefined);
     }).catch(error => {if (!caller.signal.aborted && lifetime.current()) setVersionError(error);});

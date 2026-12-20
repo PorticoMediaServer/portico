@@ -128,7 +128,7 @@ export type NativeWatchFactoryPorts = Readonly<{
   beginVersions?: (capture: NativeWatchCapture) => NativeVersionsOpening | undefined;
   openDiscTitles?: (capture: NativeWatchCapture, dispatch: () => void, create: (opening: () => boolean) => NativeDiscTitlesController) => void;
   openMenu: (capture: NativeWatchCapture, actions: NativeWatchMenuActions, anchorRef?: React.RefObject<View | null>) => void;
-  /** One quiet confirmation (O-162: "Link copied"). */
+  /** One quiet confirmation ("Link copied"). */
   notice?: (message: string) => void;
   title: Pick<NativeTitleScreenProps, 'aboutLabel' | 'renderError' | 'renderPageError' | 'reportError' | 'navigate' | 'person' | 'genre' | 'owner' | 'openCollection' | 'serverName' | 'search'> & Readonly<{
     myList?: (entry: ContentEntry) => NativeTitleScreenProps['myList'];
@@ -436,7 +436,7 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
     } : undefined;
     ports.openMenu(captured, {fileInfo: accepted => fileInfo(captured, accepted), ...(onTitle ? {page: true} : {}), ...(discTitles ? {discTitles} : {}), ...(select ? {select: () => {if (current(captured)) select();}} : {}), ...(hasVersions ? {differentVersion: () => versions(captured)} : {}), ...(menuEntry ? {entry: menuEntry} : {}),
       ...(() => {
-        // O-162: Share and Copy link for this item on this server, from client-core's one builder (touch only).
+        // Share and Copy link for this item on this server, from client-core's one builder (touch only).
         const shared = ports.isTV ? [] : shareLinkActions(ports.shareScope?.(), 'item', {itemId: entry.id}, {notice: ports.notice, report: ports.title.reportError});
         const all = [...(extraActions ?? []), ...shared];
         return all.length ? {extraActions: all.map(action => ({...action, onSelect: () => {if (current(captured) && !('disabled' in action && action.disabled)) action.onSelect();}}))} : {};

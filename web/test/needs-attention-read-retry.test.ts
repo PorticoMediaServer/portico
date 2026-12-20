@@ -1,5 +1,5 @@
 /**
- * Unmatched items on the rebuilt server (definition area 4, rules 12 to 17): the list reads
+ * Unmatched items on the rebuilt server: the list reads
  * GET /v1/admin/libraries/{id}/unmatched, a failed read is retried at its own page, a list from
  * an api that was replaced never shows, and the owner's choices go to the rebuilt routes: Use
  * this match and Keep as is (PUT …/match), Look it up again (POST …/metadata/refresh).

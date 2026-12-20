@@ -9,9 +9,9 @@ import {StateActionButton} from './StateActionButton';
  * 40 glyph and 34 under it. Everything else keeps the component's own sizes. */
 export type StateViewProps = StateContentProps & Readonly<{variant?: 'inline' | 'centered' | 'panel' | 'search';
   iconMetrics?: Readonly<{size: number; glyphSize: number; marginBottom?: number}>;
-  /** Drawn above the title, such as states.html 17c's owner tag. */
+  /** Drawn above the title, such as c's owner tag. */
   kicker?: React.ReactNode;
-  /** states.html's phone pages: the actions stack full width, as StateLayout's phone stack does. */
+  /** 's phone pages: the actions stack full width, as StateLayout's phone stack does. */
   stackActions?: boolean}>;
 
 /** Small inline empty/error state. The surrounding page and its data remain caller-owned. */

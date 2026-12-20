@@ -133,7 +133,7 @@ export async function checkLiveChannelSpacing(page, origin, onCase = async () =>
   assert.equal(data.name.text, 'Northwind News'); assert.equal(data.number.text, '101');
   assert.equal(data.flag.text, 'Live');
   assert.deepEqual(data.facts, [{id: '0', role: 'supplement', text: 'Ends 4:30 PM'}]);
-  // Pinned mock.html's name / 12px spacer / number are distinct flex items,
+  // Pinned 's name / 12px spacer / number are distinct flex items,
   // separated by the channel row's 10px gap on each side of the spacer.
   assert.ok(Math.abs(data.number.box.x - data.name.box.right - (10 + 12 + 10)) < .1);
   assert.ok(Math.abs(data.flag.box.right - (data.card.right - 18)) < .1, 'the badge keeps its original trailing alignment');

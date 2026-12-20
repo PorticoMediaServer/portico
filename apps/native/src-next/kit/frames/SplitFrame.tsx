@@ -30,7 +30,7 @@ export type SplitFrameProps = Readonly<{
   testID?: string;
 }>;
 
-/** A page and a second pane on it (tablet-play 6 and 7, tablet 11b, desktop-live live-sheet, phone-guide g3, final3-tv-10):
+/** A page and a second pane on it (tablet-play 6 and 7, tablet 11b, desktop-live live-sheet, phone-guide g3):
  * the programme's details beside the guide, a rule beside the rules, Downloads' Rules beside the list. From tablet width
  * the pane is a raised column on the right edge and the page takes the rest, so the page stays usable; on a phone it is a
  * bottom sheet over the page; on TV the same column, with focus inside it. */
@@ -70,7 +70,7 @@ function PaneHeader({pane, sheet = false}: {pane: FramePane; sheet?: boolean}) {
 }
 
 /** The pane's foot: its buttons in one row at their own width; when they do not fit, they wrap to a second line, never
- * squeezing a label (owner, 18 Nov: a button label never shrinks or cuts). */
+ * squeezing a label (a button label never shrinks or cuts). */
 function PaneFoot({children}: {children: ReactNode}) {
   const theme = useTheme();
   return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space.sm}}>{children}</View>;

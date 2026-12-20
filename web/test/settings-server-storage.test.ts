@@ -18,7 +18,7 @@ test('what uses space lists the data folder\'s parts, then places outside it, ne
   assert.equal(dvr.bytes, undefined); assert.equal(dvr.problem, 'The folder cannot be read.');
 });
 
-// Keep generated files is cut (owner, 16 Nov): the page reads only what uses space, never the keeping route.
+// Keep generated files is cut: the page reads only what uses space, never the keeping route.
 test('one load serves every Storage row from the storage read alone', async () => {
   const paths: string[] = [];
   const api = {request: async <T>(path: string, method?: string): Promise<T> => {paths.push(`${method ?? 'GET'} ${path}`); return storage as T;}};

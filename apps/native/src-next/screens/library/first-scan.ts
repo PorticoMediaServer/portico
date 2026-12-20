@@ -2,7 +2,7 @@ import {LibraryManagementService, type LibraryManagementSnapshot} from '../../..
 import type {LibraryContentApi, ContentScope} from '../../../../../packages/client-core/src/library-content';
 import type {ViewerQueries} from '../../../../../packages/client-core/src/query/viewer-queries';
 
-/** states.html #15: "Titles appear here as they're found". Only the owner's complete one-job
+/**  #15: "Titles appear here as they're found". Only the owner's complete one-job
  * history, whose one job is this library's scan and is still queued or running, establishes a
  * first scan (the condition web's LibraryEmpty uses). */
 export function isFirstScan(snapshot: Pick<LibraryManagementSnapshot, 'selected' | 'jobs'>, libraryId: string): boolean {

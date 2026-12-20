@@ -51,7 +51,7 @@ for (const [name, args] of [['J-14 My List', {watchlist: true}], ['Watched', {wa
     const item = (id: string) => ({key: id, item: {kind: 'episode', id, libraryId: 'library', capabilities: {myList: true, watched: true}}});
     const result = await actions.personal({target: {mode: 'explicit', context: {}, items: [item('e1'), item('e2')], displayItems: []}} as never, args);
     assert.equal(result.updated, 2);
-    // Each picked title on its own route (definition 06 rule 41: the answer is title by title).
+    // Each picked title on its own route (the answer is title by title).
     const state = 'watchlist' in args ? {inList: true} : {watched: true};
     assert.deepEqual(bodies, [{path: '/v1/items/e1/state', body: state}, {path: '/v1/items/e2/state', body: state}]);
   });

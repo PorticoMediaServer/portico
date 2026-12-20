@@ -1,4 +1,4 @@
-/** The motion and effects tier, named as native's policy (P2-70): `reduced` is the accessibility
+/** The motion and effects tier, named as native's policy: `reduced` is the accessibility
  * setting, `lite` the performance tier for weak devices. Nothing detects lite yet; a build or host
  * opts in with `globalThis.__PORTICO_EFFECTS_TIER__ = 'lite'`, as on native. The root carries the
  * tier as `data-motion-tier`. Web's lite paths currently do what reduced does, but each consumer

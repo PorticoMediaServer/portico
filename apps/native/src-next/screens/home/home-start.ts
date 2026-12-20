@@ -75,7 +75,7 @@ export function resolveTVHomeStart(registry: StartRegistry, model: HomeStartMode
   const fallbacks = renderedFallbacks(registry, model) ?? (model.spotlightActions ? undefined : model.fallbacks);
   if (!fallbacks) return waiting;
   // Skeleton rows have no focus target, so the first real stop is Customize; landing there scrolls Home to the
-  // bottom (E-tv-02/03). Wait for the rows instead; the page owns the hold on Customize until they arrive.
+  // bottom (/03). Wait for the rows instead; the page owns the hold on Customize until they arrive.
   for (const regionId of model.deferredPending ? fallbacks.filter(id => id !== model.ids.customize) : fallbacks) {
     if (registry.config(regionId)?.enabled === false) continue;
     const address = registry.entryAddress(regionId);

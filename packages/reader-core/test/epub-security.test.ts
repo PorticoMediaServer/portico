@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {markupDeclarationsSafe} from '../src/epub/security.ts';
 
-// W1 F6 (16 Nov walk): every Project Gutenberg EPUB part starts with an XHTML 1.1 DOCTYPE, and the
+// Every Project Gutenberg EPUB part starts with an XHTML 1.1 DOCTYPE, and the
 // reader refused the whole book (Frankenstein would not open).
 test('a standard html or svg document type opens; entities and internal subsets never do', () => {
   const body = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>It was on a dreary night of November.</p></body></html>';

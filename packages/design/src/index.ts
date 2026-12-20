@@ -185,7 +185,7 @@ const handheldType = {
   display: type(34, 38, 700, -.026), title: type(26, 31, 700, -.023), heading: type(20, 25, 600, -.0175), subheading: type(17, 22, 600, -.012),
   body: type(15, 21, 400), bodyStrong: type(15, 21, 600), caption: type(13, 18, 400), captionStrong: type(13, 18, 600), micro: type(11, 14, 500, .018),
   label: type(12, 16, 600), lockup: type(46, 43.24, 800, -.045), lockupLong: type(42, 39.48, 800, -.045),
-  // The tablet frames' page titles (tablet.html 64 and 58), approved as handheld title steps (owner, 13 Nov).
+  // Tablet page titles (64 and 58 pt), used as handheld title steps.
   lockupLarge: type(64, 64, 800, -.045), lockupMedium: type(58, 59.16, 800, -.04),
   rowHeading: type(19, 'normal', 700, -.015), nav: type(15, 'normal', 600), cardTitle: type(13, 'normal', 600), cardSubtitle: type(12, 'normal', 400),
   wideTitle: type(16, 'normal', 700), meta: type(13, 'normal', 400), eyebrow: type(13, 'normal', 600), synopsis: type(14, 21, 400),
@@ -242,7 +242,7 @@ const handheldType = {
   stopBody: type(15, 23.25, 500), stopField: type(16, 'normal', 600), stopHelp: type(13.5, 'normal', 400),
   fieldValue: type(15, 'normal', 400), fieldPlaceholder: type(15, 'normal', 400), fieldLabel: type(13, 18, 600),
   /** The words typed in a search or find field (phone-app's search field, 15.5/500). `searchPageQuery` is the Search page's own
-   * field: the same on a phone, tablet.html `.sf .q` (26/700) on a tablet. */
+   * field: the same on a phone, 26/700 on a tablet. */
   searchQuery: type(15.5, 'normal', 500), searchPageQuery: type(15.5, 'normal', 500),
   accountTitle: type(30, 32.4, 800, -.035), accountLede: type(15, 22.5, 400), accountHint: type(13, 18, 600), accountEyebrow: type(13, 'normal', 700), identityTitle: type(25, 28, 800, -.03), identityBody: type(15, 22.5, 400), identityDialogTitle: type(48, 'normal', 800, -.035), moveNoticeTitle: type(26, 29.12, 800, -.03), accountQuiet: type(12.5, 18.75, 400), providerButton: type(16, 'normal', 700), passwordStrength: type(13, 18, 600), accountStep: type(13.5, 18, 600), accountLegal: type(12, 18, 400),
   // System rule 6 (design/ui-v1 system-rules.html): the roles a screen on a frame picks from. Row and section headings are `rowHeading`,
@@ -261,7 +261,7 @@ const handheldType = {
   playerTitle: type(16.5, 'normal', 800, -.015), playerSubtitle: type(13, 'normal', 600), playerTime: type(12, 'normal', 700), playerPill: type(13.5, 'normal', 700),
   playerSkip: type(8.5, 'normal', 800), playerPreviewTime: type(14, 'normal', 800), playerPrompt: type(15, 'normal', 700),
   // Round 8. The episode's name beside "S1 E2" (`playerSubtitle` is the number: regular and secondary; this is bold and
-  // primary), and the audio player's title block (phone-app 13, tablet-play 9, desktop-listen, tv 7).
+  // primary), and the audio player's title block across phone, tablet, desktop, and TV.
   playerSubtitleStrong: type(13, 'normal', 700), audioTitle: type(23, 28, 800, -.02), audioByline: type(16, 'normal', 600), audioDetail: type(13, 'normal', 500),
   // The Play on list's "Your devices" heading and the tablet Play on popover's title.
   playOnHeading: type(13, 'normal', 700),
@@ -321,7 +321,7 @@ export const typeScale: Readonly<Record<'desktop' | 'handheld' | 'tenFoot', Read
     homeLayoutTitle: type(26, 'normal', 600), homeLayoutDetail: type(19, 'normal', 500), homeLayoutAlwaysOn: type(20, 'normal', 400),
   },
 };
-/** R2: a tablet's own column (tablet.html, tablet-play.html), the same for `medium` and `expanded`. A tablet is not a
+/** R2: a tablet's own scale column, shared by `medium` and `expanded`. A tablet is not a
  * small desktop: its page title is 44, its row heading 21, its buttons 16. Where the pages give nothing it keeps the
  * phone's value; its video player is the desktop player's drawing, so those roles are the desktop's. */
 const tabletType: Readonly<Record<TypeRole, TypeStyle>> = {...handheldType,
@@ -334,7 +334,7 @@ const tabletType: Readonly<Record<TypeRole, TypeStyle>> = {...handheldType,
   playerTitle: typeScale.desktop.playerTitle, playerSubtitle: typeScale.desktop.playerSubtitle, playerSubtitleStrong: typeScale.desktop.playerSubtitleStrong,
   playerTime: typeScale.desktop.playerTime, playerPreviewTime: typeScale.desktop.playerPreviewTime, playerPrompt: typeScale.desktop.playerPrompt,
   audioTitle: type(32, 36, 800, -.03), audioByline: type(16, 'normal', 400), audioDetail: type(14, 'normal', 400),
-  /** The opened episode's name beside its still (tablet.html f7 `.epd h3`, 34/800). */
+  /** The opened episode's name beside its still on tablet (34/800). */
   episodePlateTitle: type(34, 34, 800, -.04),
   searchPageQuery: type(26, 'normal', 700, -.02),
 };
@@ -380,7 +380,7 @@ export const platformRadii = {
   tv: {artwork: 14, heroButton: 14, chip: 14, tag: 8, panel: 24},
 } as const;
 
-/** motion.html#1 is binding over the older kit's timings and easing. */
+/** Shared motion table (takes precedence over legacy timings and easing). */
 export const motion = {quick: 120, standard: 180, hover: 260, slow: 320, morph: 420, hero: 900} as const;
 export const easings = {out: 'cubic-bezier(.2, .8, .2, 1)', in: 'cubic-bezier(.4, 0, 1, 1)', inOut: 'cubic-bezier(.4, 0, .2, 1)', linear: 'linear'} as const;
 export const springs = {
@@ -399,7 +399,7 @@ export function springPosition(c: Spring, seconds: number, velocity = 0): number
   const r1 = -w * (z - Math.sqrt(z * z - 1)), r2 = -w * (z + Math.sqrt(z * z - 1)), c2 = (velocity + r1) / (r2 - r1);
   return 1 + (-1 - c2) * Math.exp(r1 * seconds) + c2 * Math.exp(r2 * seconds);
 }
-/** Same 0.002 rest threshold and 33 samples as motion.html:3308–3323. */
+/** Spring sampling with a 0.002 rest threshold across 33 evenly spaced samples. */
 export function springTiming(c: Spring): Readonly<{durationMs: number; css: string}> {
   let last = 0;
   for (let ms = 0; ms < 3000; ms++) if (Math.abs(springPosition(c, ms / 1000) - 1) >= .002) last = ms;

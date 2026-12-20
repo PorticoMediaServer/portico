@@ -48,7 +48,7 @@ export function useTVAudioPlayer({occupant, queue, width, height, onAction, onAd
   // Right names a queue containing a real readable native focus stop.
   const queueRegion = queue && nowPlayingQueueRows(queue).some(row => !row.current) ? `${id}.queue` : undefined;
   const liveFavourite = song && listeningSongFavorite(song.token, song.pending);
-  // BUG-062: once Favorite is admitted for this queue run, keep its button mounted in a neutral disabled
+  // Once Favorite is admitted for this queue run, keep its button mounted in a neutral disabled
   // state while the next track's detail loads so the actions row never collapses or drops focus.
   const queueId = queue?.queue.id;
   const admittedFavoriteQueue = useRef<string | undefined>(undefined);

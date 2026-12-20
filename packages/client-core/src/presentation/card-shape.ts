@@ -3,10 +3,10 @@ import type {ContentEntryKind} from '../library-content.ts';
 export type CardShape = 'poster' | 'square' | 'landscape' | 'circle';
 
 /**
- * Where a card is drawn. Justin's rule (Audit Decisions, "Card shapes"):
+ * Where a card is drawn.:
  * - `shelf` / `grid`: Home rows, library grids, search, Saved, related rows.
  *   Movies, TV and anime are posters, episodes included; music and audiobooks are square
- *   (audiobook covers are square: Justin, 2 Oct 2026).
+ *   (audiobook covers are square).
  * - `showWorkspace`: the episode list inside a TV or anime show's own page — the
  *   only place an episode is landscape.
  * - `detailExtras`: trailers and extras on a detail page (video clips, landscape).
@@ -28,7 +28,7 @@ export function shapeFor(kind: ContentEntryKind, context: ShapeContext = 'shelf'
   if (kind === 'extra') return context === 'detailExtras' || context === 'showWorkspace' ? 'landscape' : 'poster';
   if (kind === 'artist') return context === 'hero' ? 'circle' : 'square';
   // A book or comic series is drawn with book covers, 2:3 like every reading card; the square
-  // series is the audiobook's (the lead's ruling, 13 Nov).
+  // series is the audiobook's.
   if (kind === 'book_series' && (family === 'book' || family === 'comic')) return 'poster';
   if (musicKinds.has(kind) || bookKinds.has(kind)) return 'square';
   if (personKinds.has(kind)) return 'circle';

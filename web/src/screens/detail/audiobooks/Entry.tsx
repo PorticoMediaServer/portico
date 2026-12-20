@@ -171,7 +171,7 @@ function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: 
   const label = book ? resume ? progress?.chapter ? t('title.resumeChapter', {chapter: t('next.kit.chapter', {number: progress.chapter.number})}) : t('entry.resume') : t('entry.play') : t('next.browse.resume', {title: primaryBook?.title ?? ''});
   const cover = entity.posterUrl ?? rows?.entries[0]?.posterUrl;
   const open = (entry: ContentEntry) => run(() => binding.open(page, entry));
-  // The book, author or series on the title frame (desktop-listen book; phone-app 14): the cover (a circle for an author), the
+  // The book, author or series on the title frame (desktop-listen book): the cover (a circle for an author), the
   // series as the kicker, the author and narrators leading the facts, Resume chapter with the played line and Start over,
   // Finished, My List and More; the chapters or books are the panel, About this book the side.
   const title = entity.displayTitle ?? entity.title;

@@ -19,7 +19,7 @@ const ICONS: Readonly<Record<string, IconName>> = {show: 'i-tv', episode: 'i-tv'
 type Finder = Readonly<{entry: UnmatchedEntry; mode: 'search' | 'id'}>;
 
 /**
- * owner-metadata frames 2-4, on the rebuilt server (area 4 rules 12 to 17): the titles Portico
+ * owner-metadata frames 2-4, on the rebuilt server: the titles Portico
  * could not match with confidence, each with why and up to three closest matches. The owner can
  * use one, search by hand, enter an ID, look it up again, or keep it as it is.
  */

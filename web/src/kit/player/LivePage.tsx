@@ -9,7 +9,7 @@ import styles from './live-page.module.css';
 const t = defaultI18n.t;
 const time = (ms: number) => new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {hour: 'numeric', minute: '2-digit', timeZone: defaultI18n.region.timeZone ?? undefined}).format(ms);
 
-/** Under an upright live picture: the channel's page (phone-player 1c and 1e, phone-app 11; the owner's 18 Nov ruling that
+/** Under an upright live picture: the channel's page (phone-player 1c and 1e; the owner's 18 Nov ruling that
  * the strip names nothing and the page below names the channel and programme). The channel's mark, name, number and Live;
  * what is on; its times and what follows; Guide and Record. The native kit draws the same page. */
 export function LivePage({port, reportError}: Readonly<{port: LiveChromePort; reportError: (error: unknown) => void}>) {

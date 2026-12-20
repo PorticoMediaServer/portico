@@ -9,7 +9,7 @@
 .reportReply { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--color-text) 6%, transparent); }
 .reportReply p { margin: 0 0 6px; font-size: var(--type-body-size); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .reportReply footer { font-size: var(--type-caption-size); color: var(--color-text-tertiary); }
-/* phone-app 21: the phone page — its bar, one view row, and a section per audience. */
+/* The phone page — its bar, one view row, and a section per audience. */
 .phonePage { padding: 0 0 96px; }
 .markAll[data-variant=text] { color: var(--color-accent-strong); }
 .markAll[data-variant=text]:disabled { color: var(--color-text-tertiary); }

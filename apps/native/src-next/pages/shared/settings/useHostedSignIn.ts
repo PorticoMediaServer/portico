@@ -22,7 +22,7 @@ export function useHostedSignIn({kind, context, lifetime, runtime}: Pick<NativeS
   const theme = useTheme(), navigation = useSyncExternalStore(context.navigation.subscribe, context.navigation.getSnapshot);
   const retirement = runtime.retirementSignal;
   const [opening, setOpening] = useState<Opening>(), openingRef = useRef<Opening | undefined>(undefined);
-  // A Google- or Apple-only account (Justin, 1 Nov): Add a password waits behind More sign-in options.
+  // A Google- or Apple-only account: Add a password waits behind More sign-in options.
   const [moreSignIn, setMoreSignIn] = useState(false);
   // Add a password and Two-step's "Set a password" open the hosted reset page after one plain line (#3392).
   const [resetAsk, setResetAsk] = useState(false);

@@ -7,7 +7,7 @@ import {nativeDeviceSettings} from '../../../platform/device-settings';
 import type {NativeSettingsPanelDeps} from '../../../screens/settings-live/settings-panel-deps';
 
 /**
- * Settings › This device › Advanced › Connection (account-device.json; P2-69). Status is the
+ * Settings › This device › Advanced › Connection (account-device.json). Status is the
  * route in use: secure by its scheme, at home by the server's own answer for it.
  */
 const noSnapshot = (): RouteSnapshot | undefined => undefined;

@@ -86,7 +86,7 @@ export function AllResultsRow({result, binding, selection, excluded, size, onSee
     {(more || entries.length > cap) && <Button variant="text" size="small" onClick={onSeeAll}><span className={styles.seeAll}>{t('web.search.seeAll')}<Icon name="i-right" size={18} /></span></Button>}
   </>;
   if (!rendered) return null;
-  // final3-mobileweb-02, phone-app 8: on a phone a group of titles is its first results as rows, not a shelf; See all opens
+  // final3-mobileweb-02,: on a phone a group of titles is its first results as rows, not a shelf; See all opens
   // the group (songs are rows already). People, artists and channels keep their own shelves.
   if (viewport > 0 && viewport < 600 && !['people', 'artists', 'live-tv'].includes(result.id)) {
     const shown = entries.slice(0, Math.min(cap, 4));

@@ -48,7 +48,7 @@ export function LibrarySwitcher({libraries, value, onValueChange, open: controll
 export type LibraryMenuProps = Readonly<{
   /** Each row is drawn only when the surface has a real port for it. */
   read?: boolean; onSaveView?: () => void; onMarkAll?: () => void; onEditPins?: () => void;
-  /** O-161: copy this library's shareable address. */
+  /** Copy this library's shareable address. */
   onCopyLink?: () => void;
   viewSummary?: ReactNode; countSummary?: ReactNode; ownerMark?: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void;
   owner: boolean;

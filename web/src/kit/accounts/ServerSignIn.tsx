@@ -45,7 +45,7 @@ export function LocalServerSignIn({serverName, initialUsername = '', remembered 
     </AuthLinks>
   </AuthStage>;
 }
-/** `moving`: a move to Portico Accounts is on and this browser hasn't moved yet. P2-66: the move is
+/** `moving`: a move to Portico Accounts is on and this browser hasn't moved yet.: the move is
  * stated first, then the old sign-in is offered with `moveDays` (the server's own remaining days;
  * not offered when the server gives no end), then the owner's move code. */
 export function PorticoServerSignIn({serverName, busy, error, moving = false, moveDays, plainHttp = false, onSecure, onContinue, onRecovery, onOldPassword, onMoveCode}: {

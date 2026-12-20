@@ -9,7 +9,7 @@ import type {NativePlayOn, PlayOnSnapshot} from '../platform/play-on/controller'
 
 const none = () => () => {};
 
-/** The top bar's Play on state. Owner's ruling (13 Nov): on a phone or tablet signed in to a server it always shows where
+/** The top bar's Play on state. (13 Nov): on a phone or tablet signed in to a server it always shows where
  * the mock-up draws it (Home and title pages); the sheet always offers This device and Link a TV, and the Google Cast
  * row only where the server offers Cast (rule 38). `device` is where it plays, when one is chosen or playing. */
 export function playOnButtonState(state: PlayOnSnapshot | undefined): Readonly<{visible: boolean; device?: string}> {
@@ -21,7 +21,7 @@ export function playOnButtonState(state: PlayOnSnapshot | undefined): Readonly<{
 }
 
 /**
- * The one Play on button of the phone and tablet top bars (phone-app 1 to 3, phone-detail; `.ib` on Home, the round
+ * The one Play on button of the phone and tablet top bars (phone-detail; `.ib` on Home, the round
  * glass button over a page's art). It opens the one Play on sheet; while a device is chosen or playing it turns the
  * accent colour and says where (phone-player 7, `.gr.on-tv`).
  */

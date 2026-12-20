@@ -35,7 +35,7 @@ export function ServicesServerDirectory({header, servers, offline, connecting = 
   onRefresh: () => void;
   onDifferentAccount: () => void;
   onLocal: () => void;
-  /** The row's ⋯ menu (P2-66 D-3): Remove for its owner, Leave for anyone else. */
+  /** The row's ⋯ menu (D-3): Remove for its owner, Leave for anyone else. */
   onRemove?: (id: string) => void;
 }) {
   const owned = servers.some(server => server.ownedByMe);

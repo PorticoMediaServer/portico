@@ -15,7 +15,7 @@ type ScenarioState = 'default' | 'hover' | 'focus' | 'pressed' | 'new' | 'watche
 const needsInteractionMargin = (kind: FamilyKind, state: ScenarioState) => kind !== 'not-interested' && ['hover', 'focus', 'pressed', 'next', 'expanded', 'selection-entry', 'selected', 'selecting', 'hold'].includes(state);
 const t = (key: MessageId | CardsFixtureId, values?: Parameters<typeof defaultI18n.t>[1]): string => isCardsFixtureId(key) ? cardsFixtureText(key) : defaultI18n.t(key, values);
 const fact = (id: string, text: string, role: FactPart['role'] = 'supplement'): FactPart => ({id, text, role});
-const asset = (name: string) => `http://100.120.50.24:8787/assets/${name}`;
+const asset = (name: string) => `http://127.0.0.1:8787/assets/${name}`;
 const paths = {poster: 'pool/movies/barbie.jpg', long: 'pool/movies/the-lord-of-the-rings-the-fellowship-of-the-ring.jpg', backdrop: 'bd-tlou.jpg', album: 'sq-afterhours.jpg', book: 'sq-martian.jpg', read: 'read/covers/great-gatsby.jpg', magazine: 'read/magazines/strand-1891-07.jpg', paper: 'read/newspapers/nyt-1918-10-21.jpg', collection: 'bd-toystory.jpg'} as const;
 
 export type CardsProofSource = Readonly<{artwork: ArtworkSource; ambient: AmbientArtSource; model: CardContent; location?: FactPart; remaining?: FactPart; onNavigate: () => void; onPlay: () => void}>;

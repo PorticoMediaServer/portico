@@ -34,7 +34,7 @@ export function nativeGuideElapsedWidth(left: number, width: number, nowX: numbe
 /** The visible guide rows as a half-open range [first, last): the same convention the initial
  * range ({first: 0, last: 12}), revealTVCell (`index >= last` is off screen) and the guide store
  * viewport (`lastRow: index + 1`) use. Viewability reports the rows it shows, so the end is the
- * last shown row plus one (E-tv-38: an inclusive end made the bottom row read as off screen, and
+ * last shown row plus one (an inclusive end made the bottom row read as off screen, and
  * each focus there re-scrolled the guide). */
 export function visibleGuideRows(indices: readonly number[]): Readonly<{first: number; last: number}> | undefined {
   if (!indices.length) return undefined;

@@ -13,7 +13,7 @@ registerHooks({load(url, context, next) {
 const {ServerIdentityFailure} = await import('../src/kit/accounts/ServerIdentityFailure.tsx');
 const noop = () => {}, forget = async () => {};
 
-// server-identity.html 6b and 1a: a full-page state (states.html), not a fixed-height card.
+// server-identity.html 6b and 1a: a full-page state, not a fixed-height card.
 test('a saved server that changed draws the full-page state with its three ways out', () => {
   const markup = renderToStaticMarkup(createElement(ServerIdentityFailure, {serverName: 'Portico demo', failure: 'local-changed', onRetry: noop, onChooseServer: noop, onForget: forget}));
   assert.match(markup, /class="layout page"/);

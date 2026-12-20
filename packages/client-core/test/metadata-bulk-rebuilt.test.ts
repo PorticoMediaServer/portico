@@ -4,7 +4,7 @@ import {readBulkMetadataPreview, saveBulkMetadata} from '../src/metadata-bulk-re
 import {validateBulkReceipt} from '../src/metadata-bulk.ts';
 import {rebuiltMetadata} from './fixtures/rebuilt-metadata.ts';
 
-// Definition 04 rules 27 to 30: titles of one kind edited together; what they share and what is Mixed; a list gains
+// Titles of one kind edited together; what they share and what is Mixed; a list gains
 // and loses entries; each title saved or not, with why, and Try again for those.
 const targets = ['a', 'b'].map(id => ({kind: 'item' as const, contentKind: 'movie', id, libraryId: 'lib'}));
 const api = (fake: ReturnType<typeof rebuiltMetadata>) => ({async request<T>(path: string, method?: string, body?: unknown): Promise<T> {

@@ -22,7 +22,7 @@ const settingsRoute: keyof Routes = 'PATCH /v1/preferences';
 const settings = {kind: 'settings' as OutboxKind, method: 'PATCH', parts: settingsRoute.slice(settingsRoute.indexOf(' ') + 1).split('/')};
 const nextRoutes = (kind: OutboxKind, names: readonly (keyof Routes)[]) => names.map(route => ({kind, method: route.slice(0, route.indexOf(' ')), parts: route.slice(route.indexOf(' ') + 1).split('/')}));
 const downloadRoutes = nextRoutes('download', ['POST /v1/downloads', 'DELETE /v1/downloads/{id}', 'DELETE /v1/downloads/{id}/items/{itemId}']);
-/** Playlists, collections and saved views: made, renamed, removed, and titles added, moved and removed (area 6 rule 43). */
+/** Playlists, collections and saved views: made, renamed, removed, and titles added, moved and removed. */
 const listRoutes = nextRoutes('list', ['POST /v1/lists', 'PATCH /v1/lists/{id}', 'DELETE /v1/lists/{id}', 'POST /v1/lists/{id}/entries',
   'PATCH /v1/lists/{id}/entries/{entryId}', 'DELETE /v1/lists/{id}/entries/{entryId}']);
 const playRouteName: keyof Routes = 'POST /v1/items/state:batch';

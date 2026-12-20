@@ -4,7 +4,7 @@ import {homeDocument} from '../src/home.ts';
 import {homeEntryCapabilities} from '../src/home-selection.ts';
 import {entryActions} from '../src/presentation/entry-actions.ts';
 
-// TV-web walk (16 Nov): on the rebuilt server, which sends no per-card grants, a Home card's options offered only Select.
+// On the rebuilt server, which sends no per-card grants, a Home card's options offered only Select.
 const state = (extra = {}) => ({watched: false, playCount: 0, favorite: false, inList: false, notInterested: false, ...extra});
 const item = (id: string, kind: string, extra = {}) => ({id, kind, title: id, libraryId: 'L', addedAt: '', images: {}, state: state(), ...extra});
 const ids = (entry: never) => entryActions(homeEntryCapabilities(entry, {platform: 'web', playbackAvailable: true, queueAvailable: true})).flatMap(group => group.actions.map(action => action.id));

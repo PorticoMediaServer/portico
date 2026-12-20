@@ -121,7 +121,7 @@ function BoundServers({who, onEmpty}: {who: Account; onEmpty: () => void}) {
     let flow: ServicesDirectoryFlow<Admitted> | undefined;
     // A server just joined opens straight away (the person asked for it), here, in place.
     const opening = new URLSearchParams(location.search).get('open');
-    // O-161: a shared link for a server this browser has not joined opens it here, if this account can.
+    // A shared link for a server this browser has not joined opens it here, if this account can.
     const linked = new URLSearchParams(location.search).get('link');
 
     setError(undefined);
@@ -242,7 +242,7 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
   }
   const checked = clock - state.checkedAt < 45000 ? t('services.directory.justNow') : servicesRelativeTime(defaultI18n, new Date(state.checkedAt).toISOString(), clock);
   // The exact claim this row showed and one operation id, captured when the dialog opens; a retry
-  // of this dialog sends both again, unchanged (P2-66 D-3).
+  // of this dialog sends both again, unchanged (D-3).
   const startRemoval = (item: DirectoryItem) => {setRemoveFailure(undefined); setRemoving(Object.freeze({server: item}));};
   const remove = async (removal: Removal) => {
     const {server} = removal;

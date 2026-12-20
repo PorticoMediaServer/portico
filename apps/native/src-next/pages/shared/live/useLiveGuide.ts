@@ -157,7 +157,7 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const opener = useRef<View | null>(null), selectedOpener = useRef<View | null>(null);
   const list = useRef<VirtualizedList<number>>(null), visible = useRef({first: 0, last: 12});
   const guideOffset = useRef(0);
-  // motion.html 2.13: the guide refetches in place (old programmes stay) while the sources re-read.
+  // The guide refetches in place (old programmes stay) while the sources re-read.
   const pull = usePullRefresh(() => {guide.invalidate(); return controller.loadSources();}, runtime.reportError);
   const halfHour = theme.isTV ? 240 : phoneChrome ? 90 : theme.width < 1024 ? 90 : 120;
   const channelWidth = theme.isTV ? 320 : tabletMedium ? 60 : compact ? 60 : 192;

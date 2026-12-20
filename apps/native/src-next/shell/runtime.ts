@@ -39,7 +39,7 @@ export type NativeShellSnapshot = Readonly<{
   homeVisible: boolean;
   mediaExpanded: boolean;
   libraries: readonly Library[];
-  /** The library directory did not answer: unknown, never empty (P2-61 HOME-RESILIENCE). */
+  /** The library directory did not answer: unknown, never empty (HOME-RESILIENCE). */
   librariesUnavailable?: boolean;
   hasLiveTV: boolean;
   profile: ProfileOption;
@@ -142,7 +142,7 @@ export interface NativeShellRuntime {
   /** Destinations name their own copy context; Home stays the default. */
   error: (error: unknown, retry: () => void, context?: ErrorContext) => StateViewProps;
   reportError: (error: unknown) => void;
-  /** One quiet confirmation, such as "Link copied" (O-162). */
+  /** One quiet confirmation, such as "Link copied". */
   notice?: (message: string) => void;
   /** Explicit consent only, scoped to the still-current original startup refusal. */
   reportPlaybackProblem?: (consent: Readonly<{signal: AbortSignal; current: () => boolean}>) => Promise<void>;

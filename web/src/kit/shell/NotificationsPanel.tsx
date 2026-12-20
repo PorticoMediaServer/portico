@@ -16,7 +16,7 @@ export function NotificationsPanelState({children}: {children: ReactNode}) {
 export function NotificationsPanel({snapshot, onAudience, onView, onReadAll, onMore, children, footer, pages = true, header = true}: {
   snapshot: InboxSnapshot; onAudience: (value: NotificationAudience) => void; onView: (value: InboxView) => void;
   onReadAll: () => void; onMore: () => void; children: ReactNode; footer?: ReactNode; pages?: boolean;
-  /** False where a bar already says "Notifications · Mark all read" (a phone's page in the Settings sheet, phone-app 21). */
+  /** False where a bar already says "Notifications · Mark all read" (a phone's page in the Settings sheet). */
   header?: boolean;
 }) {
   // A page lets the feed flow with the document; the bell's panel scrolls inside the window, its footer kept in view.

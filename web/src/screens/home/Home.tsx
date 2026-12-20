@@ -73,7 +73,7 @@ export type HomeEffects = Readonly<{
 export type HomeBindings = Readonly<{/** One quiet line above the rows, such as libraries that did not load. */notice?: ReactNode; service: HomeService; displayDocument?: FreshDocument; artwork: ShellArtwork; effects: HomeEffects; selection: HomeSelection; time: TimeEnvironment; reducedMotion: boolean; appearance?: ScreenAppearance; serverName?: string; customization?: HomeCustomizationBindings; musicMixes?: MusicMixesBinding; musicMixesMore?: ReactNode}>;
 type HomePresentation = Pick<HomeBindings, 'artwork' | 'effects' | 'selection' | 'time' | 'reducedMotion' | 'appearance'>;
 const pageSubscribe = (listener: () => void) => subscribePageVisibility(listener);
-/** The frame draws a long hero title at the long lockup size; no shorter drawn rule decides it (mock.html#home). */
+/** The frame draws a long hero title at the long lockup size; no shorter drawn rule decides it. */
 export {HomeHeroArtwork, type HeroArtworkSlide, type HeroArtworkContext} from './HeroArtwork';
 
 function useVisible() {
@@ -300,7 +300,7 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
   const i18n = useI18n() ?? defaultI18n, t = i18n.t;
   const phone = platform !== 'desktop';
   // The On now row's drawn trailing link is "Guide", not "See all", and it stays visible
-  // beside the heading instead of waiting for the row's hover (mock.html#home).
+  // beside the heading instead of waiting for the row's hover.
   const guide = !phone && row.seeAll?.type === 'guide';
   const rawHeading = serverTextLabel(i18n, row.titleText, row.title);
   const heading = row.id === 'continue_books' && rawHeading === 'Continue your books' ? 'Continue Your Books' : rawHeading;
@@ -358,11 +358,11 @@ function VisibleCard({entry, row, rowIndex, index, layout, artwork, effects, sel
   const ordinary = homeCardModel(wide ? resume : entry, wide, {t, locale});
   const model = square ? homeContinuationCard(row.id, ordinary, homeCardModel(homeContinuationSource(entry, resume), true, {t, locale})) : ordinary, continuing = model !== ordinary;
   const source = wide ? entry.backdropUrl ?? entry.posterUrl : entry.posterUrl;
-  // The drawn ranked card carries the number and the title only (mock.html#home).
+  // The drawn ranked card carries the number and the title only.
   const ranked = row.id === 'community_watching' && !!row.period;
   const props = {model: ranked ? {...model, caption: []} : model, visible: interest.visible, arrivalDurationMs: 240, watched: entry.watched, isNew: entry.new, style: {width: '100%'},
     artwork: artwork.foreground(source, width * artworkDpr(), wide ? 16 / 9 : square ? 1 : 2 / 3, {order: rowIndex * 1000 + index, group: row.id}),
-    // FX-S1: a title without artwork draws the generated cover with its title (mock.html "No artwork",
+    // FX-S1: a title without artwork draws the generated cover with its title (
     // as browse cards and the native W-1 cover do), never a bare initial.
     fallback: <GeneratedCover title={coverTitle(entry)} glyph={Array.from(coverTitle(entry).trim())[0] ?? ''} tint={generatedCoverTint(coverTitle(entry))} />,
     onNavigate: () => effects.openEntry(entry),
@@ -402,7 +402,7 @@ function VisibleBookCard({entry, row, rowIndex, index, artwork, effects, selecti
     onPointerLeave={event => { if (event.pointerType === 'mouse') onHeroHoverLeave?.(entry.id); }}>{facts.reading ? <ReadResumeCard {...card} kind={facts.shape === 'audiobook' ? 'book' : facts.shape} /> : <ResumeCard {...card} />}</div>;
 }
 
-/** An On now card says one thing under the programme: when it ends (mock.html On now, "Ends 4:30 PM"). The rest of the
+/** An On now card says one thing under the programme: when it ends ("Ends 4:30 PM"). The rest of the
  * programme's facts belong to the guide; on a card this narrow they were cut to "2:15 to 2:4…", "TV…". */
 function onNowFacts(endMs: number | undefined, time: TimeEnvironment, t: I18n['t']): readonly FactPart[] {
   const end = endMs === undefined ? undefined : wallClockText(endMs, time);

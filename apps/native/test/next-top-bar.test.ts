@@ -64,7 +64,7 @@ test('the bar surface draws the blur first and the .82 ink tint above it, with o
   assert.equal(flat(surface.props.style).borderBottomWidth, 1);
 });
 
-// 12 Nov + UX-27: the Home header's gradient is an unpadded full-bleed multi-stop scrim so the
+// 12 Nov +: the Home header's gradient is an unpadded full-bleed multi-stop scrim so the
 // wordmark and controls stay legible even over pure-white hero artwork, optionally extending below the bar.
 test('the bar scrim covers the whole bar with a rich multi-stop gradient and supports extending below the bar', async () => {
   const {module, render} = await topBar();

@@ -56,8 +56,8 @@ export function WatchStartFailure({failure, authority, context, reportError}: {f
   </div>;
 }
 
-/** O-159 and J-17: a start that ended before it could play, drawn inside the player (states.html
- * f8): the title's picture, frozen and dimmed, the plain reason, Try again and Back. The deadline
+/** A playback start that ended before it could play, drawn inside the player:
+ * the title's picture, frozen and dimmed, the plain reason, Try again and Back. The deadline
  * case keeps its own words; a refused start names what failed through the playback vocabulary. */
 export function WatchStartTimedOut({timedOut, reportError}: {timedOut: WebPlaybackStartTimedOut; reportError: (error: unknown) => void}) {
   const root = useRef<HTMLDivElement>(null), restore = useRef<HTMLElement | null>(null);

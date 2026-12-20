@@ -1,5 +1,5 @@
 /**
- * One cache of server documents per signed-in viewer on one server (CLIENT-DATA-REVIEW §5).
+ * One cache of server documents per signed-in viewer on one server.
  *
  * Screens read through keyed queries instead of building a service of their own: the same
  * document is read once however many owners ask for it, is kept after its screen closes, and is
@@ -8,7 +8,7 @@
  * timer and never because the person came back to it. A read that is answered while the person is
  * pressing waits for a pause before it changes the screen, and a failed read keeps what is shown.
  *
- * Privacy: the cache belongs to one viewer scope. `dispose()` aborts every request it started,
+ * Privacy: the cache belongs to one viewer scope. `dispose` aborts every request it started,
  * empties the cache, and makes every later answer an error before it can be stored, so nothing one
  * profile read can reach another. The shell disposes it whenever the server, account, profile,
  * role or privacy fence changes, and builds a new one.

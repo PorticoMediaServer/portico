@@ -128,7 +128,7 @@ function ListeningRow() {
     renderItem={(item, context) => <SquareCard {...card(context)} width={width} title={item.title} caption={[{id: 'by', text: item.by, role: 'identity'}]} artwork={item.art} progress={item.progress} onNavigate={none}/>}/>;
 }
 
-/** The hero follows the focused card (final3-tv-01): an episode's number and name are the kicker over the show's title; its facts,
+/** The hero follows the focused card: an episode's number and name are the kicker over the show's title; its facts,
  * then the progress and the time left. */
 const heroFacts: Readonly<Record<string, LibraryFramesFixtureId>> = {tlou: 'next.libraryFrames.fixture.tlouHeroFacts', 'inside-out': 'next.libraryFrames.fixture.insideOutHeroFacts',
   rick: 'next.libraryFrames.fixture.rickHeroFacts', spirited: 'next.libraryFrames.fixture.spiritedHeroFacts'};
@@ -150,7 +150,7 @@ function BrowseHome() {
       <ListeningRow/>
       <PosterRow title={l('next.libraryFrames.fixture.popular')} start={8}/>
     </BrowseFrame>
-    {/* The shell's own wordmark bar over the hero on a phone (phone-app 1): wordmark, Play on and the avatar with its dot. */}
+    {/* The shell's own wordmark bar over the hero on a phone: wordmark, Play on and the avatar with its dot. */}
     {form === 'phone' && <PhoneHomeHeader profile={{id: 'gallery', name: f('profileInitial'), initial: f('profileInitial'), color: 'blue'}} unread avatarRef={profileRef} onProfile={none} viewerRole="member"
       castControl={<Button variant="icon" iconOnly icon="i-cast" accessibilityLabel={f('playOn')} onPress={none}/>}/>}
   </>;

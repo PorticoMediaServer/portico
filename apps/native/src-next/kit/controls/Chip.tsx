@@ -33,7 +33,7 @@ export const Chip = forwardRef<View, ChipProps>(function Chip({
   const theme = useTheme();
   const geometry = chipGeometry(variant, theme.column);
   // A quick chip is filled like the toolbar's other chips on a phone and TV (phone-app `.phone .chip`, tv.html `.tv .chip`);
-  // a tablet, upright or on its side (the `web` column), draws it as an outlined pill (tablet.html and desktop-browse `.qt`).
+  // a tablet, upright or on its side (the `web` column), draws it as an outlined pill (-browse `.qt`).
   const tabletQuick = variant === 'quick' && !theme.isTV && theme.platform !== 'phone';
   const isFacet = variant === 'facet' || variant === 'pill' || tabletQuick;
   const applied = variant === 'applied';

@@ -13,7 +13,7 @@ import {defaultI18n} from '../../../packages/i18n/src';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
 /** TV Search r46: the drawn frames are tv.html#f5 (.sfield/.kb/.voice/.sres/.top-r/.meta/.trk)
- * and states.html#f18 (.sres h2/.lead/h3/.genres/.gtl). These pin the declared paint and
+ * and (.sres h2/.lead/h3/.genres/.gtl). These pin the declared paint and
  * geometry the native stylesheet hands to the renderer, and the tv-focus.html rules
  * F-SEARCH-1/3/4/27/28/31/42 this screen owns. */
 type Element = {type: any; props: Record<string, any>};
@@ -170,7 +170,7 @@ test('the drawn empty page is states.html#f18 and its genre tiles keep the drawn
   assert.deepEqual(body, {...theme.type.intro, color: colors.textSecondary, marginBottom: 44});
   const browse = style(textNode(tree, defaultI18n.t('next.search.browseInstead'))!.props.style);
   assert.deepEqual(browse, {...theme.type.rowHeading, color: colors.text, marginBottom: 22});
-  // states.html#f18's .sres ends at --safe-r, so its two drawn columns are (1140 - 96 - 26) / 2 and keep the producer's order.
+  // sres ends at --safe-r, so its two drawn columns are (1140 - 96 - 26) / 2 and keep the producer's order.
   // The harness evaluates each screen module once, so the drawn tile is identified by its compiled component.
   const tiles = elements(tree).filter(node => typeof node.type === 'function' && node.type.name === 'TVSearchGenre');
   assert.equal(typeof TVSearchGenre, 'function');

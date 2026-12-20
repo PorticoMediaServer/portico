@@ -12,11 +12,11 @@ import styles from './newframes.module.css';
 
 export type SearchNone = Readonly<{title: string; body?: string; action?: ReactNode}>;
 export type SearchFrameProps = Readonly<{
-  /** Phone width, before anything is typed (phone-app 7). Wider, the shell's Search is the page's name. */
+  /** Phone width, before anything is typed. Wider, the shell's Search is the page's name. */
   title?: string;
   /** The search field: the kit `TextField` (`variant="large-search"` from 600, `"search"` at phone width). */
   field: ReactNode;
-  /** Phone width, while there is text: Cancel beside the field (phone-app 8). */
+  /** Phone width, while there is text: Cancel beside the field. */
   cancel?: ReactNode;
   /** The scope chips with their counts, on one line that scrolls sideways at phone width and wraps wider. */
   scopes?: ReactNode;
@@ -28,7 +28,7 @@ export type SearchFrameProps = Readonly<{
   children?: ReactNode;
 }>;
 
-/** Search (desktop-search, phone-app 7 and 8, final-mobileweb-2). Fixed: the title at phone width, the field with Cancel,
+/** Search (desktop-search, final-mobileweb-2). Fixed: the title at phone width, the field with Cancel,
  * the scope chips. Flexible: what is under them. */
 export function SearchFrame({title, field, cancel, scopes, notice, none, children}: SearchFrameProps) {
   const phone = usePhone();
@@ -76,7 +76,7 @@ function PaneHead({pane, sheet = false}: {pane: FramePane; sheet?: boolean}) {
 
 export type LiveFrameProps = Readonly<{
   title: string;
-  /** Phone width: Recordings as its own page, with Back to Live TV and the title in the bar (phone-app 12). */
+  /** Phone width: Recordings as its own page, with Back to Live TV and the title in the bar. */
   back?: FrameBack;
   switcher?: ReactNode;
   /** From 1024: the source's name, its channels and how far the guide reaches, at the title row's end. */
@@ -99,7 +99,7 @@ export type LiveFrameProps = Readonly<{
   state?: PageStateProps;
 }>;
 
-/** Live TV (desktop-live, phone-guide, phone-app 10 to 12, final3-mobileweb-05): the guide, the channel list and
+/** Live TV (desktop-live, phone-guide, final3-mobileweb-05): the guide, the channel list and
  * Recordings on one frame. Fixed: the library-style header (title, source picker, facts; the tabs under it), the chips and
  * the toolbar. Flexible: the guide or the list. The details pane is `SplitFrame`'s. The header is the kit `LibraryHeader`.
  * The live guide, Recordings and Series rules are drawn on it (screens/live). */

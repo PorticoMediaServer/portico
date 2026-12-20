@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {libraryAudience} from '../src/server-admin/library-document.ts';
 
-// W2 F5 (16 Nov walk): a row the server had answers for and the web did not draw.
+// A row the server had answers for and the web did not draw.
 const member = (id: string, fields: Record<string, unknown>) => ({id, username: id, role: 'member', state: 'active', disabled: false, allLibraries: false, libraries: [], ...fields}) as never;
 
 test('Who can see a library counts the accounts that can use the server and see it; the owner sees every library', () => {

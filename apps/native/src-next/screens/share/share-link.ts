@@ -1,5 +1,5 @@
-/** O-162: the native half of shared links. The link format, its builder and its parser are
- * client-core's (P2-61, O-161); this module never reads a destination itself. It only turns the
+/** The native half of shared links. The link format, its builder and its parser are
+ * client-core's; this module never reads a destination itself. It only turns the
  * app route the native layer forwarded back into the one web URL it came from, and decides what
  * opening it means on this device. Pure: no React Native, network or storage. */
 
@@ -23,7 +23,7 @@ export function sharedRouteToWebUrl(raw: unknown): string | undefined {
   return `${SHARE_ORIGIN}/s/${segments.join('/')}${query ? `?${query}` : ''}`;
 }
 
-/** What client-core's parser returns for a valid share (P2-61 owns the destination union). */
+/** What client-core's parser returns for a valid share (owns the destination union). */
 export type ParsedShare<D> = Readonly<{serverId: string; destination: D}>;
 export type ShareParser<D> = (url: string) => ParsedShare<D> | undefined;
 

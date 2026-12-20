@@ -119,7 +119,7 @@ function Stage({view, controller, form, setForm, name, mode, wantLocal}: {view: 
   }
 }
 
-/** From outside the server's network: the setup code from its log (auth.html 1e panels 1–2). */
+/** From outside the server's network: the setup code from its log (e panels 1–2). */
 function SetupCode({invalid, onSubmit, back}: {invalid: boolean; onSubmit: (code: string) => void; back: ReactNode}) {
   const [code, setCode] = useState('');
   return <AuthStage legal={false} contentClassName={styles.content}>
@@ -139,7 +139,7 @@ function SetupCode({invalid, onSubmit, back}: {invalid: boolean; onSubmit: (code
   </AuthStage>;
 }
 
-/** The address in use won't work once setup is complete (auth.html 1e panel 5): only the fixes that would let it in, and always
+/** The address in use won't work once setup is complete (e panel 5): only the fixes that would let it in, and always
  * a quiet Back to choose again, on its own where no fix applies (Remote access leaves this network out). */
 function Lockout({view, onFix, onBack}: {view: Extract<SetupView, {kind: 'lockout'}>; onFix: (fix: SetupLockoutFix) => void; onBack: () => void}) {
   const address = view.fixes.includes('address'), standard = view.fixes.includes('standard');
@@ -153,7 +153,7 @@ function Lockout({view, onFix, onBack}: {view: Extract<SetupView, {kind: 'lockou
   </AuthStage>;
 }
 
-/** Start over (auth.html 1e panels 3–4). Where the setup was approved it asks first, since that approval is cancelled. */
+/** Start over (e panels 3–4). Where the setup was approved it asks first, since that approval is cancelled. */
 function StartOver({confirm, primary, onStart}: {confirm: boolean; primary: boolean; onStart: () => void}) {
   const [open, setOpen] = useState(false);
   return <>

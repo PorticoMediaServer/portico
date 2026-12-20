@@ -796,7 +796,7 @@ test('UX-18 (tvOS): pushing from Library Discover to a loading Detail page keeps
     h.flushFrames();
     await h.engine.settle();
 
-    // CRITICAL UX-18 INVARIANTS during loading:
+    // CRITICAL INVARIANTS during loading:
     // 1. Focus MUST stay inside the content pane's loading hold, NEVER escaping to Search or popping the rail open.
     assert.equal(h.engine.focused, 'title-loading-hold', 'loading Detail page holds focus inside the content pane');
     assert.notEqual(h.registry.capture()?.regionId, ids.rail, 'registry focus is NOT in the left rail while Detail loads');
@@ -933,7 +933,7 @@ for (const platform of ['android', 'tvos'] as const) {
       ];
       const railId = (key: string) => registryModule.focusTestID(ids.rail, key);
 
-      // 1. Focus Home in the rail (as in BUG-007 step 1).
+      // 1. Focus Home in the rail (as in step 1).
       await h.engine.focus('home-card-solo-leveling');
       await h.engine.settle();
       await h.engine.press('left');

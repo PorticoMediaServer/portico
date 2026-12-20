@@ -219,7 +219,7 @@ export {pivotFor as libraryPivot};
 
 /**
  * A saved view's stored list read back as the browse controls draw it: the tab, the filters and the order that
- * `libraryItemQuery` turned into that list (definition area 6 rule 24: a saved view is a saved sort and filter on one
+ * `libraryItemQuery` turned into that list (a saved view is a saved sort and filter on one
  * library). `undefined` when the list holds something the controls cannot draw, so it is not shown as something else.
  */
 export function libraryQueryControls(query: string): Readonly<{pivot: string; nodes: readonly BrowseNode[]; sorts: readonly BrowseSortSelection[]}> | undefined {

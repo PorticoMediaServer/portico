@@ -50,7 +50,7 @@ export function useSetupStates({controller, target, onAdmitted, onLeave}: {contr
     else if (view.mode === 'local') controller.chooseKind('choose');
     else onLeave();
   };
-  // Start over (auth.html 1e panels 3–4): it asks first only where the setup was approved.
+  // Start over (e panels 3–4): it asks first only where the setup was approved.
   const offer = setupStartOverOffer(view);
   const remoteAccess = accessChoice ?? ((view.kind === 'form' || view.kind === 'starting') && view.mode === 'local' || chosen === 'local' ? 'off' : 'on');
   const remote = {remoteAccess, remoteSecurity: securityChoice} as const;

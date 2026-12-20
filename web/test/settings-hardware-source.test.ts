@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {SettingsHardwareSource} from '../src/screens/settings/hardware/hardware-source.ts';
 import {hardwareDeviceStatus, hardwareRowState} from '../src/screens/settings/hardware/hardware-rows.ts';
 
-// Streaming › Hardware on the rebuilt server (W2 F1, 16 Nov walk: the page asked the old server's
-// /v1/admin/playback/hardware and /v1/admin/transcode/capacity). Definition 12 rules 31 to 34.
+// Streaming › Hardware on the rebuilt server (the page asked the old server's
+// /v1/admin/playback/hardware and /v1/admin/transcode/capacity)..
 const device = {id: 'intel-0', name: 'Intel UHD 630', method: 'quick_sync', inUse: true, formats: [{format: 'hevc', decode: true, encode: true}],
   toneMappingWithMasteringData: true, toneMappingWithoutMasteringData: true};
 const report = (checking: boolean, lastError?: object) => ({checking, devices: [device], formats: [{format: 'hevc', decode: true, encode: true}, {format: 'av1', decode: true, encode: false}],

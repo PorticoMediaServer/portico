@@ -68,7 +68,7 @@ export function ServicesTerms({provider}: {provider?: IdentityProvider} = {}) {
   const message = t('services.signup.agreement', {terms: '{terms}', privacy: '{privacy}'});
   return <p className={styles.terms}>{provider && <>{t('services.provider.privacy', {provider: t(provider === 'apple' ? 'accounts.provider.apple' : 'accounts.provider.google')})}{' '}</>}{parseMessage(message).map((part, index) => part.kind === 'text' ? <Fragment key={index}>{part.value}</Fragment> : part.kind === 'arg' && part.name === 'terms' ? <a key={index} href="https://getportico.tv/terms">{t('services.signup.terms')}</a> : part.kind === 'arg' && part.name === 'privacy' ? <a key={index} href="https://getportico.tv/privacy">{t('services.signup.privacy')}</a> : null)}</p>;
 }
-/** The box a new Portico Account needs ticked (definition 01 rule 55): the kit's account checkbox, unticked to start. */
+/** The box a new Portico Account needs ticked: the kit's account checkbox, unticked to start. */
 export function ServicesAgeTerms({checked, disabled, onChange}: {checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void}) {
   const message = t('services.signup.ageTerms', {terms: '{terms}'});
   return <label className={accountStyles.remember}><input type="checkbox" name="accept-terms" checked={checked} disabled={disabled} onChange={event => onChange(event.currentTarget.checked)} />

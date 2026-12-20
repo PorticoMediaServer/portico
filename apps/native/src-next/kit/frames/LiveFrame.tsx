@@ -11,7 +11,7 @@ import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {SplitFrame, type FramePane} from './SplitFrame';
 
 export type LiveFrameProps = Readonly<{
-  /** Live TV, or Recordings when it is a page of its own (a phone's Recordings, phone-app 12). */
+  /** Live TV, or Recordings when it is a page of its own (a phone's Recordings). */
   title: string;
   /** A phone's Recordings page: Back to Live TV, with the title centred in the bar. */
   back?: TopBarBack;
@@ -47,7 +47,7 @@ export type LiveFrameProps = Readonly<{
   testID?: string;
 }>;
 
-/** Live TV (desktop-live, phone-guide, phone-app 10 to 12, tablet-play 6 and 7, final3-tv-10): the guide, the channel
+/** Live TV (desktop-live, phone-guide, tablet-play 6 and 7): the guide, the channel
  * list and Recordings share one frame. Fixed: the title row (title, the source picker, its facts and buttons), the tabs,
  * the chips and the toolbar. Flexible: the guide or the list under them. The details pane is `SplitFrame`'s. */
 export function LiveFrame({title, back, switcher, facts, actions, tabs, chips, lead, toolbar, children, list, details, flushList, hints, state, footer, overlay, testID}: LiveFrameProps) {

@@ -8,7 +8,7 @@ import styles from './metadata.module.css';
 
 const t = defaultI18n.t;
 const ORIGINS: Readonly<Record<string, 'web.metadata.lyricsFromPaste' | 'web.metadata.lyricsFromFile' | 'web.metadata.lyricsFromProvider'>> = {pasted: 'web.metadata.lyricsFromPaste', tags: 'web.metadata.lyricsFromFile', provider: 'web.metadata.lyricsFromProvider'};
-/** The song editor's Lyrics tab (area 4 rule 64): the lyrics everyone sees, Fetch lyrics, and lyrics the owner pastes. */
+/** The song editor's Lyrics tab: the lyrics everyone sees, Fetch lyrics, and lyrics the owner pastes. */
 export function SongLyricsEditor({api, songId}: {api: ServerRequester; songId: string}) {
   const [lyrics, setLyrics] = useState<readonly Lyrics[]>(), [busy, setBusy] = useState(true), [error, setError] = useState<unknown>(), [notice, setNotice] = useState('');
   const [text, setText] = useState(''), [language, setLanguage] = useState('');

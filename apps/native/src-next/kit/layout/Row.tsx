@@ -187,7 +187,7 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     const intent = `${focused}:${focusedSlot?.position}:${width}:${itemWidth}:${trackLeading}:${trailing}:${stride}`;
     if (intent === anchorIntent.current) return;
     anchorIntent.current = intent;
-    // motion.html 4.1: content arrivals alone never retarget a focused slot.
+    // Content arrivals alone never retarget a focused slot.
     anchorItem(trackLeading + focusedSlot.position * stride, itemWidth, width, extent, trackLeading, trailing);
   }, [anchorItem, extent, focused, focusedSlot, itemWidth, stride, trackLeading, trailing, width]);
   const requestedPage = useRef<string | undefined>(undefined);

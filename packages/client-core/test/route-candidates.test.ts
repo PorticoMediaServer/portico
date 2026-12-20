@@ -57,7 +57,7 @@ test('one locality definition: home ranges local, overlays and public remote, LA
  assert.equal(isLocalHost('100.101.102.103',tailnet),true);
  assert.equal(isLocalHost('100-101-102-103.'+ns,tailnet),true);
  assert.equal(isLocalHost('fd7a:115c:a1e0::5',tailnet),true);
- // privateRouteHost no longer counts Tailscale's IPv6 range as private (P2-68 B5).
+ // privateRouteHost no longer counts Tailscale's IPv6 range as private (B5).
  assert.equal(privateRouteHost('fd7a:115c:a1e0::5'),false);
  assert.equal(privateRouteHost('fd12::5'),true);
 });

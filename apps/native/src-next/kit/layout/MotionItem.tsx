@@ -39,7 +39,7 @@ function AnimatedMotionItem({mode = 'row', enter: animateEnter = true, exit: ani
 }
 
 /** Yoga adopts the final geometry; only the retained visual translation animates. */
-/** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once (motion.html 2.14).
+/** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once.
  * `exit` is opt-out for windowed rows where unmounting on scroll or page tear-down must not hold zombie views.
  * On `motion.lite` (Vega / low-RAM Fire TV), renders a plain View with zero Reanimated shared values or worklets. */
 export function MotionItem({mode = 'row', enter = true, exit = true, style, ...props}: MotionItemProps) {

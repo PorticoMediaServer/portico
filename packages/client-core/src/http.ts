@@ -104,7 +104,7 @@ export type PlaybackSession = {
   duration: number;
   resumeSeconds: number;
   /** The server converts this stream as it plays: a piece may take a while to exist, and the
-   * player waits for it ("Getting ready") rather than giving up (definition 07, rule 3). */
+   * player waits for it ("Getting ready") rather than giving up. */
   converting?: boolean;
 };
 /** What an app knows about a server before sign-in (`parseServerSignIn` reads it from `GET /v1/system`). */

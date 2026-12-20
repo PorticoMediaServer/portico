@@ -127,7 +127,7 @@ export function parsePersonalBatchReceipt(v:unknown,serverId:string,requested:re
  if(results.filter(r=>r.ok).length!==v.updated||results.filter(r=>!r.ok).length!==v.failed)bad();
  return Object.freeze({serverId,viewerFence:v.viewerFence,operationId:v.operationId,results:Object.freeze(results),updated:v.updated,failed:v.failed});
 }
-/** A conflict is read again and offered as a reviewed retry: an out-of-date copy (`list_changed`, area 6 rule 34), or a
+/** A conflict is read again and offered as a reviewed retry: an out-of-date copy (`list_changed`), or a
  * reorder that moved some entries before it failed. */
 function info(e:unknown):PersonalSavedError{const x=e as {code?:unknown;partlyMade?:unknown};const code=id(x?.code)?x.code:'request_failed';return {code,message:e instanceof Error?e.message:'The request failed.',conflict:x?.partlyMade===true||['resource_conflict','revision_mismatch','personal_state_conflict','stale_continuation','operation_expired','list_changed'].includes(code)};}
 function freeze<T>(v:T):T{if(v&&typeof v==='object'){for(const c of Object.values(v))freeze(c);Object.freeze(v);}return v;}
@@ -221,7 +221,7 @@ export class PersonalSavedService{
   const route=this.state.route,g=this.generation,ticket=++this.readTicket;if(!route||this.disposed||quiet?.signal?.aborted)return;if(!quiet)this.publish({loading:true,error:null});
   try{
    const patch=await this.page(route,cursor,history,quiet?.signal);if(!this.alive(g)||ticket!==this.readTicket||quiet?.signal?.aborted)return;
-   // A moved fence is a newer answer, not a refusal: the server decided this read for the viewer (CLIENT-DATA-REVIEW §4.4).
+   // A moved fence is a newer answer, not a refusal: the server decided this read for the viewer.
    if(quiet){await quiet.settle?.();if(!this.alive(g)||ticket!==this.readTicket||quiet.signal?.aborted||this.state.pending||this.command)return;}
    // What the viewer has on screen: the first page, and every page appended after it.
    const count=shownOf(route,patch).length;this.seen=cursor===null?count:cursor===this.state.nextCursor&&history.length>this.state.history.length?this.seen+count:this.seen;

@@ -29,7 +29,7 @@ export function GuideFilterStrip({choices, leading, region}: {
 }) {
   const theme = useTheme(), focusRoom = theme.isTV ? theme.space.sm : 0;
   const whole = useWholeItems('x', 'fit', choices.map(choice => choice.id), focusRoom, theme.space.sm);
-  // TV: whole chips only, never one cut at the row's end (owner, 20 Nov 20:30). A TV has a handful of groups, so a plain row.
+  // TV: whole chips only, never one cut at the row's end. A TV has a handful of groups, so a plain row.
   // The frame sets the row on the page's gutters (tv.html 6: All starts under the title's first letter); the row reaches
   // out by the focus ring's room on each side so a focused chip's ring is not clipped, above and below too (it gives the room
   // back, so the chips sit where the frame puts them: tv.html 6 `.lt-chips` 24 under the title row).

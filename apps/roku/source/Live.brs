@@ -263,7 +263,7 @@ function notRecordedSheet(message as string) as object
 end function
 
 ' A reminder shows two minutes before its programme starts on every open app, or when an app opens
-' later while the programme is still on, and never once it has ended (definition 11, rule 62). From
+' later while the programme is still on, and never once it has ended. From
 ' the profile's reminders ([{programme, title, channel, starts, ends}]) and those already shown:
 ' the one to show now, and how many seconds until the next comes due (-1 for none).
 function reminderDue(reminders as object, now as integer, shown as object) as object

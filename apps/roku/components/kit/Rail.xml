@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The side rail: icons when closed, an opaque panel with names when open (focus is in it).
-     One unified single-scroll list (UX-4): Search, Home, Saved; Libraries + Live TV; Settings, Profile. -->
+ One unified single-scroll list: Search, Home, Saved; Libraries + Live TV; Settings, Profile. -->
 <component name="Rail" extends="Group">
   <interface>
     <!-- The destinations above Settings and Profile: [{id, icon, label}]. -->

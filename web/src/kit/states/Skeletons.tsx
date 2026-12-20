@@ -5,7 +5,7 @@ import {loadingPhase, skeletonGridWindow, type SkeletonCaptionLines, type Skelet
 import styles from './skeletons.module.css';
 
 export type SkeletonProps = Readonly<{width?: CSSProperties['width']; height?: CSSProperties['height']; radius?: number; line?: boolean; small?: boolean; sheen?: boolean; className?: string; style?: CSSProperties;
-  /** A page placeholder with no gate of its own stays invisible for its first 300 ms (motion.html 2.14). */
+  /** A page placeholder with no gate of its own stays invisible for its first 300 ms. */
   quiet?: boolean}>;
 /** A still shape. No pulse, shimmer, timer or focus target. `quiet` delays its fade-in by 300 ms
  * in CSS (no timer), for callers that do not already wait out the quiet period themselves. */

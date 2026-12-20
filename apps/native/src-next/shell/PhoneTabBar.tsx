@@ -8,7 +8,7 @@ import {Icon} from '../kit/Icon';
 import {useTheme} from '../kit/theme';
 import {phoneBarHeight, phoneTabs, selectedTab, type ShellDestination, type ShellTab} from './model';
 
-/** The phone's five tabs (phones are upright only: Justin, 21 Nov 2026). */
+/** The phone's five tabs (phones are upright only). */
 export function PhoneTabBar({destination, hasLiveTV, onSelect}: {destination: ShellDestination; hasLiveTV: boolean; onSelect: (tab: ShellTab['id']) => void}) {
   const {colors, type, layers} = useTheme(), insets = useSafeAreaInsets();
   const recipe = phoneTabBarRecipe(), tabs = phoneTabs(hasLiveTV);

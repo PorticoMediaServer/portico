@@ -7,7 +7,7 @@ import {t} from './text';
 import styles from './detail.module.css';
 
 /** A denied title carries no cached artwork. Names are genuine current-scope facts only.
- * A destination's problem fills the window (states.html 4); `embedded` keeps it to its slot. */
+ * A destination's problem fills the window; `embedded` keeps it to its slot. */
 export function ScreenProblem({context, error, subject, retry, embedded = false}: {context: ScreenContext; error: unknown; subject?: string; retry: () => void; embedded?: boolean}) {
   useScreenIdentity(context);
   const problem = presentError(error, 'detail', {i18n: serviceI18n()}), identity = context.identity;

@@ -219,7 +219,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   // Exact page focus still updates the rail opener; unrelated host/config changes do not render
   // the entire shell. Menu yield remains reactive to actual start readiness and retained overlays.
   const {homeStart, hasLoadingHold, focusedInContent} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
-  // UX-18: Guard the left rail synchronously during any TV layer transition (route push or Back restore) and
+  // Guard the left rail synchronously during any TV layer transition (route push or Back restore) and
   // while a pushed route is still loading its primary CTA so UIKit cannot fall back to Search and pop the rail open.
   const onPushedRoute = !!topLayer?.startsWith('route:');
   const railRouteLoading = onPushedRoute && hasLoadingHold;
@@ -270,7 +270,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     if (!value) {railRelease.current?.(); railRelease.current = undefined;}
     // tv.html f2 moves the copy's left edge from200 to470. The frame wins the stale220 token.
     shift.value = motion.transforms ? withTiming(value ? 270 : 0, motion.timing('standard')) : value ? 270 : 0;
-    // motion.html 4.2: the scrim's darkness follows the same timing as the slide, so closed and open cross-fade.
+    // The scrim's darkness follows the same timing as the slide, so closed and open cross-fade.
     opened.value = withTiming(value ? 1 : 0, motion.timing('standard'));
   }, [motion, opened, registry, shift]);
   const railVisibleRef = useRef(false);

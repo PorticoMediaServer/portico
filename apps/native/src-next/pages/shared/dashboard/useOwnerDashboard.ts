@@ -118,7 +118,7 @@ export function useOwnerDashboard({controller, ports, runtime, inline = false}: 
   const health = ownerHealthLine(state.health, t);
   const rawStream = streamMenu ? raw(streamMenu.id) : undefined;
   const menuItems: readonly MenuEntry[] = rawStream ? [
-    // The rebuilt server lets the owner stop a stream with a message (definition 12, What a person can do); it
+    // The rebuilt server lets the owner stop a stream with a message (What a person can do); it
     // takes no remote pause or seek of someone else's playback, so the menu offers Stop alone, as web does.
     {id: 'stop', label: t('web.nowPlaying.stop'), icon: 'i-stop', destructive: true, onSelect: () => {const view = streamMenu; setStreamMenu(undefined); if (view) {setMessage(''); setStopView(view);}}},
   ] : [];

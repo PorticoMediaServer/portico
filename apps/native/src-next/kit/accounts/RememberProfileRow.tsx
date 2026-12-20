@@ -6,7 +6,7 @@ import {useTheme} from '../theme';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 
 /**
- * "Remember this profile on this device" (auth.html frames 13–15): a checkbox, unticked until
+ * "Remember this profile on this device": a checkbox, unticked until
  * chosen, under the faces on Who's watching and under the boxes on a profile's PIN. Callers show
  * it only where the server allows remembering (its "Remember PIN for" isn't Off).
  */

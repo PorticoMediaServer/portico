@@ -22,7 +22,7 @@ function About() {
   // from the signed-in system read (it is never served before sign-in).
   const {appVersion: version} = currentWebEnvironment();
   const link = (href: string, label: string) => <SettingsRow label={label}><a className={styles.link} href={href} target="_blank" rel="noopener noreferrer">{href.replace(/^https:\/\//, '').replace(/\/$/, '')}</a></SettingsRow>;
-  // This device's About on the settings page frame (desktop-settings, phone-app 16's pushed page): the versions, the
+  // This device's About on the settings page frame (desktop-settings, 's pushed page): the versions, the
   // licences and source, help and the legal pages, Send feedback, then the data credits.
   return <SettingsPageFrame title={t('settings.about')} intro={t('licenses.portico.body')}
     back={{label: t('next.settingsSpec.account.device.title'), onPress: () => {void router.navigate({to: '/settings', search: {scope: 'account', section: 'device'}});}}}>

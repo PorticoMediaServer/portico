@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 
 const css = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-// E-web-20 (390px phone web): a typed settings field takes the row's width under its label, as the
+// 390px phone web layout: a typed settings field takes the row's width under its label, as the
 // phone forms draw it; the A–Z rail keeps its own gutter and never widens the page.
 test('E-web-20: phone settings rows stack a typed field under its label', () => {
   const rows = css('../src/kit/shell/settings.module.css');

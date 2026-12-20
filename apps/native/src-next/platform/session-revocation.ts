@@ -8,7 +8,7 @@ import {refreshStoredSession} from '../../../../packages/client-core/src/server-
 import {NativeQueueStore} from './queue-storage';
 import {nativeNetworkFetch, nativeServerEnvironment} from './server-connections';
 
-/** E-mobile-01 ruling (Claude, 29 Oct): ending a replaced or temporary session stays mandatory but
+/** Ending a replaced or temporary session stays mandatory, but
  * never blocks the way to Home. The credential has already left the app's session store (it can
  * never be used as a sign-in again); its only copy is this revocation-only queue, in the same
  * encrypted native store, written BEFORE the first attempt so a closed app can't lose it. Each try

@@ -1,4 +1,4 @@
-// Saved's History on the rebuilt server (area 6 rules 18, 19, 21): what PersonalSavedService reads and sends.
+// Saved's History on the rebuilt server: what PersonalSavedService reads and sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PersonalSavedService} from '../src/personal-saved.ts';
@@ -53,7 +53,7 @@ test('Clear history empties History on the server and reads it again', async () 
   saved.dispose();
 });
 
-// Collections on the rebuilt server (area 6 rules 24, 25, 28, 31 to 34): one collection the profile made, held by a
+// Collections on the rebuilt server: one collection the profile made, held by a
 // fake list server that keeps its order and revision, and another profile's collection visible to everyone.
 function lists(titles = ['a', 'b', 'c'], pageSize = 40) {
   const calls: {path: string; method: string; headers?: Record<string, string>; body?: unknown}[] = [];
@@ -70,7 +70,7 @@ function lists(titles = ['a', 'b', 'c'], pageSize = 40) {
     async request<T>(path: string, method = 'GET', sent?: unknown): Promise<T> {
       calls.push({path, method});
       const url = new URL(path, 'https://x'), q = url.searchParams;
-      // The profile's pins setting (area 6 rule 38).
+      // The profile's pins setting.
       if (url.pathname === '/v1/preferences') {if (method === 'PATCH') pins.splice(0, pins.length, ...(sent as {values: {pins: string[]}}).values.pins); return {effective: {pins: [...pins]}} as T;}
       if (url.pathname === '/v1/lists') return {items: [list(), theirs]} as T;
       if (url.pathname === '/v1/lists/col') return list() as T;
@@ -236,7 +236,7 @@ test('on a later page, a move names the entry in front of the page, and to the f
   again.dispose();
 });
 
-// Saved views on the rebuilt server (area 6 rules 24, 36): a list of kind saved_view keeps a library and the item
+// Saved views on the rebuilt server: a list of kind saved_view keeps a library and the item
 // list's query; its page is that query's titles, always current.
 import {libraryItemQuery, libraryQueryControls} from '../src/library-browse.ts';
 

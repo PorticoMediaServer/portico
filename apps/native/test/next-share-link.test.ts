@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {decideShareLink, sharedRouteToWebUrl, type ShareParser} from '../src-next/screens/share/share-link.ts';
 
-// A stand-in for client-core's parser (P2-61 owns the real one): it only proves the decision
+// A stand-in for client-core's parser (owns the real one): it only proves the decision
 // never reads the destination itself and passes it through untouched.
 const parse: ShareParser<{kind: string; id: string}> = url => {
   const match = /^https:\/\/web\.getportico\.tv\/s\/([^/]+)\/(item|person|library)\/([^/]+)$/.exec(url);

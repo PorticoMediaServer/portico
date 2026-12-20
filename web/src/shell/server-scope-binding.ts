@@ -12,7 +12,7 @@ type PageAddress = Readonly<{pathname: string; search: string; hash: string; rep
 const browserAddress = (): PageAddress => ({pathname: location.pathname, search: location.search, hash: location.hash,
   replace: href => history.replaceState(history.state, '', href)});
 
-/** O-161: a scoped address opens on its own server.
+/** A scoped address opens on its own server.
  * - Already there: nothing happens; the route is the same route, so nothing remounts.
  * - Another server this browser is signed in to: switch, keeping the place; if it does not
  *   answer, come back and say so.

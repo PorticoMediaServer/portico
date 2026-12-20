@@ -59,7 +59,7 @@ export function SetupSegment({label, checked, disabled, testID, onPress}: {label
   </Focusable>;
 }
 
-/** Start over asks first where the setup was approved (auth.html 1e panels 3–4). */
+/** Start over asks first where the setup was approved (e panels 3–4). */
 export function StartOverSheet({open, onOpenChange, title, description, cancelLabel, confirmLabel, onCancel, onConfirm}: {open: boolean; onOpenChange: (open: boolean) => void;
   title: string; description: string; cancelLabel: string; confirmLabel: string; onCancel: () => void; onConfirm: () => void}) {
   return <BottomSheet open={open} onOpenChange={onOpenChange} title={title} description={description}

@@ -838,7 +838,7 @@ export const enUS = {
   'account.portico': 'Portico Account',
   'account.signedInAs': 'Signed in as',
   'account.usingProfile': 'Using the {name} profile',
-  // A80: deleting a Portico Account is confirmed by typing its email, never a password.
+  // Deleting a Portico Account is confirmed by typing its email, never a password.
   'account.delete.title': 'Delete your Portico Account?',
   'account.delete.consequence': 'This deletes your account and all its profiles for good. It can’t be undone.',
   'account.delete.typeEmail': 'Type your account email to confirm',

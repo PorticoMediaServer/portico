@@ -59,7 +59,7 @@ export type PlayOnSnapshot = Readonly<{
   remoteOpen: boolean;
   /** A failed attempt's text stays on the sheet until the next one. */
   error?: string;
-  /** Where the next thing played goes, chosen from the top bar's Play on while nothing played here (owner, 13 Nov):
+  /** Where the next thing played goes, chosen from the top bar's Play on while nothing played here:
    * one of the account's devices, or Google Cast (the system's chooser names the device when playback starts).
    * Kept until the person picks This device. */
   chosen?: PlayOnChoice;

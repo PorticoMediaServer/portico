@@ -20,7 +20,7 @@ export function MatchText({text, query}: {text: string; query: string}) {
   const index = query ? text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) : -1;
   return index < 0 ? <>{text}</> : <>{text.slice(0, index)}<mark>{text.slice(index, index + query.length)}</mark>{text.slice(index + query.length)}</>;
 }
-/** What `SettingsListFrame` puts under the search field at phone width: the profile card and the quick tiles (phone-app 16, phone-web 9). */
+/** What `SettingsListFrame` puts under the search field at phone width: the profile card and the quick tiles (phone-web 9). */
 export const SettingsNavLead = createContext<ReactNode>(null);
 export function SettingsNav({accountName, serverName, viewerRole, account, server, selectedId, selectedSearchResult, query, onQueryChange, onNavigate, matches, onSearchResult, actions = [], layout = 'desktop', t = tDefault}: {
   accountName: string; serverName: string; viewerRole: ServerRole; account: readonly SettingsNavEntry[]; server: readonly SettingsNavEntry[];
@@ -45,7 +45,7 @@ export function PushedNavBar({title, backLabel, onBack, trailing, safeArea = tru
 export function ShortcutTiles({items, compact = false}: {items: readonly ShellAction[]; compact?: boolean}) {
   return <div className={styles.shortcuts} data-compact={compact || undefined}>{items.map(item => <button type="button" key={item.id} onClick={item.onAction}>{item.icon && <Icon name={item.icon} size={22} />}{item.label}</button>)}</div>;
 }
-/** The profile card at the top of Settings on a phone: avatar, name, "Signed in to … as …", chevron (phone-app 16). */
+/** The profile card at the top of Settings on a phone: avatar, name, "Signed in to … as …", chevron. */
 export function SettingsProfileCard({profile, description, onPress}: {profile: ProfileIdentity; description: string; onPress: () => void}) {
   return <button type="button" className={styles.profileCard} onClick={onPress}><ProfileAvatarFace initial={profile.initial} art={profile.art} size={54} /><span><b><IdentityName person={profile} /></b><small>{description}</small></span><Icon name="i-right" size={20} /></button>;
 }

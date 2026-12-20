@@ -1,4 +1,4 @@
-' The app's own log (definition area 12, rules 70 and 71; the app-log rules of 12 Nov): a ring of
+' The app's own log (the app-log rules of 12 Nov): a ring of
 ' recent lines kept in memory, sent only with a report the viewer chooses to send, its box off
 ' every time. A line is time, level, area and a short message: the app and system versions, the
 ' screens opened, playback facts by id, and network failures as status, code and request id.

@@ -126,7 +126,7 @@ export function useTogetherTVRoom({state, group, controller, media, ports, runti
   const notice = away ? [t('web.together.hostDropped'), countdown ? t(playing ? 'web.together.pausesIn' : 'web.together.endsIn', {time: countdown}) : undefined].filter(Boolean).join(' ') : state.error;
   const cantSee = !!group.cantSee && group.you.host && canControl;
   const position = roomPositionMs(group, clock) / 1000;
-  // An unknown length (P2-29: unrepresentable) shows no total and no bar, never a zero.
+  // An unknown length (unrepresentable) shows no total and no bar, never a zero.
   const duration = item?.duration !== undefined && item.duration > 0 ? item.duration : undefined;
   const elapsed = duration !== undefined ? t('web.together.positionOf', {position: defaultI18n.clock(position), duration: defaultI18n.clock(duration)}) : undefined;
   const fraction = duration !== undefined ? Math.max(0, Math.min(1, position / duration)) : undefined;

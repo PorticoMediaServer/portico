@@ -12,7 +12,7 @@ const kindKey = (kind: MessageKind) => `web.logs.category.${kind}` as MessageId;
 
 /** `canDetail` is false for a tier that may read Messages but not open a detail window:
  *  it still sees whether one is open, with no control that would fail. Messages filters by level and kind and
- *  shows the newest line first (console rule 66). */
+ *  shows the newest line first. */
 export function MessagesPanel({source, options, canDetail = true}: Readonly<{source: SettingsMessagesSource; options?: ReactNode; canDetail?: boolean; reportError: (error: unknown) => void}>) {
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   const box = useRef<HTMLDivElement>(null);

@@ -5,7 +5,7 @@ import {entryActions} from '../src/shell/entry-actions.ts';
 
 const target = {libraryId: 'library', itemId: 'item', kind: 'movie' as const, title: 'Film'};
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-// The rebuilt server: one title's preview and delete are its own routes (definition 03 rules 63 to 69).
+// The rebuilt server: one title's preview and delete are its own routes.
 const previewAnswer = (deleteRefusal?: string) => ({title: 'Film', titles: 1, files: 1, bytes: 2048, listEntries: 2, otherPeople: 1, alsoRemoves: [], ...(deleteRefusal ? {deleteRefusal} : {})});
 const deleteAnswer = () => ({removed: true, filesDeleted: 1, bytes: 2048, kept: [], alsoRemoved: []});
 type Call = {path: string; method?: string; body?: unknown};

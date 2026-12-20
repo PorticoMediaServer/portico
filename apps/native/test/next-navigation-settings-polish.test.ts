@@ -24,7 +24,7 @@ const expand = (element: any): any => {
   return {...element, props: {...element.props, children: expand(element.props?.children)}};
 };
 
-// BUG-025 (1/3): Late onDismissed after programmatic Back must not bump ScreenStack generation.
+//  (1/3): Late onDismissed after programmatic Back must not bump ScreenStack generation.
 test('BUG-025: TouchStacks ignores late onDismissed for an already-popped occurrence without remounting the stack', async () => {
   const h = hooks();
   let resyncs = 0;
@@ -90,7 +90,7 @@ test('BUG-025: TouchStacks ignores late onDismissed for an already-popped occurr
   assert.equal(resyncs, 0);
 });
 
-// BUG-025 (2/3): WindowedGrid restores initialOffset, reports A-Z jump offset, and FocusAnchor does not cancel mount restore.
+//  (2/3): WindowedGrid restores initialOffset, reports A-Z jump offset, and FocusAnchor does not cancel mount restore.
 test('BUG-025: WindowedGrid restores initialOffset on mount and immediately reports A-Z scrollToIndex offsets', async () => {
   const h = hooks(), offset = {value: 0}, moved: {offset: number; immediate: boolean}[] = [], measured: number[] = [];
   const anchor = {offset, scrollRef: {current: null}, move: (value: number, immediate: boolean) => moved.push({offset: value, immediate}), anchor() {}, stop() {}};
@@ -126,7 +126,7 @@ test('BUG-025: WindowedGrid restores initialOffset on mount and immediately repo
   } finally {collection.dispose();}
 });
 
-// BUG-025 (3/3): useLibraryGrid restores remembered offset on activation restore and ignores covered scroll events.
+//  (3/3): useLibraryGrid restores remembered offset on activation restore and ignores covered scroll events.
 test('BUG-025: useLibraryGrid preserves scroll memory across Title push/pop and restores on activation return', async () => {
   const h = hooks();
   const effects: (() => void)[] = [];
@@ -213,7 +213,7 @@ test('BUG-025: useLibraryGrid preserves scroll memory across Title push/pop and 
   } finally {collection.dispose();}
 });
 
-// BUG-055: SettingsRow array description renders as one naturally wrapping Text (no flexWrap+flexShrink clipping).
+// SettingsRow array description renders as one naturally wrapping Text (no flexWrap+flexShrink clipping).
 test('BUG-055: SettingsRow renders multi-part metadata as one wrapping Text and SettingsDataList separates cards', async () => {
   const h = hooks();
   const {SettingsRow} = await screenModule(new URL('../src-next/kit/shell/SettingsControls.tsx', import.meta.url), {
@@ -249,7 +249,7 @@ test('BUG-055: SettingsRow renders multi-part metadata as one wrapping Text and 
   assert.equal(list.props.ItemSeparatorComponent().props.style.height, 12);
 });
 
-// BUG-046: TV Licences Back moves to top-left (showTVBack), SettingsPageFrame clears Now Playing pill & clips scroll below title.
+// TV Licences Back moves to top-left (showTVBack), SettingsPageFrame clears Now Playing pill & clips scroll below title.
 test('BUG-046: TV Licences uses top-left showTVBack and SettingsPageFrame clears Now Playing pill and title on scroll', async () => {
   const h = hooks();
   const {LicencesPage} = await screenModule(new URL('../src-next/pages/touch/settings/LicencesPage.tsx', import.meta.url), {
@@ -293,7 +293,7 @@ test('BUG-046: TV Licences uses top-left showTVBack and SettingsPageFrame clears
   assert.equal(scroll.props.contentContainerStyle.paddingTop, tvFocusRoom(400, 72, 'button').top, 'keeps top focus glow room inside scroll content');
 });
 
-// BUG-047: Modal FocusBoundary detaches parent region, Settings dialogs wire returnFocusRef, and focusSearch ignores overlay teardown.
+// Modal FocusBoundary detaches parent region, Settings dialogs wire returnFocusRef, and focusSearch ignores overlay teardown.
 test('BUG-047: TV Settings dialogs wire explicit returnFocusRef and OverlayHost restores before releasing opener retention', async () => {
   const h = hooks();
   const {DeviceAboutRows} = await screenModule(new URL('../src-next/pages/touch/settings/DeviceAboutRows.tsx', import.meta.url), {

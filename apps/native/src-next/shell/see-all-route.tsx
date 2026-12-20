@@ -129,7 +129,7 @@ export function createNativeHomeRows(context: NativeShellBootstrapContext, repor
         if (entry.kind === 'song' || entry.kind === 'audiobook_file') {
           if (!entry.playback) {fail(); operation.dispose(); return;}
           operation.dispose();
-          // E-tv-36 rule: checked current just above; a dispatched Play ends only with the authority.
+          // Checked current just above; a dispatched Play ends only with the authority.
           const dispatched = nativeDispatchedPlayLifetime(() => context.current(), context.subscribeAuthority, new AbortController().signal);
           void context.playback.start({entry, target: entry.playback, lifetime: dispatched.lifetime})
             .catch(error => reportDispatchedPlayFailure(error, () => context.current(), reportError)).finally(dispatched.dispose);

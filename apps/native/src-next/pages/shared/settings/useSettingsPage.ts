@@ -134,7 +134,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
       return (left < 0 ? serverPageOrder.length : left) - (right < 0 ? serverPageOrder.length : right);
     });
   }, [structure, theme.isTV, managesServer, ports]);
-  // phone-app 8 omits the profile row because the drawn profile card replaces it.
+  // Phone settings omits the profile row because the drawn profile card replaces it.
   const phoneAccountOrder = ['playback', 'reading', 'languages', 'quality', 'music', 'appearance', 'region', 'privacy', 'device'];
   const tabletAccountOrder = ['profile', 'privacy', 'playback', 'reading', 'languages', 'quality', 'music', 'appearance', 'region', 'device'];
   const tabletAccountClusters: readonly (readonly string[])[] = [['profile', 'privacy'], ['playback', 'reading', 'languages', 'quality', 'music'], ['appearance', 'region', 'device']];
@@ -517,7 +517,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     // Up from the top item of the left category column (`orderedPages[0]`). Any other focus drop
     // onto `settings-search` (e.g. pressing Right from a non-top category like Audio & subtitles,
     // Android ViewGroup fallback on switch toggle/modal transition, or coming from right-pane rows
-    // or the rail) must NEVER hijack into Search — restore focus cleanly instead (BUG-088).
+    // or the rail) must NEVER hijack into Search — restore focus cleanly instead.
     const prior = lastFocused.current;
     const topColumnId = orderedPages[0]?.id;
     const allowedFromColumnTop = !!prior && prior.regionId === column && (topColumnId === undefined || prior.childId === topColumnId);

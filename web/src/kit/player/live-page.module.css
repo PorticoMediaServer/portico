@@ -1,4 +1,4 @@
-/* The channel's page under an upright live picture (phone-player 1c and 1e, phone-app 11), on the page gutter. */
+/* The channel's page under an upright live picture (phone-player 1c and 1e), on the page gutter. */
 .page { display: grid; gap: var(--space-sm); padding: var(--space-md) var(--shell-gutter) var(--frame-bottom-clear); color: var(--color-text); }
 .channel { margin: 0; display: flex; align-items: center; gap: var(--space-xs); font-size: var(--type-row-label-size); color: var(--color-text-secondary); }
 .channel b { color: var(--color-text); font-weight: var(--type-row-label-weight); }

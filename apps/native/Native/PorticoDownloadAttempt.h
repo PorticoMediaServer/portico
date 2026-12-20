@@ -35,7 +35,7 @@ static inline NSURLRequest *PorticoDownloadArchivedRequest(NSData *archived) {
 }
 
 // The archived requests also carry the current mobile-data choice, so a changed setting keeps
-// the partial file (JUSTIN-ANSWERS #17) instead of replaying the old policy.
+// the partial file instead of replaying the old policy.
 static inline NSData *PorticoDownloadRetargetResume(NSData *resume, NSURL *url, BOOL cellular) {
   if (resume.length == 0 || !url) return nil;
   @try {

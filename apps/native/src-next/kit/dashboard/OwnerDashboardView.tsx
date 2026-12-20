@@ -157,7 +157,7 @@ function OwnerHeader({t, role, serverName, health, updated}: OwnerDashboardViewP
     <Text accessibilityRole="header" style={[shellType(40, 800, 'normal', -.04), {color: theme.colors.text, marginTop: 14}]}>{t('next.dashboard.title')}</Text>
     <View style={{flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 14, marginTop: 14}}>
       <Text style={[shellType(19, 800, 'normal', -.02), {color: theme.colors.text}]}>{serverName}</Text>
-      {/* An administrator's header makes no health claim: it is given no status (console rule 4). */}
+      {/* An administrator's header makes no health claim: it is given no status. */}
       {health.status ? <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
         <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: health.degraded ? theme.colors.amber : theme.colors.healthy}}/>
         <Text style={[shellType(14, 700), {color: theme.colors.text}]}>{health.status}</Text>

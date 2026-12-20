@@ -17,7 +17,7 @@ import {libraryFilterField} from '../../screens/library/filter-controls';
 import {NativeLibraryFilterDraft} from '../../screens/library/filters';
 import {nativeLibraryCanSave, type NativeLibrarySnapshot, type NativeLibraryViewDraft} from '../../screens/library/model';
 
-/** tablet.html #4 docks the panel beside the grid (`frameSpec.browse.filtersWidth`). */
+/**  #4 docks the panel beside the grid (`frameSpec.browse.filtersWidth`). */
 export const libraryFiltersDockWidth = frameSpec.browse.filtersWidth.expanded;
 
 export function LibraryFilters({draft, source, runtime, labels, owner, onClose, onExited, onSave, docked = false, geometry}: {draft: NativeLibraryFilterDraft; source: NativeLibrarySnapshot; runtime: NativeShellRuntime; labels: BrowseLabels; owner: boolean; onClose: () => void;

@@ -20,8 +20,8 @@
 .hero { position: relative; height: 720px; isolation: isolate; --layout-gutter: var(--shell-gutter); }
 .slide { position: absolute; inset: 0; opacity: 0; transition: opacity var(--motion-hero) var(--ease-out); pointer-events: none; }
 .slide[data-active='true'] { opacity: 1; pointer-events: auto; }
-/* mock.html#hero: the blurred wash is not cut off at the hero's foot; it carries on under
-   the first row and dissolves there. Only the sides are clipped (no sideways scroll). */
+/* The blurred wash is not cut off at the hero's foot; it carries on under
+ the first row and dissolves there. Only the sides are clipped (no sideways scroll). */
 .heroArtwork { position: absolute; inset: 0; overflow-x: clip; overflow-y: visible; }
 .heroArtwork > * { width: 100%; height: 100%; }
 .slide[data-active='true'] .heroArtwork[data-drift='true'] [data-foreground-art] { animation: drift 11000ms var(--ease-out) both; }
@@ -180,7 +180,7 @@
 }
 .hero .copy[data-active='false'] > * { transition: none; }
 
-/* tablet.html frame 2: the medium Home keeps phone composition at tablet metrics. */
+/* The medium Home keeps phone composition at tablet metrics. */
 .hero[data-size-class='medium'] { height: 560px; }
 .hero[data-size-class='medium'] .copy { left: 56px; right: 56px; bottom: 44px; }
 .hero[data-size-class='medium'][data-navigation='true'] .copy { bottom: 70px; }

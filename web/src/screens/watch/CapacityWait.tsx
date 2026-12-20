@@ -6,7 +6,7 @@ import styles from './capacity-wait.module.css';
 
 const t = defaultI18n.t;
 
-/** states.html f9's busy-converting card, over the server's own directed wait on the original
+/** 's busy-converting card, over the server's own directed wait on the original
  * start. The wait object that was rendered is the only authority: Cancel asks exactly that wait
  * to cancel and nothing here reads the latest runtime, starts another play or invents a retry. */
 export function WatchCapacityWait({wait}: {wait: WebPlaybackCapacityWait}) {

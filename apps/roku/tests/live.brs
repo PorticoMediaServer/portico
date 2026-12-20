@@ -39,7 +39,7 @@ sub main()
     same("cancel or stop", [recordingCancelPath({id: "rec_1", state: "scheduled"}), recordingCancelPath({id: "rec_1", state: "recording"}), recordingConfirm("News", {state: "recording"}).verb], ["/v1/dvr/recordings/rec_1", "/v1/dvr/recordings/rec_1?action=stop", "Stop recording"])
     same("series sheet", [seriesSheet({byTitle: false, preview: {matches: 4}}, "Summit Sports", "Cycling").rows.count().toStr(), seriesSheet({byTitle: true, preview: {matches: 1}}, "Summit Sports", "Cycling").rows.count().toStr(), seriesSheet({byTitle: true, preview: {matches: 1}}, "Summit Sports", "Cycling").status], ["2", "1", "1 airing in the guide now"])
     ' a reminder shows two minutes before its programme, once; an app opened late shows it while the
-    ' programme is still on, never once it has ended (definition 11, rule 62)
+    ' programme is still on, never once it has ended
     rems = [{programme: "a", starts: 1000, ends: 2000, title: "News", channel: "Northwind"}, {programme: "b", starts: 1500, ends: 1800}, {programme: "c", starts: 500, ends: 800}]
     r = reminderDue(rems, 890, {})
     same("reminder due", [r.due.programme, r.wait.toStr()], ["a", "490"])
@@ -54,10 +54,10 @@ sub main()
     gFull = {headerY: 244, rowsY: 296, pitch: 100, cell: 90, gridX: 520, perMinute: 8}
     same("live progress width", [liveProgressWidth(520, 470, 720).toStr(), liveProgressWidth(640, 470, 720).toStr(), liveProgressWidth(800, 200, 720).toStr(), liveProgressWidth(520, 100, 720).toStr()], ["200", "80", "0", "100"])
     same("now line height", [nowLineHeight(0, gFull).toStr(), nowLineHeight(5, gFull).toStr(), nowLineHeight(7, gFull).toStr(), nowLineHeight(12, gFull).toStr()], ["0", "508", "708", "802"])
-    ' BUG-034: guide window clips strictly at rowsY (296), below header (244..278) and scrolled-above row bottom (286)
+    ' Guide window clips strictly at rowsY (296), below header (244..278) and scrolled-above row bottom (286)
     clip = guideWindowClip(200, gFull)
     same("guide window clip rect", [clip[0].toStr(), clip[1].toStr(), clip[2].toStr(), clip[3].toStr()], ["160", "296", "1760", "784"])
-    ' BUG-034: reload scroll clamping keeps scroll stable on channel 102 and keeps focused row visible
+    ' Reload scroll clamping keeps scroll stable on channel 102 and keeps focused row visible
     same("clamp guide first", [clampGuideFirst(0, 1, 12, 7).toStr(), clampGuideFirst(3, 8, 12, 7).toStr(), clampGuideFirst(0, 9, 12, 7).toStr(), clampGuideFirst(5, 1, 4, 7).toStr(), clampGuideFirst(2, 0, 0, 7).toStr()], ["0", "3", "3", "0", "0"])
     ' ChannelMark initials preserve short trailing numbers ("Northwind 24" -> "N24")
     same("channel initials", [initialsOfChannel("Northwind 24"), initialsOfChannel("Summit Sports Extra"), initialsOfChannel("Lantern Movies"), initialsOfChannel("Pebble Kids"), initialsOfChannel("Channel 100")], ["N24", "SSE", "LM", "PK", "C1"])

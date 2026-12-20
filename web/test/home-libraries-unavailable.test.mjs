@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {transformSync} from 'rolldown/utils';
 import {createRenderer, tree, all, one} from './helpers/interaction-harness.mjs';
 
-// P2-53 walk-stopper: a library directory that did not answer is not "no libraries". Home still
+// A library directory that did not answer is not "no libraries". Home still
 // renders, says so in one quiet line with Try again, and never shows an empty-library state.
 async function homeRoute(h, identity, retries) {
   const context = {isCurrent: () => true, session: () => ({viewer: {role: identity.role}}), facts: {identity}, retryLibraries: () => retries.push(1)};

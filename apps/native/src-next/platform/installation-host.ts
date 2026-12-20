@@ -27,7 +27,7 @@ export function createNativeInstallationHost(host: Readonly<{platform: () => str
     let invalidWarned = false;
     const current = () => {
       const now = installationIdentity(), valid = !disposed && !signal?.aborted && owned === generation && now === claim;
-      // First-cause evidence, release builds too (E-mobile-01): a newer restore generation and a
+      // First-cause evidence, release builds too: a newer restore generation and a
       // rewritten identity are different bugs. This reports which one retired the claim, once,
       // and never changes the guard or the identity setter.
       if (!valid && !invalidWarned && !disposed && !signal?.aborted) {

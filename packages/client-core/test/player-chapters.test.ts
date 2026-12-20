@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {PlayerChaptersService} from '../src/player-chapters.ts';
-// W1 F4 (16 Nov walk): the player's Chapters list reads the title's item (the rebuilt server has no session chapters route).
+// The player's Chapters list reads the title's item (the rebuilt server has no session chapters route).
 const scope={serverId:'server',viewerId:'local-owner-profile'},target={libraryId:'library',itemId:'item',sessionId:'session',sessionGeneration:2,sourceId:'med_b'};
 const item={id:'item',kind:'audiobook',durationMs:90000,versions:[
  {id:'med_a',durationMs:90000,parts:[{}],markers:[{kind:'chapter',startMs:0,endMs:90000,title:'Other version'}]},

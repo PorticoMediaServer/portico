@@ -396,7 +396,7 @@ test('the actual screen renders one empty picture target and real identity, with
   assert.doesNotMatch(html, /<video|<audio|Movie night|1080p/);
   assert.match(html, /<h2>Title<\/h2>/);
   assert.match(html, /aria-label="Pause"/);
-  // A failed playback: only the transport gives way (states.html frames 8 and 10), so nothing to press sits under the
+  // A failed playback: only the transport gives way, so nothing to press sits under the
   // failure's words and Try again; the top row and the bottom row stay.
   const failed = snapshot({playback: {phase: 'error', error: {code: 'playback_failed', message: 'x'}} as never});
   const failedHtml = renderToStaticMarkup(createElement(WatchScreen, {

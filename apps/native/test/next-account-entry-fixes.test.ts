@@ -184,7 +184,7 @@ test('registration preserves API argument order while drawing approved fields, p
   await act(() => password().trailing.props.onPress()); assert.equal(password().secureTextEntry, false);
   await act(() => {const fields = f.fields(); fields[0].props.onChangeText('a@example.test'); fields[1].props.onChangeText('person'); fields[2].props.onChangeText('Person'); fields[3].props.onChangeText('correct horse battery staple');});
   assert.equal(nodes(f.tree().props.beforeActions).find(node => node.type === 'Strength').props.password, 'correct horse battery staple');
-  // A new account needs the 13-or-older and Terms of Use box ticked (definition 01 rule 55): unticked to start, Continue stays off.
+  // A new account needs the 13-or-older and Terms of Use box ticked: unticked to start, Continue stays off.
   const ageTerms = () => nodes(f.tree().props.beforeActions).find(node => node.props?.testID === 'accounts-age-terms');
   assert.equal(ageTerms().props.checked, false); assert.equal(f.tree().props.primaryAction.disabled, true);
   await act(() => ageTerms().props.onCheckedChange(true)); assert.equal(f.tree().props.primaryAction.disabled, false);

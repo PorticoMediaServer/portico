@@ -38,7 +38,7 @@ export function setupEndedMessage(outcome: SetupOutcome, server: string): string
 /** A phase from a newer server. */
 export const setupNewerMessage = () => presentError(new NeedsNewerAppError('setup'), 'sign-in', {operation: 'action', i18n: defaultI18n}).body;
 
-/** Where Start over is offered (finding #2; auth.html 1e panels 3–4) and whether it asks first. It asks only where the setup was
+/** Where Start over is offered (finding #2; e panels 3–4) and whether it asks first. It asks only where the setup was
  * approved, since starting over cancels that approval; a setup someone else started, or one that never got that far, starts over at once. */
 export function setupStartOverOffer(view: Readonly<{kind: string; outcome?: string; hold?: string}>): Readonly<{offer: boolean; confirm: boolean}> {
   switch (view.kind) {
@@ -50,7 +50,7 @@ export function setupStartOverOffer(view: Readonly<{kind: string; outcome?: stri
   }
 }
 
-/** The lockout warning's reason line (auth.html 1e panel 5): why the address in use won't work once setup is complete. */
+/** The lockout warning's reason line (e panel 5): why the address in use won't work once setup is complete. */
 export function setupLockoutReason(reason: SetupLockoutReason): string {
   if (reason === 'http') return defaultI18n.t('web.setup.lockoutHttp');
   if (reason === 'name') return defaultI18n.t('web.setup.lockoutName');

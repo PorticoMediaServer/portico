@@ -36,7 +36,7 @@ sub init()
         "default": {fontUri: "pkg:/fonts/manrope-400.ttf", fontSize: body[1], color: "#" + mid(c.textSecondary, 3)},
         "b": {fontUri: "pkg:/fonts/manrope-700.ttf", fontSize: body[1], color: "#" + mid(c.text, 3)}
     }
-    ' auth.html frame 8: Sign in on this TV + Use a local server (no bare front-door screen)
+    ' Sign in on this TV + Use a local server (no bare front-door screen)
     m.codeButtonsRetry = invalid
     setCodeButtons(false)
     m.codeButtons.observeField("pressed", "onButton")

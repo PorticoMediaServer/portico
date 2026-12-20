@@ -18,7 +18,7 @@ type Lease = Readonly<{isCurrent: () => boolean; excludeSessionId?: string; life
 };
 const offered = (lease: Lease, page: readonly RemotePlaybackControls[]) => Object.freeze(page.filter(item => item.sessionId !== lease.excludeSessionId && item.actions.includes('stop')));
 
-/** states.html f9: the account's own other playbacks, read from the server's scoped controls
+/** The account's own other playbacks, read from the server's scoped controls
  * document, with the real Stop each one offers. Every read, row and stop belongs to one lease of
  * this failed attempt: replacement retires it synchronously, a retained handler can only name the
  * exact row it was drawn with, and a refused read draws nothing at all. */

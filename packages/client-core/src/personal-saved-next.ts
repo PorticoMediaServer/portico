@@ -3,7 +3,7 @@
  * `DELETE /v1/history` (Clear history). Each reader answers in the shape `personal-saved.ts` already checks, so the
  * History screens are unchanged.
  *
- * Definition area 6: History lists what the profile finished playing, newest first, for the last 24 hours, 7, 30 or 90
+ * History lists what the profile finished playing, newest first, for the last 24 hours, 7, 30 or 90
  * days, or all (rule 18); a title removed from the server stays in History by name and cannot be opened to play, and a
  * title the profile may no longer see is absent, which the server decides (rule 19); Clear history empties History and
  * keeps watched marks, resume points, ratings and lists (rule 21).
@@ -42,7 +42,7 @@ export async function clearHistory(api: ServerRequester, bound: SavedScope, oper
  * view's page (`GET /v1/lists/{id}` with `GET /v1/items?list={id}`, or a saved view's own stored query on its library),
  * and their changes, answered in the shapes `personal-saved.ts` already checks.
  *
- * Definition area 6: a collection holds each title once and has an order of its own (rule 24); a name is 1 to 200
+ * A collection holds each title once and has an order of its own (rule 24); a name is 1 to 200
  * characters and a description up to 4,000 (rule 25); a collection is "Only you" or "Visible to everyone on this
  * server", and others can open and play a visible one and cannot change it (rule 28), so it is shared with no chosen
  * people; a list is reordered only in its own order (rule 31); removing an entry offers Undo for 30 seconds, which

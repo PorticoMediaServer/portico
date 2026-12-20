@@ -59,7 +59,7 @@ function Keyboard({value}: {value: string}) {
 }
 const genres = [['genreAnimation', 'titles14', 'p-spirited'], ['genreSciFi', 'titles16', 'pool/movies/interstellar--bd'], ['genreDrama', 'titles31', 'p-shawshank'], ['genreCrime', 'titles9', 'p-godfather'],
   ['genreComedy', 'titles12', 'bd-rick'], ['genreAdventure', 'titles18', 'bd-lotr']] as const;
-/** phone-app 7: a touch tile fans two posters at its right; TV draws the backdrop. */
+/** A touch tile fans two posters at its right; TV draws the backdrop. */
 const fans = ['spirited-away', 'inside-out', 'interstellar', 'dune', 'blade-runner', 'alien', 'the-dark-knight', 'barbie'];
 const fan = (index: number) => [poster(fans[index % fans.length]!), poster(fans[(index + 3) % fans.length]!)];
 /** A grid's room: the window's estimate first, then what the row really gets (a tablet's page sits beside its rail). */
@@ -238,7 +238,7 @@ function RecordingsChips({value}: {value: 'upcoming' | 'recorded' | 'rules'}) {
   if (phone) return null;
   return <>{chips.map(([id, name, count]) => <Chip key={id} selected={id === value} count={count} onPress={none}>{f(name)}</Chip>)}</>;
 }
-/** A phone's Recordings is its own page: Back to Live TV, the title in the bar, and the views as tabs (phone-app 12). */
+/** A phone's Recordings is its own page: Back to Live TV, the title in the bar, and the views as tabs. */
 function recordingsHeader(value: 'upcoming' | 'recorded' | 'rules', phone: boolean) {
   return phone ? {title: f('recordings'), back: {label: f('liveTv'), onPress: none},
     tabs: <Tabs value={value} onValueChange={none} items={[{value: 'upcoming', label: f('upcoming')}, {value: 'recorded', label: f('recorded')}, {value: 'rules', label: f('seriesRules')}, {value: 'history', label: f('history')}]}/>}
@@ -346,7 +346,7 @@ function SavedGrid() {
   const {grid} = useGrid(myList);
   return <BrowseFrame testID="frames-saved" header={{title: f('saved'), tabs: savedTabs('myList')}} toolbar={<SavedToolbar/>} grid={grid}/>;
 }
-/** A phone's Saved is a page of entries (phone-app 9): My List's row, the downloads on this phone, then the other lists. */
+/** A phone's Saved is a page of entries: My List's row, the downloads on this phone, then the other lists. */
 function Saved() {
   const {phone, theme} = useScale();
   if (!phone) return <SavedList/>;

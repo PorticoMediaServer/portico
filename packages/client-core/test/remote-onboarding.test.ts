@@ -13,7 +13,7 @@ const publicKey=rawKey.toString('base64url');
 const pin:ServerPin={publicKey,serverId:'srv_'+createHash('sha256').update('portico.server.identity.v1\0').update(rawKey).digest('base64url'),fingerprint:createHash('sha256').update(rawKey).digest('base64url')};
 const key={keyId:'routes-key',publicKey};
 const signed=(value:unknown)=>{const raw=Buffer.from(JSON.stringify(value));return {payload:raw.toString('base64url'),signature:sign(null,raw,keys.privateKey).toString('base64url')};};
-// The signed LAN route for 192.168.1.8 (P2-67 Gate 2: an HTTPS IP name with its literal and port).
+// The signed LAN route for 192.168.1.8 (Gate 2: an HTTPS IP name with its literal and port).
 const lan='https://192-168-1-8.ptc-aaaaaaaaaaaaaaaaaaaa.portico.direct:32500';
 /** A Gate 2 candidate: IP names are automatic routes; any other address is the owner's own (manual). */
 function candidate(baseUrl:string,generation:string){

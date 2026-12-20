@@ -18,7 +18,7 @@ export function StartupBoot({active, waiting, serverName, children, onHidden}: {
   const [shown, setShown] = useState(active), visible = useRef(active);
   const complete = useRef<(() => void) | undefined>(undefined);
   // The exit runs on the UI thread (Reanimated): a busy JavaScript thread drawing Home can't hold
-  // the boot screen over a Home that is already painted (P2-74 4b: hidden 2.0 s after Home drew).
+  // the boot screen over a Home that is already painted (hidden 2.0 s after Home drew).
   const opacity = useSharedValue(active ? 1 : 0), contentOpacity = useSharedValue(active ? 0 : 1);
   const scale = useSharedValue(1), activity = useSharedValue(1);
   const finish = useCallback((done: boolean) => {if (done && !visible.current) setShown(false);}, []);
@@ -83,7 +83,7 @@ export function StartupBoot({active, waiting, serverName, children, onHidden}: {
   </View>;
 }
 
-/** boot.html §3 for a wait that happens on a screen of its own (the profile pick, E-mobile-01):
+/** boot.html §3 for a wait that happens on a screen of its own (the profile pick):
  * the same ring at 1 s, "Connecting to {server}" at 3 s and "still connecting" at 8 s, in place,
  * under the screen's content. Nothing shows for a pick that answers within a second. */
 export function BootWaitLine({active, serverName, testID}: {active: boolean; serverName?: string; testID?: string}) {

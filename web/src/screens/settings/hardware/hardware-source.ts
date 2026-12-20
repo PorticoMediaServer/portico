@@ -16,7 +16,7 @@ const idle: HardwareSnapshot = Object.freeze({phase: 'idle', testing: false});
 /** How often a running test is looked at again, and for how long at most. */
 const TEST_POLL_MS = 2000, TEST_POLL_TIMES = 45;
 
-/** One selected server's measured graphics devices, read once per visit (definition 12 rules 31 to 34). */
+/** One selected server's measured graphics devices, read once per visit. */
 export class SettingsHardwareSource {
   private state: HardwareSnapshot = idle;
   private readonly listeners = new Set<() => void>();

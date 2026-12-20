@@ -1,5 +1,5 @@
 /**
- * Owner and administrator documents in the viewer's cache (CLIENT-DATA-REVIEW §6 row 6). The role is
+ * Owner and administrator documents in the viewer's cache (row 6). The role is
  * part of the cache's scope, so nothing read as an owner is ever shown to a member. A document read
  * here is shared by every owner that asks for it and shown at once when its screen is opened again,
  * for as long as nothing it was built from has moved and it is not older than `maxAgeMs`.

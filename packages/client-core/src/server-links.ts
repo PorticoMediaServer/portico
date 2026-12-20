@@ -1,4 +1,4 @@
-/** O-161/O-162: one shareable link format everywhere (Justin, 29 Oct), Plex-style:
+/** One shareable link format everywhere, Plex-style:
  * `https://web.getportico.tv/s/<serverId>/<screen>`. `<serverId>` is the server's stable pinned
  * ID, never an address. Web reads and writes it in the address bar; the apps open it as a
  * universal/app link and run the same flow (switch server, sign in, choose a profile, continue,
@@ -59,7 +59,7 @@ export const SERVER_DESTINATIONS = Object.freeze({
 } as const satisfies Record<string, Readonly<{path: string; param?: string}>>);
 export type ServerDestination = keyof typeof SERVER_DESTINATIONS;
 export type ServerLinkTarget = Readonly<{serverId: string; destination: ServerDestination; params: Readonly<Record<string, string>>}>;
-/** Justin, 29 Oct: no timestamp links. A `t` is never written into a link and never read from one. */
+/** No timestamp links. A `t` is never written into a link and never read from one. */
 const forbiddenParams: readonly string[] = ['t'];
 const pathParam = /^[^/?#\s\x00-\x1f\x7f]{1,512}$/;
 
@@ -106,7 +106,7 @@ export function buildServerLink(target: ServerLinkTarget, origin = SERVER_LINK_O
   return location && serverLink(target.serverId, location.pathname, location.search, '', origin);
 }
 
-/** Invitations and the other app-link entry pages (not server-scoped; they predate O-161):
+/** Invitations and the other app-link entry pages (not server-scoped; they predate):
  * `/join#code=…&server=…` (a server invitation), `/join#invite=…` (an old account invitation),
  * `/together/join#code=…` (Watch Together). Values stay in the fragment, never the query. */
 export type InviteLink =

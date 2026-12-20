@@ -1276,7 +1276,7 @@ sub onLinkedEpisode(event as object)
 end sub
 
 ' A page names its art as a picture path, or "poster|<path>" for a title with only a poster, or
-' "cover|<n>" for one with no picture at all (mock.html, "When the artwork isn't there").
+' "cover|<n>" for one with no picture at all ("When the artwork isn't there").
 sub onArt(event as object)
     ' only the page on top sets the backdrop; one underneath keeps its art for when it comes back
     if m.screen <> invalid and event.getRoSGNode().isSameNode(m.screen) then setArt(event.getData())
@@ -1336,7 +1336,7 @@ function libraryIcon(kind as string) as string
     return "folder"
 end function
 
-' Settled Left Rail order (UX-4): Search -> Home -> Saved, then [Libraries + Live TV] as peer
+' Settled Left Rail order: Search -> Home -> Saved, then [Libraries + Live TV] as peer
 ' libraries; Rail appends Settings -> Profile at the bottom of the single-scroll list.
 function buildRailEntries() as object
     entries = [
@@ -1381,7 +1381,7 @@ sub onLive(event as object)
     if m.hasLive then readReminders()
 end sub
 
-' --- Live TV reminders (definition 11, rule 62): two minutes before the programme, while the app is open ---
+' --- Live TV reminders: two minutes before the programme, while the app is open ---
 
 ' Read again every five minutes and whenever Live TV sets or clears one; the timer waits for the next.
 sub readReminders()

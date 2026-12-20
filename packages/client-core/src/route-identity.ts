@@ -49,7 +49,7 @@ export function isIdentityProofRequest(origin:string,input:unknown,method?:strin
 }
 export type SignedRoutes = Readonly<{payload:string;signature:string}>;
 export type RouteKey = Readonly<{keyId:string;publicKey:string}>;
-/** A signed route (P2-67 Gate 2). Automatic `lan`/`public` routes are HTTPS IP names carrying their
+/** A signed route (Gate 2). Automatic `lan`/`public` routes are HTTPS IP names carrying their
  * literal `address` and effective `port`; `manual` routes are the owner's addresses as entered, and
  * `insecure` is exactly "this is plain HTTP". Optional `kind: 'relay'` marks a Tier-4 relay route. */
 export type RouteCandidate = Readonly<{baseUrl:string;class:'lan'|'public'|'manual'|'relay';insecure:boolean;address?:string;port?:number;quality:'reachable'|'probe_required';generation:string;kind?:'relay';maxBitrateBps?:number}>;

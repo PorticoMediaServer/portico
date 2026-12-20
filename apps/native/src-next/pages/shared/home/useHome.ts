@@ -49,9 +49,9 @@ export function useHome({runtime, authority, active = true, heroObscured = false
   const cardScale = (runtime.appearanceCardSizePercent ?? 100) / 100, showBackdrops = runtime.appearanceShowBackdrops !== false;
   const {width, form} = useFrameMetrics(), height = dimensions.height;
   const snapshot = useSyncExternalStore(runtime.home.subscribe, runtime.home.getSnapshot);
-  // P2-61: a library directory that did not answer is unknown, never "no libraries".
+  // A library directory that did not answer is unknown, never "no libraries".
   const librariesUnavailable = useSyncExternalStore(runtime.subscribe ?? noSubscription, () => {try {return runtime.getSnapshot?.().librariesUnavailable === true;} catch {return false;}});
-  // Rule 14, the moderate hero (owner, 17 Nov): 470 on a phone and an upright tablet, 390 on a tablet on its side, from the
+  // Rule 14, the moderate hero: 470 on a phone and an upright tablet, 390 on a tablet on its side, from the
   // design numbers; the older 560 / 440 drew it about 80 points taller than the frames.
   const heroHeight = frameSpec.hero.home.height[form];
   const heroActive = active && !heroObscured && !runtime.getSnapshot().selectionActive;
@@ -119,7 +119,7 @@ export function useHome({runtime, authority, active = true, heroObscured = false
   const rowDemand = JSON.stringify([...rows.filter((_row, index) => mounted.has(index)).map(row => row.id), ...pendingRows.map(row => row.id)]);
   const mixes = useSyncExternalStore(runtime.mixes?.subscribe ?? noSubscription, runtime.mixes?.getSnapshot ?? noSnapshot);
 
-  // Cold-launch timing (P2-74 4b): the first commit with Home's document on screen, once per process.
+  // Cold-launch timing: the first commit with Home's document on screen, once per process.
   useEffect(() => {if (document && current()) logBootMilestone('home-painted', {rows: document.rows.length});}, [document, current]);
   // The restore has already read Home: a mount reads only when nothing has been read yet.
   useEffect(() => {if (current() && !runtime.home.getSnapshot().document) {noteHomeRead('mount'); void runtime.home.load();}}, [current, runtime]);
@@ -131,7 +131,7 @@ export function useHome({runtime, authority, active = true, heroObscured = false
     const timers = [skeletonTiming.delayMs, skeletonTiming.slowMs].map(at => setTimeout(() => setLoadingElapsed(at), at));
     return () => timers.forEach(clearTimeout);
   }, [snapshot.phase]);
-  // E-mobile-29: one timer per live expiry among the demanded rows; only a re-read bringing back the same or an expired
+  // One timer per live expiry among the demanded rows; only a re-read bringing back the same or an expired
   // expiry backs off.
   const liveTimer = useRef<{expiry: string; timer: ReturnType<typeof setTimeout>} | undefined>(undefined), liveMemory = useRef<LiveRereadMemory>({stalls: 0});
   const clearLiveTimer = useCallback(() => {if (liveTimer.current) {clearTimeout(liveTimer.current.timer); liveTimer.current = undefined;}}, []);

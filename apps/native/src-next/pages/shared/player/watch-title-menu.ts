@@ -11,8 +11,7 @@ import type {NativeWatchOverlay, NativeWatchPresenters} from '../../../screens/w
 export const watchEntryName = (entry: NativeWatchOverlay['capture']['entry']) => entry.displayTitle ?? entry.title;
 
 /** The player's title menu: the one shared title-row model and renderer (also Home's More menu), plus only what belongs to
- * a screen's own surface (Start radio, Play a different version…, File info, Select, Disc titles and the caller's extras;
- * select.html 17 and 23, tablet.html 9), and the TV side sheet's context facts. Moved from WatchOverlays as it was. */
+ * a screen's own surface (Start radio, Play a different version…, File info, Select, Disc titles and the caller's extras; * select.html 17 and 23), and the TV side sheet's context facts. Moved from WatchOverlays as it was. */
 export function watchTitleMenu(value: NativeWatchOverlay, presenters: NativeWatchPresenters, runtime: NativeShellRuntime, tv: boolean) {
   const t = defaultI18n.t;
   const entry = value.capture.entry, art = runtime.artwork(entry.posterUrl), subject = watchEntryName(entry);

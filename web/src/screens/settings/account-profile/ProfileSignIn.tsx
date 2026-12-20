@@ -43,7 +43,7 @@ type ProfileSignInProps={
  * shows what the server knows and opens the Portico Account's own Security page. Local servers are unchanged. */
 export function ProfileSignIn(props:ProfileSignInProps){
  // At web.getportico.tv the Portico Account session is this page's own, so its password, email and
- // two-step are managed right here (22 Oct inline rule, P2-66). A server's own address has no
+ // two-step are managed right here (22 Oct inline rule). A server's own address has no
  // Portico Account session and links to the account instead (H09).
  const inline=props.signIn!=='portico';
  return inline?<AccountSecurity {...props}/>:<PorticoAccountSignIn {...props}/>;

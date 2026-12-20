@@ -5,7 +5,7 @@ import {PlaybackService} from '../src/playback-service.ts';
 import {V1ChannelControl, CHANNEL_NOT_PLAYABLE_HERE, type ChannelView} from '../src/playback-v1/channel-control.ts';
 import type {V1Request} from '../src/playback-v1/http.ts';
 
-// Watching a channel on the rebuilt server (definition 11, rules 22-29): POST /v1/playback/sessions {channel}, the session
+// Watching a channel on the rebuilt server: POST /v1/playback/sessions {channel}, the session
 // presented as the channel view the player reads.
 const live = (patch: Record<string, unknown> = {}) => ({id: 'live_1', kind: 'live', state: 'playing', itemId: '', versionId: '', channel: {id: 'chn_1'},
   lease: {expiresAt: '2099-01-01T00:00:00Z', reportEveryMs: 10_000},

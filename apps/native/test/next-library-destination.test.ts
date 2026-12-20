@@ -116,7 +116,7 @@ test('Applied Library chips retain semantic predicate IDs and never flatten a cr
   assert.equal(rangeChip.label, 'Year: 1950s, 1980s');
 });
 
-// P2-61 HOME-RESILIENCE: a FIRST page refused as stale (412 while a library imports) is read once
+// A FIRST page refused as stale (412 while a library imports) is re-read once
 // more; a second refusal is that library's error, never a loop. An authority answer is never retried.
 async function firstPageRefusals(refusals: number, refusal: {status: number; code?: string} = {status: 412, code: 'revision_mismatch'}) {
   let browse = 0, left = refusals;

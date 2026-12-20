@@ -51,7 +51,7 @@ export type SectionStale = Readonly<{label: string; retryLabel: string; onRetry:
 /** Rule 7: one group of a settings or owner page. Its label, then one raised card of rows. In-section loading,
  * empty and error are a `StateRow` as the card's only child. */
 export function SectionCard({label, detail, help, stale, plain = false, children}: {label?: string;
-  /** A quieter word after the label (phone-app 20: "Demo  Main profile"). */ detail?: string;
+  /** A quieter word after the label ("Demo Main profile"). */ detail?: string;
   /** The section's help paragraph under its label (desktop-settings f1). */ help?: string; stale?: SectionStale;
   /** A section that is only a note, drawn as text on the page with no card (tv-more 30: Privacy's first line). */
   plain?: boolean; children: ReactNode}) {

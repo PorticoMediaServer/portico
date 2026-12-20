@@ -1,5 +1,5 @@
 /**
- * Live TV and recordings on the new server, for every app (definition 11): On now, the guide,
+ * Live TV and recordings on the new server, for every app: On now, the guide,
  * one programme with its other airings, a profile's favourite and hidden channels, reminders,
  * and the DVR: bookings (upcoming, with conflicts first, and history), series rules and the
  * counts and space. Watching a channel is the ordinary player (`POST /v1/playback/sessions` with
@@ -20,7 +20,7 @@ const choice = (c: ChannelChoice = {}) => ({...(c.favorites ? {favorites: true} 
   ...(c.channelIds?.length ? {channelIds: c.channelIds.join(',')} : {}), ...(c.limit ? {limit: c.limit} : {})});
 
 /**
- * The sources and groups to filter by, which come with the first page of channels (definition 11, section 3), in the shape this
+ * The sources and groups to filter by, which come with the first page of channels, in the shape this
  * app reads: each source with its kind, its channel and favourite counts, its groups with their counts, how far its guide reaches
  * and whether it is out of date. Absent from a server without the follow-up: the filters then offer All and Favorites only.
  */

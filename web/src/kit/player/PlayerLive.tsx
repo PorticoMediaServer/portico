@@ -35,7 +35,7 @@ export type PlayerLiveProps = Readonly<{
   /** The unchanged generic right cluster: volume, subtitles/audio, quality, PiP and full screen. */
   right: ReactNode;
   onMiniGuideOpenChange?: (open: boolean) => void;
-  /** A held seek drag keeps the controls up (motion.html 2.6). */
+  /** A held seek drag keeps the controls up. */
   onDragChange?: (dragging: boolean) => void;
   initialMiniGuideOpen?: boolean;
   reportError: (error: unknown) => void;

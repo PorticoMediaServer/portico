@@ -3,7 +3,7 @@
  *
  * The only rule is the server's: at least 8 characters (code points), at most
  * 72 bytes (bcrypt's input limit). Strength is advice, never a gate: a user who
- * wants a weak password may keep it (Justin, 23 Sep).
+ * wants a weak password may keep it.
  */
 import {serviceText} from './presentation/service-text.ts';
 

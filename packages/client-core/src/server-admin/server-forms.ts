@@ -42,7 +42,7 @@ async function orAbsent<T>(read: Promise<T>): Promise<T | null> {
 
 // ── Streams at once for each person ─────────────────────────────────────────────────────────
 
-/** The owner's default number of streams at once for each person (definition 07 rule 36), from the stream limits
+/** The owner's default number of streams at once for each person, from the stream limits
  * (`GET`/`PATCH /v1/admin/playback/stream-limits`). 0 is unlimited; a save names only this value. */
 export function streamLimitsForm(deps: ServerFormDeps): DraftForm<Readonly<{perPerson: number}>, undefined> {
   const loaded = (limits: Readonly<{perPerson?: number}>) => ({value: {perPerson: limits.perPerson ?? 0}, status: undefined});

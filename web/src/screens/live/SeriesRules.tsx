@@ -26,7 +26,7 @@ export type SeriesRulesProps = Readonly<{view: SeriesRulesView; navigation?: Rea
   preview?: Readonly<{ruleId: string; settings: RuleSettings; count: number; airings: readonly RuleAiring[]}>}>;
 export type RecordingView = 'upcoming' | 'recorded' | 'rules' | 'history' | 'storage';
 export type RecordingViewChip = Readonly<{id: RecordingView; label: string; count?: number}>;
-/** Recordings and Series rules on the Live TV frame (desktop-live live-recordings, phone-app 12). From 600: the Live TV head
+/** Recordings and Series rules on the Live TV frame (desktop-live live-recordings). From 600: the Live TV head
  * with Guide | Recordings under it ("1 conflict" when there is one), the source's facts, and the views as chips. At phone
  * width Recordings is a sub-page of Live TV, "‹ Live TV" and its title, with the views as underline tabs. `storage` (the space
  * left) ends the views' row from 600 and the line under them on a phone; `toolbar` is that line (whose recordings). */

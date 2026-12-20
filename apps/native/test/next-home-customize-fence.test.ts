@@ -20,7 +20,7 @@ const loadRoute = () => screenModule(new URL('../src-next/shell/customize-route.
   './route-registry': {nativeShellRoutes: {registerRoute() {}}},
 });
 
-// Step 7 item 4, ruling C (lead, 5 Nov): a moved viewer fence (the viewer's access decided again) no longer closes
+// Step 7 item 4, ruling C: a moved viewer fence (the viewer's access decided again) no longer closes
 // Customize Home. Its layout writes pin the revision the server checks. Views added in this draft that are no longer
 // offered drop out with a notice; views already in the server's layout stay and lose a stale binding; a Save or Reset
 // that captured the old rows and was never accepted is dropped, so Save works again.

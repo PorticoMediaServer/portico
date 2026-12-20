@@ -43,7 +43,7 @@ test('catalogue: US spelling in the source; Canada and Britain spell by rule', (
 });
 
 test('catalogue: recovery actions use one verb, "Try again" (CON-17)', () => {
-  // states.html#24 draws "Reload" on the web's last-resort page because that
+  // 's last-resort page because that
   // button starts the app afresh; a retry verb would promise to resume the
   // failed work instead. The exemption is this exact ID and text only.
   const approvedPageReloads: Readonly<Record<string, string>> = {'next.states.reloadPage': 'Reload'};

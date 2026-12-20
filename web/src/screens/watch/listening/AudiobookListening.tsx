@@ -83,7 +83,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   const seek = (position: number) => {const seconds = watchSeek(snapshot, position);if (seconds !== null) onIntent(snapshot, {kind: 'seek', seconds});};
   // desktop-listen, audiobook player: under Speed, the whole book's time left at this speed; under
   // Sleep timer, when it stops. Each is drawn only from facts the player has.
-  // phone-app 15: the chapter count (the whole book's, else this part's), and the bar over the playing chapter.
+  // The chapter count (the whole book's, else this part's), and the bar over the playing chapter.
   const rawChapterTotal = book ? book.chapters.length : chapters?.data?.status === 'available' ? chapters.data.totalCount : undefined;
   const chapterTotal = rawChapterTotal !== undefined && rawChapterTotal > 0 ? rawChapterTotal : undefined;
   const chapterBar = phone && active && active.endSeconds > active.startSeconds ? {offset: active.startSeconds, duration: active.endSeconds, chapters: [],
@@ -98,7 +98,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   const lo = chapterBar?.bounds?.start ?? bounds?.start ?? 0, hi = chapterBar?.bounds?.end ?? bounds?.end ?? Math.max(p.durationSeconds, 1);
   const at = Math.min(hi, Math.max(lo, p.positionSeconds));
   const show = (panel: 'speed' | 'sleep' | 'chapters' | 'play-on' | 'options') => () => onShowPanel?.(snapshot, panel);
-  // frame 8's book form (desktop-listen "book-player", phone-app 15): the kit's AudioPlayerFrame places every region; this view
+  // frame 8's book form (desktop-listen "book-player"): the kit's AudioPlayerFrame places every region; this view
   // hands it the book's facts and the listening owner's commands.
   return <section className={`portico-cover ${styles.frame}`} data-cover={ambient ? 'audio' : undefined} aria-label={t('player.nowPlayingTitle', {title})} tabIndex={-1} data-watch-audiobook data-phone={phone || undefined}>
     <ArtworkGlow source={ambient} phone={phone}/>

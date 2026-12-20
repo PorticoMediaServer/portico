@@ -7,7 +7,7 @@ import {TVRouteBackdropTransparentContext} from '../../shell/tv-backdrop';
 
 type Kind = 'page' | 'audio' | 'player';
 
-/** The one place the app's backdrop is drawn (owner, 17 Nov: ONE backdrop everywhere).
+/** The one place the app's backdrop is drawn (ONE backdrop everywhere).
  *
  * A layer is anything that must hide what is beneath it: the app's root (boot, sign-in, the TV's own pages), a stack
  * screen, the TV route layer, a full-window page over the shell. Whoever mounts a layer puts it on `Layer`, which

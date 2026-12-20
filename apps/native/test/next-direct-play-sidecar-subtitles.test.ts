@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {NativePlaybackRuntime} from '../src-next/platform/playback/runtime.ts';
 import type {NativePlaybackTransport} from '../src-next/platform/playback/NativePlaybackCoordinator.ts';
 
-// Regression tests for BUG-045 (iPadOS) & BUG-050 (iOS):
+// Regression tests for (iPadOS) & (iOS):
 // On Direct Play, the server serves all text sidecar subtitles beside the stream under the same
 // grant so selecting, disabling, switching, or timing-nudging sidecar SRT tracks updates
 // `session.presentation` WITHOUT incrementing `presentation.generation`.

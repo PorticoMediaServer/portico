@@ -561,7 +561,7 @@ export class OfflineDownloads {
   }
   /** Tells the server, for each download from the rebuilt server that is whole on this device, that it
    * has arrived, so the copy the server made for it (a smaller video, a book's EPUB or CBZ) can go
-   * (owner's ruling, 16 Nov). Native marks a download ready only once every file is whole: its size
+   * . Native marks a download ready only once every file is whole: its size
    * and, where the listing gave one, its SHA-256 checked. With no answer it is tried again at the
    * next contact; a title the server no longer has needs no telling. */
   private async sendReceived() {

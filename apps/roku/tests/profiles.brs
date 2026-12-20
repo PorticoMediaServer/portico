@@ -1,4 +1,4 @@
-' BUG-074(b): Wrong profile PIN displays a persistent error message below the PIN boxes until
+' Wrong profile PIN displays a persistent error message below the PIN boxes until
 ' the viewer starts entering a new PIN (tested across ProfilesScreen + PinPad).
 
 sub main()

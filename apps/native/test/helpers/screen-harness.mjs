@@ -309,7 +309,7 @@ export async function screenModule(file, modules) {
   return compileFunction((/const React\s*=/.test(code) ? '' : 'const React = modules.react.default;\n') + code + '\nreturn {' + exported.join(',') + '};', ['modules', '__leaf', '__augment'], {filename: file.pathname})(modules, leaf, augment);
 }
 
-// P2-73: the touch shell's native stack. Off a stack host, retained pages render in
+// The touch shell's native stack. Off a stack host, retained pages render in
 // place exactly as before (placement is the identity), so shallow fixtures see their previous tree.
 const stackSlot = {NativeStackSlots: class {}, NativeStackSlotsProvider: ({children}) => children, NativeStackSlotOutlet: () => null,
   useNativeStackHosted: () => false, useNativeStackPlacement: () => node => node};

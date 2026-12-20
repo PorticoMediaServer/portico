@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {HttpLocalApi} from '../src/http.ts';
 import {readNotices, readUnreadNotices} from '../src/notifications-next.ts';
 
-// 12-console rule 78: the server delivers server notices to the owner's ordinary inbox,
+// The server delivers server notices to the owner's ordinary inbox,
 // and administrators' ordinary inboxes when the owner chooses. There is no second feed.
 test('server notices use the profile inbox and its unread count in one read', async () => {
   const calls: string[] = [];

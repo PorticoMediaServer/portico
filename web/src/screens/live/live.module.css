@@ -232,7 +232,7 @@
   .programmeIn { padding: 26px 22px 32px; }
   .programmeActions { flex-wrap: wrap; }
   /* final3-phone-07 3: the first action takes the row; the rest share the next at their own widths. A label is never broken
-     (owner, 18 Nov): it was squeezed to "Wat / ch / live". */
+it was squeezed to "Wat / ch / live". */
   .programmeAction { flex: 1 1 auto; min-width: max-content; justify-content: center; }
   .programmeActions > :first-child { flex-basis: 100%; }
   .programmeFavoriteAction { flex: none; }
@@ -323,7 +323,7 @@
 }
 @media (max-width: 599px) {
   .recordingsBanner, .recBody { padding-inline: var(--shell-gutter); }
-  /* phone-app 12: a row is the time, the words, then its state and More; no picture. */
+  /* A row is the time, the words, then its state and More; no picture. */
   .recRow { grid-template-columns: 76px minmax(0, 1fr) auto; gap: 12px; }
   .recRow > .recArt { display: none; }
   .recRow > .recRight { grid-column: auto; }

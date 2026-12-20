@@ -1,8 +1,8 @@
 /**
- * The save model of the Server pages (Justin, 2 Oct 2026): server settings are consequential, so
+ * The save model of the Server pages: server settings are consequential, so
  * they are edited as a draft and saved explicitly, with **one** Save / Discard for the whole
  * page. A `DraftForm` is one settings document (load, edit, dirty, save, discard); a `FormSet`
- * is a page's forms behind one `dirty / save() / discard()`. No rendering: the web's sticky bar
+ * is a page's forms behind one `dirty / save / discard`. No rendering: the web's sticky bar
  * and the iPhone's toolbar both sit on a `FormSet`.
  *
  * A document that moved on the server while it was being edited is not the owner's problem: what

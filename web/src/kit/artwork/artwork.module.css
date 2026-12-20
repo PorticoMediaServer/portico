@@ -2,7 +2,7 @@
 .artworkFallback { position: absolute; inset: 0; display: block; border-radius: inherit; isolation: isolate; transition: opacity var(--art-arrival-duration, var(--motion-standard)) var(--ease-out); }
 /* A fallback is drawn only when no artwork URL exists or loading fails; never while a real image is pending. */
 .artwork:has(> .image[data-artwork-admitted]) > .artworkFallback { opacity: 0; }
-/* Calm still placeholder surface shown while a real artwork source is loading/decoding (motion.html Rule 4: zero shimmer). */
+/* Calm still placeholder surface shown while a real artwork source is loading/decoding (zero shimmer). */
 .artworkShimmer { position: absolute; inset: 0; display: block; border-radius: inherit; background: var(--color-raised); overflow: hidden; pointer-events: none; transition: opacity var(--art-arrival-duration, var(--motion-standard)) var(--ease-out); }
 .artwork:has(> .image[data-artwork-admitted]) > .artworkShimmer { opacity: 0; }
 /* WholeArtwork: the bound a whole cover sits in; the cover itself is sized to its own shape. */

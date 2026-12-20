@@ -36,7 +36,7 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
         edgeInsets={layout.mode === 'book' && layout.controls ? {right: surface.width - layout.controls.width} : undefined}/>
     </View>}
     {/* Over the picture and the controls’ gradient, below panels: "Getting ready" while the server converts the stream, or the connection
-        line while media stops arriving (definition 07, rule 3; the web player's same rule). */}
+ line while media stops arriving (the web player's same rule). */}
     <View testID="watch-waiting-pane" pointerEvents="none" style={positioned(television ? {x: 0, y: 0, width: television.canvas.width, height: television.canvas.height} : surface)}>
       <PlaybackWaiting {...waiting} bottomInset={chromePane === surface ? waitingBottomInset : 0}/>
     </View>

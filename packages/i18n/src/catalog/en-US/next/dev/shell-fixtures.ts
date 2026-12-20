@@ -93,7 +93,7 @@ export const shellReference = {
   device: 'Android TV', deviceFacts: [{id: 'seen', text: 'First seen today at 3:48 PM', role: 'context'}, {id: 'network', text: 'Home network', role: 'context'}],
   approve: 'Approve', block: 'Block', approved: 'Approved', blocked: 'Blocked',
   waitingNotice: '1 device is waiting for your approval.', waitingBody: 'An Android TV signed in as Sam at 3:48 PM. It can’t browse or play until you approve it.', review: 'Review',
-  artworkBase: 'http://100.120.50.24:8787/assets/', subtitleAsset: 'pool/movies/dune-part-two--bd.jpg',
+  artworkBase: 'http://127.0.0.1:8787/assets/', subtitleAsset: 'pool/movies/dune-part-two--bd.jpg',
 } as const;
 
 /** Exact seeded inputs from desktop-settings.html; used only for reference rendering. */

@@ -1,4 +1,4 @@
-/* states.html f23: the ring and its line sit at 44% of the picture, over the shade. */
+/* The ring and its line sit at 44% of the picture, over the shade. */
 .waiting {position: absolute; z-index: var(--layer-live-chrome); left: 50%; top: 44%; transform: translate(-50%, -50%); width: max-content; max-width: calc(100% - 48px); display: flex; flex-direction: column; align-items: center; gap: 16px; pointer-events: none; text-align: center;}
 /* The dock has no intrinsic height before a session exists; the preparation notice is
    viewport-anchored so 44% means the viewport, not the dock's bottom edge. */

@@ -971,7 +971,7 @@ export class WebShellPlaybackRuntime {
     stack.metadataRetry();
   }
 
-  /** O-159 watchdog. A start is drawn from its first frame from the pressed card's facts (the
+  /** Start watchdog: a start is drawn from its first frame using the pressed card's facts (the
    * starting dock, Stop only), and replaced in place once its real dock exists. */
   private beginStarting(display: WebPlaybackStartDisplay | undefined, retry: () => Promise<void>, options: Readonly<{watchdog?: boolean}> = {}): Starting {
     this.endStarting(); this.startTimedOut = undefined;
@@ -1040,7 +1040,7 @@ export class WebShellPlaybackRuntime {
       state.view = Object.freeze({key: state.key, display: state.display!, stop: () => this.stopStarting(state), ...(waiting ? {waiting} : {})});
     return state.view!;
   }
-  /** The playing item's facts draw its dock and its Now playing (P2-74 E-web-14). */
+  /** The playing item's facts draw its dock and its Now playing view. */
   private readItemBounded(itemId: string, signal: AbortSignal, current: () => boolean): Promise<PlaybackItem> {
     return readPlaybackItemBounded(this.source.api, itemId, signal, current, {setTimer: (run, ms) => this.setTimer(run, ms), clearTimer: timer => this.clearTimer(timer)});
   }

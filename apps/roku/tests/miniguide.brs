@@ -1,4 +1,4 @@
-' MiniGuide focus, dismissal, and hidden-state key-interception regression tests (BUG-033).
+' MiniGuide focus, dismissal, and hidden-state key-interception regression tests.
 
 sub main()
     m._passed = 0

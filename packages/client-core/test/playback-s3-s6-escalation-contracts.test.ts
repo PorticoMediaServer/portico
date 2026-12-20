@@ -435,7 +435,7 @@ test('Decision D3: terminal PlaybackService.fail() immediately stops server sess
 });
 
 test('L3 P2-16..20: unheard stop omits positionMs, sticky error clears, reporter survives in-flight start, 404+offline lapses, 404/410 failure does not race onLeaseExpired', async () => {
-  // P2-16: unheard stop omits positionMs; replan falls back to startPositionMs (600_000), never 0.
+  // Unheard stop omits positionMs; replan falls back to startPositionMs (600_000), never 0.
   const sentRequests: V1Request[] = [];
   const clock = makeTimers();
   const baseSession = {
@@ -478,7 +478,7 @@ test('L3 P2-16..20: unheard stop omits positionMs, sticky error clears, reporter
     assert.ok(del);
     assert.equal(del!.body, undefined, 'unheard stop must omit positionMs');
 
-    // Start again: test P2-17 (sticky error cleared on next successful change) and P2-16 (replan carries 600_000, not 0).
+    // Start again: test (sticky error cleared on next successful change) and (replan carries 600_000, not 0).
     await ctl.start({itemId: 'movie-1'});
     await assert.rejects(() => ctl.setAudio('a2'));
     assert.ok(ctl.getSnapshot().error, 'failed change sets error');
@@ -501,7 +501,7 @@ test('L3 P2-16..20: unheard stop omits positionMs, sticky error clears, reporter
     await settle();
     assert.equal(sentRequests.filter(r => r.method === 'GET').length, getsBefore + 1);
 
-    // P2-19: progress 404 followed by network failure on GET triggers onLeaseExpired (at startPositionMs 600_000), NOT silent stopped.
+    // Progress 404 followed by network failure on GET triggers onLeaseExpired (at startPositionMs 600_000), NOT silent stopped.
     getOutcome = 'offline';
     p.emit({type: 'time', observation: {generation: 2, state: 'playing', positionMs: 605_000, rate: 1}});
     await clock.runTimers(2500);

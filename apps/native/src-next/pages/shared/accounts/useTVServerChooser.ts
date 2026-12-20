@@ -14,7 +14,7 @@ export function useTVServerChooser(snapshot: Snapshot | undefined, busy: boolean
     {id: 'portico', title: t('servers.yours'), rows: snapshot?.servers.filter(row => row.id !== selected?.id && row.signIn === 'portico') ?? []},
     {id: 'local', title: t('accounts.servers.local'), rows: snapshot?.servers.filter(row => row.id !== selected?.id && row.signIn === 'local') ?? []},
   ];
-  // BUG-044: on full-screen Switch server, a signed-in connected server stays selectable so the viewer can return to it.
+  // On full-screen Switch server, a signed-in connected server stays selectable so the viewer can return to it.
   const connectedSelectable = !embedded && !!selected?.signedIn;
   const preferred = groups.flatMap(group => group.rows)[0]?.id ?? (connectedSelectable ? selected!.id : undefined);
   // Vertical order includes the selectable connected server (full-screen only) plus offered servers; Sign out / Forget sit sideways.

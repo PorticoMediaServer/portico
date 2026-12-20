@@ -17,7 +17,7 @@ export function nativeHomeEntryLifetime(current: () => boolean,
   }};
 }
 
-/** E-tv-36: the lifetime of a Play already dispatched from a Home or See All card. The card checks
+/** The lifetime of a Play already dispatched from a Home or See All card. The card checks
  * that it is still current before dispatch; after that the start belongs to the player (the
  * starting dock is drawn at once), exactly as a title-page Play. A Home re-read (Live rows refresh
  * the document), a navigation snapshot or a selection change must not abort it. Only the shell's

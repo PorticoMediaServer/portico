@@ -23,7 +23,7 @@ const InListPlace = createContext(false);
 
 export type SettingsListFrameProps = Readonly<{
   /** The sheet's bar while the list shows (Settings, Done) on a phone; wider forms draw its title over the search, as the
-   * page's title beside it (final3-tv-15, desktop-settings f1, tablet f12). */
+   * page's title beside it (desktop-settings f1, tablet f12). */
   bar: SheetBarProps;
   backdrop?: ReactNode;
   /** The list: search, the Account groups, then the Server band (`SettingsNav`). */
@@ -94,7 +94,7 @@ export type SettingsPageFrameProps = Readonly<{
   status?: 'saving' | 'saved';
   /** The page's own buttons beside the title ("Invite someone", "Add account"); in a phone's sheet the bar's `action` instead. */
   actions?: ReactNode;
-  /** An owner page's server header (kit `ServerHeader`): the card under the bar on a phone (phone-app 19), the strip over the title wider. */
+  /** An owner page's server header (kit `ServerHeader`): the card under the bar on a phone, the strip over the title wider. */
   server?: ReactNode;
   /** One short paragraph under the header. */
   intro?: string;
@@ -142,7 +142,7 @@ function SettingsPageBody({title, back, showTVBack, action, status, actions, ser
       {back && <Button icon="i-left" variant="link" size="compact" iconColor={theme.colors.textSecondary}
         textStyle={{color: theme.colors.textSecondary}} disabled={back.disabled} testID={back.testID} onPress={back.onPress}>{back.label}</Button>}
       <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: theme.space.sm, paddingRight: theme.isTV ? frame.rightGutter + tvDockClear : undefined, marginTop: server ? frame.headerGap : theme.isTV ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, marginBottom: theme.isTV ? 0 : frame.headerGap}}>
-        {/* "✓ Saved" follows the title, the page's own buttons keep the far end (desktop-settings f1, final3-tv-15). */}
+        {/* "✓ Saved" follows the title, the page's own buttons keep the far end (desktop-settings f1). */}
         <Text accessibilityRole="header" style={[theme.type.pageTitle, {flexShrink: 1, color: theme.colors.text}]}>{title}</Text>
         {saved && <View style={{marginBottom: theme.space.xs}}>{saved}</View>}<View style={{flex: 1}}/>
         {(actions || own) && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.controlGap}}>{actions}{own}</View>}

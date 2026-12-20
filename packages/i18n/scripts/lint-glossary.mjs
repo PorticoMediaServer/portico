@@ -80,10 +80,10 @@ const ALLOW = [
   ['server.technicalDetails', 'console section label'],
   ['web.capabilities.technical', 'console section label'],
   ['web.capabilities.reason.other', 'console pointer to technical details'],
-  // Server-console delivery statuses; lead decision pending (M6 Q2).
+  // Server-console delivery statuses.
   ['web.nowPlaying.delivery.directPlay', 'console delivery status, pending lead'],
   ['web.nowPlaying.delivery.directStream', 'console delivery status, pending lead'],
-  // Player options info row; lead decision pending (M6 Q1).
+  // Player options info row.
   ['player.opt.info', 'player options row, pending lead'],
   // Count noun for device sessions, not "session" as a device synonym.
   ['web.devices.sessions', '"sessions" count noun'],

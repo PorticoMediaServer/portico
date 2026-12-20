@@ -1,4 +1,4 @@
-' BUG-074(a): Offline Settings still offers Switch server so the viewer is never stranded
+' Offline Settings still offers Switch server so the viewer is never stranded
 ' when the active server is unreachable.
 
 sub main()

@@ -8,7 +8,7 @@ import * as shellModel from '../src-next/shell/model.ts';
 import * as tvFocus from '../src-next/shell/tv-focus.ts';
 import {createFocusRegistry} from '../src-next/kit/focus/registry.ts';
 
-// P2-71-H14b: a rail, tab or avatar navigation never fades the whole page area from 0. The chrome
+// A rail, tab or avatar navigation never fades the whole page area from 0. The chrome
 // and page stay painted; only the route's own content changes, with its own motion.
 
 const flatten = (style: any): Record<string, any> => Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : style ?? {};

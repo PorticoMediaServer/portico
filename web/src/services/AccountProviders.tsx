@@ -47,7 +47,7 @@ export function ProviderButtons({next, disabled, divider}: {next: string; disabl
   const [leaving, setLeaving] = useState(false), [error, setError] = useState<unknown>(), [providers, setProviders] = useState<readonly string[]>([]);
   useEffect(() => { let live = true; void offeredProviders().then(value => { if (live) setProviders(value); }); return () => { live = false; }; }, []);
   const [notice, setNotice] = useState<Provider>();
-  // Apple and Google are always drawn (auth.html, the owner's 17 Nov ruling); one this Services doesn't offer says so.
+  // Apple and Google are always drawn (the owner's 17 Nov ruling); one this Services doesn't offer says so.
   const start = (provider: Provider) => {
     setError(undefined);
     if (!providers.includes(provider)) { setNotice(provider); return; }

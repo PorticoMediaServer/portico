@@ -41,7 +41,7 @@ test('an unavailable runtime refuses before starting and callback receivers rema
   const effect = createScreenPlayEffect(input);
   await effect(target, new AbortController().signal);assert.equal(calls, 1);
   input.active = false;await assert.rejects(effect(target, new AbortController().signal), {name: 'AbortError'});assert.equal(calls, 1);
-  // P2-74 E-web-02: no player yet is a visible refusal, not a silent cancel.
+  // No player yet is a visible refusal, not a silent cancel.
   await assert.rejects(createScreenPlayEffect({isCurrent: () => true, runtime: () => undefined})(target, new AbortController().signal), {code: 'operation_unavailable'});
 });
 

@@ -275,7 +275,7 @@ export function RestoredShell() {
       onReady: runtime => {
         if (runtime) logBootMilestone('restored', {restore: restoreTrace()});
         restored = true; owned = runtime;
-        // E-tv-21: a runtime that retires is unmounted in the same batch, whoever retired it.
+        // A runtime that retires is unmounted in the same batch, whoever retired it.
         // A sign-out, renewal or fence has already moved on; anything else restores again.
         // The check waits one microtask: a handler retiring it on purpose (sign-out, renewal,
         // fence) runs in the same call and clears `owned` first. Render reads of the retired
@@ -320,7 +320,7 @@ export function RestoredShell() {
     const target = recoveryTitle.current && findNodeHandle(recoveryTitle.current);
     if (target != null) AccessibilityInfo.setAccessibilityFocus(target);
   }, [renderedRoot]);
-  // A finished sign-in or pick always opens Home from the live root (E-mobile-01): a completion
+  // A finished sign-in or pick always opens Home from the live root: a completion
   // is never dropped because the root that drew the entry has since been replaced or retired.
   const complete = () => {
     const live = root.current;
@@ -377,7 +377,7 @@ export function RestoredShell() {
   if (showAccounts || !restoreError && retained) return withDownloads(<ServersRoute fallbackDownloads={remembered?.entry} onSetupComplete={setupComplete} onComplete={complete} onBack={restoreError ? () => {if (renderedCurrent()) {
     setShowAccounts(previous => renderedCurrent() ? false : previous); renderedRoot?.resumeRecovery?.('accounts');
   }} : undefined}/>, false);
-  // O-159: a saved server that this app can no longer talk to says so by name.
+  // A saved server that this app can no longer talk to says so by name.
   const refusal = negotiationRefusal(restoreError);
   if (refusal) return withDownloads(<ServerNeedsUpdate refusal={refusal} onBack={chooseAccounts} backLabel={defaultI18n.t('next.states.switchServer')} testID="native-recovery-server-update"/>);
   if (restoreError instanceof NativeIdentityFailure) {
@@ -396,7 +396,7 @@ export function RestoredShell() {
   if (restoreError) {
     const error = presentError(restoreError, 'home', {deviceOnline: online});
     const recoveryWait = state.phase === 'loading' ? waiting : undefined;
-    // states.html 4 and 7a: compact phones draw the connection and app-update composition.
+    // a: compact phones draw the connection and app-update composition.
     // Identity and sign-in failures were handled above and never reach this branch.
     if (theme.platform === 'phone' && (error.category === 'offline' || error.category === 'unreachable' || error.category === 'timeout'
       || error.category === 'unsupported-version')) {
@@ -452,7 +452,7 @@ function RecoveryDownloads({source}: {source: RememberedDownloadsOpening}) {
     detail={more > 0 ? t('next.states.native.downloadsMore', {title: first.title, count: more}) : first.title} onPress={() => {if (source.current()) source.entry.open();}}/>;
 }
 
-/** states.html 4a and 7a, compact phone only. The server name is the saved display; no version line
+/** a and 7a, compact phone only. The server name is the saved display; no version line
  * is drawn because the restore error carries no real minimum version, and no store button exists
  * without a real supported update target. */
 function CompactRecovery({presented, serverName, downloads, waiting, titleRef, onRetry, onChoose}: {

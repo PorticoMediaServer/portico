@@ -8,7 +8,7 @@ import {formatHistoryDuration, formatHistoryStarted} from './format';
 import type {MessageId} from '@i18n';
 import {mediaLabel, ReadFeedback, t} from './shared';
 import styles from './dashboard.module.css';
-/** How a play was delivered, in the words Now playing uses (console rule 16). */
+/** How a play was delivered, in the words Now playing uses. */
 const deliveryWords: Readonly<Record<string, MessageId>> = {original: 'next.dashboard.original', repackaged: 'next.dashboard.copy', converted: 'next.dashboard.converted'};
 const historyChanges: readonly string[] = ['playback.history', 'stream.resync'];
 const noHistoryChanges: readonly string[] = [];
@@ -45,7 +45,7 @@ function HistoryTable({bindings: b}: {bindings: DashboardBindings}) {
     return {id: entry.id, label: entry.title, cells: {
       // The library, or "Removed" once it is (console rules 16 and 19).
       title: {title: (entry.kind === 'episode' || entry.kind === 'audiobook_file') && entry.parentTitle ? entry.parentTitle : entry.title, meta: [entry.kind === 'episode' ? [entry.episode !== undefined && (entry.season === undefined ? t('title.episodeOnly', {episode: entry.episode}) : t('title.episodeCode', {season: entry.season, episode: entry.episode})), entry.title].filter(Boolean).join(' ') : entry.kind === 'audiobook_file' ? undefined : entry.parentTitle, entry.libraryName ?? t('next.dashboard.removed')].filter(Boolean).join(' · '), artwork},
-      // A removed person's or library's play stays, reading "removed" (console rule 19).
+      // A removed person's or library's play stays, reading "removed".
       person: {title: entry.user, avatar: entry.user.slice(0, 1).toUpperCase(), avatarKey: entry.user, meta: !entry.accountId ? t('next.dashboard.removed') : entry.profile !== entry.user ? entry.profile : undefined},
       // The platform wire identifier is not an app display name. Actual app waits for the checked producer.
       // How it was delivered goes beside the device: the Home/Away badge is too narrow for both.
@@ -56,7 +56,7 @@ function HistoryTable({bindings: b}: {bindings: DashboardBindings}) {
     }};
   }), [rows, b]);
   return <SettingsGroup title={t('next.dashboard.playsHeading')} plain><ReadFeedback openHome={b.effects.openHome} state={failed ? {loading: false, failed: true, refresh: () => {state.refresh(); people.refresh();}} : state} />{!failed && <SettingsTable label={t('next.dashboard.history')} searchLabel={t('next.dashboard.search')} rows={tableRows}
-    // Phone width: each play is a card, as People's rows are (W2 F13: the scrolled desktop table hid Played, Played for and Where).
+    // Phone width: each play is a card, as People's rows are (the scrolled desktop table hid Played, Played for and Where).
     phoneCards={{rowHeight: 172}}
     columns={[
       // The person column holds an avatar beside the name, so it needs more than its text.

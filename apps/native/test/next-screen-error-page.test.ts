@@ -4,7 +4,7 @@ import {screenModule} from './helpers/screen-harness.mjs';
 
 // Walk W-2 (2 Nov): a title that couldn't load drew an inline state at the very top: its heading under the status
 // bar, the Back button over its text, no backdrop. The whole-page failure is the standard full-page state
-// (states.html 13): backdrop, drawn below Back and the status bar; TV keeps its side backdrop, centred.
+// backdrop, drawn below Back and the status bar; TV keeps its side backdrop, centred.
 async function page(isTV: boolean) {
   const react = {createElement: (type: any, props: any, ...children: any[]) => ({type, props: {...props, ...(children.length ? {children} : {})}})};
   const mod = await screenModule(new URL('../src-next/kit/states/ScreenErrorPage.tsx', import.meta.url), {

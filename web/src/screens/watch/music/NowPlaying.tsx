@@ -178,7 +178,7 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
   const playOnHere = playOn && listenOwner && listenState ? (button: HTMLButtonElement) => {if (open) listenOwner.external(listenState, snapshot, () => playOn(button));} : undefined;
   const repeat = queue?.repeat ?? 'off';
   const scrub = bounds ? Math.min(bounds.end, Math.max(bounds.start, at)) : at;
-  // frame 8 (desktop-listen "now", phone-app 14): the kit's AudioPlayerFrame places every region. The screen keeps its own
+  // frame 8 (desktop-listen "now"): the kit's AudioPlayerFrame places every region. The screen keeps its own
   // cover view (the box the dock's artwork morphs into), the More menu and the equaliser, the signal path, and the phone's sheet.
   return <section ref={motion?.scope ? motion.frame : undefined} className={`portico-cover ${styles.frame}`} data-cover={glowSource ? 'audio' : undefined} data-music-motion-owned={!!motion?.scope || undefined} inert={!open || undefined} aria-hidden={!open || undefined} aria-label={t('next.music.nowPlaying')} tabIndex={-1} data-watch-music data-phone={phone || undefined}>
     <ArtworkGlow source={glowSource} phone={phone}/>

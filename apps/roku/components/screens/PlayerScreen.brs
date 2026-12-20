@@ -64,7 +64,7 @@ sub init()
     m.ended = false
     m.failed = false     ' the Playback failed page is up
     m.fetchingEndedId = invalid
-    m.sheetOpen = false  ' a side sheet is open over the picture: keep m.controls hidden (UX-10)
+    m.sheetOpen = false  ' a side sheet is open over the picture: keep m.controls hidden
     m.restarts = 0       ' consecutive 404 session restarts since playback last ran
     m.clock = createObject("roTimespan")
     m.playedMs = 0       ' time this session has spent playing, before the stretch running now
@@ -501,7 +501,7 @@ sub onActive()
     if m.session = invalid and not m.ended then start()
 end sub
 
-' Open a side sheet over the video with player chrome hidden (UX-10).
+' Open a side sheet over the video with player chrome hidden.
 sub openSheet(model as object)
     m.sheetOpen = true
     m.hide.control = "stop"
@@ -2693,7 +2693,7 @@ sub onLiveFavorite(event as object)
     if result.ok and event.getRoSGNode().ctx.id = m.liveChannel.id then m.liveChannel.favorite = result.data.favorite
 end sub
 
-' Guide (tv-player frame 11, second): the lineup beside the picture, with player chrome hidden (UX-10).
+' Guide (tv-player frame 11, second): the lineup beside the picture, with player chrome hidden.
 sub openMiniGuide()
     m.hide.control = "stop"
     m.controls.visible = false

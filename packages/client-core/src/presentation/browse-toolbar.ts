@@ -309,7 +309,7 @@ export function browseValueLabel(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The filter a genre's name opens on a title page: that genre, in the title's own library (Justin, 2 Oct 2026). */
+/** The filter a genre's name opens on a title page: that genre, in the title's own library. */
 export function genreFilter(name: string): ToolbarPredicate {
   return {field: 'genre', operator: 'contains-any', value: [name]};
 }

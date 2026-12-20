@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-// Under an upright live picture the watch page is the channel's (owner, 18 Nov; phone-player 1c and 1e): its mark, name,
+// Under an upright live picture the watch page is the channel's (phone-player 1c and 1e): its mark, name,
 // number and Live, what is on with its times, Guide, and Record only where the channel can record.
 const {LivePage} = await import('../src/kit/player/LivePage.tsx');
 const channel = {id: 'chn_1', sourceId: 'src', kind: 'live-source', generation: 'g', number: '101', name: 'Northwind News', mark: {text: 'NN', seed: 'src:chn_1'}, favorite: false, recordAvailable: true, tuneAvailable: true};

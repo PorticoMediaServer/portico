@@ -124,7 +124,7 @@ export function LibrarySwitcher({libraries, value, onValueChange, open: supplied
 type LibraryMenuCommon = {
   read?: boolean; canSaveView?: boolean; onSaveView: () => void; /** Present only where the host has a real count-aware bulk command. */ onMarkAll?: () => void; onEditPins: () => void;
   viewSummary?: ReactNode; count?: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void; testID?: string;
-  /** O-162: Share and Copy link for this library (touch). */
+  /** Share and Copy link for this library (touch). */
   shareActions?: readonly Readonly<{id: string; label: string; icon: IconName; onSelect: () => void}>[];
 };
 export type LibraryMenuProps = LibraryMenuCommon & (
@@ -139,7 +139,7 @@ export function LibraryMenu(props: LibraryMenuProps) {
   const setOpen = (next: boolean) => {if (props.open === undefined) setLocalOpen(next); props.onOpenChange?.(next);};
   const action = (run: () => void) => () => {setOpen(false); run();};
   return <>
-    {/* By place: in a phone's top bar the ⋯ is a bare glyph (phone-app 4, 5); in a page header a rounded glass square (tablet 4, 5). */}
+    {/* By place: in a phone's top bar the ⋯ is a bare glyph; in a page header a rounded glass square (tablet 4, 5). */}
     <Button ref={anchorRef} testID={props.testID} variant={theme.platform === 'phone' ? 'text' : 'glass'} iconColor={theme.colors.text} icon="i-more" size="compact" iconOnly onPress={() => setOpen(!open)} accessibilityLabel={t('next.browse.native.libraryOptions')} accessibilityState={{expanded: open}}/>
     <Popover testID={props.testID ? `${props.testID}-surface` : undefined} open={open} onOpenChange={setOpen} anchorRef={anchorRef} returnFocusRef={anchorRef} title={t('next.browse.native.libraryOptions')} accessibilityLabel={t('next.browse.native.libraryOptions')} placement="bottom-end" width={theme.isTV ? 560 : 282} offset={2} modal backdropOpacity={.62}>
       <MenuRow focusId="save-view" preferredFocus testID={props.testID ? `${props.testID}-save-view` : undefined} label={t('next.browse.native.saveThisView')} icon="i-filter" trailing={props.viewSummary} variant="compact" disabled={props.canSaveView === false} onPress={action(props.onSaveView)}/>

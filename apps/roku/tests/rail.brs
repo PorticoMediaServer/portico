@@ -1,4 +1,4 @@
-' Rail UX-4 tests: unified single-scroll order (Search -> Home -> Saved -> [Libraries + Live TV])
+' Rail tests: unified single-scroll order (Search -> Home -> Saved -> [Libraries + Live TV])
 
 sub main()
     m.failed = 0
@@ -23,7 +23,7 @@ sub main()
     check("top group is strictly Search -> Home -> Saved", topIds.join(",") = "search,home,saved")
     check("middle group is [Libraries..., Live TV] as peers", midIds.join(",") = "lib_movies,lib_shows,live")
 
-    ' BUG-074(a): Collapsed & expanded rail show fallback Profile icon and label when offline (profileName="")
+    ' Collapsed & expanded rail show fallback Profile icon and label when offline (profileName="")
     m.global = {looks: {reduceMotion: true}}
     nodes = {}
     mkRailNode = function(id as string) as object

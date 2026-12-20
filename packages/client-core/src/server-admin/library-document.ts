@@ -16,7 +16,7 @@ export function ownerLibrary(raw: unknown, id: string): AdminLibrary {
   return raw as unknown as AdminLibrary;
 }
 
-/** Who can see a library (definition 03, section 3): the accounts that can use the server and see every library or
+/** Who can see a library: the accounts that can use the server and see every library or
  * this one; the owner sees everything. `everyone` when that is every such account. */
 export function libraryAudience(members: readonly Member[], libraryId: string): NonNullable<LibraryAdminDocument['audience']> {
   const active = members.filter(m => !m.disabled && m.state !== 'left' && m.state !== 'not_moved');

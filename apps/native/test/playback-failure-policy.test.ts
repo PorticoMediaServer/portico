@@ -87,7 +87,7 @@ test('both runtimes mark a failure that is not about the media, so start-up does
   assert.match(source('src-next/platform/playback/playback-failure.ts'), /fact\.uncertain !== true/);
 });
 
-// E-mobile-27: the last read of a short clip failed after its final frame and the viewer saw
+// The last read of a short clip failed after its final frame and the viewer saw
 // "Playback stopped / Try again". A failure within a second of the known duration is its end.
 test('E-mobile-27: a failure at the natural end is the end, anything earlier is still a failure', async () => {
   const {atNaturalEnd} = await import('../src-next/platform/playback/playback-failure.ts');

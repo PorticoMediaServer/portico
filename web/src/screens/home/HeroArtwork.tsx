@@ -24,7 +24,7 @@ export type HeroArtworkContext = Readonly<{index: number; active?: boolean; visi
 
 /**
  * The drawn hero uses only the artwork the entry actually has: a backdrop, a poster/cover only
- * (mock.html#extras poster treatment) or no artwork (the generated title letter).
+ *  or no artwork (the generated title letter).
  */
 export function HomeHeroArtwork({slide, context, platform, artwork, appearance, heroPixels, variant = 'hero', group = 'home-hero'}: {
   slide: HeroArtworkSlide;

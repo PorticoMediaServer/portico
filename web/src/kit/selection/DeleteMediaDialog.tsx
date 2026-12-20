@@ -13,7 +13,7 @@ import styles from './selection.module.css';
 function PreviewDependents({preview, concise = false}: {preview: DeletePreview; concise?: boolean}) {
   const target = preview.targets[0];
   if (!target) return null;
-  // The rebuilt server counts what goes with the titles across the whole selection (definition 03 rule 65).
+  // The rebuilt server counts what goes with the titles across the whole selection.
   if (preview.listEntries !== undefined) return <>
     {preview.listEntries > 0 && <>{text('next.selection.listEntriesGo', {count: preview.listEntries})} </>}
     {!!preview.otherPeople && <>{text('next.selection.othersSavedGo', {count: preview.otherPeople})} </>}

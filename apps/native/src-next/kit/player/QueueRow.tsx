@@ -32,7 +32,7 @@ export type QueueRowProps = Readonly<{
   onMenu?: () => void;
 }>;
 
-/** One row of Up next, on every form (phone-app 14 sheet, tablet-play 9, tv-7): the cover, the title and its
+/** One row of Up next, on every form (sheet, tablet-play 9, tv-7): the cover, the title and its
  * second line wrapped in full, and the song's length as a clock ("2:40"). The row's sizes are the audio frame's. */
 export function QueueRow({testID, menuTestID, focusId, title, detail, seconds, source, current, disabled, focusableWhenDisabled, onPress, onLongPress, onFocus, onMenu}: QueueRowProps) {
   const theme = useTheme();

@@ -98,7 +98,7 @@ test('heroes use frame geometry and continuous masks instead of viewport-height 
 
 test('hero buttons are white, with exact glass material and drawn platform geometry', () => {
   const {button} = componentSpec;
-  // Round 8 (R2): a tablet has its own column (tablet.html draws the button 48 high).
+  // Round 8 (R2): a tablet has its own column.
   assert.deepEqual(button.hero.height, {web: 54, phone: 46, tablet: 48, tv: 72});
   assert.deepEqual(button.hero.radius, {web: 12, phone: 10, tablet: 12, tv: 14});
   assert.deepEqual(button.hero.paddingX, {web: 26, phone: 20, tablet: 22, tv: 38});

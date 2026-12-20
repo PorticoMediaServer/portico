@@ -7,15 +7,15 @@ import {OwnerTag, ServerMark} from '../shell';
 import type {IconName} from '../Icon';
 import styles from './playback-failure.module.css';
 const t = defaultI18n.t;
-/** The owner's part of a failure (states.html frames 8 and 10): plain sentences, the server's code and when, behind the
+/** The owner's part of a failure: plain sentences, the server's code and when, behind the
  * owner's mark; `copyText` is what Copy details copies. Only ever given for the owner. */
 export type PlaybackFailureOwner = Readonly<{paragraphs: readonly string[]; codes: readonly string[]; time?: string; copyText: string}>;
 /** Safe existing failure vocabulary; no raw engine diagnostics or transport ownership. */
 export function PlaybackFailure({error, onRetry, onVersions, onReport, onClose, onError, closeLabel, children, heading, sentence, retryLabel, layout = 'player', phone = false, portrait = false, icon = 'i-warn', owner}: Readonly<{
   /** The owner's Details (frames 8 and 10): under the buttons on a desktop, behind Details on a phone, in a compact card. */ owner?: PlaybackFailureOwner;
   /** The upright phone player: only a strip of picture, so the words and buttons fit it without the icon. */ portrait?: boolean;
-  /** The state's icon: a wait shows the clock (states.html, the busy conversion). */ icon?: IconName;
-  /** The full player on a phone (states.html frame 10): the same words and buttons, sized for a thumb. */ phone?: boolean;
+  /** The state's icon: a wait shows the clock (the busy conversion). */ icon?: IconName;
+  /** The full player on a phone: the same words and buttons, sized for a thumb. */ phone?: boolean;
   /** `compact`: a card for a start that failed before its first frame (J-27); `player` fills the full player. */ layout?: 'player' | 'compact';
   error?: string; onRetry?: () => Promise<void>; onVersions?: () => void; onReport?: () => void; onClose: () => void; onError: (error: unknown) => void;
   /** The drawn owner variant names the setting this card closes to; absent keeps "Close". */ closeLabel?: string;
@@ -35,7 +35,7 @@ export function PlaybackFailure({error, onRetry, onVersions, onReport, onClose, 
     actions: [{id: 'copy', icon: 'i-copy', label: copied ? t('next.overlays.detailsCopied') : t('next.states.copyDetails'),
       onPress: () => {void navigator.clipboard?.writeText(owner.copyText).then(() => {if (alive.current) setCopied(true);}, () => {});}}]}}/>;
   if (layout === 'player') {
-    // states.html frames 8 and 10: the picture stays, dimmed; the failure takes the place of the hero's words, as every
+    // The picture stays, dimmed; the failure takes the place of the hero's words, as every
     // full-page state does: its icon, title and sentence, a white Try again where another try can fix it, then a glass
     // button and text links. The player's own top and bottom rows stay around it.
     const tryAgain: StateAction | undefined = !failure.permanent && onRetry ? {id: 'retry', label: retryLabel ?? t('next.states.tryAgain'), icon: 'i-retry', disabled: busy, loading: busy, onPress: () => {void retry();}} : undefined;

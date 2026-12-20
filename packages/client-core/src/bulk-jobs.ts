@@ -154,7 +154,7 @@ function failureCode(e:unknown,fallback:string):string{
 }
 
 /**
- * The rebuilt server (definition 06, rules 39 to 42). A whole view is one of its jobs (`POST /v1/jobs`): `set_state`
+ * The rebuilt server. A whole view is one of its jobs (`POST /v1/jobs`): `set_state`
  * or `add_view_to_list`, the view sent as the query of `GET /v1/items` that lists it. Chosen titles are done one at a
  * time with the title's own route (`PUT /v1/items/{id}/state`, `POST /v1/lists/{id}/entries`), so the answer says
  * what failed title by title and the rest is done; Refresh metadata on them is the owner's `refresh_items` job.

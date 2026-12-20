@@ -1,7 +1,7 @@
 import {Linking, Platform} from 'react-native';
 import {sharedRouteToWebUrl} from '../screens/share/share-link';
 
-/** O-162: the one pending shared link, from a cold launch or a warm open. Input only: it grants
+/** The one pending shared link, from a cold launch or a warm open. Input only: it grants
  * no server, identity or content authority, and it survives a server switch or sign-in within
  * this process (never a restart: a cold start reads the launch URL again). TV never opens links. */
 export type NativeShareLink = Readonly<{id: number; webUrl: string; warm: boolean}>;

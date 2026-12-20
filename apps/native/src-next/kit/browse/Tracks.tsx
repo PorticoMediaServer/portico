@@ -156,8 +156,8 @@ export function TrackRow({row, variant, columns = trackColumns[variant], selecti
   const actions = phone && variant === 'chapters' ? null : <View style={{width: phone ? 44 : variant === 'chapters' ? 60 : 84, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center'}}>
     {variant === 'chapters' ? <Button variant="icon" size="small" iconOnly icon={opens ? 'i-book' : 'i-play'} accessibilityLabel={t(opens ? 'next.layout.openTitle' : 'next.browse.native.play', {title: row.text.title})} onPress={() => onPlay(row.id)}/> : <>
     {row.favorite !== undefined && onToggleFavorite && !phone && <Button variant="text" size="small" iconOnly icon={row.favorite ? 'i-heart-f' : 'i-heart'} iconColor={row.favorite ? theme.colors.accentStrong : theme.colors.textTertiary} accessibilityLabel={t(row.favorite ? 'next.browse.native.unfavorite' : 'next.browse.native.favorite')} accessibilityState={{checked: row.favorite}} onPress={() => onToggleFavorite(row.id, !row.favorite)}/>}
-    {/* The heart and ⋯ are plain glyphs, as the music frames draw them (phone-app 13, 15b; tablet-play 11). Touch only: TV
-        returned its own row above. */}
+    {/* The heart and ⋯ are plain glyphs, as the music frames draw them (tablet-play 11). Touch only: TV
+ returned its own row above. */}
     {onMore && <Button variant="text" size="small" iconOnly icon="i-more" iconColor={theme.colors.textTertiary} accessibilityLabel={t('next.browse.native.moreFor', {title: row.text.title})} onPress={() => onMore(row.id, menuAnchorRef)}/>}
     </>}
   </View>;

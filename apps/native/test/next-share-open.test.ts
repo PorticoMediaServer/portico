@@ -3,7 +3,7 @@ import test from 'node:test';
 import {openSharedLink, shareRoute, type SharedLinkDeps} from '../src-next/screens/share/share-open.ts';
 import {sharedRouteToWebUrl} from '../src-next/screens/share/share-link.ts';
 
-// O-162 native half: a shared web.getportico.tv/s/<serverId>/… link opens the right screen over
+// Native half: a shared web.getportico.tv/s/<serverId>/… link opens the right screen over
 // that server's Home, switches server, waits for sign-in, or says plainly why it can't open.
 
 const signal = new AbortController().signal;

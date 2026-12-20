@@ -7,7 +7,7 @@ import {colorAlpha} from './control-model';
 
 /** The one error every form and field draws: `componentSpec.field.error`'s type, colour and spacing.
  * `field` is the line under what it is about (design/ui-v1 `.help.err`); `inline` is that line inside a container
- * whose own gap spaces it. `block` heads a form, above its fields, as the mock-ups' message box (`.msg`, auth.html
+ * whose own gap spaces it. `block` heads a form, above its fields, as the mock-ups' message box (`.msg`,
  * frame 6): the warning glyph in the error colour beside the sentence, in the notice spec's error tint. */
 export function FormError({children, placement = 'field', testID}: {children: React.ReactNode; placement?: 'field' | 'block' | 'inline'; testID?: string}) {
   const theme = useTheme(), spec = theme.spec.field.error;

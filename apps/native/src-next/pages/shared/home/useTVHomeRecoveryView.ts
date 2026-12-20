@@ -4,7 +4,7 @@ import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {repeat} from '../../../../../../packages/client-core/src/timer';
 import type {TvHomeRecoverySession, TvHomeRecoveryTicket} from '../../../screens/home/useTvHomeRecovery';
 
-/** states.html 5, inside the shell: the mounted Home failure keeps trying by itself while the TV is in front, tries at once
+/** inside the shell: the mounted Home failure keeps trying by itself while the TV is in front, tries at once
  * when it wakes, and offers the drawn Details panel. Every line is a real attempt fact or drawn copy: no diagnostic code is
  * printed. Every action carries the ticket it was drawn for, so a delayed press cannot act on a later Home. */
 export function useTVHomeRecoveryView({session, onRetryNow, onSwitchServer, connectionFacts}: {

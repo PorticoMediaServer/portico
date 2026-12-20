@@ -21,7 +21,7 @@ export type StorageMeterProps = Readonly<{
   onPress?: () => void;
 }>;
 
-/** How much room is used (tablet 11b Downloads, desktop-live live-upcoming Recordings, phone-app 12): a raised card with
+/** How much room is used (tablet 11b Downloads, desktop-live live-upcoming Recordings): a raised card with
  * the figures, the bar and a line. */
 export function StorageMeter({used, free, value, other, note, onPress}: StorageMeterProps) {
   const theme = useTheme(), frame = useFrameMetrics();

@@ -30,7 +30,7 @@ for (const platform of ['phone', 'tablet'] as const) test(`${platform}: everyone
   assert.equal(flat(byID(viewer, 'watch-season-end').props.style).flexShrink, 0);
   assert.ok(byID(viewer, 'watch-season-controls')); assert.ok(byID(viewer, 'watch-hide-watched'));
   assert.equal(byID(viewer, 'watch-show-settings-open'), undefined); assert.equal(byID(viewer, 'watch-season-menu'), undefined);
-  // Owners also get the inline Hide watched switch (UX-34), never hidden behind a ⋯ button.
+  // Owners also get the inline Hide watched switch, never hidden behind a ⋯ button.
   const owner = render(true);
   assert.ok(byID(owner, 'watch-season-controls'));
   const toggle = byID(owner, 'watch-hide-watched');

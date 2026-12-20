@@ -9,7 +9,7 @@ import {Layer} from '../kit/shell/Layer';
  * about when preparation begins, whether it is still current or when it ends, and adds no control,
  * spinner or countdown of its own.
  *
- * It sits on the standard backdrop (never flat ink, Justin 29 Oct), in the existing body type at `textSecondary`,
+ * It sits on the standard backdrop (never flat ink), in the existing body type at `textSecondary`,
  * centred, and wraps to the picture it is given rather than to a fixed canvas width. Pointer
  * passive, and announced as a polite status: `role` carries `status`, where the
  * `AccessibilityRole` union has no such member.

@@ -47,7 +47,7 @@ export type NativeLibraryScreenProps = Readonly<{
   /** The Discover tab's own multi-select over the shelves it draws. */
   shelfSelection?: NativeSelection;
   owner: boolean;
-  /** The owner's first-scan check and way to server activity (states.html #15). Absent for members. */
+  /** The owner's first-scan check and way to server activity (#15). Absent for members. */
   firstScan?: NativeLibraryFirstScanPort;
   /** Home's Mixes More opens this library's Discover and lands on the Mixes row. */
   mixAnchor?: boolean;

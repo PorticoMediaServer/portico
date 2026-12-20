@@ -104,7 +104,7 @@ test('forward token rotation with a sliding authorizationHorizon stays current f
   }
 });
 
-// E-tv-41: switching from the owner's main profile to Guest verifies the account snapshot read
+// Switching from the owner's main profile to Guest verifies the account snapshot read
 // under the new Guest session. The server reports that snapshot's account role as the session's
 // role (member), so comparing it to the owner binding's role refused a valid switch. The cross-
 // profile check is identity only; the issued session's own role is checked against the snapshot.

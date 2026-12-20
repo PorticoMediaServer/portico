@@ -1,6 +1,6 @@
 /** Reference text for the player and audio player frame cases (dev/families frames-player on the web,
  * frames/player.gallery on native), from desktop-listen "now", "now-states" and "book-player", tablet-play,
- * final3-tv-12, desktop-player and phone-player. Serve-only; never shipped to a screen. */
+ * desktop, mobile, and TV player forms. Serve-only; never shipped to a screen. */
 export const playerFixtureMessages = {
   // The queue (desktop-listen "now"): what the viewer added, with each song's artist and length.
   'next.player.fixture.addedByYou': 'Added by you',

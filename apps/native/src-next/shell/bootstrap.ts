@@ -123,7 +123,7 @@ export type RestoredNativeShellRuntime = NativeShellRuntime & {readonly firstLib
 function cancelled(): Error {return Object.assign(new Error('native_shell_cancelled'), {name: 'AbortError'});}
 /** The one automatic re-read of a library directory that did not answer at sign-in (web: LIBRARY_DIRECTORY_RETRY_MS). */
 export const NATIVE_LIBRARY_DIRECTORY_RETRY_MS = 2000;
-/** P2-61 HOME-RESILIENCE: a slow or failed library directory never stops the shell. It is
+/** A slow or failed library directory never blocks shell startup. It is
  * unavailable, never empty; only an abort or an authority answer (401/403) still stops. */
 export function tolerateLibraryDirectory(error: unknown, signal: AbortSignal): undefined {
   const status = (error as {status?: unknown} | null)?.status;
@@ -189,7 +189,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
   const abort = () => {if (alive) homeActionDiagnostics.lifetime?.('bootstrap-owner-abort', signal.signal, installation);dispose();};
   options.signal?.addEventListener('abort', abort, {once: true});
   cleanups.push(() => options.signal?.removeEventListener('abort', abort));
-  // E-tv-21: render reads a retired runtime may still make before RestoredShell unmounts its tree.
+  // Render reads a retired runtime may still make before RestoredShell unmounts its tree.
   // They get the last frozen values and the disposal runs outside render; async paths still reject.
   let lastSnapshot: NativeShellSnapshot | undefined, lastPreferences: PreferenceSnapshot | undefined;
   const live = () => alive && installation.current() && !options.signal?.aborted && !signal.signal.aborted;
@@ -747,7 +747,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       dispose, refresh};
     // Spreading the bindings evaluates their account getter. Keep that private menu
     // behind the live authority too, instead of retaining the copied menu on retirement.
-    // A retired runtime keeps showing the menu it last drew until its tree unmounts (E-tv-21).
+    // A retired runtime keeps showing the menu it last drew until its tree unmounts.
     let lastAccountMenu: typeof bound.account | undefined;
     Object.defineProperty(runtime, 'account', {get: () => renderRead(() => (lastAccountMenu = bound.account), () => lastAccountMenu)});
     bound.attach(runtime);

@@ -77,7 +77,7 @@ export function useMemberMove({
 
   const beginMemberCode = async () => {
     const source = operation.current;
-    // The owner's move code: for a move to local sign-in, and (P2-66) a move to Portico Accounts.
+    // The owner's move code: for a move to local sign-in, and a move to Portico Accounts.
     if (!source || !server || !(server.signIn === 'local' && server.move === 'to_local' || server.signIn === 'portico' && server.move === 'to_portico') || Platform.isTV) return;
     stopMemberMove();
     const move = await source.createMemberMove('code');

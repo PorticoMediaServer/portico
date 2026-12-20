@@ -106,7 +106,7 @@ internal class PorticoBootView(context: Context, television: Boolean, systemDrew
     addView(wordmark, LayoutParams(width.roundToInt(), (width * 405 / 1774).roundToInt(), Gravity.CENTER))
   }
 
-  /** The entrance: 320 ms `out` (motion.html), or 160 ms linear when motion is reduced. */
+  /** The entrance: 320 ms `out`, or 160 ms linear when motion is reduced. */
   fun enter() {
     val resolver = context.contentResolver
     val reduced = PorticoBoot.isReducedMotion(

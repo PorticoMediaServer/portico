@@ -30,7 +30,7 @@ export function GeneratedCover({title, author, tint, glyph, fontScale = 12.6, ti
     if (!box || !cover || !view) return;
     const scale = `${fontScale}|${titleClassName ?? ''}|${selectionClearance}`;
     // A wide frame (a landscape card) is sized for its height, not its width, so the title wraps
-    // over the lines it holds before anything is cut (W1 F9).
+    // over the lines it holds before anything is cut.
     const fit = () => {cover.toggleAttribute('data-landscape', cover.clientWidth > cover.clientHeight * 1.2); cover.style.setProperty('--cover-lines', String(measureCoverTitleLines(box, scale)));};
     fit();
     return observeCoverSize(cover, fit);

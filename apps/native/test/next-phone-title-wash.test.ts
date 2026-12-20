@@ -51,7 +51,7 @@ test("Home's phone hero and title washes with no backdrop (music, books, Now Pla
   }
 });
 
-// W2 (lead's ruling 13 Nov): the phone album and artist pages drew a private copy of `.amb-l` with an extra ink layer at
+// W2: the phone album and artist pages drew a private copy of `.amb-l` with an extra ink layer at
 // .45 over it, which turned the cover's colour grey. They now draw the kit's wash, `page`: the same 760 pt .42 wash, nothing over it.
 test('a phone page with no backdrop of its own (album, artist) draws only the kit wash', async () => {
   const {all, theme} = await render(402, 'page', false), spec = theme.spec.hero.phoneTitle;

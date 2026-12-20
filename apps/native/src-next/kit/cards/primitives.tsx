@@ -255,7 +255,7 @@ export function Caption({title, titleLines, onCaptionLayout, captionLines, capti
     onLayout={onCaptionLayout && (event => onCaptionLayout(event.nativeEvent.layout.height + top))}
     style={{opacity: waiting ? 0 : 1, marginTop: top, minHeight: reserved, gap: slot.subtitleGap, alignItems: centered ? 'center' : undefined}}>
     {/* A grid or shelf (it measures its captions, `onCaptionLayout`) keeps one row height: the title takes its lines at most
-        and ends in "…" on a whole word (owner, 20 Nov); the card's own label still reads the whole title. */}
+ and ends in "…" on a whole word; the card's own label still reads the whole title. */}
     {/* `titleLines={0}` is no cap (Search's result rows wrap the whole title, as before): the fitter is for a cap only. */}
     {onCaptionLayout && lines > 0 ? <View style={{alignSelf: 'stretch', flexDirection: 'row'}}><GuideProgrammeTitle title={displayTitle} lines={lines} style={titleTextStyles}/></View>
       : <Text numberOfLines={lines} ellipsizeMode="tail" style={titleTextStyles}>{displayTitle}</Text>}

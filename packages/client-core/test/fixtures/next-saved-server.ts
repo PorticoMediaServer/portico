@@ -10,7 +10,7 @@ const refusalOf = (value: unknown) => (value as {refused?: {status: number; body
 /** A rebuilt server: My List, a playlist of three entries, its shares, and every edit recorded. */
 export function nextSavedServer(answers: Partial<Record<string, (call: Call, url: URL) => unknown>> = {}) {
   const calls: Call[] = [];
-  // The profile's pins setting (area 6 rule 38), as GET and PATCH /v1/preferences keep it.
+  // The profile's pins setting, as GET and PATCH /v1/preferences keep it.
   const pins: string[] = [];
   const answer = (call: Call) => {
     const url = new URL(call.path, 'https://x'), key = call.method + ' ' + url.pathname;

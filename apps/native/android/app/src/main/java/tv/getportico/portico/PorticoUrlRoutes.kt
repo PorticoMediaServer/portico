@@ -79,7 +79,7 @@ internal object PorticoUrlRoutes {
     return !identifier.contains("/") && safeIdentifier(identifier, 128)
   }
 
-  /** O-162 shared links (client-core `server-links.ts`, frozen): `portico://shared/{serverId}/{segment}…`
+  /** Shared links (client-core `server-links.ts`): `portico://shared/{serverId}/{segment}…`
    * with an optional short query. 1–6 encoded segments (the server alone is its Home); an encoded
    * slash, `?`, `#` or control character, a dot segment, or a fragment never passes. Only
    * `web.getportico.tv/s/…` app links produce it; the JavaScript parser decides what it means. */
@@ -159,7 +159,7 @@ internal object PorticoUrlRoutes {
     if (web.scheme != "https" || web.host?.lowercase() !in UNIVERSAL_HOSTS || web.userInfo != null || web.port != -1) return null
     val raw = web.path ?: ""
     val path = if (raw.endsWith("/") && raw.length > 1) raw.dropLast(1) else raw
-    // O-162: only web.getportico.tv shares; the fragment is dropped, a short query is kept for the parser.
+    // Only web.getportico.tv shares; the fragment is dropped, a short query is kept for the parser.
     // The encoded path: an encoded slash or anything outside the identifier set stays refused.
     val encoded = (web.encodedPath ?: "").let { if (it.endsWith("/") && it.length > 1) it.dropLast(1) else it }
     if (encoded == "/s" || encoded.startsWith("/s/")) {

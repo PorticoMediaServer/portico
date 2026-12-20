@@ -5,7 +5,7 @@ import {useFrameForm} from '../overlays/shared';
 import styles from './saved.module.css';
 
 export type StorageMeterProps = Readonly<{used: string; free?: string; value: number; other?: number; note?: string}>;
-/** How much room is used (tablet 11b, phone-app 12): a raised card with the figures, the bar and a line. On the web the
+/** How much room is used (tablet 11b): a raised card with the figures, the bar and a line. On the web the
  * recordings line beside Recordings' views is the kit `dvr` RecordingStorage. */
 export function StorageMeter({used, free, value, other, note}: StorageMeterProps) {
   return <div className={styles.storage} style={{'--used': value, '--other': other ?? 0} as CSSProperties}>

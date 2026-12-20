@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5174",
-    "dev:tailscale": "vite --host 100.120.50.24 --port 5174",
+    "dev:lan": "vite --host 0.0.0.0 --port 5174",
     "build": "tsc --noEmit && vite build",
     "tokens": "node ../packages/design/scripts/tokens.mjs --check && node ../packages/design/scripts/next-icons.mjs --check",
     "licences": "node --experimental-strip-types scripts/licences.ts",

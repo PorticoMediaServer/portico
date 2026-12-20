@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-// Owner, 13 Nov: Play on in the phone and tablet top bars. It always shows for a signed-in server (the sheet always has This
+// Play on in the phone and tablet top bars. It always shows for a signed-in server (the sheet always has This
 // device and Link a TV), and while a device is chosen or playing it is drawn in the accent colour and says where.
 const t = (key: string, values?: Record<string, string>) => values ? `${key}:${key === 'playOn.nextPlaysOn' ? values.device : Object.values(values).join(',')}` : key;
 async function button() {
@@ -49,7 +49,7 @@ test('the button opens the one Play on sheet from itself, round over art and pla
   const plainCircle = plain.props.children({hovered: false});
   assert.equal(plainCircle.props.style.backgroundColor, 'transparent');
 
-  // UX-27: over bright hero artwork, plain PlayOnButton draws a translucent dark circular backing + hairline rim.
+  // Over bright hero artwork, plain PlayOnButton draws a translucent dark circular backing + hairline rim.
   const overArt = PlayOnButton({playOn: live, variant: 'plain', overArtwork: true});
   const overArtCircle = overArt.props.children({hovered: false});
   assert.equal(overArtCircle.props.style.backgroundColor, 'rgba(7,16,24,0.48)');

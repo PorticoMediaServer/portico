@@ -83,7 +83,7 @@ export function useDownloads({device, runtime, copy, openTitle, service}: Downlo
   }, [runtime]);
   useEffect(() => {run(device.open);}, [device, run]);
   const save = (settings: Partial<OfflineSettings>) => run(() => device.setSettings(settings));
-  // states.html 2: removing other profiles' files is exact and final. The drawn target is
+  // Removing other profiles' files is exact and final. The drawn target is
   // the opaque set revision and the size shown; a successor target retires the sheet rather
   // than adopting it, and Cancel/confirm stay bound to the opening that drew it.
   const openRemoveOthers = () => {

@@ -4,7 +4,7 @@ import {parseDirectName} from '../../../../packages/client-core/src/network-loca
 
 /** Direct names moved to IP-encoded `<ip>.ptc-<namespace>.<domain>` (portico.direct) on 28 Oct.
  * A stored `c-…`, `c4-…` or `c6-…` route is stale by definition: it never answers, and each try
- * costs a whole connect timeout before the next route is attempted (E-mobile-01). */
+ * costs a whole connect timeout before the next route is attempted. */
 const STALE_LABEL = /^c[46]?-[a-z0-9-]+$/;
 export function staleDirectRoute(url: string): boolean {
   let host: string;

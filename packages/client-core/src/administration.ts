@@ -23,10 +23,10 @@ export type GeneratedNavigation=Readonly<{trickplayIntervalMs:number;trickplayTi
 /** A library's intro and credits detection: follow the server's mode, or choose for this library. */
 export type SegmentDetectionChoice='server'|'off'|'standard'|'thorough';
 export const segmentDetectionChoices:readonly SegmentDetectionChoice[]=['server','off','standard','thorough'];
-/** A show or anime library's Episode thumbnails (definition area 4, rule 46). */
+/** A show or anime library's Episode thumbnails. */
 export type EpisodeThumbnailChoice='provider_then_made'|'provider'|'off';
 export const episodeThumbnailChoices:readonly EpisodeThumbnailChoice[]=['provider_then_made','provider','off'];
-export type LibrarySettings=Readonly<{scanDepth:'file_list_only'|'basic'|'complete'|'custom';groupCollections:boolean;includeOnHome?:boolean;localTags:'prefer'|'supplement'|'off';lyricsSource:'files'|'lrclib';titleSource:'tags'|'names';episodeNumbering:'season'|'absolute';findExtras:boolean;sortIgnoreArticles:boolean;refreshMode:'replace_unlocked'|'fill_missing';acoustidEnabled:boolean;continueWatching:Readonly<{weeks:number;maximumItems:number;includeSeasonPremieres:boolean;videoPlayedThreshold:number;videoCompletion:'earliest'|'threshold'|'credits'}>;allowMediaDeletion:boolean;monitorChanges:boolean;providers:readonly ProviderSelection[];analysis:readonly string[];navigation:GeneratedNavigation;segmentDetection:SegmentDetectionChoice;episodeThumbnails?:EpisodeThumbnailChoice;/** Follow .strm files: the server reads what each names (owner ruling A7). */strmFiles?:boolean}>;
+export type LibrarySettings=Readonly<{scanDepth:'file_list_only'|'basic'|'complete'|'custom';groupCollections:boolean;includeOnHome?:boolean;localTags:'prefer'|'supplement'|'off';lyricsSource:'files'|'lrclib';titleSource:'tags'|'names';episodeNumbering:'season'|'absolute';findExtras:boolean;sortIgnoreArticles:boolean;refreshMode:'replace_unlocked'|'fill_missing';acoustidEnabled:boolean;continueWatching:Readonly<{weeks:number;maximumItems:number;includeSeasonPremieres:boolean;videoPlayedThreshold:number;videoCompletion:'earliest'|'threshold'|'credits'}>;allowMediaDeletion:boolean;monitorChanges:boolean;providers:readonly ProviderSelection[];analysis:readonly string[];navigation:GeneratedNavigation;segmentDetection:SegmentDetectionChoice;episodeThumbnails?:EpisodeThumbnailChoice;/** Follow.strm files: the server reads what each names. */strmFiles?:boolean}>;
 export type LibrarySource=InventorySource;
 export type LibraryAdminDocument=Readonly<{serverLibrary?:AdminLibrary;libraryId:string;libraryName:string;libraryKind:string;revision:number;digest:string;eligibleControls:readonly string[];audience?:Readonly<{everyone:boolean;accounts:number}>;actions:readonly ('rename'|'scan'|'remove')[];settings:LibrarySettings;defaults?:LibrarySettings;analysisMatrix:AnalysisMatrix;availableProviders:readonly MetadataProvider[];enumerations:Readonly<Record<string,readonly string[]>>;sources:readonly LibrarySource[]}>;
 export type DeleteFile=Readonly<{assetId:string;path:string;bytes:number;present:boolean;shared:boolean}>;
@@ -39,7 +39,7 @@ export type DeletePreview=Readonly<{revision:number;confirmation:string;confirma
 /** One item's outcome. `code` says why an item was not removed: `file_changed` (the file at that path is no longer the one in the library) or `file_not_removed` (storage refused). */
 export type DeleteReceipt=Readonly<{itemId:string;title:string;removed:boolean;filesDeleted:number;filesKept:number;bytes:number;code:string}>;
 export type DeleteResult=Readonly<{revision:number;removed:number;failed:number;bytesDeleted:number;filesRetained:boolean;receipts:readonly DeleteReceipt[];
- /** From the rebuilt server: each file it kept, by path, and why (definition 03 rule 68). */
+ /** From the rebuilt server: each file it kept, by path, and why. */
  kept?:readonly Readonly<{path:string;reason:string}>[]}>;
 export type FilesystemRoot=Readonly<{path:string;name:string;kind:string;description:string;classification?:'local'|'network'}>;
 /** `library`: the name of the library this folder already belongs to. `cannotBeChosen`: the server's sentence saying why no library

@@ -69,7 +69,7 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
   const listFallback = (): Focus => props.seasons[0] ? {kind: 'season', season: props.seasons[0]} : groups[0] ? {kind: 'group', group: groups[0]} : {kind: 'empty'};
   const [focus, setFocus] = useState<Focus>(() => fallback ? {kind: 'episode', entry: fallback} : listFallback());
   const [menu, setMenu] = useState<WorkspaceSeason>();
-  // A long season list scrolls inside its own window, and says so: the edge it continues past fades (owner, 16 Nov).
+  // A long season list scrolls inside its own window, and says so: the edge it continues past fades.
   const [edges, setEdges] = useState<SeasonEdges>(noEdges), viewport = useRef(0), content = useRef(0), offset = useRef(0);
   const showEdges = (next: SeasonEdges) => setEdges(now => now.top === next.top && now.bottom === next.bottom ? now : next);
   useEffect(() => {

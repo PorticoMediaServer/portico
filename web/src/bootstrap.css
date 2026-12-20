@@ -40,10 +40,10 @@ html:active-view-transition-type(page)::view-transition-old(root), html:active-v
 }
 [data-reduce-motion="true"]::view-transition-old(page), [data-reduce-motion="true"]::view-transition-new(page) { animation: route-fade var(--motion-reduced) linear both; }
 [data-reduce-motion="true"]::view-transition-old(page) { animation-direction: reverse; }
-/* UX-28: Card-to-hero artwork morph. Keep the continuous window backdrop still on root,
-   fade the outgoing page cleanly behind the morphing artwork, lift the hero copy above
-   the artwork once the hero stage fills (never over empty void space), and pin nav/playback
-   chrome on top throughout the transition. */
+/* Card-to-hero artwork morph. Keep the continuous window backdrop still on root,
+ fade the outgoing page cleanly behind the morphing artwork, lift the hero copy above
+ the artwork once the hero stage fills (never over empty void space), and pin nav/playback
+ chrome on top throughout the transition. */
 html[data-title-artwork-transition] main[data-route-content] { view-transition-name: page; }
 html[data-title-artwork-transition]::view-transition-old(root),
 html[data-title-artwork-transition]::view-transition-new(root) { animation: none; }

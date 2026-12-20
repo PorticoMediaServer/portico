@@ -1,12 +1,12 @@
 import type {HomeRow} from '../../../../../packages/client-core/src/home';
 
-/** E-mobile-29: when Home reads itself again for its live rows. It was re-read every 1.5–2.5 s,
+/** When Home reads itself again for its live rows. It was re-read every 1.5–2.5 s,
  * unbounded: the timer used the device clock against the server's expiry, a near or past expiry
  * fired at once, and every new document scheduled again.
  * - Time left is measured on the server's own clock (expiresAt − observedAt), never the device's.
  * - Never sooner than 30 s, with up to 5 s of jitter so clients spread out.
  * - A re-read that brings back the same or an already-expired expiry backs off exponentially
- *   (60 s, 120 s ... 10 min), so one expiry is never read twice in a row on the same schedule. */
+ *   (60 s, 120 s... 10 min), so one expiry is never read twice in a row on the same schedule. */
 export const LIVE_REREAD_MIN_MS = 30_000;
 export const LIVE_REREAD_MAX_MS = 10 * 60_000;
 export const LIVE_REREAD_JITTER_MS = 5_000;
