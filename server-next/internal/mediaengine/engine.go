@@ -980,31 +980,3 @@ func (e *Engine) Ready(ctx context.Context, sessionID string) error {
 	// The conversion failed before it produced anything: this way of playing does not work here.
 	return fmt.Errorf("%w: %v", playback.ErrUnsupported, err)
 }
-
-// subtitleFacts is the subtitle in force as the playback info names it: its format, language
-// and where it came from, and how it is shown. No title or file name is given. Nil when no
-// subtitle is shown.
-func subtitleFacts(v db.PlaybackVersion, in *playback.SubtitleInForce) *streaming.PlaybackSubtitleFacts {
-	if in == nil {
-		return nil
-	}
-	rendering := map[string]string{"burn": "burnedIn", "device": "drawnByDevice", "sidecar": "externalText"}[in.Delivery]
-	if rendering == "" {
-		return nil
-	}
-	out := &streaming.PlaybackSubtitleFacts{Rendering: rendering}
-	for _, track := range v.Tracks {
-		if track.Kind != db.StreamSubtitle || playback.TrackID(track) != in.TrackID {
-			continue
-		}
-		out.Format, out.Language, out.Origin = subtitleFormat(track), track.Language, "embedded"
-		switch {
-		case track.Downloaded != "":
-			out.Origin = "provider"
-		case track.Sidecar:
-			out.Origin = "sidecar"
-		}
-		break
-	}
-	return out
-}

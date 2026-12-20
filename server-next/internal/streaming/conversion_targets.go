@@ -134,7 +134,16 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 
 // tryVideoOutput is one output in one range, if the device decodes it and one of its HLS
 // transports takes it, with the transport whose sound suits the device best.
-func tryVideoOutput(o ConversionVideoOutput, r string, client ClientProfile, transports []ClientTransport, outputs ConversionOutputs, audio *SourceAudio, target QualityTarget, allowAudioCopy bool) (videoOutput, bool) {
+func tryVideoOutput(
+	o ConversionVideoOutput,
+	r string,
+	client ClientProfile,
+	transports []ClientTransport,
+	outputs ConversionOutputs,
+	audio *SourceAudio,
+	target QualityTarget,
+	allowAudioCopy bool,
+) (videoOutput, bool) {
 	codec := client.videoCodec(o.Codec)
 	if codec == nil || !codec.decodesDepth(o.BitDepth) || !containsString(o.Ranges, r) {
 		return videoOutput{}, false
