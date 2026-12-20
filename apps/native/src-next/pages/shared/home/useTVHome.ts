@@ -294,13 +294,11 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     // registerTop stays registered for rail Home-reselect and return-to-Home transitions.
     scope: startModel.actionless ? 'empty' : 'content', registerTop: true, backEnabled: !homeBackOpensRail,
     current: () => active && foreground && sameAuthority(authority, runtime.getSnapshot().authority),
-    // Return to the true Home start card (row 0, card 0) whenever it is mounted so tvOS Menu
-    // from partway through row 0 always returns to homeStart before yielding; fall back to the
-    // remembered card only when card 0 is not currently mounted.
+    // Prefer the row's remembered card when mounted so tvOS Menu never targets an offscreen card 0
+    // scrolled under the side menu; fall back to the resolved start address otherwise.
     start: () => {
       const start = resolveStart().address;
       if (!start) return undefined;
-      if (registry.child(start)) return start;
       const kept = registry.remembered(start.regionId);
       return kept && registry.child({regionId: start.regionId, childId: kept}) ? {regionId: start.regionId, childId: kept} : start;
     },
