@@ -1,3 +1,4 @@
+import type * as KeplerGraphics from '@amazon-devices/kepler-graphics';
 import type {DynamicRange} from '../../../../packages/client-core/src/client-profile';
 import {trace} from '../debug';
 
@@ -43,10 +44,16 @@ export type KeplerGraphicsLike = Readonly<{
   }>;
   DisplayController?: Readonly<{
     isPrimaryDisplayConnected?: () => boolean;
+    addListener?: (listener: Readonly<{
+      onAddDisplay?: (display: unknown) => void;
+      onRemoveDisplay?: (display: unknown) => void;
+      onSinkStateChange?: (state: unknown) => void;
+    }>) => {unsubscribe?: () => void} | null | undefined;
   }>;
   HdrMode?: Readonly<{DISABLED?: number}>;
   HdrType?: Readonly<{NONE?: number; HDR10?: number; HDR10_PLUS?: number; HLG?: number; DOLBY_VISION?: number}>;
 }>;
+type _KeplerGraphicsContractCheck = typeof KeplerGraphics.Display;
 
 export type VegaDisplayProbeResult = Readonly<{
   width?: number;
@@ -146,21 +153,35 @@ export function subscribeVegaDisplayChanges(
 ): () => void {
   const graphics = resolveGraphics(graphicsOverride);
   if (!graphics?.Display?.addDisplayListener) return () => {};
+  const subs: Array<{unsubscribe?: () => void} | null | undefined> = [];
   try {
-    const noop = () => {};
-    const sub = graphics.Display.addDisplayListener({
-      onConfigChange: () => onChange(),
-      onRefreshRateChange: noop,
-      onColorDepthChange: noop,
-      onColorSpaceChange: noop,
-      onHdcpLevelChange: noop,
-      onAutoConfigSwitchStateChange: noop,
-      onMultipleRefreshRateStateChange: noop,
-      onLowLatencyModeStateChange: noop,
-      onHdrModeChange: () => onChange(),
-    });
+    if (graphics.Display?.addDisplayListener) {
+      const noop = () => {};
+      subs.push(graphics.Display.addDisplayListener({
+        onConfigChange: () => onChange(),
+        onRefreshRateChange: noop,
+        onColorDepthChange: noop,
+        onColorSpaceChange: noop,
+        onHdcpLevelChange: noop,
+        onAutoConfigSwitchStateChange: noop,
+        onMultipleRefreshRateStateChange: noop,
+        onLowLatencyModeStateChange: noop,
+        onHdrModeChange: () => onChange(),
+      }));
+    }
+    if (graphics.DisplayController?.addListener) {
+      try {
+        subs.push(graphics.DisplayController.addListener({
+          onAddDisplay: () => onChange(),
+          onRemoveDisplay: () => onChange(),
+          onSinkStateChange: () => onChange(),
+        }));
+      } catch { /* controller hot-plug listener optional on older firmware */ }
+    }
     return () => {
-      try { sub?.unsubscribe?.(); } catch { /* native listener already retired */ }
+      for (const sub of subs) {
+        try { sub?.unsubscribe?.(); } catch { /* native listener already retired */ }
+      }
     };
   } catch (error) {
     trace(`display listener registration skipped: ${String((error as Error)?.message ?? error)}`);

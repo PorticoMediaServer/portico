@@ -140,11 +140,14 @@ function vegaDocument(
       }
     : fallback;
   const settings = {engine: 'automatic' as const, overrides};
+  const baseDisplay = asked ? (probed?.display ?? {dynamicRanges: ['sdr']}) : {dynamicRanges: ['sdr']};
   const stamped = withViewerSettings({
     ...declared,
-    display: asked ? (probed?.display ?? {dynamicRanges: ['sdr']}) : {dynamicRanges: ['sdr']},
+    display: overrides?.disableHdr === true ? {...baseDisplay, dynamicRanges: ['sdr']} : baseDisplay,
     audioOutput: asked ? (probed?.audioOutput ?? {maxChannels: 2}) : {maxChannels: 2},
-    maxBitrateBps: asked && typeof probed?.maxBitrateBps === 'number' ? probed.maxBitrateBps : VEGA_MAX_BITRATE_BPS,
+    ...(asked
+      ? (typeof probed?.maxBitrateBps === 'number' ? {maxBitrateBps: probed.maxBitrateBps} : {})
+      : {maxBitrateBps: VEGA_MAX_BITRATE_BPS}),
     engines: {native},
   }, settings);
   if (!capabilityDocumentProblem(stamped)) return stamped;
@@ -192,10 +195,14 @@ export function withDeclaredOutputs(document: CapabilityDocument, declared: Decl
   if (declared.hdr === undefined && declared.surround === undefined) return document;
   const native = document.engines.native;
   const enableHdr = declared.hdr === true && hasProbedTenBitPqDecode(document);
-  const disableHdr = declared.hdr === false;
+  // Note: `declared.hdr === false` comes from the existing "none"/"surround" TV-output setting
+  // (which means "not overriding HDR on"), NOT "force SDR". Explicit SDR forcing uses
+  // `overrides.disableHdr: true`, applied by `withViewerSettings` and server `applyOverrides`.
   const video = enableHdr
     ? native.video?.map(codec => (
-        HDR_VIDEO_CODECS.has(codec.codec) && codec.bitDepths?.includes(10)
+        HDR_VIDEO_CODECS.has(codec.codec)
+          && codec.bitDepths?.includes(10)
+          && codec.dynamicRanges?.some(range => range === 'hdr10' || range === 'hdr10plus')
           ? {...codec, dynamicRanges: mergeRanges(codec.dynamicRanges, hdrRanges)}
           : codec
       ))
@@ -221,9 +228,7 @@ export function withDeclaredOutputs(document: CapabilityDocument, declared: Decl
 
   const display = enableHdr
     ? {...document.display, dynamicRanges: mergeRanges(document.display?.dynamicRanges, hdrRanges)}
-    : disableHdr
-      ? {...document.display, dynamicRanges: ['sdr' as const]}
-      : document.display;
+    : document.display;
 
   const audioOutput = declared.surround === true
     ? {...document.audioOutput, maxChannels: 8}

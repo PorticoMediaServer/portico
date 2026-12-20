@@ -285,18 +285,30 @@ test('D10 / V-1: native HDR display probe intersects with decoder capability and
   assert.deepEqual(autoDoc.display?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
   assert.deepEqual(Object.keys(autoDoc.overrides ?? {}).sort(), ['disableHdr', 'disablePassthrough', 'forceStereo']);
 
-  // Explicit Settings `tvHdr: false` overrides native HDR back to SDR.
-  const sdrOverrideSettings = nativePlaybackSettings(basePrefs, {tvHdr: false, tvSurround: true});
-  const sdrOverrideDoc = deviceCapabilityDocument({
-    overrides: sdrOverrideSettings.overrides,
+  // Settings `tvHdr: false` with `tvSurround: true` (the existing "Surround" option) preserves
+  // native Kepler Graphics HDR detection instead of clobbering it; explicit SDR clamping uses `disableHdr: true`.
+  const surroundSettings = nativePlaybackSettings(basePrefs, {tvHdr: false, tvSurround: true});
+  const surroundDoc = deviceCapabilityDocument({
+    overrides: surroundSettings.overrides,
     native: {model: 'AFTKRT', vegaProfile: probedHdr} as never,
     appVersion: '0.1.0',
     device: {television: true, pad: false, osVersion: '1.2'},
   });
-  assert.equal(capabilityDocumentProblem(sdrOverrideDoc), null);
-  assert.deepEqual(sdrOverrideDoc.display?.dynamicRanges, ['sdr']);
-  assert.equal(sdrOverrideDoc.audioOutput?.maxChannels, 8);
-  assert.ok(sdrOverrideDoc.engines.native.transports?.find(t => t.transport === 'hls_fmp4')?.audio?.includes('eac3'));
+  assert.equal(capabilityDocumentProblem(surroundDoc), null);
+  assert.deepEqual(surroundDoc.display?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
+  assert.equal(surroundDoc.audioOutput?.maxChannels, 8);
+  assert.ok(surroundDoc.engines.native.transports?.find(t => t.transport === 'hls_fmp4')?.audio?.includes('eac3'));
+
+  // Explicit `disableHdr: true` clamps native HDR back to SDR.
+  const disableNativeHdrSettings = nativePlaybackSettings(basePrefs, {disableHdr: true, tvSurround: true});
+  const disableNativeHdrDoc = deviceCapabilityDocument({
+    overrides: disableNativeHdrSettings.overrides,
+    native: {model: 'AFTKRT', vegaProfile: probedHdr} as never,
+    appVersion: '0.1.0',
+    device: {television: true, pad: false, osVersion: '1.2'},
+  });
+  assert.equal(capabilityDocumentProblem(disableNativeHdrDoc), null);
+  assert.deepEqual(disableNativeHdrDoc.display?.dynamicRanges, ['sdr']);
 
   // Explicit Settings `tvHdr: true` on SDR-fallback probe (e.g. native module unavailable) enables HDR when 10-bit PQ HW decode was probed.
   const fallbackSdr = await probeVegaOutputs(
@@ -521,15 +533,18 @@ test('V-8 & V-9: PorticoPlaybackModule emits stalled_without_data on mid-play fr
     await until(() => facts.some(f => f.type === 'firstFrame'));
     const player = world.players[0]!;
 
-    // Advance clock + frames normally so `advanced = true` and `seenPositiveFrames = true`.
+    // Advance clock + frames normally so `advanced = true` and `frameIncrements >= 2`.
     player.totalVideoFrames = 30;
     player.advance(1.0);
     await wait(550);
     player.totalVideoFrames = 60;
     player.advance(1.0);
     await wait(550);
+    player.totalVideoFrames = 90;
+    player.advance(1.0);
+    await wait(550);
 
-    // Freeze totalVideoFrames at 60 while audio/clock keeps advancing past MID_PLAY_FREEZE_MS.
+    // Freeze totalVideoFrames at 90 while audio/clock keeps advancing past MID_PLAY_FREEZE_MS.
     fakeNow += MID_PLAY_FREEZE_MS + 500;
     player.advance(6.5);
     await until(() => facts.some(f => f.type === 'error'));

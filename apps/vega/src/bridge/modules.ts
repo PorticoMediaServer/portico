@@ -44,6 +44,23 @@ function deviceName(): Promise<string> {
  */
 export const capabilityEvents = new ModuleEvents();
 const capabilityCacheKey = () => ({osVersion: currentOsVersion(), appVersion});
+const intersectCachedDisplay = (cached: CapabilityDocument): CapabilityDocument => {
+  const live = probeVegaDisplay();
+  if (!live) return cached;
+  const cachedRanges = cached.display?.dynamicRanges ?? ['sdr'];
+  const allowed = new Set(live.dynamicRanges);
+  const intersected = cachedRanges.filter(range => allowed.has(range));
+  const dynamicRanges = intersected.includes('sdr') ? intersected : (['sdr', ...intersected] as CapabilityDocument['display'] extends infer D ? D extends {dynamicRanges?: infer R} ? R : never : never);
+  return {
+    ...cached,
+    display: {
+      ...cached.display,
+      ...(live.width !== undefined ? {width: live.width} : {}),
+      ...(live.height !== undefined ? {height: live.height} : {}),
+      dynamicRanges,
+    },
+  };
+};
 const capabilities = createCapabilityController(
   refresh => probeVegaPlayer(refresh),
   () => capabilityEvents.emit('portico.capabilities'),
@@ -52,6 +69,7 @@ const capabilities = createCapabilityController(
     load: () => readCachedVegaProfile(capabilityCacheKey()),
     save: document => writeCachedVegaProfile(capabilityCacheKey(), document),
   },
+  intersectCachedDisplay,
 );
 // Output facts must be asked again after the television/receiver could have changed (returning from
 // background/inactive or receiving a native display config/HDR mode change). Ignore cold-launch
@@ -62,7 +80,7 @@ AppState.addEventListener('change', state => {
   capabilities.refreshOnResume();
 });
 subscribeVegaDisplayChanges(() => {
-  capabilities.refreshOnResume();
+  capabilities.scheduleRefresh(1000);
 });
 export const PorticoCapabilities = withEvents({
   async facts(): Promise<{

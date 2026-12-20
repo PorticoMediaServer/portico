@@ -166,19 +166,30 @@ export function createCapabilityController(
   emitChange: () => void,
   deferMs = DEFERRED_PROBE_DELAY_MS,
   cache?: CapabilityProfileCache,
+  intersectLiveDisplay?: (cached: CapabilityDocument) => CapabilityDocument,
 ) {
   let playerProfile: CapabilityDocument | null = null;
   let lastEmittedJson: string | null = null;
+  let lastSavedJson: string | null = null;
   let probing: Promise<CapabilityDocument | null> | undefined;
   let hydrating: Promise<CapabilityDocument | null> | undefined;
   let deferredTimer: ReturnType<typeof setTimeout> | undefined;
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let probedFresh = false;
+  let pendingRefresh = false;
+  let hydrateTimedOut = false;
   let capabilityGeneration = 0;
 
   const clearDeferred = () => {
     if (!deferredTimer) return;
     clearTimeout(deferredTimer);
     deferredTimer = undefined;
+  };
+
+  const clearDebounce = () => {
+    if (!debounceTimer) return;
+    clearTimeout(debounceTimer);
+    debounceTimer = undefined;
   };
 
   const scheduleDeferred = () => {
@@ -194,61 +205,94 @@ export function createCapabilityController(
     if (!cache) return Promise.resolve(playerProfile);
     if (hydrating) return hydrating;
     const generation = capabilityGeneration;
-    hydrating = boundedVegaProbe(
-      cache.load().then(cached => {
-        if (generation !== capabilityGeneration) return playerProfile;
-        if (cached && !playerProfile) {
-          playerProfile = cached;
-          lastEmittedJson = JSON.stringify(cached);
+    let settledBeforeTimeout = false;
+    const loadPromise = cache.load().then(rawCached => {
+      if (generation !== capabilityGeneration) return playerProfile;
+      const cached = rawCached && intersectLiveDisplay ? intersectLiveDisplay(rawCached) : rawCached;
+      if (cached && !playerProfile) {
+        const cachedJson = JSON.stringify(cached);
+        playerProfile = cached;
+        lastSavedJson = JSON.stringify(rawCached);
+        if (hydrateTimedOut && cachedJson !== lastEmittedJson) {
+          lastEmittedJson = cachedJson;
+          emitChange();
+        } else if (!hydrateTimedOut) {
+          lastEmittedJson = cachedJson;
         }
-        return playerProfile;
-      }),
-      CACHE_HYDRATE_TIMEOUT_MS,
-    ).then(result => result ?? playerProfile);
+      }
+      settledBeforeTimeout = true;
+      return playerProfile;
+    });
+    hydrating = boundedVegaProbe(loadPromise, CACHE_HYDRATE_TIMEOUT_MS).then(result => {
+      if (!settledBeforeTimeout && result === null) hydrateTimedOut = true;
+      return result ?? playerProfile;
+    });
     return hydrating;
   };
 
   const startProbe = (refresh = false): Promise<CapabilityDocument | null> => {
     clearDeferred();
-    if (refresh) {
-      ++capabilityGeneration;
-      probing = undefined;
+    clearDebounce();
+    if (probing) {
+      if (refresh) pendingRefresh = true;
+      return probing;
     }
+    if (refresh) ++capabilityGeneration;
     const generation = capabilityGeneration;
-    probing ??= runProbe(refresh).then(profile => {
+    probing = runProbe(refresh).then(profile => {
+      probing = undefined;
       if (generation !== capabilityGeneration) return null;
       probedFresh = true;
-      probing = undefined;
-      if (!profile) return playerProfile;
-      const nextJson = JSON.stringify(profile);
-      const changed = nextJson !== lastEmittedJson;
-      playerProfile = profile;
-      lastEmittedJson = nextJson;
-      if (cache) void cache.save(profile).catch(() => {});
-      if (changed) emitChange();
-      return profile;
+      if (profile) {
+        const nextJson = JSON.stringify(profile);
+        const changed = nextJson !== lastEmittedJson;
+        playerProfile = profile;
+        lastEmittedJson = nextJson;
+        if (cache && nextJson !== lastSavedJson) {
+          lastSavedJson = nextJson;
+          void cache.save(profile).catch(() => {});
+        }
+        if (changed) emitChange();
+      }
+      if (pendingRefresh) {
+        pendingRefresh = false;
+        void startProbe(true);
+      }
+      return profile ?? playerProfile;
     });
     return probing;
   };
 
   const readImmediate = (): CapabilityDocument | null => {
     scheduleDeferred();
+    if (!playerProfile && lastEmittedJson === null) lastEmittedJson = 'fallback';
     return playerProfile;
   };
 
   const refreshOnResume = (): void => {
     // Keep serving the current cached/probed profile while re-probing in the background;
-    // only notify listeners if the fresh probe produces a different document.
+    // single-flight coalesces concurrent resume/display triggers without blanking playerProfile.
     void startProbe(true);
+  };
+
+  const scheduleRefresh = (delayMs = 1000): void => {
+    clearDebounce();
+    debounceTimer = setTimeout(() => {
+      debounceTimer = undefined;
+      refreshOnResume();
+    }, delayMs);
+    (debounceTimer as {unref?: () => void}).unref?.();
   };
 
   const dispose = (): void => {
     clearDeferred();
+    clearDebounce();
+    pendingRefresh = false;
     ++capabilityGeneration;
     probing = undefined;
   };
 
-  return {hydrate, readImmediate, startProbe, refreshOnResume, dispose};
+  return {hydrate, readImmediate, startProbe, refreshOnResume, scheduleRefresh, dispose};
 }
 
 let asked: Promise<CapabilityDocument | null> | undefined;

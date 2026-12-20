@@ -243,7 +243,8 @@ class Engine {
   private advanced = false;
   private startupStall?: StartupStallState;
   private midPlayFreeze?: MidPlayFreezeState;
-  private seenPositiveFrames = false;
+  private lastObservedFrames = 0;
+  private frameIncrements = 0;
   private lastProgress = '';
   private lastPosition = NaN;
   /** The viewer has been told the video was paused because the app left the screen. */
@@ -353,12 +354,21 @@ class Engine {
     return typeof info.bufferedSeconds === 'number' && Number.isFinite(info.bufferedSeconds) ? info.bufferedSeconds : 0;
   }
 
+  private resetFreezeTracking(): void {
+    this.midPlayFreeze = undefined;
+    this.lastObservedFrames = 0;
+    this.frameIncrements = 0;
+  }
+
   private readTotalVideoFrames(): number | undefined {
     try {
       const quality = (this.player as {getVideoPlaybackQuality?: () => {totalVideoFrames?: unknown} | null | undefined}).getVideoPlaybackQuality?.();
       const frames = quality?.totalVideoFrames;
       if (typeof frames === 'number' && Number.isFinite(frames) && frames >= 0) {
-        if (frames > 0) this.seenPositiveFrames = true;
+        if (frames > this.lastObservedFrames) {
+          this.frameIncrements++;
+        }
+        this.lastObservedFrames = frames;
         return frames;
       }
     } catch {
@@ -382,12 +392,12 @@ class Engine {
     this.lastPosition = position;
     let videoWidth = NaN;
     try { videoWidth = Number((this.player as {videoWidth?: number}).videoWidth); } catch { /* not readable */ }
-    const totalVideoFrames = this.readTotalVideoFrames();
-    const activePlayback = !this.wantPaused && !paused && !this.waiting && !this.heldAway() && !this.seek && !this.restoring;
+    const startupActive = !this.wantPaused && !paused && !this.heldAway() && !this.seek && !this.restoring;
+    const activePlayback = startupActive && !this.waiting;
     if (!this.advanced) {
       const verdict = evaluateStartupDecodeStall(this.startupStall, {
         pictured: this.pictured(),
-        active: activePlayback,
+        active: startupActive,
         advanced: this.advanced,
         shown: this.shown,
         bufferedSeconds: this.bufferedAhead(),
@@ -401,7 +411,8 @@ class Engine {
         this.fail({engineCode: 'stalled_without_data'}, verdict.reason ?? 'video decode stalled at startup');
         return;
       }
-    } else {
+    } else if (activePlayback) {
+      const totalVideoFrames = this.readTotalVideoFrames();
       const freeze = evaluateMidPlayFreeze(this.midPlayFreeze, {
         pictured: this.pictured(),
         active: activePlayback,
@@ -409,7 +420,7 @@ class Engine {
         videoWidth,
         position,
         totalVideoFrames,
-        seenPositiveFrames: this.seenPositiveFrames,
+        seenPositiveFrames: this.frameIncrements >= 2,
         nowMs: Date.now(),
       });
       this.midPlayFreeze = freeze.state;
@@ -417,6 +428,8 @@ class Engine {
         this.fail({engineCode: 'stalled_without_data'}, freeze.reason ?? 'video frames froze while playback clock advanced');
         return;
       }
+    } else {
+      this.midPlayFreeze = undefined;
     }
     const signature = `${Number.isFinite(position) ? Math.floor(position * 2) : -1}/${paused}/${this.waiting}`;
     if (!moving && signature === this.lastProgress) return;
@@ -523,7 +536,7 @@ class Engine {
       this.seekRevision = pending.revision;
       if (this.seek) clearTimeout(this.seek.timer);
       this.seek = {revision: pending.revision, target: pending.positionSeconds, timer: setTimeout(() => this.sought(false), SEEK_LIMIT_MS)};
-      this.midPlayFreeze = undefined;
+      this.resetFreezeTracking();
       this.over = false;
       // A channel's timeline has no beginning at zero; a title's does.
       const position = this.originMs === undefined ? Math.max(0, pending.positionSeconds) : pending.positionSeconds;
