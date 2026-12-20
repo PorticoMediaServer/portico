@@ -72,9 +72,16 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
     const animate = motion.transforms && !immediate;
     animating.value = animate;
     target.value = animate
-      ? withTiming(next, motion.timing('slow', repeatStroke.current ? 'linear' : 'inOut'), () => {'worklet'; animating.value = false;})
+      ? withTiming(next, motion.timing('slow', repeatStroke.current ? 'linear' : 'inOut'), finished => {
+        'worklet';
+        if (finished !== false) {
+          scrollTo(scrollRef, horizontal ? next : 0, horizontal ? 0 : next, false);
+          animating.value = false;
+          driving.value = false;
+        }
+      })
       : next;
-  }, [anchored, animating, driving, lastCorrectedOffset, motion, offset, opacity, requests, settledTarget, target]);
+  }, [anchored, animating, driving, horizontal, lastCorrectedOffset, motion, offset, opacity, requests, scrollRef, settledTarget, target]);
   const anchor = useCallback((start: number, size: number, viewport: number, extent: number, leading = 0, trailing = 0) => {
     move(alignment === 'start' ? Math.max(0, Math.min(Math.max(0, extent - viewport), start - leading))
       : anchoredOffset(start, size, viewport, offset.value, extent, leading, trailing));

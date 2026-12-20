@@ -44,25 +44,35 @@ export function useTVPanelModal(): PanelModal {return useContext(Context)?.modal
  * `Modal`, useTVPanelModal) exits only once the platform reports the `Modal` gone (useNativeModalPresence). */
 export function TVPanelTransition({open, onExited, modal = false, children}: {open: boolean; onExited: () => void; modal?: boolean; children: ReactNode}) {
   const motion = useMotion(), progress = useSharedValue(0), [landed, setLanded] = useState(false);
+  const motionRef = useRef(motion); motionRef.current = motion;
   const exitRef = useRef(onExited); exitRef.current = onExited;
   const completion = useTVPresentationCompletion();
   // `out`: the slide out has ended and the panel's Modal is leaving.
   const [out, setOut] = useState(false), native = useNativeModalPresence(modal && !out);
   const finished = useCallback((ticket: number, arrived: boolean) => {
     if (!completion.current(ticket)) return;
+    completion.cancel(ticket);
     setLanded(arrived);
     if (!arrived) {if (modal) setOut(true); else exitRef.current();}
   }, [completion, modal]);
+  const finishedRef = useRef(finished); finishedRef.current = finished;
   useEffect(() => {if (out && !native.mounted) exitRef.current();}, [out, native.mounted]);
   const shown = useMemo(() => modal ? {visible: native.visible, onDismiss: native.onDismiss, onShow: native.onShow, key: native.key} : SHOWN, [modal, native.visible, native.onDismiss, native.onShow, native.key]);
   useEffect(() => {
     const ticket = completion.begin();
     setLanded(false);
     if (open) setOut(false);
-    progress.value = withTiming(open ? 1 : 0, {...motion.timing(open ? 'slow' : 'quick', open ? 'out' : 'in'),
-      duration: motion.reduce ? 160 : open ? 320 : 240}, done => {if (done) runOnJS(finished)(ticket, open);});
-    return () => {completion.cancel(ticket); cancelAnimation(progress);};
-  }, [open, motion, progress, finished, completion]);
+    const currentMotion = motionRef.current;
+    const duration = currentMotion.reduce ? 160 : open ? 320 : 240;
+    const finish = (arrived: boolean) => finishedRef.current(ticket, arrived);
+    // Bounded fallback timer ensures the panel always becomes interactive / completes exit even
+    // if Reanimated's UI-thread completion callback is delayed or dropped during video decode stalls.
+    const safetyTimer = setTimeout(() => finish(open), duration + 120);
+    (safetyTimer as {unref?: () => void}).unref?.();
+    progress.value = withTiming(open ? 1 : 0, {...currentMotion.timing(open ? 'slow' : 'quick', open ? 'out' : 'in'),
+      duration}, done => {if (done) runOnJS(finish)(open);});
+    return () => {clearTimeout(safetyTimer); completion.cancel(ticket); cancelAnimation(progress);};
+  }, [open, progress, completion]);
   return <Context.Provider value={{progress, reduced: motion.reduce, interactive: open && landed, modal: shown}}>{children}</Context.Provider>;
 }
 

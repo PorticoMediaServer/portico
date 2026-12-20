@@ -279,10 +279,12 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
         {visible.map(slot => {
           const {item, id, focusId, waiting, position} = slot;
           const itemTestID = focus ? focusTestID(focus.id, focusId) : testID ? `${testID}-item-${encodeURIComponent(focusId)}` : undefined;
-          return <MotionItem key={focusId} enter={!!seen.current && !seen.current.has(focusId)} exit={false} onLayout={growItems ? measureCard : undefined}
-            style={{position: 'absolute', left: trackLeading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight}}>
-            <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>{card(slot, itemTestID)}</FocusItem>
-          </MotionItem>;
+          const slotStyle = {position: 'absolute' as const, left: trackLeading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight};
+          const slotBody = <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>{card(slot, itemTestID)}</FocusItem>;
+          // On TV, disable Reanimated layout/enter worklets on windowed shelf slots so horizontal
+          // FocusAnchor scrolling never fights Fabric LayoutAnimation commits.
+          return <MotionItem key={focusId} enter={!theme.isTV && !!seen.current && !seen.current.has(focusId)} exit={false} staticLayout={theme.isTV}
+            onLayout={growItems ? measureCard : undefined} style={slotStyle}>{slotBody}</MotionItem>;
         })}
       </View>
     </Animated.ScrollView></TVRow>

@@ -139,19 +139,26 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     const owner = playback.getSnapshot(), live = props.liveGuide?.getSnapshot(), actions = props.liveActions?.getSnapshot();
     return current() && !owner.retired && owner.dock.local?.expanded === true && !controls.getSnapshot().panel && !controls.getSnapshot().panelReturning && !miniPaintPresent && !groupSheetOpen && !(fence && ((theme.isTV || !compact) && live?.open && sameFence(live.fence, fence) || actions?.sheet && sameFence(actions.fence, fence)));
   }, [current, playback, fence, props.liveGuide, props.liveActions, controls, miniPaintPresent, groupSheetOpen, theme.isTV, compact]);
-  // Moving between the controls keeps them up. Apple TV's swipes move focus without a key event reaching useTVKeyEvent,
-  // so the hide timer ran from the first reveal and the controls went while the viewer was still on them.
+  // Moving between controls or refocusing any control keeps the chrome awake so D-pad
+  // navigation never auto-hides mid-traversal and resets focus back to Play/Pause.
   useEffect(() => {
     if (!theme.isTV || !fence || !visible) return;
     const at = (value = registry.capture()) => value && value.regionId.startsWith('watch-') && value.regionId !== 'watch-surface' ? `${value.regionId}\n${value.childId}` : undefined;
     let last = at();
+    let lastEpoch = registry.focusEpoch?.() ?? 0;
     return registry.subscribe(() => {
       const next = at();
-      if (!next || next === last) return;
+      const nextEpoch = registry.focusEpoch?.() ?? 0;
+      if (!next || (next === last && nextEpoch === lastEpoch)) return;
       last = next;
+      lastEpoch = nextEpoch;
       if (controlsCurrent()) controls.reveal(fence);
     });
   }, [theme.isTV, fence, visible, registry, controls, controlsCurrent]);
+  const onControlsFocus = useCallback((focused: boolean) => {
+    if (!focused || !theme.isTV || !fence) return;
+    if (controlsCurrent() && controls.getSnapshot().visible) controls.reveal(fence);
+  }, [theme.isTV, fence, controlsCurrent, controls]);
   useLayoutEffect(() => {
     if (!liveOverlayOpen || !fence) return;
     miniReturn.current = {fence, current: miniOpen ? miniRestoreProof : actionsRestoreProof, target: miniOpen ? 'guide' : 'more'};
@@ -385,7 +392,8 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     }
     if (['up', 'down', 'left', 'right', 'select'].includes(event.key)) {
       if (onPrompt && !visible) promptRevealToToggle.current = true;
-      if (!controls.key(fence)) controls.reveal(fence);
+      controls.key(fence);
+      if (controls.getSnapshot().visible) controls.reveal(fence);
       if (tvChromeVisible && !state.panel && !state.panelReturning && !promptEntry) {
         const active = registry.capture();
         if (!active || active.regionId === 'watch-surface') toggle.current?.requestTVFocus?.();
@@ -393,5 +401,5 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     }
   });
   const dismissUndo = () => {if (undoKey) setDismissedUndo(undoKey); setHeldUndo(undefined);};
-  return {props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade};
+  return {props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, onControlsFocus, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade};
 }

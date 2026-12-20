@@ -142,11 +142,13 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
       // A start already placed inside it (a picker's current choice) stays.
       if (target) focusTarget(target); else if (regionId && (Platform as typeof Platform | undefined)?.isTV && registry?.capture()?.regionId !== regionId) registry?.focusRegion(regionId);
     }, delay.current);
+    // Allow Back dismissal whenever the overlay is open and topmost, even while a TV panel slide-in
+    // is still animating, so Back always closes Audio/Subtitles/Quality panels immediately.
     const releaseBack = registerBack(() => {
-      if (!interactiveRef.current || !stack.isTop(registration)) return false;
+      if (!stack.isTop(registration)) return false;
       dismissRef.current('back');
       return true;
-    }, {scope: 'overlay', active: () => interactiveRef.current});
+    }, {scope: 'overlay', active: () => stack.isTop(registration)});
     return () => {
       clearTimeout(timer);
       releaseBack();

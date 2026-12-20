@@ -247,10 +247,12 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       focusedRowIndex,
       focusedRowIndex >= 0 ? focusedRowIndex + 1 : -1,
       focusedRowIndex >= 0 ? focusedRowIndex + 2 : -1,
+      focusedRowIndex >= 0 ? focusedRowIndex + 3 : -1,
       capturedRowIndex,
       capturedRowIndex >= 0 ? capturedRowIndex + 1 : -1,
+      capturedRowIndex >= 0 ? capturedRowIndex + 2 : -1,
     ],
-    lite && revealCount < rows.length ? liteOverscan : 2,
+    lite && revealCount < rows.length ? liteOverscan : 3,
     lite && revealCount < rows.length ? revealCount : undefined,
   );
   // F04: only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.
@@ -529,7 +531,11 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   function rowModel(index: number) {
     const model = rowModels[index]!, {row, presentation, title, subtitle, physicalIds} = model;
     const source = sourceById.get(row.id);
-    const shown = active && foreground && (visibleRows.has(row.id) || !rowPositions.current.has(row.id) && index === 0);
+    // Keep artwork live for visible shelves plus the next shelf directly below focus/viewport so
+    // pressing Down enters a shelf whose posters are already hydrated instead of blank placeholders.
+    const nextBelowFocus = focusedRowIndex >= 0 ? index === focusedRowIndex + 1 : index === 1;
+    const nextBelowViewport = index === visibleRange[1] + 1;
+    const shown = active && foreground && (visibleRows.has(row.id) || nextBelowFocus || nextBelowViewport || !rowPositions.current.has(row.id) && index === 0);
     const retainedEntryId = registry.isRegionActive(ids.row(row.id)) && focus?.rowId === row.id ? focus.entryId : undefined;
     const pending = pages.state(row.id), waitingItem = presentation.cards.at(-1);
     const waitingId = pending?.loading ? pending.waitingId : ids.page(row.id, row.nextCursor);

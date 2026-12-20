@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {Text, View} from 'react-native';
+import {findNodeHandle, Platform, Text, View} from 'react-native';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 import Animated, {runOnJS, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {useMotion} from '../useMotion';
@@ -111,6 +111,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const remoteCurrent = () => tv && focused && enabled && !!fence && current() && playback.getSnapshot().capabilities.seek && span > 0;
   repeatStep.current = (direction, seconds) => {
     if (!remoteCurrent() || !fence) return false;
+    controls.reveal(fence);
     const position = previewRef.current ?? playback.getSnapshot().playback.positionSeconds;
     const next = Math.max(start, Math.min(end, position + direction * seconds));
     previewRef.current = next; setPreview(next); onPreview?.(next); controls.scrub(fence, true);
@@ -126,6 +127,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
     const left = event.key === 'left';
     const right = event.key === 'right';
     if (!left && !right) return;
+    controls.reveal(fence);
     if (event.phase === 'long-begin' || event.repeat) {repeat.handle(event); return;}
     repeat.stop();
     const live = playback.getSnapshot();
@@ -217,9 +219,11 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const upright = useAnimatedStyle(() => ({transform: [{scaleY: tv ? 12 / (8 + 4 * grow.value) : 1}]}));
   const knobScale = useAnimatedStyle(() => {const k = (22 + 8 * grow.value) / 30, s = (8 + 4 * grow.value) / 12; return {transform: [{scaleX: tv ? k : 1}, {scaleY: tv ? k / s : 1}]};});
   const hasLiveEdge = liveEdge !== undefined && liveEdge > start && span > 0;
+  const androidSeekHandle = tv && Platform?.OS === 'android' && seekRef.current ? findNodeHandle(seekRef.current) : null;
   const seek = (size: number) => <Focusable ref={seekRef} accessibilityRole="adjustable" accessibilityLabel={defaultI18n.t('player.position')} accessibilityValue={{min: start, max: Math.max(start, end), now: Math.max(start, Math.min(end, position))}}
     focusId="watch-seek" testID="watch-seek" focusTreatment={tv ? 'none' : undefined} focusable={enabled} disabled={!enabled || !source.capabilities.seek}
     focusableWhenDisabled={tv && enabled && source.playback.phase !== 'error'}
+    nextFocusLeft={androidSeekHandle ?? undefined} nextFocusRight={androidSeekHandle ?? undefined}
     accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => {if (event.nativeEvent.actionName === 'increment') adjust(skipForwardSeconds); else if (event.nativeEvent.actionName === 'decrement') adjust(-skipBackSeconds);}}
     onPress={() => {
       if (!fence || !current()) return;

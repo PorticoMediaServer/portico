@@ -83,6 +83,10 @@ export function CardFrame({children, overlay, frame: _frame, title, titleMargin:
   const eligible = !disabled && focusable !== false;
   const {waiting, ...binding} = useFocusTarget({focusId, testID, disabled: !eligible, ref: menuAnchorRef, preferred: theme.isTV && preferredFocus, preferredBlocked: covered});
   const [nativeFocused, setFocused] = useState(false), [hovered, setHovered] = useState(false), [pressed, setPressed] = useState(false);
+  // Clear stale native focus state if the card becomes ineligible or covered without delivering onBlur.
+  useEffect(() => {
+    if ((!eligible || layerCovered) && nativeFocused) setFocused(false);
+  }, [eligible, layerCovered, nativeFocused]);
   // R1, TV: only the top layer draws focus (`useInTopLayer`); a card left focused under an open sheet draws none.
   const topLayer = useInTopLayer(theme.isTV), focused = nativeFocused && (!theme.isTV || topLayer);
   const owner = useRef({}), menuRegistration = useRef<(() => void) | undefined>(undefined), tvHeld = useRef(false);
