@@ -229,6 +229,12 @@ test('the existing next card renders end actions without a credits action or an 
   assert.equal(nodes(waiting).some(node => node.type === 'Artwork'), true, 'the corner card keeps it');
   const scene = h.render(() => NativeUpNextCard({...props, compact: false, postPlay: undefined, sceneAfter: true, countdown: {seconds: 90, automatic: false}}));
   assert.ok([...nodes(waiting), ...nodes(scene)].filter(node => node.type === 'Text').every(node => typeof [node.props.style].flat().reduce((style: any, part: any) => ({...style, ...part}), {}).fontFamily === 'string'), 'every card label carries a type role (R2)');
+  // Wave 4 phone P2: credits card allows action buttons to wrap and omits fixed width in tight upright mode.
+  const tightCredits = h.render(() => NativeUpNextCard({...props, compact: true, tight: true, postPlay: undefined, sceneAfter: true, countdown: {seconds: 90, automatic: false}}));
+  const tightRoot = nodes(tightCredits).find(node => node.props.testID === 'watch-up-next');
+  assert.equal(tightRoot.props.style.width, undefined, 'tight upright Up Next card stretches within frame margins instead of overflowing 424pt');
+  const tightButtonRow = nodes(tightCredits).find(node => node.type === 'View' && Array.isArray(node.props.children) && node.props.style?.flexDirection === 'row' && node.props.style?.flexWrap === 'wrap');
+  assert.ok(tightButtonRow, 'credits Up Next button row wraps so Play now / Skip credits / Watch credits never truncate');
 });
 
 test('the still-watching check names the next episode and offers only its three actions', async () => {

@@ -317,6 +317,12 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     const frame = requestAnimationFrame(() => node?.requestTVFocus?.());
     return () => cancelAnimationFrame(frame);
   }, [visible, fence, theme.isTV, current, state.panel, state.panelReturning, state.returnTarget, liveOverlayOpen, miniPaintPresent, groupSheetOpen, registry, props.failureAction]); // The native focus engine owns movement inside the region.
+  // If Android TV focus ever lands on watch-surface while TV chrome is visible (e.g. after a scrub seek commit
+  // or transient seek capability flicker), immediately reclaim focus onto the transport control.
+  useEffect(() => {
+    if (!theme.isTV || !tvChromeVisible || !fence || !current()) return;
+    if (focus?.regionId === 'watch-surface') toggle.current?.requestTVFocus?.();
+  }, [theme.isTV, tvChromeVisible, fence, current, focus?.regionId]);
   // The full player gives Play/Pause its meaning while it is up and nothing over it does (a PIN pad).
   const playerKeys = () => theme.isTV && !!fence && current() && source.dock.local?.expanded === true && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen;
   const ownsPlayPause = useTVPlayPauseOwner('surface', playerKeys);
@@ -349,6 +355,10 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     if (['up', 'down', 'left', 'right', 'select'].includes(event.key)) {
       if (onPrompt && !visible) promptRevealToToggle.current = true;
       if (!controls.key(fence)) controls.reveal(fence);
+      if (tvChromeVisible) {
+        const active = registry.capture();
+        if (!active || active.regionId === 'watch-surface') toggle.current?.requestTVFocus?.();
+      }
     }
   });
   const dismissUndo = () => {if (undoKey) setDismissedUndo(undoKey); setHeldUndo(undefined);};

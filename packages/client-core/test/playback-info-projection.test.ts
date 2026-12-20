@@ -102,3 +102,11 @@ test('PLEX-04: repackaged container reason uses the source container rather than
  const model=playbackInfoProjection(info,undefined,{...words,reason:r=>r.kind==='container'?`no ${playbackContainerName(r.container,words.hls)}`:r.kind});
  assert.equal(model.explanation,'no MKV');
 });
+test('Wave 4 Android P2: converted progressive delivered video retains resolution and unknown scan falls back to width x height',()=>{
+ const progressive=parsePlaybackInfo({route:'converted',routes:{picture:'converted',sound:'converted'},reason:{kind:'quality'},source:{video:{container:'matroska',codec:'hevc',width:1920,height:800,interlaced:false}},delivered:{video:{container:'fmp4_hls',codec:'h264',width:1280,height:534}},losses:[],network:'home',basis:'committed_delivery_plan'});assert.ok(progressive);
+ const progressiveModel=playbackInfoProjection(progressive,undefined,words);
+ assert.deepEqual(progressiveModel.sections[0]?.rows.find(r=>r.field==='resolution'),{field:'resolution',source:'800p',delivered:'534p',changed:true});
+ const unknownScan=parsePlaybackInfo({route:'converted',routes:{picture:'converted',sound:'converted'},reason:{kind:'quality'},source:{video:{container:'matroska',codec:'hevc',width:1920,height:800}},delivered:{video:{container:'fmp4_hls',codec:'h264',width:1280,height:720}},losses:[],network:'home',basis:'committed_delivery_plan'});assert.ok(unknownScan);
+ const unknownModel=playbackInfoProjection(unknownScan,undefined,words);
+ assert.deepEqual(unknownModel.sections[0]?.rows.find(r=>r.field==='resolution'),{field:'resolution',source:'1920×800',delivered:'1280×720',changed:true});
+});

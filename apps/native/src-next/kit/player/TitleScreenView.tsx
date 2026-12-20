@@ -40,7 +40,10 @@ const episodeNumbering = (entry: ContentEntry) => entry.absoluteNumber !== undef
 /** The retained title route, from what `useTitleScreen` returns. Technical facts exist only in its separate File info surface. */
 export function TitleScreenView({props, controller, text, snapshot, openEpisode, menuIsOpen, theme, viewport, insets, t, titleArt, readyArt, artScrollRevision, drawnArt, artListeners, artMounted, registry, twoPane, tabletWatch, wide, centered, phoneTitle, headerHeight, titleOnly, episodesOnly, leftWidth, rightWidth, bodyWidth, scroll, titleMore, titlePlay, bodyTop, cells, tvBrowsing, tvTab, collapsed, setCollapsed, elapsed, pinnedWidth, setPinnedWidth, seasonsSheet, setSeasonsSheet, continueController, continueBusy, setContinueBusy, continueRemoved, setContinueRemoved, detail, workspace, relatedRows, regions, tvSection, alignTV, show, myList, loading, restore}: TitleScreenViewProps) {
   if (snapshot.retired) return null;
-  const title = workspace?.show.title ?? snapshot.entry.displayTitle ?? detail?.item.title ?? snapshot.entry.title;
+  const watching = props.watch?.source, watchIdentity = watching?.subject ? playbackIdentity(watching.subject, 'full', text) : undefined;
+  const title = workspace?.show.title
+    ?? (snapshot.entry.kind === 'episode' ? snapshot.entry.show?.title ?? (props.watch ? watchIdentity?.title : undefined) : undefined)
+    ?? snapshot.entry.displayTitle ?? detail?.item.title ?? snapshot.entry.title;
   const backdrop = workspace?.show.backdropUrl ?? detail?.item.backdropUrl ?? snapshot.entry.backdropUrl;
   const source = props.ambient(backdrop), foreground = props.artwork(backdrop);
   const artKey = JSON.stringify([snapshot.entry.libraryId, snapshot.entry.kind, snapshot.entry.id,
@@ -187,7 +190,6 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
     ? [...factSource, ...(ratingFact && !factSource.some(fact => fact.id === 'content-rating') ? [ratingFact] : [])]
     : [...factSource.filter(fact => fact.id !== 'content-rating'), ...(ratingFact ? [ratingFact] : [])];
   const heroHeight = props.watch ? 0 : theme.isTV ? 660 : phoneTitle ? 396 : Math.min(660, viewport.height * .69), overview = workspace?.show.overview ?? detail?.item.overview ?? snapshot.entry.overview;
-  const watching = props.watch?.source, watchIdentity = watching?.subject ? playbackIdentity(watching.subject, 'full', text) : undefined;
   const remaining = watching && Number.isFinite(watching.playback.positionSeconds) && watching.playback.positionSeconds >= 0
     ? durationText(Math.max(0, watching.playback.duration - watching.playback.positionSeconds), text.t) : undefined;
   const shownFacts = props.watch ? [...facts.filter(fact => fact.id !== 'duration'), ...(remaining ? [{id: 'remaining', text: text.t('next.kit.remaining', {time: remaining}), role: 'supplement' as const}] : [])] : facts;

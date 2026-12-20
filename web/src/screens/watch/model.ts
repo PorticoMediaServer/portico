@@ -52,3 +52,44 @@ export function watchIsPortrait(width: number, height: number): boolean {
 export function watchShortcutTarget(target: EventTarget | null): boolean {
   return typeof Element !== 'undefined' && target instanceof Element && !!target.closest('input,textarea,select,[contenteditable="true"],[role="slider"],[role="menu"],[role="dialog"],[role="alertdialog"]');
 }
+
+/** Trailing debounce for rapid consecutive timeline scrubs on converted streams so scrub storms
+ * update the scrubber immediately without spawning redundant transcode restarts. */
+export const CONVERTED_SCRUB_DEBOUNCE_MS = 250;
+
+export function isConvertedStream(snapshot: WebPlaybackRuntimeSnapshot): boolean {
+  return snapshot.playback.session?.converting === true || snapshot.session?.presentation.route === 'converted';
+}
+
+export function createConvertedScrubCoalescer<T>(
+  dispatch: (payload: T) => void,
+  delayMs = CONVERTED_SCRUB_DEBOUNCE_MS,
+  timers: Readonly<{setTimer: (fn: () => void, ms: number) => unknown; clearTimer: (id: unknown) => void}> = {
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+  },
+) {
+  let timer: unknown;
+  let pending: T | undefined;
+  return {
+    schedule(payload: T, coalesce: boolean) {
+      if (timer !== undefined) { timers.clearTimer(timer); timer = undefined; }
+      if (!coalesce) {
+        pending = undefined;
+        dispatch(payload);
+        return;
+      }
+      pending = payload;
+      timer = timers.setTimer(() => {
+        const next = pending;
+        timer = undefined;
+        pending = undefined;
+        if (next !== undefined) dispatch(next);
+      }, delayMs);
+    },
+    cancel() {
+      if (timer !== undefined) { timers.clearTimer(timer); timer = undefined; }
+      pending = undefined;
+    },
+  };
+}

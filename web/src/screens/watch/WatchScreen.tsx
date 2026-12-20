@@ -13,7 +13,7 @@ import {KeyboardShortcuts} from '../../kit/states';
 import {LossNotice, SeekLine} from '../../kit/media';
 import {videoChapterOffer, videoChapters} from '@core/presentation/video-chapters.ts';
 import {WatchChaptersDrawer} from './ChaptersDrawer';
-import {dispatchWatch, watchClock, watchIsPortrait, watchLineValue, watchSeek, watchSeekBounds, watchShortcutTarget, watchStepIntent, type WatchIntent} from './model';
+import {createConvertedScrubCoalescer, dispatchWatch, isConvertedStream, watchClock, watchIsPortrait, watchLineValue, watchSeek, watchSeekBounds, watchShortcutTarget, watchStepIntent, type WatchIntent} from './model';
 import {settledPlaybackChanged, settledPlaybackKey, type SettledPlayback} from './screen-state';
 import type {WatchPanel, WatchRect, WatchScreenProps} from './types';
 import {revealVideoControlsOnTab, videoControlsMayHide} from './video-controls-focus';
@@ -118,6 +118,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const [pictureInput] = useState(() => new WatchPictureInput());
   const pointerKind = useRef('mouse');
   const [tapFeedback, setTapFeedback] = useState<{direction: 'left' | 'right'; seconds: number; x: number; y: number; sequence: number} | null>(null);
+  const [queuedScrub, setQueuedScrub] = useState<{fence: PlaybackFence; authority: WatchScreenProps['snapshot']['authority']; seconds: number} | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [controlsFocus, requestControlsFocus] = useState<{backwards: boolean}>();
   const controlsVisible = useRef(visible);
@@ -181,11 +182,19 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   }, [bodyVisible, mode, open, width, height, geometry?.revision, surfaces?.bodyIdentity]);
   const identity = presentation ? playbackIdentity(presentation.subject, 'full', binding.environment) : undefined;
   const can = (kind: string) => !!presentation?.controls.includes(kind as never);
+  const scrubCoalescer = useMemo(() => createConvertedScrubCoalescer<{snapshot: WatchScreenProps['snapshot']; fence: PlaybackFence; seconds: number}>(pending => {
+    setQueuedScrub(null);
+    const value = current.current, live = value.binding.runtime.getSnapshot();
+    if (value.expanded && live.fence && sameFence(live.fence, pending.fence) && live.authority === pending.snapshot.authority && live.dock.remote?.phase !== 'playing') {
+      void dispatchWatch(value.binding.runtime, pending.snapshot, {kind: 'seek', seconds: pending.seconds}).catch(value.binding.reportError);
+    }
+  }), []);
   const send = useCallback((intent: WatchIntent) => {
     const value = current.current;
     if (!value.expanded || value.gestureActive) return;
+    scrubCoalescer.cancel(); setQueuedScrub(null);
     void dispatchWatch(value.binding.runtime, value.snapshot, intent).catch(value.binding.reportError);
-  }, []);
+  }, [scrubCoalescer]);
   const effect = (action: () => void | Promise<void>) => {
     const value = current.current, live = value.binding.runtime.getSnapshot();
     if (!value.expanded || value.gestureActive || live.disposed || live.dock.remote?.phase === 'playing' || !value.snapshot.fence || !sameFence(live.fence, value.snapshot.fence) || live.authority !== value.snapshot.authority) return;
@@ -219,8 +228,8 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   }, [binding.runtime, playbackKey, fence?.playback]);
   useEffect(() => {if (!open) setLiveGuideOpen(false);}, [open]);
   const expandedNow = useRef(expanded); expandedNow.current = expanded;
-  useLayoutEffect(() => { pictureInput.cancel(); setTapFeedback(null); scrubDrag.current = null; setScrub(null); setHoverSeconds(null); }, [binding.runtime, snapshot.authority, sourceKey, pictureInput]);
-  useEffect(() => () => pictureInput.cancel(), [pictureInput]);
+  useLayoutEffect(() => { pictureInput.cancel(); scrubCoalescer.cancel(); setQueuedScrub(null); setTapFeedback(null); scrubDrag.current = null; setScrub(null); setHoverSeconds(null); }, [binding.runtime, snapshot.authority, sourceKey, pictureInput, scrubCoalescer]);
+  useEffect(() => () => { pictureInput.cancel(); scrubCoalescer.cancel(); }, [pictureInput, scrubCoalescer]);
   useLayoutEffect(() => { setFullWindow(false); }, [shapePortrait]);
   // A source change may blink expanded/open for a frame while the new stack starts.
   // Only a settled collapse clears the transient player chrome; the options panel is
@@ -229,11 +238,11 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
     if (expanded) return;
     const timer = setTimeout(() => {
       if (expandedNow.current) return;
-      pictureInput.cancel(); setTapFeedback(null); clearTimer(); setMore(false);
+      pictureInput.cancel(); scrubCoalescer.cancel(); setQueuedScrub(null); setTapFeedback(null); clearTimer(); setMore(false);
       setShortcuts(false); scrubDrag.current = null; setScrub(null); setHoverSeconds(null);
     }, 250);
     return () => clearTimeout(timer);
-  }, [expanded, clearTimer, pictureInput]);
+  }, [expanded, clearTimer, pictureInput, scrubCoalescer]);
   useEffect(() => { if (panel || more || shortcuts) pictureInput.cancel(); }, [panel, more, shortcuts, pictureInput]);
   const showPanel = (next: WatchPanel, anchor?: HTMLButtonElement) => {
     if (next === 'chapters' ? !chapterOffer.drawer : !surfaces?.available.includes(next)) return;
@@ -362,7 +371,8 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   }, [controlsFocus, chromeVisible]);
   const bounds = watchSeekBounds(snapshot), position = presentation?.positionSeconds ?? 0, duration = presentation?.durationSeconds ?? 0;
   const activeScrub = scrub && fence && sameFence(scrub.fence, fence) && scrub.snapshot.authority === snapshot.authority ? scrub : null;
-  const drawnPosition = activeScrub?.seconds ?? position;
+  const activeQueuedScrub = queuedScrub && fence && sameFence(queuedScrub.fence, fence) && queuedScrub.authority === snapshot.authority ? queuedScrub : null;
+  const drawnPosition = activeScrub?.seconds ?? activeQueuedScrub?.seconds ?? position;
   // Every title's chapters are ticks on the line; only one without episodes also gets the Chapters drawer (INTEGRATION.md §7).
   const chapters = videoChapters(snapshot.options?.chapters, duration, position, number => t('next.watch.chapterNumber', {number}));
   const chapterOffer = videoChapterOffer(chapters, !!surfaces?.available.includes('episodes'), duration);
@@ -402,8 +412,8 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const episodeLead = identity?.subtitle.find(part => part.id === 'episode-label')?.text;
   const subtitleRest = identity?.subtitle.filter(part => part.id !== 'episode-label').map(part => part.text).join('  ') || undefined;
   const quality = surfaces?.quality && fence && sameFence(surfaces.quality.fence, fence) ? surfaces.quality : undefined;
-  // desktop-player f4b: the film-end card stands in for the transport once nothing follows.
-  const endCard = surfaces?.end && presentation?.finished && snapshot.queueView?.next.available !== true ? surfaces.end : undefined;
+  // desktop-player f4b: the end card stands in for the transport once playback has finished (a film or a finished episode).
+  const endCard = surfaces?.end && presentation?.finished && (snapshot.queueView?.next.available !== true || surfaces.end.upNext !== undefined) ? surfaces.end : undefined;
   const [endBackdropFailed, setEndBackdropFailed] = useState(false);
   const endBackdropKey = endCard?.backdrop?.key;
   useEffect(() => { setEndBackdropFailed(false); }, [endBackdropKey]);
@@ -571,6 +581,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
               'aria-valuetext': t('player.clockOf', {position: watchClock(drawnPosition), duration: watchClock(duration)}),
               onPointerDown: event => {
                   if (scrubDrag.current || !bounds || !fence) return;
+                  scrubCoalescer.cancel(); setQueuedScrub(null);
                   const next = {snapshot, fence, seconds: drawnPosition, pointerId: event.pointerId};
                   scrubDrag.current = next; setScrub(next); clearTimer(); setVisible(true);
                   event.currentTarget.setPointerCapture(event.pointerId);
@@ -584,10 +595,12 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
               onPointerUp: event => {
                   const captured = scrubDrag.current;
                   if (!captured || captured.pointerId !== event.pointerId) return;
-                  const seconds = watchSeek(captured.snapshot, event.currentTarget.valueAsNumber), value = current.current, live = value.binding.runtime.getSnapshot();
+                  const seconds = watchSeek(captured.snapshot, event.currentTarget.valueAsNumber);
                   scrubDrag.current = null; setScrub(null); setHoverSeconds(null); reveal();
-                  if (seconds !== null && value.expanded && live.fence && sameFence(live.fence, captured.fence) && live.authority === captured.snapshot.authority && live.dock.remote?.phase !== 'playing') {
-                    void dispatchWatch(value.binding.runtime, captured.snapshot, {kind: 'seek', seconds}).catch(value.binding.reportError);
+                  if (seconds !== null) {
+                    const coalesce = isConvertedStream(captured.snapshot);
+                    if (coalesce) setQueuedScrub({fence: captured.fence, authority: captured.snapshot.authority, seconds});
+                    scrubCoalescer.schedule({snapshot: captured.snapshot, fence: captured.fence, seconds}, coalesce);
                   }
                 },
               onPointerCancel: () => { scrubDrag.current = null; setScrub(null); setHoverSeconds(null); reveal(); },
@@ -596,7 +609,15 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
                   const captured = scrubDrag.current, seconds = watchSeek(captured?.snapshot ?? snapshot, event.currentTarget.valueAsNumber);
                   if (seconds === null) return;
                   if (captured) { const next = {...captured, seconds}; scrubDrag.current = next; setScrub(next); }
-                  else { setHoverSeconds(seconds); send({kind: 'seek', seconds}); }
+                  else {
+                    setHoverSeconds(seconds);
+                    if (fence && isConvertedStream(snapshot)) {
+                      setQueuedScrub({fence, authority: snapshot.authority, seconds});
+                      scrubCoalescer.schedule({snapshot, fence, seconds}, true);
+                    } else {
+                      send({kind: 'seek', seconds});
+                    }
+                  }
                 }}} />}
           times={{position: watchClock(drawnPosition), ...(duration > 0 ? {remaining: `−${watchClock(Math.max(0, duration - drawnPosition))}`, duration: watchClock(duration)} : {}),
             ...(!mobile && endsAt ? {endsAt: t('guide.ends', {time: endsAt})} : {})}}

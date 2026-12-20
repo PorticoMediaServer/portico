@@ -434,3 +434,40 @@ test('TV: the remote\'s channel keys step a live channel as the on-screen channe
     } finally {await host.unmount(); controls.dispose();}
   }
 });
+
+test('Wave 4 Android P1-3: TV chrome disables watch-surface guide while visible, clamps watch-seek-region with single-child order, and reclaims lost focus onto Play/Pause', async () => {
+  const previousTV = isTV; isTV = true;
+  const controls = new NativeWatchControls(true);
+  const source = {fence, retired: false, dock: {local: {expanded: true}}, queue: {}, capabilities: {play: true, pause: true, seek: true}, playback: {intent: 'paused', positionSeconds: 45, duration: 200}};
+  const playback = {getSnapshot: () => source};
+  controls.source(fence, {expanded: true, autoHide: true, hiddenByPanel: false, paused: true, scrubbing: false, focusHeld: false});
+  controls.reveal(fence);
+  let tree: any;
+  const toggleFocusRequests: number[] = [];
+  const host = createFabricHookHost(() => {tree = NativeWatchChrome({source, controls, playback, text: {t: defaultI18n.t}, quality: 'Original', width: 1920, height: 1080, compact: false,
+    skipBackSeconds: 10, skipForwardSeconds: 30, onMinimize() {}, reportError: assert.fail});});
+  await host.mount();
+  try {
+    const findRegion = (id: string) => descendants(tree).find(node => node.props?.id === id);
+    const seekRegion = findRegion('watch-seek-region');
+    assert.deepEqual(seekRegion.props.order, ['watch-seek'], 'single-child order enables Android TV left/right/up self-clamping on the scrubber');
+    const surfaceRegion = findRegion('watch-surface');
+    assert.equal(surfaceRegion.props.enabled, false, 'watch-surface FocusRegion must be disabled while TV controls are visible');
+    const toggleNode = descendants(tree).find(node => node.props?.testID === 'watch-toggle');
+    const toggleRef = toggleNode.ref ?? toggleNode.props?.ref;
+    if (typeof toggleRef === 'function') toggleRef({requestTVFocus: () => toggleFocusRequests.push(1)});
+    else if (toggleRef && typeof toggleRef === 'object') toggleRef.current = {requestTVFocus: () => toggleFocusRequests.push(1)};
+
+    // If focus slips onto watch-surface while TV chrome is visible, chrome immediately reclaims focus onto watch-toggle.
+    focusRegistry.didFocus({regionId: 'watch-surface', childId: 'watch-picture'});
+    await host.flush();
+    assert.ok(toggleFocusRequests.length >= 1, 'watch-surface focus while chrome is visible is reclaimed onto watch-toggle');
+
+    // If focus is lost completely and user presses UP/DOWN while chrome is visible, focus is reclaimed onto watch-toggle.
+    const beforeKey = toggleFocusRequests.length;
+    focusRegistry.didBlur({regionId: 'watch-surface', childId: 'watch-picture'});
+    await host.flush();
+    event!({eventType: 'up', eventKeyAction: 0});
+    assert.ok(toggleFocusRequests.length > beforeKey, 'D-pad key with lost focus while chrome is visible reclaims focus onto watch-toggle');
+  } finally {await host.unmount(); controls.dispose(); isTV = previousTV;}
+});

@@ -302,6 +302,7 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
       const leaf = activeRegistry.entryAddress(id);
       return leaf ? activeRegistry.child(leaf) : undefined;
     }
+    if (activeRegistry.config(id)?.enabled === false) return undefined;
     return (leaves ? activeRegistry.entryTarget(id) : undefined) ?? activeRegistry.host(id);
   };
   const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
@@ -319,8 +320,29 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
       if (target) {
         if (config.orientation === 'horizontal' && (direction === 'left' && order?.[0] !== childId || direction === 'right' && order?.at(-1) !== childId)) continue;
         if (config.orientation === 'vertical' && (direction === 'up' && order?.[0] !== childId || direction === 'down' && order?.at(-1) !== childId)) continue;
-        const handle = nativeHandle(regionTarget(target));
+        let resolved = regionTarget(target);
+        if (!resolved && (direction === 'up' || direction === 'down')) {
+          const seen = new Set<string>([regionId!, target]);
+          let cursor: string | undefined = target;
+          while (cursor) {
+            const cursorConfig = activeRegistry.config(cursor);
+            const nextId = direction === 'down'
+              ? (cursorConfig?.edges?.down ?? cursorConfig?.neighbors?.next)
+              : (cursorConfig?.edges?.up ?? cursorConfig?.neighbors?.previous);
+            if (!nextId || seen.has(nextId)) break;
+            seen.add(nextId);
+            resolved = regionTarget(nextId);
+            if (resolved) break;
+            cursor = nextId;
+          }
+        }
+        const handle = nativeHandle(resolved);
         if (handle != null) edgeProps[key[direction]] = handle;
+        else if (!isKepler && leaves && selfHandle != null && config.orientation === 'horizontal' && (direction === 'up' || direction === 'down')) {
+          // On Android TV, leaving a declared vertical edge unresolved (`View.NO_ID`) while the
+          // target shelf is mounting or disabled lets Android FocusFinder escape sideways to TVRail.
+          edgeProps[key[direction]] = selfHandle;
+        }
       } else if (!isKepler && leaves && selfHandle != null && config.stops?.[direction]) {
         // Android TV Fabric (`HostPlatformViewProps.cpp`) omits `trapFocus*` from `getDiffProps`,
         // while `nextFocus*` is always diffed. Self-clamping unambiguous boundary stops prevents

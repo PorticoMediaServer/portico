@@ -10,10 +10,19 @@ export type WatchNextFacts = Readonly<{
   myList?: Readonly<{listed: boolean; pending: boolean; set(value: boolean): Promise<void>}>;
 }>;
 
-/** desktop-player f4b: the end of a film. The retained title read supplies the viewer's own
- * rating permission, the rating itself and the server's related row. Nothing is inferred. */
+export type WatchEndCardUpNext = Readonly<{
+  title: string;
+  facts?: readonly string[];
+  stillUrl?: string;
+  play: () => void | Promise<void>;
+}>;
+
+/** desktop-player f4b: the end of a film or finished episode. The retained title or queue read
+ * supplies the viewer's own rating permission, next episode and related row. Nothing is inferred. */
 export type WatchEndCard = Readonly<{
   title: string;
+  /** Label used for the "Back to ..." button when distinct from `title` (e.g. a show's title for an episode). */
+  backTitle?: string;
   /** The completed title's own year and real genres, as the phone card draws them. */
   year?: number;
   genres?: readonly string[];
@@ -23,6 +32,8 @@ export type WatchEndCard = Readonly<{
   rating?: Readonly<{value: number | null; set(value: number | null): Promise<void>}>;
   /** The next member of the collection in its own order, with the facts its own detail read supplied. */
   collection?: WatchCollectionNext & WatchNextFacts;
+  /** The next episode offered after an episode reaches natural EOF without an active autoplay countdown. */
+  upNext?: WatchEndCardUpNext;
   back: () => void | Promise<void>;
   openRelated: (id: string) => void | Promise<void>;
 }>;
@@ -54,5 +65,23 @@ export function watchEndCard(data: DetailProjection | undefined, poster: (entry:
     ...(collection ? {collection: Object.freeze({...collection})} : {}),
     back: () => navigate(data.item.id),
     openRelated: (id: string) => navigate(id),
+  });
+}
+
+export function watchEpisodeEndCard(input: Readonly<{
+  title: string;
+  backTitle?: string;
+  backdrop?: ArtworkSource;
+  upNext?: WatchEndCardUpNext;
+  back: () => void | Promise<void>;
+}>): WatchEndCard {
+  return Object.freeze({
+    title: input.title,
+    ...(input.backTitle ? {backTitle: input.backTitle} : {}),
+    ...(input.backdrop ? {backdrop: input.backdrop} : {}),
+    ...(input.upNext ? {upNext: Object.freeze({...input.upNext, ...(input.upNext.facts ? {facts: Object.freeze([...input.upNext.facts])} : {})})} : {}),
+    related: Object.freeze([]),
+    back: input.back,
+    openRelated: () => {},
   });
 }

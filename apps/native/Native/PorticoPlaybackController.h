@@ -50,6 +50,7 @@ typedef NS_ENUM(NSInteger, PorticoPiPState) {
 #endif
 - (NSDictionary *)testStaleCommands;
 - (void)displayReadyForLease:(NSString *)lease;
+- (void)displayNotReadyForLease:(NSString *)lease;
 - (void)releaseLease:(NSString *)lease;
 // System integration (PorticoSystemMedia): the app's one playback controller, whether music or an
 // audiobook currently owns the system surfaces, and the position in the media's own timeline.

@@ -50,6 +50,7 @@ export type NativeStartHost = Readonly<{
   getInitialPresentation: () => NativeStartPresentationOwner | undefined;
   setServerCapabilities: (kinds: readonly string[], transitions: boolean) => void;
   remember: (playback: DockPlayback) => void;
+  seedEntry?: (entry: ContentEntry | undefined) => void;
   prepareOfferedStart: (entry: ContentEntry | undefined, offered: PlaybackOptions, expanded: boolean) => void;
   finishOfferedStart: (epoch: number) => void;
   snapshotFence: () => PlaybackFence | undefined;
@@ -143,6 +144,25 @@ export async function startItemPlayback(host: NativeStartHost, input: NativePlay
     host.setInitialPresentation(presentation, presentation ? {owner: presentation, epoch, itemId: input.target.itemId} : undefined);
   } else presentation?.retire();
   try {
+    // Switching episodes from inside an already-expanded video queue jumps in-place within the
+    // existing queue run whenever the target episode is in the queue, avoiding queue teardown or
+    // unmounting the Watch page back to Home.
+    const activeLocal = host.dock.getSnapshot().local;
+    const queueView = host.queue.getSnapshot().view;
+    if (activeLocal?.expanded && activeLocal.kind === 'video' && activeLocal.fence.kind === 'queue'
+      && !input.versionId && !input.move && input.entry.kind === 'episode' && queueView) {
+      const targetEntry = queueView.items.find(item => item.itemId === input.target.itemId && item.available);
+      if (targetEntry && targetEntry.entryId !== activeLocal.fence.entryId) {
+        host.seedEntry?.(input.entry.id === input.target.itemId ? input.entry : undefined);
+        await host.queue.playEntry(queueView.queue.id, targetEntry.entryId, queueView.queue.revision, nativeStartSeconds(input));
+        if (!current()) throw Object.assign(new Error('Playback start retired'), {name: 'AbortError'});
+        const accepted = host.fence();
+        starting.accepted(accepted);
+        starting.stopWith(() => {stopped = true; controller.abort(); if (accepted) void host.stop(accepted).catch(() => {});});
+        presentation?.retire();
+        return;
+      }
+    }
     await host.queue.cancel(); if (!current()) throw Object.assign(new Error('Playback start retired'), {name: 'AbortError'});
     await host.capabilitiesReady(); if (!current()) throw Object.assign(new Error('Playback start retired'), {name: 'AbortError'});
     const [offered, capabilities] = await Promise.all([

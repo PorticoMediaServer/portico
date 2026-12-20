@@ -370,7 +370,13 @@ export class NativeTitleController {
     // Shows play only the actual server-projected continuation. No guessed first episode.
     const actual = fromStart ? primary?.playback : target ?? (entry.id === this.entry.id ? this.workspace.getSnapshot().data?.nextUp?.playback ?? entry.playback : entry.playback);
     if (!actual || fromStart && entry.id !== data?.item.id) return;
-    await this.options.playback.start({entry, target: actual, startIntent: fromStart ? 'start-over' : 'resume', ...(presentation ? {presentation} : {})});
+    const workspaceShow = this.workspace.getSnapshot().data?.show;
+    const showSeed = entry.kind === 'episode' && !entry.show?.title && (workspaceShow?.title || this.entry.show?.title)
+      ? (entry.show?.id ? {...entry.show, title: workspaceShow?.title ?? this.entry.show?.title}
+        : workspaceShow ? {id: workspaceShow.id, title: workspaceShow.title} : this.entry.show)
+      : undefined;
+    const seededEntry = showSeed ? {...entry, show: showSeed} : entry;
+    await this.options.playback.start({entry: seededEntry, target: actual, startIntent: fromStart ? 'start-over' : 'resume', ...(presentation ? {presentation} : {})});
   };
   personal = async (intent: PersonalIntent): Promise<void> => {if (this.current()) await this.detail.mutate(intent);};
   dispose = (): void => {

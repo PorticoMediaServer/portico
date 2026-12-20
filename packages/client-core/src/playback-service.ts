@@ -312,7 +312,8 @@ export class PlaybackService {
     const position=before.pendingSeek?.positionSeconds??before.failedSeek?.positionSeconds??(this.hasObserved?before.positionSeconds:session.resumeSeconds);
     this.clearStartup();this.bookmarkProtected=true;this.hasObserved=false;this.resetGenerationHealth(position);
     const intentId=before.intentId;
-    this.requestSeek(position,{positionSeconds:position,session:{...next,duration:next.duration||session.duration,resumeSeconds:position},phase:'starting',audio:this.audioSelection.reset(),audioTracks:before.audioTracks?Object.freeze({...before.audioTracks,selected:before.audioTracks.pending??before.audioTracks.selected,pending:undefined}):undefined,error:undefined,recovering:undefined,
+    const intent=before.failedSeek&&this.failedRecovery?.intent==='playing'?'playing':before.intent;
+    this.requestSeek(position,{positionSeconds:position,intent,session:{...next,duration:next.duration||session.duration,resumeSeconds:position},phase:'starting',audio:this.audioSelection.reset(),audioTracks:before.audioTracks?Object.freeze({...before.audioTracks,selected:before.audioTracks.pending??before.audioTracks.selected,pending:undefined}):undefined,error:undefined,recovering:undefined,
       audioEffects:{...before.audioEffects,rendering:renderable(next)&&(audioEffectsEnabled(before.audioEffects.settings)||this.deviceAudioProcessing),prepared:undefined,committed:undefined}});
     this.audioPlanDiagnostic(next);
     this.armStartup(()=>{this.reportStalledStart(intentId);this.startupTimedOut(intentId,'Playback did not become ready. Check the server and try again.');});
@@ -1153,7 +1154,7 @@ export class PlaybackService {
     this.failedRecovery = { positionSeconds: target, intent: patch.intent ?? this.snapshot.intent };
     const revision = this.snapshot.seekRevision + 1, intentId = this.snapshot.intentId;
     const deadline = this.visibleDeadline(this.options.seekTimeoutMs ?? 15000, () => this.seekFailed(intentId, revision, "That position is not available to seek yet. Try again."),
-      () => this.snapshot.session?.converting === true);
+      () => this.snapshot.session?.converting === true || (this.snapshot.phase === "starting" && !this.hasObserved));
     this.seekWait = deadline.clear;
     this.seekRearm = deadline.rearm;
     this.update({...patch, seekRevision: revision, pendingSeek: Object.freeze({revision, positionSeconds: target}), seekError: undefined, failedSeek: undefined});

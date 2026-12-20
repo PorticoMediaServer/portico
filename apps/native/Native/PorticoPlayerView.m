@@ -58,6 +58,7 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  AVPlayer *player=valid?_controller.player:nil;
  if(_layer.player!=player){_richSubtitle.image=nil;_layer.player=player;}
  [self updateSubtitle];[self preparePictureInPicture];
+ if(valid&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];
 }
 /** OS-04: the controller exists as soon as a video is attached, so leaving the app (Home swipe)
  * can continue the film in Picture in Picture, as the system's own players do. The system's
@@ -165,7 +166,9 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  _layer=next;[self.layer insertSublayer:next atIndex:0];[previous removeFromSuperlayer];
  self.pictureInPicture=nil;
  [next addObserver:self forKeyPath:@"readyForDisplay" options:NSKeyValueObservingOptionNew context:NULL];
- [CATransaction commit];[self preparePictureInPicture];return YES;
+ [CATransaction commit];[self preparePictureInPicture];
+ if(next.readyForDisplay)[_controller displayReadyForLease:_lease];
+ return YES;
 }
 - (void)setHidden:(BOOL)hidden {
  BOOL restoring=self.hidden&&!hidden;[super setHidden:hidden];
@@ -205,13 +208,13 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 // (it used to be asked for here, at the first frame, when the title was already playing).
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
  if(object!=_layer)return;
- void (^deliver)(void)=^{if(_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}};
+ void (^deliver)(void)=^{if(_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}else{[_controller displayNotReadyForLease:_lease];}};
  if(NSThread.isMainThread)deliver();else dispatch_async(dispatch_get_main_queue(),deliver);
 }
 - (void)didMoveToWindow {[super didMoveToWindow];
  [NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
  [_subtitleClock invalidate];_subtitleClock=nil;
- if(self.window){_subtitleClock=[CADisplayLink displayLinkWithTarget:self selector:@selector(subtitleFrame)];[_subtitleClock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];}
+ if(self.window){_subtitleClock=[CADisplayLink displayLinkWithTarget:self selector:@selector(subtitleFrame)];[_subtitleClock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];if(_lease.length&&[_lease isEqual:_controller.lease]&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];}
 #if TARGET_OS_TV
  if(self.window&&_lease.length&&[_lease isEqual:_controller.lease])_controller.displayWindow=self.window;
 #endif

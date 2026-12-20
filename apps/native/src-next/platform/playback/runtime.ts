@@ -143,6 +143,8 @@ export class NativePlaybackRuntime {
   private factDepth = 0;
   private factPublication = false;
   private preparing = false;
+  private pendingOfferedStart?: Readonly<{entry?: ContentEntry; offered: PlaybackOptions; expanded: boolean}>;
+  private seededEntry?: ContentEntry;
   private transitionEpoch?: number;
   private expanded = false;
   private expandAtStart?: number;
@@ -546,11 +548,29 @@ export class NativePlaybackRuntime {
       getInitialPresentation: () => this.initialPresentation,
       setServerCapabilities: (kinds, transitions) => {this.serverKinds = kinds; this.transitions = transitions;},
       remember: playback => this.remember(playback),
+      seedEntry: entry => {this.seededEntry = entry;},
       prepareOfferedStart: (entry, offered, expanded) => {
-        this.preparing = true; this.startAdmission = true; this.entry = entry;
-        this.subject = entry ? subjectOf(entry) : undefined; this.options = offered; this.expanded = this.isTV ? true : expanded;
+        const currentState = this.playback.getSnapshot();
+        const replacingLive = !!currentState.session && !!currentState.itemId && currentState.itemId !== offered.itemId
+          && currentState.phase !== 'idle' && currentState.phase !== 'error' && currentState.phase !== 'ended';
+        this.preparing = true; this.startAdmission = true;
+        if (replacingLive) {
+          // Retain the live session's entry/options/fence until the successor adopts so switching
+          // episodes or titles inside Watch never unmounts Watch back to Home while starting.
+          this.pendingOfferedStart = {entry, offered, expanded: this.isTV ? true : expanded};
+        } else {
+          this.pendingOfferedStart = undefined;
+          this.entry = entry;
+          this.subject = entry ? subjectOf(entry) : undefined;
+          this.options = offered;
+          this.expanded = this.isTV ? true : expanded;
+        }
       },
-      finishOfferedStart: epoch => {if (epoch === this.startEpoch) {this.preparing = false; this.startAdmission = false; this.changed();}},
+      finishOfferedStart: epoch => {
+        if (epoch === this.startEpoch) {
+          this.preparing = false; this.startAdmission = false; this.pendingOfferedStart = undefined; this.seededEntry = undefined; this.changed();
+        }
+      },
       snapshotFence: () => this.snapshot.fence, fence: () => this.fence(), currentSession: () => this.currentSession(),
       stop: fence => this.stop(fence), publish: () => this.publish(),
     };
@@ -845,12 +865,30 @@ export class NativePlaybackRuntime {
       return;
     }
     if (state.channel) return; // Live references are never catalogue/subtitle endpoint IDs.
+    if (this.pendingOfferedStart && this.pendingOfferedStart.offered.itemId === itemId) {
+      const pending = this.pendingOfferedStart;
+      this.pendingOfferedStart = undefined;
+      this.entry = pending.entry;
+      this.options = pending.offered;
+      this.expanded = pending.expanded;
+      this.subject = pending.entry ? subjectOf(pending.entry) : undefined;
+    } else if (this.seededEntry?.id === itemId) {
+      const seeded = this.seededEntry;
+      this.seededEntry = undefined;
+      this.entry = seeded;
+      this.subject = subjectOf(seeded);
+    }
     if (this.entry?.id !== itemId) {
+      const previousShow = this.entry?.kind === 'episode' ? this.entry.show : undefined;
       this.entry = undefined;
       const queuedItems = this.queue.getSnapshot().view?.items;
       const queued = (session?.queue?.entryId ? queuedItems?.find(item => item.entryId === session.queue!.entryId) : undefined)
         ?? queuedItems?.find(item => item.itemId === itemId);
-      this.subject = queued?.title ? queueItemSubject(queued) : undefined;
+      const seeded = queued?.title ? queueItemSubject(queued) : undefined;
+      this.subject = seeded && seeded.kind === 'video' && seeded.item.kind === 'episode' && !seeded.item.show?.title
+        && previousShow?.title && (!seeded.item.show?.id || seeded.item.show.id === previousShow.id)
+        ? Object.freeze({...seeded, item: Object.freeze({...seeded.item, show: Object.freeze({id: seeded.item.show?.id ?? previousShow.id, title: previousShow.title})})})
+        : seeded;
     } else {
       this.subject = subjectOf(this.entry, undefined, this.subject);
     }
@@ -1363,7 +1401,7 @@ export class NativePlaybackRuntime {
   };
   setRate = (fence: PlaybackFence, rate: number): void => {
     if (!this.matches(fence) || !this.snapshot.supportedRates.includes(rate)) return;
-    if (this.choices.set('speed', fence.playback, rate, fence)) {this.playback.setPlaybackRate(rate); this.applyOptions(); this.publish();}
+    if (this.choices.set('speed', fence.playback, rate, fence)) {this.effectiveRate = rate; this.playback.setPlaybackRate(rate); this.applyOptions(); this.publish();}
   };
   onTransition = async (transition: DockTransition): Promise<void> => {await this.applyTransition(transition, {implicitRestore: true});};
 

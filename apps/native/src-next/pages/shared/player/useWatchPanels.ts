@@ -175,10 +175,21 @@ export function useWatchPanels({context, options, playback, reportError}: Native
       }
     }
     if (first.current) {
-      if (registry.preferredAsk?.()?.host !== first.current) first.current.requestTVFocus?.();
+      const target = first.current;
+      if (registry.preferredAsk?.()?.host !== target) target.requestTVFocus?.();
       entered.current = {key: entryKey, target: state.returnTarget};
+      if (theme.isTV && typeof requestAnimationFrame === 'function') {
+        let cancelled = false;
+        const frame = requestAnimationFrame(() => {
+          if (cancelled || !current() || first.current !== target) return;
+          const focused = registry.capture();
+          const focusedHost = focused ? registry.child?.(focused) : undefined;
+          if (focusedHost !== target) target.requestTVFocus?.();
+        });
+        return () => {cancelled = true; cancelAnimationFrame(frame);};
+      }
     }
-  }, [entryKey, state.returnTarget, choices.phase, panelInteractive, current, registry]);
+  }, [entryKey, state.returnTarget, choices.phase, panelInteractive, current, registry, theme.isTV]);
   useEffect(() => {setReportSent(false);}, [fenceKey]);
   // Unmount retirement writes no state at all, and the setup restores the mounted
   // witness if the effect replays; a passive cleanup would leave a window in which a

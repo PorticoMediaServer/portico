@@ -39,6 +39,10 @@ static inline NSInteger PorticoErrorHTTPStatus(NSError *top) {
  * underlying code, so the app can tell the server which route failed and ask for the next one
  * instead of showing the viewer an error. `logRecent` says the item's last error-log event is
  * under 15 seconds old; its domain, status code and comment follow. */
+static inline BOOL PorticoCoreMediaErrorIsNetworkTimeout(NSInteger code) {
+ return code==-12889||code==-12888||code==-12884||code==-12883||code==-12645;
+}
+
 static inline BOOL PorticoErrorIsTransientDecoder(NSError *top) {
  NSError *error=top;
  for(int i=0;[error isKindOfClass:NSError.class]&&i<4;i++,error=error.userInfo[NSUnderlyingErrorKey]){
@@ -90,10 +94,15 @@ static inline NSDictionary<NSString *, id> *PorticoPlaybackFailureFacts(NSError 
   if([error.domain isEqual:NSCocoaErrorDomain]&&(error.code==NSFileReadNoPermissionError||error.code==NSFileReadNoSuchFileError))delivery=YES;
   if([error.domain isEqual:AVFoundationErrorDomain]&&error.code==AVErrorContentIsUnavailable)delivery=YES;
   if([error.domain isEqual:AVFoundationErrorDomain]&&error.code==-11850)delivery=YES;
+  if([error.domain isEqual:@"CoreMediaErrorDomain"]&&PorticoCoreMediaErrorIsNetworkTimeout(error.code))network=YES;
  }
  // A stream's transport failure can arrive as a media error whose cause is only in the log.
- if(!network&&!delivery&&!httpStatus&&fresh&&[logDomain isEqual:NSURLErrorDomain]){
-  if(PorticoURLErrorIsPermanent(logStatusCode))delivery=YES;else network=YES;
+ if(!network&&!delivery&&!httpStatus&&fresh){
+  if([logDomain isEqual:NSURLErrorDomain]){
+   if(PorticoURLErrorIsPermanent(logStatusCode))delivery=YES;else network=YES;
+  }else if([logDomain isEqual:@"CoreMediaErrorDomain"]&&PorticoCoreMediaErrorIsNetworkTimeout(logStatusCode)){
+   network=YES;
+  }
  }
  if(httpStatus){delivery=YES;network=httpStatus>=500||httpStatus==408||httpStatus==429;}
  // E-1: only explicit system interruptions/OOM (-11818, -11819, -11847, -11801), transient decoder

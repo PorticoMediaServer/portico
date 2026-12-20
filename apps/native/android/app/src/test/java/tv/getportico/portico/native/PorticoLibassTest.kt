@@ -3,12 +3,22 @@ package tv.getportico.portico.native
 import android.graphics.Bitmap
 import android.view.View
 import androidx.media3.common.C
+import androidx.media3.common.DataReader
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorInput
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -27,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import tv.getportico.portico.media.PorticoLibassController
+import tv.getportico.portico.media.PorticoLibassExtractorFactory
 import tv.getportico.portico.media.PorticoLibassNative
 import tv.getportico.portico.media.PorticoLibassSubtitleParserFactory
 import tv.getportico.portico.media.PorticoLibassSubtitleView
@@ -279,6 +290,147 @@ class PorticoLibassTest {
         PorticoMedia3AssSubtitles.Result.Matched("ass-1", "ordinal_verified"),
         PorticoMedia3AssSubtitles.match(candidates, parsed),
     )
+  }
+
+  @Test
+  fun embeddedMkvExtractionTimeCaptureFeedsContinuousEventsSurvivesResetTrackSwitchAndDuplicateReadOrders() {
+    val backend = FakeLibassBackend(available = true)
+    val controller = PorticoLibassController(
+        backend = backend,
+        mainPoster = { it.run() },
+        workerExecutor = Executor { it.run() },
+        fontFileExists = { it == "/system/fonts/Roboto-Regular.ttf" },
+    )
+    val parserFactory = PorticoLibassSubtitleParserFactory(controller)
+    val fmt = assFormat(id = "3", lang = "eng", label = "English Styled ASS")
+
+    // Simulate Media3 MatroskaExtractor wrapped by PorticoLibassExtractorFactory + SubtitleTranscodingExtractorOutput.
+    var capturedOutput: SubtitleTranscodingExtractorOutput? = null
+    val fakeExtractor = object : Extractor {
+      override fun sniff(input: ExtractorInput): Boolean = true
+      override fun init(output: ExtractorOutput) {
+        capturedOutput = SubtitleTranscodingExtractorOutput(output, parserFactory)
+      }
+      override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = Extractor.RESULT_END_OF_INPUT
+      override fun seek(position: Long, timeUs: Long) {
+        capturedOutput?.resetSubtitleParsers()
+      }
+      override fun release() {}
+    }
+    val wrappedFactory = PorticoLibassExtractorFactory(ExtractorsFactory { arrayOf(fakeExtractor) }, controller)
+    val extractor = wrappedFactory.createExtractors()[0]
+
+    val emittedTimesUs = ArrayList<Long>()
+    extractor.init(object : ExtractorOutput {
+      override fun track(id: Int, type: Int): TrackOutput = object : TrackOutput {
+        override fun format(format: Format) {}
+        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int = 0
+        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {}
+        override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+          emittedTimesUs.add(timeUs)
+        }
+      }
+      override fun endTracks() {}
+      override fun seekMap(seekMap: SeekMap) {}
+    })
+
+    val textTrack = capturedOutput!!.track(3, C.TRACK_TYPE_TEXT)
+    textTrack.format(fmt)
+
+    fun emitMkvSample(sampleTimeUs: Long, line: String) {
+      val bytes = line.toByteArray(Charsets.UTF_8)
+      textTrack.sampleData(ParsableByteArray(bytes), bytes.size)
+      textTrack.sampleMetadata(sampleTimeUs, C.BUFFER_FLAG_KEY_FRAME, bytes.size, 0, null)
+    }
+
+    // Samples extracted BEFORE activateEmbeddedTrack (TRACK_TYPE_TEXT initially disabled during prepare),
+    // including duplicate ReadOrder=0 across distinct dialogue lines!
+    emitMkvSample(0L, "Dialogue: 0:00:00:00,0:00:09:00,0,0,Default,,0,0,0,,T=000s")
+    emitMkvSample(10_000_000L, "Dialogue: 0:00:00:00,0:00:09:00,0,0,Default,,0,0,0,,T=010s")
+    assertEquals(listOf(0L, 10_000_000L), emittedTimesUs)
+    assertEquals("no chunks fed before activation", 0, backend.chunks.size)
+
+    // Activate embedded track: pre-extracted chunks replay immediately with deduplicated ReadOrders!
+    val transcodedFmt = fmt.buildUpon()
+        .setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES)
+        .setCodecs(MimeTypes.TEXT_SSA)
+        .build()
+    assertTrue(controller.activateEmbeddedTrack(transcodedFmt, offsetMs = 0L))
+    assertEquals(2, backend.chunks.size)
+    assertEquals(0L, backend.chunks[0].timecodeMs)
+    assertEquals(9_000L, backend.chunks[0].durationMs)
+    assertEquals("0,0,Default,,0,0,0,,T=000s", String(backend.chunks[0].data, Charsets.UTF_8))
+    assertEquals(10_000L, backend.chunks[1].timecodeMs)
+    assertEquals(9_000L, backend.chunks[1].durationMs)
+    assertEquals("1,0,Default,,0,0,0,,T=010s", String(backend.chunks[1].data, Charsets.UTF_8))
+
+    // Continuous extraction during playback streams directly into libass with exact timestamps!
+    emitMkvSample(20_000_000L, "Dialogue: 0:00:00:00,0:00:09:00,0,0,Default,,0,0,0,,T=020s")
+    assertEquals(3, backend.chunks.size)
+    assertEquals(20_000L, backend.chunks[2].timecodeMs)
+    assertEquals("2,0,Default,,0,0,0,,T=020s", String(backend.chunks[2].data, Charsets.UTF_8))
+
+    // Seek reset flushes libass and replays cached chunks cleanly so seeking backwards/forwards works.
+    val flushesBefore = backend.flushCount
+    backend.chunks.clear()
+    extractor.seek(0L, 10_000_000L)
+    assertEquals(flushesBefore + 1, backend.flushCount)
+    assertEquals(3, backend.chunks.size)
+    assertEquals(0L, backend.chunks[0].timecodeMs)
+    assertEquals(10_000L, backend.chunks[1].timecodeMs)
+    assertEquals(20_000L, backend.chunks[2].timecodeMs)
+
+    // Track switch (disable -> re-activate) replays cached chunks immediately without losing playback cues!
+    controller.disable()
+    backend.chunks.clear()
+    assertTrue(controller.activateEmbeddedTrack(transcodedFmt, offsetMs = 0L))
+    assertEquals(3, backend.chunks.size)
+    assertEquals(20_000L, backend.chunks[2].timecodeMs)
+
+    // Further extraction after re-activation continues streaming cleanly.
+    emitMkvSample(40_000_000L, "Dialogue: 0:00:00:00,0:00:09:00,0,0,Default,,0,0,0,,T=040s")
+    assertEquals(4, backend.chunks.size)
+    assertEquals(40_000L, backend.chunks[3].timecodeMs)
+
+    controller.release()
+  }
+
+  @Test
+  fun onPlaybackCuesDeduplicatesOverlappingCuesAndDuplicateReadOrderWithoutShiftingStartTime() {
+    val backend = FakeLibassBackend(available = true)
+    val controller = PorticoLibassController(
+        backend = backend,
+        mainPoster = { it.run() },
+        workerExecutor = Executor { it.run() },
+        fontFileExists = { it == "/system/fonts/Roboto-Regular.ttf" },
+    )
+    val factory = PorticoLibassSubtitleParserFactory(controller)
+    val fmt = assFormat()
+    val parser = factory.create(fmt)
+    assertTrue(controller.activateEmbeddedTrack(fmt, offsetMs = 0L))
+
+    val cuesA = ArrayList<CuesWithTiming>()
+    val sampleA = "Dialogue: 0:00:00:00,0:00:05:00,0,0,Sign,,0,0,0,,SIGN".toByteArray(Charsets.UTF_8)
+    parser.parse(sampleA, 0, sampleA.size, SubtitleParser.OutputOptions.allCues()) { cuesA.add(it) }
+
+    val cuesB = ArrayList<CuesWithTiming>()
+    val sampleB = "Dialogue: 0:00:00:00,0:00:09:00,0,0,Default,,0,0,0,,DIALOGUE".toByteArray(Charsets.UTF_8)
+    parser.parse(sampleB, 0, sampleB.size, SubtitleParser.OutputOptions.allCues()) { cuesB.add(it) }
+
+    // At t=10s both overlapping cues arrive together with duplicate ReadOrder=0
+    controller.onPlaybackCues(CueGroup(cuesA[0].cues + cuesB[0].cues, 10_000_000L))
+    assertEquals(2, backend.chunks.size)
+    assertEquals(10_000L, backend.chunks[0].timecodeMs)
+    assertEquals("0,0,Sign,,0,0,0,,SIGN", String(backend.chunks[0].data, Charsets.UTF_8))
+    assertEquals(10_000L, backend.chunks[1].timecodeMs)
+    assertEquals("1,0,Default,,0,0,0,,DIALOGUE", String(backend.chunks[1].data, Charsets.UTF_8))
+
+    // At t=15s SIGN ends and TextRenderer re-emits DIALOGUE with presentationTimeUs=15s:
+    // DIALOGUE must NOT be re-fed with shifted start time 15s!
+    controller.onPlaybackCues(CueGroup(cuesB[0].cues, 15_000_000L))
+    assertEquals(2, backend.chunks.size)
+
+    controller.release()
   }
 
   private data class ChunkRecord(val data: ByteArray, val timecodeMs: Long, val durationMs: Long)

@@ -164,7 +164,7 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
     </View>
     {tv && !!panel && <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.panelDim)}]}/>}
     {focus ? <FocusRegion {...focus.controls} pointerEvents="box-none" style={StyleSheet.absoluteFill}>{controls}</FocusRegion> : controls}
-    {!!card && !panel && <View pointerEvents="box-none" style={{position: 'absolute', right: edge, bottom: upright ? spec.portrait.bottom : Math.max(spec.cardBottom[form], insets.bottom), maxWidth: '100%'}}>{card}</View>}
+    {!!card && !panel && <View pointerEvents="box-none" style={{position: 'absolute', left: upright ? edge : undefined, right: edge, bottom: upright ? spec.portrait.bottom + spec.portrait.scrubber + 2 : Math.max(spec.cardBottom[form], insets.bottom), maxWidth: '100%'}}>{card}</View>}
     {/* Over the hidden bar, so the band's tiles are what the remote reaches. */}
     {banded && <View style={{position: 'absolute', left: 0, right: 0, bottom: Math.max(spec.bottom[form], insets.bottom)}}>{band}</View>}
   </View>;

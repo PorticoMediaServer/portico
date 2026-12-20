@@ -40,7 +40,7 @@ export function nativeWatchTracks(source: NativeWatchTrackSource): NativeWatchTr
   const applied = source.audioTrackSelection;
   const audio = version.audio.filter(row => row.id === session.presentation.audioTrackId && (!applied
     || applied.state === 'applied' && applied.command.binding.sessionId === fence.sessionId && applied.command.binding.generation === fence.generation
-      && row.id === `a${applied.command.streamIndex}`));
+      && (row.id === String(applied.command.streamIndex) || row.id === `a${applied.command.streamIndex}`)));
   const subtitle = version.subtitles.filter(row => row.id === session.presentation.subtitle?.trackId);
   const plan = source.subtitles?.plan, selected = plan?.selected;
   const resource = !source.subtitles?.suppressed && plan?.mode === 'track' && selected && selected.id === session.presentation.subtitle?.trackId
