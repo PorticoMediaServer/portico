@@ -312,6 +312,31 @@ sub main()
     ' Hero clearlogo support (images.logo)
     same("hero logo", [heroFor({title: "Dune", kind: "movie", images: {logo: "/v1/images/logo1"}}).logo, heroFor({title: "Dune", kind: "movie"}).logo], ["/v1/images/logo1", ""])
 
+    ' Option A TV hero parity: episode cards place compact S1 E2 in meta (not top eyebrow), omit season count, keep show season count on shows
+    epHero = heroFor({
+        kind: "episode",
+        title: "I Become Supreme Lord of the Bathroom",
+        rootTitle: "Percy Jackson and the Olympians",
+        parentIndex: 1,
+        index: 2,
+        contentRating: "TV-PG",
+        counts: {children: 1},
+        summary: "Percy settles into Camp Half-Blood."
+    })
+    epNoSeason = heroFor({kind: "episode", title: "Special", rootTitle: "Show", index: 4})
+    showHero = heroFor({kind: "show", title: "Percy Jackson and the Olympians", counts: {children: 1}, contentRating: "TV-PG"})
+    same("heroFor Option A episode parity", [
+        epHero.eyebrow,
+        epHero.episode,
+        epHero.title,
+        epHero.tag,
+        epNoSeason.eyebrow,
+        epNoSeason.episode,
+        showHero.eyebrow,
+        showHero.episode,
+        showHero.tag
+    ], ["", "S1 E2", "Percy Jackson and the Olympians", "TV-PG", "", "Episode 4", "", "", "1 season"])
+
     ' Sort labels cover fileSize, popular, and order cleanly (never raw camelCase)
     same("sort names", [sortName("fileSize"), sortName("popular"), sortName("order"), sortOrderName("fileSize", "asc"), sortOrderName("fileSize", "desc")], ["File size", "Popular", "Order", "Smallest first", "Largest first"])
 

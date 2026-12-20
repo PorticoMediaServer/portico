@@ -131,6 +131,34 @@ sub main()
     onActive()
     check("Back to Home after playback/mutation triggers refresh()", m.apiCalls.count() = 1 and m.apiCalls[0] = "/v1/home")
 
+    ' Option A hero parity: Continue Watching episode puts S1 E2 in meta (no eyebrow) and strips show's "1 season" pill
+    epItem = {
+        id: "ep_2", kind: "episode", title: "I Become Supreme Lord of the Bathroom",
+        rootId: "show_pj", rootTitle: "Percy Jackson and the Olympians",
+        parentIndex: 1, index: 2, durationMs: 2400000, state: {positionMs: 600000}, images: {}
+    }
+    showFull = {
+        id: "show_pj", kind: "show", title: "Percy Jackson and the Olympians",
+        year: 2023, contentRating: "TV-PG", counts: {children: 1},
+        tags: [{kind: "genre", name: "Action"}, {kind: "genre", name: "Adventure"}],
+        summary: "Twelve-year-old demigod Percy Jackson begins a quest across America.",
+        images: {logo: "/v1/images/pj-logo", backdrop: "/v1/images/pj-bg"},
+        imageMeta: {logo: {width: 600, height: 150}}
+    }
+    m.rows[0].row = {id: "continue", title: "Continue Watching", shape: "landscape", items: [epItem]}
+    m.rows[0].shelf.focusedIndex = 0
+    m.focus = 0
+    m.onCustomize = false
+    m.details["show_pj"] = showFull
+    m.hero = {item: invalid, folded: false, okText: "", model: invalid, cleanup: false}
+    describe()
+    check("Continue Watching episode has empty eyebrow and S1 E2 in model.episode", m.hero.model.eyebrow = "" and m.hero.model.episode = "S1 E2" and m.hero.model.title = "Percy Jackson and the Olympians")
+    check("Continue Watching episode keeps show contentRating and never copies 1 season pill", m.hero.model.tag = "TV-PG" and m.hero.model.year = "2023" and m.hero.model.facts = "Action, Adventure" and m.hero.model.logo = "/v1/images/pj-logo")
+    showNoRating = {id: "show_pj", kind: "show", title: "Percy Jackson and the Olympians", year: 2023, counts: {children: 1}, images: {}}
+    m.details["show_pj"] = showNoRating
+    describe()
+    check("Continue Watching episode without contentRating leaves tag empty (never 1 season)", m.hero.model.tag = "")
+
     ' P3a: onCleanup stops all timers/animations, calls stopHold(), recycles all shelves, clears details & hero
     m.retry = {control: "start"}
     m.rest.control = "start"
