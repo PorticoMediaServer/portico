@@ -207,7 +207,7 @@ test('XCODE-04: separate-audio HEVC 10-bit resume at 1:49 (109s) keeps primed vi
   }
 });
 
-test('XCODE-04: startup media error with unset code (GStreamer GST_STATE_CHANGE_FAILURE) classifies as decode_error for transcode fallback', async () => {
+test('XCODE-04 / V-8: startup media error with unset code (GStreamer GST_STATE_CHANGE_FAILURE) classifies as short-lived engine_error for transcode fallback', async () => {
   const seg = segment({pts: 0, duration: 4, bytes: 4096});
   server.routes.set(`${base}index.m3u8`, '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4.0,\ns0.m4s\n#EXT-X-ENDLIST\n');
   server.routes.set(`${base}init.mp4`, {bytes: mp4Init(['hvc1'])});
@@ -231,7 +231,7 @@ test('XCODE-04: startup media error with unset code (GStreamer GST_STATE_CHANGE_
     activePlayer.emit('error');
     await until(() => facts.some(fact => fact.type === 'error'));
     const errorFact = facts.find(fact => fact.type === 'error')!;
-    assert.equal(errorFact.engineCode, 'decode_error');
+    assert.equal(errorFact.engineCode, 'engine_error');
     assert.equal(errorFact.uncertain, false);
     assert.equal(errorFact.hasPlayed, false);
   } finally {

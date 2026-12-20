@@ -1,8 +1,14 @@
-import {capabilityDocumentProblem, vegaDeclaredProfile, withViewerSettings, type CapabilityDocument, type CapabilityOverrides, type EngineCapabilities} from '../../../../packages/client-core/src/client-profile';
+import {capabilityDocumentProblem, vegaDeclaredProfile, withViewerSettings, type CapabilityDocument, type CapabilityOverrides, type ClientVideoCodec, type DynamicRange, type EngineCapabilities} from '../../../../packages/client-core/src/client-profile';
 import type {AudioDecodeCapability} from '../../../../packages/client-core/src/playback-v1/audio-render';
+
 // Pure output declarations; loading a profile must not start the retired native UI's stores.
-export type DeclaredOutputs = Readonly<{hdr: boolean; surround: boolean}>;
-const noDeclaredOutputs: DeclaredOutputs = Object.freeze({hdr: false, surround: false});
+// `undefined` preserves native display detection (`@amazon-devices/kepler-graphics`); explicit
+// `true`/`false` reflects the viewer's Settings override (`tvHdr` / `tvSurround`).
+export type DeclaredOutputs = Readonly<{hdr?: boolean; surround?: boolean}>;
+const noDeclaredOutputs: DeclaredOutputs = Object.freeze({});
+
+/** Conservative MSE working-set bitrate ceiling (40 Mbps) aligned with Vega's 128 MB HLS budget. */
+export const VEGA_MAX_BITRATE_BPS = 40_000_000;
 
 /** What `PorticoCapabilities.facts()` answers on Vega. */
 export type VegaFacts = Readonly<{model?: string; osVersion?: string; deviceName?: string; appVersion?: string}>;
@@ -14,6 +20,58 @@ export type VegaFacts = Readonly<{model?: string; osVersion?: string; deviceName
  */
 export const vegaAudioDecode: readonly AudioDecodeCapability[] = Object.freeze([]);
 
+const HDR_VIDEO_CODECS = new Set(['hevc', 'av1', 'vp9']);
+
+/**
+ * Conservative unprobed Vega fallback floor: 1080p60 8-bit SDR H.264/HEVC over fMP4 HLS with
+ * stereo audio and no unprobed passthrough or `hls_ts`. Safe for 1080p Fire TV Stick HD during
+ * first-ever cold boot before the deferred probe or `/data` cache populates exact device limits.
+ */
+function vegaFallbackEngine(table: EngineCapabilities): EngineCapabilities {
+  const video: ClientVideoCodec[] = [
+    {
+      codec: 'h264',
+      profiles: ['baseline', 'main', 'high'],
+      chromaSubsampling: ['4:2:0'],
+      bitDepths: [8],
+      maxLevel: 42,
+      maxWidth: 1920,
+      maxHeight: 1080,
+      maxFrameRate: 60,
+      dynamicRanges: ['sdr'],
+      evidence: 'declared',
+    },
+    {
+      codec: 'hevc',
+      profiles: ['main'],
+      chromaSubsampling: ['4:2:0'],
+      bitDepths: [8],
+      maxLevel: 123,
+      maxWidth: 1920,
+      maxHeight: 1080,
+      maxFrameRate: 60,
+      dynamicRanges: ['sdr'],
+      evidence: 'declared',
+    },
+  ];
+  return {
+    name: table.name ?? 'w3cmedia',
+    evidence: 'declared',
+    video,
+    audio: [
+      {codec: 'aac', maxChannels: 2, evidence: 'declared'},
+      {codec: 'mp3', maxChannels: 2, evidence: 'declared'},
+    ],
+    audioPassthrough: [],
+    transports: [
+      {transport: 'hls_fmp4', containers: ['fmp4'], video: ['h264', 'hevc'], audio: ['aac', 'mp3']},
+    ],
+    subtitleRendering: ['text'],
+    toneMapsHdr: false,
+    embeddedAudioSwitching: false,
+  };
+}
+
 /**
  * The device's capability document: the one description of what this device plays, which the
  * server plans every title from. It has one player engine, the platform's media element
@@ -22,11 +80,10 @@ export const vegaAudioDecode: readonly AudioDecodeCapability[] = Object.freeze([
  *
  * Where it comes from:
  *
- * - client-core's declared table for Vega (`vegaDeclaredProfile`) is the floor: what this
- *   platform's player is known to take.
+ * - Until the device has been probed (or hydrated from Vega's `/data` capability cache), a
+ *   conservative 1080p60 8-bit SDR floor stands so a 1080p stick never over-claims 4K on boot.
  * - `probed` is what this very device answered when asked (`capability-probe.ts`): which codecs
- *   its decoders take, at what size, in which containers. When it is in hand it replaces the
- *   table's codecs and transports; when the device could not be asked, the table stands.
+ *   its hardware decoders take, at what size, in which containers.
  *
  * And what is true of this app's player whatever the device answers, stated on top:
  *
@@ -35,64 +92,163 @@ export const vegaAudioDecode: readonly AudioDecodeCapability[] = Object.freeze([
  *   device. With "Styled subtitles" off, a styled track arrives as its plain words instead.
  * - **It does not switch between the audio tracks inside an original file.** The app switches
  *   between the named tracks of a stream, and asks the server for the title again for anything else.
- * - **Output facts come from the SDK.** Exact HDR/Dolby Vision and channel/rate probes include
- *   the connected display and AVR. Missing answers keep the declared SDR/stereo floor. No
- *   HDMI route, passthrough, Atmos or bit-perfect output is inferred from a codec-only answer.
+ * - **Decoder vs. output honesty.** `w3cmedia.decodingInfo` on Vega SDK 0.24 queries hardware
+ *   decoders only (`KeplerMediaDescriptor`), NOT HDMI display EDID or AVR speaker channels.
+ *   Display HDR modes and native resolution come from `@amazon-devices/kepler-graphics`
+ *   (`IDisplayConfig#getSupportedHdrType`) with graceful fallback to SDR, or from an explicit
+ *   viewer Settings override (`tvHdr` / `tvSurround`). `audioOutput.maxChannels` stays at 2
+ *   unless explicitly opted in, and no passthrough/Atmos route is invented from decoder probes.
  * - **Media passes through the app's HLS reader.** The platform media element does not expose
  *   the final address of a directly opened file. HLS lets the app check every response and
  *   contain grant exposure; the server can use a plain remux without converting the picture.
  */
-export function vegaCapabilityDocument(facts: VegaFacts | null, origin: string | null = null, overrides: CapabilityOverrides = {}, probed: CapabilityDocument | null = null, declared: DeclaredOutputs = noDeclaredOutputs): CapabilityDocument {
-  return withDeclaredOutputs(vegaDocument(facts, origin, overrides, probed), declared);
+export function vegaCapabilityDocument(
+  facts: VegaFacts | null,
+  origin: string | null = null,
+  overrides: CapabilityOverrides = {},
+  probed: CapabilityDocument | null = null,
+  declared: DeclaredOutputs = noDeclaredOutputs,
+): CapabilityDocument {
+  const effectiveDeclared: DeclaredOutputs = overrides.disableHdr === true
+    ? {...declared, hdr: false}
+    : declared;
+  return withDeclaredOutputs(vegaDocument(facts, origin, overrides, probed), effectiveDeclared);
 }
 
-function vegaDocument(facts: VegaFacts | null, origin: string | null, overrides: CapabilityOverrides, probed: CapabilityDocument | null): CapabilityDocument {
+function vegaDocument(
+  facts: VegaFacts | null,
+  _origin: string | null,
+  overrides: CapabilityOverrides,
+  probed: CapabilityDocument | null,
+): CapabilityDocument {
   const model = typeof facts?.model === 'string' ? facts.model.trim() : '';
   // A missing platform answer is not a model name. Keep the actual system value only.
   const observedModel = model && model.length <= 64 && model.toLowerCase() !== 'unknown' ? model : undefined;
   const declared = vegaDeclaredProfile({osVersion: facts?.osVersion, model: observedModel});
   if (facts?.appVersion) declared.client.appVersion = facts.appVersion;
-  const table = declared.engines.native, asked = probed?.engines.native;
-  const base: EngineCapabilities = asked
-    ? {...asked, name: table.name, evidence: 'probed'}
-    : table;
-  const native: EngineCapabilities = {
-    ...base,
-    transports: (base.transports ?? []).filter(transport => transport.transport !== 'direct'),
-    subtitleRendering: ['text'],
-    toneMapsHdr: false,
-    embeddedAudioSwitching: false,
-  };
+  const fallback = vegaFallbackEngine(declared.engines.native);
+  const asked = probed?.engines.native;
+  const native: EngineCapabilities = asked
+    ? {
+        ...asked,
+        name: fallback.name,
+        evidence: 'probed',
+        transports: (asked.transports ?? []).filter(transport => transport.transport !== 'direct'),
+        subtitleRendering: ['text'],
+        toneMapsHdr: false,
+        embeddedAudioSwitching: false,
+      }
+    : fallback;
   const settings = {engine: 'automatic' as const, overrides};
-  const stamped = withViewerSettings({...declared, ...(asked ? {display: probed?.display, audioOutput: probed?.audioOutput} : {}), engines: {native}}, settings);
+  const baseDisplay = asked ? (probed?.display ?? {dynamicRanges: ['sdr' as const]}) : {dynamicRanges: ['sdr' as const]};
+  const stamped = withViewerSettings({
+    ...declared,
+    display: overrides?.disableHdr === true ? {...baseDisplay, dynamicRanges: ['sdr' as const]} : baseDisplay,
+    audioOutput: asked ? (probed?.audioOutput ?? {maxChannels: 2}) : {maxChannels: 2},
+    ...(asked
+      ? (typeof probed?.maxBitrateBps === 'number' ? {maxBitrateBps: probed.maxBitrateBps} : {})
+      : {maxBitrateBps: VEGA_MAX_BITRATE_BPS}),
+    engines: {native},
+  }, settings);
   if (!capabilityDocumentProblem(stamped)) return stamped;
   // A document the server would refuse is never sent. What the device answered is the newest
-  // part, so it is the part left out; the table alone is always a valid document.
-  const tabled = withViewerSettings({...declared, engines: {native: {...table, transports: (table.transports ?? []).filter(transport => transport.transport !== 'direct'), subtitleRendering: ['text'], toneMapsHdr: false, embeddedAudioSwitching: false}}}, settings);
-  return capabilityDocumentProblem(tabled) ? withViewerSettings({...declared, engines: {native: {...table, transports: (table.transports ?? []).filter(transport => transport.transport !== 'direct')}}}, settings) : tabled;
+  // part, so it is the part left out; the conservative fallback floor is always a valid document.
+  const tabled = withViewerSettings({
+    ...declared,
+    display: {dynamicRanges: ['sdr']},
+    audioOutput: {maxChannels: 2},
+    maxBitrateBps: VEGA_MAX_BITRATE_BPS,
+    engines: {native: fallback},
+  }, settings);
+  return capabilityDocumentProblem(tabled)
+    ? withViewerSettings({...declared, display: {dynamicRanges: ['sdr']}, audioOutput: {maxChannels: 2}, engines: {native: fallback}}, settings)
+    : tabled;
 }
 
-const hdrRanges = ['sdr', 'hdr10', 'hlg'] as const;
+const hdrRanges: readonly DynamicRange[] = ['sdr', 'hdr10', 'hlg'];
 const surroundChannels: Readonly<Record<string, number>> = {aac: 6, ac3: 6, eac3: 8};
+
+/** True only when the device has a probed 10-bit PQ hardware video decoder (HEVC, AV1, or VP9). */
+export function hasProbedTenBitPqDecode(document: CapabilityDocument): boolean {
+  const native = document.engines.native;
+  if (native.evidence !== 'probed') return false;
+  return !!native.video?.some(
+    codec => HDR_VIDEO_CODECS.has(codec.codec)
+      && codec.bitDepths?.includes(10)
+      && codec.dynamicRanges?.some(range => range === 'hdr10' || range === 'hdr10plus'),
+  );
+}
+
+function mergeRanges(existing: readonly DynamicRange[] | undefined, additions: readonly DynamicRange[]): DynamicRange[] {
+  const out: DynamicRange[] = ['sdr'];
+  for (const range of existing ?? []) {
+    if (!out.includes(range)) out.push(range);
+  }
+  for (const range of additions) {
+    if (!out.includes(range)) out.push(range);
+  }
+  return out;
+}
 
 /** What the viewer said the TV shows and plays, laid over the document (see above). */
 export function withDeclaredOutputs(document: CapabilityDocument, declared: DeclaredOutputs): CapabilityDocument {
-  if (!declared.hdr && !declared.surround) return document;
+  if (declared.hdr === undefined && declared.surround === undefined) return document;
   const native = document.engines.native;
-  const video = declared.hdr ? native.video?.map(codec => (codec.codec === 'hevc' && codec.bitDepths?.includes(10) ? {...codec, dynamicRanges: [...hdrRanges]} : codec)) : native.video;
+  const enableHdr = declared.hdr === true && hasProbedTenBitPqDecode(document);
+  // Note: `declared.hdr === false` comes from the existing "none"/"surround" TV-output setting
+  // (which means "not overriding HDR on"), NOT "force SDR". Explicit SDR forcing uses
+  // `overrides.disableHdr: true`, applied by `withViewerSettings` and server `applyOverrides`.
+  const video = enableHdr
+    ? native.video?.map(codec => (
+        HDR_VIDEO_CODECS.has(codec.codec)
+          && codec.bitDepths?.includes(10)
+          && codec.dynamicRanges?.some(range => range === 'hdr10' || range === 'hdr10plus')
+          ? {...codec, dynamicRanges: mergeRanges(codec.dynamicRanges, hdrRanges)}
+          : codec
+      ))
+    : native.video;
+
   let audio = native.audio;
-  if (declared.surround) {
+  let transports = native.transports;
+  if (declared.surround === true) {
     const listed = new Set((audio ?? []).map(codec => codec.codec));
     audio = [
       ...(audio ?? []).map(codec => (surroundChannels[codec.codec] ? {...codec, maxChannels: Math.max(codec.maxChannels ?? 2, surroundChannels[codec.codec])} : codec)),
       ...(['ac3', 'eac3'] as const).filter(codec => !listed.has(codec)).map(codec => ({codec, maxChannels: surroundChannels[codec], evidence: 'declared' as const})),
     ];
+    transports = (transports ?? []).map(transport => {
+      if (transport.transport !== 'hls_fmp4' && transport.transport !== 'hls_ts') return transport;
+      const merged = [...(transport.audio ?? [])];
+      for (const codec of ['ac3', 'eac3'] as const) {
+        if (!merged.includes(codec)) merged.push(codec);
+      }
+      return {...transport, audio: merged};
+    });
   }
+
+  const display = enableHdr
+    ? {...document.display, dynamicRanges: mergeRanges(document.display?.dynamicRanges, hdrRanges)}
+    : document.display;
+
+  const audioOutput = declared.surround === true
+    ? {...document.audioOutput, maxChannels: 8}
+    : declared.surround === false
+      ? {...document.audioOutput, maxChannels: 2}
+      : document.audioOutput;
+
   const next: CapabilityDocument = {
     ...document,
-    ...(declared.hdr ? {display: {...document.display, dynamicRanges: [...hdrRanges]}} : {}),
-    ...(declared.surround ? {audioOutput: {...document.audioOutput, maxChannels: 8}} : {}),
-    engines: {...document.engines, native: {...native, ...(video ? {video} : {}), ...(audio ? {audio} : {})}},
+    ...(display ? {display} : {}),
+    ...(audioOutput ? {audioOutput} : {}),
+    engines: {
+      ...document.engines,
+      native: {
+        ...native,
+        ...(video ? {video} : {}),
+        ...(audio ? {audio} : {}),
+        ...(transports ? {transports} : {}),
+      },
+    },
   };
   // What the viewer said never makes the document one the server would refuse.
   return capabilityDocumentProblem(next) ? document : next;

@@ -72,6 +72,7 @@ const inBinding = (value: unknown, binding: Binding): boolean => {
 const PROGRESS_MS = 500, SUBTITLE_MS = 100;
 const SEEK_LIMIT_MS = 10000;
 export const STARTUP_DECODE_STALL_MS = 8000;
+export const MID_PLAY_FREEZE_MS = 6000;
 
 export type StartupStallState = Readonly<{sinceMs: number; position: number}>;
 export type StartupStallSample = Readonly<{
@@ -85,6 +86,62 @@ export type StartupStallSample = Readonly<{
   nowMs: number;
   thresholdMs?: number;
 }>;
+
+export type MidPlayFreezeState = Readonly<{sinceMs: number; position: number; totalVideoFrames: number}>;
+export type MidPlayFreezeSample = Readonly<{
+  pictured: boolean;
+  active: boolean;
+  advanced: boolean;
+  videoWidth: number;
+  position: number;
+  totalVideoFrames: number | undefined;
+  seenPositiveFrames: boolean;
+  nowMs: number;
+  thresholdMs?: number;
+  minPositionAdvanceSeconds?: number;
+}>;
+
+/**
+ * Pure detector for mid-play frozen video frames backed by `VideoPlayer.getVideoPlaybackQuality()`.
+ * Triggers only when the SDK frame counter was previously observed incrementing (> 0), playback is
+ * actively advancing (clock moved >= 1s while not paused/waiting/seeking), and `totalVideoFrames`
+ * stays completely flat for at least `MID_PLAY_FREEZE_MS` (6s).
+ * Note: Vega OS streamed playback leaves `videoWidth === 0` for the entire title while
+ * `totalVideoFrames` increments reliably, so `seenPositiveFrames` (not `videoWidth > 0`) proves picture.
+ */
+export function evaluateMidPlayFreeze(
+  previous: MidPlayFreezeState | undefined,
+  sample: MidPlayFreezeSample,
+): Readonly<{state: MidPlayFreezeState | undefined; frozen: boolean; reason?: string}> {
+  if (
+    !sample.pictured
+    || !sample.active
+    || !sample.advanced
+    || !sample.seenPositiveFrames
+    || typeof sample.totalVideoFrames !== 'number'
+    || !Number.isFinite(sample.totalVideoFrames)
+    || sample.totalVideoFrames < 0
+    || !Number.isFinite(sample.position)
+  ) {
+    return {state: undefined, frozen: false};
+  }
+  if (!previous || sample.totalVideoFrames !== previous.totalVideoFrames || sample.position < previous.position - 0.5) {
+    return {
+      state: {sinceMs: sample.nowMs, position: sample.position, totalVideoFrames: sample.totalVideoFrames},
+      frozen: false,
+    };
+  }
+  const thresholdMs = sample.thresholdMs ?? MID_PLAY_FREEZE_MS;
+  const minAdvance = sample.minPositionAdvanceSeconds ?? 1.0;
+  if (sample.nowMs - previous.sinceMs >= thresholdMs && sample.position - previous.position >= minAdvance) {
+    return {
+      state: previous,
+      frozen: true,
+      reason: 'video frames froze while playback clock advanced',
+    };
+  }
+  return {state: previous, frozen: false};
+}
 
 /**
  * Pure detector for startup/post-resume GStreamer video decode stalls (e.g. `GST_STATE_CHANGE_FAILURE`
@@ -124,7 +181,13 @@ const ADDRESS_ERROR = defaultI18n.t('playback.engine.invalidAddress');
  * answer when it gave one, a connection that gave none, the engine refusing the media, or
  * (`uncertain`) something that is not the media's fault.
  */
-type Failure = Readonly<{network?: boolean; status?: number; engineCode?: 'decode_error' | 'source_not_supported'; uncertain?: boolean; message?: string}>;
+type Failure = Readonly<{
+  network?: boolean;
+  status?: number;
+  engineCode?: 'decode_error' | 'source_not_supported' | 'stalled_without_data' | 'engine_error';
+  uncertain?: boolean;
+  message?: string;
+}>;
 
 const instanceId = uuid();
 let lease: string | undefined, owner: string | undefined;
@@ -180,6 +243,9 @@ class Engine {
   /** Playback clock actually advanced with decoded video frames (distinguishes real playback from a frozen resume frame). */
   private advanced = false;
   private startupStall?: StartupStallState;
+  private midPlayFreeze?: MidPlayFreezeState;
+  private lastObservedFrames = 0;
+  private frameIncrements = 0;
   private lastProgress = '';
   private lastPosition = NaN;
   /** The viewer has been told the video was paused because the app left the screen. */
@@ -219,20 +285,20 @@ class Engine {
     });
     this.on('pause', () => this.publish('rateStatus'));
     // Running dry while playing is a stall; waiting for a seek or for the first picture is not.
-    this.on('waiting', () => { this.waiting = true; if (this.shown && !this.seek) this.publish('stalled'); });
+    this.on('waiting', () => { this.waiting = true; this.midPlayFreeze = undefined; if (this.shown && !this.seek) this.publish('stalled'); });
     this.on('seeked', () => { if (this.restoring) { if (this.restoring.started) this.restored(true); } else this.sought(true); });
     this.on('ended', () => { this.over = true; this.publish('ended'); });
     this.on('error', () => {
       const code = Number((this.player.error as {code?: number} | null)?.code);
-      // 2 is the network; 3 a decode failure; 4 a source the element will not take.
-      // On Vega GStreamer, a pipeline state-change failure (`GST_STATE_CHANGE_FAILURE`) before
-      // any frame renders can surface with an unset/0 media error code; classify startup failure
-      // as `decode_error` so Portico falls back cleanly to server-side transcoding with tone mapping.
+      // 2 is the network; 3 an explicit decode failure; 4 an explicit unsupported source.
+      // On Vega GStreamer, an unset/0/1 startup error (`GST_STATE_CHANGE_FAILURE`) is inferred,
+      // so report short-lived `engine_error` (6h TTL) to trigger immediate server fallback without
+      // imposing a 7-day codec ban.
       this.fail(
         code === 2 ? {network: true}
           : code === 3 ? {engineCode: 'decode_error'}
           : code === 4 ? {engineCode: 'source_not_supported'}
-          : !this.played ? {engineCode: 'decode_error'}
+          : !this.played ? {engineCode: 'engine_error'}
           : {uncertain: true},
         `media error ${code}`,
       );
@@ -276,6 +342,9 @@ class Engine {
 
   private hasDecodedPicture(): boolean {
     if (!this.pictured()) return true;
+    // On real Vega OS streamed playback, VideoPlayer.videoWidth often remains 0 for the
+    // entire title while getVideoPlaybackQuality().totalVideoFrames increments reliably.
+    if (this.lastObservedFrames > 0 || this.frameIncrements > 0) return true;
     try {
       const width = Number((this.player as {videoWidth?: number}).videoWidth);
       return !Number.isFinite(width) || width > 0;
@@ -289,6 +358,29 @@ class Engine {
     return typeof info.bufferedSeconds === 'number' && Number.isFinite(info.bufferedSeconds) ? info.bufferedSeconds : 0;
   }
 
+  private resetFreezeTracking(): void {
+    this.midPlayFreeze = undefined;
+    this.lastObservedFrames = 0;
+    this.frameIncrements = 0;
+  }
+
+  private readTotalVideoFrames(): number | undefined {
+    try {
+      const quality = (this.player as {getVideoPlaybackQuality?: () => {totalVideoFrames?: unknown} | null | undefined}).getVideoPlaybackQuality?.();
+      const frames = quality?.totalVideoFrames;
+      if (typeof frames === 'number' && Number.isFinite(frames) && frames >= 0) {
+        if (frames > this.lastObservedFrames) {
+          this.frameIncrements++;
+        }
+        this.lastObservedFrames = frames;
+        return frames;
+      }
+    } catch {
+      // Optional SDK quality metrics unavailable on this firmware/player state.
+    }
+    return undefined;
+  }
+
   /** Progress: twice a second while the position moves, and once when it stops. A paused or
    * waiting picture is not reported again and again. */
   private tick(): void {
@@ -296,18 +388,21 @@ class Engine {
     this.sampleAudio();
     const position = this.position(), paused = this.player.paused;
     const moving = !paused && !this.waiting;
+    const totalVideoFrames = moving ? this.readTotalVideoFrames() : undefined;
     if (moving && Number.isFinite(position) && Number.isFinite(this.lastPosition) && position > this.lastPosition + 0.05 && this.hasDecodedPicture()) {
       this.played = true;
       this.advanced = true;
       this.startupStall = undefined;
     }
     this.lastPosition = position;
+    let videoWidth = NaN;
+    try { videoWidth = Number((this.player as {videoWidth?: number}).videoWidth); } catch { /* not readable */ }
+    const startupActive = !this.wantPaused && !paused && !this.heldAway() && !this.seek && !this.restoring;
+    const activePlayback = startupActive && !this.waiting;
     if (!this.advanced) {
-      let videoWidth = NaN;
-      try { videoWidth = Number((this.player as {videoWidth?: number}).videoWidth); } catch { /* not readable */ }
       const verdict = evaluateStartupDecodeStall(this.startupStall, {
         pictured: this.pictured(),
-        active: !this.wantPaused && !paused && !this.heldAway() && !this.seek && !this.restoring,
+        active: startupActive,
         advanced: this.advanced,
         shown: this.shown,
         bufferedSeconds: this.bufferedAhead(),
@@ -318,9 +413,27 @@ class Engine {
       this.startupStall = verdict.state;
       if (verdict.stalled) {
         this.played = false;
-        this.fail({engineCode: 'decode_error'}, verdict.reason ?? 'video decode stalled at startup');
+        this.fail({engineCode: 'stalled_without_data'}, verdict.reason ?? 'video decode stalled at startup');
         return;
       }
+    } else if (activePlayback) {
+      const freeze = evaluateMidPlayFreeze(this.midPlayFreeze, {
+        pictured: this.pictured(),
+        active: activePlayback,
+        advanced: this.advanced,
+        videoWidth,
+        position,
+        totalVideoFrames,
+        seenPositiveFrames: this.frameIncrements >= 2,
+        nowMs: Date.now(),
+      });
+      this.midPlayFreeze = freeze.state;
+      if (freeze.frozen) {
+        this.fail({engineCode: 'stalled_without_data'}, freeze.reason ?? 'video frames froze while playback clock advanced');
+        return;
+      }
+    } else {
+      this.midPlayFreeze = undefined;
     }
     const signature = `${Number.isFinite(position) ? Math.floor(position * 2) : -1}/${paused}/${this.waiting}`;
     if (!moving && signature === this.lastProgress) return;
@@ -427,6 +540,7 @@ class Engine {
       this.seekRevision = pending.revision;
       if (this.seek) clearTimeout(this.seek.timer);
       this.seek = {revision: pending.revision, target: pending.positionSeconds, timer: setTimeout(() => this.sought(false), SEEK_LIMIT_MS)};
+      this.resetFreezeTracking();
       this.over = false;
       // A channel's timeline has no beginning at zero; a title's does.
       const position = this.originMs === undefined ? Math.max(0, pending.positionSeconds) : pending.positionSeconds;
@@ -456,7 +570,7 @@ class Engine {
     else if (this.player.paused && !this.over) void this.player.play().catch(error => {
       if (this.closed || this.failed || this.wantPaused || this.heldAway() || !!this.seek) return;
       const aborted = (error as {name?: unknown} | null | undefined)?.name === 'AbortError';
-      this.fail(this.played || aborted ? {uncertain: true} : {engineCode: 'decode_error'}, 'play');
+      this.fail(this.played || aborted ? {uncertain: true} : {engineCode: 'engine_error'}, 'play');
     });
   }
 
@@ -641,12 +755,16 @@ class Engine {
     });
   }
 
-  /** The stream stopped (`hls.ts`): what the server answered, a lost connection, or bytes the
-   * media element would not take. */
+  /** The stream stopped (`hls.ts`): what the server answered, a lost connection, a working-set
+   * budget limit (short-lived `engine_error`), or bytes the media element would not take. */
   private failSource(error: SourceError): void {
     this.fail({
       network: error.network, status: error.status,
-      ...(error.refused ? {engineCode: error.refused === 'decode' ? 'decode_error' as const : 'source_not_supported' as const} : {}),
+      ...(error.budget
+        ? {engineCode: 'engine_error' as const}
+        : error.refused
+          ? {engineCode: error.refused === 'decode' ? 'decode_error' as const : 'source_not_supported' as const}
+          : {}),
     }, error.message);
   }
 
