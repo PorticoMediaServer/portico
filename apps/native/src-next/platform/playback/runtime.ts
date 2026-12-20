@@ -820,8 +820,10 @@ export class NativePlaybackRuntime {
     const previous = this.bookmarks.get(playback.fence.sessionId);
     const state = this.playback.getSnapshot(), fence = playback.fence;
     const current = state.session?.id === fence.sessionId && (fence.kind === 'channel' || fence.kind === 'local' && this.offlineSource?.entryId === fence.entryId || this.entry?.id === fence.itemId);
-    this.bookmarks.set(playback.fence.sessionId, {playback, entry: current ? this.entry : previous?.entry, subject: current ? this.subject : previous?.subject,
-      queueId: playback.queue?.id ?? (session?.id === playback.fence.sessionId ? session.queue?.queueId : previous?.queueId),
+    const livePosition = current ? this.playback.getPositionSeconds() : playback.positionSeconds;
+    const savedPlayback = current && livePosition !== playback.positionSeconds ? {...playback, positionSeconds: livePosition} : playback;
+    this.bookmarks.set(playback.fence.sessionId, {playback: savedPlayback, entry: current ? this.entry : previous?.entry, subject: current ? this.subject : previous?.subject,
+      queueId: savedPlayback.queue?.id ?? (session?.id === savedPlayback.fence.sessionId ? session.queue?.queueId : previous?.queueId),
       ...(fence.kind === 'queue' ? {entryId: fence.entryId} : fence.kind === 'local' ? {offline: current ? this.offlineSource : previous?.offline} : {channel: current ? state.channel : previous?.channel})});
     while (this.bookmarks.size > 8) this.bookmarks.delete(this.bookmarks.keys().next().value!);
   }

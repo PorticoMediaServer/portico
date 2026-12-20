@@ -98,7 +98,7 @@ test('Bug 2 (onn. P1-1): FocusAnchor clears driving on settle, TV Row drops Moti
     new URL('../src-next/kit/layout/Row.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(rowSource, /const androidTV = theme\.isTV && Platform\?\.OS === 'android';\s*return <MotionItem key=\{focusId\} enter=\{!androidTV && !!seen\.current && !seen\.current\.has\(focusId\)\} exit=\{false\} staticLayout=\{androidTV\}/);
+  assert.match(rowSource, /const androidTV = theme\.isTV && Platform\?\.OS === 'android';\s*if \(lite \|\| androidTV\) \{\s*return <View key=\{focusId\}/);
   const motionItemSource = fs.readFileSync(
     new URL('../src-next/kit/layout/MotionItem.tsx', import.meta.url),
     'utf8',

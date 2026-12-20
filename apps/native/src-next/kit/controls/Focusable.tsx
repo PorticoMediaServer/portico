@@ -3,7 +3,7 @@ import {Platform, Pressable, StyleSheet, View, type PressableProps, type Pressab
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {fieldSpec, focusSpec} from '@portico/design';
 import {useTheme} from '../theme';
-import {useMotion} from '../useMotion';
+import {useMotion, getLiteEffects} from '../useMotion';
 import {colorAlpha, focusScale, type FocusKind} from './control-model';
 import {useFocusedMenu} from './useFocusedMenu';
 import {useOverlayPaintMode} from '../overlays/OverlayPaintContext';
@@ -254,16 +254,13 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
 });
 
 const isKepler = (Platform as {OS?: string} | undefined)?.OS === 'kepler';
+const isStaticLite = isKepler || (typeof getLiteEffects === 'function' && getLiteEffects());
 
 /** The platform moves focus; this primitive only draws it and owns its Menu registration.
- * Lite-tier devices (Vega OS and low-RAM/low-core Android devices with `motion.lite`) render
- * `LiteFocusable` directly to avoid Reanimated shared values and worklet overhead per control. */
-export const Focusable = isKepler
-  ? LiteFocusable
-  : forwardRef<View, FocusableProps>(function Focusable(props, ref) {
-      const motion = useMotion();
-      return motion.lite ? <LiteFocusable {...props} ref={ref}/> : <FullFocusable {...props} ref={ref}/>;
-    });
+ * Lite-tier devices (Vega OS and low-RAM/low-core Android devices resolved synchronously on
+ * frame 0) export `LiteFocusable` directly, avoiding per-control Reanimated worklets and
+ * preventing mid-boot component-type remounts. */
+export const Focusable = isStaticLite ? LiteFocusable : FullFocusable;
 
 const styles = StyleSheet.create({ring: {position: 'absolute'}});
 /** Explicit top/right/bottom/left edges (never CSS `inset:` shorthand) so Vega Kepler (RN 0.72) renders rings identically to tvOS and Android TV. */

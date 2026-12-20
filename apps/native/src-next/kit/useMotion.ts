@@ -2,6 +2,7 @@ import {useMemo, useSyncExternalStore} from 'react';
 import {AccessibilityInfo} from 'react-native';
 import {Easing, ReduceMotion, type WithTimingConfig, type WithSpringConfig} from 'react-native-reanimated';
 import {effectsPolicy, getLiteEffects, motionPolicy, subscribeLiteEffects, type EffectsPolicy, type MotionCurve, type MotionDuration, type MotionSpring} from '../platform/motion-policy';
+export {getLiteEffects};
 import {useTheme} from './theme';
 import {easings} from '@portico/design';
 

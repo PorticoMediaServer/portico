@@ -19,7 +19,7 @@ test('TVRail on Fire TV Vega (kepler) does not paint an opaque solid backgroundC
     false,
     'TVRail must not override backgroundColor with an opaque slab on kepler',
   );
-  assert.match(shellSource, /<KeplerRailScrim ink=\{theme\.colors\.ink\} open=\{true\}\/>/);
+  assert.match(shellSource, /<KeplerRailScrim ink=\{theme\.colors\.ink\} open=\{railExpanded\}\/>/);
 });
 
 test('useTitle skips server-generated placeholder artwork for backdrops so Portico default ambient backdrop renders', async () => {
