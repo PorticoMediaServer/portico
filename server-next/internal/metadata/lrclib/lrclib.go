@@ -1,5 +1,5 @@
 // Package lrclib asks LRCLIB (lrclib.net) for a song's lyrics: the lyrics provider a music
-// library can use after its files (definition rule 64). It needs no key (owner's ruling).
+// library can fall back to after local embedded/sidecar files. It requires no API key.
 package lrclib
 
 import (

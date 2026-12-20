@@ -86,7 +86,7 @@ func (t ConversionTarget) Normalized() (ConversionTarget, error) {
 	if !validVideoLevel(t.VideoCodec, t.VideoLevel) {
 		return t, ErrInvalidConfiguration
 	}
-	// A tone-mapped picture is 8-bit standard range, as Plex makes it (owner, 16 Nov 2026): a
+	// A tone-mapped SDR picture is always 8-bit: a
 	// 10-bit output would carry an 8-bit picture.
 	if t.ToneMap && t.BitDepth != 8 {
 		return t, ErrInvalidConfiguration

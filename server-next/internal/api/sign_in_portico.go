@@ -13,8 +13,8 @@ import (
 // and setting two-step up here needs the server's own account password, which such a person
 // does not have. A setting must mean what it says, so there it is not offered: the settings
 // document says it does not apply, a save that turns it on is refused, and switching a server
-// to Portico Accounts turns it off. (The lead's ruling; sign-in rule 11 is silent on Portico
-// Accounts.)
+// to Portico Accounts turns it off, because local password-policy switches do not apply
+// to Portico Accounts.
 
 // twoStepOnPortico is the one line the screens show in place of the setting.
 const twoStepOnPortico = "Two-step verification is set on each person's Portico Account."

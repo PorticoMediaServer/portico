@@ -171,8 +171,8 @@ still do not grant compiler, repeat-build, installer or release acceptance.
 A later reviewed slice adds a main-only manual publisher, immutable prerelease
 assets with latest=false and an exact asset/hash release intake path. Its generated
 intake-lock change receives separate review. Existing qualification expiry and
-NOT-FOR-USE policy remain unchanged. mini-1 is reserved for the Windows VM; the
-already-running r7 engine is the sole exception and is not interrupted.
+NOT-FOR-USE policy remain unchanged. Local hardware qualification runners remain
+isolated per target platform so running engine builds are not interrupted.
 
 
 All Meson-using engine targets share scripts/requirements-ffmpeg-meson.txt:

@@ -37,10 +37,10 @@ function codePointLength(input: string): number {
   }
   return length;
 }
-/** An enum value this client does not know, met while reading a response in the open tier (O-159). */
+/** An enum value this client does not know, met while reading a response in the open tier. */
 class UnknownEnumValue extends Error {}
 /** Objects accept additive fields unless explicitly closed. Optional nulls are absent unless explicitly allowed by the field schema.
- * `response` (every *Response document, O-159 R-09b): objects are open at every depth, so a newer server's added
+ * `response` (every *Response document): objects are open at every depth, so a newer server's added
  * fields are ignored, and a union marked `x-discriminator` is chosen by that tag. A tag this client does not know is
  * a frozen `{tag, unknownVariant: true}` for the surface to skip or name, never a throw. Requests stay exact.
  * With `open` (see decodeOpen) an unknown string enum value also leaves out the array item or optional member holding it.
@@ -127,7 +127,7 @@ export function decode(name: keyof typeof schemas, input: unknown): unknown {
   if (!schema) throw new Error('Unknown contract schema');
   return value(schema as Schema, input, '$', false, name.endsWith('Response'));
 }
-/** Reads a response in O-159's open tier: an item or optional member carrying an enum value this
+/** Reads a response in the open tier: an item or optional member carrying an enum value this
  * client does not know is left out, so a newer server's vocabulary cannot take down the screen. An
  * unknown value in a required member, and any other mismatch, still refuses the document. */
 export function decodeOpen(name: keyof typeof schemas, input: unknown): unknown {

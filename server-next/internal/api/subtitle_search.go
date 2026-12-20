@@ -14,7 +14,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/opensubtitles"
 )
 
-// Subtitle search and download (definition 07, rules 65 to 69). Anyone who may play a title
+// Subtitle search and download. Anyone who may play a title
 // may search for its subtitles if its show is visible too, and download one; what they download is then offered to
 // everyone who may play that version, in GET /v1/items/{id}/subtitles with source
 // "downloaded". There is no separate permission. The owner and administrators may remove one.

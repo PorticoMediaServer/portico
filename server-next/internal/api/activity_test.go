@@ -77,7 +77,7 @@ func TestNowPlayingAndStop(t *testing.T) {
 	}
 }
 
-// Now playing marks a conversion the graphics device does (console rule 6), and only that.
+// Now playing marks a conversion performed on the graphics device, and only that.
 func TestNowPlayingSaysWhenTheGraphicsDeviceConverts(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

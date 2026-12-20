@@ -70,7 +70,7 @@ type ChangedScans struct {
 	Folders int `json:"folders"`
 }
 
-// changedPaths answers POST /v1/libraries/changed (definition 13 rule 19): the folders holding
+// changedPaths answers POST /v1/libraries/changed: the folders holding
 // the paths are scanned, as the caller.
 func (s *Server) changedPaths(r *http.Request, req ChangedPaths) (ChangedScans, error) {
 	if len(req.Paths) == 0 || len(req.Paths) > 1000 {

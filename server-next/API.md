@@ -728,7 +728,7 @@ and `/status` (the `remote-access` and `network` documents, and the status read)
 
 ### Downloads, the owner's side
 
-None. Copies the server makes for downloads are temporary (area 9 rule 24, Justin 16 Nov), so
+None. Copies the server makes for downloads are temporary and removed once fetched or expired, so
 there is no download space, no keep time and no downloads by person (`GET /v1/admin/downloads`
 and `DELETE /v1/admin/members/{id}/downloads` are gone). Cutting someone off is the Downloads
 switch on the account or the profile.
@@ -912,7 +912,7 @@ them is nothing: the last deliberate edit wins, a `2xx` means it happened, and r
 A Services identity with `audience` is accepted only when it is an HTTPS origin this server serves (its approved addresses or its own Portico zone at a served port), the request arrives at that same host and port over HTTPS, and its browser `Origin` is that origin. Forwarded scheme/host count only from a configured trusted proxy. A foreign or missing Origin, another host/port, HTTP or an address belonging to another server refuses the note before exchange. The challenge remains one-use. Notes without audience continue to support the hosted-web and native sign-in paths. The page must still bind its return to its own tab/state before sending the note; the server never receives the fragment.
 
 `/v1/admin/storage/keeping` (Keep generated files) is gone: it set only how long download
-copies were kept, and they are now temporary (area 9 rule 24; ruling, 16 Nov).
+copies were kept, and download copies are temporary.
 
 Conversion files, unused converted copies, fetched-subtitle cache and seek-bar previews
 have no reusable cache with day-based keeping in this server yet; no inert child settings

@@ -2,7 +2,7 @@
 """Export the three tools from an already qualified, hash-bound Linux bundle.
 
 Launch through the published runner only after the build source is on MAIN.
-The mini-1 launcher checks that ancestry against origin/main before transfer.
+The runner launcher checks that ancestry against origin/main before transfer.
 This copies our source-built product; it never downloads or executes media tools.
 """
 import argparse

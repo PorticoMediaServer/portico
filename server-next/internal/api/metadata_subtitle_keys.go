@@ -12,8 +12,8 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/opensubtitles"
 )
 
-// The owner's OpenSubtitles key and account on Server › Metadata, which subtitle search needs
-// (definition area 7, rule 67; area 4, rule 8). They are sealed together in one row, and the
+// The owner's OpenSubtitles API key and account on Server › Metadata, required for subtitle
+// search. They are sealed together in one settings row, and the
 // key and password are never answered.
 
 // openSubtitlesAccount is what is sealed for OpenSubtitles.

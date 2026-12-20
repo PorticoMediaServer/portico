@@ -6,7 +6,7 @@ import (
 	"path"
 )
 
-// ServerSkippedFile is one file of the server's Files skipped list (12-console rule 72), with
+// ServerSkippedFile is one file in the server-wide Files skipped list, with
 // the library it is in. Directory and File are its place in the list's order, for the cursor.
 type ServerSkippedFile struct {
 	SkippedFile

@@ -8,7 +8,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-// Reset recommendations (area 6 rule 22) forgets the profile's taste: its mood rows go at once
+// Reset recommendations clears only the profile's learned taste: its mood rows go at once
 // and come back only from what it watches or likes afterwards. Its watched marks, favourites,
 // ratings, resume points and Not interested marks stay as they were.
 func TestResetRecommendationsForgetsTheTasteAndNothingElse(t *testing.T) {

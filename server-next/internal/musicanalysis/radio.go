@@ -20,7 +20,7 @@ const (
 	radioRecent = 100
 )
 
-// Radio picks the next songs of a radio by sound (area 7 rule 58): the songs of the seed's
+// Radio picks the next songs for an audio-similarity radio station: the songs in the seed's
 // library that sound closest to it (a song, or an album's or an artist's songs together), one
 // per artist where it can, leaving out what was played recently and what the radio already
 // picked. Nil when the model has read none of the seed's songs: the radio goes by genre.

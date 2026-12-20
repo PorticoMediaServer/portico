@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Every copy the server makes for a download is temporary (area 9 rule 24, Justin 16 Nov): a
+// Every copy the server prepares for a download is temporary: a
 // device says when it has a title's whole file, and a copy goes once no download waits for it,
 // or once it has been ready for 48 hours without being fetched lately.
 

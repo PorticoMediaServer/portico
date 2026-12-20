@@ -601,7 +601,7 @@ func (d *DB) RevokeOtherSessions(ctx context.Context, userID, keepSessionID int6
 }
 
 // endedSessionsKept is how long an ended session stays in the session list: 30 days, a fixed
-// value with no setting (definition area 1 rule 44, amended by the owner's ruling of 16 Nov 2026).
+// retention window with no configurable override.
 const endedSessionsKept = 30 * 24 * time.Hour
 
 // SessionInfo is one row of a person's session list.

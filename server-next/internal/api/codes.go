@@ -214,7 +214,7 @@ func (s *Server) decideCode(r *http.Request, req CodeDecision) (None, error) {
 	} else if wait > 0 {
 		return None{}, errTooManyAttempts(wait)
 	}
-	// A TV approved here does not do two-step itself (Justin, 18 Nov), so the sign-in that
+	// A TV approved here does not run two-step verification itself, so the sign-in that
 	// approves it must have shown its own, and a remembered primary PIN must be re-entered.
 	if !req.Deny {
 		if err := s.pinStale(r, caller); err != nil {

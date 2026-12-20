@@ -2,7 +2,7 @@ package api
 
 import "net/http"
 
-// Reset recommendations, in Saved › History and Privacy (area 6 rule 22): the profile's
+// Reset recommendations, in Saved › History and Privacy: the profile's
 // recommendations forget its taste and learn again from what it plays and likes next.
 // History, ratings, lists, watched marks, resume points and favourites all stay.
 

@@ -866,7 +866,7 @@ func (d *DB) FirstFile(ctx context.Context, itemID int64) (string, error) {
 }
 
 // providerValueFields are the fields whose provider value the editor offers beside a value a
-// person or the files gave ("Use it", definition area 4, rule 23).
+// person or the files gave (for the editor's "Use it" action).
 var providerValueFields = []string{FieldTitle, FieldOriginalTitle, FieldSummary, FieldTagline, FieldYear, FieldReleaseDate, FieldContentRating}
 
 // keepProviderValues keeps, beside a field the provider's answer could not change (locked, or

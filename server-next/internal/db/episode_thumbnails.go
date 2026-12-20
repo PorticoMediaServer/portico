@@ -9,8 +9,8 @@ import (
 
 // EpisodesWithoutPicture lists a library's episodes, version by version, that have no picture
 // at all: none beside the file, none from the provider (fetched or still to fetch) and no frame
-// tried from the video. They are the episodes a picture is made for (definition area 4, rule
-// 46: "Provider, then made").
+// tried from the video. These are the episodes that get a generated frame under the
+// default "Provider, then made" setting.
 func (d *DB) EpisodesWithoutPicture(ctx context.Context, library string, after int64) ([]SegmentEntry, error) {
 	return d.segmentWalk(ctx, ` AND i.kind=? AND l.public_id=? AND m.id>? AND m.video_codec IS NOT NULL
  AND NOT EXISTS (SELECT 1 FROM images x WHERE x.item_id=i.id AND x.role=?) ORDER BY m.id LIMIT 25`,

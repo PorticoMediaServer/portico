@@ -6,7 +6,7 @@ import (
 )
 
 // Settings is Settings › Downloads: what the owner allows. There is no download space: a copy
-// the server makes is temporary (area 9 rules 24 and 45, Justin 16 Nov), and the general
+// the server prepares is temporary, and the general
 // low-disk warning is the only guard on space.
 type Settings struct {
 	// On offers downloads on this server. Off, nobody downloads and the apps have no

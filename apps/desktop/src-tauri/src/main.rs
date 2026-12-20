@@ -1418,19 +1418,19 @@ mod tests {
     #[test]
     fn folder_picker_stdout_and_linux_candidates_are_sanitized() {
         assert_eq!(
-            parse_folder_picker_stdout(b"/home/justin/Media\n"),
-            Ok(Some(PathBuf::from("/home/justin/Media")))
+            parse_folder_picker_stdout(b"/home/user/Media\n"),
+            Ok(Some(PathBuf::from("/home/user/Media")))
         );
         assert_eq!(parse_folder_picker_stdout(b"\r\n"), Ok(None));
         assert_eq!(parse_folder_picker_stdout(b"\xff\xfe"), Err("folder_unavailable".into()));
 
-        let candidates = linux_folder_picker_candidates(Some(std::path::Path::new("/home/justin/Downloads")));
+        let candidates = linux_folder_picker_candidates(Some(std::path::Path::new("/home/user/Downloads")));
         assert_eq!(candidates.len(), 2);
         assert_eq!(candidates[0].0, "zenity");
-        assert!(candidates[0].1.iter().any(|arg| arg == "--filename=/home/justin/Downloads/"));
+        assert!(candidates[0].1.iter().any(|arg| arg == "--filename=/home/user/Downloads/"));
         assert_eq!(candidates[1].0, "kdialog");
         assert_eq!(candidates[1].1[0], "--getexistingdirectory");
-        assert_eq!(candidates[1].1[1], "/home/justin/Downloads");
+        assert_eq!(candidates[1].1[1], "/home/user/Downloads");
 
         let fallback = linux_folder_picker_candidates(None);
         assert_eq!(fallback[1].1[1], ".");

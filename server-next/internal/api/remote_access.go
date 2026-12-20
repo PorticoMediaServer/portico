@@ -939,8 +939,8 @@ func (s *Server) requestAddress(r *http.Request, secure bool) string {
 // remote access settings do not allow, or nil. Requests from home are never refused here.
 func (s *Server) outsideRefusal(r *http.Request) *Error {
 	// DLNA has a home-only rule of its own and its own warning (see dlna.go): a TV behind a
-	// listed proxy that passes on no address is answered and warned about, never refused here
-	// (the owner's ruling, 10 November).
+	// configured proxy that passes on no forwarded address is answered and warned about,
+	// never refused here.
 	if strings.HasPrefix(r.URL.Path, dlna.Prefix) {
 		return nil
 	}

@@ -26,7 +26,7 @@ button { font: inherit; color: inherit; border: 0; padding: 0; cursor: pointer; 
 
 .tv .gap { width: 16px; }
 
-/* Ambience: colours only (auth.html). No artwork, letterforms or logo marks in the background. */
+/* Ambience: soft colour gradients only. No artwork, letterforms or logo marks in the background. */
 .gen { position: absolute; inset: 0; pointer-events: none; overflow: hidden; background:
   radial-gradient(44% 66% at 86% 4%, rgba(47,134,187,.46) 0%, rgba(47,134,187,.15) 46%, transparent 74%),
   radial-gradient(42% 58% at 64% 104%, rgba(30,91,82,.6) 0%, rgba(30,91,82,.18) 50%, transparent 76%),

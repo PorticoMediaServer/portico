@@ -292,8 +292,8 @@ func TestKeepAsIsTakesAWrongMatchOff(t *testing.T) {
 	}
 }
 
-// A title offered as a match shows its poster and why it was suggested (definition area 4,
-// section 1; owner-metadata frames 2 and 10). The poster is the server's copy, behind an
+// A title offered as a match shows its poster and why it was suggested. The poster is the
+// server's proxied copy, behind an
 // address of its own that an <img> can load: no provider address reaches an app.
 func TestMatchesCarryTheServersPosterAndWhy(t *testing.T) {
 	t.Parallel()

@@ -12,13 +12,13 @@ import (
 	"time"
 )
 
-// Regression test for BUG-059: switching an H.264 1080p MP4 to a 720p/480p fMP4
+// Regression test: switching an H.264 1080p MP4 to a 720p/480p fMP4
 // HLS transcode mid-playback (e.g. 0:43 -> slot 7) must produce master.m3u8,
 // video.m3u8, audio-0.m3u8, init.mp4, audio-0-init.mp4, and playable .m4s
 // segments at both the non-zero start slot and after seeking.
 func TestFMP4HLSTranscodeProducesAudioInitAtMidPlaybackStart(t *testing.T) {
 	r := newMediaRig(t)
-	// Generate a 60s 1080p H.264 + AAC MP4 matching the BUG-059 repro source.
+	// Generate a 60s 1080p H.264 + AAC MP4 matching the mid-playback quality-switch repro source.
 	film := r.generate("timecode-1080p.mp4", 60,
 		"-vf", "scale=1920:1080",
 		"-c:v", "libx264", "-preset", "ultrafast",

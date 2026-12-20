@@ -23,8 +23,8 @@ type MetadataField struct {
 	// when it follows the library's.
 	Source string `json:"source"`
 	Locked bool   `json:"locked"`
-	// ProviderValue is the provider's value, beside a value it could not change (locked, edited
-	// or given by the files), for "Use it" (definition area 4, rule 23); absent when there is
+	// ProviderValue is the provider's value, shown beside a value it could not change (locked,
+	// edited, or given by the files) for one-click "Use it" restoration; absent when there is
 	// none or it is the value shown.
 	ProviderValue any `json:"providerValue,omitempty"`
 }
@@ -223,7 +223,7 @@ func (s *Server) document(r *http.Request, id string) (MetadataDocument, error) 
 		}
 		out.Fields[f] = field
 	}
-	// A film or show has its own metadata language (definition area 4, rule 19): its value, or
+	// A film or show can override its library's metadata language: its explicit value, or
 	// absent (null) with source "library" while it follows its library's.
 	if doc.Kind == db.KindMovie || doc.Kind == db.KindShow {
 		language := MetadataField{Source: "library"}

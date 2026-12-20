@@ -16,8 +16,8 @@ func thumb(detail db.ItemDetail, role db.ImageRole) string {
 	return ""
 }
 
-// Episodes show the provider's still and seasons the provider's poster (definition area 4,
-// rules 39, 40 and 46); an episode the provider has no still for gets a picture made from its
+// Episodes show the provider's still and seasons show the provider's poster; an episode
+// without a provider still gets a frame generated from its
 // video, once, and a still that comes later is shown instead of the made one.
 func TestEpisodesAndSeasonsGetTheProvidersPicturesThenMadeOnes(t *testing.T) {
 	f := newFixture(t, db.LibraryShows, "Breaking Bad/Season 01/Breaking Bad - S01E01.mkv", "Breaking Bad/Season 01/Breaking Bad - S01E02.mkv",

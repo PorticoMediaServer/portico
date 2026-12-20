@@ -11,8 +11,8 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/segments"
 )
 
-// makeEpisodePictures is the second half of Episode thumbnails' default, "Provider, then made"
-// (definition area 4, rule 46): after the picture pass has fetched the provider's stills, an
+// makeEpisodePictures is the second half of Episode thumbnails' default ("Provider, then made"):
+// after the picture pass has fetched the provider's stills, an
 // episode with no picture at all gets one made from its video, a single frame a tenth of the
 // way in. A provider's still or a picture beside the file that comes later is shown before it.
 // A file no frame could be made from is not tried again until it is replaced. It runs for a

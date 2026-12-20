@@ -12,7 +12,7 @@ import (
 )
 
 // nowWatchingLive is Now playing's cards for the live channels being watched: a stream like
-// any title (area 11 rule 22; area 12 rule 6), newest start first. The channel is named only
+// any VOD title, newest start first. The channel is named only
 // where the asking owner or administrator may watch it.
 func (s *Server) nowWatchingLive(r *http.Request) ([]NowPlaying, error) {
 	viewings := s.viewings.All()

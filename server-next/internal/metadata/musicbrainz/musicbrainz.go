@@ -1,5 +1,5 @@
 // Package musicbrainz asks MusicBrainz about albums and artists. It is the metadata.Provider
-// of music libraries (definition rule 2). It needs no key; MusicBrainz asks every client to
+// for music libraries. It needs no key; MusicBrainz asks every client to
 // send at most one request a second and to name itself, and answers 503 when asked faster.
 //
 // An album is a MusicBrainz release: the files of an album are one edition of it, and a

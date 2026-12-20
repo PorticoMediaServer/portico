@@ -54,7 +54,7 @@ type seenAlert struct {
 }
 
 // holdFor is how long a cause lasts before it is told. A failed backup is told at once: its alert
-// appears only when the server has stopped retrying it (console rule 55), so it does not come and go.
+// appears only after the server has exhausted its retry window, so it does not flicker.
 func holdFor(code string) time.Duration {
 	if code == "backup_failed" {
 		return 0

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// The owner's activity popover, on every owner page (console rule 9): the streams, at most
+// The owner's activity popover, on every owner page: the streams, at most
 // three of them and how many there are, the scans and tasks running, a major problem and a
 // new version. It is read from what the Dashboard and Now playing already read; nothing is
 // kept for it.
@@ -19,8 +19,8 @@ type ActivitySummary struct {
 	// Scans and Tasks are the Dashboard's.
 	Scans []DashboardScan `json:"scans"`
 	Tasks DashboardTasks  `json:"tasks"`
-	// Alerts are the Dashboard's alerts the popover shows: the major ones (a red dot on the
-	// activity glyph, console rule 4) and update_available, most urgent first.
+	// Alerts are the Dashboard's alerts the popover shows: the major ones (shown as a red dot on
+	// the activity glyph) and update_available, most urgent first.
 	Alerts []DashboardAlert `json:"alerts"`
 	// LastScanAt is when a scan last finished listing a library folder, for "Last scan" when
 	// nothing is running; absent before the first scan.
@@ -36,7 +36,7 @@ type ActivityStreams struct {
 	Items      []NowPlaying `json:"items"`
 }
 
-// activityStreams is how many streams the popover shows (console rule 9).
+// activityStreams is the maximum number of active streams shown in the activity popover.
 const activityStreams = 3
 
 func (s *Server) activitySummary(r *http.Request, _ None) (ActivitySummary, error) {

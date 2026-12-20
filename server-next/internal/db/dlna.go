@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// DLNA reads the catalogue with no viewer at all, by the owner's decision: while the owner has
+// DLNA intentionally reads the catalogue with no authenticated viewer: while the server owner has
 // DLNA on, any device on the home network may browse the video and music libraries and play
 // every original file. It writes nothing. Nothing else may call these.
 

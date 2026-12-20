@@ -495,7 +495,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		facts = disc.facts
 	}
 	// A version's files are joined into one stream on one clock. A position is
-	// a place in the whole film, episode or book (playback rule 60 for books).
+	// a unified offset across the whole film, episode, or multi-file audiobook.
 	isSTRM := strings.EqualFold(filepath.Ext(path), ".strm")
 	var parts []streaming.JoinedPart
 	var notice string

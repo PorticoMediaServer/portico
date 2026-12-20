@@ -1,9 +1,8 @@
 # server-next: seven areas, and how they fit together
 
-The outline for the areas that had no code when it was written: setup and remote access (2),
-playing together and on other devices (8), downloads (9), reading (10), Live TV and recordings
-(11), the owner console (12) and outside tools (13). The product rules are the definitions in
-the private repo (`design/definition/NN-*.md`); the tables are in `internal/db/schema.sql` and
+The outline for the areas added on top of the core server: setup and remote access,
+playing together and on other devices, downloads, reading, Live TV and recordings,
+the owner console, and outside tools. The tables are in `internal/db/schema.sql` and
 `schema_areas.sql`; the routes are in `API.md`. This file says what to build where, and what
 the areas share. Build inside it; if it is wrong, change it in the same pull request and say so.
 
@@ -52,8 +51,8 @@ table held in memory by that package's service.
   one function, and refuses it there whenever that person could not sign in. Every route,
   `/v1/mcp` and the compatible routes go through it.
   `Admin` and `Owner` routes default to the admin scope, so a key with it may call them. Restoring a backup and
-  changing who is owner must each be registered session-only (`.Scope = ScopeSession`) when they are built (the
-  owner's ruling, 11 November); nothing else stops a key, so whoever reviews those routes checks for it.
+  changing who is owner must each be registered session-only (`.Scope = ScopeSession`) so a leaked API key cannot
+  take over the server; nothing else stops a key, so whoever reviews those routes checks for it.
 - **Switches.** What a profile may do is `profiles.allow_downloads`, `allow_live_tv`,
   `allow_dvr`, `allow_watch_together`, each within the same switch on `users`, which also has
   `allow_tokens`; the owner may always record. Each area adds its switch to the restrictions
@@ -244,7 +243,7 @@ table held in memory by that package's service.
   today's rows every few minutes and when the server stops. Playback's admission reads the
   upload speed from `streaming` when a play starts away from home and may refuse it; a stream
   already playing is never changed. Play history is kept indefinitely: there is no "Keep play
-  history" setting, and nothing removes a play (console rule 20). Play history is for the owner and
+  history" setting, and nothing removes a play. Play history is for the owner and
   administrators; its list is in time order only, and a filter by kind or text and the
   summary read the plays of their range, an accepted cost bounded at a million plays.
   Removing a library or an account clears `play_history.library_id`, `user_id` and
@@ -281,17 +280,17 @@ table held in memory by that package's service.
   typed, the home network included: it follows no redirect and carries no credentials). The
   rest of webhooks is `quick`.
 
-## Put-off work that lands here
+## Deferred items mapped by area
 
-| `DEFERRED.md` line | Home |
+| Deferred item | Home |
 |---|---|
-| 3, 81 Cast receiver stop; subtitles a cast device needs burned in | Area 8, with Cast |
-| 7 strict parsers; 21 search inside every book | Area 10 (the special mark-all goes; every-book search stays put off) |
-| 22 failed conversions | Area 12: the log only |
-| 47 daily tidy-up; 48 library order, folder explorer | Area 12 |
-| 57 profile switches and deletion counts | Each area, as above |
-| 58 Convert when needed, away limits, graphics device; 63, 83 hardware answer kept | Area 12: the `streaming` document; a `settings` row for the last test |
-| 67, 134 keys respecting limits; an app password's first use | Area 13, step 1 |
-| 74 Home rows | Area 10 (Continue your books), area 11 (On now) |
-| 108, 113 title data download switch; provider keys | Area 12 moves the metadata document onto `settings`; the TMDB key is built in |
-| 122 a backup names the source key file; a remote source's speed limit | Area 12 (backups); the source's own settings |
+| Cast receiver stop; subtitles a cast device needs burned in | Cast and watch-together |
+| Strict parsers; search inside every book | Reading (every-book search remains deferred) |
+| Failed conversions | Owner console: the log only |
+| Daily tidy-up; library order, folder explorer | Owner console |
+| Profile switches and deletion counts | Each area, as above |
+| Convert when needed, away limits, graphics device; hardware answer kept | Owner console: the `streaming` document; a `settings` row for the last test |
+| Keys respecting limits; an app password's first use | Outside tools, step 1 |
+| Home rows | Reading (Continue your books), Live TV (On now) |
+| Title data download switch; provider keys | Owner console moves the metadata document onto `settings`; the TMDB key is built in |
+| Backup names the source key file; a remote source's speed limit | Owner console (backups); the source's own settings |

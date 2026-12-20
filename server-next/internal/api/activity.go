@@ -40,8 +40,7 @@ type NowPlaying struct {
 	// ConvertingToHeight, while the picture is converted, is the height of the quality it is
 	// converted to as the settings name it: "Converting to 1080p".
 	ConvertingToHeight int `json:"convertingToHeight,omitempty"`
-	// Hardware is true while the picture is converted on the graphics device: "with Hardware"
-	// (console rule 6).
+	// Hardware is true while the picture is converted on the graphics device ("with Hardware").
 	Hardware bool `json:"hardware,omitempty"`
 	// Username, then Profile when its name differs, then DeviceName name the person.
 	Username   string `json:"username"`
@@ -62,8 +61,7 @@ type NowPlaying struct {
 }
 
 // ProblemAfter is how long a player waits for its stream before Now playing calls it a
-// problem. The definition does not say what a problem is (area 12 rule 7): this is the lead's
-// choice, long enough that a seek or a start's own loading is not one.
+// problem: long enough that a seek or a start's own loading does not trigger a false alarm.
 const ProblemAfter = 10 * time.Second
 
 // sortNowPlaying is Now playing's one order, which the activity popover shows too (area 12

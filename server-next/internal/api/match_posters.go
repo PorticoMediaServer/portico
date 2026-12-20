@@ -7,8 +7,8 @@ import (
 	"sync"
 )
 
-// A title offered as a match shows its poster (definition area 4, section 1: "each shows its
-// poster, fetched by the server"). An app never contacts a provider, so a candidate carries the
+// Each title offered as a match shows its poster, fetched by the server. An app never
+// contacts a metadata provider directly, so a candidate carries the
 // server's address for its poster instead of the provider's: /v1/match-posters/{token}, a long
 // random token that only an answer to an owner or administrator contains. Like an image
 // address it is its own permission, so an <img> can load it. The first request downloads the

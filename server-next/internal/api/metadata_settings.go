@@ -19,7 +19,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
 )
 
-// Server › Metadata (definition area 4, rule 8): the owner's own provider keys and the metadata
+// Server › Metadata: the owner's own provider keys and metadata
 // switches, in the shape the apps' Metadata page reads. Only the owner reads or changes it. A
 // key is sealed with the server's key (package secrets) in a settings row of its own, and no
 // route, log line or settings document ever carries it back: the page says only whether one is
@@ -57,8 +57,8 @@ type MetadataSettings struct {
 	// ComicVine is available for Comics libraries only while the owner's free API key can be opened.
 	ComicVineCredentialConfigured bool `json:"comicvineCredentialConfigured"`
 	ComicVineCredentialUnreadable bool `json:"comicvineCredentialUnreadable,omitempty"`
-	// The owner's OpenSubtitles API key and account, which subtitle search needs (definition
-	// area 7, rule 67): whether a key and a password are saved, and the account's username.
+	// The owner's OpenSubtitles API key and account, required for subtitle search: whether a
+	// key and a password are saved, and the account's username.
 	OpenSubtitlesKeyConfigured      bool   `json:"openSubtitlesKeyConfigured"`
 	OpenSubtitlesUsername           string `json:"openSubtitlesUsername"`
 	OpenSubtitlesPasswordConfigured bool   `json:"openSubtitlesPasswordConfigured"`

@@ -333,7 +333,7 @@ func (s *Server) startApproval(r *http.Request, purpose hosted.Purpose, returnUR
 }
 
 // ownerApproval starts the approval a change of owner on a Portico Accounts server needs: the
-// new owner gives it with their Portico Account (definition area 2 rule 32).
+// new owner confirms it with their Portico Account.
 func (s *Server) ownerApproval(r *http.Request, req OwnerApprovalRequest) (OwnerApproval, error) {
 	kind, err := s.signInKind(r.Context())
 	if err != nil {

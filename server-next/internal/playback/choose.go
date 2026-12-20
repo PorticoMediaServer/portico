@@ -218,7 +218,7 @@ type Ask struct {
 }
 
 // ceiling holds a quality at or below maxKbps, a Limited Library Channel's bitrate: no viewer of
-// that channel is sent more (definition area 11, rule 110). A higher limit comes down to it;
+// that channel is sent more than its configured ceiling. A higher limit comes down to it;
 // Automatic, the original or a fixed entry is planned as a limit at the cap. maxKbps is set only
 // by a Library Channel set to Limited bitrate, so no other play's quality is ever lowered here.
 func ceiling(q Quality, maxKbps int) Quality {

@@ -10,7 +10,7 @@ import (
 )
 
 // An assistant finds titles by name through the server's own search, as its key, so a key
-// acting as a limited profile does not find what that profile may not see (area 13 rule 34).
+// acting as a limited profile never finds titles that profile may not see.
 func TestAssistantFindsTitles(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

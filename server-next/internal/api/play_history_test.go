@@ -68,8 +68,8 @@ func TestPlayHistoryForTheOwnerAndAdministrators(t *testing.T) {
 		t.Fatalf("holding the administrator to music answered %d", code)
 	}
 	admin = signInAs(t, th.s, "ada", testPassword, 3).AccessToken
-	// They read every play, with the titles of the plays outside music withheld (the lead's ruling,
-	// 12 Nov, as Now playing withholds them); searching or filtering by library reveals none.
+	// Restricted admins read every play, with titles outside their allowed libraries withheld
+	// (matching Now playing); searching or filtering by library reveals none.
 	var held Page[PlayEntry]
 	call(t, th.s, "GET", "/v1/admin/play-history", admin, nil, &held)
 	if len(held.Items) != 2 {
@@ -99,9 +99,9 @@ func TestPlayHistoryForTheOwnerAndAdministrators(t *testing.T) {
 	}
 }
 
-// The owner's Play history lists every play (console rule 16), with how long was watched, and
-// plays made under "Pause history" (rule 18); a profile's own History lists only finished plays
-// (personal state rule 18). A finished play is listed once, and a playing that never played a
+// The owner's Play history lists every play, with watch duration and plays made under
+// "Pause history"; a profile's own History lists only finished plays. A finished play is
+// listed once, and a session that never played a
 // second leaves nothing.
 func TestEveryPlayIsInPlayHistoryAndOnlyFinishedOnesInHistory(t *testing.T) {
 	t.Parallel()

@@ -53,7 +53,7 @@ func execShim(spec shimSpec, inner []string) error {
 	default:
 		// A viewer's conversion yields to the server itself: with the processor full of
 		// conversions, pages, sign-ins and played-as-is files must not wait behind them.
-		// The server needs little, so a conversion loses almost nothing (load proof, 18 Nov).
+		// The server uses minimal CPU, so lowering converter priority costs transcodes almost nothing.
 		// A nice level only weighs threads against each other, and ten conversions have many
 		// threads to the server's few, so the gap must be wide: at 4, ten software
 		// conversions still left Home 15 s on a full 4-processor machine.

@@ -149,7 +149,7 @@ func TestTheEditorShowsTheSortTitleAsTyped(t *testing.T) {
 	}
 }
 
-// "Use it" (definition area 4, rule 23): beside a field a person edited, the editor offers the
+// "Use it": beside a field a person edited, the editor offers the
 // provider's value, kept through a refresh, and taking it puts the provider's value back now,
 // unlocked and the provider's again.
 func TestTheEditorOffersTheProvidersValueBesideAnEditedField(t *testing.T) {
@@ -181,7 +181,7 @@ func TestTheEditorOffersTheProvidersValueBesideAnEditedField(t *testing.T) {
 	sh.patch(heat, doc.Revision, MetadataPatch{UseProvider: []string{"tagline"}}, nil, 400)
 }
 
-// A film's own Metadata language (definition area 4, rule 19) is the language its details are
+// A film's own Metadata language is the language its details are
 // fetched in instead of its library's; clearing it goes back to the library's.
 func TestAFilmsOwnMetadataLanguage(t *testing.T) {
 	t.Parallel()

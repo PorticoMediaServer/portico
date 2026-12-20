@@ -239,7 +239,7 @@ func TestPicturesFillInAfterTheDetails(t *testing.T) {
 }
 
 // Re-fetch chosen downloads the provider's picture in use again, keeping it chosen; a picture
-// that is not the provider's has nothing to fetch again (definition area 4, section 3).
+// that is not the provider's has nothing to fetch again.
 func TestRefetchChosenDownloadsTheProvidersPictureAgain(t *testing.T) {
 	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")

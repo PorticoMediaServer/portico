@@ -33,7 +33,7 @@ import (
 // again as the target is dialed.
 //
 // A NAS at a home address the owner typed is an ordinary source: nothing about home addresses
-// is refused. What someone who controls a source's DNS can still do is in DEFERRED.md under B-44.
+// is refused. DNS-rebinding edge cases on owner-configured sources remain a known tradeoff.
 
 // ErrAddressRefused says a source's address, or the address its name resolves to, is
 // link-local.

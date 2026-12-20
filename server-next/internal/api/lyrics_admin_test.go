@@ -187,7 +187,7 @@ func TestNewSongsGetLyricsWhenTheLookupAfterAScanFails(t *testing.T) {
 
 // The server asks MusicBrainz about a music library's albums and LRCLIB about its songs'
 // lyrics, neither needing a key: a new server's music library is looked up after its scans, as
-// a film library is at TMDB (definition area 4, rules 2, 8 and 64).
+// a film library is at TMDB.
 func TestMusicLibrariesAskMusicBrainzAndLRCLIB(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

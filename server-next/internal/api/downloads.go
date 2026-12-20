@@ -545,7 +545,7 @@ func (s *Server) dropDownloadTitle(r *http.Request, _ None) (None, error) {
 }
 
 // receivedDownloadTitle is the device saying it has a title's whole file: the copy the server
-// made for it goes once no other download waits for it (area 9 rule 24). Saying it again, or
+// made for it is deleted once no other download waits for it. Saying it again, or
 // for an original, is no change.
 func (s *Server) receivedDownloadTitle(r *http.Request, _ None) (None, error) {
 	v, device, err := s.downloadCaller(r)

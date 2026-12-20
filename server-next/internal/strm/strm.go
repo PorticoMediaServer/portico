@@ -1,6 +1,6 @@
 // Package strm reads what a `.strm` file names, for a library the owner switched `.strm`
 // files on for. The server, not the app, fetches the target, on the home network or the
-// internet (Justin, 18 Nov 2026); only this reader fetches it, and decoders receive bytes
+// internet; only this server-side reader fetches it, and decoders receive bytes
 // through inputbridge, never these URLs. Apps are never given the address.
 package strm
 

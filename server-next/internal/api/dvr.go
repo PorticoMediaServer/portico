@@ -234,8 +234,8 @@ func (s *Server) ownProfiles(r *http.Request) (map[int64]bool, error) {
 	return own, err
 }
 
-// withClash marks a booking that loses a tuner with how many tuners there are and what holds
-// them (rule 42), naming only the account's own recordings (area 7 rule 38) and of those only
+// withClash marks a booking that loses a tuner with the tuner count and what holds them,
+// naming only the account's own recordings and of those only
 // the ones within this profile's rating limit.
 func (s *Server) withClash(lv db.LiveViewer, out DvrRecording, clashes map[int64]dvr.Clash, id int64, own map[int64]bool) DvrRecording {
 	clash, ok := clashes[id]
@@ -763,7 +763,7 @@ func (s *Server) stopPlaying(ctx context.Context, itemID int64) {
 	}
 }
 
-// Start early is at most half an hour and finish late at most an hour (Justin, 18 Nov). More
+// Start early is capped at 30 minutes and finish late at 60 minutes. More
 // would record the programmes that follow, which nobody checked the profile may see, and hold
 // a tuner through other people's recordings.
 const (

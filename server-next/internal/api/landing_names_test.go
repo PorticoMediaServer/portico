@@ -10,7 +10,7 @@ import (
 // Reading rule 17 (design/definition/10-reading.md): a book in progress is in the library's
 // "Continue reading" row. A comics library is a reading library too: its landing must not say
 // "Continue Watching" over comics, nor draw them as landscape video cards. An audiobooks
-// library's row is "Continue Listening" (the lead's ruling, 11 Nov).
+// library's row is "Continue Listening".
 func TestAReadingLibrarysLandingSaysContinueReading(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

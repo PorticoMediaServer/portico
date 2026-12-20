@@ -64,7 +64,7 @@ def main():
                            and t.get('minRuntimeVersion', 0) <= packed <= t.get('maxRuntimeVersion', 0xffffffff))
     else:
         device_type = next(t['identifier'] for t in types if t['name'] == ('Apple TV 4K (3rd generation)' if args.tvos else 'iPhone 15'))
-    device = command('create', 'Portico P2-55 bridge', device_type, runtime['identifier'])
+    device = command('create', 'Portico bridge simulator', device_type, runtime['identifier'])
     process = None
     log_path = args.output / 'bridge-console.log'
     try:

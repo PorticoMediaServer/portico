@@ -1,6 +1,6 @@
 // Package musicanalysis reads each song of a music library with Portico's sound model, for
-// Mixes and radio by sound (area 7 rule 58). It is heavy background work: it runs only in the
-// owner's hours for it (area 12 rule 41), its decoding and its model run as background
+// sonic mixes and audio-similarity radio. It is heavy background work: it runs only during the
+// owner's configured heavy-work hours, its decoding and model run as background
 // processes that give way to playback, and it writes in small Background batches behind
 // people's own writes. A server without the model installed does none of it.
 package musicanalysis

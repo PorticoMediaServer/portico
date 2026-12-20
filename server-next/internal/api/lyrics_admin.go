@@ -11,11 +11,11 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/fetch"
 )
 
-// A song's lyrics, set by the owner and administrators (definition 04, rule 64): pasted
+// A song's lyrics, set by the owner and administrators: pasted
 // lyrics are what everyone sees and no fetch replaces them; Fetch lyrics asks LRCLIB for one
 // song, in any library. Fetching for a whole library is the fetch_lyrics job.
 
-// lyricsCredit names LRCLIB where its lyrics are shown (definition 04, rule 67).
+// lyricsCredit attributes LRCLIB wherever its lyrics are displayed.
 const lyricsCredit = "Lyrics provided by LRCLIB"
 
 // LyricsPaste is lyrics the owner pastes for a song: plain text, or LRC with [mm:ss.xx] times.

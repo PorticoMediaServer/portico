@@ -567,7 +567,7 @@ func (s *Service) sampleLocked(sess *session, positionMs, playedMs int64, now ti
 
 // countLocked counts a play, and who played it, in the day's totals at the moment Play history
 // lists it: once it has played a second, or when a save finds it finished. A start that never
-// plays is in neither, so the Dashboard's plays and Play history agree (W2 F11, 16 Nov).
+// plays is recorded in neither, keeping Dashboard play totals and Play history consistent.
 func (s *Service) countLocked(sess *session) {
 	if s.totals == nil || sess.counted {
 		return

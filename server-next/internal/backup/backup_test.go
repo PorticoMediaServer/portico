@@ -612,7 +612,7 @@ func TestAScheduledBackupCutOffByAStopIsMadeAfterTheRestart(t *testing.T) {
 	}
 }
 
-// Console rule 55: a scheduled backup that fails is tried again for 4 hours, and only then is
+// A scheduled backup that fails is retried for 4 hours, and only then is
 // the owner told. The alert ends when a scheduled backup succeeds. A server that has no
 // scheduled backup though one was due since it was set up makes it soon after it starts; a
 // server nobody has set up yet has missed none.

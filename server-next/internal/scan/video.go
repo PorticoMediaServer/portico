@@ -521,8 +521,8 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 		if ep.date != "" {
 			name = ep.date
 		}
-		// The name in the file's own name, until a provider gives one (definition area 3,
-		// rule 31; area 4, rule 6): in a library on AniList, which names no episodes, or
+		// Use the episode name parsed from the filename until a metadata provider supplies one:
+		// in a library using AniList (which does not name episodes) or
 		// local only, it is the only name there is.
 		if titles := lead.reading.EpisodeTitles; len(ep.numbers) == 1 && len(titles) > 0 {
 			name = titles[0].Value

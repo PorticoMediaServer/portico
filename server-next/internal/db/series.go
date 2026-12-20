@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Automatic collections (definition 04, rule 56). In a library with "Group films from the same
+// Automatic collections. In a library with "Group films from the same
 // series" on, which it is unless the owner turns it off, a collection appears once two films
 // of one series are there, named without "Collection", and later films join it.
 //

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Reset recommendations (area 6 rule 22) forgets the profile's taste: what its recommendations
+// Reset recommendations clears only the profile's learned taste signals (what its recommendations
 // learn from. History, ratings and lists stay, and so do its watched marks, resume points,
 // favourites and Not interested marks: nothing is removed. The profile's taste is read from
 // its plays and favourites (chooseMoodRows), so it is forgotten by reading only those made

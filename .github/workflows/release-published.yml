@@ -1,6 +1,6 @@
 name: Release published
 
-# Runs when Justin publishes a draft made by release.yml. It verifies the
+# Runs when a maintainer publishes a draft made by release.yml. It verifies the
 # Ed25519-signed release-manifest.sig against trust/release-public-key.bin on
 # main before writing build-provenance attestations (public, in the Sigstore
 # log) or pushing the container image the draft carries (an OCI archive) to

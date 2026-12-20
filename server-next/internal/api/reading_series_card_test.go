@@ -19,8 +19,8 @@ func TestAReadingSeriesNamesItsPublication(t *testing.T) {
 	magazine(t, filepath.Join(b.books, "Monthly", "November.epub"), "Monthly November", "2026-11-03")
 	for _, day := range []string{"2026-11-01", "2026-11-02"} {
 		newspaperIssue(t, filepath.Join(b.books, "Gazette", day+".epub"), "Gazette "+day, day)
-		// A comic library's run the scan files as newspapers still opens as a reading series: periodicals
-		// live only in book libraries (G6, 22 Oct: "magazines and newspapers go in Books").
+		// A comic library's run tagged as newspapers still opens as a reading series: periodicals
+		// (magazines and newspapers) are classified as periodicals only inside Book libraries.
 		zipFile(t, filepath.Join(b.comics, "Daily", "Daily "+day+".cbz"), [2]string{"p1.png", pngPicture(t, 64, 96)},
 			[2]string{"ComicInfo.xml", `<ComicInfo><Format>Newspaper</Format></ComicInfo>`})
 	}

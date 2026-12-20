@@ -517,7 +517,7 @@ func (c *counting) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// A copy the server makes for a download is temporary (area 9 rule 24, Justin 16 Nov). It goes
+// Every prepared download copy is temporary. It is deleted
 // once no download's title waits for it, every device that asked having said it has the file,
 // or once it has been ready for copyLife and was not fetched in the last copyFetched. A
 // download that still waited for it then reads as expired, with Try again.

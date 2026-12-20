@@ -1,5 +1,5 @@
-//! mpv in its own window, for the presentations the server plans for mpv (playback rule 15 as
-//! ruled 18 Nov: only where it saves converting or a burn). mpv draws HDR and passes surround
+//! mpv in its own window, for presentations the server plans for mpv (only where using mpv
+//! avoids transcoding or subtitle burn-in). mpv draws HDR and passes surround
 //! through itself, which a picture inside the page cannot. The app starts mpv when first needed,
 //! idle, and drives it over mpv's JSON IPC, one request at a time.
 use serde::Serialize;

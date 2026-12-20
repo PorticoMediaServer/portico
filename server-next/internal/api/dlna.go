@@ -46,8 +46,8 @@ func (s *Server) dlnaRoutes() {
 	s.dlna = &dlna.Server{DB: s.db, Log: s.log, ServerID: func() string { return s.id }, Version: s.version, Home: s.dlnaHome,
 		// From home by the server's own rule, and never from this machine's loopback, where a
 		// proxy on the same machine that passes on no visitor's address would make the whole
-		// internet look like this machine. A proxy the owner listed that passes on no address is
-		// served (the owner's ruling, 11 November), and noted as the network settings note it, so
+		// internet look like this machine. A configured proxy that passes on no forwarded address is
+		// still served and noted in the network settings warning so
 		// the remote-access settings name it in their warning for a day after.
 		FromHome: func(r *http.Request) bool {
 			n := s.networks()

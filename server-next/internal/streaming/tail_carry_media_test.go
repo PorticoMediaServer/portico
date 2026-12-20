@@ -88,8 +88,8 @@ func (r *mediaRig) playedEnds(grant string) map[string]float64 {
 // A converted title plays to its last sample, whatever its length: one whose last moments
 // fall under a second past a six-second mark (that tail is carried in the slot before it)
 // and one whose last slot is long. Measured from the segments the stream lists, against the
-// source. Playback rule 13 keeps the original picture and sound where the device plays them;
-// a title that stops short loses its end.
+// source. Direct Play / Copy Remux preserves the original streams when the device supports
+// them, and a converted stream must still carry all samples through to the end.
 func TestAConvertedFilmPlaysToItsLastSample(t *testing.T) {
 	for _, length := range []string{"12.4", "15.5"} {
 		for _, fragmented := range []bool{true, false} {
