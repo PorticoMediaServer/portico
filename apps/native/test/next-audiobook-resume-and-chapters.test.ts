@@ -211,7 +211,6 @@ test('BUG-041: resuming an audiobook from BookPage (entry.kind === "book") start
     subscribeSettings: () => () => {},
     requestId: () => `req_${++reqId}`,
     transport,
-    engines: {initial: 'native', transport: () => transport, choose: () => 'native'},
     engineFeatures: () => ({airPlayVideo: false, subtitleRendering: 'native'} as any),
     capabilitiesReady: async () => {},
     disposeCapabilities: () => {},

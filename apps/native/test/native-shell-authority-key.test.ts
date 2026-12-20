@@ -120,7 +120,6 @@ test('H-11: playback runtime and both native factories key on privacyFence ?? vi
     subscribeSettings: () => () => {},
     requestId: () => 'req_1',
     transport: {acquire: async () => ({lease: 'l1', instanceId: 'i1'}), command: async () => {}, release: async () => {}, subscribe: () => () => {}},
-    engines: {initial: 'native', transport: () => ({acquire: async () => ({lease: 'l1', instanceId: 'i1'}), command: async () => {}, release: async () => {}, subscribe: () => () => {}}), choose: () => 'native'},
     engineFeatures: () => ({airPlayVideo: false, subtitleRendering: 'native'} as any),
     capabilitiesReady: async () => {},
     disposeCapabilities: () => {},

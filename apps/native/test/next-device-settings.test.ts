@@ -39,7 +39,7 @@ test('concurrent native transactions merge only their actual playback keys and e
   assert.equal(f.source.read('disablePassthrough'), true); assert.equal(f.source.read('disableHdr'), true);
   const count = state.saves;
   for (const id of ['cardSize', 'playbackMethod', 'layout', 'reduceMotion', 'textSize', 'playerEngine'] as const) {
-    assert.equal(f.source.read(id), undefined); await assert.rejects(f.source.write(id, 'medium'), {code: 'unsupported'});
+    assert.equal(f.source.read(id as never), undefined); await assert.rejects(f.source.write(id as never, 'medium' as never), {code: 'unsupported'});
   }
   await assert.rejects(f.source.write('forceStereo', 'true'));
   assert.equal(state.saves, count); assert.deepEqual(JSON.parse(state.raw!).serverCache, {preserved: true});

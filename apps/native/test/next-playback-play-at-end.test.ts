@@ -97,7 +97,6 @@ function playbackHarness() {
     subscribeSettings: () => () => {},
     requestId: () => `req_${++reqId}`,
     transport,
-    engines: {initial: 'native', transport: () => transport, choose: () => 'native'},
     engineFeatures: () => ({airPlayVideo: false, subtitleRendering: 'native'} as any),
     capabilitiesReady: async () => {},
     disposeCapabilities: () => {},
