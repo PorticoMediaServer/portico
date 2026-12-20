@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PlaybackService} from '../src/index.ts';
-import {V1PlaybackApi} from '../src/playback-v1/legacy-bridge.ts';
+import {createControllerTransport} from './helpers/v1-controller-transport.ts';
 import {V1QueuePlayer} from '../src/playback-v1/v1-queue-player.ts';
 import {parseWebVtt} from '../src/playback-v1/webvtt.ts';
 import {ContractError} from '../src/playback-v1/types.ts';
@@ -64,13 +64,13 @@ test('BUG-085: fresh beginQueueIntent retires a failed predecessor so Home Conti
       throw new Error(`Unexpected request: ${method} ${path}`);
     },
   };
-  const api = new V1PlaybackApi(http);
+  const api = createControllerTransport(http);
   const playback = new PlaybackService(api, () => 'device-req');
   const player = new V1QueuePlayer({
     http, api, playback,
     viewer: {serverId: 'srv', authority: 'local', accountId: 'acc', profileId: 'prof'},
   });
-  t.after(() => { player.dispose(); playback.leave(); });
+  t.after(() => { player.dispose(); playback.leave(); api.dispose(); });
   player.connect();
 
   // First start succeeds, then fails on the engine (landing on "Playback stopped at 0:00").
@@ -96,13 +96,13 @@ test('BUG-085: propagateError does not throw spurious ContractError when an alre
       throw new Error(`Unexpected request: ${method} ${path}`);
     },
   };
-  const api = new V1PlaybackApi(http);
+  const api = createControllerTransport(http);
   const playback = new PlaybackService(api, () => 'device-req');
   const player = new V1QueuePlayer({
     http, api, playback,
     viewer: {serverId: 'srv', authority: 'local', accountId: 'acc', profileId: 'prof'},
   });
-  t.after(() => { player.dispose(); playback.leave(); });
+  t.after(() => { player.dispose(); playback.leave(); api.dispose(); });
   player.connect();
 
   // Simulate the native engine immediately failing the adopted session as soon as it is installed.
@@ -134,13 +134,13 @@ test('BUG-085: propagateError still throws ContractError when session adoption g
       throw new Error(`Unexpected request: ${method} ${path}`);
     },
   };
-  const api = new V1PlaybackApi(http);
+  const api = createControllerTransport(http);
   const playback = new PlaybackService(api, () => 'device-req');
   const player = new V1QueuePlayer({
     http, api, playback,
     viewer: {serverId: 'srv', authority: 'local', accountId: 'acc', profileId: 'prof'},
   });
-  t.after(() => { player.dispose(); playback.leave(); });
+  t.after(() => { player.dispose(); playback.leave(); api.dispose(); });
   player.connect();
 
   await assert.rejects(

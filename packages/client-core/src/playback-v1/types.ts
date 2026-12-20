@@ -1,4 +1,5 @@
-import type {ListAdminSessionsResponse, StartPlaybackSessionRequest} from '../../../contracts/src/types.ts';
+import type {HomeRowSource, SessionEnd as ApiSessionEnd} from '../../../contracts/src/next/api.ts';
+import type {DashboardSessionsPage} from '../admin/activity-summary/types.ts';
 import {parseDashboardSessionFacts} from '../admin/activity-summary/parser.ts';
 import type {BrowseNode, BrowseSortSelection} from '../browse.ts';
 import {validateSubtitleDelivery} from '../subtitles.ts';
@@ -28,7 +29,7 @@ export function id(v: unknown, what: string): string { if (typeof v !== 'string'
 const optId = (v: unknown, what: string) => (v === undefined ? undefined : id(v, what));
 export function revision(v: unknown, what = 'revision'): string { if (typeof v !== 'string' || !v || v.length > 256) throw new ContractError(what); return v; }
 /** Public identity of one measured title inside its separately named physical version. */
-export type DiscTitleRef = Readonly<NonNullable<StartPlaybackSessionRequest['discTitle']>>;
+export type DiscTitleRef = Readonly<{id: string; revision: string}>;
 export function parseDiscTitleRef(value: unknown): DiscTitleRef | undefined {
   if (value === undefined) return undefined;
   if (!obj(value) || typeof value.id !== 'string' || !/^[a-f0-9]{64}$/.test(value.id)
@@ -88,9 +89,8 @@ export type PlaybackOptions = Readonly<{
   /** The quality menu for the preferred (or previewed) version: the original, automatic, then the ladder steps no taller than its picture. */
   qualities: readonly QualityOption[];
   /** What a start that names nothing would play: the version this device plays best, the audio
-   * track (`reason`: `profile_language` or `default`; the viewer's Settings decide, never an earlier
-   * playback) and the saved quality for this network. */
-  preferred?: Readonly<{versionId: string; audioId?: string; reason: string; quality: QualityInForce}>;
+   * and subtitle tracks chosen from the viewer's Settings, and the saved quality for this network. */
+  preferred?: Readonly<{versionId: string; audioId?: string; subtitleId?: string; quality: QualityInForce}>;
   plan?: PlaybackPlan;
 }>;
 
@@ -147,11 +147,14 @@ export function parseOptions(v: unknown): PlaybackOptions {
       sizeBytes: optNum(x.sizeBytes), durationMs: num(x.durationMs), bitrateKbps: optNum(x.bitrateKbps),
       parts: Object.freeze(arr(x.parts).filter(obj).map(p => Object.freeze({id: id(p.id, 'part id'), index: num(p.index), durationMs: num(p.durationMs), sizeBytes: optNum(p.sizeBytes)}))),
       video: Object.freeze(arr(x.video).filter(obj).map(s => Object.freeze({...videoSourceFacts(s), id: id(s.id, 'video id'), codec: str(s.codec), profile: typeof s.profile === 'string' ? s.profile : undefined, ...(typeof s.interlaced === 'boolean' ? {interlaced: s.interlaced} : {}), ...(typeof s.hdr10Plus === 'boolean' ? {hdr10Plus: s.hdr10Plus} : {}), bitDepth: optNum(s.bitDepth), width: optNum(s.width), height: optNum(s.height), fps: optNum(s.fps), hdr: typeof s.hdr === 'string' ? s.hdr : undefined, bitrateKbps: optNum(s.bitrateKbps)}))),
-      audio: Object.freeze(arr(x.audio).filter(obj).map(s => Object.freeze({id: id(s.id, 'audio id'), codec: str(s.codec), ...(typeof s.profile === 'string' ? {profile: s.profile} : {}), channels: optNum(s.channels), layout: typeof s.layout === 'string' ? s.layout : undefined,
-        sampleRate: Number.isSafeInteger(s.sampleRate) && Number(s.sampleRate) > 0 ? s.sampleRate as number : undefined, bitDepth: Number.isSafeInteger(s.bitDepth) && Number(s.bitDepth) > 0 ? s.bitDepth as number : undefined,
-        variant: typeof s.variant === 'string' ? s.variant : undefined, objectAudio: typeof s.objectAudio === 'string' ? s.objectAudio : undefined, dtsx: typeof s.dtsx === 'boolean' ? s.dtsx : undefined,
-        atmos: bool(s.atmos), language: typeof s.language === 'string' ? s.language : undefined, title: typeof s.title === 'string' ? s.title : undefined, default: bool(s.default), commentary: bool(s.commentary), visualImpaired: bool(s.visualImpaired)}))),
-      subtitles: Object.freeze(arr(x.subtitles).filter(obj).map(s => Object.freeze({id: id(s.id, 'subtitle id'), format: str(s.format), source: oneOf(s.source, ['embedded', 'sidecar', 'downloaded'] as const, 'other' as never), language: typeof s.language === 'string' ? s.language : undefined, title: typeof s.title === 'string' ? s.title : undefined, forced: bool(s.forced), sdh: bool(s.sdh), default: bool(s.default), ...(s.deliveries===undefined?{}:{deliveries:Object.freeze(arr(s.deliveries).map(validateSubtitleDelivery))})}))),
+      audio: Object.freeze(arr(x.audio).filter(obj).map(s => {
+        const objectAudio = typeof s.objectAudio === 'string' ? s.objectAudio : undefined;
+        return Object.freeze({id: id(s.id, 'audio id'), codec: str(s.codec), ...(typeof s.profile === 'string' ? {profile: s.profile} : {}), channels: optNum(s.channels), layout: typeof s.layout === 'string' ? s.layout : undefined,
+          sampleRate: Number.isSafeInteger(s.sampleRate) && Number(s.sampleRate) > 0 ? s.sampleRate as number : undefined, bitDepth: Number.isSafeInteger(s.bitDepth) && Number(s.bitDepth) > 0 ? s.bitDepth as number : undefined,
+          variant: typeof s.variant === 'string' ? s.variant : undefined, objectAudio, dtsx: typeof s.dtsx === 'boolean' ? s.dtsx : undefined,
+          atmos: objectAudio === 'atmos' || bool(s.atmos), language: typeof s.language === 'string' ? s.language : undefined, title: typeof s.title === 'string' ? s.title : undefined, default: bool(s.default), commentary: bool(s.commentary), visualImpaired: bool(s.visualImpaired)});
+      })),
+      subtitles: Object.freeze(arr(x.subtitles).filter(obj).map(s => Object.freeze({id: id(s.id, 'subtitle id'), format: str(s.format), source: oneOf(s.source, ['embedded', 'sidecar', 'downloaded'] as const, 'other' as never), language: typeof s.language === 'string' ? s.language : undefined, title: typeof s.title === 'string' ? s.title : undefined, forced: bool(s.forced), sdh: bool(s.sdh), default: bool(s.default), ...(s.deliveries===undefined?{}:{deliveries:Object.freeze(arr(s.deliveries).map(validateSubtitleDelivery).filter((d): d is import('../subtitles.ts').SubtitleDelivery => d !== undefined))})}))),
     });
   });
   const plan = obj(v.plan) ? Object.freeze({
@@ -169,7 +172,7 @@ export function parseOptions(v: unknown): PlaybackOptions {
     chapters: Object.freeze(arr(v.chapters).filter(obj).map(c => Object.freeze({startMs: num(c.startMs), title: str(c.title), thumbnail: typeof c.thumbnail === 'string' ? c.thumbnail : undefined}))),
     markers: Object.freeze(arr(v.markers).filter(obj).map(m => Object.freeze({id: str(m.id), type: oneOf(m.type, ['intro', 'recap', 'credits', 'outro', 'preview', 'commercial'] as const, 'other' as never), startMs: num(m.startMs), endMs: num(m.endMs), confidence: oneOf(m.confidence, ['detected', 'manual', 'embedded'] as const, 'other' as never), automaticSafe: bool(m.automaticSafe)}))),
     qualities: Object.freeze(arr(v.qualities).filter(obj).filter(q => q.mode === 'original' || q.mode === 'cd-quality' || q.mode === 'automatic' || q.mode === 'limit' && typeof q.maxAudioBitrateKbps === 'number' && Number.isFinite(q.maxAudioBitrateKbps) && q.maxAudioBitrateKbps > 0 || q.mode === 'fixed' && typeof q.id === 'string').map(q => Object.freeze({mode: q.mode as 'original' | 'cd-quality' | 'automatic' | 'fixed' | 'limit', ...(typeof q.id === 'string' && q.id ? {id: q.id as QualityOption['id']} : {}), sameAsOriginal: q.sameAsOriginal === true, applicable: q.applicable !== false, dataGBPerHour: optNum(q.dataGBPerHour), maxHeight: optNum(q.maxHeight), maxVideoBitrateKbps: optNum(q.maxVideoBitrateKbps), maxAudioBitrateKbps: optNum(q.maxAudioBitrateKbps)}))),
-    preferred: obj(v.preferred) ? Object.freeze({versionId: id(v.preferred.versionId, 'preferred version'), audioId: optId(v.preferred.audioId, 'preferred audio'), reason: str(v.preferred.reason), quality: parseQuality(v.preferred.quality)}) : undefined,
+    preferred: obj(v.preferred) ? Object.freeze({versionId: id(v.preferred.versionId, 'preferred version'), audioId: optId(v.preferred.audioId, 'preferred audio'), subtitleId: optId(v.preferred.subtitleId, 'preferred subtitle'), quality: parseQuality(v.preferred.quality)}) : undefined,
     plan,
   });
 }
@@ -232,12 +235,16 @@ export type Session = Readonly<{
 }>;
 
 /** Why the server ended a session, and what the viewer is told. */
-export type SessionEnd = Readonly<{reason: string; message?: string}>;
+export type SessionEnd = Readonly<ApiSessionEnd>;
 
 /** A server end from a `session.updated` payload or a session's `end`; undefined if it has none. */
 export function parseSessionEnd(v: unknown): SessionEnd | undefined {
   if (!obj(v) || typeof v.reason !== 'string' || v.reason === '') return undefined;
-  return Object.freeze({reason: v.reason, message: typeof v.message === 'string' && v.message !== '' ? v.message : undefined});
+  return Object.freeze({
+    reason: v.reason,
+    ...(typeof v.code === 'string' && v.code !== '' ? {code: v.code} : {}),
+    message: typeof v.message === 'string' && v.message !== '' ? v.message : undefined,
+  });
 }
 
 function decision(v: unknown): Decision | undefined {
@@ -315,7 +322,7 @@ export type QueueBrowseSelector = Readonly<{selectionRevision?: string; selectio
 export type Selector =
   | Readonly<{container: Readonly<{kind: string; id: string}>}>
   | Readonly<{query: QueueBrowseSelector}>
-  | Readonly<{homeRow: Readonly<import('../../../contracts/src/next/api.ts').HomeRowSource>}>
+  | Readonly<{homeRow: Readonly<HomeRowSource>}>
   | Readonly<{saved: Readonly<{id: string}>}>
   | Readonly<{items: Readonly<{ids: readonly string[]}>}>
   | Readonly<{journey: Readonly<{from: string; to: string; length: number}>}>
@@ -459,7 +466,7 @@ export function parseDevice(v: unknown): ControllableDevice {
 // ── Admin Now Playing (spec §14) ────────────────────────────────────
 export type AdminSession = Readonly<{
  app?:string;platform?:string;address?:string;currentBitrateKbps?:number|null;rateWindowMs?:number;live?:boolean;
- media?:ListAdminSessionsResponse['items'][number]['media'];delivery?:ListAdminSessionsResponse['items'][number]['delivery'];item?:ListAdminSessionsResponse['items'][number]['item'];
+ media?:DashboardSessionsPage['items'][number]['media'];delivery?:DashboardSessionsPage['items'][number]['delivery'];item?:DashboardSessionsPage['items'][number]['item'];
 
   id: string; user: string; profile: string; device: string; itemId?: string; title: string; kind: SessionKind; state: string; positionMs: number;
   image?: string;

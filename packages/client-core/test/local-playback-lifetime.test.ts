@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PlaybackService,type PlaybackSession,type PlaybackOptions} from '../src/index.ts';
 import {serviceText} from '../src/presentation/service-text.ts';
 import {FakePlaybackServer,fakeHttp} from '../src/playback-v1/testing/fake-server.ts';
-import {V1PlaybackApi} from '../src/playback-v1/legacy-bridge.ts';
+import {createControllerTransport} from './helpers/v1-controller-transport.ts';
 import {V1QueuePlayer} from '../src/playback-v1/v1-queue-player.ts';
 import type {V1Request} from '../src/playback-v1/http.ts';
 import type {PlaybackApi,PlaybackJournalEntry} from '../src/index.ts';
@@ -183,7 +183,7 @@ function acknowledge(s:PlaybackService){const p=s.getSnapshot();s.ready(p.intent
 test('real V1 transport never receives local cleanup, progress or marker identities',async()=>{
  const server=new FakePlaybackServer(),inner=fakeHttp(server),requests:V1Request[]=[];
  const http={send:async(request:V1Request)=>{requests.push(request);return inner.send(request);}};
- const api=new V1PlaybackApi(http,{timers:{setTimer:()=>0,clearTimer:()=>{}},key:()=> 'custody-key'});
+ const api=createControllerTransport(http,{timers:{setTimer:()=>0,clearTimer:()=>{}},key:()=> 'custody-key'});
  const journal:PlaybackJournalEntry[][]=[];
  const playback=new PlaybackService(api,()=> 'request',{journal:{load:async()=>[],save:async rows=>{journal.push(structuredClone(rows));}}});
  const queue=new V1QueuePlayer({http,api,playback,viewer:{serverId:'server',authority:'local',accountId:'account',profileId:'profile'}});
@@ -195,7 +195,7 @@ test('real V1 transport never receives local cleanup, progress or marker identit
   playback.leave();await tick();await tick();
   assert.deepEqual(requests,[],'no local identity may reach any server session route');
   assert.ok(journal.length>0);assert.ok(journal.every(rows=>rows.length===0),'the server recovery journal cannot claim local ownership');
- }finally{queue.dispose();playback.leave();}
+ }finally{queue.dispose();playback.leave();api.dispose();}
 });
 
 test('explicit app-local custody receives progress and cleanup for the exact accepted resource',async()=>{

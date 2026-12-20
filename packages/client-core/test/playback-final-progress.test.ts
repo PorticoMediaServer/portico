@@ -5,7 +5,7 @@ import type {LocalSession} from '../src/index.ts';
 import type {OutboxEntry} from '../src/outbox.ts';
 import {outboxBody, maxEditAgeMs} from '../src/outbox-routes.ts';
 import {localV1Http} from '../src/playback-v1/local-http.ts';
-import {V1PlaybackApi} from '../src/playback-v1/legacy-bridge.ts';
+import {createControllerTransport} from './helpers/v1-controller-transport.ts';
 import {PlaybackSessionController, SessionsClient} from '../src/playback-v1/sessions.ts';
 import type {MediaPlayer, PlayerEvent} from '../src/playback-v1/port.ts';
 import {parseSession} from '../src/playback-v1/types.ts';
@@ -19,7 +19,7 @@ const settle = async () => {for (let n = 0; n < 20; n++) await new Promise(setIm
 
 // PB-01: an old offline stop must keep its observation age, so it cannot overwrite a newer device.
 // The same receipt must survive app restart, since the server may already have forgotten the session.
-for (const owner of ['controller', 'native bridge'] as const) test(`${owner} keeps the final receipt, position and played time through outbox restart`, async t => {
+for (const owner of ['controller', 'controller transport'] as const) test(`${owner} keeps the final receipt, position and played time through outbox restart`, async t => {
   let now = 1_000_000;
   t.mock.method(Date, 'now', () => now);
   const timers = {now: () => now, setTimer: () => 0, clearTimer: () => {}};
@@ -39,7 +39,7 @@ for (const owner of ['controller', 'native bridge'] as const) test(`${owner} kee
   api.setOutboxSession(viewer);
   let outbox = api.configureOutbox(store);
   const http = localV1Http(api);
-  let controller: PlaybackSessionController | undefined, bridge: V1PlaybackApi | undefined;
+  let controller: PlaybackSessionController | undefined, transport: ReturnType<typeof createControllerTransport> | undefined;
   try {
     let stopping: Promise<void>;
     if (owner === 'controller') {
@@ -55,28 +55,31 @@ for (const owner of ['controller', 'native bridge'] as const) test(`${owner} kee
       now += 2000;
       finishReport!(Response.json({error: {code: 'busy'}}, {status: 503}));
     } else {
-      bridge = new V1PlaybackApi(http, {timers, now: () => now});
+      transport = createControllerTransport(http, {timers, now: () => now});
       // Queue commit and session reads share this parser and adoption path.
-      bridge.adopt(parseSession({...session, kind: 'audio'}), 7_200);
-      await bridge.progressPlayback(session.id, {generation: 1, sequence: 1, positionSeconds: 600, state: 'playing'});
+      transport.adopt(parseSession({...session, kind: 'audio'}), 7_200);
+      await transport.progressPlayback(session.id, {generation: 1, sequence: 1, positionSeconds: 600, state: 'playing'});
       now += 3000;
-      stopping = bridge.stopPlayback(session.id);
+      stopping = transport.stopPlayback(session.id);
+      now += 2000;
+      finishReport!(Response.json({error: {code: 'busy'}}, {status: 503}));
     }
     await stopping;
-    const age = owner === 'controller' ? 5000 : 3000;
+    const age = 5000;
     const final = {progressToken: session.progressToken, positionMs: 600_000, madeAgoMs: age, playClockMs: 3000};
     assert.deepEqual(sent, [final]);
     assert.equal(kept.size, 1);
     assert.deepEqual([...kept.values()][0]!.body, final, 'the durable body retains the original receipt and observation');
     outbox.dispose();
     controller?.dispose();
+    transport?.dispose();
     now += 180_000; // Beyond the server's session lease, then restart the app's outbox.
     online = true;
     outbox = api.configureOutbox(store);
     await settle();
     assert.deepEqual(sent, [final, {...final, madeAgoMs: age + 180_000}]);
     assert.equal(kept.size, 0, '204 acknowledges the final observation even after the session is gone');
-  } finally {controller?.dispose(); bridge?.forget(session.id); outbox.dispose();}
+  } finally {controller?.dispose(); transport?.dispose(); outbox.dispose();}
 });
 
 test('outbox replay ages only receipt-bearing stops, without changing or repeatedly aging their stored body', () => {

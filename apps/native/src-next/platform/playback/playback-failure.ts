@@ -1,20 +1,47 @@
-type EngineFailure = 'decode_error' | 'source_not_supported';
-type FailureFact = {httpStatus?: unknown; networkError?: unknown; deliveryError?: unknown; engineCode?: unknown; hasPlayed?: unknown; uncertain?: unknown};
+import {CERTAIN_CODEC_FAILURE_CODES, classifyEngineFailure} from '../../../../../packages/client-core/src/failure-classifier';
+import type {PlayerFailureCode} from '../../../../../packages/client-core/src/client-profile';
 
-/** Native error wrapping differs, but HTTP delivery and startup recovery have one policy. */
-export function classifyPlaybackFailure(fact: FailureFact): {network: boolean; engine: EngineFailure | null} {
-  const status = fact.httpStatus;
-  if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599) {
-    return {network: status >= 500 || status === 408 || status === 429, engine: null};
-  }
-  if (fact.deliveryError === true) return {network: fact.networkError === true, engine: null};
-  if (fact.networkError === true) return {network: true, engine: null};
-  // A failure before anything has played is taken for an incompatibility, unless the runtime says
-  // its cause is uncertain (an interruption, a time-out, a transport that was reporting trouble):
-  // that is not the media's fault, and nothing is reported to the server for it.
-  const engine = fact.engineCode === 'decode_error' || fact.engineCode === 'source_not_supported' ? fact.engineCode :
-    fact.hasPlayed === false && fact.uncertain !== true ? 'source_not_supported' : null;
-  return {network: false, engine};
+type FailureFact = {
+  httpStatus?: unknown;
+  httpCode?: unknown;
+  networkError?: unknown;
+  deliveryError?: unknown;
+  engineCode?: unknown;
+  audioOnlyFailure?: unknown;
+  manifestError?: unknown;
+  hasPlayed?: unknown;
+  uncertain?: unknown;
+  errorDetail?: unknown;
+  detail?: unknown;
+};
+
+/** Native error wrapping differs, but HTTP delivery and startup recovery share one policy. */
+export function classifyPlaybackFailure(fact: FailureFact): {network: boolean; engine: PlayerFailureCode | null} {
+  const result = classifyEngineFailure({
+    httpStatus: fact.httpStatus,
+    httpCode: fact.httpCode,
+    networkError: fact.networkError,
+    deliveryError: fact.deliveryError,
+    engineCode: fact.engineCode,
+    audioOnlyFailure: fact.audioOnlyFailure,
+    manifestError: fact.manifestError,
+    hasPlayed: fact.hasPlayed,
+    uncertain: fact.uncertain !== true ? false : true,
+    detail: fact.errorDetail ?? fact.detail,
+    allowGenericEngineCode: false,
+    startupFallbackCode: 'source_not_supported',
+  });
+  return {network: result.network, engine: result.engine};
+}
+
+/** True when a media failure fact represents HTTP 410 `stream_replaced` (superseded generation). */
+export function isStreamReplacedFailure(fact: FailureFact): boolean {
+  return classifyEngineFailure({
+    httpStatus: fact.httpStatus,
+    httpCode: fact.httpCode,
+    engineCode: fact.engineCode,
+    detail: fact.errorDetail ?? fact.detail,
+  }).streamReplaced;
 }
 
 /** E-mobile-27: a media failure at the natural end (within a second of a known duration) is the
@@ -30,7 +57,7 @@ export function atNaturalEnd(position: unknown, duration: unknown): boolean {
 export type NativePlaybackFailureReason = 'connection' | 'stream-ended' | 'unsupported';
 export function playbackFailureReason(fact: FailureFact): NativePlaybackFailureReason | undefined {
   const failure = classifyPlaybackFailure(fact);
-  if (failure.engine) return 'unsupported';
+  if (failure.engine && CERTAIN_CODEC_FAILURE_CODES.has(failure.engine)) return 'unsupported';
   if (failure.network) return 'connection';
   // The server answered but would not go on (a 4xx, an ended lease, a stream it no longer has).
   const status = fact.httpStatus;

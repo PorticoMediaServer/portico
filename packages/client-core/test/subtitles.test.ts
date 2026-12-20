@@ -5,9 +5,10 @@ import {validateSubtitleDocument, validateSubtitleDelivery, readSubtitleDocument
 
 test('original delivery contracts retain grant paths, companion files and skipped cue facts',()=>{
  const base='/v1/media/subtitles/grant/sub/1';
- assert.equal(validateSubtitleDelivery({format:'ass',url:base+'/original.ssa',fontsUrl:base+'/fonts'}).fontsUrl,base+'/fonts');
- assert.equal(validateSubtitleDelivery({format:'vobsub',url:base+'/original.idx',companionUrl:base+'/original.sub'}).companionUrl,base+'/original.sub');
- for(const url of ['https://origin.invalid/sub.ass',base+'/../../private',base+'/original.exe'])assert.throws(()=>validateSubtitleDelivery({format:'ass',url}));
+ assert.equal(validateSubtitleDelivery({format:'ass',url:base+'/original.ssa',fontsUrl:base+'/fonts'})?.fontsUrl,base+'/fonts');
+ assert.equal(validateSubtitleDelivery({format:'vobsub',url:base+'/original.idx',companionUrl:base+'/original.sub'})?.companionUrl,base+'/original.sub');
+ for(const url of ['https://origin.invalid/sub.ass',base+'/../../private',base+'/original.exe'])assert.equal(validateSubtitleDelivery({format:'ass',url}),undefined);
+ assert.equal(validateSubtitleDelivery({format:'ttml',url:base+'/original.ass'}),undefined);
  const envelope={version:1,timeDomain:'source-relative',cues:[{startUs:'0',endUs:'1',text:'{LAUGHS}'}],skippedCues:2};
  const doc=validateSubtitleDocument(envelope);assert.equal(doc.skippedCues,2);assert.equal(doc.cues[0].text,'{LAUGHS}');
  assert.throws(()=>validateSubtitleDocument({...envelope,skippedCues:-1}));

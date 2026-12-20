@@ -9,6 +9,7 @@ import {sessionEndMessage} from './session-end.ts';
 import {serviceText} from './presentation/service-text.ts';
 import {TUNER_RESERVED, tunerHandedOver} from './live-handover.ts';
 import type {PlayerFailureCode} from './client-profile.ts';
+import {isPrematureEnded} from './failure-classifier.ts';
 import {channelSeconds, channelMessage, type ChannelProjection, type ChannelReference} from './playback/linear-protocol.ts';
 import type {ChannelPlayback, ChannelView, ChannelStartOptions} from './playback-v1/channel-control.ts';
 import type {StartPreparation} from './playback-v1/sessions.ts';
@@ -65,6 +66,8 @@ export type PlaybackOptions = {
   pageVisibility?: PageVisibility;
   /** The wall clock (tests), for tuner deadlines and foreground media windows. */
   now?: () => number;
+  /** Whether the server route connection is currently healthy (default: true). When false, startup stalls fail directly instead of escalating. */
+  routeHealthy?: () => boolean;
 };
 /** Page/app visibility. onChange reports both hide and show before suspended timers resume. */
 export type PageVisibility = {hidden(): boolean; onVisible(listener: () => void): () => void; onChange?(listener: () => void): () => void};
@@ -182,6 +185,13 @@ export class PlaybackService {
   private seekRearm?: () => void;
   private startupRearm?: () => void;
   private escalations = 0;
+  private inFlightFailure?: {sessionId: string; generation: number};
+  private healthyGenKey?: string;
+  private healthyPlayMs = 0;
+  private healthyPlayingSince?: number;
+  private playedOnGen = false;
+  private genStartPositionSeconds = 0;
+  private releasedOnFail = new Set<string>();
   private seekWait?: () => void;
   private hasObserved = false;
   private bookmarkProtected = true;
@@ -219,7 +229,7 @@ export class PlaybackService {
     this.progressPending.delete(sessionId);
     const s = this.snapshot;
     if (s.session?.id !== sessionId || s.phase === "idle" || (s.phase === "ended" && end.reason !== "terminated")) return;
-    this.fail(s.intentId, sessionEndMessage(end), { ended: Object.freeze({ reason: end.reason, message: end.message }) });
+    this.fail(s.intentId, sessionEndMessage(end), { ended: Object.freeze({ reason: end.reason, ...(end.code ? { code: end.code } : {}), message: end.message }) });
   }
   /** Explicit committed startup for React owners; safe to call repeatedly. */
   startRecovery(): Promise<void> {
@@ -300,13 +310,70 @@ export class PlaybackService {
     if(!session||next.id!==session.id||before.channel||!['starting','ready'].includes(before.phase))return false;
     if(!Number.isSafeInteger(next.generation)||next.generation<=session.generation)return next.generation===session.generation;
     const position=before.pendingSeek?.positionSeconds??before.failedSeek?.positionSeconds??(this.hasObserved?before.positionSeconds:session.resumeSeconds);
-    this.clearStartup();this.bookmarkProtected=true;this.hasObserved=false;
+    this.clearStartup();this.bookmarkProtected=true;this.hasObserved=false;this.resetGenerationHealth(position);
     const intentId=before.intentId;
     this.requestSeek(position,{positionSeconds:position,session:{...next,duration:next.duration||session.duration,resumeSeconds:position},phase:'starting',audio:this.audioSelection.reset(),audioTracks:before.audioTracks?Object.freeze({...before.audioTracks,selected:before.audioTracks.pending??before.audioTracks.selected,pending:undefined}):undefined,error:undefined,recovering:undefined,
       audioEffects:{...before.audioEffects,rendering:renderable(next)&&(audioEffectsEnabled(before.audioEffects.settings)||this.deviceAudioProcessing),prepared:undefined,committed:undefined}});
     this.audioPlanDiagnostic(next);
-    this.armStartup(()=>{this.reportStalledStart(intentId);this.fail(intentId,'Playback did not become ready. Check the server and try again.');});
+    this.armStartup(()=>{this.reportStalledStart(intentId);this.startupTimedOut(intentId,'Playback did not become ready. Check the server and try again.');});
     return true;
+  }
+  private resetGenerationHealth(startPositionSeconds = 0) {
+    this.inFlightFailure = undefined;
+    this.healthyGenKey = undefined;
+    this.healthyPlayMs = 0;
+    this.healthyPlayingSince = undefined;
+    this.playedOnGen = false;
+    this.genStartPositionSeconds = Number.isFinite(startPositionSeconds) && startPositionSeconds > 0 ? startPositionSeconds : 0;
+  }
+  private recordHealthyPlay(session: PlaybackSession, state: 'playing' | 'paused' | 'ended', positionSeconds?: number) {
+    const key = `${session.id}:${session.generation}`;
+    const now = (this.options.now ?? Date.now)();
+    if (this.healthyGenKey !== key) {
+      this.healthyGenKey = key;
+      this.healthyPlayMs = 0;
+      this.healthyPlayingSince = undefined;
+      this.playedOnGen = false;
+      this.genStartPositionSeconds = Number.isFinite(session.resumeSeconds) && session.resumeSeconds > 0 ? session.resumeSeconds : 0;
+    }
+    if (this.healthyPlayingSince !== undefined) {
+      this.healthyPlayMs += Math.max(0, now - this.healthyPlayingSince);
+    }
+    if (state === 'playing' && !this.snapshot.recovering) {
+      this.healthyPlayingSince = now;
+      if ((positionSeconds !== undefined && positionSeconds - this.genStartPositionSeconds >= 1) || this.healthyPlayMs >= 1000) {
+        this.playedOnGen = true;
+      }
+    } else {
+      this.healthyPlayingSince = undefined;
+    }
+    if (this.healthyPlayMs >= 60_000 && this.escalations > 0) {
+      this.escalations = 0;
+    }
+  }
+  private foldHealthyPlay(session: PlaybackSession) {
+    const key = `${session.id}:${session.generation}`;
+    if (this.healthyGenKey === key && this.healthyPlayingSince !== undefined && !this.snapshot.recovering) {
+      const now = (this.options.now ?? Date.now)();
+      this.healthyPlayMs += Math.max(0, now - this.healthyPlayingSince);
+      this.healthyPlayingSince = now;
+      if (this.healthyPlayMs >= 60_000 && this.escalations > 0) {
+        this.escalations = 0;
+      }
+    }
+  }
+  private isRouteHealthy(): boolean {
+    return this.options.routeHealthy ? this.options.routeHealthy() : true;
+  }
+  private startupTimedOut(intentId: number, message: string) {
+    if (intentId !== this.snapshot.intentId || this.snapshot.phase !== 'starting') return;
+    const session = this.snapshot.session;
+    const canReport = this.snapshot.channel ? !!(this.channels?.reportFailure || this.api.reportPlayerFailure) : !!this.api.reportPlayerFailure;
+    if (session && session.protocol === 'v1' && this.isRouteHealthy() && canReport) {
+      this.engineFailed(intentId, 'stalled_without_data', 'startup_timeout', message, session.generation);
+      return;
+    }
+    this.fail(intentId, message);
   }
   /**
    * The engine is still receiving media for the start or seek in progress. A slow link or a
@@ -628,8 +695,9 @@ export class PlaybackService {
       const target=seek.positionUs===null?0:channelSeconds(seek.positionUs);
       if(!this.snapshot.session||changed){
         const generation=Number(m.bufferGeneration);if(!Number.isSafeInteger(generation)){this.fail(this.snapshot.intentId,'Channel generation is not supported.');return;}
-        patch.session={id:state.playbackId,generation,streamUrl:m.streamUrl,mode:m.mode??'hls',duration:0,resumeSeconds:target};
-        patch.phase='starting';patch.duration=0;this.channelSeekId=undefined;this.channelObservedSeek=undefined;this.channelSubmittedSeek=undefined;
+        this.resetGenerationHealth(target);
+        patch.session={id:state.playbackId,generation,streamUrl:m.streamUrl,mode:m.mode??'hls',duration:0,resumeSeconds:target,...(state.protocol?{protocol:state.protocol}:{})};
+        patch.phase='starting';patch.duration=0;patch.recovering=undefined;this.channelSeekId=undefined;this.channelObservedSeek=undefined;this.channelSubmittedSeek=undefined;
       }else if(this.snapshot.phase==='error')patch.phase='error';
       if(seek.seekCommandId!==this.channelSeekId){
         this.clearSeek();this.channelSeekId=seek.seekCommandId;this.channelSubmittedSeek=undefined;
@@ -703,13 +771,13 @@ export class PlaybackService {
     // failure asks for again; one started through `play` keeps the choices it was started with.
     if(this.lastPlay?.itemId!==itemId||this.lastPlay.local){this.lastPlay={itemId};this.escalations=0;}
     const intent=this.snapshot.intent;
-    this.leave(false,true);this.sequence=0;this.lastProgress=0;
+    this.leave(false,true);this.sequence=0;this.lastProgress=0;this.resetGenerationHealth(session.resumeSeconds);
     const intentId=this.snapshot.intentId;
     this.update({phase:'starting',itemId,intent,error:undefined});
     this.requestSeek(session.resumeSeconds,{session,duration:session.duration,audioEffects:{...this.snapshot.audioEffects,rendering:renderable(session)&&(audioEffectsEnabled(this.snapshot.audioEffects.settings)||this.deviceAudioProcessing),prepared:undefined,committed:undefined}});
     this.audioPlanDiagnostic(session);
     if(this.snapshot.intentId===intentId&&this.snapshot.phase!=='ready'){
-      this.armStartup(()=>{this.reportStalledStart(intentId);this.fail(intentId,'The selected queue item did not become ready. Retry playback or choose another item.');});
+      this.armStartup(()=>{this.reportStalledStart(intentId);this.startupTimedOut(intentId,'The selected queue item did not become ready. Retry playback or choose another item.');});
     }
     await this.persist();return this.snapshot.intentId===intentId&&!this.snapshot.cleanupError;
   }
@@ -941,11 +1009,17 @@ export class PlaybackService {
     }
     this.sequence = 0;
     this.lastProgress = 0;
+    this.resetGenerationHealth(startPosition ?? 0);
     let expired = false;
     this.armStartup(() => {
-      expired = true;
       if (this.snapshot.intentId === intentId) {
         const session = this.snapshot.session;
+        if (session && session.protocol === 'v1' && this.isRouteHealthy() && this.api.reportPlayerFailure) {
+          this.reportStalledStart(intentId);
+          this.engineFailed(intentId, 'stalled_without_data', 'startup_timeout', 'Playback did not become ready. Check the server and try again.', session.generation);
+          return;
+        }
+        expired = true;
         this.clearSeek();
         this.update({
           audio: this.audioSelection.reset(),
@@ -1029,6 +1103,7 @@ export class PlaybackService {
     if(this.nativeV1){void this.nativeV1.action('pause').catch(()=>{});if(this.snapshot.phase!=='idle')this.update({intent:'paused'});return;}
     if(this.snapshot.channel){this.channelWantedState="paused";this.update({intent:"paused"});this.channels?.pause();return;}
     if (this.snapshot.phase !== "idle") {
+      if (this.snapshot.session && this.healthyPlayingSince !== undefined) this.recordHealthyPlay(this.snapshot.session, "paused");
       if (this.failedRecovery) this.failedRecovery = { ...this.failedRecovery, intent: "paused" };
       if (this.snapshot.phase === "ready") this.clearStartup();
       this.update({ intent: "paused" });
@@ -1108,6 +1183,7 @@ export class PlaybackService {
     this.clearSeek();
     this.hasObserved = true;
     this.bookmarkProtected = false;
+    this.recordHealthyPlay(this.snapshot.session, state, observedSeconds);
     this.update({positionSeconds: observedSeconds, pendingSeek: undefined, seekError: undefined, failedSeek: undefined});
     this.lastProgress = observedSeconds;
     this.checkpoint(state);
@@ -1117,6 +1193,7 @@ export class PlaybackService {
    * again). Anything short of that is the adapter's business and is never shown. */
   recovering(intentId: number, active: boolean) {
     if (intentId !== this.snapshot.intentId || this.snapshot.phase === "error" || this.snapshot.phase === "idle") return;
+    if (active && this.snapshot.session && this.healthyPlayingSince !== undefined) this.recordHealthyPlay(this.snapshot.session, "paused");
     if (!!this.snapshot.recovering !== active) this.update({ recovering: active || undefined });
   }
   seekFailed(intentId: number, revision: number, message: string) {
@@ -1164,7 +1241,28 @@ export class PlaybackService {
         }
         this.update({error:'The channel stream ended. Retry or choose Go Live.'});return;
       }
+      this.recordHealthyPlay(this.snapshot.session, state, clamped);
       this.update({positionSeconds:clamped});void this.channels?.observe(clamped);return;
+    }
+    if (
+      state === "ended" &&
+      intentId === this.snapshot.intentId &&
+      this.snapshot.session &&
+      this.snapshot.session.protocol === 'v1' &&
+      !this.localSessions.has(this.snapshot.session.id) &&
+      ["starting", "ready"].includes(this.snapshot.phase) &&
+      Number.isFinite(positionSeconds) &&
+      positionSeconds >= 0 &&
+      isPrematureEnded({
+        positionMs: Math.round(positionSeconds * 1000),
+        durationMs: Math.round((this.snapshot.duration || this.snapshot.session.duration) * 1000),
+        hasPlayed: this.playedOnGen,
+        playedMs: this.healthyPlayMs,
+        pendingSeekMs: this.snapshot.pendingSeek ? Math.round(this.snapshot.pendingSeek.positionSeconds * 1000) : undefined,
+      })
+    ) {
+      this.engineFailed(intentId, 'source_not_supported', 'premature_eof', serviceText('queuePlayer.unsupported'), this.snapshot.session.generation);
+      return;
     }
     if (
       intentId !== this.snapshot.intentId ||
@@ -1183,6 +1281,7 @@ export class PlaybackService {
     )
       this.clearStartup();
     this.hasObserved = true;
+    this.recordHealthyPlay(this.snapshot.session, state, positionSeconds);
     // An element that has already reported its end keeps reporting it on every
     // later event. Only the first report is a transition; later ones must not
     // pause an intent the queue has since set to playing for the next item.
@@ -1209,32 +1308,86 @@ export class PlaybackService {
    * route above it the title is asked for again from the same position and plays
    * through that one instead. The viewer sees the recovery state, never an error,
    * unless the last resort has failed too. */
-  engineFailed(intentId: number, code: PlayerFailureCode, detail: string, message: string) {
+  engineFailed(intentId: number, code: PlayerFailureCode, detail: string, message: string, generation?: number) {
     const session = this.snapshot.session, itemId = this.snapshot.itemId;
     if (intentId !== this.snapshot.intentId || this.snapshot.phase === "error" || this.snapshot.phase === "idle") return;
+    // Drop reports tagged with a stale presentation generation (L3 P1-1).
+    if (session && generation !== undefined && generation !== session.generation) return;
+    // Fold any accumulated healthy playing time on the active generation before checking the budget (L3 P1-4).
+    if (session) this.foldHealthyPlay(session);
     // The recovery belongs to the session being played, however it was started (a direct play, a
     // queue's first entry, or a queue's successor): the server re-plans that session in place.
     // Only a server session can be re-planned (a download or a prepared file is what it is). The
     // bound is per session: a re-plan keeps the session, a new title starts a new count.
     if (session && this.escalationSession !== session.id) { this.escalationSession = session.id; this.escalations = 0; }
-    if (!session || !itemId || this.snapshot.channel || !this.api.reportPlayerFailure || session.protocol !== 'v1' || this.escalations >= 3) {
+    const isChannel = !!this.snapshot.channel;
+    const canReport = isChannel ? !!(this.channels?.reportFailure || this.api.reportPlayerFailure) : !!this.api.reportPlayerFailure;
+    if (!session || (!itemId && !isChannel) || !canReport || session.protocol !== 'v1' || this.escalations >= 6) {
       this.fail(intentId, message);
       return;
     }
+    const beforeGeneration = session.generation;
+    // Deduplicate concurrent burst failure callbacks for the same active generation (L3 P1-9).
+    if (this.inFlightFailure?.sessionId === session.id && this.inFlightFailure.generation === beforeGeneration) {
+      return;
+    }
+    const inFlight = {sessionId: session.id, generation: beforeGeneration};
+    this.inFlightFailure = inFlight;
+    const clearInFlight = () => {
+      if (this.inFlightFailure === inFlight) this.inFlightFailure = undefined;
+    };
     const position = this.snapshot.pendingSeek?.positionSeconds ?? (this.hasObserved ? this.snapshot.positionSeconds : session.resumeSeconds ?? 0);
-    this.escalations++;
     this.recovering(intentId, true);
-    void this.api.reportPlayerFailure(session.id, code, detail, position).then(async result => {
-      if (intentId !== this.snapshot.intentId) return;
-      if (!result?.escalates || !result.session) { this.fail(intentId, message); return; }
+
+    if (isChannel && this.channels?.reportFailure) {
+      void this.channels.reportFailure(session.id, code, detail, beforeGeneration).then(result => {
+        clearInFlight();
+        if (intentId !== this.snapshot.intentId || this.snapshot.session?.id !== session.id) return;
+        if (result?.handled) return;
+        if (!result?.escalates || (result.generation !== undefined && result.generation <= beforeGeneration)) {
+          this.fail(intentId, message);
+          return;
+        }
+        this.escalations++;
+      }).catch(() => {
+        clearInFlight();
+        if (intentId === this.snapshot.intentId && this.snapshot.session?.id === session.id) this.fail(intentId, message);
+      });
+      return;
+    }
+
+    void this.api.reportPlayerFailure!(session.id, code, detail, position, beforeGeneration).then(async result => {
+      clearInFlight();
+      if (intentId !== this.snapshot.intentId || this.snapshot.session?.id !== session.id || this.snapshot.session?.generation !== beforeGeneration) return;
+      // 404/410 session gone or 410 stream_replaced: controller lifecycle handles recovery; do not race onLeaseExpired.
+      if (result?.handled) return;
+      // Unchanged or lower generation (legacy server or no further route): terminal failure, never stuck recovering.
+      if (!result?.escalates || !result.session || result.session.generation <= beforeGeneration) {
+        this.fail(intentId, message);
+        return;
+      }
+      // Only spend escalation budget when the server actually advanced to a higher generation (L3 P1-2).
+      this.escalations++;
       // The same session, another way: its new presentation replaces the old one in place, so
       // the queue and the position stay.
       const next = {...result.session, duration: result.session.duration || session.duration, resumeSeconds: position};
-      if (!this.installPresentation(next)) await this.adoptQueueSession(itemId, next, intentId);
-    }).catch(() => { if (intentId === this.snapshot.intentId) this.fail(intentId, message); });
+      if (isChannel) {
+        this.resetGenerationHealth(position);
+        this.update({session: next, phase: 'starting', recovering: undefined, error: undefined});
+        return;
+      }
+      if (!this.installPresentation(next)) await this.adoptQueueSession(itemId!, next, intentId);
+    }).catch(() => {
+      clearInFlight();
+      if (intentId === this.snapshot.intentId && this.snapshot.session?.id === session.id && this.snapshot.session?.generation === beforeGeneration) {
+        this.fail(intentId, message);
+      }
+    });
   }
   fail(intentId: number, message: string, extra: Partial<PlaybackSnapshot> = {}) {
     if (intentId === this.snapshot.intentId && this.snapshot.phase !== "idle") {
+      const wasChannel = !!this.snapshot.channel;
+      const oldSession = this.snapshot.session;
       const savedPosition = this.snapshot.pendingSeek?.positionSeconds ?? this.snapshot.failedSeek?.positionSeconds ?? (this.hasObserved ? this.snapshot.positionSeconds : this.snapshot.session?.resumeSeconds ?? this.failedRecovery?.positionSeconds);
       if (this.snapshot.phase !== "error") {
         this.failedRecovery = {
@@ -1244,7 +1397,19 @@ export class PlaybackService {
       }
       this.clearStartup();
       this.clearSeek();
+      this.resetGenerationHealth();
       this.update({ audio: this.audioSelection.reset(), phase: "error", intent: "paused", error: message, pendingSeek: undefined, seekError: undefined, failedSeek: undefined, recovering: undefined, ...(!this.hasObserved && savedPosition !== undefined ? { positionSeconds: savedPosition } : {}), ...extra });
+      // Decision D3: release server sessions immediately on terminal error so abandoned error screens
+      // free conversion/stream slots without waiting for lease expiry.
+      if (!extra.ended) {
+        if (wasChannel) {
+          this.channels?.close();
+        } else if (oldSession && !this.nativeV1 && !this.lastPlay?.local && !this.localSessions.has(oldSession.id) && oldSession.mode !== 'local' && !this.releasedOnFail.has(oldSession.id)) {
+          this.releasedOnFail.add(oldSession.id);
+          if (this.releasedOnFail.size > 32) this.releasedOnFail.delete(this.releasedOnFail.values().next().value!);
+          this.enqueueCleanup(oldSession.id);
+        }
+      }
     }
   }
   leave(notifyQueue=true,preserveListeningDeadlines=false) {
@@ -1252,6 +1417,8 @@ export class PlaybackService {
     if(!preserveListeningDeadlines)this.listeningClock.clear();
     if(notifyQueue)this.queue?.leave();
     const wasChannel=!!this.snapshot.channel;
+    const old = this.snapshot.session;
+    const alreadyReleased = !!old && this.releasedOnFail.has(old.id);
     // A native v1 owner reports and stops its own session; nothing here writes for it.
     const native=this.nativeV1;this.nativeV1=undefined;
     if(native)void native.detach(true).catch(()=>{});
@@ -1259,10 +1426,10 @@ export class PlaybackService {
     this.failedRecovery = undefined;
     this.clearStartup();
     this.clearSeek();
-    if(!native)this.checkpoint("paused");
+    this.resetGenerationHealth();
+    if(!native && !alreadyReleased)this.checkpoint("paused");
     this.hasObserved = false;
     this.bookmarkProtected = true;
-    const old = this.snapshot.session;
     this.update({
       audioEffects:{...this.snapshot.audioEffects,rendering:false,eqApplied:false,levelingApplied:false,levelingGainDb:undefined,effectiveRate:0,waiting:false,prepared:undefined,committed:undefined},
       audio: this.audioSelection.reset(),
@@ -1284,7 +1451,7 @@ export class PlaybackService {
       duration: 0,
       error: undefined,
     });
-    if (old&&!wasChannel&&!native) this.enqueueCleanup(old.id);
+    if (old&&!wasChannel&&!native&&!alreadyReleased) this.enqueueCleanup(old.id);
   }
   private checkpoint(state: "playing" | "paused" | "ended") {
     if(this.snapshot.channel||this.nativeV1)return;

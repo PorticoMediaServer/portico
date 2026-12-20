@@ -42,7 +42,8 @@ import {NativeSubtitleStyleChoices} from './subtitle-style-choices';
 import {NativeVideoPlaybackPolicy} from './video-policy';
 import {boundSubtitleControls, type NativePlaybackSubtitleControls} from './subtitle-controls';
 import type {SubtitleFonts} from './engine-media';
-import {atNaturalEnd, classifyPlaybackFailure, playbackFailureReason} from './playback-failure';
+import {atNaturalEnd, classifyPlaybackFailure, isStreamReplacedFailure, playbackFailureReason} from './playback-failure';
+import {isPrematureEnded} from '../../../../../packages/client-core/src/failure-classifier';
 import {mediaRecovered, NativePlaybackRecovery} from './playback-recovery';
 import {NativeAudioTrackSelection} from './audio-track-selection';
 import {NativeOfflineTracks} from './offline-tracks';
@@ -246,7 +247,10 @@ export class NativePlaybackRuntime {
           && (!initial || this.startContext === original);
       }});
     if (options.offlineDevice) this.offline = new NativeOfflinePlayback(options.session, options.offlineDevice);
-    this.playback = new PlaybackService(this.offline?.wrap(this.path.transport) ?? this.path.transport, options.requestId, {queueRequired: true, deferRecovery: true, pageVisibility: visibility});
+    this.playback = new PlaybackService(this.offline?.wrap(this.path.transport) ?? this.path.transport, options.requestId, {
+      queueRequired: true, deferRecovery: true, pageVisibility: visibility,
+      routeHealthy: () => { const r = options.api.getRouteSnapshot(); return !r || r.phase === 'ready'; },
+    });
     this.lastPlayState = this.playback.getSnapshot().intent;
     this.queue = new V1QueuePlayer({http: startHttp, api: this.path.transport, playback: this.playback, viewer: this.scope, key: options.requestId, events: options.events,
       transitions: () => this.transitions, native: options.nativeListening, nativeFor: kind => nativeListeningFor(this.serverKinds)(kind),
@@ -1065,6 +1069,18 @@ export class NativePlaybackRuntime {
       else if (binding) {this.firstVideoFrame = binding; this.heldFirstVideoFrame = undefined;}
     }
     this.external?.acceptFact(fact, this.coordinator.getBinding());
+    const prematureEnded = fact.type === 'ended' && !before.channel && before.session?.protocol === 'v1' && isPrematureEnded({
+      positionMs: Math.round((typeof fact.position === 'number' && Number.isFinite(fact.position) ? fact.position : before.positionSeconds) * 1000),
+      durationMs: Math.round((before.duration || before.session.duration) * 1000),
+      hasPlayed: fact.hasPlayed === true || before.positionSeconds > (before.session.resumeSeconds + 1),
+      pendingSeekMs: before.pendingSeek ? Math.round(before.pendingSeek.positionSeconds * 1000) : undefined,
+    });
+    if (prematureEnded) {
+      this.recovery.clear();
+      this.playback.engineFailed(before.intentId, 'source_not_supported', 'premature_eof', serviceText('queuePlayer.unsupported'), before.session?.generation);
+      this.publish();
+      return;
+    }
     // BUFFERING can emit an unchanged progress tick. Keep both the UI and the
     // server observation stalled until actual media recovery is observed.
     if (!(fact.type === 'progress' && before.recovering && !recovered && before.intent === 'playing')) this.path.engineFact(fact);
@@ -1076,8 +1092,14 @@ export class NativePlaybackRuntime {
       if (!route || route.phase === 'ready' || fact.type === 'ended') this.playback.recovering(before.intentId, false);
     }
     if (this.audioTrackSelection.accept(fact)) {
-      if (fact.type === 'audioTrackFailed') this.playback.fail(before.intentId, serviceText('player.opt.unavailable'));
-      else this.applyOptions();
+      if (fact.type === 'audioTrackFailed') {
+        const detail = typeof fact.errorDetail === 'string' ? fact.errorDetail.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240) : '';
+        if (before.session?.protocol === 'v1') {
+          this.playback.engineFailed(before.intentId, 'audio_decode_error', detail, serviceText('player.opt.unavailable'), before.session.generation);
+        } else {
+          this.playback.fail(before.intentId, serviceText('player.opt.unavailable'));
+        }
+      } else this.applyOptions();
     }
     // A downloaded copy's tracks answer through localTracks below; a streamed session's here.
     if (fact.type === 'subtitleStatus' && before.session && before.session.mode !== 'local' && typeof fact.error === 'string') {
@@ -1107,6 +1129,13 @@ export class NativePlaybackRuntime {
       this.recovery.clear(); this.playback.fact(before.intentId, before.duration, 'ended');
     }
     else if (fact.type === 'error') {
+      if (isStreamReplacedFailure(fact) && before.session && !before.channel && before.session.protocol === 'v1') {
+        // HTTP 410 stream_replaced (#5548): reload the active session to adopt the newer generation.
+        this.recovery.clear();
+        void this.path.controller.sessionUpdated(before.session.id);
+        this.publish();
+        return;
+      }
       const failure = classifyPlaybackFailure(fact), reason = playbackFailureReason(fact);
       const remember = (value = reason) => {this.failure = value ? Object.freeze({intentId: before.intentId, run: before.playbackRun, reason: value}) : undefined;};
       if (failure.network && this.o.api.getRouteConnection()) {
@@ -1116,7 +1145,7 @@ export class NativePlaybackRuntime {
       this.recovery.clear();
       remember();
       const detail = typeof fact.errorDetail === 'string' ? fact.errorDetail.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240) : '';
-      if (failure.engine) this.playback.engineFailed(before.intentId, failure.engine, detail, serviceText('queuePlayer.unsupported'));
+      if (failure.engine) this.playback.engineFailed(before.intentId, failure.engine, detail, serviceText('queuePlayer.unsupported'), before.session?.generation);
       else this.playback.fail(before.intentId, serviceText('queuePlayer.startFailed'));
     }
     if (fact.rateError && before.intent === 'playing') this.playback.pause();

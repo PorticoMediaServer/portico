@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {bookChapterIndex, bookChapterMove, bookChapterSteps, bookChapterTarget, playingBookChapter, readBookChapters, type BookChapter} from '../src/book-chapters.ts';
 import {PlaybackService} from '../src/index.ts';
 import {FakePlaybackServer, fakeHttp} from '../src/playback-v1/testing/fake-server.ts';
-import {V1PlaybackApi} from '../src/playback-v1/legacy-bridge.ts';
 import {V1QueuePlayer} from '../src/playback-v1/v1-queue-player.ts';
 import {queueItemInput} from '../src/queue-controller.ts';
 import type {V1Http} from '../src/playback-v1/http.ts';

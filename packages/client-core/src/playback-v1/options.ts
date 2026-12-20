@@ -14,11 +14,10 @@ import {playbackPath} from './routes.ts';
 import {ContractError, parseDiscTitleRef, parseOptions, type DiscTitleRef, type AudioStream, type MediaVersion, type PlaybackOptions, type PlaybackPlan, type SubtitleStream} from './types.ts';
 import type {QualityRequest} from './quality.ts';
 
-export type OptionsPreview = Readonly<{versionId?: string; discTitle?: DiscTitleRef; quality?: QualityRequest; audioId?: string; subtitleId?: string | null; throughputKbps?: number}>;
+export type OptionsPreview = Readonly<{versionId?: string; discTitle?: DiscTitleRef; quality?: QualityRequest; audioId?: string; subtitleId?: string | null}>;
 
 function query(p: OptionsPreview): string {
   const q = new URLSearchParams();
-  if (p.throughputKbps && Number.isSafeInteger(p.throughputKbps) && p.throughputKbps>0) q.set('throughputKbps',String(p.throughputKbps));
   if (p.versionId) q.set('versionId', p.versionId);
   if (p.discTitle !== undefined) {
     const title = parseDiscTitleRef(p.discTitle);
@@ -88,9 +87,10 @@ export function defaultSelection(o: PlaybackOptions): Readonly<{version?: MediaV
   const regularAudio = version.audio.filter(a => !a.commentary && !a.visualImpaired);
   const audioPool = regularAudio.length ? regularAudio : version.audio;
   const audio = version.audio.find(a => a.id === o.preferred?.audioId) ?? audioPool.find(a => a.default) ?? audioPool[0];
-  // With the server's preference the subtitle is the server's to choose at the start (the viewer's Settings).
+  // Prefer the server's chosen subtitle when present; otherwise only apply forced fallback when no server preference exists.
+  const preferredSubtitle = o.preferred?.subtitleId ? version.subtitles.find(s => s.id === o.preferred!.subtitleId) : undefined;
   const forced = o.preferred ? [] : version.subtitles.filter(s => s.forced && (!audio?.language || sameLanguage(s.language, audio.language)));
-  const subtitle = forced.find(s => !s.sdh) ?? forced[0];
+  const subtitle = preferredSubtitle ?? forced.find(s => !s.sdh) ?? forced[0];
   return Object.freeze({version, audio, subtitle});
 }
 

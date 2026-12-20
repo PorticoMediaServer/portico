@@ -47,7 +47,7 @@ import {PlaybackApiError, call, idempotencyKey, type V1Http} from './http.ts';
 import {toPlaybackSession} from './session-shape.ts';
 import {retireQueuedSelectionRegistration, type QueuedSelectionRetirer, type QueueSelectionRegistration} from './selection-registration.ts';
 import {audioTrackId, type PlaybackChoices} from './choices.ts';
-import {requestInForce, type QualityRequest} from './quality.ts';
+import {requestInForce, sameQuality, type QualityRequest} from './quality.ts';
 import {SessionsClient, type SessionChange, type StartContext, type StartOptions, type StartPreparation, type StartTarget} from './sessions.ts';
 import {requireSessionChangeCurrent, sessionChangeCurrent, type SessionChangeContext} from './change-context.ts';
 export type {SessionChangeContext} from './change-context.ts';
@@ -273,7 +273,20 @@ export class V1QueuePlayer implements QueueController {
     this.retireQueuedSelection = options.retireQueuedSelection;
     // A session re-planned behind the queue (a player failure the service recovered from) is the
     // same session with a new presentation: keep the copy the queue commands read in step.
-    this.unlistenChanged = this.api.onSessionChanged?.(session => { if (this.session?.id === session.id) this.session = session; });
+    this.unlistenChanged = this.api.onSessionChanged?.(session => {
+      if (this.session?.id === session.id) {
+        const prevQuality = this.session.presentation.quality;
+        this.session = session;
+        // L3 P2-23: when the server lowers/changes quality during recovery, keep qualityOverride aligned.
+        if (session.presentation.quality) {
+          const nextQuality = requestInForce(session.presentation.quality);
+          const prevRequest = prevQuality ? requestInForce(prevQuality) : undefined;
+          if (!prevRequest || !sameQuality(prevRequest, nextQuality)) {
+            this.qualityOverride = nextQuality;
+          }
+        }
+      }
+    });
     this.defaultQuality = options.quality;
     this.retainQueueIds = options.retainQueueIds;
     this.playback = options.playback;
@@ -568,7 +581,7 @@ export class V1QueuePlayer implements QueueController {
   /** The session being played and the quality, engine and tracks in force on it. */
   currentSession(): Session | undefined { return this.session; }
   /** Choose a quality for this session and the rest of this viewing. */
-  setQuality(quality: QualityRequest, throughputKbps?: number) { return this.changePlayback({quality, ...(throughputKbps !== undefined ? {throughputKbps: Math.max(0, Math.round(throughputKbps))} : {})}); }
+  setQuality(quality: QualityRequest) { return this.changePlayback({quality}); }
   /** Automatic quality: one step down or up from where the session is, chosen by the server. */
   stepQuality(direction: 'down' | 'up') { return this.changePlayback({quality: {mode: 'automatic', step: direction}}); }
   setVersion(versionId: string) { return this.changePlayback({versionId}); }
@@ -649,10 +662,16 @@ export class V1QueuePlayer implements QueueController {
     }
     const sequence = ++this.changeSequence;
     if (!context && choices.quality && !('step' in choices.quality && choices.quality.step)) this.qualityOverride = choices.quality;
+    const subtitleOffsetMs = choices.subtitleTrackId
+      ? choices.subtitleOffsetMs !== undefined && Number.isFinite(choices.subtitleOffsetMs)
+        ? Math.round(choices.subtitleOffsetMs)
+        : choices.subtitleOffsetUs !== undefined && Number.isFinite(Number(choices.subtitleOffsetUs))
+          ? Math.round(Number(choices.subtitleOffsetUs) / 1000)
+          : undefined
+      : undefined;
     const change: SessionChange = {...(choices.replan ? {replan: true} : {}), ...(choices.quality ? {quality: choices.quality} : {}), ...(choices.versionId ? {versionId: choices.versionId} : {}), ...(choices.audioTrackId ? {audio: {trackId: choices.audioTrackId}} : {}),
       ...(choices.subtitleTrackId !== undefined ? {subtitles: {trackId: choices.subtitleTrackId, ...(choices.subtitleTrackId !== null && choices.subtitleDelivery ? {delivery: choices.subtitleDelivery} : {})}} : {}),
-      ...(choices.subtitleTrackId && choices.subtitleOffsetUs !== undefined ? {subtitleOffsetUs: choices.subtitleOffsetUs} : {}),
-      ...(choices.subtitleTrackId && choices.subtitleOffsetUs === undefined && choices.subtitleOffsetMs !== undefined && Number.isFinite(choices.subtitleOffsetMs) ? {subtitleOffsetMs: Math.round(choices.subtitleOffsetMs)} : {}), ...(choices.throughputKbps !== undefined ? {throughputKbps: choices.throughputKbps} : {})};
+      ...(subtitleOffsetMs !== undefined ? {subtitleOffsetMs} : {})};
     if (!Object.keys(change).length) return context ? session : undefined;
     const generation = this.generation;
     const live = () => !this.disposed && generation === this.generation && this.session?.id === session.id

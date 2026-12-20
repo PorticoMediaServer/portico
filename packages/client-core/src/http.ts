@@ -241,7 +241,7 @@ export class ApiError extends Error {
 }
 /** What a reported player failure did: `session` is the same session re-planned another way,
  * to be played in place; `escalates` false means there is no other way. */
-export type PlayerFailureResult = Readonly<{escalates: boolean; session?: PlaybackSession}>;
+export type PlayerFailureResult = Readonly<{escalates: boolean; session?: PlaybackSession; handled?: boolean}>;
 export interface PlaybackApi {
   /** Explicit app-local journal/cleanup custody. A local maker never grants the server API
    * authority over its session; omission leaves this work with the app's local owner. */
@@ -249,7 +249,7 @@ export interface PlaybackApi {
   /** Optional: tells the server the engine could not play one session's presentation. The server
    * remembers that for this file on this device and re-plans the same session the next way up, at
    * `positionSeconds`. The session keeps its id, its queue and its place in it. */
-  reportPlayerFailure?(sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number): Promise<PlayerFailureResult | null>;
+  reportPlayerFailure?(sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number, generation?: number): Promise<PlayerFailureResult | null>;
   createPlayback(
     itemId: string,
     requestId: string,
@@ -272,7 +272,7 @@ export interface PlaybackApi {
   markerSkipped?(sessionId: string, skipped: Readonly<{markerId: string; mode: 'automatic' | 'manual'; positionMs: number}>): Promise<void>;
 }
 /** Why the server ended a playback, and the administrator's message when there is one. */
-export type SessionEndInfo = Readonly<{ reason: string; message?: string }>;
+export type SessionEndInfo = Readonly<{ reason: string; code?: string; message?: string }>;
 /** Match Go's canonical JSON escaping for signed-claim wrapper endpoints. */
 /** How long one outbox attempt waits for an answer. Shorter than any screen's own wait, so the person hears
  * "saved on this device" from the outbox and never a timeout from the screen for a write the outbox still holds. */

@@ -19,6 +19,8 @@ import {encodedRoutePath} from "../../../contracts/src/route-paths.ts";
  */
 import type {ChannelDesired, ChannelProjection, ChannelReference} from '../playback/linear-protocol.ts';
 import {channelMessage} from '../playback/linear-protocol.ts';
+import type {PlayerFailureCode} from '../client-profile.ts';
+import {FAILURE_PATCH_RETRY_DELAYS_MS, isTransientFailurePatchError, playerFailureDetail} from '../player-failure-command.ts';
 import {PlaybackApiError, call, enc, idempotencyKey, type V1Http} from './http.ts';
 import {serviceText} from '../presentation/service-text.ts';
 import {SessionsClient, type StartContext, type StartPreparation, type Timers} from './sessions.ts';
@@ -35,7 +37,7 @@ export type V1ChannelOptions = Readonly<{events?: ChannelEvents; http: V1Http; k
   plays?: (presentation: ChannelPresentation) => boolean}>;
 
 /** What the service applies: the playback id, whether the start can't proceed, and the projection. */
-export type ChannelView = Readonly<{playbackId: string; status?: string; linear: ChannelProjection}>;
+export type ChannelView = Readonly<{playbackId: string; status?: string; protocol?: 'v1'; linear: ChannelProjection}>;
 export type ChannelViewSink = {state: (value: ChannelView) => void; error: (message: string, terminal: boolean) => void; preparation?: (value: StartPreparation | undefined) => void};
 /** Facts of this exact original channel POST, captured before any start I/O.
  * This is not a session, cleanup authority or a permission to adopt a successor. */
@@ -71,6 +73,8 @@ export interface ChannelPlayback {
   goLive(): void;
   retry(): void;
   observe(seconds: number, seekId?: string | null, errorCode?: string | null): Promise<boolean>;
+  /** Report an engine failure on a v1 live channel session to trigger server-side copy->convert fallback. */
+  reportFailure?(sessionId: string, code: PlayerFailureCode, detail: string, generation?: number): Promise<Readonly<{escalates: boolean; generation?: number; handled?: boolean}> | null>;
   close(): void;
 }
 
@@ -93,7 +97,7 @@ type Session = Readonly<{
   window?: Readonly<{oldestAtMs: number; liveAtMs: number}>;
   /** When a recording takes this stream's tuner, as a server instant, and why. */
   countdown?: Readonly<{endsAtMs: number; reason: string}>;
-  end?: Readonly<{reason: string; message?: string}>;
+  end?: Readonly<{reason: string; code?: string; message?: string}>;
 }>;
 
 const obj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -129,7 +133,7 @@ export function parseChannelSession(v: unknown): Session {
     ...(channel ? {channel} : {}),
     ...(oldest !== undefined && live !== undefined ? {window: Object.freeze({oldestAtMs: oldest, liveAtMs: Math.max(oldest, live)})} : {}),
     ...(countdownAt !== undefined ? {countdown: Object.freeze({endsAtMs: countdownAt, reason: typeof v.countdown.reason === 'string' ? v.countdown.reason : ''})} : {}),
-    ...(obj(v.end) && typeof v.end.reason === 'string' && v.end.reason ? {end: Object.freeze({reason: v.end.reason, ...(typeof v.end.message === 'string' && v.end.message ? {message: v.end.message} : {})})} : {})});
+    ...(obj(v.end) && typeof v.end.reason === 'string' && v.end.reason ? {end: Object.freeze({reason: v.end.reason, ...(typeof v.end.code === 'string' && v.end.code ? {code: v.end.code} : {}), ...(typeof v.end.message === 'string' && v.end.message ? {message: v.end.message} : {})})} : {})});
 }
 
 /**
@@ -178,7 +182,7 @@ export function channelView(s: Session, channel: ChannelReference, at: ChannelAt
     acknowledgedSeekCommandId: at.ackId ?? null,
     seekError: '',
   });
-  return Object.freeze({playbackId: s.id, linear});
+  return Object.freeze({playbackId: s.id, protocol: 'v1' as const, linear});
 }
 
 type Active = {wake?: () => void; serial: number; channel: ChannelReference; startAbort: AbortController; id?: string; session?: Session; at: ChannelAttachment;
@@ -497,7 +501,14 @@ export class V1ChannelControl implements ChannelPlayback {
     return new ProgressReporter({
       send: report => this.sessions.progress(id, report),
       onNewer: () => { if (this.current(a)) void this.read(a).catch(() => {}); },
+      onStreamReplaced: () => { if (this.current(a)) void this.read(a).catch(() => {}); },
       onEnded: () => { if (this.current(a)) void this.read(a).catch(e => { if (this.current(a)) { this.sink?.error(message(e), true); this.active = undefined; } }); },
+      onRefused: error => {
+        if (!this.current(a)) return;
+        a.reporter?.stop(); this.offResync?.(); this.offResync = undefined;
+        this.clearRetune(a); this.active = undefined;
+        this.sink?.error(message(error), true);
+      },
       onConnection: healthy => { if (!healthy && this.current(a)) this.sink?.error(message(undefined), false); },
       // Reports run on real time, like the channel's own clock; pollMs fixes their cadence for hosts and tests that need it.
       ...(this.pollMs !== undefined ? {everyMs: this.pollMs} : {}),
@@ -567,6 +578,55 @@ export class V1ChannelControl implements ChannelPlayback {
     if (!a) return;
     if (a.session?.kind === 'live') this.reload(a);
     void this.patch(a, {state: 'playing'});
+  }
+
+  /** Report an engine failure on the active v1 live channel session to escalate copy->convert on the server (#5548). */
+  async reportFailure(sessionId: string, code: PlayerFailureCode, detail: string, generation?: number): Promise<Readonly<{escalates: boolean; generation?: number; handled?: boolean}> | null> {
+    const a = this.active;
+    if (!a || !a.id || !a.session || a.id !== sessionId || !this.current(a)) return {escalates: false};
+    if (generation !== undefined && generation !== a.at.generation && generation !== a.session.presentation.generation) {
+      return {escalates: false, handled: true};
+    }
+    const serverGen = a.session.presentation.generation;
+    const body = {failure: {code, detail: playerFailureDetail(detail), generation: serverGen}};
+    const delay = (ms: number) => new Promise<void>(resolve => {
+      if (this.timers?.setTimer) { this.timers.setTimer(resolve, ms); return; }
+      const t = setTimeout(resolve, ms);
+      (t as {unref?: () => void}).unref?.();
+    });
+    for (let attempt = 0; ; attempt++) {
+      if (!this.current(a) || a.id !== sessionId) return {escalates: false};
+      try {
+        const r = await call(this.http, {method: 'PATCH', path: encodedRoutePath("change_playback_session", {"id": enc(a.id)}), body});
+        if (!this.current(a) || a.id !== sessionId) return {escalates: false};
+        const next = parseChannelSession(r.body);
+        if (next.state === 'ended' || next.end) {
+          this.accept(a, next);
+          return {escalates: false, handled: true};
+        }
+        if (next.presentation.generation <= serverGen) return {escalates: false};
+        this.accept(a, next);
+        return {escalates: true, generation: a.at.generation};
+      } catch (e) {
+        if (!this.current(a) || a.id !== sessionId) return {escalates: false};
+        if (e instanceof PlaybackApiError) {
+          if (e.code === 'unsupported_media') return {escalates: false};
+          if (e.status === 410 && e.code === 'stream_replaced') {
+            void this.read(a).catch(() => {});
+            return {escalates: false, handled: true};
+          }
+          if (e.status === 404 || e.status === 410) {
+            void this.read(a).catch(err => { if (this.current(a)) { this.sink?.error(message(err), true); this.active = undefined; } });
+            return {escalates: false, handled: true};
+          }
+        }
+        if (attempt < FAILURE_PATCH_RETRY_DELAYS_MS.length && isTransientFailurePatchError(e)) {
+          await delay(FAILURE_PATCH_RETRY_DELAYS_MS[attempt]!);
+          continue;
+        }
+        return null;
+      }
+    }
   }
 
   /** Where the engine is (a seek it reached, or ordinary progress). The latest wins: the next

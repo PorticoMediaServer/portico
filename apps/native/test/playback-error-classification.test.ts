@@ -37,3 +37,16 @@ test('a start-up failure whose cause is uncertain teaches nothing; a named decod
     assert.equal(classifyPlaybackFailure({hasPlayed: false, uncertain: true, engineCode}).engine, engineCode);
   assert.deepEqual(classifyPlaybackFailure({hasPlayed: false, uncertain: true, networkError: true}), {network: true, engine: null});
 });
+
+test('PR-S3: unified classifier preserves audio_decode_error, manifest_incompatible, stalled_without_data, and detects 410 stream_replaced', async () => {
+  const {classifyPlaybackFailure, isStreamReplacedFailure} = await import('../src-next/platform/playback/playback-failure.ts');
+  assert.equal(classifyPlaybackFailure({audioOnlyFailure: true}).engine, 'audio_decode_error');
+  assert.equal(classifyPlaybackFailure({manifestError: true}).engine, 'manifest_incompatible');
+  assert.equal(classifyPlaybackFailure({engineCode: 'audio_decode_error'}).engine, 'audio_decode_error');
+  assert.equal(classifyPlaybackFailure({engineCode: 'manifest_incompatible'}).engine, 'manifest_incompatible');
+  assert.equal(classifyPlaybackFailure({engineCode: 'stalled_without_data'}).engine, 'stalled_without_data');
+  assert.equal(isStreamReplacedFailure({httpStatus: 410, httpCode: 'stream_replaced'}), true);
+  assert.equal(isStreamReplacedFailure({httpStatus: 410, errorDetail: 'HTTP 410 stream_replaced'}), true);
+  assert.equal(isStreamReplacedFailure({httpStatus: 410, httpCode: 'session_ended'}), false);
+  assert.equal(isStreamReplacedFailure({httpStatus: 404}), false);
+});

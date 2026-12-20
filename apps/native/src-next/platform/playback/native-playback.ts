@@ -246,7 +246,7 @@ export class NativePlayback {
   private detachControllerForStop(): void {
     const held = this.controller.getSnapshot();
     if (!held.session) return;
-    if (held.observation) this.remember(held.session.id, held.observation.positionMs);
+    if (held.observation && ['playing', 'paused', 'ended'].includes(held.observation.state)) this.remember(held.session.id, held.observation.positionMs);
     if (held.phase !== 'ended' && !this.retired.has(held.session.id)) {
       const captured = this.controller.detachForStop();
       if (captured) this.rememberStop(captured);
@@ -403,8 +403,7 @@ export class NativePlayback {
     const lowered = !!step && (!this.automaticStep || step.height < this.automaticStep.height);
     this.automaticStep = step ?? undefined;
     for (const l of [...this.noticeListeners]) l({type: lowered ? 'qualityLowered' : 'qualityRaised', ...(step ? {step} : {})});
-    const estimate = auto.estimate;
-    void service.changePlayback({quality: qualityRequest('automatic', step ?? undefined), ...(estimate !== undefined ? {throughputKbps: Math.round(estimate)} : {})}).catch(() => {});
+    void service.changePlayback({quality: qualityRequest('automatic', step ?? undefined)}).catch(() => {});
   }
 
   // ── PlaybackApi and the queue player's transport ────────────────────────
@@ -549,12 +548,12 @@ export class NativePlayback {
       },
       // The engine could not play the presentation: the server is told, and re-plans the same
       // session another way where the picture was. The queue and its place are untouched.
-      reportPlayerFailure(sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number) {
+      reportPlayerFailure(sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number, generation?: number) {
         // SIM-17: the one shared engine-failure adaptation; native keeps its own ports.
         return playerFailureCommand({current: () => self.controller.getSnapshot().session?.id,
           change: (failure, positionMs) => self.controller.change({failure, positionMs}), retain: session => self.keep(session),
           changed: session => {for (const listener of self.changedListeners) listener(session);}, playback: session => toPlaybackSession(session, 0)},
-        {sessionId, code, detail, positionSeconds});
+        {sessionId, code, detail, positionSeconds, generation});
       },
       onSessionChanged(listener: (session: Session) => void) {
         self.changedListeners.add(listener);

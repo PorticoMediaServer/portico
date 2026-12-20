@@ -37,9 +37,9 @@ const integer=(v:unknown,min=1):v is number=>typeof v==='number'&&Number.isSafeI
 const decimal=(v:unknown,max=86400000000,signed=false):v is string=>typeof v==='string'&&/^(?:0|[1-9]\d*|-[1-9]\d*)$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>=(signed?-max:0)&&Number(v)<=max;
 function invalid():never{throw Object.assign(new Error(unreadableServerResponse),{code:'invalid_subtitles'});}
 function array(v:unknown,max:number):unknown[]{if(!Array.isArray(v)||v.length>max)invalid();return v;}
-export function validateSubtitleDelivery(v:unknown):SubtitleDelivery{
- if(!record(v)||!['text','ass','pgs','vobsub','dvb'].includes(String(v.format)))invalid();
- for(const key of ['url','companionUrl','fontsUrl','linesUrl']){const path=v[key];if(path!==undefined&&(!text(path,1024)||!/^\/v1\/media\/subtitles\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[1-9]\d*(?:\.vtt|\/original\.(?:ass|ssa|sup|idx|sub|mks)|\/fonts|\/lines)?$/.test(path)))invalid();}
+export function validateSubtitleDelivery(v:unknown):SubtitleDelivery|undefined{
+ if(!record(v)||!['text','ass','pgs','vobsub','dvb'].includes(String(v.format)))return undefined;
+ for(const key of ['url','companionUrl','fontsUrl','linesUrl']){const path=v[key];if(path!==undefined&&(!text(path,1024)||!/^\/v1\/media\/subtitles\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[1-9]\d*(?:\.vtt|\/original\.(?:ass|ssa|sup|idx|sub|mks)|\/fonts|\/lines)?$/.test(path)))return undefined;}
  return Object.freeze({...v}) as SubtitleDelivery;
 }
 /** Strict about the envelope, forgiving about the cues.

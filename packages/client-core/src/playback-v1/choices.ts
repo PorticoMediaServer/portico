@@ -30,11 +30,9 @@ export type PlaybackChoices = Readonly<{
    * engine cannot draw, from the viewer's "Styled subtitles" setting (off: plain words, not a
    * burned-in picture). Sent with a change that names a track. */
   subtitleDelivery?: 'embeddedClient' | 'burn' | 'sidecar';
-  /** The viewer's subtitle timing correction, in milliseconds. Sent with a change that names a track. */
+  /** The viewer's subtitle timing correction, in milliseconds (or microsecond string converted to ms on wire). Sent with a change that names a track. */
   subtitleOffsetUs?: string;
   subtitleOffsetMs?: number;
-  /** This device's estimate of its connection to the server, sent with a quality change so the server can refuse one the connection cannot carry. */
-  throughputKbps?: number;
   /** Another device's request this start answers, when playback moves here from it: the two
    * count as one stream until this one plays. Used only by a new session start. */
   moveRequestId?: string;

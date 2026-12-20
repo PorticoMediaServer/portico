@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {QueueSelectionRegistrations, retireQueuedSelectionRegistration} from '../src/playback-v1/selection-registration.ts';
-import {V1PlaybackApi} from '../src/playback-v1/legacy-bridge.ts';
+import {createControllerTransport} from './helpers/v1-controller-transport.ts';
 import {FakePlaybackServer, fakeHttp} from '../src/playback-v1/testing/fake-server.ts';
 import type {Session} from '../src/playback-v1/types.ts';
 
@@ -60,16 +60,18 @@ test('receipt eviction closes old ownership without id ABA revival', () => {
 });
 
 
-test('bridge receipt belongs to the returned adoption, never a later registration of the same object', async () => {
-  const api = new V1PlaybackApi(fakeHttp(new FakePlaybackServer()), {timers: {setTimer: () => 0, clearTimer: () => {}}});
-  const {session, playback} = await api.start({itemId: 'movie'}, {state: 'playing'}, 'registration-source-000000');
-  const first = api.selectionRegistration(session.id, playback)!;
-  assert.equal(first.current(), true);
-  assert.equal(api.selectionRegistration(session.id), undefined, 'id possession cannot acquire an existing registration');
-  const next = api.adopt(session, 120), second = api.selectionRegistration(session.id, next)!;
-  assert.equal(first.current(), false); assert.equal(second.current(), true);
-  assert.equal(first.forget(() => true), false); assert.equal(second.current(), true);
-  api.forget(session.id);
+test('controller transport receipt belongs to the returned adoption, never a later registration of the same object', async () => {
+  const api = createControllerTransport(fakeHttp(new FakePlaybackServer()), {timers: {setTimer: () => 0, clearTimer: () => {}}});
+  try {
+    const {session, playback} = await api.start({itemId: 'movie'}, {state: 'playing'}, 'registration-source-000000');
+    const first = api.selectionRegistration!(session.id, playback)!;
+    assert.equal(first.current(), true);
+    assert.equal(api.selectionRegistration!(session.id), undefined, 'id possession cannot acquire an existing registration');
+    const next = api.adopt(session, 120), second = api.selectionRegistration!(session.id, next)!;
+    assert.equal(first.current(), false); assert.equal(second.current(), true);
+    assert.equal(first.forget(() => true), false); assert.equal(second.current(), true);
+    api.forget(session.id);
+  } finally { api.dispose(); }
 });
 
 function preparationTimers() {
@@ -82,47 +84,45 @@ function preparationTimers() {
 }
 const settleBridge = async () => {for (let i = 0; i < 16; i++) await Promise.resolve();};
 
-test('a bridge start forwards every real preparation notice before it adopts or registers anything', async () => {
+test('a controller start forwards every real preparation notice before it adopts or registers anything', async () => {
   let starts = 0;
   const server = new FakePlaybackServer({prepareRounds: () => {starts++; return 2;}});
   const clock = preparationTimers();
-  const api = new V1PlaybackApi(fakeHttp(server), {timers: clock.timers});
-  let adopts = 0, durations = 0;
-  const realAdopt = api.adopt.bind(api), realDuration = api.duration.bind(api);
-  api.adopt = (session, seconds) => {adopts++; return realAdopt(session, seconds);};
-  api.duration = (itemId, versionId, signal, discTitle) => {durations++; return realDuration(itemId, versionId, signal, discTitle);};
-  const waits: number[] = [], notices: unknown[] = [];
-  let resolved = false;
-  const started = api.start({itemId: 'movie'}, {state: 'playing'}, 'registration-source-000001', undefined, undefined,
-    {onPreparing: (wait, notice) => {waits.push(wait); notices.push(notice);}}).then(value => {resolved = true; return value;});
-  await settleBridge();
-  assert.equal(resolved, false, 'a retry-only 202 resolves nothing');
-  assert.deepEqual(waits, [500]);
-  assert.equal(adopts, 0); assert.equal(durations, 0);
-  clock.fire(); await settleBridge();
-  assert.equal(resolved, false, 'the same original start is still preparing');
-  assert.deepEqual(waits, [500, 500]);
-  assert.equal(adopts, 0); assert.equal(durations, 0);
-  for (const notice of notices) {assert.deepEqual(notice, {messageId: 'player.preparing.slowStart', retryAfterMs: 500}); assert.ok(Object.isFrozen(notice));}
-  assert.equal(server.eventLog().filter(event => event.resource?.kind === 'session').length, 0, 'retry-only responses fabricate no session');
-  clock.fire();
-  const adopted = await started;
-  assert.equal(starts, 1, 'every 202 asked for the same original start');
-  assert.equal(adopts, 1); assert.equal(durations, 1);
-  assert.equal(server.session(adopted.session.id)?.itemId, 'movie', 'the final response names a real created session');
-  assert.equal(api.selectionRegistration(adopted.session.id, adopted.playback)!.current(), true);
+  const api = createControllerTransport(fakeHttp(server), {timers: clock.timers});
+  try {
+    const waits: number[] = [], notices: unknown[] = [];
+    let resolved = false;
+    const started = api.start({itemId: 'movie'}, {state: 'playing'}, 'registration-source-000001', undefined, undefined,
+      {onPreparing: (wait, notice) => {waits.push(wait); notices.push(notice);}}).then(value => {resolved = true; return value;});
+    await settleBridge();
+    assert.equal(resolved, false, 'a 202 preparing response does not resolve start yet');
+    assert.deepEqual(waits, [500]);
+    assert.equal(api.controller.getSnapshot().session, undefined);
+    clock.fire(); await settleBridge();
+    assert.equal(resolved, false, 'the same original start is still preparing');
+    assert.deepEqual(waits, [500, 500]);
+    assert.equal(api.controller.getSnapshot().session, undefined);
+    for (const notice of notices) {assert.deepEqual(notice, {messageId: 'player.preparing.slowStart', retryAfterMs: 500}); assert.ok(Object.isFrozen(notice));}
+    clock.fire();
+    const adopted = await started;
+    assert.equal(starts, 1, 'every 202 asked for the same original start');
+    assert.equal(server.session(adopted.session.id)?.itemId, 'movie', 'the final response names a real created session');
+    assert.equal(api.selectionRegistration!(adopted.session.id, adopted.playback)!.current(), true);
+  } finally { api.dispose(); }
 });
 
-test('bridge callback retirement stops preparation polling without a fabricated receipt', async () => {
+test('controller callback retirement stops preparation polling and cleans up the preparing session', async () => {
   let starts = 0;
   const server = new FakePlaybackServer({prepareRounds: () => {starts++; return 3;}});
   const clock = preparationTimers();
   const base = fakeHttp(server);
-  let posts = 0;
-  const api = new V1PlaybackApi({send: request => {if (request.method === 'POST') posts++; return base.send(request);}}, {timers: clock.timers});
-  const caller = new AbortController(); let notices = 0;
-  await assert.rejects(api.start({itemId: 'movie'}, {state: 'playing'}, 'registration-source-000002', undefined, caller.signal,
-    {onPreparing: () => {notices++; caller.abort();}}), {name: 'AbortError'});
-  assert.equal(notices, 1); assert.equal(posts, 1, 'a retired callback sends no further POST'); assert.equal(starts, 1); assert.equal(clock.pending(), 0);
-  assert.equal(server.eventLog().filter(event => event.resource?.kind === 'session').length, 0);
+  let posts = 0, deletes = 0;
+  const api = createControllerTransport({send: request => {if (request.method === 'POST') posts++; if (request.method === 'DELETE') deletes++; return base.send(request);}}, {timers: clock.timers});
+  try {
+    const caller = new AbortController(); let notices = 0;
+    await assert.rejects(api.start({itemId: 'movie'}, {state: 'playing'}, 'registration-source-000002', undefined, caller.signal,
+      {onPreparing: () => {notices++; caller.abort();}}), {name: 'AbortError'});
+    assert.equal(notices, 1); assert.equal(posts, 1, 'a retired callback sends no further POST'); assert.equal(starts, 1); assert.equal(clock.pending(), 0);
+    assert.equal(deletes, 1, 'an abandoned 202 preparing session is stopped on the server');
+  } finally { api.dispose(); }
 });
