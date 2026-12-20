@@ -175,6 +175,7 @@ sub setCodeButtons(canRetry as boolean)
     if m.codeButtonsRetry = canRetry then return
     m.codeButtonsRetry = canRetry
     if canRetry
+        m.codeButtons.buttons = []
         m.codeButtons.buttons = [{id: "retry", text: "Try again", icon: ""}, {id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]
     else
         m.codeButtons.buttons = [{id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]

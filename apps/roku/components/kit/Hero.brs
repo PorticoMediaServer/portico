@@ -2,7 +2,7 @@
 ' the title's last line sits on `titleBase`, whatever its size or number of lines. The meta line and
 ' the hints are centred on theirs (a LayoutGroup centres what it holds on its own line).
 function heroSlots() as object
-    return {foldedTop: -22, foldedBottom: 70, foldedWidth: 1600, titleBase: 142, logoMaxW: 560, logoMaxH: 104, metaMid: 178, synopsisY: 210, hintsMid: 348, creditsY: 336, buttonsY: 392, longWidth: 1400}
+    return {foldedTop: -22, foldedBottom: 70, foldedWidth: 1600, titleBase: 142, logoMaxW: 560, logoMaxH: 104, metaMid: 184, synopsisY: 214, hintsMid: 352, creditsY: 340, buttonsY: 396, longWidth: 1400}
 end function
 
 sub init()
