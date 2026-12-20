@@ -94,7 +94,7 @@ func applySafeFallbackPlan(
 	p.VideoAction, p.OutputVideoCodec = "convert", "h264"
 	p.OutputBitDepth, p.OutputRange = 8, mediafacts.RangeSDR
 	safeH264 := safeFallbackH264Codec(client.videoCodec("h264"))
-	p.TargetWidth, p.TargetHeight = conversionBox(&safeH264, 8, video, in.Target.MaxVideoHeight, in.Target.MaxVideoWidth)
+	p.TargetWidth, p.TargetHeight = conversionBox(&safeH264, 8, video, client.Display, in.Target.MaxVideoHeight, in.Target.MaxVideoWidth)
 	p.QualityHeight = in.Target.MaxVideoHeight
 	outHeight := height
 	if p.TargetHeight > 0 {
@@ -140,7 +140,7 @@ func finishVideoConversionPlan(
 	trace *DecisionTrace,
 ) DeliveryPlan {
 	encoded := client.videoCodec(picture.Codec)
-	p.TargetWidth, p.TargetHeight = conversionBox(encoded, picture.BitDepth, video, in.Target.MaxVideoHeight, in.Target.MaxVideoWidth)
+	p.TargetWidth, p.TargetHeight = conversionBox(encoded, picture.BitDepth, video, client.Display, in.Target.MaxVideoHeight, in.Target.MaxVideoWidth)
 	p.QualityHeight = in.Target.MaxVideoHeight
 	if encoded != nil && video != nil {
 		point := encoded.forConversion(picture.BitDepth, video.Width, video.Height, video.FrameRate)

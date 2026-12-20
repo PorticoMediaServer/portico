@@ -99,13 +99,11 @@ func TestAConvertedFilmPlaysToItsLastSample(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				rig := newMediaRig(t)
-				// MPEG-4 part 2 is converted to H.264, which goes out in MPEG-TS; a 10-bit
-				// picture is converted to AV1 10-bit for the browser, which goes out only in
-				// fragmented MP4.
+				// MPEG-4 part 2 with MP3 is converted to H.264 in MPEG-TS; with lossless FLAC
+				// audio it is converted to H.264 + FLAC in fragmented MP4.
 				film := rig.generate("film-"+length+".avi", 16, "-c:v", "mpeg4", "-q:v", "5", "-c:a", "mp3", "-t", length)
 				if fragmented {
-					film = rig.generate("film-"+length+".mkv", 16, "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-profile:v", "high10",
-						"-c:a", "mp3", "-t", length)
+					film = rig.generate("film-"+length+".mkv", 16, "-c:v", "mpeg4", "-q:v", "5", "-c:a", "flac", "-t", length)
 				}
 				stream, plan := rig.start("film", film, 0, nil)
 				if plan.VideoAction != "convert" {

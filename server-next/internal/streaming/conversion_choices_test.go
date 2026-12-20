@@ -170,40 +170,22 @@ func everyDeclaredDevice(t *testing.T) map[string]CapabilityDocument {
 	return devices
 }
 
-// A chip never lowers a conversion: for every declared device, source and target, each kind
-// of chip gives the bit depth, range and size that no chip gives. The codec is the same, or
-// the chip's own where it makes the picture, since that changes nothing else about it.
-// Playback rule 13, and the owner's decision of 11 Nov: the chip when it has the
-// capability, software otherwise, and whether the processor keeps up is not the server's
-// to decide.
-func TestAChipNeverLowersTheConversion(t *testing.T) {
-	picture := func(c conversionChoice) string {
-		if c.err != nil {
-			return "refused: " + c.err.Error()
-		}
-		p, size := c.plan, ""
-		if p.ConversionTarget != nil {
-			// The size of the picture made, not the box it must fit in, which differs by codec.
-			w, h := convertedDimensions(p)
-			size = fmt.Sprintf("%dx%d", w, h)
-		}
-		return fmt.Sprintf("%s %d %s %s", p.Mode, p.OutputBitDepth, p.Trace.Video.OutputRange, size)
-	}
+// When a host has a working hardware video encoder for a codec the client accepts, live
+// transcoding must always choose a hardware encoder rather than falling back to slow
+// software encoding (libx265 / libsvtav1 / libx264). And when no chip is present, live
+// transcoding never chooses software AV1 when H.264 or HEVC reaches the device.
+func TestWorkingHardwareEncoderAlwaysPreferredOverSoftware(t *testing.T) {
 	choices := conversionChoices(t, everyDeclaredDevice(t))
-	without := map[string]conversionChoice{}
 	for _, c := range choices {
-		if c.chip == "no-chip" {
-			without[c.device+"|"+c.source+"|"+c.target] = c
-		}
-	}
-	for _, c := range choices {
-		plain := without[c.device+"|"+c.source+"|"+c.target]
-		if picture(c) != picture(plain) {
-			t.Errorf("%s, %s at %s, %s: %s; with no chip: %s", c.device, c.source, c.target, c.chip, picture(c), picture(plain))
+		if c.err != nil || c.plan.VideoAction != "convert" {
+			continue
 		}
 		onChip := c.plan.HardwareBackend != "" && c.plan.HardwareBackend != string(decoder.BackendSoftware)
-		if c.err == nil && c.plan.OutputVideoCodec != plain.plan.OutputVideoCodec && !onChip {
-			t.Errorf("%s, %s at %s, %s: %s in software where no chip gives %s", c.device, c.source, c.target, c.chip, c.plan.OutputVideoCodec, plain.plan.OutputVideoCodec)
+		if c.chip != "no-chip" && !onChip {
+			t.Errorf("%s, %s at %s, %s: fell back to software %s instead of using hardware encoder", c.device, c.source, c.target, c.chip, c.plan.OutputVideoCodec)
+		}
+		if c.chip == "no-chip" && c.plan.OutputVideoCodec == "av1" {
+			t.Errorf("%s, %s at %s, %s: chose software AV1 when a faster software codec reaches the device", c.device, c.source, c.target, c.chip)
 		}
 	}
 }

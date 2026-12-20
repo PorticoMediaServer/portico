@@ -41,46 +41,78 @@ func convertedDimensions(p DeliveryPlan) (int, int) {
 	return max(2, int(w*ratio)/2*2), max(2, int(h*ratio)/2*2)
 }
 
-// conversionBox is the most a conversion to one of a device's codecs may be: the codec's own
-// limits at this bit depth, and the quality target's box (its height and the width that
-// height names). A conversion makes the source fitted into it (convertedDimensions).
-func conversionBox(codec *ClientVideoCodec, depth int, video *SourceVideo, maxHeight, maxWidth int) (width, height int) {
-	height = maxHeight
-	if codec == nil {
-		return maxWidth, height
+// effectiveSourceDimensions returns the display-oriented square-pixel dimensions of a
+// source video after applying rotation and sample aspect ratio.
+func effectiveSourceDimensions(video *SourceVideo) (w, h int) {
+	if video == nil || video.Width <= 0 || video.Height <= 0 {
+		return 0, 0
 	}
-	sourceHeight := 0
-	if video != nil {
-		w, h := video.Width, video.Height
-		if video.Rotation%180 != 0 {
-			w, h = h, w
-		}
-		if parts := strings.Split(video.SampleAspectRatio, ":"); len(parts) == 2 {
-			n, ne := strconv.ParseFloat(parts[0], 64)
-			d, de := strconv.ParseFloat(parts[1], 64)
-			if ne == nil && de == nil && n > 0 && d > 0 {
-				if video.Rotation%180 != 0 {
-					h = max(2, int(math.Round(float64(h)*n/d)))
-				} else {
-					w = max(2, int(math.Round(float64(w)*n/d)))
-				}
+	w, h = video.Width, video.Height
+	if video.Rotation%180 != 0 {
+		w, h = h, w
+	}
+	if parts := strings.Split(video.SampleAspectRatio, ":"); len(parts) == 2 {
+		n, ne := strconv.ParseFloat(parts[0], 64)
+		d, de := strconv.ParseFloat(parts[1], 64)
+		if ne == nil && de == nil && n > 0 && d > 0 {
+			if video.Rotation%180 != 0 {
+				h = max(2, int(math.Round(float64(h)*n/d)))
+			} else {
+				w = max(2, int(math.Round(float64(w)*n/d)))
 			}
 		}
-		point := codec.forConversion(depth, w, h, video.FrameRate)
-		codec, sourceHeight = &point, h
 	}
-	width = narrowCeiling(codec.MaxWidth, maxWidth)
-	if codec.MaxHeight > 0 && (height == 0 || codec.MaxHeight < height) && sourceHeight > codec.MaxHeight {
+	return w, h
+}
+
+// displayConversionBox returns the orientation-matched display ceiling for a video
+// conversion, or (0, 0) when the device did not report display geometry. Portrait and
+// landscape displays are matched to the source video's effective orientation (after
+// rotation and pixel aspect ratio) so a portrait phone reporting 1179x2556 caps a
+// 16:9 landscape film by 2556x1179 rather than shrinking it to 1179x662.
+func displayConversionBox(display ClientDisplay, video *SourceVideo) (maxWidth, maxHeight int) {
+	if display.Width <= 0 || display.Height <= 0 {
+		return 0, 0
+	}
+	longSide := max(display.Width, display.Height)
+	shortSide := min(display.Width, display.Height)
+	if w, h := effectiveSourceDimensions(video); w > 0 && h > 0 && h > w {
+		return shortSide, longSide
+	}
+	return longSide, shortSide
+}
+
+// conversionBox is the most a conversion to one of a device's codecs may be: the codec's own
+// limits at this bit depth, the attached display's orientation-matched dimensions when
+// reported, and the quality target's box (its height and the width that height names). A
+// conversion makes the source fitted into it (convertedDimensions).
+func conversionBox(codec *ClientVideoCodec, depth int, video *SourceVideo, display ClientDisplay, maxHeight, maxWidth int) (width, height int) {
+	dispW, dispH := displayConversionBox(display, video)
+	sourceW, sourceH := effectiveSourceDimensions(video)
+	width = narrowCeiling(maxWidth, dispW)
+	height = maxHeight
+	if dispH > 0 && (height == 0 || dispH < height) && (sourceH > dispH || (sourceH == 0 && dispH < 1080)) {
+		height = dispH
+	}
+	if codec == nil {
+		return width, height
+	}
+	if video != nil {
+		point := codec.forConversion(depth, sourceW, sourceH, video.FrameRate)
+		codec = &point
+	}
+	width = narrowCeiling(codec.MaxWidth, width)
+	if codec.MaxHeight > 0 && (height == 0 || codec.MaxHeight < height) && sourceH > codec.MaxHeight {
 		height = codec.MaxHeight
 	}
 	return width, height
 }
 
 // producedSize is the picture a conversion to this codec and bit depth makes of a source.
-func producedSize(codec *ClientVideoCodec, depth int, video *SourceVideo, maxHeight, maxWidth int) (int, int) {
+func producedSize(codec *ClientVideoCodec, depth int, video *SourceVideo, display ClientDisplay, maxHeight, maxWidth int) (int, int) {
 	if video == nil {
 		return 0, 0
 	}
-	width, height := conversionBox(codec, depth, video, maxHeight, maxWidth)
+	width, height := conversionBox(codec, depth, video, display, maxHeight, maxWidth)
 	return convertedDimensions(DeliveryPlan{TargetWidth: width, TargetHeight: height, Trace: &DecisionTrace{Video: traceVideoSource(video)}})
 }

@@ -78,9 +78,9 @@ func AvailableConversionOutputs(f *ToolchainFacts) ConversionOutputs {
 	return o
 }
 
-// orderVideoOutputs lists the outputs with what this machine's chip encodes first. It is
-// a listing order only: the planner chooses among them by the picture each makes for the
-// device (streaming.chooseVideoOutput), never by how fast this server would make it.
+// orderVideoOutputs lists the outputs in the hardware-first tier order used by
+// live transcoding (streaming.chooseVideoOutput): qualified hardware encoders first,
+// then non-AV1 software encoders, and software AV1 last.
 func orderVideoOutputs(video []ConversionVideoOutput) {
 	rank := func(o ConversionVideoOutput) int {
 		switch {
