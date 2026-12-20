@@ -91,7 +91,7 @@ func conversionBox(codec *ClientVideoCodec, depth int, video *SourceVideo, displ
 	sourceW, sourceH := effectiveSourceDimensions(video)
 	width = narrowCeiling(maxWidth, dispW)
 	height = maxHeight
-	if dispH > 0 && (height == 0 || dispH < height) && (sourceH > dispH || (sourceH == 0 && dispH < 1080)) {
+	if dispH > 0 && (height == 0 || dispH < height) && sourceH > dispH {
 		height = dispH
 	}
 	if codec == nil {

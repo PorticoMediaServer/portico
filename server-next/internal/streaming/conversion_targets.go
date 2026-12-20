@@ -86,7 +86,9 @@ func keptRange(v *SourceVideo, client ClientProfile, codec *ClientVideoCodec) st
 // Within a tier, HDR is kept when allowHDR is true and the tier has a 10-bit output that
 // carries the display's HDR range; otherwise SDR outputs in that tier are tried (8-bit when
 // tone-mapped, preferring the source's bit depth, then larger display-capped produced
-// picture, then HEVC, H.264, AV1).
+// picture, then HEVC, H.264, AV1). When tone mapping is off (allowHDR && !toneMapped), an
+// HDR-preserving pass runs across all three tiers before any SDR pass so an HDR display
+// never receives unmapped, washed-out PQ/HLG video when a software HDR output is available.
 func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []ClientTransport, allowHDR, toneMapped, allowAudioCopy bool,
 	outputs ConversionOutputs, audio *SourceAudio, target QualityTarget) (videoOutput, bool) {
 	preferredDepth := 8
@@ -108,9 +110,9 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 			swAV1Outputs = append(swAV1Outputs, o)
 		}
 	}
-	pickFrom := func(pool []ConversionVideoOutput) (videoOutput, bool) {
+	sortPool := func(pool []ConversionVideoOutput) []ConversionVideoOutput {
 		if len(pool) == 0 {
-			return videoOutput{}, false
+			return nil
 		}
 		ordered := append([]ConversionVideoOutput{}, pool...)
 		sort.SliceStable(ordered, func(i, j int) bool {
@@ -123,18 +125,22 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 			}
 			return codecOrder(a.Codec) < codecOrder(b.Codec)
 		})
-		if allowHDR {
-			for _, o := range ordered {
-				if o.BitDepth < 10 {
-					continue
-				}
-				if kept := keptRange(v, client, client.videoCodec(o.Codec)); kept != "" && containsString(o.Ranges, kept) {
-					if chosen, ok := tryVideoOutput(o, kept, client, transports, outputs, audio, target, allowAudioCopy); ok {
-						return chosen, true
-					}
+		return ordered
+	}
+	pickHDR := func(ordered []ConversionVideoOutput) (videoOutput, bool) {
+		for _, o := range ordered {
+			if o.BitDepth < 10 {
+				continue
+			}
+			if kept := keptRange(v, client, client.videoCodec(o.Codec)); kept != "" && containsString(o.Ranges, kept) {
+				if chosen, ok := tryVideoOutput(o, kept, client, transports, outputs, audio, target, allowAudioCopy); ok {
+					return chosen, true
 				}
 			}
 		}
+		return videoOutput{}, false
+	}
+	pickSDR := func(ordered []ConversionVideoOutput) (videoOutput, bool) {
 		for _, o := range ordered {
 			if toneMapped && o.BitDepth != 8 {
 				continue
@@ -145,12 +151,56 @@ func chooseVideoOutput(v *SourceVideo, client ClientProfile, transports []Client
 		}
 		return videoOutput{}, false
 	}
-	for _, tier := range [][]ConversionVideoOutput{hwOutputs, swFastOutputs, swAV1Outputs} {
-		if chosen, ok := pickFrom(tier); ok {
+	tiers := [][]ConversionVideoOutput{
+		sortPool(hwOutputs),
+		sortPool(swFastOutputs),
+		sortPool(swAV1Outputs),
+	}
+	if allowHDR && !toneMapped {
+		for _, ordered := range tiers {
+			if chosen, ok := pickHDR(ordered); ok {
+				return chosen, true
+			}
+		}
+		for _, ordered := range tiers {
+			if chosen, ok := pickSDR(ordered); ok {
+				return chosen, true
+			}
+		}
+		return videoOutput{}, false
+	}
+	for _, ordered := range tiers {
+		if allowHDR {
+			if chosen, ok := pickHDR(ordered); ok {
+				return chosen, true
+			}
+		}
+		if chosen, ok := pickSDR(ordered); ok {
 			return chosen, true
 		}
 	}
 	return videoOutput{}, false
+}
+
+// chooseVideoOutputForServer runs chooseVideoOutput and, when an HDR conversion lands on
+// an SDR output that requires tone mapping on a server lacking a tone-mapping filter,
+// retries with keep-HDR priority so HDR displays fall back to software HDR instead of
+// failing the conversion route.
+func chooseVideoOutputForServer(
+	server *decoder.ToolchainFacts, hardware decoder.HardwareProbe, v *SourceVideo, client ClientProfile,
+	transports []ClientTransport, allowHDR, toneMapped, allowAudioCopy bool,
+	outputs ConversionOutputs, audio *SourceAudio, target QualityTarget,
+) (videoOutput, bool) {
+	chosen, ok := chooseVideoOutput(v, client, transports, allowHDR, toneMapped, allowAudioCopy, outputs, audio, target)
+	if !ok || !allowHDR || !toneMapped || chosen.Range != mediafacts.RangeSDR {
+		return chosen, ok
+	}
+	if containsString(rejectionCodes(serverConversionRejections(server, hardware, v, nil, chosen.Codec, "", true)), "hdr_tone_mapping_filter_unavailable") {
+		if hdrChoice, hdrOK := chooseVideoOutput(v, client, transports, true, false, allowAudioCopy, outputs, audio, target); hdrOK && hdrChoice.Range != mediafacts.RangeSDR {
+			return hdrChoice, true
+		}
+	}
+	return chosen, true
 }
 
 // tryVideoOutput is one output in one range, if the device decodes it and one of its HLS

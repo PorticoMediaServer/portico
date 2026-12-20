@@ -163,7 +163,10 @@ func finishVideoConversionPlan(
 	if encoded != nil && encoded.MaxBitrateBPS > 0 {
 		p.VideoBitrateBPS = min(p.VideoBitrateBPS, encoded.MaxBitrateBPS)
 	}
-	if !overHeight && in.Target.MaxVideoHeight == 0 && (p.QualityID == "original" || p.QualityID == "automatic" || p.QualityID == "") {
+	dispW, dispH := displayConversionBox(client.Display, video)
+	sourceW, sourceH := effectiveSourceDimensions(video)
+	displayCapped := video != nil && ((dispH > 0 && sourceH > dispH) || (dispW > 0 && sourceW > dispW))
+	if !overHeight && !displayCapped && in.Target.MaxVideoHeight == 0 && (p.QualityID == "original" || p.QualityID == "automatic" || p.QualityID == "") {
 		p.VideoBitrateBPS = ceiling
 		if encoded != nil {
 			p.VideoBitrateBPS = narrowCeiling(p.VideoBitrateBPS, encoded.MaxBitrateBPS)
