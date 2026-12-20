@@ -2,7 +2,7 @@
 ' - Normal poster cards keep optional subtrees (person, mosaic, made, badges, progress) unallocated
 ' - Mosaic cards lazily create 4 tiles with loadWidth/loadHeight = int(w/2) x int(h/2) and skip hidden m.art
 ' - Recycling between mosaic, poster, person, and skeleton clears every unused Poster URI
-' - onFocus() scales m.box via GPU transform without mutating m.clip.maskSize per frame
+' - onFocus() scales m.box and resizes m.clip.maskSize (MaskGroup ignores parent scale on Roku)
 ' - fitMadeTitle() steps down long words via pure character-width heuristic with zero boundingRect() calls
 ' - onShownAgain() is scoped to active focused cards instead of mutating unfocused cards
 
@@ -21,26 +21,28 @@ sub main()
     onContent()
     check("plain movie card does not allocate person, mosaic, made, badge, corner, tick, or progress nodes", m.person = invalid and m.tiles = invalid and m.made = invalid and m.badge = invalid and m.corner = invalid and m.tick = invalid and m.track = invalid)
 
-    ' 0b. Focus animation uses GPU m.box.scale without mutating m.clip.maskSize per frame
+    ' 0b. Focus animation scales m.box and grows m.clip.maskSize so MaskGroup art scales cleanly on Roku
     maskBefore = [m.clip.maskSize[0], m.clip.maskSize[1]]
     m.top.rowListHasFocus = true
     m.top.focusPercent = 0.5
     onFocus()
-    check("onFocus scales m.box without mutating m.clip.maskSize", m.box.scale[0] > 1.0 and m.clip.maskSize[0] = maskBefore[0] and m.clip.maskSize[1] = maskBefore[1])
+    check("onFocus scales m.box and grows m.clip.maskSize", m.box.scale[0] > 1.0 and m.clip.maskSize[0] > maskBefore[0] and m.clip.maskSize[1] > maskBefore[1])
     m.top.focusPercent = 1.0
     onFocus()
-    check("onFocus at full focus keeps m.clip.maskSize unchanged", m.box.scale[0] > 1.04 and m.clip.maskSize[0] = maskBefore[0] and m.clip.maskSize[1] = maskBefore[1])
+    check("onFocus at full focus grows m.clip.maskSize cleanly", m.box.scale[0] > 1.04 and m.clip.maskSize[0] > maskBefore[0] and m.clip.maskSize[1] > maskBefore[1])
 
     ' 0c. Scoped onShownAgain ignores unfocused cards and refreshes focused ones
     m.top.rowListHasFocus = false
     m.top.gridHasFocus = false
     m.top.itemHasFocus = false
     m.top.focusPercent = 0
+    onFocus()
+    unfocusedH = m.clip.maskSize[1]
     onShownAgain()
-    check("onShownAgain skips unfocused cards", m.clip.maskSize[1] = maskBefore[1])
+    check("onShownAgain skips unfocused cards", m.clip.maskSize[1] = unfocusedH)
     m.top.rowListHasFocus = true
     onShownAgain()
-    check("onShownAgain refreshes maskSize on focused list cards", m.clip.maskSize[1] <> maskBefore[1])
+    check("onShownAgain refreshes maskSize on focused list cards", m.clip.maskSize[1] <> unfocusedH)
     m.top.rowListHasFocus = false
 
     ' 1. Mosaic card (200x200 square inside 228x284 cell with padX=14, padY=20)

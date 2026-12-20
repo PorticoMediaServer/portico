@@ -19,7 +19,7 @@ sub init()
     m.left = m.top.findNode("left")
     m.clockLabel = m.top.findNode("clock")
     m.ends = m.top.findNode("ends")
-    m.hints = m.top.findNode("hints")
+    m.hintsNode = m.top.findNode("hints")
     m.flab = m.top.findNode("flab")
     m.pillRing = m.top.findNode("pillRing")
     m.hide = m.top.findNode("hide")
@@ -3263,7 +3263,7 @@ sub ensureHudNodes()
     if m.left = invalid then m.left = m.top.findNode("left")
     if m.clockLabel = invalid then m.clockLabel = m.top.findNode("clock")
     if m.ends = invalid then m.ends = m.top.findNode("ends")
-    if m.hints = invalid then m.hints = m.top.findNode("hints")
+    if m.hintsNode = invalid then m.hintsNode = m.top.findNode("hints")
     if m.flab = invalid then m.flab = m.top.findNode("flab")
     if m.pillRing = invalid then m.pillRing = m.top.findNode("pillRing")
 end sub
@@ -3314,7 +3314,8 @@ sub paint()
     m.clockLabel.text = timeOfDay(0)
     m.ends.text = "Ends " + timeOfDay(int(duration - position))
     ' while a scrub waits for OK its key hints stand where the buttons are
-    m.hints.visible = m.scrub
+    if m.hintsNode = invalid then m.hintsNode = m.top.findNode("hints")
+    m.hintsNode.visible = m.scrub
     m.buttons.visible = not m.scrub
     if m.scrub then placeHints(position, now)
     paused = (m.video.state = "paused")

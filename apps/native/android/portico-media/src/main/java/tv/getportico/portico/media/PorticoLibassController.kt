@@ -113,9 +113,9 @@ class PorticoLibassController(
   private val stateLock = Any()
   private var nativeHandle: Long = 0L
   private var configuredFontPath: String? = null
-  private var released = false
-  private var active = false
-  private var loaded = false
+  @Volatile private var released = false
+  @Volatile private var active = false
+  @Volatile private var loaded = false
   private var activeMode: Mode = Mode.NONE
   private var activeEmbeddedKey: EmbeddedTrackKey? = null
   private var activeEmbeddedFormat: Format? = null
@@ -159,13 +159,13 @@ class PorticoLibassController(
 
   fun isAvailable(): Boolean = !released && backend.isAvailable()
 
-  /** True while an ASS/SSA track (sidecar or embedded) is actively owned by `libass`. */
+  /** True while an ASS/SSA track (sidecar or embedded) is actively owned by `libass` (lock-free for UI vsync). */
   val isActive: Boolean
-    get() = synchronized(stateLock) { !released && active }
+    get() = !released && active
 
-  /** True when `libass` has loaded a track ready to composite frames. */
+  /** True when `libass` has loaded a track ready to composite frames (lock-free for UI vsync). */
   val hasContent: Boolean
-    get() = synchronized(stateLock) { !released && active && loaded }
+    get() = !released && active && loaded
 
   /**
    * True when `libass` is active and available, so Media3's plain-text `SubtitleView` /

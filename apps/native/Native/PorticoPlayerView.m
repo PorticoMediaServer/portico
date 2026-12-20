@@ -56,12 +56,12 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  if(!_subtitleClock)return;
  BOOL overlayActive=[self subtitleOverlayDisplayActive];
  BOOL playing=_controller.player.rate>0;
- _subtitleClock.paused=!(overlayActive&&playing);
+ _subtitleClock.paused=!((overlayActive&&playing)||_presentationMissing);
  if(!overlayActive)_richSubtitle.image=nil;
 }
 - (void)subtitleFrame {
  if(_presentationMissing&&[self recoverPresentation])_presentationMissing=NO;
- if(![self subtitleOverlayDisplayActive]){_richSubtitle.image=nil;_subtitleClock.paused=YES;return;}
+ if(![self subtitleOverlayDisplayActive]){_richSubtitle.image=nil;if(!_presentationMissing)_subtitleClock.paused=YES;return;}
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))return;CGFloat scale=self.window.screen.scale;
  if(!CGRectEqualToRect(_richSubtitle.frame,video))_richSubtitle.frame=video;
  [_controller.subtitleOverlay renderAtSourceTime:_controller.currentSubtitlePosition size:CGSizeMake(video.size.width*scale,video.size.height*scale)];
