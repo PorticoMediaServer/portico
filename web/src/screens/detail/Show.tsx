@@ -3,6 +3,7 @@ import {t, locale, environment as env} from './text';
 import {useWatchBodyPlayback, watchEpisodeLine, watchHeaderFacts} from './watch-body-playback';
 import {cloneElement, Fragment, useId, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject} from 'react';
 import {preferenceValue} from '@core/preferences.ts';
+import {realBackdropArt} from '@core/image-meta.ts';
 import type {ShowWorkspaceRoute, ShowWorkspaceData, WorkspaceSeason, WorkspaceShowCredit} from '@core/show-workspace.ts';
 import {cardText, episodeLabel, titleFactParts, type FactPart} from '@core/presentation/kit-model';
 import {Button, Chip, ResumeButton, Tabs} from '../../kit/controls';
@@ -241,7 +242,7 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     ];
     const person = (credit: WorkspaceShowCredit) => ({text: credit.name, ...(credit.id ? {onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.openEntry({id: credit.id!, kind: 'person', title: credit.name, navigation: {view: 'person', entityId: credit.id!}}); })} : {})});
     const frameCredits: TitleCredit[] = starring.length ? [{label: (starringBefore ?? '').trim(), names: starring.map(person)}] : [];
-    const source = show.backdropUrl ?? show.posterUrl;
+    const source = realBackdropArt(show, {includeStill: false});
     const logo = show.logoUrl ? art.foreground(show.logoUrl, 500, 3, {priority: 'high', tier: 'small'}) : undefined;
     return <div data-show-id={show.id}><TitleFrame
       art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(source)} foreground={art.foreground(source, 1920, 16 / 9, {priority: 'high', tier: 'large'})} />}

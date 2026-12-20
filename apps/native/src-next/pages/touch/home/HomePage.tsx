@@ -1,5 +1,6 @@
 import React, {useRef, type ReactNode} from 'react';
 import {heroSpec} from '@portico/design';
+import {realBackdropArt} from '../../../../../../packages/client-core/src/image-meta';
 import {Artwork} from '../../../kit/artwork';
 import {BrowseFrame} from '../../../kit/frames';
 import {HomeCard, HomeCardSlot, HomeCollectionCard, HomeCollectionRow, HomeHeroActions, HomeHeroArt, HomeHeroFacts, HomeLiveRow, HomePendingRow, HomeRowPlace, HomeSpotlight, HomeWindow} from '../../../kit/home';
@@ -35,8 +36,11 @@ export function HomePage({mixes, toolbar, ...props}: HomeProps & Readonly<{mixes
 
   const spotlight = home.noHero && !toolbar ? null : <HomeSpotlight toolbar={toolbar} candidates={home.candidates} activeIndex={home.activeIndex} onIndexChange={home.setActiveIndex} heroFocused={false}
     active={home.heroActive} visible={home.heroVisible} height={home.heroHeight}
-    renderArtwork={(candidate, context) => <HomeHeroArt ambient={runtime.ambient(candidate.entry.backdropUrl ?? candidate.entry.posterUrl)}
-      picture={home.showBackdrops ? runtime.artwork(candidate.entry.backdropUrl ?? candidate.entry.posterUrl) : undefined} context={context} width={home.width} height={home.heroHeight} visible={home.visible}/>}
+    renderArtwork={(candidate, context) => {
+      const artPath = realBackdropArt(candidate.entry);
+      return <HomeHeroArt ambient={runtime.ambient(artPath)}
+        picture={home.showBackdrops ? runtime.artwork(artPath) : undefined} context={context} width={home.width} height={home.heroHeight} visible={home.visible}/>;
+    }}
     renderMetadata={candidate => <HomeHeroFacts facts={candidate.facts ?? []}/>} renderActions={candidate => <HomeHeroActions actions={home.heroActions(candidate)}/>}
     renderThumbnail={candidate => <Artwork source={runtime.artwork(candidate.entry.backdropUrl ?? candidate.entry.posterUrl)} width={heroSpec.thumbnail.width} height={heroSpec.thumbnail.height}/>}
     onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>;

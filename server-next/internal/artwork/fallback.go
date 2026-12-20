@@ -195,11 +195,11 @@ func (s *Store) lookupFallback(id string) (FallbackSpec, bool) {
 }
 
 func fallbackSizeChoice(aspect FallbackAspect, w, h int) (variant string, width, height int) {
-	sw, sh := fallbackDimensions(aspect, "small")
+	sw, sh := FallbackDimensions(aspect, "small")
 	if (w > 0 || h > 0) && w <= sw && h <= sh {
 		return "small", sw, sh
 	}
-	lw, lh := fallbackDimensions(aspect, "large")
+	lw, lh := FallbackDimensions(aspect, "large")
 	return "large", lw, lh
 }
 

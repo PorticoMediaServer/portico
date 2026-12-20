@@ -5278,8 +5278,11 @@
         "type": "object"
       },
       "ImageMeta": {
-        "description": "ImageMeta describes the stored large-tier pixel dimensions of one artwork role so clients can compute exact aspect ratios before an image finishes decoding.",
+        "description": "ImageMeta describes the stored large-tier pixel dimensions of one artwork role so clients can compute exact aspect ratios before an image finishes decoding, and marks server-generated editorial placeholder cards so clients never expand them into full-screen backdrops.",
         "properties": {
+          "generated": {
+            "type": "boolean"
+          },
           "height": {
             "type": "integer"
           },

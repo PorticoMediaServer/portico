@@ -1,6 +1,7 @@
 import {useState, useSyncExternalStore, type ReactNode, type RefObject} from 'react';
 import type {View, ViewStyle} from 'react-native';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
+import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import {collectionCaptionParts, type FactPart} from '../../../../../../packages/client-core/src/presentation/kit-model';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
@@ -101,7 +102,7 @@ export function useCollection({state, runtime, actions, selection, onPlay, onShu
   useSyncExternalStore(selection?.subscribe ?? noSubscribe, selection?.getSnapshot ?? zero);
   const phone = useTheme().form === 'phone';
   const [sortOpen, setSortOpen] = useState(false), [pageOpen, setPageOpen] = useState(false);
-  const backdrop = state.first?.backdropUrl, sort = state.sorts.find(value => value.id === state.sort);
+  const backdrop = realArtworkUrl(state.first, 'backdrop'), sort = state.sorts.find(value => value.id === state.sort);
   const count = t('next.browse.filmCount', {count: state.totalCount}), span = years(state);
   // The collection's own genres, else (when every film is in memory) the ones its films share most, three at most.
   const genres = state.projection?.entity?.genres?.length ? state.projection.entity.genres.slice(0, 3) : topGenres(state.complete);

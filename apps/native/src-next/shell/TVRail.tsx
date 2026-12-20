@@ -384,8 +384,8 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
         <Animated.Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[theme.type.bodyStrong, {color: selected || focused ? theme.colors.text : theme.colors.textTertiary, flexShrink: 1}, labels]}>{entry.label}</Animated.Text></>}
     </Focusable>;
   };
-  return <View pointerEvents="box-none" collapsable={false} style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? openWidth : closedWidth, zIndex: theme.layers.navigation, backgroundColor: open && (Platform.OS as string) === 'kepler' ? `${theme.colors.ink}F2` : undefined}}>
-    {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim`), not drawn here. */}
+  return <View pointerEvents="box-none" collapsable={false} style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? openWidth : closedWidth, zIndex: theme.layers.navigation}}>
+    {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim` / `KeplerRailScrim`), not drawn here. */}
     <FocusRegion id={ids.rail} enabled={enabled} entry={entryKey} entryPolicy="entry" orientation="vertical"
       destinations={railDestinations}
       order={allRailKeys} edges={{right: returnRegion}} stops={{left: true, up: true, down: true}} {...regionClampProps} onFocusChange={focusChanged}

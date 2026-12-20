@@ -1,5 +1,6 @@
 import React, {useCallback, useRef, type ReactNode} from 'react';
 import {heroSpec} from '@portico/design';
+import {realBackdropArt} from '../../../../../../packages/client-core/src/image-meta';
 import {FocusItem, FocusRegion} from '../../../kit/focus';
 import {BrowseFrame} from '../../../kit/frames';
 import {HomeCard, HomeCardSlot, HomeCollectionCard, HomeCollectionRow, HomeHeroArt, HomeHeroFacts,
@@ -28,7 +29,7 @@ export function TVHomePage(props: TVHomeProps) {
     resetKey: authorityKey(authority),
   });
   const stagedArtPath = home.document && !home.startModel.actionless && stagedHero
-    ? (stagedHero.entry.backdropUrl ?? stagedHero.entry.stillUrl ?? stagedHero.entry.posterUrl)
+    ? realBackdropArt(stagedHero.entry)
     : undefined;
   const usesShellBackdrop = useTVBackdropStage('home', stagedArtPath ? {
     artPath: stagedArtPath,
@@ -36,7 +37,7 @@ export function TVHomePage(props: TVHomeProps) {
     visible: home.heroVisible,
   } : undefined);
   const renderArtwork = useCallback((candidate: TVHomeCandidate, context: ArtworkRenderContext) => {
-    const artPath = candidate.entry.backdropUrl ?? candidate.entry.stillUrl ?? candidate.entry.posterUrl;
+    const artPath = realBackdropArt(candidate.entry);
     return <HomeHeroArt ambient={runtime.ambient(artPath)}
       picture={home.showBackdrops ? runtime.artwork(artPath) : undefined}
       context={context} width={home.width} height={tvFocusHeroSpec.backdropHeight} visible={home.visible}/>;

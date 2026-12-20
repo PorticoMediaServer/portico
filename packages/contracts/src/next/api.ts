@@ -1477,6 +1477,7 @@ export interface IdentityQuestion {
 export interface ImageMeta {
   width: number;
   height: number;
+  generated?: boolean;
 }
 
 export interface IntegrationSettings {

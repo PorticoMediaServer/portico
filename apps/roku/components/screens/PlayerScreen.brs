@@ -2788,7 +2788,7 @@ sub showFinished()
     busy(invalid)
     hideAll()
     item = m.top.item
-    art = pick(item.images, ["backdrop", "still"])
+    art = pickReal(item, ["backdrop", "still"])
     if m.global <> invalid and m.global.looks <> invalid and m.global.looks.showBackdrops = false then art = ""
     finBack = m.top.findNode("finBack")
     if finBack <> invalid then finBack.art = imageUrl(art, 1344, 756)

@@ -1,4 +1,5 @@
 import {useEffect, useRef} from 'react';
+import {realArtworkUrl, type ImageMetaMap} from '@core/image-meta.ts';
 import {Artwork, AmbientArt, GeneratedArt} from '../../kit/artwork';
 import type {LayoutPlatform} from '../../kit/layout';
 import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
@@ -15,7 +16,7 @@ function ImmediateReady({onReady}: {onReady?: () => void}) {
 
 export type HeroArtworkSlide = Readonly<{
   title: string;
-  artwork: Readonly<{backdropUrl?: string; posterUrl?: string; logoUrl?: string}>;
+  artwork: Readonly<{backdropUrl?: string; posterUrl?: string; logoUrl?: string; imageMeta?: ImageMetaMap}>;
   /** Square covers (music albums, audiobooks) keep a 1:1 side cover when no wide backdrop exists. */
   coverShape?: 'poster' | 'square';
 }>;
@@ -35,7 +36,7 @@ export function HomeHeroArtwork({slide, context, platform, artwork, appearance, 
   variant?: 'hero' | 'panel';
   group?: string;
 }) {
-  const backdrop = slide.artwork.backdropUrl, poster = slide.artwork.posterUrl;
+  const backdrop = realArtworkUrl(slide.artwork, 'backdrop'), poster = realArtworkUrl(slide.artwork, 'poster');
   const treatment = heroArtworkTreatment(slide.artwork, appearance?.showBackdrops !== false, variant);
   const dpr = artworkDpr();
   const priority = context.active !== false ? 'high' : 'low';

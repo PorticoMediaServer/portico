@@ -1,5 +1,6 @@
 import type {ContentEntry} from '@core/library-content.ts';
 import type {HomeDocument, HomeLive, HomeRow} from '@core/home.ts';
+import {isGeneratedArtwork, type ImageMetaMap} from '@core/image-meta.ts';
 import {homeSpotlightModels, homeRowPresentation} from '@core/presentation/home-spotlight.ts';
 import {curateCardModel, curateHeroFacts} from '@core/presentation/curated-metadata.ts';
 import {contentEntrySubject} from '@core/presentation/content-entry-subject.ts';
@@ -43,10 +44,18 @@ export type HeroArtworkTreatment = 'colour' | 'generated' | 'poster' | 'panel' |
  * The colour preference withdraws every image, and the panel crop is that frame's
  * backdrop excerpt, never the full hero.
  */
-export function heroArtworkTreatment(artwork: Readonly<{backdropUrl?: string; posterUrl?: string}>, showBackdrops: boolean, variant: 'hero' | 'panel' = 'hero'): HeroArtworkTreatment {
+export function heroArtworkTreatment(
+  artwork: Readonly<{backdropUrl?: string; posterUrl?: string; imageMeta?: ImageMetaMap}>,
+  showBackdrops: boolean,
+  variant: 'hero' | 'panel' = 'hero',
+): HeroArtworkTreatment {
   if (!showBackdrops) return 'colour';
-  if (artwork.backdropUrl) return variant === 'panel' ? 'panel' : 'backdrop';
-  return artwork.posterUrl ? 'poster' : 'generated';
+  if (artwork.backdropUrl && !isGeneratedArtwork(artwork, 'backdrop')) return variant === 'panel' ? 'panel' : 'backdrop';
+  if (artwork.posterUrl && !isGeneratedArtwork(artwork, 'poster')) return 'poster';
+  if (isGeneratedArtwork(artwork, 'backdrop') || isGeneratedArtwork(artwork, 'still') || isGeneratedArtwork(artwork, 'poster')) {
+    return 'colour';
+  }
+  return 'generated';
 }
 /** Expired live facts are withdrawn, never presented as current while refreshing. */
 export function currentHomeLive(live: HomeLive | undefined, nowMs: number): HomeLive | undefined {

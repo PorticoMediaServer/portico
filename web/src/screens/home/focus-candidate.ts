@@ -1,6 +1,7 @@
 import {defaultI18n, type I18n} from '@i18n';
 import type {HomeDocument, HomeRow, HomeSpotlight} from '@core/home.ts';
 import type {ContentEntry} from '@core/library-content.ts';
+import {realArtworkUrl, type ImageMetaMap} from '@core/image-meta.ts';
 import {continueBookFacts} from '@core/presentation/continue-books.ts';
 import {curateHeroFacts} from '@core/presentation/curated-metadata.ts';
 import type {HomeMessage} from '@core/presentation/home-spotlight.ts';
@@ -108,10 +109,11 @@ export function homeFocusCandidate(
     reason = serverTextLabel(i18n, spotlight.reason.text) || undefined;
   }
 
-  const backdropUrl = entry.backdropUrl ?? entry.stillUrl ?? target.backdropUrl ?? target.stillUrl;
-  const posterUrl = entry.posterUrl ?? target.posterUrl;
+  const backdropUrl = realArtworkUrl(entry, 'backdrop') ?? realArtworkUrl(entry, 'still') ?? realArtworkUrl(target, 'backdrop') ?? realArtworkUrl(target, 'still');
+  const posterUrl = realArtworkUrl(entry, 'poster') ?? realArtworkUrl(target, 'poster');
   const logoUrl = entry.logoUrl ?? target.logoUrl;
   const logoDimensions = entry.imageMeta?.logo ?? target.imageMeta?.logo;
+  const imageMeta: ImageMetaMap | undefined = entry.imageMeta ?? target.imageMeta;
   const overview = entry.overview ?? target.overview;
   const coverShape: 'poster' | 'square' = squareKinds.has(entry.kind) || row?.artworkShape === 'square' ? 'square' : 'poster';
 
@@ -127,6 +129,7 @@ export function homeFocusCandidate(
       ...(backdropUrl ? {backdropUrl} : {}),
       ...(posterUrl ? {posterUrl} : {}),
       ...(logoUrl ? {logoUrl} : {}),
+      ...(imageMeta ? {imageMeta} : {}),
     },
     coverShape,
     entry,
