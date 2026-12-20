@@ -17,13 +17,22 @@ export const nativeSubtitleStyleValue = (key: NativeSubtitleStyleKey, preference
 export class NativeSubtitleStyleChoices {
   private fence?: PlaybackFence;
   private overrides: Partial<SubtitlePreferences> = {};
+  private last?: SubtitlePreferences;
   bind(fence: PlaybackFence): void {
     if (!samePlayback(this.fence?.playback, fence.playback)) this.overrides = {};
     this.fence = fence;
   }
-  clear(): void { this.fence = undefined; this.overrides = {}; }
+  clear(): void { this.fence = undefined; this.overrides = {}; this.last = undefined; }
   read(fence: PlaybackFence, defaults: SubtitlePreferences): SubtitlePreferences {
-    return Object.freeze({...defaults, ...(samePlayback(this.fence?.playback, fence.playback) ? this.overrides : {})});
+    const next: SubtitlePreferences = {...defaults, ...(samePlayback(this.fence?.playback, fence.playback) ? this.overrides : {})};
+    // Value-memoize the frozen snapshot so periodic playback ticks passing freshly allocated
+    // defaults objects preserve referential stability for downstream selectors.
+    const last = this.last;
+    if (last) {
+      const keys = Object.keys(next) as (keyof SubtitlePreferences)[];
+      if (keys.length === Object.keys(last).length && keys.every(key => Object.is(last[key], next[key]))) return last;
+    }
+    return this.last = Object.freeze(next);
   }
   set(fence: PlaybackFence, key: string, value: string): boolean {
     if (!sameFence(this.fence, fence)) return false;

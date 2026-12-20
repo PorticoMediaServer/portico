@@ -31,6 +31,14 @@ export function tvRoutePagesShift(routeRail: boolean, topLayer: string | undefin
   return routeRail || (topLayer === 'page' && pageInRouteLayer);
 }
 
+/** Whether the TV route-pages CoveredLayer should block focus.
+ * Uncovered whenever a pushed route layer is on top (`route:*`), or when Search is the active
+ * top-level page (`topLayer === 'page' && pageInRouteLayer`) — staying covered while the player
+ * or listening screen sits above Search. */
+export function tvRouteLayerCovered(topLayer: string | undefined, pageInRouteLayer: boolean): boolean {
+  return !topLayer?.startsWith('route:') && !(topLayer === 'page' && pageInRouteLayer);
+}
+
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
   const chromeHidden = useSyncExternalStore(subscribeNativeScreenChrome, nativeScreenChromeHidden);
@@ -468,7 +476,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
       </View>}
       <TVRouteBackdropTransparentContext.Provider value={routeUsesStage}>
-        <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</CoveredSignal>
+        <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: tvRouteLayerCovered(topLayer, pageInRouteLayer.current), hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</CoveredSignal>
       </TVRouteBackdropTransparentContext.Provider>
       <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
         hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>

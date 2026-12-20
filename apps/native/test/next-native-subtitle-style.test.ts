@@ -45,3 +45,29 @@ test('new Settings flow through fields without an override; invalid player value
   }
   assert.equal(choices.read(fence, defaults).size, 'large');
 });
+
+test('read value-memoizes equal defaults across playback ticks and clear resets memoization', () => {
+  const choices = new NativeSubtitleStyleChoices();
+  choices.bind(fence);
+  const first = choices.read(fence, {...defaults});
+  const second = choices.read(fence, {...defaults});
+  assert.equal(first, second, 'equal-value but non-identical defaults return the exact same object reference');
+  assert.ok(Object.isFrozen(first));
+
+  const changedDefault = choices.read(fence, {...defaults, color: 'yellow'});
+  assert.notEqual(changedDefault, first);
+  assert.equal(changedDefault.color, 'yellow');
+  assert.equal(choices.read(fence, {...defaults, color: 'yellow'}), changedDefault);
+
+  choices.set(fence, 'playback.subtitleSize', 'large');
+  const overridden = choices.read(fence, {...defaults, color: 'yellow'});
+  assert.notEqual(overridden, changedDefault);
+  assert.equal(overridden.size, 'large');
+  assert.equal(choices.read(fence, {...defaults, color: 'yellow'}), overridden);
+
+  choices.clear();
+  const afterClear = choices.read(fence, {...defaults, color: 'yellow'});
+  assert.notEqual(afterClear, overridden);
+  assert.equal(afterClear.size, defaults.size);
+  assert.equal(afterClear.color, 'yellow');
+});

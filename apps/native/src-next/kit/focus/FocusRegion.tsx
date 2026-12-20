@@ -81,7 +81,7 @@ type Guide = View & FocusGuideMethods;
 
 const noopUnsubscribe = () => {};
 const noopSubscribe = () => noopUnsubscribe;
-const zeroSnapshot = () => 0;
+const emptySnapshot = () => '';
 const emptyDeps: readonly string[] = [];
 const emptyDestinations: readonly View[] = [];
 
@@ -106,8 +106,21 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   const onHost = useCallback((host: Guide | null) => {registry.attachRegion(id, host, owner.current);}, [id, registry]);
   const {native, ref: setRef} = useHostRef<View, Guide>(ref, onHost);
   const subscribe = useCallback((listener: () => void) => registry.subscribeRegion(id, listener), [id, registry]);
-  const getSnapshot = useCallback(() => registry.regionSnapshot(id), [id, registry]);
-  const revision = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // Only re-render this guide when ownership, resolved entry target/handle, or the guide host
+  // actually changes, avoiding redundant commits when non-entry children mount in a batch.
+  const getRegionState = useMemo(() => {
+    let previous: Readonly<{ownsFocus: boolean; entryHost: FocusHost | undefined; entryHandle: number | null; regionHost: FocusHost | undefined; config: FocusRegionConfig | undefined}> | undefined;
+    return () => {
+      const nextOwns = registry.isRegionActive(id) || (!!entryRegion && (registry.hasActiveDescendant?.(id) ?? false));
+      const nextEntry = entryPolicy === 'entry' && nextOwns ? undefined : registry.entryTarget(id);
+      const nextHandle = nativeHandle(nextEntry);
+      const nextRegionHost = registry.host(id);
+      const nextConfig = registry.config(id);
+      if (previous && previous.ownsFocus === nextOwns && previous.entryHost === nextEntry && previous.entryHandle === nextHandle && previous.regionHost === nextRegionHost && previous.config === nextConfig) return previous;
+      return previous = {ownsFocus: nextOwns, entryHost: nextEntry, entryHandle: nextHandle, regionHost: nextRegionHost, config: nextConfig};
+    };
+  }, [entryPolicy, entryRegion, id, registry]);
+  const regionState = useSyncExternalStore(subscribe, getRegionState, getRegionState);
   const sentEnabled = useRef(enabled);
   const sentDestination = useRef<Readonly<{host: Guide; handle: number | null; autoFocus: boolean}> | undefined>(undefined);
   const nativeGuideLive = useRef(true);
@@ -122,7 +135,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
     return () => {registry.attachRegion(id, null, registrationOwner); release();};
   }, [id, native, registry]);
   if (isTV && !id.trim()) throw new Error('A TV focus region requires a stable caller identity.');
-  const ownsFocus = registry.isRegionActive(id) || (!!entryRegion && (registry.hasActiveDescendant?.(id) ?? false));
+  const ownsFocus = regionState.ownsFocus;
   useLayoutEffect(() => {onFocusChange?.(ownsFocus);}, [ownsFocus, onFocusChange]);
   // Native destinations prop is only passed when non-empty and unfocused (never `[]`, which can trap focus on tvOS).
   const liveDestinations = enabled && !ownsFocus && destinations && destinations.length > 0 ? destinations : undefined;
@@ -182,7 +195,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
       lastLiveDestinations.current = undefined;
       setGuideClearTick(tick => tick + 1);
     }
-  }, [autoFocus, clearingEntryGuide, enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, registry, revision]);
+  }, [autoFocus, clearingEntryGuide, enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, regionState, registry]);
   const body = <RegionContext.Provider value={id}>{children}</RegionContext.Provider>;
   return isTV ? <TVFocusGuideView {...view} {...(guideDestinations ? {destinations: guideDestinations as View[]} : {})} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus={autoFocus}
     focusable={enabled} trapFocusUp={hold || stops?.up || orientation === 'vertical' && !edges?.up}
@@ -207,50 +220,23 @@ function inheritedEdges(registry: FocusRegistry, regionId: string): Partial<Reco
   }
   return out;
 }
-export type FocusTargetOptions<T extends FocusHost = View> = {focusId?: string; testID?: string; disabled?: boolean; ref?: React.ForwardedRef<T>;
-  /** TV-FOCUS-REVIEW step 4: ask for native focus once when this becomes true, the same on Android TV and tvOS. It
-   * replaces `hasTVPreferredFocus`, which tvOS re-applies on every later layout change and so takes focus back
-   * (§4.4.2). A caller passes false while the control cannot answer (covered, disabled); asking again needs the
-   * caller to turn it off and on, so a page returned to by Back never takes focus from the stack's restore. */
-  preferred?: boolean;
-  /** While true the preferred ask waits (the control is covered or not interactive yet). */
-  preferredBlocked?: boolean};
-/** Bind the actual native host. No remote-key listener or per-key app decision. */
-export function useFocusTarget<T extends FocusHost = View>({focusId, testID, disabled, ref, preferred = false, preferredBlocked = false}: FocusTargetOptions<T>) {
-  const {isTV} = useTheme();
-  const registry = useOptionalFocusRegistry(), regionId = useContext(RegionContext), item = useContext(ItemContext);
-  const childId = focusId ?? item?.focusId ?? testID, entityId = item?.entityId;
-  const stableTestID = testID ?? item?.testID ?? (regionId && childId ? focusTestID(regionId, childId) : undefined);
-  if (isTV && regionId && !childId && !disabled) throw new Error('A region child requires a stable focusId or testID from its caller.');
-  const activeRegistry = isTV ? registry : null;
-  const owner = useRef({}), cellKey = activeRegistry && item?.cell ? JSON.stringify(item.cell) : undefined;
-  const cell = useMemo<FocusCell | undefined>(() => cellKey ? JSON.parse(cellKey) : undefined, [cellKey]);
-  const committed = useRef({registry: activeRegistry, regionId, childId, disabled, cell, entityId});
-  const onHost = useCallback((host: T | null) => {
-    const c = committed.current;
-    if (c.registry && c.regionId && c.childId) c.registry.attach({regionId: c.regionId, childId: c.childId}, c.disabled ? null : host, owner.current, c.cell, c.entityId);
-  }, []);
-  const {native, ref: setRef} = useHostRef<T>(ref ?? null, onHost);
-  // A live focus stop inside a TVRow lets that row scroll (and so be focusable) on Android TV.
-  const scrollRow = useContext(ScrollRowContext), within = useContext(FocusWithinContext);
-  useLayoutEffect(() => {
-    if (!isTV || !scrollRow || disabled) return;
-    scrollRow(1);
-    return () => scrollRow(-1);
-  }, [disabled, isTV, scrollRow]);
-  const asked = useRef(false);
-  // R1: the frame's start focus (StartFocusScope) is a preferred ask like any other.
-  const start = useIsStartFocus(childId, stableTestID), wanted = isTV && (preferred || start);
-  useLayoutEffect(() => {
-    if (!wanted) {asked.current = false; return;}
-    if (asked.current || disabled || preferredBlocked) return;
-    asked.current = true;
-    if (native.current) activeRegistry?.notePreferred?.(native.current);
-    requestStartFocus(native.current);
-  }, [activeRegistry, disabled, native, preferredBlocked, wanted]);
-  const config = activeRegistry && regionId ? activeRegistry.config(regionId) : undefined;
-  const inherited = activeRegistry && regionId ? inheritedEdges(activeRegistry, regionId) : undefined;
-  const order = activeRegistry && regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
+type TargetEdgeProps = Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'>;
+
+/** Computes a target's subscribed neighbor regions and resolved native `nextFocus*` handles.
+ * Snapshotting the resulting string in `useSyncExternalStore` ensures unrelated structure emits
+ * (such as sibling rows mounting in a held panel or window churn at the far end of a shelf)
+ * never re-render targets whose own directional handles did not change. */
+function resolveTargetEdgeState(
+  activeRegistry: FocusRegistry,
+  regionId: string | undefined,
+  childId: string | undefined,
+  disabled: boolean | undefined,
+  leaves: boolean,
+  nativeHost: FocusHost | null,
+): Readonly<{dependencyKey: string; edgeProps: TargetEdgeProps; snapshotKey: string}> {
+  const config = regionId ? activeRegistry.config(regionId) : undefined;
+  const inherited = regionId ? inheritedEdges(activeRegistry, regionId) : undefined;
+  const order = regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
   const activeEdgeTargets: string[] = [];
   if (config && childId && !config.hold && !(config.grid || config.timeGrid)) {
     const orderKnown = !!order && order.length > 0 && order.includes(childId);
@@ -261,39 +247,18 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
       if (orderKnown && config.orientation === 'vertical' && (direction === 'up' && order[0] !== childId || direction === 'down' && order.at(-1) !== childId)) continue;
       activeEdgeTargets.push(target);
     }
-  } else if (activeRegistry && regionId && !config?.hold) {
+  } else if (regionId && !config?.hold) {
     for (const target of Object.values({...inherited, ...config?.edges})) {
       if (target) activeEdgeTargets.push(target);
     }
   }
   // Edge props below also point at neighbour regions from destinations(); a
   // neighbour host that attaches later must republish them.
-  const neighbours = activeRegistry && regionId && childId && !config?.hold
+  const neighbours = regionId && childId && !config?.hold
     ? Object.values(activeRegistry.destinations({regionId, childId})).flatMap(target => 'regionId' in target ? [target.regionId] : []) : undefined;
-  const dependencyKey = activeRegistry && regionId
+  const dependencyKey = regionId
     ? JSON.stringify([...new Set([...activeEdgeTargets, ...(neighbours ?? [])])])
     : '';
-  const dependencies = useMemo<readonly string[]>(() => dependencyKey ? JSON.parse(dependencyKey) : emptyDeps, [dependencyKey]);
-  // Structure, edge hosts and (in grids) this cell's own focus: never another cell's focus move.
-  const leaves = isTV && edgesToLeaves();
-  const subscribe = useCallback((listener: () => void) => activeRegistry?.subscribeTarget(regionId, dependencies, listener, childId, leaves) ?? noopUnsubscribe, [activeRegistry, childId, dependencies, leaves, regionId]);
-  const getSnapshot = useCallback(() => activeRegistry?.targetSnapshot(regionId, dependencies, childId, leaves) ?? 0, [activeRegistry, childId, dependencies, leaves, regionId]);
-  useSyncExternalStore(activeRegistry ? subscribe : noopSubscribe, activeRegistry ? getSnapshot : zeroSnapshot, activeRegistry ? getSnapshot : zeroSnapshot);
-  useLayoutEffect(() => {
-    committed.current = {registry: activeRegistry, regionId, childId, disabled, cell, entityId};
-    if (!activeRegistry || !regionId || !childId) return;
-    const address = {regionId, childId};
-    activeRegistry.attach(address, disabled ? null : native.current, owner.current, cell, entityId);
-    const registrationOwner = owner.current;
-    return () => {activeRegistry.attach(address, null, registrationOwner);};
-  }, [activeRegistry, cell, childId, disabled, entityId, native, regionId]);
-  if (!activeRegistry) {
-    return {
-      ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false,
-      onFocus: () => {within?.(true, native.current);},
-      onBlur: () => {within?.(false, native.current);},
-    };
-  }
   // On Kepler, `TVFocusGuideView` is a plain container View, not a focusable leaf; targeting an
   // empty region's guide host with `FocusManager.setNextFocus` triggers Volta `IView not found`
   // errors and drops directional navigation. Resolve real attached focusable leaves only on Kepler.
@@ -317,16 +282,15 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     }
     return activeRegistry.host(id);
   };
-  const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
+  const edgeProps: TargetEdgeProps = {};
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
-  const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address) ?? (disabled ? undefined : native.current ?? undefined)) : null;
+  const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address) ?? (disabled ? undefined : nativeHost ?? undefined)) : null;
   const isCellGrid = !!(config?.grid || config?.timeGrid);
   if (config && childId && !isCellGrid) {
     const key = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
     const singleChild = config.order?.length === 1 && config.order[0] === childId;
     for (const direction of ['up', 'down', 'left', 'right'] as const) {
-      // A region without its own edge in this direction takes its parent's when it leaves through the parent's side
-      // (a choice matrix inside Settings rows: Left goes to the page column, never by geometry to search, D11).
+      // A region without its own edge in this direction inherits its parent's when leaving across the parent's axis.
       const own = config.edges?.[direction], target = own ?? (config.orientation === 'free' || config.stops?.[direction] ? undefined : inherited?.[direction]);
       if (config.hold) continue;
       if (target) {
@@ -403,7 +367,75 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
       }
     }
   }
-  return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, ...edgeProps,
+  const snapshotKey = `${dependencyKey}\n${edgeProps.nextFocusUp ?? ''}|${edgeProps.nextFocusDown ?? ''}|${edgeProps.nextFocusLeft ?? ''}|${edgeProps.nextFocusRight ?? ''}`;
+  return {dependencyKey, edgeProps, snapshotKey};
+}
+
+export type FocusTargetOptions<T extends FocusHost = View> = {focusId?: string; testID?: string; disabled?: boolean; ref?: React.ForwardedRef<T>;
+  /** Ask for native focus once when this becomes true, matching Android TV and tvOS behavior.
+   * Replaces `hasTVPreferredFocus`, which tvOS re-applies on subsequent layout changes. Callers
+   * pass false while covered or disabled so returning via Back never steals stack restore focus. */
+  preferred?: boolean;
+  /** While true the preferred ask waits (the control is covered or not interactive yet). */
+  preferredBlocked?: boolean};
+/** Bind the actual native host. No remote-key listener or per-key app decision. */
+export function useFocusTarget<T extends FocusHost = View>({focusId, testID, disabled, ref, preferred = false, preferredBlocked = false}: FocusTargetOptions<T>) {
+  const {isTV} = useTheme();
+  const registry = useOptionalFocusRegistry(), regionId = useContext(RegionContext), item = useContext(ItemContext);
+  const childId = focusId ?? item?.focusId ?? testID, entityId = item?.entityId;
+  const stableTestID = testID ?? item?.testID ?? (regionId && childId ? focusTestID(regionId, childId) : undefined);
+  if (isTV && regionId && !childId && !disabled) throw new Error('A region child requires a stable focusId or testID from its caller.');
+  const activeRegistry = isTV ? registry : null;
+  const owner = useRef({}), cellKey = activeRegistry && item?.cell ? JSON.stringify(item.cell) : undefined;
+  const cell = useMemo<FocusCell | undefined>(() => cellKey ? JSON.parse(cellKey) : undefined, [cellKey]);
+  const committed = useRef({registry: activeRegistry, regionId, childId, disabled, cell, entityId});
+  const onHost = useCallback((host: T | null) => {
+    const c = committed.current;
+    if (c.registry && c.regionId && c.childId) c.registry.attach({regionId: c.regionId, childId: c.childId}, c.disabled ? null : host, owner.current, c.cell, c.entityId);
+  }, []);
+  const {native, ref: setRef} = useHostRef<T>(ref ?? null, onHost);
+  // A live focus stop inside a TVRow lets that row scroll (and so be focusable) on Android TV.
+  const scrollRow = useContext(ScrollRowContext), within = useContext(FocusWithinContext);
+  useLayoutEffect(() => {
+    if (!isTV || !scrollRow || disabled) return;
+    scrollRow(1);
+    return () => scrollRow(-1);
+  }, [disabled, isTV, scrollRow]);
+  const asked = useRef(false);
+  // The frame's start focus (StartFocusScope) uses the same preferred focus path as explicit callers.
+  const start = useIsStartFocus(childId, stableTestID), wanted = isTV && (preferred || start);
+  useLayoutEffect(() => {
+    if (!wanted) {asked.current = false; return;}
+    if (asked.current || disabled || preferredBlocked) return;
+    asked.current = true;
+    if (native.current) activeRegistry?.notePreferred?.(native.current);
+    requestStartFocus(native.current);
+  }, [activeRegistry, disabled, native, preferredBlocked, wanted]);
+  const leaves = isTV && edgesToLeaves();
+  const resolved = activeRegistry ? resolveTargetEdgeState(activeRegistry, regionId, childId, disabled, leaves, native.current) : undefined;
+  const dependencyKey = resolved?.dependencyKey ?? '';
+  const dependencies = useMemo<readonly string[]>(() => dependencyKey ? JSON.parse(dependencyKey) : emptyDeps, [dependencyKey]);
+  // Structure, edge hosts and (in grids) this cell's own focus: never another cell's focus move.
+  const subscribe = useCallback((listener: () => void) => activeRegistry?.subscribeTarget(regionId, dependencies, listener, childId, leaves) ?? noopUnsubscribe, [activeRegistry, childId, dependencies, leaves, regionId]);
+  const getSnapshot = useCallback(() => activeRegistry ? resolveTargetEdgeState(activeRegistry, regionId, childId, disabled, leaves, native.current).snapshotKey : '', [activeRegistry, childId, disabled, leaves, native, regionId]);
+  useSyncExternalStore(activeRegistry ? subscribe : noopSubscribe, activeRegistry ? getSnapshot : emptySnapshot, activeRegistry ? getSnapshot : emptySnapshot);
+  useLayoutEffect(() => {
+    committed.current = {registry: activeRegistry, regionId, childId, disabled, cell, entityId};
+    if (!activeRegistry || !regionId || !childId) return;
+    const address = {regionId, childId};
+    activeRegistry.attach(address, disabled ? null : native.current, owner.current, cell, entityId);
+    const registrationOwner = owner.current;
+    return () => {activeRegistry.attach(address, null, registrationOwner);};
+  }, [activeRegistry, cell, childId, disabled, entityId, native, regionId]);
+  if (!activeRegistry) {
+    return {
+      ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false,
+      onFocus: () => {within?.(true, native.current);},
+      onBlur: () => {within?.(false, native.current);},
+    };
+  }
+  const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
+  return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, ...resolved!.edgeProps,
     onFocus: () => {if (address && !disabled) activeRegistry.didFocus(address); within?.(true, native.current);},
     onBlur: () => {if (address) activeRegistry.didBlur(address); within?.(false, native.current);},
   };

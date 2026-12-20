@@ -98,8 +98,27 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     };
   }, [originalPlayback, props.liveGuide, props.liveActions]);
   const registry = useFocusRegistry();
-  useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getSnapshot);
-  const focus = registry.capture();
+  // Subscribe only to actual captured focus address changes ({regionId, childId}) so unrelated
+  // structure emits (such as mounting dozens of panel choice rows) never re-render the chrome.
+  const getWatchFocus = useMemo(() => {
+    let previous: ReturnType<typeof registry.capture> | undefined;
+    return () => {
+      const next = registry.capture();
+      if (previous === next) return previous;
+      if (previous && next && previous.regionId === next.regionId && previous.childId === next.childId) return previous;
+      return previous = next;
+    };
+  }, [registry]);
+  const subscribeWatchFocus = useCallback((listener: () => void) => {
+    let previous = getWatchFocus();
+    return registry.subscribe(() => {
+      const next = getWatchFocus();
+      if (next === previous) return;
+      previous = next;
+      listener();
+    });
+  }, [getWatchFocus, registry]);
+  const focus = useSyncExternalStore(subscribeWatchFocus, getWatchFocus, getWatchFocus);
   const opacity = useSharedValue(0), toggle = useRef<View>(null), picture = useRef<View>(null), guideButton = useRef<View>(null), castButton = useRef<View>(null);
   const liveGuide = useSyncExternalStore(props.liveGuide?.subscribe ?? noLiveGuideSubscription, props.liveGuide?.getSnapshot ?? emptyLiveGuide);
   const miniRestoreProof = useMemo(() => props.liveGuide?.restoreProof(liveGuide) ?? (() => false), [props.liveGuide, liveGuide]);
