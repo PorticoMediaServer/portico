@@ -89,7 +89,7 @@ Feature PRs do not commit `packages/contracts/src/next/api.ts` or `server-next/a
     names, no version suffix on the only version of a thing, and none of the words the budget
     test refuses.
 
-## Budgets (enforced by `budget_test.go`; only Justin raises one)
+## Budgets (enforced by `budget_test.go`; raises require maintainer approval)
 
 | Budget | Limit |
 |---|---|

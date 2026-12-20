@@ -490,8 +490,8 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 	// slot finished the track: that slot is whole without a tail. A run that wrote nothing
 	// from its first slot found nothing there: the track ends at that slot (a track shorter
 	// than the title). A run that stopped in between (a file cut short, FFmpeg exits 0 then
-	// too) is neither, and the next request starts it again from the slot it did not write
-	// (playback rule 76a). A run that lost its remote source is started again a few times in
+	// too) is neither, and the next request restarts it from the unwritten slot so playback
+	// recovers cleanly. A run that lost its remote source is restarted a few times in
 	// a row and then the track fails, as a converter that keeps dying does.
 	clean := err == nil && !throttled && !relocating && ctx.Err() == nil
 	cutShort := clean && remoteInput != nil && sourceLost(remoteInput)

@@ -300,7 +300,7 @@ func itemColumns(acc access) string {
 
 // itemPublication is a title's publication: its own, or for a series in a book library the one its run
 // of issues names (seriesPublication), so a magazine's run reads as a magazine. Periodicals live only in
-// book libraries (the owner's decision G6, 22 Oct: "magazines and newspapers go in Books"), so a comic
+// book libraries (magazines and newspapers belong in Books), so a comic
 // library's series keeps the ordinary value and opens as a reading series.
 func itemPublication(acc access) string {
 	return `CASE WHEN i.kind = ` + strconv.Itoa(int(KindSeries)) + ` AND (SELECT kind FROM libraries WHERE id = i.library_id) = '` + LibraryBooks +

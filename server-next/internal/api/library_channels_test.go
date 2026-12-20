@@ -174,7 +174,7 @@ func TestShowsPlayInEpisodeOrderAndRegenerateKeepsTheirPlace(t *testing.T) {
 }
 
 // In a block that cuts programmes off, nothing runs past the block's end; outside it a film
-// always finishes, so the block can start late (area 11 rule 92), and a film that runs over
+// always finishes, so the block can start late, and a film that runs over
 // the block's whole time leaves that evening's block empty. Every evening the schedule covers
 // is one or the other, whatever the time the test runs at.
 func TestABlockThatCutsOffEndsOnTime(t *testing.T) {

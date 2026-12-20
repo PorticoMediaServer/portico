@@ -1,6 +1,6 @@
 // Package opensubtitles searches OpenSubtitles.com for a film's or an episode's subtitles and
 // downloads the one a person picks. It is the metadata.SubtitleProvider. It needs the owner's
-// API key and account (definition area 7, rule 67).
+// API key and account configured in Server › Metadata.
 package opensubtitles
 
 import (
@@ -34,7 +34,7 @@ const (
 	maxFile    = 4 << 20 // no subtitle file is larger
 )
 
-// What OpenSubtitles can refuse, each said in plain words (definition area 7, rule 68). A
+// Plain-language errors for OpenSubtitles refusal responses. A
 // request to pause is a *fetch.SlowDown.
 var (
 	ErrKeyRefused    = errors.New("OpenSubtitles refused API access for this server")
@@ -55,7 +55,7 @@ type Client struct {
 	key, user, secret string
 	api               *fetch.Client
 	// files downloads the subtitle files the API's answers point to, through the same guard
-	// and pacing as every provider request (definition area 4, rule 7).
+	// and pacing as every other outbound provider request.
 	files            *fetch.Client
 	mu               sync.Mutex
 	token, apiOrigin string

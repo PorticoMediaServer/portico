@@ -8,7 +8,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-// TestRestrictedAdminActivitySessionsAndTags verifies A1 P2-1:
+// TestRestrictedAdminActivitySessionsAndTags verifies restricted-admin visibility invariants:
 //   - Account-level rating (maxRatingAge, allowUnrated) and blockedLabels limits are enforced
 //     for restricted admins across GET /v1/admin/sessions, streamsSeenBy (compat/MCP),
 //     GET /v1/admin/play-history (including ?text= search), and GET /v1/admin/play-history/summary.
@@ -213,7 +213,7 @@ func TestRestrictedAdminActivitySessionsAndTags(t *testing.T) {
 	}
 }
 
-// TestRestrictedAndKidsProfileCannotApproveTVSignIn verifies A1 P2-4:
+// TestRestrictedAndKidsProfileCannotApproveTVSignIn verifies TV sign-in approval restrictions:
 // Kids and restricted non-primary profiles (and remembered-PIN stale primary sessions)
 // cannot review or authorize persistent account-wide TV sign-in sessions.
 func TestRestrictedAndKidsProfileCannotApproveTVSignIn(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-// Home's Continue rows (definition area 5, rules 37 and 38; decision Q24): a film in progress
+// Home's Continue rows keep media types separated: a film in progress
 // is in Continue Watching, a song in Continue Listening, and an audiobook, like a book, in
 // Continue your books, with the chapter it is in; none of them is in another's row. The books row
 // cannot be hidden.

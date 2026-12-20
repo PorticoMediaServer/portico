@@ -11,8 +11,8 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/jobs"
 )
 
-// listViewJobKind adds every title of a view to a playlist or a collection: "Add all 48,000
-// to a playlist" (area 6 rules 39 to 42). Any profile may start it, for a list it may change,
+// listViewJobKind adds every title of a view to a playlist or a collection (e.g. "Add all
+// to a playlist"). Any profile may start it, for a list it may change,
 // and it runs as that profile over what that profile may see.
 const listViewJobKind = "add_view_to_list"
 

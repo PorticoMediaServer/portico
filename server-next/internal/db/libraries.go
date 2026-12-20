@@ -63,8 +63,8 @@ type LibraryOptions struct {
 	// NoSoundAnalysis turns off reading a music library's songs with the sound model; what
 	// was read is kept.
 	NoSoundAnalysis bool `json:"noSoundAnalysis,omitempty"`
-	// EpisodeThumbnails is a show or anime library's "Episode thumbnails" (definition area 4,
-	// rule 46): EpisodeThumbnailsDefault ("" is the same), EpisodeThumbnailsProvider or
+	// EpisodeThumbnails is a show or anime library's "Episode thumbnails" setting:
+	// EpisodeThumbnailsDefault ("" is equivalent), EpisodeThumbnailsProvider, or
 	// EpisodeThumbnailsOff.
 	EpisodeThumbnails string `json:"episodeThumbnails,omitempty"`
 	// IncludeOnHome puts this library's titles on Home and in Home recommendations: nil is on,

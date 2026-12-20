@@ -24,7 +24,7 @@ func TestLifetimeStatistics(t *testing.T) {
 		}
 		return out
 	}
-	// W2 F11 (16 Nov walk): a start is not yet a play. It counts once it has played a second, as
+	// A playback start is not yet a play: it counts once it has played for at least a second, as
 	// Play history lists it, so the Dashboard's plays and Play history agree.
 	if stats := read(); stats.Totals["plays.film.original"] != 0 || stats.Totals["people_most_in_a_day"] != 0 {
 		t.Fatalf("a start that has not played counted: %+v", stats.Totals)

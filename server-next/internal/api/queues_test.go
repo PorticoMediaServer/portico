@@ -277,7 +277,7 @@ func TestShuffleStartsAnywhere(t *testing.T) {
 }
 
 // Turning shuffle on keeps the current entry playing and shuffles the rest; turning it off
-// carries on in the original order from the current entry. (Definition rule 48.)
+// carries on in the original order from the current entry.
 func TestShuffleOnKeepsCurrentAndOffRestoresTheOrder(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

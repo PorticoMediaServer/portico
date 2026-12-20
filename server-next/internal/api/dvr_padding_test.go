@@ -2,7 +2,7 @@ package api
 
 import "testing"
 
-// Start early is at most 30 minutes and finish late at most an hour (Justin, 18 Nov). A
+// Start early is capped at 30 minutes and finish late at 60 minutes. A
 // booking, a change to one and a series rule each refuse more: it would record the programmes
 // that follow, whatever their rating, and hold a tuner other people's recordings need.
 func TestRecordingPaddingHasALimit(t *testing.T) {

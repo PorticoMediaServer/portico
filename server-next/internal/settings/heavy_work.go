@@ -6,7 +6,7 @@ import (
 )
 
 // HeavyWorkSettings are Settings › General's hours for heavy background work, the general
-// document's heavyWork (area 12 rule 41): seek previews, chapter pictures, intro and credit
+// document's heavyWork window: seek previews, chapter pictures, intro and credit
 // detection, loudness and sound analysis. Scans, matching, playback, conversions and backups
 // never wait for them.
 type HeavyWorkSettings struct {

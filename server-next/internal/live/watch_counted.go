@@ -2,7 +2,7 @@ package live
 
 import "time"
 
-// A live channel watched is a stream like any title (area 11 rule 22; area 7 rule 37): it is
+// A live channel being watched counts as a stream like any VOD title: it is
 // in the owner's Now playing and counts against the stream limits. These are what the rest of
 // the server reads of the viewings for that.
 

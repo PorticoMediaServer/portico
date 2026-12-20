@@ -8,7 +8,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-// A copy the server makes for a download is temporary (area 9 rule 24). A device says it has a
+// A copy the server makes for a download is temporary. A device reports it has a
 // title's whole file and the copy goes, unless another device's download still waits for it;
 // saying it twice changes nothing, and the title reads as received. A browser cannot say it:
 // one that was sent the whole file counts as having it.

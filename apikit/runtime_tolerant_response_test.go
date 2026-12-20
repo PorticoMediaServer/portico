@@ -28,7 +28,7 @@ func (tolerantShelf) JSONSchema() map[string]any {
 	}}
 }
 
-// R-09 (O-159): decodeOpen reads a "1.1" response that adds enum values. Only
+// Tolerant response decoding: decodeOpen reads a newer response that adds enum values. Only
 // an unknown string enum value is tolerated; everything else stays exact.
 func TestGeneratedRuntimeReadsNewerResponsesInTwoTiers(t *testing.T) {
 	artifacts, err := Generate([]Definition{{Metadata: Metadata{Audience: Clients, ID: "shelf", Method: "POST", Path: "/v1/shelf", Summary: "Tolerant response fixture", Access: Public, Requires: ScopeOpen, Lane: Default, Cost: Constant, Status: 200}, Request: reflect.TypeFor[tolerantShelf](), Response: reflect.TypeFor[tolerantShelf]()}})

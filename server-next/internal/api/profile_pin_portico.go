@@ -8,8 +8,8 @@ import (
 )
 
 // porticoForgotPIN replaces a forgotten PIN on a server that uses Portico Accounts, where the
-// account has no password here to prove (area 1 rule 30: Forgot PIN asks for the account's
-// password). The proof is the account's own Portico Account, with its own proof checked now by Services:
+// account has no local password here to prove (Forgot PIN normally asks for the account's
+// password). The proof is the account's own Portico Account, verified live by Services:
 //   - a sign-in note Portico Services signed for this server's own new challenge, checked
 //     against the root key the server was built with, as a sign-in's is: the challenge is
 //     at most a few minutes old and is spent, so a note is good for one change;

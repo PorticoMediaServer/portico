@@ -16,7 +16,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediaengine"
 )
 
-// "What this server can do" (12-console rule 74), in Settings › Troubleshooting: what works
+// "What this server can do", in Settings › Troubleshooting: what works
 // and, for anything that does not, why: FFmpeg, the graphics devices, the folders the server
 // must write to, and the protection around reading untrusted files. It is answered from what
 // the server found out beside its start (and beside the owner's last change of program or

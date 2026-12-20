@@ -148,7 +148,7 @@ func TestReviewTheDefaultKeepRuleLeavesARuleThatKeepsEveryEpisode(t *testing.T) 
 }
 
 // A profile the owner keeps out of the Recorded TV library does not read everyone's bookings
-// and recordings (definition rule 48: Everyone's is for those who may see the library).
+// and recordings ("Everyone's" is visible only to profiles with access to Recorded TV).
 func TestReviewAProfileWithoutRecordedTVSeesNoOneElsesBookings(t *testing.T) {
 	t.Parallel()
 	s, owner, _ := recordable(t)

@@ -315,8 +315,8 @@ func jobOut(r *http.Request, j db.Job) *Job {
 	return out
 }
 
-// watchNote is shown with the watching switch. Starting the server scans nothing by itself
-// (the owner's ruling), so what changed while it was off waits for a scan.
+// watchNote is shown with the watching switch. Starting the server never triggers an automatic
+// startup scan, so changes made while it was off wait for the next scheduled or manual scan.
 const watchNote = "Changes made while the server was off are picked up at the next scheduled scan or Scan now, not when the server starts."
 
 // library finds the library a route names, or answers not found.

@@ -13,7 +13,7 @@ import (
 
 // PublicAddress reports whether ip is on the Internet: not this machine, the local network,
 // a link-local or cloud metadata address, unspecified/0.0.0.0/8, broadcast/multicast, CGNAT,
-// or an IPv6 transition range (definition area 4, rule 7: a provider's answer never sends the
+// or an IPv6 transition range (SSRF guard: a metadata provider's answer must never send the
 // server to an address of its own network).
 func PublicAddress(ip net.IP) bool {
 	addr, ok := netip.AddrFromSlice(ip)

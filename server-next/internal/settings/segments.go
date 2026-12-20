@@ -2,7 +2,7 @@ package settings
 
 import "github.com/PorticoMediaServer/portico/server-next/internal/segmentdetect"
 
-// SegmentSettings chooses how intros and credits are found (area 4 rule 65).
+// SegmentSettings chooses how intros and credits are detected.
 type SegmentSettings struct {
 	Mode                       string `json:"mode"`
 	ViewerConfidencePercent    int    `json:"viewerConfidencePercent"`

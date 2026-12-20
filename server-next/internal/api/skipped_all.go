@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// The server's Files skipped list (12-console rule 72): every file a scan could not use, of
+// The server's Files skipped list: every file a scan could not use, across
 // every library, in one list, for Settings › Troubleshooting. A library's own list is
 // GET /v1/admin/libraries/{id}/skipped; this is the same files with the library each is in.
 

@@ -12,7 +12,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/receiver"
 )
 
-// Google Cast. By the owner's ruling a server signed in with local accounts has no Google
+// Google Cast. A server using local accounts has no Google
 // Cast at all: these routes are not found there, and nothing of Cast touches a Portico
 // address. On a server that uses Portico Accounts, a phone casting to a Chromecast makes a
 // pairing code for its profile and hands it to the receiver over Google's own channel; the

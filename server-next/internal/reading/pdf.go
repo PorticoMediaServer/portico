@@ -33,7 +33,7 @@ type PDFInfo struct {
 	Year   string
 }
 
-// A PDF's cover is its first page, drawn (area 4 rules 39 and 40), as Kavita and Calibre do it:
+// A PDF's cover is rendered from its first page, as Kavita and Calibre do:
 // a scan, a magazine cover, a vector title page and a page of text all get one. The page is
 // drawn by PDFium compiled to WebAssembly and run inside this server by wazero: no outside
 // tool and no cgo. An untrusted file is drawn in WebAssembly's sandbox, with its memory capped

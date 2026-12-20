@@ -166,7 +166,7 @@ func (s *Server) lyricsOf(ctx context.Context, v db.Viewer, itemID string) ([]Ly
 	}
 	out := []Lyrics{}
 	// The lyrics kept with the song (pasted, from its tags, or the provider's) come first: pasted
-	// ones are what everyone sees (definition 04, rule 64).
+	// ones take precedence for every viewer.
 	if song, err := s.db.VisibleSong(ctx, v, itemID); err == nil {
 		stored, err := s.db.SongLyrics(ctx, song)
 		switch {

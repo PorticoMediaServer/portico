@@ -243,7 +243,7 @@ func (s *Server) disableTwoFactor(r *http.Request, req TwoFactorProof) (None, er
 }
 
 // A sign-in is never ended because two-step was turned on or because the owner began to
-// require it (Justin, 18 Nov): it lasts as every sign-in does, and does everything ordinary.
+// require it: an existing session remains valid for ordinary use until it expires.
 // What it may not do, until it has shown a code once, is what would hand its rights on or
 // loosen sign-in: approve a TV, make a key, token or app password, change the Sign-in
 // settings. secondStepOwed is the one check; POST /v1/me/two-factor/verify is how a device

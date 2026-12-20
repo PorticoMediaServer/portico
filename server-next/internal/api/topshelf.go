@@ -11,7 +11,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-// The Apple TV Top Shelf (definition 05-browse rule 45a; decision, Justin 18 Nov 2026, A13):
+// The Apple TV Top Shelf feed returns
 // the signed-in profile's Continue Watching, with progress, and its next Home row, posters
 // only, at most 10 of each, only titles the profile may see. The tvOS extension that draws it
 // runs while nobody is using the app and holds no sign-in, so the app gives it a feed token.

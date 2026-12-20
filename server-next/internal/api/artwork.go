@@ -19,7 +19,7 @@ import (
 // uploading one, and asking the provider for more. Owner and administrators, like the rest of
 // metadata.go, and a title hidden from the caller's own profile is not found.
 
-// maxPictureUpload is the largest picture a person can upload (definition 04, rule 43).
+// maxPictureUpload is the largest picture a person can upload.
 const maxPictureUpload = 10 << 20
 
 // ArtworkPicture is one picture a title could show for a role.
@@ -95,7 +95,7 @@ func (s *Server) artworkRoutes() {
 		return s.pictures(r, id, role)
 	}))
 	// Re-fetch chosen: the provider's picture the role shows is downloaded again (a copy that
-	// went bad or was cleared), in place, keeping its choice and lock (definition area 4, section 3).
+	// went bad or was cleared), in place, keeping its choice and lock.
 	library(Handle(s, "POST /v1/admin/items/{id}/artwork/refetch", Admin, func(r *http.Request, _ None) (Page[ArtworkPicture], error) {
 		id, role, err := s.artworkTarget(r, r.URL.Query().Get("role"))
 		if err != nil {
@@ -118,8 +118,8 @@ func (s *Server) artworkRoutes() {
 		return s.pictures(r, id, role)
 	}))
 	// Make from the video: an episode's picture made from a frame of its own video at the
-	// owner's asking, whatever its library's Episode thumbnails says, and made the episode's
-	// choice, as an upload is (definition area 4, rules 39, 40 and 46).
+	// owner's asking, whatever its library's Episode thumbnails setting says, and made the
+	// episode's choice, just like an uploaded picture.
 	library(Handle(s, "POST /v1/admin/items/{id}/artwork/make", Admin, func(r *http.Request, _ None) (Page[ArtworkPicture], error) {
 		id, err := s.editable(r)
 		if err != nil {

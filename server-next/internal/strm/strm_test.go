@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// A `.strm` may name the owner's own network as well as the internet (Justin, 18 Nov
-// 2026): a NAS web server or a stream proxy on this machine is the usual case. Only the
+// A `.strm` target may live on the owner's own network as well as the internet:
+// a NAS web server or a local stream proxy is the usual case. Only the
 // server reads it.
 func TestHomeNetworkTargetsOpen(t *testing.T) {
 	content := bytes.Repeat([]byte("film"), 300)

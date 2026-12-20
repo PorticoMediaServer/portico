@@ -169,7 +169,7 @@ func TestOwnerDashboard(t *testing.T) {
 }
 
 // The owner's own certificate inside the warning time they chose raises "the secure connection
-// could not renew" (console rule 10), and the alert goes once a renewed one is in its files.
+// could not renew", and the alert clears once a renewed certificate is in its files.
 func TestAnExpiringCertificateRaisesAnAlert(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)

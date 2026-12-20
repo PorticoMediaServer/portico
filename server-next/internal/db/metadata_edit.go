@@ -53,12 +53,12 @@ type MetadataEdit struct {
 	Unlock  []string
 	// LockAll and UnlockAll lock or unlock every field, list and the match.
 	LockAll, UnlockAll bool
-	// Provided names fields whose value in this edit is the provider's kept value ("Use it",
-	// definition area 4, rule 23): they are unlocked and are the provider's again.
+	// Provided names fields restored to the provider's kept value ("Use it"): they are
+	// unlocked and return to provider ownership.
 	Provided []string
 	// Language is a film's or show's own metadata language ("fr", "pt-BR"), which its details
 	// are fetched in instead of its library's; "" goes back to the library's. Setting it makes
-	// the title due a refresh at once (definition area 4, rule 19).
+	// the title immediately due for a metadata refresh.
 	Language *string
 }
 

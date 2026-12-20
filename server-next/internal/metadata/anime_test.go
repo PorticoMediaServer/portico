@@ -52,7 +52,7 @@ func TestAnAniListLibraryMatchesRemakesAndAccentedNamesAndNamesEpisodesFromFiles
 	f.title(db.KindEpisode, "Episode 1")
 }
 
-// The provider's episode name beats the one in the file name (definition area 4, rule 6), and
+// The provider's episode name takes precedence over the parsed file name, and
 // a later scan does not put the file's back.
 func TestTheProvidersEpisodeNameBeatsTheFileNames(t *testing.T) {
 	f := newFixture(t, db.LibraryShows, "Breaking Bad/Season 01/Breaking Bad - S01E01 - The First One WEBDL-1080p.mkv")

@@ -373,8 +373,8 @@ func TestAnAlbumGetsItsCoverFromItsFolderOrFromInsideASong(t *testing.T) {
 	}
 }
 
-// A song's or album's title from its tags never beats the provider's (definition 04 rule 6,
-// 03 rule 31): it names the title until a provider matches it, and then the provider's title
+// A song's or album's embedded tag title never overrides a matched metadata provider's title:
+// it serves as the title until a provider matches it, after which the provider's title
 // is used. What else the tags say, such as the year, is the files' own and stays.
 func TestTagTitlesGiveWayToTheProvidersAndTheRestOfTheTagsStay(t *testing.T) {
 	f := newFixture(t, db.LibraryMusic)

@@ -646,8 +646,8 @@ func (s *Server) accountPlayback(r *http.Request, _ None) (AccountPlayback, erro
 		}
 		out.Items = append(out.Items, stream)
 	}
-	// The account's live channels watched are streams too (area 11 rule 22): listed here, as
-	// the list at a stream limit is (area 7 rule 38), and stopped like a title.
+	// The account's live channels being watched count as active streams too: listed here
+	// alongside VOD streams (including at stream-limit checks) and stopped the same way.
 	channels, err := s.accountLiveStreams(r, c)
 	if err != nil {
 		return AccountPlayback{}, err

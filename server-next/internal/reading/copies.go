@@ -39,8 +39,8 @@ func NeverCopies(err error) bool {
 	return errors.Is(err, errDamaged) || errors.Is(err, ErrFormatLater) || errors.Is(err, ErrLocked)
 }
 
-// copyLife is how long a copy is kept after it was made (area 9 rule 24, Justin 16 Nov: download
-// copies are temporary). It goes sooner when the last download waiting for it has its file
+// copyLife is the maximum retention time for a temporary download copy after creation. It is
+// deleted sooner once the last download waiting for it reports it has the file
 // (DropCopy), and one asked for again is made again, the same bytes, so a fetch that was under
 // way when it went carries on.
 const copyLife = 48 * time.Hour

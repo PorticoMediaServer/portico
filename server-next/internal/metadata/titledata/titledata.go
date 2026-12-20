@@ -15,7 +15,7 @@
 // The file in use gives films and shows their mood tags (db.ApplyTitleData), matched by the ids
 // providers gave them and never by name, after each new file and daily for titles matched since.
 // A mood tag adds to a title and replaces nothing it has, so titles in a library set to local
-// metadata only get them too, from the ids their files carry (definition area 4, rule 58).
+// metadata only still receive them from the external IDs their files carry.
 //
 // Owners and people know the feature as Enhanced Recommendations; "title data" is the code's
 // name for its file. The owner's switch, Enhanced Recommendations, is on unless switched off.

@@ -80,7 +80,7 @@ func (s *Server) webhookRoutes() {
 	Handle(s, "GET /v1/admin/webhooks", Owner, s.listWebhooks)
 	// A webhook keeps sending every play to an outside address after the key that set it up
 	// is revoked, so making one, pointing it elsewhere and replacing its secret take a
-	// signed-in person (the owner's ruling, 11 November). A key may list, test and delete.
+	// signed-in owner session (not an API key). A key may list, test, and delete.
 	Handle(s, "POST /v1/admin/webhooks", Owner, s.createWebhook).Scope = ScopeSession
 	Handle(s, "PATCH /v1/admin/webhooks/{id}", Owner, s.editWebhook)
 	Handle(s, "DELETE /v1/admin/webhooks/{id}", Owner, func(r *http.Request, _ None) (None, error) {

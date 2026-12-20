@@ -309,7 +309,7 @@ func (s *Server) compatInfo(r *http.Request, signedIn bool) (any, error) {
 }
 
 // compatNotifyAdmins puts a tool's notice in the owner's and administrators' Notifications
-// (area 13 rule 38), through the route the console's message to administrators uses, as the
+// through the route the console's message to administrators uses, as the
 // tool's caller: only an owner's or administrator's key or app password may. That route
 // bounds what each key sends (see tool_notices.go), so a tool that sends one on every download
 // cannot fill the inbox.

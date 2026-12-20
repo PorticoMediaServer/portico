@@ -9,8 +9,8 @@ import (
 
 // A play whose library has been removed is named only to an asker with every library: an
 // administrator held to some libraries never learns what was played in one they were not
-// given, the day it is removed. The list shows them the play with its title withheld (the
-// lead's ruling, 12 Nov); the summary counts it for nobody but those with every library.
+// given, the day it is removed. The list shows them the play with its title withheld;
+// the summary counts it only for viewers who can access every library.
 func TestARemovedLibrarysPlaysAreNotForALimitedAdministrator(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -6,7 +6,7 @@ import (
 )
 
 // A tool allowed Libraries says which files changed: the library folder holding them is scanned,
-// a path in no library scans nothing, and a key that may only read is refused. (Definition 13 rule 19.)
+// a path in no library scans nothing, and a read-only key is refused.
 func TestChangedPathsScanTheFoldersThatHoldThem(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

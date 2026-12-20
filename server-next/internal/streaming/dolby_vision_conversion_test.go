@@ -63,7 +63,7 @@ func TestProfile5ForAnHDRDisplayConvertsToHD(t *testing.T) {
 	}
 }
 
-// The conversion-device setting means what it says (console rule 32). With software encoding
+// The conversion-device setting is strictly enforced. With software encoding
 // chosen, a working Vulkan device is not used: a profile 5 film is not converted, and the
 // device that cannot play it as it is gets the refusal with Dolby Vision as its one reason.
 func TestSoftwareEncodingNeverUsesTheGraphicsDevice(t *testing.T) {

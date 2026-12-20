@@ -23,8 +23,8 @@ func TestALimitedChannelCapsEveryQuality(t *testing.T) {
 	if q := session.Presentation.Quality; code != 201 || q.Mode == playback.QualityOriginal || q.Mode == playback.QualityLimit && q.MaxVideoBitrateKbps > 2000 {
 		t.Fatalf("a start naming no quality on a 2000 kbps channel answered %d with %+v", code, q)
 	}
-	// Automatic on a limited channel is planned at the cap, never above it (definition area 11,
-	// rule 110: no viewer is sent more than the number the owner gives).
+	// Automatic on a limited channel is planned at the cap, never above it (no viewer is
+	// sent more than the bitrate ceiling the owner configured).
 	code, s2 := th.start(token, "join-cap2", PlaybackStart{Channel: ch.ID, Quality: &playback.Quality{Mode: playback.QualityAutomatic}})
 	if q := s2.Presentation.Quality; code != 201 || q.Mode != playback.QualityLimit || q.MaxVideoBitrateKbps == 0 || q.MaxVideoBitrateKbps > 2000 {
 		t.Fatalf("automatic on a 2000 kbps channel answered %d with %+v", code, q)

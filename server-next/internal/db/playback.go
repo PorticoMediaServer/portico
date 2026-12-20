@@ -771,8 +771,8 @@ func (w *stateWriter) saveProgress(sample Progress, prefs map[string]string) (fi
 	if position < started && misStart(sample.Opening, started, resumeAt.Int64, pointAt.Int64, w.began(sample, ago)) {
 		// Opened under the started mark and clearly before the resume point (Play from the start
 		// instead of Resume, or the other copy of a show) and stopped before reaching the mark:
-		// the earlier resume point stays (owner, 22 Nov, on rule 8). A playing that began from
-		// the resume point, wherever it is, keeps rule 8 exactly: a stop moves the point. The
+		// the earlier resume point is preserved. A playback session that began from
+		// the resume point moves the point on stop as usual. The
 		// title still counts as played now, so one taken off Continue Watching comes back to it
 		// (rule 13).
 		return false, w.touchPlayed(id, w.now-ago.Milliseconds(), w.began(sample, ago))
@@ -784,8 +784,8 @@ func (w *stateWriter) saveProgress(sample Progress, prefs map[string]string) (fi
 	return false, err
 }
 
-// The owner's Play history lists every play on the server (console rule 16), a profile's own
-// History only the finished ones (personal state rule 18). A playing that has not reached the
+// The owner's Play history lists every play on the server, while a profile's own
+// History lists only finished plays. A session that has not reached the
 // watched point is in the owner's record as its own row: client_event_id is the PlayID with
 // playingSuffix, hidden from the profile, unaffected by Pause history, its watched time raised
 // at each save. Since every save writes it, it is there however the playing ends: a stop, a

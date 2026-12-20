@@ -46,7 +46,7 @@ func (s *Server) startDownloads(ctx context.Context) error {
 				s.reading.DropCopy(version)
 			}
 		}}
-	// A book's download copy lasts 48 hours at most (area 9 rule 24).
+	// Prepared download copies of books are temporary and expire after at most 48 hours.
 	s.jobs.Tidy("download copies of books", time.Hour, func(ctx context.Context) error { return s.reading.PruneCopies(ctx) })
 	s.downloadRoutes()
 	return nil

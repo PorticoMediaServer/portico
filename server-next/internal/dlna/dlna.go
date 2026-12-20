@@ -1,6 +1,6 @@
 // Package dlna is the owner's one-switch DLNA server. While it is on, any UPnP player on the
 // owner's home networks can browse the video and music libraries and play every original
-// file, without signing in. By the owner's decision it ignores profiles, library access,
+// file, without signing in. Because DLNA is unauthenticated by protocol, it ignores profiles, library access,
 // rating limits, blocked tags, viewing hours and stream limits, never converts, and leaves
 // nothing behind: no session, no play history, no watched mark, no Now Playing entry. It will
 // never be expanded.

@@ -11,8 +11,7 @@ import (
 )
 
 // The owner's activity popover: every stream counted, the three newest shown in Now playing's
-// order, with the server's name and the scans and tasks running. Only the owner reads it
-// (console rule 9).
+// order, with the server's name and the scans and tasks running. Only the owner reads it.
 func TestTheOwnersActivitySummary(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

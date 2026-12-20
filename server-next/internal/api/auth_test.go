@@ -778,8 +778,8 @@ func TestARestartSignsNobodyOut(t *testing.T) {
 	}
 }
 
-// An ended sign-in stays in the list for 30 days, a fixed value (definition area 1 rule 44,
-// owner's ruling of 16 Nov 2026): it is listed 29 days after it ended and gone after 31.
+// An ended sign-in stays in the list for a fixed 30-day retention window: it is listed
+// 29 days after it ended and gone after 31.
 func TestAnEndedSignInIsListedForThirtyDays(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)

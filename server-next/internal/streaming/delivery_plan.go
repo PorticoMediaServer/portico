@@ -320,7 +320,7 @@ func bitrateOver(actual int64, ceiling int) bool {
 // maximum_compatibility deliberately takes the most converted admissible route,
 // because the most normalized output is the most widely playable.
 func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
-	// The owner chose software encoding (console rule 32): the graphics device is never
+	// When the owner selects software encoding, the graphics device is never
 	// used, and that includes the filters that run on one (the Vulkan reshaping of a Dolby
 	// Vision profile 5 picture, the Vulkan and OpenCL tone maps). The plan and the
 	// conversion built from it see an FFmpeg without them.

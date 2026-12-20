@@ -122,7 +122,7 @@ type LibraryChannelPreviewTitle struct {
 	Episode      *int   `json:"episode,omitempty"`
 	Year         int    `json:"year,omitempty"`
 	// Images are the title's chosen pictures by role (a show's for its episode), on the sample only:
-	// "some of what plays" draws each with its poster (definition 11 rule 106).
+	// "some of what plays" draws each with its poster.
 	Images map[string]string `json:"images,omitempty"`
 }
 

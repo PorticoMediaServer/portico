@@ -11,7 +11,7 @@ import (
 )
 
 // Empty cache removes only copies no request names, never one being read or made. A copy no
-// download waits for goes at the next tidy, except while it is being read (area 9 rule 24).
+// download waits for is pruned at the next tidy pass, except while it is actively being read.
 func TestCacheRemovalAndTidyUseOnlyCopiesNobodyWaitsFor(t *testing.T) {
 	d, film, _ := filmLibrary(t)
 	clock := time.Now()

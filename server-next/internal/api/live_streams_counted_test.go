@@ -8,7 +8,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/playback"
 )
 
-// A live channel watched is a stream like any title (area 11 rule 22): it is in the owner's
+// A live channel being watched is counted as a stream like any title: it is in the owner's
 // Now playing and the Dashboard's count, it counts against the server's stream limit for a
 // title and for another channel, the owner can stop it with a message the viewer is told,
 // and a title started on the same device replaces it.

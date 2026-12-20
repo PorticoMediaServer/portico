@@ -6,7 +6,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/remote/remotetest"
 )
 
-// Scanning rule 7 and the lead's ruling: adding, changing and disconnecting a remote source
+// Adding, changing, and disconnecting a remote source require an interactive owner session
 // take the owner signed in. The owner's own key with the admin scope is refused them, so a key
 // that leaked cannot point the server at storage of its holder's choosing; it still reads the
 // sources, browses their folders and tests them.

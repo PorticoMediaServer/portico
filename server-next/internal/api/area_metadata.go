@@ -40,13 +40,13 @@ func (s *Server) startMetadata(ctx context.Context) error {
 	}
 	s.metadataRoutes()
 	s.metadata.Use(anilist.New(anilist.Origin, anilist.Every))
-	// Music libraries look albums and artists up at MusicBrainz, which needs no key and is asked
-	// at its own pace (definition area 4, rules 2 and 8).
+	// Music libraries look albums and artists up at MusicBrainz, which needs no key and is
+	// queried within its rate limit.
 	s.metadata.Use(musicbrainz.New(musicbrainz.Origin, musicbrainz.Every))
 	// Free reading and audiobook providers (no key required), used when an owner selects them.
 	s.metadata.Use(openlibrary.New(openlibrary.Origin, openlibrary.CoversOrigin, openlibrary.Every))
 	s.metadata.Use(audnexus.New(audnexus.Origin, audnexus.SearchOrigin, audnexus.Every))
-	// LRCLIB needs no key (definition area 4, rule 64): lyrics are looked up only in a music
+	// LRCLIB needs no API key: lyrics are looked up only in a music
 	// library whose owner chose "Files, then LRCLIB", or by hand.
 	s.metadata.Lyrics = lrclib.New(lrclib.Origin, lrclib.Every)
 	s.lyricsAdminRoutes()

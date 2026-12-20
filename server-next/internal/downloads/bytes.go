@@ -153,7 +153,7 @@ type File struct {
 }
 
 // Whole tells the download that the whole file was sent, for a browser, which cannot say it
-// has it (area 9 rule 42).
+// has received the complete file.
 func (f *File) Whole() {
 	if f.whole != nil {
 		f.whole()

@@ -19,8 +19,8 @@ const (
 	homeRowSize    = 40
 )
 
-// What each of Home's Continue rows holds (definition area 5, rules 37 and 38; decision Q24,
-// 21 Oct): films and episodes; music; books, comics and audiobooks.
+// What each of Home's Continue rows holds: films and episodes; music; and books, comics,
+// and audiobooks.
 var (
 	watchingKinds  = []ItemKind{KindMovie, KindEpisode}
 	listeningKinds = []ItemKind{KindTrack}

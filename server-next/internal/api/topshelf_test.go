@@ -14,7 +14,7 @@ func init() {
 	safeToRepeat(map[string]string{"POST /v1/topshelf/token": "the same sign-in on the same profile is given the same token"})
 }
 
-// The Apple TV Top Shelf (definition 05-browse rule 45a): Continue Watching with progress and
+// The Apple TV Top Shelf returns Continue Watching with progress and
 // the next Home row, posters only, at most 10 of each, only titles the profile may see; the
 // feed token reads only the shelf and stops working when its sign-in ends.
 func TestTopShelfShowsTheProfilesContinueWatchingAndNextRow(t *testing.T) {

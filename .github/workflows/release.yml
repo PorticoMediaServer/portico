@@ -1,13 +1,13 @@
 name: Release
 
 # Builds one Portico release from one commit and leaves it as a DRAFT GitHub release. Publishing
-# (pressing Publish on the draft) is Justin's act; release-published.yml then pushes the container
-# image. See RELEASING.md.
+# (pressing Publish on the draft) is a manual maintainer action; release-published.yml then pushes
+# the container image. See RELEASING.md.
 #
 #  - A dispatch on main with `version` >= 0.1.0 (e.g. 0.1.0, 0.1.0-beta.1, 1.0.0) is a sealed
-#    public release: server builds are sealed in `release-seal` (Justin approves), signed where
+#    public release: server builds are sealed in `release-seal` (maintainer approval), signed where
 #    the secrets exist (including optional Azure Trusted Signing for Windows), then the final
-#    inventory is sealed in `release-seal` (Justin approves), then the draft is created.
+#    inventory is sealed in `release-seal` (maintainer approval), then the draft is created.
 #  - A dispatch on main with `version` 0.0.N is an internal unsealed build (`UNSEALED-NOT-FOR-USE`).
 #  - A pull request that changes the release machinery, or a dispatch on another branch, is a
 #    proof: the same builds, version 0.0.0, unsealed, no signing, no seal and no draft.
@@ -642,8 +642,8 @@ jobs:
         run: |
           set -euo pipefail
           # Like the other server builds, no suite here: the gate ran the full suite on this
-          # commit. The macOS suite has never passed end to end; it runs outside the release
-          # (lead decision, 1 Nov 2026) so a Mac-only test failure can't cost a release run.
+          # commit. The macOS suite runs outside the release workflow so a Mac-only test failure
+          # cannot block an otherwise verified release build.
           result="$(python3 scripts/build-server-release.py --version "$VERSION" --os darwin --arch arm64 --ffmpeg-bundle .release/engine --unsealed --tests none | tail -1)"
           stage="$(python3 -c "import json,sys;print(json.loads(sys.argv[1])['directory'])" "$result")"
           payload="$(scripts/package-release.sh darwin arm64 "$VERSION" "$stage" .release/web dist "$BUILD" | tail -1)"
@@ -1414,7 +1414,7 @@ jobs:
         with: {name: release-server-manifests, path: manifests/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   seal:
-    # Final release-seal approval: Justin approves, and the release key signs the inventory of
+    # Final release-seal approval: the maintainer approves, and the release key signs the inventory of
     # exactly these files. The inventory states each server build's own sealed state; it never
     # makes a server build trusted on its own.
     needs: [identity, assemble]

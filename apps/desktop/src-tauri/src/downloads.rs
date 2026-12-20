@@ -4836,7 +4836,7 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
-    /// P2-1 bonus: HTTP 206 with stripped/empty ETag on an original file (no SHA-256) must refuse
+    /// HTTP 206 with stripped/empty ETag on an original file (no SHA-256) must refuse
     /// to splice bytes and discard `.part` instead of silently corrupting the download.
     #[test]
     fn http_206_without_etag_on_original_file_refuses_to_splice() {

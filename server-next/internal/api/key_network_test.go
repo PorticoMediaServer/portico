@@ -2,7 +2,7 @@ package api
 
 import "testing"
 
-// No key changes the Network or Remote access pages (Justin, 18 Nov): one that leaked could
+// No API key may change Network or Remote access settings: a leaked key could
 // call every address home, which ends guess blocking, home-only accounts and "Only the owner"
 // from outside. A key still reads both.
 func TestAKeyCannotChangeNetworkOrRemoteAccess(t *testing.T) {

@@ -38,7 +38,7 @@ type StateJobParams struct {
 // writer for 300 to 500 ms at 100,000 titles. Each write is its own short background write, so
 // people's taps and position saves never wait behind more than one of them.
 //
-// What it costs: at 100,000 titles on mini-1, a view of films took about 16 s and one of
+// Observed cost at 100,000 titles on modest desktop hardware: a view of films took ~16 s and
 // episodes 23 to 53 s, before the watched mark of the shows and seasons above them. All
 // set_state jobs share one queue across profiles, so a second profile's job waits behind it.
 // Every title written appends a row to the change feed, which keeps 200,000: a view larger

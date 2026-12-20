@@ -16,7 +16,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/sonic"
 )
 
-// Mix is one of a profile's Mixes for you (area 7 rule 58; the music-plus notes): songs the
+// Mix is one of a profile's audio-similarity "Mixes for you": songs the
 // profile has played that sound alike, closest to the mix's middle first. It plays like a
 // playlist and can be saved as one.
 type Mix struct {

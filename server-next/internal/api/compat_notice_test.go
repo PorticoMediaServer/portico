@@ -11,7 +11,7 @@ import (
 )
 
 // A companion tool puts a notice to the owner and administrators in their Notifications; a
-// member's tool may not (area 13 rule 38).
+// member's tool may not.
 func TestAToolPutsANoticeToAdministrators(t *testing.T) {
 	t.Parallel()
 	th := newTheatre(t)

@@ -1,6 +1,6 @@
 <!--
   DRAFT WEBSITE DOCS SNIPPET — DO NOT PUBLISH DIRECTLY WITHOUT REVIEW.
-  Intended target (once Justin approves website preview):
+  Intended target (once website preview is approved):
     - Replace / expand `website/src/content/docs/install/docker.md`, OR
     - Split the TrueNAS SCALE, Unraid, and Synology sections into dedicated NAS
       install pages under `website/src/content/docs/install/`.

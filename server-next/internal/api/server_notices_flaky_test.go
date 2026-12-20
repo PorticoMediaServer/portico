@@ -120,7 +120,7 @@ func TestFreeSpaceAtTheLineIsOneNotice(t *testing.T) {
 	}
 }
 
-// A failed scheduled backup is told once its 4 hours of retries are used up (console rule 55),
+// A failed scheduled backup raises an alert once its 4-hour retry window is exhausted,
 // at the first look after that and with no wait; not again while it lasts; and again after a
 // backup has succeeded and a later one has failed for as long.
 func TestAFailedBackupIsToldOnceItsRetriesAreUsedUp(t *testing.T) {

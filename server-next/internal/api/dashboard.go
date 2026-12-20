@@ -105,8 +105,8 @@ type StreamTotals struct {
 	Converting int `json:"converting"`
 	// Problems are the streams whose player has waited ProblemAfter or more for its stream.
 	Problems int `json:"problems"`
-	// UploadHeld is what the owner's upload speed is holding back (console rule 91: "Upload
-	// speed is holding back 1 stream"): streams playing away below what they asked for, and
+	// UploadHeld is what the owner's upload speed limit is holding back ("Upload speed is holding
+	// back N streams"): streams playing away below what they asked for, and
 	// starts it refused in the last five minutes. 0 when it holds back nothing.
 	UploadHeld int `json:"uploadHeld"`
 }
@@ -300,7 +300,7 @@ func (s *Server) alerts(libraries []db.AdminLibrary, sources []db.RemoteSource) 
 				"remote-source", src.PublicID, 0)
 		}
 	}
-	// The secure connection could not renew (console rule 10): the owner's own certificate in
+	// The secure connection could not renew: the owner's own certificate in
 	// the warning time they chose, or the Portico one a week from expiring, long past the point
 	// it is always renewed by (58% to 76% of its life).
 	if st := s.certs.Status(); st.ExpiresSoon && st.ExpiresAt != nil {

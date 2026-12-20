@@ -7,16 +7,16 @@ import (
 )
 
 // discriminateResponse marks every union of object alternatives in a response
-// schema with the property that tells them apart (O-159 R-09b). A 1.x client
+// schema with the property that tells them apart. A 1.x client
 // reads responses open, so an added field must never make one alternative look
 // like another: each alternative carries a required property whose single const
 // value names it. The runtime dispatches on that tag, and a tag it does not know
 // is an unknown variant, not a guess. A union without such a tag fails
-// generation, unless its route is still listed in pending (the R-09b migration
+// generation, unless its route is still listed in pending (the migration
 // list, which ends empty).
 // The tag is always named variant, except the union nodes in
 // grandfathered, keyed "route path", which keep the domain tag they already had
-// (an event's type, a reading location's format) before R-09b.
+// (an event's type, a reading location's format).
 const unionTagName = "variant"
 
 func discriminateResponse(route string, s any, pending map[string]bool, grandfathered map[string]string, used map[string]bool) error {

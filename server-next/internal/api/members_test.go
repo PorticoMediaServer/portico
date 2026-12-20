@@ -403,8 +403,8 @@ func TestKeysForTools(t *testing.T) {
 	}
 }
 
-// A member's reset code lasts 15 minutes, a fixed value (definition area 1 rule 37, owner's
-// ruling of 16 Nov 2026): it works 14 minutes after it was made and not 16.
+// A member's reset code lasts a fixed 15 minutes: it works 14 minutes after it was made
+// and expires by 16.
 func TestAResetCodeLastsFifteenMinutes(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)

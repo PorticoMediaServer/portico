@@ -7,7 +7,7 @@ import (
 )
 
 // Capabilities is what the engine knows now of this server's media tools, for the owner's
-// "What this server can do" (12-console rule 74). Nothing is run to answer it: it is what was
+// "What this server can do" in Settings › Troubleshooting. Nothing is probed live to answer it: it is what was
 // found out beside the start, or beside the owner's last change of program or folder.
 type Capabilities struct {
 	// Asking is true while FFmpeg is still being asked what it can do; the rest of the FFmpeg

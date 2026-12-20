@@ -40,7 +40,7 @@ func TestFinishedProfileJobCountsFollowCurrentReaderAccess(t *testing.T) {
 	if current.Progress == nil || current.Progress.Done != 1 || current.Progress.Total == nil || *current.Progress.Total != 1 {
 		t.Errorf("hidden finished count: %+v", current.Progress)
 	}
-	// The owner's management list keeps the original whole-job counts by the lead's ruling.
+	// The owner's management list keeps the original whole-job counts.
 	found := false
 	for _, raw := range get[Page[AdminJob]](t, th.s, owner, "/v1/admin/jobs").Items {
 		if raw.ID == job.ID {

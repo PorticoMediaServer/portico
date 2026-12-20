@@ -84,7 +84,7 @@ type Locale struct {
 }
 
 // For is the locale a title is asked about in: its own metadata language, when it has one,
-// in place of its library's (definition area 4, rule 19).
+// overriding its library's default language.
 func (l Locale) For(language string) Locale {
 	if language != "" {
 		l.Language = language

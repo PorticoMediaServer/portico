@@ -506,7 +506,7 @@ func TestTheLinkFollowsAChangeOfOwner(t *testing.T) {
 
 // On a Portico Accounts server the owner starts the change of owner by asking Portico Services
 // for an approval the new owner gives; that approval alone names the new owner. A local server
-// never asks Portico Services and still needs the account chosen there (definition area 2 rule 32).
+// never contacts Portico Services and still requires the locally chosen account.
 func TestChangeOwnerStartsAnApprovalOnPorticoAccounts(t *testing.T) {
 	t.Parallel()
 	s, owner, _ := porticoServer(t)

@@ -272,7 +272,7 @@ type Options struct {
 	// WireSchemas adds bounds published by the service owning a wire type.
 	WireSchemas map[reflect.Type]map[string]any
 	// PendingTaggedUnions lists routes whose response unions still lack a
-	// required const discriminator (O-159 R-09b migration; ends empty).
+	// required const discriminator (migration list; ends empty).
 	PendingTaggedUnions map[string]bool
 	// GrandfatheredUnionTags keeps a pre-R-09b domain tag ("route path" → tag);
 	// every other response union is tagged by variant.
@@ -720,7 +720,7 @@ func tsType(s map[string]any) string {
 			if len(types) == 0 {
 				return "never"
 			}
-			// O-159 R-09b: a response tag this client does not know reads as an
+			// Tolerant union decoding: a response tag this client does not know reads as an
 			// unknown variant, so every consumer has to say what it does with one.
 			if tag, ok := s["x-discriminator"].(string); ok {
 				types = append(types, fmt.Sprintf("{ readonly unknownVariant: true; readonly %q: string }", tag))

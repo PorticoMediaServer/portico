@@ -200,7 +200,7 @@
         "description": "ActivitySummary is GET /v1/admin/activity, for the owner alone.",
         "properties": {
           "alerts": {
-            "description": "Alerts are the Dashboard's alerts the popover shows: the major ones (a red dot on the activity glyph, console rule 4) and update_available, most urgent first.",
+            "description": "Alerts are the Dashboard's alerts the popover shows: the major ones (shown as a red dot on the activity glyph) and update_available, most urgent first.",
             "items": {
               "$ref": "#/components/schemas/DashboardAlert"
             },
@@ -6863,7 +6863,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Images are the title's chosen pictures by role (a show's for its episode), on the sample only: \"some of what plays\" draws each with its poster (definition 11 rule 106).",
+            "description": "Images are the title's chosen pictures by role (a show's for its episode), on the sample only: \"some of what plays\" draws each with its poster.",
             "type": "object"
           },
           "season": {
@@ -9570,7 +9570,7 @@
             "type": "boolean"
           },
           "providerValue": {
-            "description": "ProviderValue is the provider's value, beside a value it could not change (locked, edited or given by the files), for \"Use it\" (definition area 4, rule 23); absent when there is none or it is the value shown."
+            "description": "ProviderValue is the provider's value, shown beside a value it could not change (locked, edited, or given by the files) for one-click \"Use it\" restoration; absent when there is none or it is the value shown."
           },
           "source": {
             "description": "Source is where the value came from: provider, file or edit; for metadataLanguage, library when it follows the library's.",
@@ -9820,7 +9820,7 @@
             "description": "OpenSubtitles says how OpenSubtitles last answered Test connection. See metadata_subtitle_keys.go."
           },
           "openSubtitlesKeyConfigured": {
-            "description": "The owner's OpenSubtitles API key and account, which subtitle search needs (definition area 7, rule 67): whether a key and a password are saved, and the account's username.",
+            "description": "The owner's OpenSubtitles API key and account, required for subtitle search: whether a key and a password are saved, and the account's username.",
             "type": "boolean"
           },
           "openSubtitlesPasswordConfigured": {
@@ -10410,7 +10410,7 @@
             "type": "integer"
           },
           "hardware": {
-            "description": "Hardware is true while the picture is converted on the graphics device: \"with Hardware\" (console rule 6).",
+            "description": "Hardware is true while the picture is converted on the graphics device (\"with Hardware\").",
             "type": "boolean"
           },
           "id": {
@@ -17138,7 +17138,7 @@
             "type": "integer"
           },
           "uploadHeld": {
-            "description": "UploadHeld is what the owner's upload speed is holding back (console rule 91: \"Upload speed is holding back 1 stream\"): streams playing away below what they asked for, and starts it refused in the last five minutes. 0 when it holds back nothing.",
+            "description": "UploadHeld is what the owner's upload speed limit is holding back (\"Upload speed is holding back N streams\"): streams playing away below what they asked for, and starts it refused in the last five minutes. 0 when it holds back nothing.",
             "type": "integer"
           }
         },

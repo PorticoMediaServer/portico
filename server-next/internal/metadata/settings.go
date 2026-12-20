@@ -6,8 +6,7 @@ import "github.com/PorticoMediaServer/portico/server-next/internal/settings"
 // and changes it on Server › Metadata (/v1/admin/metadata/settings) with the provider keys,
 // which are not in it: a key is sealed in a row of its own and never read back.
 type Setting struct {
-	// IncludeAdult is "Include adult titles" in lookups and searches. Off by default
-	// (definition area 4, rule 8).
+	// IncludeAdult is "Include adult titles" in lookups and searches (off by default).
 	IncludeAdult bool `json:"includeAdult"`
 }
 

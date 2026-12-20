@@ -715,7 +715,7 @@ func (s *Server) liveSession(r *http.Request, paused *bool) (PlaybackSession, er
 	}
 	if !ok {
 		if message, stopped := s.viewings.StoppedForViewer(r.PathValue("id"), userID, c.ProfileID, c.SessionID); stopped {
-			// Stopped by the owner or an administrator: the viewer is told so (area 7 rule 42).
+			// Stopped by the owner or an administrator: surface the termination reason to the viewer.
 			return PlaybackSession{ID: r.PathValue("id"), Kind: "live", State: playback.StateEnded,
 				End: &SessionEnd{Reason: playback.EndTerminated, Message: message}}, nil
 		}

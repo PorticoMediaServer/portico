@@ -330,7 +330,7 @@ func (s *Service) stopUnwanted(ctx context.Context, copies []int64) {
 
 // Received records that the device has a title's whole file (POST
 // /v1/downloads/{id}/items/{itemId}/received, or a browser sent its last byte). The copy the
-// server made for it goes at once when no other download waits for it (area 9 rule 24): a
+// server prepared for it is deleted immediately when no other download waits for it: a
 // smaller video's prepared copy, or a book's EPUB or CBZ. An original is never touched.
 func (s *Service) Received(ctx context.Context, v db.Viewer, dl db.Download, title db.DownloadTitle) error {
 	if ok, err := s.DB.Visible(ctx, v, title.ItemID); err != nil {
