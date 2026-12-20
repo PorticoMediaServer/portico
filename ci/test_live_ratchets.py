@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 import client_api_census as census
 import engineering_rules as engineering
+import ratchet_deps
 from ratchet_base import event_base, event_bases, merge_base, source_snapshot, queue_increments
 from ratchet_runtime import RatchetRuntime, RatchetFailure
 
@@ -440,6 +442,213 @@ class LiveRatchets(unittest.TestCase):
         (self.root/self.path).write_text("import {identity} from 'local-types'; const local=identity({request(value: number) {return value;}}); local.request(3);")
         with RatchetRuntime(self.root),self.assertRaisesRegex(RatchetFailure,'Installed dependency provenance failure'):
             engineering.source_counts(self.root)
+
+    def test_entry_bound_dependency_root_evaluates_historical_types_and_preserves_fail_closed(self):
+        (self.root/'.git/info/exclude').write_text('node_modules/\n')
+
+        def install_pkg(target, version, declaration):
+            manifest={'dependencies':{'@test/platform-transport':version}}
+            lock={'lockfileVersion':3,'packages':{'':manifest,'node_modules/@test/platform-transport':{'version':version}}}
+            (target/'package.json').write_text(json.dumps(manifest))
+            (target/'package-lock.json').write_text(json.dumps(lock))
+            package=target/'node_modules/@test/platform-transport'
+            package.mkdir(parents=True,exist_ok=True)
+            (package/'package.json').write_text(json.dumps({'name':'@test/platform-transport','version':version,'types':'index.d.ts'}))
+            (package/'index.d.ts').write_text(declaration)
+
+        v1_dts='export declare function helper(value: string): void;\nexport declare function request(event: string, category?: string): void;\n'
+        v2_dts='export declare function helper(value: string): void;\nexport declare function request(path: string, method?: string): void;\n'
+
+        (self.root/self.path).write_text("import {helper} from '@test/platform-transport';\nhelper('ok');\nsetInterval(tick, 1000);\n")
+        install_pkg(self.root,'1.0.0',v1_dts)
+        self.git('add','.')
+        (self.root/'ci/engineering-rules-baseline.json').write_text(json.dumps(engineering.source_counts(self.root)))
+        base=self.commit('Base at v1.0.0')
+
+        with tempfile.TemporaryDirectory() as dep_tmp:
+            dep_base=Path(dep_tmp)/'base-v1';dep_base.mkdir()
+            install_pkg(dep_base,'1.0.0',v1_dts)
+            dep_wrong=Path(dep_tmp)/'wrong-v3';dep_wrong.mkdir()
+            install_pkg(dep_wrong,'3.0.0',v1_dts)
+
+            # Upgrade checkout to v2.0.0 with no new debt.
+            install_pkg(self.root,'2.0.0',v2_dts)
+            self.git('add','.')
+            self.commit('Upgrade transport to v2.0.0 cleanly')
+
+            # (a) Without an entry-bound dependency root, dependency change still fails closed.
+            with patch.dict(os.environ,{'PORTICO_RATCHET_DEPENDENCY_ROOTS':''}):
+                self.assertEqual(self.checks(base),(1,1),'unmatched dependency change must still fail closed')
+
+            # (b) With an entry-bound root matching base's lockfile, clean upgrade passes.
+            with patch.dict(os.environ,{'PORTICO_RATCHET_DEPENDENCY_ROOTS':str(dep_base)}):
+                self.assertEqual(self.checks(base),(0,0),'matching entry-bound root allows clean dependency upgrade')
+
+                # Introducing new debt (typed API call from v2.0.0 + engineering pattern) STILL fails (1, 1).
+                (self.root/self.path).write_text(
+                    "import {helper, request} from '@test/platform-transport';\n"
+                    "helper('ok');\nrequest('/v1/added', 'POST');\n"
+                    "setInterval(tick, 1000);\nsetInterval(tick, 1000);\n"
+                )
+                self.assertEqual(self.checks(base),(1,1),'entry-bound root must still catch newly introduced debt')
+
+                # Revert debt back to clean state.
+                (self.root/self.path).write_text("import {helper} from '@test/platform-transport';\nhelper('ok');\nsetInterval(tick, 1000);\n")
+
+            # (d) A root with a mismatched package-lock.json hash does NOT satisfy base.
+            with patch.dict(os.environ,{'PORTICO_RATCHET_DEPENDENCY_ROOTS':str(dep_wrong)}):
+                self.assertEqual(self.checks(base),(1,1),'mismatched lockfile root must fail closed')
+
+            # (c) Tampering installed package version inside base's root STILL fails verifyInstalledPackage.
+            (dep_base/'node_modules/@test/platform-transport/package.json').write_text(
+                json.dumps({'name':'@test/platform-transport','version':'9.9.9','types':'index.d.ts'})
+            )
+            with patch.dict(os.environ,{'PORTICO_RATCHET_DEPENDENCY_ROOTS':str(dep_base)}):
+                self.assertEqual(self.checks(base),(1,1),'tampered installed package in entry-bound root must fail closed')
+
+    def test_ratchet_deps_noop_and_app_install_with_symlinked_root_and_workspace(self):
+        (self.root/'.git/info/exclude').write_text('node_modules/\napps/vega/node_modules/\n')
+
+        # Root workspace + root third-party package
+        root_manifest={'workspaces':['packages/client-core'],'dependencies':{'local-types':'1.0.0'}}
+        root_lock={'lockfileVersion':3,'packages':{'':root_manifest,'node_modules/local-types':{'version':'1.0.0'}}}
+        (self.root/'package.json').write_text(json.dumps(root_manifest))
+        (self.root/'package-lock.json').write_text(json.dumps(root_lock))
+        local_pkg=self.root/'node_modules/local-types';local_pkg.mkdir(parents=True)
+        (local_pkg/'package.json').write_text(json.dumps({'name':'local-types','version':'1.0.0','types':'index.d.ts'}))
+        (local_pkg/'index.d.ts').write_text('export declare function identity<T>(value: T): T;\n')
+
+        core=self.root/'packages/client-core';(core/'src').mkdir(parents=True)
+        (core/'package.json').write_text(json.dumps({'name':'@portico/client-core','types':'src/index.ts'}))
+        (core/'src/index.ts').write_text('export declare function safeCoreHelper(v: string): string;\n')
+
+        def write_vega_dep(target, version, dts):
+            vega_dir=target/'apps/vega';vega_dir.mkdir(parents=True,exist_ok=True)
+            manifest={'name':'portico-vega','dependencies':{'@test/vega-gfx':version}}
+            lock={'lockfileVersion':3,'packages':{'':manifest,'node_modules/@test/vega-gfx':{'version':version}}}
+            (vega_dir/'package.json').write_text(json.dumps(manifest))
+            (vega_dir/'package-lock.json').write_text(json.dumps(lock))
+            pkg=vega_dir/'node_modules/@test/vega-gfx';pkg.mkdir(parents=True,exist_ok=True)
+            (pkg/'package.json').write_text(json.dumps({'name':'@test/vega-gfx','version':version,'types':'index.d.ts'}))
+            (pkg/'index.d.ts').write_text(dts)
+
+        vega_src=self.root/'apps/vega/src/screen.ts';vega_src.parent.mkdir(parents=True,exist_ok=True)
+        vega_src.write_text(
+            "import {identity} from 'local-types';\n"
+            "import {safeCoreHelper} from '@portico/client-core';\n"
+            "import {draw} from '@test/vega-gfx';\n"
+            "draw(identity(safeCoreHelper('ok')));\n"
+        )
+        write_vega_dep(self.root,'1.0.0','export declare function draw(label: string): void;\n')
+        self.git('add','.')
+        (self.root/'ci/engineering-rules-baseline.json').write_text(json.dumps(engineering.source_counts(self.root)))
+        base=self.commit('Base with workspace and vega dependency v1')
+
+        with tempfile.TemporaryDirectory() as dest_tmp:
+            # Zero overhead when dependencies are unchanged.
+            (self.root/'web/src/noop.ts').write_text('export const ok = 1;\n')
+            self.commit('Code-only change')
+            noop_dest=Path(dest_tmp)/'noop'
+            stdout=io.StringIO()
+            with redirect_stdout(stdout):
+                rc=ratchet_deps.main(['--root',str(self.root),'--base',base,'--dest',str(noop_dest)])
+            self.assertEqual(rc,0)
+            self.assertEqual(stdout.getvalue(),'')
+            self.assertFalse(noop_dest.exists())
+
+            # Now change ONLY apps/vega dependency (matching PR #5541's shape).
+            write_vega_dep(self.root,'2.0.0','export declare function draw(label: string): void;\nexport declare function request(path: string, method?: string): void;\n')
+            self.commit('Upgrade apps/vega dependency to v2')
+
+            calls=[]
+            def fake_installer(cwd, label, command):
+                calls.append((Path(cwd),label,command))
+                self.assertEqual(label,'apps/vega')
+                # Populate apps/vega/node_modules matching the historical lockfile written by ratchet_deps.
+                lock=json.loads((Path(cwd)/'package-lock.json').read_text())
+                version=lock['packages']['node_modules/@test/vega-gfx']['version']
+                pkg=Path(cwd)/'node_modules/@test/vega-gfx';pkg.mkdir(parents=True,exist_ok=True)
+                (pkg/'package.json').write_text(json.dumps({'name':'@test/vega-gfx','version':version,'types':'index.d.ts'}))
+                (pkg/'index.d.ts').write_text('export declare function draw(label: string): void;\n')
+
+            vega_dest=Path(dest_tmp)/'vega'
+            prepared=ratchet_deps.prepare_dependency_roots(self.root,vega_dest,base=base,installer=fake_installer)
+            self.assertEqual(len(prepared),1)
+            self.assertEqual(len(calls),1)
+            self.assertEqual(calls[0][2],['npm','ci','--ignore-scripts','--legacy-peer-deps','--workspaces=false','--no-audit','--no-fund'])
+            # Unchanged root node_modules is symlinked rather than reinstalled.
+            self.assertTrue((prepared[0]/'node_modules').is_symlink())
+            self.assertEqual((prepared[0]/'node_modules').resolve(),(self.root/'node_modules').resolve())
+
+            with patch.dict(os.environ,{'PORTICO_RATCHET_DEPENDENCY_ROOTS':''}):
+                self.assertEqual(self.checks(base),(1,1))
+            with patch.dict(os.environ,{'PORTICO_RATCHET_DEPENDENCY_ROOTS':os.pathsep.join(str(p) for p in prepared)}):
+                self.assertEqual(self.checks(base),(0,0),'prepared root with symlinked root node_modules + workspace + app dep passes cleanly')
+                vega_src.write_text(
+                    "import {identity} from 'local-types';\n"
+                    "import {safeCoreHelper} from '@portico/client-core';\n"
+                    "import {draw, request} from '@test/vega-gfx';\n"
+                    "draw(identity(safeCoreHelper('ok')));\n"
+                    "request('/v1/added', 'POST');\nsetInterval(tick, 1000);\n"
+                )
+                self.assertEqual(self.checks(base),(1,1),'newly introduced debt in apps/vega is still rejected')
+
+    def test_ratchet_deps_materializes_local_file_tarballs_and_queue_environments(self):
+        (self.root/'.git/info/exclude').write_text('node_modules/\n')
+        tarball=self.root/'third_party/hls.js/hls-1.0.0.tgz'
+        tarball.parent.mkdir(parents=True,exist_ok=True)
+        tarball.write_bytes(b'fake-tarball-v1')
+
+        def set_root_dep(ver, tgz_name):
+            web_dir=self.root/'web';web_dir.mkdir(exist_ok=True)
+            root_manifest={'workspaces':['web'],'dependencies':{'@test/lib':ver}}
+            web_manifest={'name':'portico-web','dependencies':{'hls.js':f'file:../third_party/hls.js/{tgz_name}'}}
+            lock={'lockfileVersion':3,'packages':{
+                '':root_manifest,
+                'web':web_manifest,
+                'node_modules/@test/lib':{'version':ver},
+                'node_modules/hls.js':{'version':ver,'resolved':f'file:third_party/hls.js/{tgz_name}'},
+            }}
+            (self.root/'package.json').write_text(json.dumps(root_manifest))
+            (web_dir/'package.json').write_text(json.dumps(web_manifest))
+            (self.root/'package-lock.json').write_text(json.dumps(lock))
+
+        set_root_dep('1.0.0','hls-1.0.0.tgz')
+        main_commit=self.commit('Main v1 with local tarball')
+
+        (self.root/'third_party/hls.js/hls-2.0.0.tgz').write_bytes(b'fake-tarball-v2')
+        set_root_dep('2.0.0','hls-2.0.0.tgz')
+        pred_commit=self.commit('Queue A upgrades to v2')
+
+        (self.root/'third_party/hls.js/hls-3.0.0.tgz').write_bytes(b'fake-tarball-v3')
+        set_root_dep('3.0.0','hls-3.0.0.tgz')
+        head_commit=self.commit('Queue B upgrades to v3')
+
+        installed_labels=[]
+        def record_installer(cwd, label, command):
+            installed_labels.append((Path(cwd),label,command))
+
+        with tempfile.TemporaryDirectory() as dest_tmp:
+            prepared=ratchet_deps.prepare_dependency_roots(
+                self.root,
+                Path(dest_tmp)/'queue',
+                base=main_commit,
+                predecessor=pred_commit,
+                queue_head=head_commit,
+                installer=record_installer,
+            )
+            # Two distinct historical environments (pred_commit v2 and main_commit v1); head_commit v3 matches checkout.
+            self.assertEqual(len(prepared),2)
+            self.assertEqual([label for _,label,_ in installed_labels],['root','root'])
+            for _,_,cmd in installed_labels:
+                self.assertEqual(cmd,['npm','ci','--ignore-scripts','--no-audit','--no-fund'])
+            # Verify each prepared root received its exact historical local file tarball.
+            tarball_bytes={
+                (p/'third_party/hls.js/hls-1.0.0.tgz').read_bytes() if (p/'third_party/hls.js/hls-1.0.0.tgz').exists()
+                else (p/'third_party/hls.js/hls-2.0.0.tgz').read_bytes()
+                for p in prepared
+            }
+            self.assertEqual(tarball_bytes,{b'fake-tarball-v1',b'fake-tarball-v2'})
 
 
 if __name__=='__main__':unittest.main()
