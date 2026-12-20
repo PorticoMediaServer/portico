@@ -316,12 +316,12 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 
 // allowsDolbyVisionProfile7 reports whether an engine that does not play
 // Profile 7 natively can still direct-play Profile 7 via base-layer fallback
-// (e.g. mpv or a decoder that explicitly declares Profile 7).
+// (e.g. mpv or a DV-capable native decoder such as Shield TV).
 func allowsDolbyVisionProfile7(client ClientProfile, c *ClientVideoCodec) bool {
 	if client.Engine == EngineMPV {
 		return true
 	}
-	return c != nil && containsInt(c.DolbyVisionProfiles, 7)
+	return c != nil && len(c.DolbyVisionProfiles) > 0
 }
 
 // h264MaxRefFrames returns the ITU-T H.264 Table A-1 DPB reference-frame limit
