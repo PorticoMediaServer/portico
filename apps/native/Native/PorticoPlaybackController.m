@@ -235,11 +235,7 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
   _hasPlayed=YES;_decoderRetryCount=0;_firstFrameEmitted=YES;[self emit:@"firstFrame" error:nil];
  }
 }
-- (void)displayReadyForLease:(NSString *)lease {
- if(![_lease isEqual:lease])return;
- _displayReady=YES;
- [self emitFirstFrameIfReady];
-}
+- (void)displayReadyForLease:(NSString *)lease { if(![_lease isEqual:lease])return; _displayReady=YES; if(_source.length&&_player.currentItem){_hasPlayed=YES;[self emitFirstFrameIfReady];} }
 - (void)displayNotReadyForLease:(NSString *)lease {
  if([_lease isEqual:lease])_displayReady=NO;
 }
@@ -566,7 +562,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 }
 - (void)openItem:(NSURL *)url {
  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];
- _seeking=NO; _firstFrameEmitted=NO; _localOpening=_localParts.count&&[_localParts[_localPart][@"startSeconds"]doubleValue]>0;
+ _seeking=NO; _firstFrameEmitted=NO; _displayReady=NO; _localOpening=_localParts.count&&[_localParts[_localPart][@"startSeconds"]doubleValue]>0;
    [self configureVideoAudioSession];
    // Keep AVPlayer on its zero-copy YUV10/HDR/Dolby Vision hardware path; attach an
    // AVPlayerItemVideoOutput lazily only when an explicit frame capture is requested.

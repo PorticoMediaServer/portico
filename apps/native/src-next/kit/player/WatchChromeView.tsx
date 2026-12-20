@@ -545,7 +545,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
       <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} onControlsLayout={props.onPictureControlsLayout} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" order={['watch-picture']} enabled={surfaceEnabled} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       preferredFocus={surfaceEnabled && !promptEntry} focusable={surfaceEnabled} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>}
         focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport', enabled: controlsEnabled},
-          transport: {id: 'watch-transport', orientation: 'horizontal', ...(isKepler ? {order: transportOrder} : {}), entry: barEntry, enabled: controlsEnabled, stops: {down: true, left: true, right: !promptEntry},
+          transport: {id: 'watch-transport', orientation: 'horizontal', order: transportOrder, entry: barEntry, enabled: controlsEnabled, stops: {down: true, left: true, right: !promptEntry},
             edges: {up: barUp ? 'watch-failed' : liveEdgeAction ? 'watch-live-edge' : 'watch-seek-region', right: promptEntry ? 'watch-skip' : undefined}}}}
         scrubber={seek} scrubbing={held} markers={markers} hints={hints}
         times={{position: liveTime(tvChromeVisible, pos => clockText(pos) ?? ''),

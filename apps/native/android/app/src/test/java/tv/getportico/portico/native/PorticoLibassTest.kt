@@ -370,6 +370,11 @@ class PorticoLibassTest {
     assertEquals(20_000L, backend.chunks[2].timecodeMs)
     assertEquals("2,0,Default,,0,0,0,,T=020s", String(backend.chunks[2].data, Charsets.UTF_8))
 
+    // Media3 MatroskaExtractor backward seek re-extracts earlier samples WITHOUT calling resetSubtitleParsers().
+    // Re-emitted identical timed events must NOT be rewritten with a new ReadOrder or fed twice!
+    emitMkvSample(10_000_000L, "Dialogue: 0:00:00:00,0:00:09:00,0,0,Default,,0,0,0,,T=010s")
+    assertEquals("backward seek without parser reset must not duplicate lines", 3, backend.chunks.size)
+
     // Seek reset flushes libass and replays cached chunks cleanly so seeking backwards/forwards works.
     val flushesBefore = backend.flushCount
     backend.chunks.clear()

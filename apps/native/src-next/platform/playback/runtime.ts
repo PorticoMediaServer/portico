@@ -551,7 +551,7 @@ export class NativePlaybackRuntime {
       seedEntry: entry => {this.seededEntry = entry;},
       prepareOfferedStart: (entry, offered, expanded) => {
         const currentState = this.playback.getSnapshot();
-        const replacingLive = !!currentState.session && !!currentState.itemId && currentState.itemId !== offered.itemId
+        const replacingLive = this.expanded && !!currentState.session && !!currentState.itemId && currentState.itemId !== offered.itemId
           && currentState.phase !== 'idle' && currentState.phase !== 'error' && currentState.phase !== 'ended';
         this.preparing = true; this.startAdmission = true;
         if (replacingLive) {
@@ -886,8 +886,8 @@ export class NativePlaybackRuntime {
         ?? queuedItems?.find(item => item.itemId === itemId);
       const seeded = queued?.title ? queueItemSubject(queued) : undefined;
       this.subject = seeded && seeded.kind === 'video' && seeded.item.kind === 'episode' && !seeded.item.show?.title
-        && previousShow?.title && (!seeded.item.show?.id || seeded.item.show.id === previousShow.id)
-        ? Object.freeze({...seeded, item: Object.freeze({...seeded.item, show: Object.freeze({id: seeded.item.show?.id ?? previousShow.id, title: previousShow.title})})})
+        && previousShow?.name && (!seeded.item.show?.id || seeded.item.show.id === previousShow.id)
+        ? Object.freeze({...seeded, item: Object.freeze({...seeded.item, show: Object.freeze({id: seeded.item.show?.id ?? previousShow.id, title: previousShow.name})})})
         : seeded;
     } else {
       this.subject = subjectOf(this.entry, undefined, this.subject);

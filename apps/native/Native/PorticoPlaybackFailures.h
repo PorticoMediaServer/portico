@@ -34,13 +34,10 @@ static inline NSInteger PorticoErrorHTTPStatus(NSError *top) {
  return 0;
 }
 
-/** One failure, classified. A network failure is weather and is retried on the same route. An
- * engine failure (the decoder or the parser refusing what it was given) carries its class and the
- * underlying code, so the app can tell the server which route failed and ask for the next one
- * instead of showing the viewer an error. `logRecent` says the item's last error-log event is
- * under 15 seconds old; its domain, status code and comment follow. */
+// CoreMedia media-file response timeout codes observed on slow HLS segments (-12889 "No response
+// for media file in Xs", -12888 media segment response timeout) are transient network weather.
 static inline BOOL PorticoCoreMediaErrorIsNetworkTimeout(NSInteger code) {
- return code==-12889||code==-12888||code==-12884||code==-12883||code==-12645;
+ return code==-12889||code==-12888;
 }
 
 static inline BOOL PorticoErrorIsTransientDecoder(NSError *top) {
@@ -51,6 +48,12 @@ static inline BOOL PorticoErrorIsTransientDecoder(NSError *top) {
  }
  return NO;
 }
+
+/** One failure, classified. A network failure is weather and is retried on the same route. An
+ * engine failure (the decoder or the parser refusing what it was given) carries its class and the
+ * underlying code, so the app can tell the server which route failed and ask for the next one
+ * instead of showing the viewer an error. `logRecent` says the item's last error-log event is
+ * under 15 seconds old; its domain, status code and comment follow. */
 
 static inline NSDictionary<NSString *, id> *PorticoPlaybackFailureFacts(NSError *top, BOOL logRecent, NSString *_Nullable logDomain, NSInteger logStatusCode, NSString *_Nullable logComment) {
  BOOL interrupted=[top.domain isEqual:AVFoundationErrorDomain]&&(top.code==-11818||top.code==-11819||top.code==-11847||top.code==-11801);
@@ -97,12 +100,10 @@ static inline NSDictionary<NSString *, id> *PorticoPlaybackFailureFacts(NSError 
   if([error.domain isEqual:@"CoreMediaErrorDomain"]&&PorticoCoreMediaErrorIsNetworkTimeout(error.code))network=YES;
  }
  // A stream's transport failure can arrive as a media error whose cause is only in the log.
- if(!network&&!delivery&&!httpStatus&&fresh){
-  if([logDomain isEqual:NSURLErrorDomain]){
-   if(PorticoURLErrorIsPermanent(logStatusCode))delivery=YES;else network=YES;
-  }else if([logDomain isEqual:@"CoreMediaErrorDomain"]&&PorticoCoreMediaErrorIsNetworkTimeout(logStatusCode)){
-   network=YES;
-  }
+ if(!network&&!delivery&&!httpStatus&&fresh&&[logDomain isEqual:NSURLErrorDomain]){
+  if(PorticoURLErrorIsPermanent(logStatusCode))delivery=YES;else network=YES;
+ }else if(!network&&!delivery&&!httpStatus&&fresh&&[logDomain isEqual:@"CoreMediaErrorDomain"]&&PorticoCoreMediaErrorIsNetworkTimeout(logStatusCode)){
+  network=YES;
  }
  if(httpStatus){delivery=YES;network=httpStatus>=500||httpStatus==408||httpStatus==429;}
  // E-1: only explicit system interruptions/OOM (-11818, -11819, -11847, -11801), transient decoder
