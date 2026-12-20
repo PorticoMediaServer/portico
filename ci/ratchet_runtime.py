@@ -19,22 +19,35 @@ SUFFIXES={'.ts','.tsx','.mts','.cts','.js','.jsx','.mjs','.cjs','.json','.kt','.
 TYPED={'.ts','.tsx','.mts','.cts','.js','.jsx','.mjs','.cjs','.json'}
 EXECUTABLE=TYPED-{'.json'}
 DEPENDENCY_FIELDS=('dependencies','devDependencies','peerDependencies','optionalDependencies','overrides','resolutions','workspaces','packageManager')
+DEPENDENCY_INPUT_NAMES=('package.json','package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','.npmrc')
 _ACTIVE=ContextVar('portico_ratchet_runtime',default=None)
 
 
 def dependency_input(path):
-    return Path(path).name in {'package.json','package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','.npmrc'}
+    return Path(path).name in DEPENDENCY_INPUT_NAMES
 
 
 # The other `npm ci` installs CI makes besides the root's (merge.yml "Install typed ratchet owning lockfiles").
 INSTALLED_APPS=('apps/native','apps/vega','apps/desktop')
 
 
+def _manifest_workspaces(data):
+    try:manifest=json.loads(data)
+    except (json.JSONDecodeError,UnicodeError) as error:
+        raise RatchetFailure(f'Invalid dependency manifest package.json: {error}') from error
+    if not isinstance(manifest,dict):
+        raise RatchetFailure('Invalid dependency manifest package.json: expected JSON object')
+    workspaces=manifest.get('workspaces',[])
+    if not isinstance(workspaces,list) or not all(isinstance(item,str) for item in workspaces):
+        raise RatchetFailure('Unsupported workspaces declaration in package.json')
+    return workspaces
+
+
 def installed_directories(records):
     """Where CI installs from: the root, its workspaces and INSTALLED_APPS. A manifest elsewhere
     (an unused tool's package.json) is never installed, so it cannot change a typed result."""
     root=records.get('package.json')
-    workspaces=json.loads(root[2]).get('workspaces',[]) if root else []
+    workspaces=_manifest_workspaces(root[2]) if root else []
     return {'.',*workspaces,*INSTALLED_APPS}
 
 
@@ -43,12 +56,120 @@ def dependency_environment(records):
     for path,(_,_,data) in records.items():
         if not dependency_input(path) or str(Path(path).parent) not in installed:continue
         if Path(path).name=='package.json':
-            manifest=json.loads(data)
+            try:manifest=json.loads(data)
+            except (json.JSONDecodeError,UnicodeError) as error:
+                raise RatchetFailure(f'Invalid dependency manifest {path}: {error}') from error
+            if not isinstance(manifest,dict):
+                raise RatchetFailure(f'Invalid dependency manifest {path}: expected JSON object')
             selected={k:manifest[k] for k in DEPENDENCY_FIELDS if k in manifest}
             if not selected:continue
             data=json.dumps(selected,sort_keys=True,separators=(',',':')).encode()
         result[path]=hashlib.sha256(data).hexdigest()
     return result
+
+
+def environment_key(environment):
+    return tuple(sorted(environment.items()))
+
+
+def parse_dependency_roots(value):
+    if not value:return []
+    return [entry for entry in value.split(os.pathsep) if entry]
+
+
+def _read_regular_file(root, path, label='source'):
+    relative=Path(path)
+    if relative.is_absolute() or '..' in relative.parts:
+        raise RatchetFailure(f'Invalid {label} path: {path}')
+    descriptors=[]
+    try:
+        flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+        descriptors.append(os.open(root,flags))
+        for part in relative.parts[:-1]:
+            descriptors.append(os.open(part,flags,dir_fd=descriptors[-1]))
+        descriptors.append(os.open(relative.parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=descriptors[-1]))
+        info=os.fstat(descriptors[-1])
+        if not stat.S_ISREG(info.st_mode):
+            raise RatchetFailure(f'Regular file required for {label}: {path}')
+        chunks=[]
+        while chunk:=os.read(descriptors[-1],131072):chunks.append(chunk)
+        return b''.join(chunks),info
+    except OSError as error:
+        raise RatchetFailure(f'Cannot read regular {label} without symlinks: {path}: {error}') from error
+    finally:
+        for descriptor in reversed(descriptors):os.close(descriptor)
+
+
+def _open_dir_nofollow(root, directory):
+    relative=Path(directory)
+    if relative.is_absolute() or '..' in relative.parts:
+        raise RatchetFailure(f'Invalid dependency directory path: {directory}')
+    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+    descriptors=[]
+    try:
+        descriptors.append(os.open(root,flags))
+        if directory not in ('','.'):
+            for part in relative.parts:
+                if part in ('','.'):continue
+                try:descriptors.append(os.open(part,flags,dir_fd=descriptors[-1]))
+                except FileNotFoundError:return None
+        return descriptors.pop()
+    except OSError as error:
+        raise RatchetFailure(f'Cannot traverse dependency directory without symlinks: {directory}: {error}') from error
+    finally:
+        for descriptor in reversed(descriptors):os.close(descriptor)
+
+
+def _read_dir_file_nofollow(dir_fd, name, display_path):
+    try:
+        descriptor=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise RatchetFailure(f'Cannot read regular dependency input without symlinks: {display_path}: {error}') from error
+    try:
+        info=os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise RatchetFailure(f'Dependency input is not a regular file: {display_path}')
+        chunks=[]
+        while chunk:=os.read(descriptor,131072):chunks.append(chunk)
+        return b''.join(chunks)
+    except OSError as error:
+        raise RatchetFailure(f'Cannot read regular dependency input: {display_path}: {error}') from error
+    finally:
+        os.close(descriptor)
+
+
+def read_dependency_environment(dependency_root, git_tracked=False, budget=None):
+    raw=Path(dependency_root)
+    if raw.is_symlink() or not raw.is_dir():
+        raise RatchetFailure(f'Dependency root is not a regular directory: {dependency_root}')
+    resolved=raw.resolve()
+    inputs={}
+    if git_tracked:
+        runner=budget.run if budget is not None else lambda cmd,**kw:subprocess.run(cmd,check=True,**kw)
+        installed_paths=runner(['git','ls-files','-z'],cwd=resolved,capture_output=True).stdout.decode().split('\0')
+        for path in installed_paths:
+            if not path or not dependency_input(path):continue
+            data,_=_read_regular_file(resolved,path,'dependency input')
+            inputs[path]=('100644','',data)
+        return dependency_environment(inputs)
+    root_fd=_open_dir_nofollow(resolved,'.')
+    try:root_manifest=_read_dir_file_nofollow(root_fd,'package.json','package.json')
+    finally:os.close(root_fd)
+    root_records={'package.json':('100644','',root_manifest)} if root_manifest is not None else {}
+    for directory in sorted(installed_directories(root_records)):
+        normalized='.' if directory in ('','.') else Path(directory).as_posix()
+        dir_fd=_open_dir_nofollow(resolved,normalized)
+        if dir_fd is None:continue
+        try:
+            for name in DEPENDENCY_INPUT_NAMES:
+                display=name if normalized=='.' else f'{normalized}/{name}'
+                data=_read_dir_file_nofollow(dir_fd,name,display)
+                if data is not None:inputs[display]=('100644','',data)
+        finally:
+            os.close(dir_fd)
+    return dependency_environment(inputs)
 
 
 def active_runtime(root):
@@ -168,7 +289,8 @@ class SourceView:
 class TypedWorker:
     def __init__(self, root, kind, budget, scratch, dependency_root=None):
         self.root=Path(root);self.dependency_root=Path(dependency_root or root);self.kind=kind;self.budget=budget
-        self.error=(Path(scratch)/(kind+'-stderr.log')).open('w+')
+        suffix=hashlib.sha256(str(self.dependency_root).encode()).hexdigest()[:12]
+        self.error=(Path(scratch)/f'{kind}-{suffix}-stderr.log').open('w+')
         self.process=subprocess.Popen(['node',str(TOOL_ROOT/'ci/typed_ratchet.mjs')],cwd=TOOL_ROOT,
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.error,text=True,start_new_session=True)
         os.set_blocking(self.process.stdin.fileno(),False)
@@ -218,17 +340,25 @@ class TypedWorker:
 
 
 class RatchetRuntime:
-    def __init__(self, root, seconds=None, dependency_root=None):
+    def __init__(self, root, seconds=None, dependency_root=None, dependency_roots=None):
         self.original=Path(root).resolve();self.budget=Budget(seconds)
         self.dependency_root=Path(dependency_root or self.original).resolve()
         self.git=GitBlobs(self.original,self.budget);self.views={};self.by_root={};self.native={};self.workers={};self.results={};self.rule_counts={}
         self.census_inventories={}
         self.initial_head=self.git.git(['rev-parse','--verify','HEAD^{commit}']).decode().strip()
-        # The only install available in CI is npm ci's final checkout. Refuse
-        # to reinterpret an entry selected by different dependency inputs.
-        installed_paths=self.budget.run(['git','ls-files','-z'],cwd=self.dependency_root,capture_output=True).stdout.decode().split('\0')
-        inputs={p:('100644','',(self.dependency_root/p).read_bytes()) for p in installed_paths if dependency_input(p)}
-        self.installed_environment=dependency_environment(inputs)
+        # Register the main checkout's installed dependency environment and any
+        # explicitly supplied entry-bound dependency roots. Every evaluated tree
+        # must still match a verified dependency root; unmatched entries fail closed.
+        self.installed_environment=read_dependency_environment(self.dependency_root,git_tracked=True,budget=self.budget)
+        self.dependency_environments={environment_key(self.installed_environment):self.dependency_root}
+        extra_roots=list(dependency_roots) if dependency_roots is not None else parse_dependency_roots(os.environ.get('PORTICO_RATCHET_DEPENDENCY_ROOTS',''))
+        for extra in extra_roots:
+            extra_path=Path(extra)
+            if extra_path.is_symlink() or not extra_path.is_dir():
+                raise RatchetFailure(f'Entry-bound dependency root is not a regular directory: {extra}')
+            resolved_extra=extra_path.resolve()
+            environment=read_dependency_environment(resolved_extra,git_tracked=False,budget=self.budget)
+            self.dependency_environments.setdefault(environment_key(environment),resolved_extra)
         self.object_store=Path(self.git.git(['rev-parse','--path-format=absolute','--git-common-dir']).decode().strip())/'objects'
         self.scratch=tempfile.TemporaryDirectory(prefix='portico-ratchet-',dir=os.environ.get('TMPDIR'))
         self.stats={'nativeAnalysed':0,'nativeReused':0,'materializedFiles':0}
@@ -254,22 +384,7 @@ class RatchetRuntime:
         records={}
         for path in paths:
             if Path(path).suffix not in SUFFIXES and not dependency_input(path):continue
-            relative=Path(path)
-            if relative.is_absolute() or '..' in relative.parts:raise RatchetFailure('Invalid current source path')
-            descriptors=[]
-            try:
-                flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
-                descriptors.append(os.open(root,flags))
-                for part in relative.parts[:-1]:descriptors.append(os.open(part,flags,dir_fd=descriptors[-1]))
-                descriptors.append(os.open(relative.parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=descriptors[-1]))
-                info=os.fstat(descriptors[-1])
-                if not stat.S_ISREG(info.st_mode):raise RatchetFailure(f'Current source is not a regular file: {path}')
-                chunks=[]
-                while chunk:=os.read(descriptors[-1],131072):chunks.append(chunk)
-                data=b''.join(chunks)
-            except OSError as error:raise RatchetFailure(f'Cannot read regular current source without symlinks: {path}: {error}') from error
-            finally:
-                for descriptor in reversed(descriptors):os.close(descriptor)
+            data,info=_read_regular_file(root,path,'current source')
             records[path]=('100755' if info.st_mode&0o111 else '100644',self.git.oid(data),data)
         identity='working-'+hashlib.sha256(json.dumps([(p,v[0],v[1]) for p,v in sorted(records.items())]).encode()).hexdigest()
         if identity not in self.views:self.views[identity]=self.materialize(identity,paths,records,self.initial_head)
@@ -292,9 +407,11 @@ class RatchetRuntime:
         view=SourceView(identity,paths,records,destination);self.by_root[str(destination)]=view
         return view
 
-    def worker(self, kind):
-        if kind not in self.workers:self.workers[kind]=TypedWorker(self.original,kind,self.budget,self.scratch.name,self.dependency_root)
-        return self.workers[kind]
+    def worker(self, kind, dependency_root=None):
+        dep_root=Path(dependency_root or self.dependency_root).resolve()
+        key=(kind,str(dep_root))
+        if key not in self.workers:self.workers[key]=TypedWorker(self.original,kind,self.budget,self.scratch.name,dep_root)
+        return self.workers[key]
 
     def ensure_head(self):
         if self.git.git(['rev-parse','--verify','HEAD^{commit}']).decode().strip()!=self.initial_head:
@@ -302,14 +419,14 @@ class RatchetRuntime:
 
     def census(self, view, files=None):
         from client_api_census import production,native_sites
-        self.verify_environment(view)
+        dep_root=self.verify_environment(view)
         key=('census',view.identity,None if files is None else tuple(sorted(files)))
         if key in self.results:return copy.deepcopy(self.results[key])
         if files is not None and ('census',view.identity,None) in self.results:
             return copy.deepcopy([s for s in self.results[('census',view.identity,None)] if s['file'] in files])
         all_paths=sorted(p for p in view.paths if production(p));paths=all_paths if files is None else [p for p in all_paths if p in files]
         js=[p for p in paths if Path(p).suffix in EXECUTABLE];project_files=[p for p in all_paths if Path(p).suffix in EXECUTABLE]
-        answer=self.worker('census').scan(view,js,project_files=project_files) if js else {'sites':[],'inventory':[]}
+        answer=self.worker('census',dep_root).scan(view,js,project_files=project_files) if js else {'sites':[],'inventory':[]}
         self.census_inventories[view.identity]=answer['inventory']
         sites=answer['sites']
         for path in paths:
@@ -326,15 +443,22 @@ class RatchetRuntime:
 
     def verify_environment(self,view):
         environment=dependency_environment(view.records)
-        if environment!=self.installed_environment:
-            changed=sorted(p for p in environment.keys()|self.installed_environment.keys()
-                           if environment.get(p)!=self.installed_environment.get(p))
-            raise RatchetFailure('Historical dependency environment differs from the final install inputs: '+', '.join(changed)+
-                                 '; entry-bound dependency installs are required; no typed result accepted')
+        matched=self.dependency_environments.get(environment_key(environment))
+        if matched is not None:return matched
+        changed=sorted(p for p in environment.keys()|self.installed_environment.keys()
+                       if environment.get(p)!=self.installed_environment.get(p))
+        raise RatchetFailure('Historical dependency environment differs from the final install inputs: '+', '.join(changed)+
+                             '; entry-bound dependency installs are required; no typed result accepted')
 
     def metrics(self):
-        return {**self.git.stats,**self.stats,'elapsedSeconds':time.monotonic()-self.budget.start,
-                'typed':{kind:worker.stats for kind,worker in self.workers.items()}}
+        typed={}
+        for (kind,_),worker in self.workers.items():
+            if kind not in typed:typed[kind]=dict(worker.stats)
+            else:
+                for metric,value in worker.stats.items():
+                    if isinstance(value,(int,float)):typed[kind][metric]=typed[kind].get(metric,0)+value
+                    else:typed[kind][metric]=value
+        return {**self.git.stats,**self.stats,'elapsedSeconds':time.monotonic()-self.budget.start,'typed':typed}
 
     def close(self):
         try:
