@@ -93,7 +93,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  NSArray<NSNumber *> *bg=[background isEqual:@"opaque"]?@[@1.0,@0.0,@0.0,@0.0]:([@[@"none",@"outline",@"shadow"] containsObject:background]?@[@0.0,@0.0,@0.0,@0.0]:@[@0.7,@0.0,@0.0,@0.0]);
  NSString *edge=[background isEqual:@"outline"]?(__bridge NSString *)kCMTextMarkupCharacterEdgeStyle_Uniform:([background isEqual:@"shadow"]?(__bridge NSString *)kCMTextMarkupCharacterEdgeStyle_DropShadow:(__bridge NSString *)kCMTextMarkupCharacterEdgeStyle_None);
  NSString *family=[style[@"font"] isKindOfClass:NSString.class]?style[@"font"]:@"default";
- NSString *genericFont=[family isEqual:@"serif"]?(__bridge NSString *)kCMTextMarkupGenericFontFamilyName_Serif:([family isEqual:@"mono"]?(__bridge NSString *)kCMTextMarkupGenericFontFamilyName_Monospace:(__bridge NSString *)kCMTextMarkupGenericFontFamilyName_ProportionalSansSerif);
+ NSString *genericFont=[family isEqual:@"serif"]?(__bridge NSString *)kCMTextMarkupGenericFontName_Serif:([family isEqual:@"mono"]?(__bridge NSString *)kCMTextMarkupGenericFontName_Monospace:(__bridge NSString *)kCMTextMarkupGenericFontName_ProportionalSansSerif);
  NSDictionary *attrs=@{
   (__bridge NSString *)kCMTextMarkupAttribute_BaseFontSizePercentageRelativeToVideoHeight:@(fontPct),
   (__bridge NSString *)kCMTextMarkupAttribute_ForegroundColorARGB:fg,
