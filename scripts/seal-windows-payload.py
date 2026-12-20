@@ -45,7 +45,7 @@ def artifact_identity(artifact):
     raw = artifact.read_bytes()
     proofs = set(re.findall(rb"PORTICO_RELEASE_V2:([a-f0-9]{64}):([A-Za-z0-9_-]+):([0-9A-Za-z.+-]+):([A-Za-z0-9_-]+):END", raw))
     module = info.get("Path", "").split("/cmd/")[0]
-    if module != "github.com/PorticoMediaServer/portico/server-next":
+    if module != "github.com/PorticoMediaServer/portico/server":
         raise ValueError("Unexpected application module")
     prefix = module + "/internal/buildinfo."
     trust_symbol = module + "/internal/hosted.OfficialRoot"
@@ -96,7 +96,7 @@ def check_components(directory, manifest, expect_sealed):
         raise ValueError("rclone manifest changed")
     RCLONE["verify"](rclone, "windows-amd64")
     embedded, settings = artifact_identity(binary)
-    prefix = "github.com/PorticoMediaServer/portico/server-next/internal/buildinfo."
+    prefix = "github.com/PorticoMediaServer/portico/server/internal/buildinfo."
     for symbol, field in [("SourceDigest", "sourceDigest"), ("BuildID", "buildId"), ("Version", "version")]:
         if embedded.get(prefix + symbol) != manifest[field]:
             raise ValueError("Embedded build identity does not match the manifest")
@@ -104,7 +104,7 @@ def check_components(directory, manifest, expect_sealed):
         raise ValueError("Invalid compiler target or release mode")
     if settings.get("-trimpath") != "true":
         raise ValueError("Release was built without -trimpath")
-    if embedded.get("github.com/PorticoMediaServer/portico/server-next/internal/hosted.OfficialRoot") != manifest.get("officialRoot"):
+    if embedded.get("github.com/PorticoMediaServer/portico/server/internal/hosted.OfficialRoot") != manifest.get("officialRoot"):
         raise ValueError("Official trust root changed")
     return binary, (embedded, settings)
 

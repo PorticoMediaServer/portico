@@ -15,15 +15,15 @@ spec.loader.exec_module(builder)
 
 class ServerSnapshotTests(unittest.TestCase):
     def test_component_module_identity(self):
-        self.assertEqual(builder.module_path('server'), 'github.com/PorticoMediaServer/portico/server-next')
+        self.assertEqual(builder.module_path('server'), 'github.com/PorticoMediaServer/portico/server')
         self.assertEqual(builder.module_path('hosted'), 'portico.local/hosted')
 
     def test_actual_sibling_inputs_are_captured_hashed_and_tamper_evident(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = pathlib.Path(directory) / 'sealed'
-            digest, rows = builder.capture_source(ROOT / 'server-next', stage, b'fixture public root')
+            digest, rows = builder.capture_source(ROOT / 'server', stage, b'fixture public root')
             inventory = {row['path']: row['sha256'] for row in rows}
-            self.assertEqual((stage / 'source').resolve(), stage / 'server-next')
+            self.assertEqual((stage / 'source').resolve(), stage / 'server')
             for name in builder.TEST_INPUTS:
                 base = ROOT / name
                 paths = sorted(base.rglob('*')) if base.is_dir() else [base]
@@ -51,8 +51,8 @@ class ServerSnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             repo, stage = root / 'repo', root / 'sealed'
-            (repo / 'server-next').mkdir(parents=True)
-            (repo / 'server-next/go.mod').write_text('module github.com/PorticoMediaServer/portico/server-next\n')
+            (repo / 'server').mkdir(parents=True)
+            (repo / 'server/go.mod').write_text('module github.com/PorticoMediaServer/portico/server\n')
             dependency = repo / 'writer.mjs'
             dependency.write_text('before')
             copy = builder.shutil.copyfile
@@ -65,7 +65,7 @@ class ServerSnapshotTests(unittest.TestCase):
 
             with patch.object(builder, 'ROOT', repo), patch.object(builder, 'TEST_INPUTS', ('writer.mjs',)), patch.object(builder.shutil, 'copyfile', edit_while_copying):
                 with self.assertRaisesRegex(ValueError, 'changed during capture'):
-                    builder.capture_source(repo / 'server-next', stage, b'public root')
+                    builder.capture_source(repo / 'server', stage, b'public root')
 
 
 if __name__ == '__main__':

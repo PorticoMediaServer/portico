@@ -117,7 +117,7 @@ test('on the rebuilt server a member\'s move code is checked with POST /v1/auth/
   f.set({username:'alice',next:'portico_account'});
   assert.equal((await client.previewCode('k7qp2mxd9hrt')).signIn,'portico','typed without dashes, in lower case');
   assert.throws(()=>client.previewCode('K7QP-2MXD'),{code:'invalid_account_move'},'an incomplete code is not sent');
-  // The rebuilt server's sign-in answer (server-next SignInResponse).
+  // The rebuilt server's sign-in answer (server SignInResponse).
   const later=(minutes:number)=>new Date(Date.now()+minutes*60000).toISOString();
   f.set({session:{accessToken:'access',expiresAt:later(15),sessionId:'ses_1',tokenGeneration:'1',sessionExpiresAt:later(60*24*90),deviceId:'dev_1',installationId:'i'.repeat(43),refreshToken:'refresh_token_0000000001',viewer:{accountId:'acct',serverId:'server',role:'account'}},
    account:{id:'acct',username:'alice',role:'member'},profiles:[{id:'main',name:'Alice',color:'blue',isPrimary:true,pinRequired:true}]});

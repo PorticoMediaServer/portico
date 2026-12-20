@@ -67,7 +67,7 @@ test('a registry error that says to send the same request again is retryable', a
  assert.equal((await failure(409,{error:{code:'source_busy',message:'Busy.',retryable:true}})).retryable,true);
 });
 
-// Captured from server-next's profile selection: the first wrong PIN is 403 with no wait;
+// Captured from the server's profile selection: the first wrong PIN is 403 with no wait;
 // another selection during its wait is 429 with retryAfterMs and Retry-After.
 test('profile PIN refusals keep their meaning and the server wait through the shared reader', async () => {
  const refusal = async (status:number, code:string, wait?:number) => {

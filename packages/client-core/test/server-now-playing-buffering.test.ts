@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {adminSessionFromServer} from '../src/admin/server-now-playing.ts';
 import {stateId} from '../src/server-admin/now-playing.ts';
 
-// A stream whose player is waiting for it (server-next #3055): Buffering, and a problem after ten seconds.
+// A stream whose player is waiting for it (server #3055): Buffering, and a problem after ten seconds.
 const stream = (over: Record<string, unknown> = {}) => ({id: 'pbs_1', kind: 'vod', state: 'playing', positionMs: 1000, username: 'sam', deviceName: 'TV', away: false,
   route: 'original', delivery: {}, startedAt: '2026-11-12T10:00:00Z', ...over});
 

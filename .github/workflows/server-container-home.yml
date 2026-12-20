@@ -1,0 +1,39 @@
+name: New server in a container counts nobody as at home until told
+# Runs the server in a real Docker container on a bridge network with a
+# published port, the way most people install it, and checks who it counts as at home: a
+# device on the container's network, one arriving at the published port from outside with its
+# own address, and one Docker relays from another network are all away while the server is
+# guessing. Once the owner lists the container's network as home, its device is home, the
+# outside one is still away, and the relayed one, arriving from the listed gateway, is home
+# with a warning that says so.
+# Not part of ci/required.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/server-container-home.yml
+      - ci/server-container-home.sh
+      - server/internal/auth/network.go
+      - server/internal/api/network.go
+permissions:
+  contents: read
+concurrency:
+  group: server-container-home-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  container:
+    name: Home and away in a bridge-networked container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: server/go.mod, cache-dependency-path: server/go.sum}
+      - name: Build the server
+        run: cd server && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/portico-server" ./cmd/portico-server
+      - name: Ask who is at home
+        run: bash ci/server-container-home.sh "$RUNNER_TEMP/portico-server"
+      - name: The server's log of a failed run
+        if: failure()
+        run: docker logs portico || true

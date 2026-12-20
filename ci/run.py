@@ -180,7 +180,7 @@ def batches(plan, selected):
 
 
 def download():
-    for module in ['apikit','server-next']: fetch(['go','mod','download'],ROOT/module)
+    for module in ['apikit','server']: fetch(['go','mod','download'],ROOT/module)
 
 def install_ffmpeg():
     """CI-1: the distribution FFmpeg (with libsoxr), without recommended extras.
@@ -313,7 +313,7 @@ def aggregate(plan,needs):
     if plan.get('tier') == 'nightly':
         for job in ('hygiene', 'go_vet_cross', 'js_static'):
             expected.pop(job)
-    if 'server_next' in plan: expected['server_next'] = plan['server_next']
+    if 'server' in plan: expected['server'] = plan['server']
     for job,required in expected.items():
         actual=needs.get(job,{}).get('result')
         if actual != ('success' if required else 'skipped'): raise ValueError(f'{job}: unexpected {actual}')
@@ -333,7 +333,7 @@ def vet_cross(plan, goos):
         subprocess.run(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',''],cwd=ROOT/module,env=env,check=True)
 
 def build(plan):
-    execute(['node',str(ROOT/'server-next/receiver/generate-cast-text.mjs'),'--check'])
+    execute(['node',str(ROOT/'server/receiver/generate-cast-text.mjs'),'--check'])
     execute(['git','diff','--exit-code'])
     for module in ['apikit']:
         execute(['go','build','-p=2','./...'],ROOT/module)

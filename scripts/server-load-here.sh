@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The load proof's evening, on this machine: what the "wire" job of
-# .github/workflows/server-next-load.yml does on a GitHub runner, for hardware a runner is not.
+# .github/workflows/server-load.yml does on a GitHub runner, for hardware a runner is not.
 #
 # A throwaway Portico server, built from this checkout, with a data folder of its own in a
 # temporary folder (removed afterwards), on 127.0.0.1:32599, seeded with 400,000 items; then 200
@@ -34,7 +34,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/data" "$work/media"
 
 echo "Building the server, the seeder and the load driver..."
-(cd "$repo/server-next" && CGO_ENABLED=0 go build -o "$work/bin/" ./cmd/portico-seed ./cmd/portico-load ./cmd/portico-server)
+(cd "$repo/server" && CGO_ENABLED=0 go build -o "$work/bin/" ./cmd/portico-seed ./cmd/portico-load ./cmd/portico-server)
 
 echo "Seeding $items items and making two films..."
 "$work/bin/portico-seed" -db "$work/data/main.db" -items "$items" -phase import 2>&1 | tail -2
@@ -46,7 +46,7 @@ ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080
 ffmpeg -nostdin -hide_banner -loglevel error -stream_loop 10 -i "$work/media/minute.mkv" -c copy "$work/media/hevc.mkv"
 
 echo "200 people for $minutes minutes, 80 streaming, $converting converted in software..."
-cd "$repo/server-next" # the driver reads the device profiles beside it
+cd "$repo/server" # the driver reads the device profiles beside it
 TMPDIR=$work WORK=$work CONVERTING=$converting MINUTES=$minutes unshare -rn bash -c '
   set -eu
   ip link set lo up 2>/dev/null || true

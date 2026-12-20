@@ -4,7 +4,7 @@ import {apiRoot} from "../../../contracts/src/routes.ts";
 import {artworkRenditionFor} from '../artwork/renditions.ts';
 /**
  * The Portico Cast channel (`urn:x-cast:tv.getportico.cast`), shared by every sender. The receiver
- * is `server-next/receiver/cast/receiver.js`.
+ * is `server/receiver/cast/receiver.js`.
  *
  * The television never receives the sender's sign-in or a media address: it gets a short code the
  * server issued (`POST /v1/cast/bootstrap`), redeems it for its own credential against `origin`,

@@ -1,4 +1,4 @@
-' Watch Together's rules, as the server (server-next/internal/api/groups.go) and the other apps
+' Watch Together's rules, as the server (server/internal/api/groups.go) and the other apps
 ' (packages/client-core room-session.ts) have them. No nodes and no requests here, so
 ' tests/together.brs checks every one of them.
 

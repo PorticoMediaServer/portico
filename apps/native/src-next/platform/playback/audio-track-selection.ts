@@ -20,7 +20,7 @@ export type NativeAudioTrackCommand = Readonly<{
 }>;
 export type NativeAudioTrackStatus = Readonly<{command: NativeAudioTrackCommand; state: 'pending' | 'applied' | 'failed'}>;
 
-/** V1 audio IDs name absolute demuxer stream indices ("0", "1", ... on server-next, or legacy "a0", "a1", ...),
+/** V1 audio IDs name absolute demuxer stream indices ("0", "1", ... on server, or legacy "a0", "a1", ...),
  * not audio-list ordinals. Decode the accepted presentation immediately; an optional catalogue must agree.
  * The engine still verifies a unique actual stream and acknowledges its selection. */
 export function directAudioStreamIndex(engine: string, session: Session | undefined, options: PlaybackOptions | undefined): number | undefined {

@@ -12,7 +12,7 @@ test: test-go test-clients
 
 test-go:
 	cd apikit && ../scripts/env.sh go test ./... && ../scripts/env.sh go vet ./...
-	cd server-next && ../scripts/env.sh go test -tags "$(PORTICO_GO_TAGS)" ./... && ../scripts/env.sh ../scripts/vet-go.sh
+	cd server && ../scripts/env.sh go test -tags "$(PORTICO_GO_TAGS)" ./... && ../scripts/env.sh ../scripts/vet-go.sh
 
 test-clients:
 	npm run test:core
@@ -22,10 +22,10 @@ build-web:
 	npm run build --workspace portico-web
 
 build-server:
-	cd server-next && CGO_ENABLED=0 ../scripts/env.sh go build -tags "$(PORTICO_GO_TAGS)" -trimpath -o "$(abspath $(SERVER_OUTPUT))" ./cmd/portico-server
+	cd server && CGO_ENABLED=0 ../scripts/env.sh go build -tags "$(PORTICO_GO_TAGS)" -trimpath -o "$(abspath $(SERVER_OUTPUT))" ./cmd/portico-server
 
 dev-api:
-	cd server-next && ../scripts/env.sh go run -tags "$(PORTICO_GO_TAGS)" ./cmd/portico-server
+	cd server && ../scripts/env.sh go run -tags "$(PORTICO_GO_TAGS)" ./cmd/portico-server
 
 dev-web:
 	npm run dev:web

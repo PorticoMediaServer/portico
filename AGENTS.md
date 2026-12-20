@@ -1,6 +1,6 @@
 # Agent & Contributor Guide
 
-This file sets the conventions for coding agents and contributors working in the Portico repository. Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ENGINEERING-RULES.md](docs/ENGINEERING-RULES.md), and [server-next/RULES.md](server-next/RULES.md) alongside this guide.
+This file sets the conventions for coding agents and contributors working in the Portico repository. Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ENGINEERING-RULES.md](docs/ENGINEERING-RULES.md), and [server/RULES.md](server/RULES.md) alongside this guide.
 
 ## Comments and documentation hygiene
 
@@ -38,7 +38,7 @@ Portico aims to compete directly with Plex and Jellyfin on playback quality, com
 
 ## Repository invariants and verification
 
-- **Server budgets:** `server-next/budget_test.go` enforces the 1,000-line file limit, 200-character line limit, SQLite table/trigger/`CHECK` budgets, and refused legacy terminology (`cd server-next && go test . -run TestBudgets`).
+- **Server budgets:** `server/budget_test.go` enforces the 1,000-line file limit, 200-character line limit, SQLite table/trigger/`CHECK` budgets, and refused legacy terminology (`cd server && go test . -run TestBudgets`).
 - **Engineering rules & API ownership:** Run `python3 ci/engineering_rules.py --base origin/main`, `python3 ci/source_guard.py`, and `python3 ci/oss_hygiene.py`.
-- **Generated API contracts:** Never hand-edit `packages/contracts/src/next/api.ts` or `server-next/api/openapi.json`; they are generated from the route table (`go run ./cmd/portico-contracts`).
+- **Generated API contracts:** Never hand-edit `packages/contracts/src/next/api.ts` or `server/api/openapi.json`; they are generated from the route table (`go run ./cmd/portico-contracts`).
 - **User-facing strings:** All user-facing copy belongs in `packages/i18n` (`en-US` first); never hardcode UI copy in screens.

@@ -1,7 +1,7 @@
 # Backups
 
-What the server does, from `server-next/internal/backup`. Routes: `/v1/admin/backups`
-(`server-next/API.md`, Console API).
+What the server does, from `server/internal/backup`. Routes: `/v1/admin/backups`
+(`server/API.md`, Console API).
 
 ## What a backup holds
 

@@ -2,7 +2,7 @@
 #   configure / refuse-configure   an option FFmpeg is built with / must not be built with
 #   decoder encoder demuxer muxer filter protocol bsf hwaccel   a name FFmpeg must list
 #   option <where> <name>          an option that "ffmpeg -h <where>" must show
-# The names come from what server-next calls and from the hardware the owner asked for.
+# The names come from what server calls and from the hardware the owner asked for.
 
 refuse-configure --enable-nonfree
 refuse-configure --enable-libfdk-aac

@@ -797,7 +797,7 @@ sub openOptions(which as integer)
         same = (p.quality <> invalid and p.quality.mode = q.mode and (q.mode <> "fixed" or p.quality.id = q.id))
         detail = ""
         if q.mode = "original" then detail = "Plays the file as is"
-        ' a fixed quality caps the height and the bitrate: a file above either is converted (server-next delivery_plan)
+        ' a fixed quality caps the height and the bitrate: a file above either is converted (server delivery_plan)
         ' (one line that fits the panel: "Converted when above 720p or 4 Mbps")
         if q.mode = "fixed" and q.maxHeight <> invalid
             detail = "Converted when above " + q.maxHeight.toStr() + "p"

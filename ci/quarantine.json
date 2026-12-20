@@ -3,7 +3,7 @@
   "status": "approved",
   "entries": [
     {
-      "package": "github.com/PorticoMediaServer/portico/server-next/internal/mediaengine",
+      "package": "github.com/PorticoMediaServer/portico/server/internal/mediaengine",
       "test": "TestSongsArePlannedForTheAppsOwnMusicEngine",
       "engine": "development",
       "owner": "Justin Ehler",
@@ -12,7 +12,7 @@
       "reason": "development engine lacks libsoxr (upstream jellyfin-ffmpeg 8.1.3-1 portable): aresample with the soxr engine is unavailable; the qualified engine has it"
     },
     {
-      "package": "github.com/PorticoMediaServer/portico/server-next/internal/decoder",
+      "package": "github.com/PorticoMediaServer/portico/server/internal/decoder",
       "test": "TestAudioConversionIsExact",
       "engine": "development",
       "owner": "Justin Ehler",
@@ -21,7 +21,7 @@
       "reason": "development engine lacks libsoxr (upstream jellyfin-ffmpeg 8.1.3-1 portable): aresample with the soxr engine is unavailable; the qualified engine has it"
     },
     {
-      "package": "github.com/PorticoMediaServer/portico/server-next/internal/decoder",
+      "package": "github.com/PorticoMediaServer/portico/server/internal/decoder",
       "test": "TestAudioConversionAACStartsAfterItsPriming",
       "engine": "development",
       "owner": "Justin Ehler",
@@ -30,7 +30,7 @@
       "reason": "development engine lacks libsoxr (upstream jellyfin-ffmpeg 8.1.3-1 portable): aresample with the soxr engine is unavailable; the qualified engine has it"
     },
     {
-      "package": "github.com/PorticoMediaServer/portico/server-next/internal/decoder",
+      "package": "github.com/PorticoMediaServer/portico/server/internal/decoder",
       "test": "TestAudioSeekMatchesFullPrefixTrim",
       "engine": "development",
       "owner": "Justin Ehler",

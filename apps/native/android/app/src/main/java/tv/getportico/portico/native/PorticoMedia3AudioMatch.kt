@@ -8,7 +8,7 @@ import java.util.Locale
  * Deterministic audio-track matching for AndroidX Media3 (ExoPlayer) direct play.
  *
  * Media3 sets `Format.id` per container (`"<program>/<pid>"` for MPEG-TS, Matroska
- * `TrackNumber` for MKV, `tkhd.id` for MP4), whereas server-next `audioTrackId` carries
+ * `TrackNumber` for MKV, `tkhd.id` for MP4), whereas server `audioTrackId` carries
  * the FFmpeg absolute stream index across all stream types. Comparing `Format.id` to
  * `streamIndex` or indexing Media3's audio list by `streamIndex` breaks single-audio TS
  * playback and picks the wrong track on multi-audio TS/MKV/MP4 files.

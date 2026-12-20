@@ -7,11 +7,11 @@ const source = (patch: object = {}): any => ({id: 'session-1', itemId: 'item', v
   presentation: {mode: 'direct', audioTrackId: 'a7'}, ...patch});
 const options = (audio: any[] = [{id: 'a1'}, {id: 'a7'}]): any => ({itemId: 'item', versions: [{id: 'version', audio}]});
 
-test('native uses the accepted absolute stream ID, including server-next plain decimal IDs and legacy a-prefixed IDs', () => {
+test('native uses the accepted absolute stream ID, including server plain decimal IDs and legacy a-prefixed IDs', () => {
   assert.equal(directAudioStreamIndex('native', source(), options()), 7);
   assert.equal(directAudioStreamIndex('native', source(), undefined), 7, 'the accepted canonical ID is not gated on an unrelated options read');
   assert.equal(directAudioStreamIndex('native', source({presentation: {mode: 'direct', audioTrackId: 'a0'}}), options([{id: 'a0'}])), 0);
-  // server-next playback.TrackID emits plain decimal stream indices ("0", "1", "7").
+  // server playback.TrackID emits plain decimal stream indices ("0", "1", "7").
   assert.equal(directAudioStreamIndex('native', source({presentation: {mode: 'direct', audioTrackId: '1'}}), options([{id: '1'}])), 1);
   assert.equal(directAudioStreamIndex('native', source({presentation: {mode: 'direct', audioTrackId: '0'}}), options([{id: '0'}])), 0);
   assert.equal(directAudioStreamIndex('native', source({presentation: {mode: 'direct', audioTrackId: '12'}}), undefined), 12);

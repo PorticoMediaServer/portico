@@ -5,7 +5,7 @@ import {generateKeyPairSync, sign, createHash, type KeyObject} from 'node:crypto
 import {PORTICO_ROOT_PUBLIC_KEY, listedServerAddresses, listedServers, openEnvelope, openServerList, readPorticoServerList, ServerListRefused, type Certificate} from '../src/portico-server-list.ts';
 import {webRouteCrypto} from '../src/route-identity.ts';
 
-// A Portico Account's server list is checked the way server-next/internal/hosted/trust checks it.
+// A Portico Account's server list is checked the way server/internal/hosted/trust checks it.
 const b64url = (raw: Uint8Array | Buffer) => Buffer.from(raw).toString('base64url');
 const raw = (key: KeyObject) => Buffer.from(key.export({format: 'jwk'}).x!, 'base64url');
 const pair = () => { const {publicKey, privateKey} = generateKeyPairSync('ed25519'); return {publicKey, privateKey, raw: raw(publicKey)}; };
@@ -17,7 +17,7 @@ test('the root built into the apps is trust/hosted-root-public-key.pem', () => {
 });
 
 test('an envelope Go signed for released servers opens here too', async () => {
-  const vector = JSON.parse(readFileSync(new URL('../../../server-next/internal/hosted/trust/testdata/shared_vector.json', import.meta.url), 'utf8'));
+  const vector = JSON.parse(readFileSync(new URL('../../../server/internal/hosted/trust/testdata/shared_vector.json', import.meta.url), 'utf8'));
   const root = Buffer.from(vector.rootPublic, 'base64url');
   const payload = await openEnvelope(vector.envelope, webRouteCrypto, Date.parse('2026-03-01T00:00:00Z'), [], root);
   assert.equal(new TextDecoder().decode(payload), '{"kind":"portico.trust.test-vector","value":1}');

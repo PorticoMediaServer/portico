@@ -151,7 +151,7 @@ function goModules(): {path: string; version: string; dir: string}[] {
   const found = new Map<string, {path: string; version: string; dir: string}>();
   for (const goos of ['linux', 'darwin', 'windows']) for (const goarch of ['amd64', 'arm64']) {
     const out = execFileSync('go', ['list', '-deps', `-tags=${tags}`, '-f', '{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}', './cmd/portico-server'], {
-      cwd: path.join(root, 'server-next'), encoding: 'utf8', env: {...process.env, GOOS: goos, GOARCH: goarch, GOFLAGS: '-mod=readonly', GOWORK: 'off', GOPROXY: 'off'},
+      cwd: path.join(root, 'server'), encoding: 'utf8', env: {...process.env, GOOS: goos, GOARCH: goarch, GOFLAGS: '-mod=readonly', GOWORK: 'off', GOPROXY: 'off'},
     });
     for (const line of out.split('\n')) {
       const [p, version, dir] = line.split('\t');
@@ -163,14 +163,14 @@ function goModules(): {path: string; version: string; dir: string}[] {
 }
 
 function serverComponents(read: (rel: string) => string): CollectedComponent[] {
-  read('server-next/go.mod');
-  read('server-next/go.sum');
+  read('server/go.mod');
+  read('server/go.sum');
   // The tag list decides which modules are linked, so it is a generation input.
   read('scripts/release-build-tags.py');
   const out: CollectedComponent[] = [];
   const goroot = execFileSync('go', ['env', 'GOROOT'], {encoding: 'utf8'}).trim();
   const goVersion = execFileSync('go', ['env', 'GOVERSION'], {encoding: 'utf8'}).trim().replace(/^go/, '');
-  const toolchain = read('server-next/go.mod').match(/^toolchain go(\S+)/m)?.[1] ?? read('server-next/go.mod').match(/^go (\S+)/m)?.[1];
+  const toolchain = read('server/go.mod').match(/^toolchain go(\S+)/m)?.[1] ?? read('server/go.mod').match(/^go (\S+)/m)?.[1];
   out.push({id: 'go:std', name: 'Go standard library', version: toolchain ?? goVersion, licence: 'BSD-3-Clause', group: 'server', text: folderLicence(goroot), url: 'https://go.dev'});
   for (const m of goModules()) {
     const text = folderLicence(m.dir);
@@ -185,10 +185,10 @@ function serverComponents(read: (rel: string) => string): CollectedComponent[] {
     out.push({id: `go:${m.path}@${m.version}`, name: m.path, version: m.version, licence: m.path === 'modernc.org/sqlite' ? 'BSD-3-Clause; SQLite is public domain' : label, group: 'server', text, url: `https://pkg.go.dev/${m.path}@${m.version}`});
   }
   const fonts: [string, string, string, string][] = [
-    ['DejaVu Sans', 'server-next/internal/mediaexec/fonts/LICENSE', 'Bitstream Vera / Arev font terms; DejaVu changes public domain', 'https://dejavu-fonts.github.io'],
-    ['Noto Sans CJK JP', 'server-next/internal/mediaexec/fonts/NotoCJK-LICENSE', 'OFL-1.1', 'https://github.com/notofonts/noto-cjk'],
-    ['Noto Sans Devanagari (server)', 'server-next/internal/mediaexec/fonts/NotoSansDevanagari-LICENSE', 'OFL-1.1', 'https://github.com/notofonts/devanagari'],
-    ['Noto Sans Thai (server)', 'server-next/internal/mediaexec/fonts/NotoSansThai-LICENSE', 'OFL-1.1', 'https://github.com/notofonts/thai'],
+    ['DejaVu Sans', 'server/internal/mediaexec/fonts/LICENSE', 'Bitstream Vera / Arev font terms; DejaVu changes public domain', 'https://dejavu-fonts.github.io'],
+    ['Noto Sans CJK JP', 'server/internal/mediaexec/fonts/NotoCJK-LICENSE', 'OFL-1.1', 'https://github.com/notofonts/noto-cjk'],
+    ['Noto Sans Devanagari (server)', 'server/internal/mediaexec/fonts/NotoSansDevanagari-LICENSE', 'OFL-1.1', 'https://github.com/notofonts/devanagari'],
+    ['Noto Sans Thai (server)', 'server/internal/mediaexec/fonts/NotoSansThai-LICENSE', 'OFL-1.1', 'https://github.com/notofonts/thai'],
   ];
   for (const [name, file, licence, url] of fonts) out.push({id: `server-font:${name}`, name, licence, group: 'server', text: read(file), url});
   const ffmpeg = JSON.parse(read('third_party/ffmpeg/sources.lock.json'));

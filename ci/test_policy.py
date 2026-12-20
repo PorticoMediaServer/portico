@@ -16,8 +16,8 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(components(['apikit/deleted/file.go'])[1])
         self.assertEqual(components(['unknown.config']),components([],True))
         self.assertIn('apps/native',components(['packages/client-core/src/auth.ts'])[0])
-    def test_server_next_is_independent(self):
-        self.assertEqual(components(['server-next/go.mod', 'server-next/internal/db/schema.sql']), ([], False))
+    def test_server_is_independent(self):
+        self.assertEqual(components(['server/go.mod', 'server/internal/db/schema.sql']), ([], False))
     def test_contracts_do_not_trigger_apikit_go_while_apikit_still_does(self):
         selected, go = components(['packages/contracts/src/schemas.ts'])
         self.assertFalse(go)
@@ -32,11 +32,11 @@ class PolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch('run.ROOT',Path(directory)):
             aggregate(p,n)
             for enabled in (False, True):
-                selected = dict(p, server_next=enabled)
-                results = dict(n, server_next={'result': 'success' if enabled else 'skipped'})
+                selected = dict(p, server=enabled)
+                results = dict(n, server={'result': 'success' if enabled else 'skipped'})
                 aggregate(selected, results)
                 with self.assertRaises(ValueError):
-                    aggregate(selected, dict(results, server_next={'result': 'failure'}))
+                    aggregate(selected, dict(results, server={'result': 'failure'}))
             for state in ['cancelled','failure',None,'success']:
                 bad=dict(n); bad['go_tests']={'result':state}
                 with self.assertRaises(ValueError): aggregate(p,bad)
@@ -90,7 +90,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(len(builds),1); self.assertEqual(len(vets),1)
         self.assertEqual(builds[0],(['go','build','-p=2','./...'],ROOT/'apikit'))
         self.assertEqual(vets[0],(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',''],ROOT/'apikit'))
-        generator=next(i for i,c in enumerate(calls) if c[0]==['node',str(ROOT/'server-next/receiver/generate-cast-text.mjs'),'--check'])
+        generator=next(i for i,c in enumerate(calls) if c[0]==['node',str(ROOT/'server/receiver/generate-cast-text.mjs'),'--check'])
         drift=next(i for i,c in enumerate(calls) if c[0]==['git','diff','--exit-code'])
         self.assertLess(generator,drift)
         with patch('run.subprocess.run') as subrun:

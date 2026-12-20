@@ -57,7 +57,7 @@ jobs:
             third_party/ffmpeg
             third_party/portico-disc
             fixtures/discs
-            server-next
+            server
       - name: Sign in to the project's container registry (read-only)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,11 +73,11 @@ jobs:
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         if: inputs.platform == 'linux-x64'
         with:
-          go-version-file: server-next/go.mod
+          go-version-file: server/go.mod
           cache: false
       - name: Disc tests against the fixtures
         if: inputs.platform == 'linux-x64'
-        working-directory: server-next
+        working-directory: server
         env:
           GOWORK: 'off'
           PORTICO_DISC_TEST_BINARY: ${{ github.workspace }}/.media-tools/${{ env.PLATFORM }}/out/portico-disc
@@ -124,7 +124,7 @@ jobs:
             third_party/ffmpeg
             third_party/portico-disc
             fixtures/discs
-            server-next
+            server
       - name: Xcode 26.6, a current bash for build.sh, and upstream's build folder
         run: |
           version="$(xcodebuild -version)"
@@ -155,14 +155,14 @@ jobs:
         run: third_party/ffmpeg/build.sh helper "$PLATFORM"
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: server-next/go.mod
+          go-version-file: server/go.mod
           cache: false
       - name: ffmpeg and ffprobe
         run: third_party/ffmpeg/build.sh compile "$PLATFORM"
       - name: The bundle, and its programs run
         run: third_party/ffmpeg/build.sh package "$PLATFORM"
       - name: Every disc test with the packed bundle
-        working-directory: server-next
+        working-directory: server
         env:
           GOWORK: 'off'
         # A skipped test is a failure here: with the bundle every disc test can run.
@@ -212,7 +212,7 @@ jobs:
           sparse-checkout: |
             third_party/ffmpeg
             fixtures/discs
-            server-next
+            server
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: portico-media-tools-${{ env.PLATFORM }}-unverified
@@ -224,10 +224,10 @@ jobs:
           MEDIA_TOOLS_BUNDLE="$PWD" "$GITHUB_WORKSPACE/third_party/ffmpeg/build.sh" verify "$PLATFORM"
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: server-next/go.mod
+          go-version-file: server/go.mod
           cache: false
       - name: Disc tests against the fixtures
-        working-directory: server-next
+        working-directory: server
         env:
           GOWORK: 'off'
           PORTICO_DISC_TEST_BINARY: ${{ runner.temp }}/bundle/bin/portico-disc${{ inputs.platform == 'windows-x64' && '.exe' || '' }}
@@ -243,7 +243,7 @@ jobs:
         # Windows has no "test" stage either: the same media matrix as Linux's and the Mac's, with
         # the bundle as the server's FFmpeg. A skipped case, or a file the server cannot reach, fails.
         if: inputs.platform == 'windows-x64'
-        working-directory: server-next
+        working-directory: server
         env:
           GOWORK: 'off'
           PORTICO_MEDIA_MATRIX: '1'

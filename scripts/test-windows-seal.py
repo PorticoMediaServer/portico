@@ -66,7 +66,7 @@ class WindowsSealTests(unittest.TestCase):
         # Stub `go version -m -json` (matching real -trimpath build with no -ldflags)
         tags = runpy.run_path(str(self.fixture.repo / "scripts/release-build-tags.py"))["value"]()
         info = {
-            "Path": "github.com/PorticoMediaServer/portico/server-next/cmd/portico-server",
+            "Path": "github.com/PorticoMediaServer/portico/server/cmd/portico-server",
             "Settings": [
                 {"Key": "GOOS", "Value": "windows"},
                 {"Key": "GOARCH", "Value": "amd64"},

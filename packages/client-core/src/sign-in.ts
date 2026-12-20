@@ -31,7 +31,7 @@ export function parseServerSignIn(raw: unknown, readsMove = false): ServerSignIn
     throw new RouteError('invalid_system', 'This server did not report how to sign in.');
   const major = raw.apiMajor as number;
   const capabilities = Object.freeze([...new Set(raw.capabilities.filter((value): value is string => text(value, 128)))].sort());
-  // A switch still has people to move (`move`, server-next's System): the way it moves matches the server's sign-in now.
+  // A switch still has people to move (`move`, the server's System): the way it moves matches the server's sign-in now.
   const move = readsMove && (raw.move === 'to_portico' && signIn === 'portico' || raw.move === 'to_local' && signIn === 'local') ? raw.move : null;
   const moveEndsAt = move === 'to_portico' && text(raw.moveEndsAt, 64) && Number.isFinite(Date.parse(raw.moveEndsAt)) ? raw.moveEndsAt : null;
   return Object.freeze({id: raw.id, name: raw.name, signIn, setupRequired: raw.setupRequired, move, moveEndsAt, hostedConfigured: false, hostedAttached: false, apiLevel: major, apiVersion: major + '.0', apiMajors: Object.freeze([major]), capabilities,

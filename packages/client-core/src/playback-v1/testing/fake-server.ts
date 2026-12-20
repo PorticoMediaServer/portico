@@ -428,7 +428,7 @@ export class FakePlaybackServer {
       if (preparing) {
         this.expire(preparing);
         if (preparing.ended) return this.error(410, 'session_ended');
-        // Renew preparing session lease on each 202 poll (matches server-next #5548).
+        // Renew preparing session lease on each 202 poll (matches server #5548).
         preparing.lastActivity = this.now();
       }
       if (prior.rounds > 0) {

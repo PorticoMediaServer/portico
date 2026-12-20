@@ -76,7 +76,7 @@ private class Server: AutoCloseable {
 
 private val owner = RuntimeSurface()
 private val headers = HeaderMap(mapOf("Authorization" to "Bearer throwaway-native-test", "If-Match" to "\"${"a".repeat(64)}\""))
-// A book's address as the server signs it: `b.` and 118 base64url characters (server-next reading.go sign). The test
+// A book's address as the server signs it: `b.` and 118 base64url characters (server reading.go sign). The test
 // server reads its behaviour (held, short, chunked, redirect) from the word the grant starts with.
 private fun grant(word: String) = "b." + word + "A".repeat(118 - word.length)
 private fun open(server: Server, id: String, source: String = "normal"): Result {

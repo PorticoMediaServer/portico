@@ -873,7 +873,7 @@ test('guide/now-next, mini-guide and readPlayerGuide handle non-finite now, zero
 });
 
 test('SearchService preserves Live TV chip capability across cursor pages, matches topResult by kind, and splits hyphenated words', async () => {
-  // Punctuation splits words just like server-next searchtext.Words, while preserving combining marks.
+  // Punctuation splits words just like server searchtext.Words, while preserving combining marks.
   assert.equal(searchQueryProblem('a-b-c-d-e-f-g-h-i'), 'words');
   assert.equal(searchQueryProblem('Spider-Man'), undefined);
   assert.equal(searchQueryProblem('Cafe\u0301'), undefined);
@@ -900,7 +900,7 @@ test('SearchService preserves Live TV chip capability across cursor pages, match
             topResult: {kind: 'person', item: {id: 'm1'}},
           } as T;
         }
-        // Page 2+ on server-next omits the channel summary group when cursor != "".
+        // Page 2+ on the server omits the channel summary group when cursor != "".
         return {
           groups: [
             {kind: 'movie', items: [{id: 'm2', kind: 'movie', title: 'Northwind 2', libraryId: 'lib'}]},

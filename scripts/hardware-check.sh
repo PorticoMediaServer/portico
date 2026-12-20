@@ -24,10 +24,10 @@ bundle() {
 	mkdir -p "$out"
 	out=$(cd "$out" && pwd)
 	mkdir -p "$out/mediaengine" "$out/streaming"
-	(cd "$root/server-next" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$out/decoder.test" ./internal/decoder &&
+	(cd "$root/server" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$out/decoder.test" ./internal/decoder &&
 		CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$out/mediaengine/mediaengine.test" ./internal/mediaengine)
 	# The conversions read the device profiles beside the test program, as in the checkout.
-	cp -R "$root/server-next/internal/streaming/profiles" "$out/streaming/"
+	cp -R "$root/server/internal/streaming/profiles" "$out/streaming/"
 	cp "$root/scripts/hardware-check.sh" "$out/"
 	echo "Copy $out to the server and run ./hardware-check.sh run qsv in it."
 }

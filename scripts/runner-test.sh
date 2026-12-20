@@ -4,9 +4,9 @@
 # Usage, from a portico-server or portico-internal checkout (the same script is in
 # both; it finds the Go modules from the checkout's layout):
 #   scripts/runner-test.sh                          # full preset: every Go module in this checkout
-#   scripts/runner-test.sh ./internal/httpapi       # packages of the default module (server-next, or hosted)
+#   scripts/runner-test.sh ./internal/httpapi       # packages of the default module (server, or hosted)
 #   scripts/runner-test.sh -run 'TestFoo' ./internal/identity
-#   scripts/runner-test.sh --module apikit ./...    # another module (server-next, apikit; or hosted, dns, apikit)
+#   scripts/runner-test.sh --module apikit ./...    # another module (server, apikit; or hosted, dns, apikit)
 #   scripts/runner-test.sh --lane be-data -json ./...
 #   scripts/runner-test.sh --full -json             # full preset with extra flags for every module
 #   scripts/runner-test.sh --tier media ./...       # a test tier: default, media or all (see below)
@@ -83,12 +83,12 @@ ssh_keepalive="-o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 
 root="$(git rev-parse --show-toplevel)"
 # The Go modules this checkout holds, and where they live.
-if [ -f "$root/server-next/go.mod" ]; then
-	modules="server-next apikit"; prefix=""
+if [ -f "$root/server/go.mod" ]; then
+	modules="server apikit"; prefix=""
 elif [ -f "$root/hosted-services/hosted/go.mod" ]; then
 	modules="hosted dns apikit"; prefix="hosted-services/"
 else
-	echo "runner-test: no Go modules here (expected server-next/ or hosted-services/)" >&2; exit 2
+	echo "runner-test: no Go modules here (expected server/ or hosted-services/)" >&2; exit 2
 fi
 case " $modules full " in
 *" ${module:-full} "*) ;;

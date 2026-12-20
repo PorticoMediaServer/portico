@@ -1,0 +1,49 @@
+name: New server plays real media
+# The media matrix (server/internal/mediaengine/media_matrix_test.go): small real files
+# made with ffmpeg are played through the media engine for four kinds of device, and what
+# comes out is checked against what was planned. It runs when media code changes and reports;
+# it is not part of ci/required.
+# It uses the runner's stock ffmpeg. To run it against another ffmpeg (Portico's own bundle),
+# set PORTICO_FFMPEG and PORTICO_FFPROBE to its two programs.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/server-media.yml
+      - server/go.mod
+      - server/internal/mediaengine/**
+      - server/internal/streaming/**
+      - server/internal/decoder/**
+      - server/internal/mediafacts/**
+      - server/internal/mediatools/**
+      - server/internal/mediaexec/**
+      - server/internal/inputbridge/**
+      - server/internal/subtitles/**
+      - server/internal/subtitleoffer/**
+permissions:
+  contents: read
+concurrency:
+  group: server-media-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  matrix:
+    name: Real media through the engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: server/go.mod, cache-dependency-path: server/go.sum}
+      - name: Install ffmpeg and bubblewrap, and allow unprivileged user namespaces on this VM
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+      - name: Which ffmpeg this is
+        run: ffmpeg -hide_banner -version | head -3
+      - name: Play every file for every device
+        working-directory: server
+        env:
+          PORTICO_MEDIA_MATRIX: '1'
+        run: go test -count=1 -timeout 18m -run 'TestMediaMatrix$' -v ./internal/mediaengine

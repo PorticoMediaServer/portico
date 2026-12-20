@@ -56,7 +56,7 @@ test('the rebuilt server binds its own certificates in a signed version-1 proof'
  const impostor=generateKeyPairSync('ed25519').privateKey;
  await assert.rejects(probeRoute('http://server.example',pin,{fetcher:proofServer(()=>0,impostor,{certificates:[certificate]})}),{code:'identity_mismatch'});
 });
-test('identityCode matches server-next Go golden vector bit-for-bit',()=>{
+test('identityCode matches server Go golden vector bit-for-bit',()=>{
  const pub=Uint8Array.from({length:32},(_,i)=>i);
  const sid='srv_'+createHash('sha256').update('portico.server.identity.v1\0').update(pub).digest('base64url');
  assert.equal(identityCode(sid),'JJWY-C8J8-J26F');

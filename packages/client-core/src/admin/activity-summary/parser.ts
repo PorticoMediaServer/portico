@@ -72,7 +72,7 @@ function qualifyProblem(out:ObjectValue,converting:boolean):void {
  if (out.problem==='behind' && (!['playing','buffering'].includes(out.state as string) || !converting || !(out.transcode as {speed?:number}|undefined) || ((out.transcode as {speed:number}).speed>=1))) invalid();
  if (out.transcode && !converting) invalid();
 }
-/** The rebuilt server's owner summary (`GET /v1/admin/activity`, server-next/internal/api/activity_summary.go): the
+/** The rebuilt server's owner summary (`GET /v1/admin/activity`, server/internal/api/activity_summary.go): the
  * first three streams of Now playing in its order and how many there are, the Dashboard's scans and tasks, its major
  * alerts and update_available, and when a scan last finished. Streams are checked as Now playing checks them; scans,
  * tasks and alerts as the Dashboard checks them, with the same subject and reason words. */

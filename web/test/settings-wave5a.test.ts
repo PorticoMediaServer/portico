@@ -32,7 +32,7 @@ test('pin-manage detects 403 profile_pin_manage uniformly and ignores unrelated 
 });
 
 test('access-gate maps every server Settings section to published routes and enforces role/capability gates', () => {
-  const api = JSON.parse(readFileSync(new URL('../../server-next/api/openapi.json', import.meta.url), 'utf8'));
+  const api = JSON.parse(readFileSync(new URL('../../server/api/openapi.json', import.meta.url), 'utf8'));
   const published = new Set(Object.entries(api.paths).flatMap(([path, methods]) => Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)));
   for (const [section, routeIds] of Object.entries(serverSectionRoutes)) {
     for (const id of routeIds) assert.ok(published.has(id), `${section}: ${id}`);

@@ -114,7 +114,7 @@ EXEMPT_FILES = {
 RULE_PATH_EXEMPTIONS: dict[str, set[str]] = {
     # Jellyfin-compatible HTTP routes use `/Users/<id>/...` path syntax.
     'personal-path-or-host': {
-        'server-next/internal/compat/',
+        'server/internal/compat/',
         'docs/integration-qualification.md',
     },
 }

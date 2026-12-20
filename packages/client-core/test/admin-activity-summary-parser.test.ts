@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseActivitySummary, ActivitySummaryContractError} from '../src/admin/activity-summary/parser.ts';
 
-// The rebuilt server's GET /v1/admin/activity (server-next/internal/api/activity_summary.go).
+// The rebuilt server's GET /v1/admin/activity (server/internal/api/activity_summary.go).
 const stamp = '2026-10-22T07:00:00.000000001Z';
 const fence = 'a'.repeat(64);
 const stream = (id = 'stream', route = 'converted') => ({id, itemId: 'itm_episode', title: 'Episode title', kind: 'episode', state: 'playing', positionMs: 1234, durationMs: 5000,

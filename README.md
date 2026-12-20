@@ -55,7 +55,7 @@ Not every platform has a signed or app-store build yet, even where the source is
 
 | Folder | What it is |
 | --- | --- |
-| `server-next/` | The media server and API (Go) |
+| `server/` | The media server and API (Go) |
 | `web/` | The web app bundled with every server |
 | `apps/native/` | iPhone, iPad, Apple TV, Android, Android TV, and Fire TV apps |
 | `apps/vega/` | Amazon Vega TV app |
@@ -71,7 +71,7 @@ The Portico Services hosted infrastructure lives in a separate private repositor
 
 Owners can create API keys, and members can create personal tokens where the owner allows it. The local API covers library and title lookups, changed-path reports, webhooks, a live event feed, and an MCP endpoint for AI assistants.
 
-- [OpenAPI spec](server-next/api/openapi.json)
+- [OpenAPI spec](server/api/openapi.json)
 - [Integrations](docs/integrations.md)
 - [Libraries, naming, and matching](docs/libraries.md)
 

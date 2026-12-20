@@ -1,5 +1,5 @@
 /** A Portico Account's servers as Portico Services signs them (`portico.server-list`), checked here
- * the way `server-next/internal/hosted/trust` checks it: the envelope's certificate against the root
+ * the way `server/internal/hosted/trust` checks it: the envelope's certificate against the root
  * this app was built with, the list's signature against the certified key, the account, a version no
  * lower than the one held, and every server's id against the digest of its key. */
 import type {RouteCrypto} from './route-identity.ts';

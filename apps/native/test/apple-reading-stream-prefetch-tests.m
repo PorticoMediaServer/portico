@@ -4,7 +4,7 @@
 #import <unistd.h>
 #import <mach/mach.h>
 #import <errno.h>
-// A book's address as the server signs it: `b.` and 118 base64url characters (server-next reading.go sign).
+// A book's address as the server signs it: `b.` and 118 base64url characters (server reading.go sign).
 #define GRANT_C "b.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWVw"
 
 #pragma clang diagnostic push

@@ -11,8 +11,8 @@ import oss_hygiene
 class OssHygieneTests(unittest.TestCase):
     def test_catches_personal_attributions_in_comments_and_docs(self):
         cases = [
-            ('server-next/internal/api/foo.go', "// Justin's rule: always return 404\n"),
-            ('server-next/internal/api/foo.go', "// Fixed value (owner's ruling of 16 Nov 2026)\n"),
+            ('server/internal/api/foo.go', "// Justin's rule: always return 404\n"),
+            ('server/internal/api/foo.go', "// Fixed value (owner's ruling of 16 Nov 2026)\n"),
             ('web/src/kit/Foo.tsx', '/* owner, 18 Nov: keep one row */\n'),
             ('web/src/kit/Foo.tsx', "// the lead's follow-up: open on season 2\n"),
             ('docs/guide.md', 'Decided by Lead, 19 Nov.\n'),
@@ -30,8 +30,8 @@ class OssHygieneTests(unittest.TestCase):
         cases = [
             ('web/src/a.ts', '// W2 F11 (16 Nov walk): count plays after 1s\n', 'internal-walk'),
             ('web/src/a.ts', '// Per Audit Decisions, keep posters 2:3\n', 'internal-audit-code'),
-            ('server-next/internal/api/a.go', '// Temporary copies (area 9 rule 24)\n', 'internal-audit-code'),
-            ('server-next/internal/streaming/a.go', '// Playback rule 13 keeps original\n', 'internal-audit-code'),
+            ('server/internal/api/a.go', '// Temporary copies (area 9 rule 24)\n', 'internal-audit-code'),
+            ('server/internal/streaming/a.go', '// Playback rule 13 keeps original\n', 'internal-audit-code'),
             ('packages/client-core/src/a.ts', '// O-159: tolerant response decoding\n', 'internal-audit-code'),
             ('web/src/a.ts', '// BUG-044: avoid focus bounce\n', 'internal-audit-code'),
             ('web/src/a.css', '/* mock.html no artwork placeholder */\n', 'private-mockup'),
@@ -73,19 +73,19 @@ class OssHygieneTests(unittest.TestCase):
                 "export const copy = 'if its owner says the server was reset';\n",
             ),
             (
-                'server-next/internal/scan/reading_embedded_test.go',
+                'server/internal/scan/reading_embedded_test.go',
                 'const title = "What the owner says"\n',
             ),
             (
-                'server-next/internal/storagepaths/paths_test.go',
+                'server/internal/storagepaths/paths_test.go',
                 'home := "/Users/owner/Library/Application Support/Portico"\n',
             ),
             (
-                'server-next/internal/compat/compat_test.go',
+                'server/internal/compat/compat_test.go',
                 'path := "/Users/0a1b/Items"\n',
             ),
             (
-                'server-next/internal/db/segments.go',
+                'server/internal/db/segments.go',
                 "// SegmentMarker includes the owner's decision to dismiss a marker.\n",
             ),
             (

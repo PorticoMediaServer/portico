@@ -294,7 +294,7 @@ def components(paths, full=False):
     for path in paths:
         # Go metadata must distinguish documentation from fixtures/embedded
         # inputs before their suffix can suppress package discovery.
-        if path.startswith('server-next/'): continue
+        if path.startswith('server/'): continue
         # The Roku app is BrightScript: it has its own check (roku_selected) and no JS or Go.
         elif path.startswith('apps/roku/'): continue
         elif path.startswith(('apikit/',)): go=True
@@ -487,9 +487,9 @@ def main():
     plan=make_plan(paths,a.full,'merge' if a.full and a.tier=='short' else a.tier); plan.update(base=base,head=head)
     # The rebuilt server's own job runs when what the PR or the queue group carries can change it; the nightly runs it in full.
     # (It ran on every queue group until 20 Nov 2026; a phone-screen PR then waited ~10 minutes on server media tests.)
-    server_paths = ('server-next/', 'ci/', 'fixtures/', 'third_party/',
+    server_paths = ('server/', 'ci/', 'fixtures/', 'third_party/',
                     'packages/client-core/', 'web/src/')  # cors_test reads the clients' request headers
-    if a.tier != 'nightly': plan['server_next'] = (ROOT/'server-next/go.mod').is_file() and (a.full or any(p.startswith(server_paths) or p in ('go.work', '.github/workflows/merge.yml') for p in paths))
+    if a.tier != 'nightly': plan['server'] = (ROOT/'server/go.mod').is_file() and (a.full or any(p.startswith(server_paths) or p in ('go.work', '.github/workflows/merge.yml') for p in paths))
     Path(a.output).write_text(json.dumps(plan,indent=2)+'\n')
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         from explain import render_summary
@@ -497,7 +497,7 @@ def main():
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'],'a') as f:
             f.write('go_matrix='+json.dumps(go_matrix(plan))+'\n')
-            f.write('server_next='+str(plan.get('server_next', False)).lower()+'\n')
+            f.write('server='+str(plan.get('server', False)).lower()+'\n')
             f.write('android='+str(plan['android']).lower()+'\n')
             f.write('roku='+str(plan['roku']).lower()+'\n')
             f.write('go='+str(bool(plan['packages'])).lower()+'\n')
