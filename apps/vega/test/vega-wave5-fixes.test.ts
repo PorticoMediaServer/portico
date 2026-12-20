@@ -175,8 +175,8 @@ test('XCODE-04: separate-audio HEVC 10-bit resume at 1:49 (109s) keeps primed vi
   try {
     await source.open(109);
     const removeCalls: Array<{buffer: number; from: number; to: number}> = [];
-    for (let idx = 0; idx < player.source.buffers.length; idx++) {
-      const buf = player.source.buffers[idx]!;
+    for (let idx = 0; idx < player.source!.buffers.length; idx++) {
+      const buf = player.source!.buffers[idx]!;
       const origRemove = buf.remove.bind(buf);
       buf.remove = (from: number, to: number) => {
         removeCalls.push({buffer: idx, from, to});
@@ -194,7 +194,7 @@ test('XCODE-04: separate-audio HEVC 10-bit resume at 1:49 (109s) keeps primed vi
     assert.equal(removeCalls.length, 0, 'initial resume seek to 109s must not flush freshly primed video');
 
     // Pump fills audio at 109s cleanly with zero failures.
-    await until(() => player.source.buffers[1]!.spans.some(([s, e]: [number, number]) => s <= 109 && e > 109));
+    await until(() => player.source!.buffers[1]!.spans.some(([s, e]: [number, number]) => s <= 109 && e > 109));
     assert.deepEqual(failures, []);
 
     // A subsequent far seek (to 12s) DOES clear buffers, and passes a strictly finite end bound.
@@ -227,7 +227,7 @@ test('XCODE-04 / V-8: startup media error with unset code (GStreamer GST_STATE_C
     await until(() => world.players.length > 0 && world.players[0]!.initialized);
     const activePlayer = world.players[0]!;
     // Simulate GStreamer GST_STATE_CHANGE_FAILURE before firstFrame with code 0 / null error.
-    activePlayer.error = {code: 0};
+    (activePlayer as {error: unknown}).error = {code: 0};
     activePlayer.emit('error');
     await until(() => facts.some(fact => fact.type === 'error'));
     const errorFact = facts.find(fact => fact.type === 'error')!;
