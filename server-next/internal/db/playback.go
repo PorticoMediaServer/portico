@@ -589,7 +589,7 @@ func (d *DB) DeviceCodecDemotions(ctx context.Context, deviceID int64, docRevisi
 		SELECT player, 'video' AS kind, video_codec AS codec, 'decode_error' AS cause, max(failed_at), max(expires_at), count(DISTINCT file_id) AS strikes
 		FROM playback_route_failures
 		WHERE device_id = ? AND doc_revision = ? AND expires_at > ?
-		  AND code IN ('decode_error', 'source_not_supported')
+		  AND code = 'decode_error'
 		  AND video_codec != '' AND video_codec != 'h264'
 		GROUP BY player, video_codec
 		HAVING count(DISTINCT file_id) >= 2

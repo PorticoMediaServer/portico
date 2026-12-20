@@ -135,9 +135,9 @@ func buildFailureConstraints(records []FailureRecord, legacy map[DeliveryStrateg
 				}
 			}
 
-		case "decode_error", "source_not_supported":
+		case "decode_error":
 			if rec.VideoCodec != "" && rec.VideoCodec != "h264" {
-				// Mis-advertised or unsupported non-baseline video codec (e.g. HEVC/AV1/VP9):
+				// Confirmed broken/unsupported non-baseline video codec (e.g. HEVC/AV1/VP9):
 				// exclude every route that copies it AND exclude it as a transcode target so
 				// chooseVideoOutput drops to H.264 instead of re-encoding the same broken codec.
 				addVideoCodec(rec.VideoCodec, rej)
@@ -161,6 +161,18 @@ func buildFailureConstraints(records []FailureRecord, legacy map[DeliveryStrateg
 				}
 				if video == nil && rec.AudioCodec != "" {
 					addAudioCodec(rec.AudioCodec, rej)
+				}
+			}
+
+		case "source_not_supported":
+			// source_not_supported covers container, parser, and unindexed-seek refusals where
+			// a copy-remux or audio conversion can still preserve the video bitstream cleanly.
+			// Exclude only the failing strategy (and original) rather than banning the video codec.
+			if !rec.DeviceWide {
+				if rec.Strategy != "" {
+					addStrategy(rec.Strategy, rej)
+				} else {
+					addStrategy(DeliveryOriginal, rej)
 				}
 			}
 
