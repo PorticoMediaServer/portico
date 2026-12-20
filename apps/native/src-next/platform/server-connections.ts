@@ -314,7 +314,7 @@ export function registerPlaybackForegroundGuard(isPlaying: () => boolean): () =>
 export function flushDeferredForegroundActivity(): void {
   if (!deferredForegroundActivity || playbackForegroundGuard?.()) return;
   deferredForegroundActivity = false;
-  if (AppState.currentState === 'active') active?.foregroundActivity();
+  if (AppState.currentState === 'active') active?.setForeground(true);
 }
 function ensureMonitoring() {
   if (monitoring) return;
@@ -334,13 +334,18 @@ function ensureMonitoring() {
   NativeModules.PorticoNetwork.startMonitoring();
   let previous = AppState.currentState;
   AppState.addEventListener('change', state => {
-    active?.setForeground(state === 'active');
-    if (state === 'active' && previous !== 'active') {
-      if (playbackForegroundGuard?.()) deferredForegroundActivity = true;
-      else {
+    if (state === 'active') {
+      if (previous !== 'active' && playbackForegroundGuard?.()) {
+        // L-6: defer setForeground(true) (which triggers foregroundActivity/promoteLocal)
+        // until active video / PiP settles, preventing mid-playback LAN promotion reloads.
+        deferredForegroundActivity = true;
+      } else {
         deferredForegroundActivity = false;
-        active?.foregroundActivity();
+        active?.setForeground(true);
       }
+    } else {
+      deferredForegroundActivity = false;
+      active?.setForeground(false);
     }
     previous = state;
   });

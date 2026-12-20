@@ -81,9 +81,17 @@ RCT_REMAP_METHOD(facts, factsWithResolver:(RCTPromiseResolveBlock)resolve reject
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
   AVPlayerHDRMode modes = AVPlayer.availableHDRModes;
 #pragma clang diagnostic pop
+#if TARGET_OS_TV
+  // On Apple TV with Match Dynamic Range enabled and SDR menus, eligibleForHDRPlayback can be NO
+  // until a mode switch; trust availableHDRModes for the attached HDMI sink.
+  BOOL hdr10 = (modes & AVPlayerHDRModeHDR10) != 0;
+  BOOL hlg = (modes & AVPlayerHDRModeHLG) != 0;
+  BOOL dvDisplay = (modes & AVPlayerHDRModeDolbyVision) != 0;
+#else
   BOOL hdr10 = eligibleForHDR && ((modes & AVPlayerHDRModeHDR10) != 0);
   BOOL hlg = eligibleForHDR && ((modes & AVPlayerHDRModeHLG) != 0);
   BOOL dvDisplay = eligibleForHDR && ((modes & AVPlayerHDRModeDolbyVision) != 0);
+#endif
   UIScreen *screen = UIScreen.mainScreen;
   CGSize pixels = screen.nativeBounds.size;
   NSInteger maxFrameRate = screen.maximumFramesPerSecond;

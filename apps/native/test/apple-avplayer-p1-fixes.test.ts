@@ -139,4 +139,14 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
   // C-1 / C-7: Multichannel setup on iOS+tvOS and off-main-thread probe queue.
   assert.match(capsM, /PorticoCapabilitiesProbeQueue/);
   assert.match(capsM, /if \(@available\(iOS 15\.0, tvOS 15\.0, \*\)\) \[audio setSupportsMultichannelContent:YES error:nil\];/);
+
+  // Review P1 invariants: canonical language normalization, transient decoder guard, PiP Idle reconciliation, L-6 setForeground deferral.
+  const failuresH = read('Native/PorticoPlaybackFailures.h');
+  const connectionsTs = read('src-next/platform/server-connections.ts');
+  assert.match(controllerM, /canonicalLanguageIdentifierFromString:/);
+  assert.match(controllerM, /PorticoErrorIsTransientDecoder\(top\)/);
+  assert.match(controllerM, /else if\(state==PorticoPiPStateIdle\)/);
+  assert.match(failuresH, /if\(!interrupted&&!transientDecoder\)/);
+  assert.match(failuresH, /error\.code==-11850\)delivery=YES;/);
+  assert.match(connectionsTs, /if \(previous !== 'active' && playbackForegroundGuard\?\.\(\)\)/);
 });

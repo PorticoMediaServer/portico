@@ -81,7 +81,7 @@ test('both runtimes mark a failure that is not about the media, so start-up does
   const apple = source('Native/PorticoPlaybackController.m') + source('Native/PorticoPlaybackFailures.h');
   const classification = source('Native/PorticoPlaybackFailures.h');
   assert.match(classification, /BOOL freshTransport=fresh&&\(\[logDomain isEqual:NSURLErrorDomain\]\|\|logStatusCode==408\|\|logStatusCode==429\|\|\(logStatusCode>=500&&logStatusCode<=599\)\);/);
-  assert.match(classification, /BOOL uncertain=!network&&!delivery&&!httpStatus&&!engine\.length&&\(interrupted\|\|freshTransport\);/);
+  assert.match(classification, /BOOL uncertain=!network&&!delivery&&!httpStatus&&!engine\.length&&\(interrupted\|\|transientDecoder\|\|freshTransport\);/);
   assert.match(classification, /@"uncertain":@\(uncertain\)/);
   assert.match(source('src-next/platform/playback/playback-failure.ts'), /fact\.uncertain !== true/);
 });
