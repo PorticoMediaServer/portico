@@ -58,8 +58,8 @@ test('one engine, text subtitles only, no track switching inside a file, no HDR'
 test('all server media uses the reader that can inspect final response addresses', () => {
   const kinds = (origin: string | null) => vegaCapabilityDocument(facts, origin).engines.native.transports?.map(t => t.transport);
   assert.ok(!kinds('https://media.example.test')?.includes('direct'));
-  assert.deepEqual(kinds('http://192.168.1.20:32500'), ['hls_ts', 'hls_fmp4']);
-  assert.deepEqual(kinds(null), ['hls_ts', 'hls_fmp4']);
+  assert.deepEqual(kinds('http://192.168.1.20:32500'), ['hls_fmp4']);
+  assert.deepEqual(kinds(null), ['hls_fmp4']);
 });
 
 test('the viewer\'s overrides are stamped on, and the Player setting stays Automatic', () => {
@@ -125,7 +125,14 @@ test('Settings offers Turn off HDR and Don\'t pass sound through only where they
   const document = vegaCapabilityDocument(facts, null);
   // Nothing HDR is claimed, and no receiver is reported: neither switch is offered.
   assert.deepEqual(probedSettings(document), {audioPassthrough: false, hdr: false});
-  assert.deepEqual(probedSettings({...document, audioOutput: {route: 'hdmi', maxChannels: 6}}), {audioPassthrough: true, hdr: false});
+  assert.deepEqual(
+    probedSettings({
+      ...document,
+      audioOutput: {route: 'hdmi', maxChannels: 6},
+      engines: {native: {...document.engines.native, audioPassthrough: [{codec: 'ac3', maxChannels: 6}]}},
+    }),
+    {audioPassthrough: true, hdr: false},
+  );
   assert.deepEqual(probedSettings({...document, display: {dynamicRanges: ['sdr', 'hdr10']}}), {audioPassthrough: false, hdr: true});
 });
 
@@ -133,13 +140,35 @@ test('the viewer says the TV shows HDR and plays surround: claimed then, never b
   const plain = vegaCapabilityDocument({model: 'AFTKRT'});
   assert.deepEqual(plain.display?.dynamicRanges, ['sdr']);
   assert.equal(plain.audioOutput?.maxChannels, 2);
-  const hdr = vegaCapabilityDocument({model: 'AFTKRT'}, null, {}, null, {hdr: true, surround: false});
+  // Unprobed 8-bit fallback never claims HDR even if declared.hdr is set.
+  const unprobedHdr = vegaCapabilityDocument({model: 'AFTKRT'}, null, {}, null, {hdr: true, surround: false});
+  assert.deepEqual(unprobedHdr.display?.dynamicRanges, ['sdr']);
+  // Once 10-bit PQ hardware decode is probed, explicit Settings HDR opt-in claims HDR across codecs.
+  const probed10BitPq: CapabilityDocument = {
+    ...plain,
+    engines: {
+      native: {
+        ...plain.engines.native,
+        evidence: 'probed',
+        video: [
+          {codec: 'hevc', bitDepths: [8, 10], dynamicRanges: ['sdr', 'hdr10'], maxWidth: 3840, maxHeight: 2160},
+          {codec: 'av1', bitDepths: [8, 10], dynamicRanges: ['sdr', 'hdr10'], maxWidth: 3840, maxHeight: 2160},
+          {codec: 'vp9', bitDepths: [8, 10], dynamicRanges: ['sdr'], maxWidth: 3840, maxHeight: 2160},
+        ],
+      },
+    },
+  };
+  const hdr = vegaCapabilityDocument({model: 'AFTKRT'}, null, {}, probed10BitPq, {hdr: true, surround: false});
   assert.deepEqual(hdr.display?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
   assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'hevc')?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
+  assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'av1')?.dynamicRanges, ['sdr', 'hdr10', 'hlg']);
+  assert.deepEqual(hdr.engines.native.video?.find(codec => codec.codec === 'vp9')?.dynamicRanges, ['sdr']);
   assert.equal(hdr.audioOutput?.maxChannels, 2);
   const surround = vegaCapabilityDocument({model: 'AFTKRT'}, null, {}, null, {hdr: false, surround: true});
   assert.equal(surround.audioOutput?.maxChannels, 8);
   assert.equal(surround.engines.native.audio?.find(codec => codec.codec === 'eac3')?.maxChannels, 8);
   assert.equal(surround.engines.native.audio?.find(codec => codec.codec === 'aac')?.maxChannels, 6);
+  assert.ok(surround.engines.native.transports?.find(t => t.transport === 'hls_fmp4')?.audio?.includes('ac3'));
+  assert.ok(surround.engines.native.transports?.find(t => t.transport === 'hls_fmp4')?.audio?.includes('eac3'));
   assert.deepEqual(surround.display?.dynamicRanges, ['sdr']);
 });

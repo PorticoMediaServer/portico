@@ -35,7 +35,13 @@ export type {Rendition};
  * media element would not take the stream at all (`unsupported`) or its bytes (`decode`).
  */
 export class SourceError extends Error {
-  constructor(readonly network: boolean, detail: string, readonly status = 0, readonly refused: '' | 'unsupported' | 'decode' = '') { super(detail); }
+  constructor(
+    readonly network: boolean,
+    detail: string,
+    readonly status = 0,
+    readonly refused: '' | 'unsupported' | 'decode' = '',
+    readonly budget = false,
+  ) { super(detail); }
 }
 
 /** Only a refused rendition playlist (422) requests the contract's default fallback. */
@@ -74,7 +80,7 @@ export function finiteRemoveEnd(
   return bound > 0 ? Math.min(bound, MAX_NATIVE_REMOVE_SECONDS) : MAX_NATIVE_REMOVE_SECONDS;
 }
 /** The server answers 503 while it is still writing a segment. */
-const PREPARING_TRIES = 30, PREPARING_MS = 1000;
+const PREPARING_TRIES = 30, PREPARING_MS = 1000, SEGMENT_RETRY_MS = 250;
 /** A measurement of the connection is said only while it is fresh, and only from a download big
  * enough to say something. */
 const FRESH_MS = 15000, MEASURED_BYTES = 65536;
@@ -237,7 +243,7 @@ export class HlsSource {
   /** A required segment cannot wait for an unknown interval to become safely evictable. */
   private charge(buffer: SourceBuffer, generation: number, bytes: number, kind: RetainedSegment['kind']): RetainedSegment {
     if (bytes > MEDIA_BUDGET || this.retainedBytes() + bytes > MEDIA_BUDGET) {
-      throw new SourceError(false, 'media working set too large', 0, 'unsupported');
+      throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
     }
     // Unknown-placement media can only be retired as a whole-buffer group. Coalesce it by
     // original buffer and generation so many tiny segments cannot grow an unbounded ledger.
@@ -348,7 +354,7 @@ export class HlsSource {
     // callback occurs after this final original-demand proof.
     if (!original()) return true;
     if (failure) throw failure;
-    if (!covered) throw new SourceError(false, 'media working set cannot progress', 0, 'unsupported');
+    if (!covered) throw new SourceError(false, 'media working set cannot progress', 0, 'unsupported', true);
     return true;
   }
 
@@ -428,6 +434,18 @@ export class HlsSource {
     } catch (error) { release(); throw error; }
   }
 
+  /** One bounded in-place retry for transient segment network/5xx/timeout errors before ending playback. */
+  private async fetchSegmentMedia(url: string, signal?: AbortSignal): Promise<{data: ArrayBuffer; release(): void}> {
+    try {
+      return await this.getMedia(url, signal);
+    } catch (error) {
+      if (!(error instanceof SourceError) || !error.network || this.closed || signal?.aborted) throw error;
+      await wait(SEGMENT_RETRY_MS, signal);
+      if (this.closed || signal?.aborted) throw new SourceError(false, this.closed ? 'closed' : 'superseded');
+      return this.getMedia(url, signal);
+    }
+  }
+
   private get<T extends 'text' | 'arraybuffer'>(url: string, type: T, signal?: AbortSignal): Promise<T extends 'text' ? string : ArrayBuffer> {
     return new Promise((resolve, reject) => {
       let active: XMLHttpRequest | undefined, retry: ReturnType<typeof setTimeout> | undefined;
@@ -463,7 +481,7 @@ export class HlsSource {
           return;
         }
         const limit = type === 'text' ? 1048576 : MEDIA_BUDGET;
-        const tooLarge = () => new SourceError(false, 'media response too large', 0, type === 'arraybuffer' ? 'unsupported' : '');
+        const tooLarge = () => new SourceError(false, 'media response too large', 0, type === 'arraybuffer' ? 'unsupported' : '', type === 'arraybuffer');
         const sent = this.now();
         let answered = 0, loaded = 0;
         let verifiedUrl: string | undefined, verifiedStatus = -1;
@@ -598,7 +616,7 @@ export class HlsSource {
       this.point(position);
       const video0 = this.tracks[0], first = segmentNumbered(video0.playlist, video0.next);
       if (first) {
-        const firstMedia = await this.getMedia(first.url, this.generationController.signal);
+        const firstMedia = await this.fetchSegmentMedia(first.url, this.generationController.signal);
         try {
           this.charge(video0.buffer, generation, firstMedia.data.byteLength, 'media');
           await this.append(video0.buffer, firstMedia.data, generation);
@@ -686,7 +704,7 @@ export class HlsSource {
   }
 
   private mediaType(playlist: Playlist, declared: readonly string[], kind?: 'video' | 'audio', init?: ArrayBuffer, separateAudio = false): Readonly<{mime: string; kind: 'video' | 'audio'}> {
-    const packets = !playlist.init && /\.(ts|aac)(\?|$)/i.test(playlist.segments[0]?.url ?? '');
+    const packets = !playlist.init && /\.ts(\?|$)/i.test(playlist.segments[0]?.url ?? '');
     let codecs = declared;
     if (!codecs.length || kind === 'audio' && codecs.length !== 1) {
       if (init) {
@@ -1138,7 +1156,7 @@ export class HlsSource {
     const current = () => generation === this.generation && !this.closed && this.tracks.includes(track) && track.buffer === buffer;
     await this.retirePlayedCohorts(generation);
     if (this.cohorts.has(track.buffer)) return 'deferred';
-    const media = await this.getMedia(segment.url, signal);
+    const media = await this.fetchSegmentMedia(segment.url, signal);
     const clock = this.live && track === this.tracks[0];
     const before = this.spans(track.buffer);
     try {
@@ -1150,7 +1168,7 @@ export class HlsSource {
         if (!current()) return undefined;
         if (this.cohorts.has(buffer)) return 'deferred';
         if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
-          if (!this.coversCurrent(track)) throw new SourceError(false, 'media working set too large', 0, 'unsupported');
+          if (!this.coversCurrent(track)) throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
           track.deferred = {number: segment.number, bytes: media.data.byteLength};
           return 'deferred';
         }
@@ -1273,7 +1291,7 @@ export class HlsSource {
           if (this.waitForCohort(track, generation)) continue;
           if (track.deferred?.number === segment.number && this.retainedBytes() + track.deferred.bytes > MEDIA_BUDGET) {
             if (this.coversCurrent(track)) continue;
-            throw new SourceError(false, 'media working set too large', 0, 'unsupported');
+            throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
           }
           try {
             const outcome = await this.feed(track, segment, generation, signal);
