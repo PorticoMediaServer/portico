@@ -85,11 +85,12 @@ class PorticoPlaybackFailuresTest {
     )) {
       expect(code, passthroughExhausted = true, engine = "decode_error", uncertain = false)
     }
+    // Exhausted 4006 reclaim stays uncertain (background reclamation must never trigger a 7-day codec ban).
     expect(
         PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
         reclaimExhausted = true,
-        engine = "decode_error",
-        uncertain = false,
+        engine = "",
+        uncertain = true,
     )
   }
 

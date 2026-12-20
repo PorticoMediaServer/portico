@@ -63,7 +63,6 @@ internal object PorticoPlaybackFailures {
     val engine = when {
       errorCode in DECODE_ERRORS -> "decode_error"
       passthroughExhausted && errorCode in AUDIO_OUTPUT_ERRORS -> "decode_error"
-      reclaimExhausted && errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> "decode_error"
       errorCode in SOURCE_ERRORS -> "source_not_supported"
       else -> ""
     }
