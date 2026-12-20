@@ -13,7 +13,7 @@
 @property(nonatomic,copy) BOOL (^allowsLocalFile)(NSURL *url);
 - (void)apply:(NSDictionary *)command item:(AVPlayerItem *)item source:(NSString *)source;
 /** Switches embedded text caption handoff to AVPlayer + AVTextStyleRule only while PiP is active. */
-- (void)setPictureInPictureActive:(BOOL)active style:(NSDictionary *)style;
+- (void)setPictureInPictureActive:(BOOL)active style:(NSDictionary * _Nullable)style;
 - (void)tick:(CMTime)time;
 - (void)invalidate;
 /** True while a chosen track is drawn by the app rather than by AVPlayer (so it can't appear in
