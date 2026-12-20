@@ -244,7 +244,7 @@ function storage(raw: unknown): DownloadStorage {
 
 export function parseDownloadOptions(raw: unknown, itemId: string): DownloadOptionsView {
   if (!object(raw) || raw.itemId !== itemId || !text(raw.kind, 64)) invalid();
-  // Server-next supplies one menu for titles and containers. Keep its real choices in the existing view model.
+  // The server supplies one menu for titles and containers. Keep its real choices in the existing view model.
   if (raw.items !== undefined) {
     if (!count(raw.titles) || !text(raw.default, 64) || raw.roomBytes !== undefined && !count(raw.roomBytes)) invalid();
     const choices = array(raw.items, 16).map(value => {

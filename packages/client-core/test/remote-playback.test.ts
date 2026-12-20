@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {HandoffController, ReceiverHost, memoryAllowedDevices, parseReceivers, type ReceiverCommand, type ReceiverPlay, type RemoteEvents} from '../src/remote-playback.ts';
 import {serverEventsFrom} from '../src/server-events.ts';
 
-/** A stand-in for the rebuilt server's receiver and session routes (server-next
+/** A stand-in for the rebuilt server's receiver and session routes (server
  * internal/api/receivers.go), with what each device is allowed to see. Each device talks to it
  * through its own `api`; every change is told to the account's devices on their feeds. */
 type Device = {signIn: string; deviceId: string; name: string; profile: string; open: boolean; off?: boolean; allowed: Set<string>; feed: Feed};

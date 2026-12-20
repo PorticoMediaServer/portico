@@ -1,4 +1,4 @@
-/** Signing a Portico Account in to a server on the new server (`server-next/API.md`,
+/** Signing a Portico Account in to a server on the new server (`server/API.md`,
  * `POST /v1/auth/portico/challenge` and `/exchange`): the server's challenge, a sign-in note for it
  * from Portico Services, then the note back to the server, which checks it against the root it was
  * built with and answers with its own sign-in, exactly as for a password. */

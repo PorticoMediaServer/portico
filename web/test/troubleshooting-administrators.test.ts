@@ -49,7 +49,7 @@ test('an administrator may call only the access kinds named for it; an unknown o
 });
 
 test('every route a Troubleshooting part names is a published route', () => {
-  const api=JSON.parse(readFileSync(new URL('../../server-next/api/openapi.json',import.meta.url),'utf8'));
+  const api=JSON.parse(readFileSync(new URL('../../server/api/openapi.json',import.meta.url),'utf8'));
   const published = new Set([...routes.map(route => route.id as string),...Object.entries(api.paths).flatMap(([path,methods])=>Object.keys(methods as object).map(method=>`${method.toUpperCase()} ${path}`))]);
   for (const [part, ids] of Object.entries(troubleshootingRoutes)) for (const id of ids) assert.ok(published.has(id), `${part}: ${id}`);
 });

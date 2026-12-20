@@ -94,7 +94,7 @@ export async function findLibraryFile(api:TitleIdentityApi,libraryId:string,file
  return undefined;
 }
 
-/** Split one whole version into a new title. There is no occurrence/part split on server-next. */
+/** Split one whole version into a new title. There is no occurrence/part split on the server. */
 export async function splitTitleVersion(api:TitleIdentityApi,versionId:string):Promise<string>{
  if(!id(versionId))invalid('version to split');
  const out=await callServer(api, 'POST /v1/admin/versions/{id}/split', {id:versionId});

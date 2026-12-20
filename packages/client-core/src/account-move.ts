@@ -151,7 +151,7 @@ class MoveTransport {
  }
 }
 export class MemberAccountMoveClient extends MoveTransport {
- /** The rebuilt server's check of the owner's move code (`server-next/API.md`, `POST /v1/auth/move/check`). */
+ /** The rebuilt server's check of the owner's move code (`server/API.md`, `POST /v1/auth/move/check`). */
  previewCode(code:string,signal?:AbortSignal){if(!moveCode(code))invalid();return this.call(serverPath('POST /v1/auth/move/check'),'POST',{code},parseMoveCheck,signal);}
  /** Finishes a move to local sign-in with the code and the username and password chosen (`POST /v1/auth/move/complete`); the answer is the sign-in. */
  redeemLocal(code:string,username:string,password:string,signal?:AbortSignal){if(!moveCode(code)||!text(username,64)||!text(password,72))invalid();return this.call(serverPath('POST /v1/auth/move/complete'),'POST',{code,username,password,device:signInDevice()},raw=>this.grant(raw),signal,value=>value);}
@@ -173,7 +173,7 @@ export class OwnerSignInSettingsClient extends MoveTransport {
  }
 }
 /** The owner's switch of this server's kind of sign-in, Start over, Finish now and the codes for people waiting, on the
- * rebuilt server (`server-next/internal/api/sign_in_kind.go`). A preview holds nothing on the
+ * rebuilt server (`server/internal/api/sign_in_kind.go`). A preview holds nothing on the
  * server; the switch is one request that answers the owner's new sign-in on this device. */
 export type OwnerSwitchInput=Readonly<{to:SignInKind;startOver:boolean;serverName?:string;currentPassword?:string;code?:string;username?:string;password?:string;approval?:string}>;
 export type OwnerSwitchApproval=Readonly<{approvalId:string;approvalUrl:string;pollToken:string;expiresAt:string;pollAfterMs:number}>;

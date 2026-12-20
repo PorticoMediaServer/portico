@@ -2,7 +2,7 @@
 #   configure / refuse-configure   an option FFmpeg is built with / must not be built with
 #   decoder encoder demuxer muxer filter protocol bsf hwaccel   a name FFmpeg must list
 #   option <where> <name>          an option that "ffmpeg -h <where>" must show
-# The names come from what server-next calls and from the hardware the owner asked for.
+# The names come from what server calls and from the hardware the owner asked for.
 # Against the Linux lists: the Mac's hardware path is Apple's VideoToolbox (decode, encode and
 # its filters); VA-API, Quick Sync, NVIDIA, AMD and Vulkan do not exist on a Mac. libplacebo needs
 # Vulkan, so it is left out as upstream leaves it out on macOS (the owner's choice, 18 Nov design

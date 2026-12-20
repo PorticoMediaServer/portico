@@ -1,5 +1,5 @@
 ' Checks of Watch Together's pure rules (source/Together.brs). Run with tools/test.sh; no server is
-' called. The rooms are shaped as GET /v1/groups/{id} answers (server-next/internal/api/groups.go).
+' called. The rooms are shaped as GET /v1/groups/{id} answers (server/internal/api/groups.go).
 
 sub main()
     m.failed = 0

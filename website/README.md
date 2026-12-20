@@ -48,7 +48,7 @@ npm run check
 npm run build
 ```
 
-API reference pages are generated from `server-next/api/openapi.json` via `npm run api` (which runs automatically before `dev`, `check`, and `build`). To test the OpenAPI sync script, run `npm run test:api`. The built site is written to `dist/`.
+API reference pages are generated from `server/api/openapi.json` via `npm run api` (which runs automatically before `dev`, `check`, and `build`). To test the OpenAPI sync script, run `npm run test:api`. The built site is written to `dist/`.
 
 ## Contributing, support, security, and license
 

@@ -4,7 +4,7 @@ import {offlineFixture, viewer, owner, settle, digest, title} from './helpers/of
 import {downloadCopyId, downloadPreparation} from '../../../packages/client-core/src/downloads-service.ts';
 import {downloaded, request} from '../../../packages/client-core/test/helpers/downloads-next.ts';
 
-test('a server-next original arrives, plays with no server, expires after its permission and keeps an offline removal', async t => {
+test('a server original arrives, plays with no server, expires after its permission and keeps an offline removal', async t => {
   const f = await offlineFixture(); t.after(() => f.offline.dispose());
   const id = downloadCopyId('dl_one', 'itm_film'), p = downloadPreparation(request(), request().items![0]!);
   const service = Object.assign(f.service, {downloaded: async () => downloaded,

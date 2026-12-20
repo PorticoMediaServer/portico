@@ -51,7 +51,7 @@ Search existing issues and open PRs before starting something new. A comment wit
 
 ## Local setup and checks
 
-You'll need Go (version in `server-next/go.mod`), Node.js 24 (exact version in `.node-version`), Make, and FFmpeg/FFprobe.
+You'll need Go (version in `server/go.mod`), Node.js 24 (exact version in `.node-version`), Make, and FFmpeg/FFprobe.
 
 ```sh
 npm ci
@@ -68,7 +68,7 @@ Run focused checks for the areas you touched:
 
 ```sh
 (cd web && npx tsc --noEmit)
-(cd server-next && GOFLAGS=-p=2 go test ./internal/api -run Test)
+(cd server && GOFLAGS=-p=2 go test ./internal/api -run Test)
 npm run check:web
 npm run check:native
 npm run check:vega

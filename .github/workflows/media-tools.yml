@@ -165,7 +165,7 @@ jobs:
             third_party/ffmpeg
             third_party/portico-disc
             fixtures/discs
-            server-next
+            server
       - name: Sign in to the project's container registry (read-only)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,11 +182,11 @@ jobs:
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         if: inputs.stage == 'helper' && inputs.platform == 'linux-x64'
         with:
-          go-version-file: server-next/go.mod
+          go-version-file: server/go.mod
           cache: false
       - name: Disc tests against the fixtures
         if: inputs.stage == 'helper' && inputs.platform == 'linux-x64'
-        working-directory: server-next
+        working-directory: server
         env:
           GOWORK: 'off'
           PORTICO_DISC_TEST_BINARY: ${{ github.workspace }}/.media-tools/${{ env.PLATFORM }}/out/portico-disc
@@ -216,7 +216,7 @@ jobs:
             third_party/ffmpeg
             third_party/portico-disc
             fixtures/discs
-            server-next
+            server
       - name: Xcode 26.6, a current bash for build.sh, and upstream's build folder
         run: |
           version="$(xcodebuild -version)"
@@ -249,11 +249,11 @@ jobs:
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         if: inputs.stage == 'helper'
         with:
-          go-version-file: server-next/go.mod
+          go-version-file: server/go.mod
           cache: false
       - name: Disc tests against the fixtures
         if: inputs.stage == 'helper'
-        working-directory: server-next
+        working-directory: server
         env:
           GOWORK: 'off'
           PORTICO_DISC_TEST_BINARY: ${{ github.workspace }}/.media-tools/${{ env.PLATFORM }}/out/portico-disc
@@ -304,9 +304,9 @@ jobs:
           echo "$RUNNER_TEMP/bundle/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: server-next/go.mod
+          go-version-file: server/go.mod
           cache: true
-          cache-dependency-path: server-next/go.sum
+          cache-dependency-path: server/go.sum
       - name: Install bubblewrap and allow unprivileged user namespaces on this VM
         # (macOS confines the decoder with its own sandbox-exec.)
         if: runner.os == 'Linux'
@@ -318,7 +318,7 @@ jobs:
           done
           bwrap --unshare-all --die-with-parent --ro-bind / / --proc /proc --dev /dev --cap-drop ALL /bin/true
       - name: Disc tests with the bundle's helper
-        working-directory: server-next
+        working-directory: server
         # A skipped test is a failure here: with the bundle every disc test can run.
         run: |
           go test ./internal/disc -count=1 -v > "$RUNNER_TEMP/disc.log" 2>&1 && passed=1
@@ -326,7 +326,7 @@ jobs:
           if grep -qE '^\s*--- SKIP' "$RUNNER_TEMP/disc.log"; then echo "a disc test was skipped, so the bundle was not tested by it"; exit 1; fi
           [ "${passed:-0}" = 1 ]
       - name: Real files played through the media engine, each conversion the server asks for
-        working-directory: server-next
+        working-directory: server
         env:
           PORTICO_MEDIA_MATRIX: '1'
         # One line per file and device, so the run shows what was converted. A skipped case is
@@ -340,5 +340,5 @@ jobs:
           if grep -qE '^\s*--- SKIP' "$RUNNER_TEMP/matrix.log"; then echo "a real-media case was skipped, so the bundle did not convert it"; exit 1; fi
           [ "${passed:-0}" = 1 ]
       - name: Every server test, media tests included, with the bundle as FFmpeg
-        working-directory: server-next
+        working-directory: server
         run: go test ./... 2>&1 | tee "$RUNNER_TEMP/test.log" | grep -vE '^ok ' ; exit "${PIPESTATUS[0]}"

@@ -12,7 +12,7 @@ import type {ViewerQueries} from '../../query/viewer-queries.ts';
 import type {ViewerQueryOptions} from '../../query/react.ts';
 import type {DashboardSessionsSnapshot, ActivitySummaryErrorCode, ActivitySummarySnapshot, ActivitySummarySource, ActivitySummarySourceStore, ActivitySummaryTimers, OwnerActivitySummary} from './types.ts';
 
-/** The owner's summary reads again on the server's `activity` change (mapped onto `admin.sessions`, server-next #3060).
+/** The owner's summary reads again on the server's `activity` change (mapped onto `admin.sessions`, server #3060).
  * Only while the change feed is not connected is it read again on a slow timer instead. */
 export const ACTIVITY_FALLBACK_READ_MS = 30_000;
 const hintTypes = ['admin.sessions', 'library.scan.updated', 'job.updated', 'operation.updated', 'server.updated', 'list.changed'] as const;

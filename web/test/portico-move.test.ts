@@ -35,11 +35,11 @@ async function fixture() {
     if (path === '/v1/auth/move/check') {
       const held = body as {code?: string; username?: string; password?: string};
       if (held.code === 'K7QP-2MXD-9HRT') return {username: 'ada', next: 'portico_account'};
-      // The rebuilt server answers a right old password with a one-use ticket (server-next MoveCheck.ticket).
+      // The server answers a right old password with a one-use ticket (MoveCheck.ticket).
       if (held.username === 'ada' && held.password === 'old password') return {username: 'ada', next: 'portico_account', ticket: 'ticketfromtheserverabcdefghijklmnop'};
       return Promise.reject(Object.assign(new Error('That code isn’t right.'), {status: 400, code: 'move_code_invalid'}));
     }
-    // The server names whose ticket it is, without spending it (server-next POST /v1/auth/move/ticket).
+    // The server names whose ticket it is, without spending it (POST /v1/auth/move/ticket).
     if (path === '/v1/auth/move/ticket') return (body as {ticket?: string}).ticket === 'ticketfromtheserverabcdefghijklmnop' ? {username: 'mallory', expiresAt: '2099-01-01T00:05:00Z'}
       : Promise.reject(Object.assign(new Error('That code isn’t right.'), {status: 401, code: 'move_code_invalid'}));
     if (path === '/v1/auth/portico/challenge') return {challenge, serverId, expiresAt: '2099-01-01T00:00:00Z'};

@@ -31,8 +31,8 @@ MAKEFILE = ROOT / "Makefile"
 RUNNER = ROOT / "scripts/runner-test.sh"
 VET = ROOT / "scripts/vet-go.sh"
 LICENCES = ROOT / "web/scripts/licences.ts"
-CAPABILITY = ROOT / "server-next/internal/reading/classic_seven.go"
-CLASSIC = ROOT / "server-next/internal/reading/classic.go"
+CAPABILITY = ROOT / "server/internal/reading/classic_seven.go"
+CLASSIC = ROOT / "server/internal/reading/classic.go"
 
 OFFICIAL = (
     "Dockerfile",
@@ -99,7 +99,7 @@ def audit(sources, required):
 
     release = sources['.github/workflows/release.yml']
     if 'matrix: {mode: [default, readers]}' not in release or 'release-build-tags.py --capability' not in job(release,'gate') or 'go test -tags "$tags"' not in job(release,'gate'):
-        problems.append('release gate: complete default and capability suites must test server-next')
+        problems.append('release gate: complete default and capability suites must test server')
 
     planner = sources['ci/plan.py']
     runner = sources['ci/run.py']
@@ -220,7 +220,7 @@ class OfficialBuildTagTests(unittest.TestCase):
     def test_the_reader_modules_are_direct_pinned_requirements(self):
         # Both readers are imported by server source, so neither may be marked
         # indirect; the strict source pin is the version named here.
-        text = (ROOT / "server-next/go.mod").read_text()
+        text = (ROOT / "server/go.mod").read_text()
         for module, version in (("github.com/bodgit/sevenzip", "v1.6.5"),
                                 ("github.com/nwaples/rardecode/v2", "v2.4.5")):
             line = next((line for line in text.splitlines()

@@ -5,7 +5,7 @@ import type {Item} from '../../packages/contracts/src/next/api.ts';
 import type {CastApi} from '../../packages/client-core/src/cast/index.ts';
 import {readWatchCastMetadata} from '../src/screens/watch/cast-metadata.ts';
 
-// The display reader uses server-next's item projection. No SDK or device is needed.
+// The display reader uses the server's item projection. No SDK or device is needed.
 const song:Item={id:'song-2',kind:'track',title:'Second song',libraryId:'music',available:true,durationMs:180000,addedAt:'2026-11-13T00:00:00Z',images:{},state:{watched:false,inList:false,favorite:false},parent:{id:'album-2',kind:'album',title:'Second album'},root:{id:'artist',kind:'artist',title:'Artist'}};
 const album:Item={...song,id:'album-2',kind:'album',title:'Second album',images:{poster:'/v1/images/album-cover'},parent:undefined};
 function deferred<T>() {

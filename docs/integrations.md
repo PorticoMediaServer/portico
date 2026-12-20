@@ -1,8 +1,8 @@
 # Integrations
 
 Outside tools use Portico's own API: `/v1`, described route by route in
-[`server-next/API.md`](../server-next/API.md) and generated as
-[`server-next/api/openapi.json`](../server-next/api/openapi.json). Portico is pre-release; the API's
+[`server/API.md`](../server/API.md) and generated as
+[`server/api/openapi.json`](../server/api/openapi.json). Portico is pre-release; the API's
 compatibility promise starts with the first stable release.
 
 ## Credentials

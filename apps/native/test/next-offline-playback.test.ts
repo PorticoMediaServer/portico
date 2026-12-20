@@ -174,7 +174,7 @@ test('same-artifact metadata updates stay usable; disposal and nonlocal addresse
   }
 });
 
-test('a server-next copy uses the actual native artifact and current viewer permission without a signed receipt', async () => {
+test('a server copy uses the actual native artifact and current viewer permission without a signed receipt', async () => {
   const x = setup(), owner = x.owner.owner()!;
   const entry: OfflineEntry = {...x.entry, receipt: undefined, downloadId: 'dl_one',
     owner: JSON.stringify([owner.authority, owner.accountId, owner.profileId, owner.serverId]), artifact: {sha256: 'b'.repeat(64), bytes: 10}};

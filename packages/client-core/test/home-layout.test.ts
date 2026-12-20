@@ -14,7 +14,7 @@ function server(saved: Readonly<{order?: string[]; hidden?: string[]; views?: st
   const sent: unknown[] = [];
   let order = saved.order ?? [], hidden = saved.hidden ?? [], views: string[] = saved.views ?? [], offline = false;
   // As GET /v1/home answers: in the saved order without hidden rows; with hidden=include, a hidden row in its place, named, with no items.
-  // As server-next does, a saved view's row comes only from home.savedViews, and only the first four are filled: the rest
+  // As the server does, a saved view's row comes only from home.savedViews, and only the first four are filled: the rest
   // come deferred, named, with no items.
   const rows = (include: boolean) => [{id: 'continue', title: 'Continue Watching', shape: 'landscape', items: [item('a')]}, {id: 'recently_added', title: 'Recently Added', shape: 'poster', items: [item('b')]},
     ...views.map((id, n) => ({id: 'view:' + id, title: 'View ' + id, shape: 'poster', items: n < 4 ? [item('c')] : [], ...(n < 4 ? {} : {deferred: true}), library: 'lib_films', query: 'genre=Drama'}))]

@@ -30,7 +30,7 @@ regexes = ['''^\s*expression = "this\.api,proof=this\.moveProof;"$''']
 [[rules.allowlists]]
 description = "Fixed sealing-key fixture in the copied Portico Services trust test data"
 condition = "AND"
-paths = ['''^server-next/internal/hosted/trust/testdata/old_service\.json$''']
+paths = ['''^server/internal/hosted/trust/testdata/old_service\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"sealKey": "QtCssvBYZS87DqrTRRJbTm-Ju7EO4zZzfAOACKNE_AU",?$''']
 
@@ -41,7 +41,7 @@ regexes = ['''^\s*"sealKey": "QtCssvBYZS87DqrTRRJbTm-Ju7EO4zZzfAOACKNE_AU",?$'''
 [[rules.allowlists]]
 description = "Built-in TMDB read token in the rebuilt server"
 condition = "AND"
-paths = ['''^server-next/internal/metadata/tmdb/project\.go$''']
+paths = ['''^server/internal/metadata/tmdb/project\.go$''']
 regexTarget = "match"
 regexes = ['''^ProjectToken = "eyJhbGciOiJIUzI1NiJ9\."$''']
 

@@ -20,7 +20,7 @@ type FailureFact = {
 
 /**
  * Vega override of `classifyPlaybackFailure`: preserves short-lived transient engine failure codes
- * (`stalled_without_data`, `engine_error`) so `server-next` escalates playback immediately without
+ * (`stalled_without_data`, `engine_error`) so the server escalates playback immediately without
  * recording a 7-day codec ban for inferred startup stalls, unset GStreamer errors, mid-play freezes,
  * or working-set budget limits.
  */

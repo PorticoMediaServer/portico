@@ -12,7 +12,7 @@ DEV_ENGINE=runpy.run_path(str(ROOT/'scripts/development-engine.py'))
 BUILD_TAGS=TAGS['value']()
 
 def module_path(component):
-    return 'github.com/PorticoMediaServer/portico/server-next' if component=='server' else 'portico.local/'+component
+    return 'github.com/PorticoMediaServer/portico/server' if component=='server' else 'portico.local/'+component
 
 def build_tags(component):
     # The server carries the reader capability; only the server is a buildable
@@ -55,7 +55,7 @@ def snapshot_digest(source):
     return hashlib.sha256(json.dumps(files,separators=(',',':'),sort_keys=True).encode()).hexdigest(),files
 
 def capture_source(live,stage,root_pem):
-    source=stage/'server-next'
+    source=stage/'server'
     source.mkdir(parents=True)
     before=input_inventory(live,ROOT)
     for entry in before:
@@ -113,9 +113,9 @@ def artifact_identity(artifact):
     # also travels in the binary as one proof marker (buildinfo.Proof), and is read from there.
     proofs=set(re.findall(rb'PORTICO_RELEASE_V2:([a-f0-9]{64}):([A-Za-z0-9_-]+):([0-9A-Za-z.+-]+):([A-Za-z0-9_-]+):END',artifact.read_bytes()))
     module=info.get('Path','').split('/cmd/')[0]
-    if module not in ('github.com/PorticoMediaServer/portico/server-next','portico.local/hosted'):raise ValueError('Unexpected application module')
+    if module not in ('github.com/PorticoMediaServer/portico/server','portico.local/hosted'):raise ValueError('Unexpected application module')
     prefix=module+'/internal/buildinfo.'
-    trust_symbol='github.com/PorticoMediaServer/portico/server-next/internal/hosted.OfficialRoot' if module.endswith('/server-next') else 'portico.local/hosted/trust.OfficialRoot'
+    trust_symbol='github.com/PorticoMediaServer/portico/server/internal/hosted.OfficialRoot' if module.endswith('/server') else 'portico.local/hosted/trust.OfficialRoot'
     if '-ldflags' not in settings:
         if len(proofs)!=1:raise ValueError('A release binary built without recorded -ldflags must carry exactly one identity proof')
         source,build_id,version,root=(x.decode() for x in next(iter(proofs)))
@@ -145,7 +145,7 @@ def check_contents(directory,expected_source,manifest,development=False):
     source_digest,_=snapshot_digest(directory/'source')
     if source_digest!=expected_source:raise ValueError('Build snapshot changed')
     embedded,settings=artifact_identity(artifact)
-    trust_symbol='github.com/PorticoMediaServer/portico/server-next/internal/hosted.OfficialRoot' if component=='server' else 'portico.local/hosted/trust.OfficialRoot'
+    trust_symbol='github.com/PorticoMediaServer/portico/server/internal/hosted.OfficialRoot' if component=='server' else 'portico.local/hosted/trust.OfficialRoot'
     if not tags_are_official(component,settings.get('-tags')) or embedded.get(trust_symbol)!=manifest.get('officialRoot'):raise ValueError('Release lacks the certified official trust root or its official build tags')
     if settings.get('-trimpath')!='true':raise ValueError('Release was built without -trimpath and carries build-machine paths')
     prefix=module_path(component)+'/internal/buildinfo.'
@@ -273,7 +273,7 @@ def main():
     builder_digest=hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
     build_id=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid.uuid4().hex[:8]
     stage=ROOT/'runtime'/'releases'/build_id;source=stage/'source'
-    live=(args.source_dir or ROOT/'server-next').resolve()
+    live=(args.source_dir or ROOT/'server').resolve()
     if not live.is_relative_to(ROOT) or not (live/'go.mod').is_file():raise SystemExit('Source must be an application module inside this repository.')
     if not re.search(r'^module '+re.escape(module_path(args.component))+r'\s*$',(live/'go.mod').read_text(),re.M):raise SystemExit('Source module does not match release component.')
     snapshot,copied=capture_source(live,stage,root_pem)
@@ -302,10 +302,10 @@ def main():
     built_at=datetime.datetime.now(datetime.timezone.utc).isoformat()
     prefix=module_path(args.component)+'/internal/buildinfo.'
     flags=' '.join(f'-X {prefix}{key}={value}' for key,value in {'SourceDigest':snapshot,'BuildID':build_id,'Version':args.version,'BuiltAt':built_at,'Proof':f'PORTICO_RELEASE_V2:{snapshot}:{build_id}:{args.version}:{root_key}:END'}.items())
-    flags+=' -X '+('github.com/PorticoMediaServer/portico/server-next/internal/hosted.OfficialRoot' if args.component=='server' else 'portico.local/hosted/trust.OfficialRoot')+'='+root_key
+    flags+=' -X '+('github.com/PorticoMediaServer/portico/server/internal/hosted.OfficialRoot' if args.component=='server' else 'portico.local/hosted/trust.OfficialRoot')+'='+root_key
     cast_id=os.environ.get('PORTICO_CAST_APPLICATION_ID','')
     if cast_id and not re.fullmatch(r'[0-9A-Fa-f]{8}',cast_id):raise SystemExit('Cast application id must be the registered eight hexadecimal digits')
-    if cast_id:flags+=' -X github.com/PorticoMediaServer/portico/server-next/receiver.ApplicationID='+cast_id
+    if cast_id:flags+=' -X github.com/PorticoMediaServer/portico/server/receiver.ApplicationID='+cast_id
     # On Windows the server has no console of its own, so started at sign-in it opens no window (terminal_windows.go).
     if args.os=='windows' and args.component=='server':flags+=' -H windowsgui'
     env=controlled_env();env.update({'GOWORK':'off','GOOS':args.os,'GOARCH':args.arch,'CGO_ENABLED':'0'})

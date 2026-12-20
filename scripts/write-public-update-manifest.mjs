@@ -3,7 +3,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 
 // Machine-readable release asset and channel manifest attached to each GitHub Release.
-// The server's built-in update checker (server-next/internal/updates) queries GitHub's
+// The server's built-in update checker (server/internal/updates) queries GitHub's
 // /releases/latest API directly; this manifest is the stable index of release assets.
 // unsealed: an internal NOT-FOR-USE build. Its channels list no build and signed is false.
 const [version, repository = 'PorticoMediaServer/portico', mode = ''] = process.argv.slice(2);

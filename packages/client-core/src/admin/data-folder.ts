@@ -2,7 +2,7 @@ import {defaultI18n} from '../../../i18n/src/index.ts';
 import type {DataFolderPermissions as WireDataFolderPermissions} from '../../../contracts/src/next/api.ts';
 import {callServer, type ServerRequester} from '../query/server-api.ts';
 
-/** Who may open the server's data folder (server-next `GET /v1/admin/data-folder/permissions`, owner only), as the
+/** Who may open the server's data folder (server `GET /v1/admin/data-folder/permissions`, owner only), as the
  * server sends it. While `readableByOthers`, the Dashboard has the alert `data_folder_readable`; `fixable` says whether
  * Fix permissions can be made, and where it cannot, `reason` and `message` say why. Shared by the Dashboard's alert
  * and Settings > Troubleshooting. */

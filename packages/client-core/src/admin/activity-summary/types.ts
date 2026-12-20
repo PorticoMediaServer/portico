@@ -3,10 +3,10 @@ import type {DashboardAlert, DashboardScan, DashboardTasks, NowPlaying} from '..
 import type {V1Http} from '../../playback-v1/http.ts';
 
 type Immutable<T> = T extends readonly (infer V)[] ? readonly Immutable<V>[] : T extends object ? {readonly [K in keyof T]: Immutable<T[K]>} : T;
-/** The rebuilt server's owner summary, `GET /v1/admin/activity` (server-next ActivitySummary). */
+/** The rebuilt server's owner summary, `GET /v1/admin/activity` (server ActivitySummary). */
 export type OwnerActivitySummary = Immutable<{
   observedAt: string; serverName: string;
-  // `problem` and `bufferingSince` arrive with server-next #3055, ahead of the generated contract's next regeneration.
+  // `problem` and `bufferingSince` arrive with server #3055, ahead of the generated contract's next regeneration.
   streams: {count: number; converting: number; items: (NowPlaying & {problem?: boolean; bufferingSince?: string})[]};
   scans: DashboardScan[]; tasks: DashboardTasks; alerts: DashboardAlert[]; lastScanAt?: string;
 }>;

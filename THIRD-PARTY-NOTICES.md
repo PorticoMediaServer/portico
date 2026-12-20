@@ -6,7 +6,7 @@ The licence names below are an inventory, not a substitute for the licence texts
 
 ## Go server
 
-`server-next/go.mod` and `server-next/go.sum` pin the released server's Go modules (`cmd/portico-relay` and `internal/relayproto` use only the Go standard library). Go itself uses BSD-3-Clause terms. The complete cross-platform dependency notices, including the tagged decoders, are collected in [the generated licence inventory](web/src/generated/licences.json), shown in Settings and shipped as `licenses/dependencies.json`.
+`server/go.mod` and `server/go.sum` pin the released server's Go modules (`cmd/portico-relay` and `internal/relayproto` use only the Go standard library). Go itself uses BSD-3-Clause terms. The complete cross-platform dependency notices, including the tagged decoders, are collected in [the generated licence inventory](web/src/generated/licences.json), shown in Settings and shipped as `licenses/dependencies.json`.
 
 | Module | Version | Licence |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ The licence names below are an inventory, not a substitute for the licence texts
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
 | modernc.org/sqlite | v1.58.0 | BSD-3-Clause; SQLite is public domain |
 
-The archive readers power the comic reader: `rardecode` for CBR files and `sevenzip` for CB7 files. Both are direct requirements in `server-next/go.mod`, selected by the official `portico_rar7z` and `portico_cb7` tags. They run in a separate bounded invocation of the server executable, before normal startup. Their full upstream notices and those of their decoder dependencies are in the generated inventory.
+The archive readers power the comic reader: `rardecode` for CBR files and `sevenzip` for CB7 files. Both are direct requirements in `server/go.mod`, selected by the official `portico_rar7z` and `portico_cb7` tags. They run in a separate bounded invocation of the server executable, before normal startup. Their full upstream notices and those of their decoder dependencies are in the generated inventory.
 
 A PDF's cover is its first page, drawn by PDFium (chromium/8111) compiled to WebAssembly. The module ships inside `go-pdfium` and runs in the server under `wazero`; there is no cgo and no outside tool. PDFium is BSD-3-Clause. Its WebAssembly build also carries Abseil, Highway and Dragonbox (Apache-2.0; Dragonbox also Boost), Anti-Grain Geometry 2.3, fast_float, HarfBuzz, simdutf (MIT-style), FreeType (under the FreeType License: portions of this software are copyright © The FreeType Project, www.freetype.org; all rights reserved), ICU (Unicode License v3), Little CMS (MIT), libjpeg-turbo (IJG and BSD-style; this software is based in part on the work of the Independent JPEG Group), OpenJPEG (BSD-2-Clause), libpng, zlib, and Emscripten's C and C++ runtime (MIT and University of Illinois/NCSA). Their texts and where they came from are in [`third_party/pdfium-wasm/`](third_party/pdfium-wasm/provenance.json) and in the generated inventory.
 
@@ -97,9 +97,9 @@ Fonts and icons Portico ships:
 | Manrope web interface font | OFL-1.1, `web/src/kit/fonts/OFL.txt` |
 | Liberation Sans 2.00.5 subtitle default | OFL-1.1, `third_party/libass-wasm/OFL-1.1.txt` |
 | Noto Sans Arabic, Hebrew, Thai, Devanagari, Bengali, Tamil | OFL-1.1, `third_party/subtitle-fonts/OFL-1.1.txt` |
-| Noto Sans CJK JP, decoder fallback and browser subtitles (served by the server) | OFL-1.1, `server-next/internal/mediaexec/fonts/NotoCJK-LICENSE` |
-| Noto Sans Devanagari and Thai, decoder fallback | OFL-1.1, `server-next/internal/mediaexec/fonts/NotoSansDevanagari-LICENSE` and `NotoSansThai-LICENSE` |
-| Decoder DejaVu fonts | Bitstream Vera/Arev font terms, DejaVu changes public domain; `server-next/internal/mediaexec/fonts/LICENSE` |
+| Noto Sans CJK JP, decoder fallback and browser subtitles (served by the server) | OFL-1.1, `server/internal/mediaexec/fonts/NotoCJK-LICENSE` |
+| Noto Sans Devanagari and Thai, decoder fallback | OFL-1.1, `server/internal/mediaexec/fonts/NotoSansDevanagari-LICENSE` and `NotoSansThai-LICENSE` |
+| Decoder DejaVu fonts | Bitstream Vera/Arev font terms, DejaVu changes public domain; `server/internal/mediaexec/fonts/LICENSE` |
 | Lucide icons | ISC, `packages/design/LICENSE-LUCIDE` |
 
 Each folder's provenance file records where its fonts came from and their hashes. The browser's fallback fonts don't cover every script.

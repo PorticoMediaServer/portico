@@ -2,11 +2,11 @@ import test from 'node:test';import assert from 'node:assert/strict';import {exi
 import {declaredProfiles,appleTVRuntimeFacts} from './declared-profile-fixtures.ts';
 import {appleProfile,capabilityDocumentProblem,withMpvEngine} from '../src/client-profile.ts';
 // The server keeps one recorded copy of every table here, with the routes it expects for each
-// (server-next/internal/streaming/profiles). This holds the copy equal to the table, so what an
+// (server/internal/streaming/profiles). This holds the copy equal to the table, so what an
 // app sends and what the server's cases were written against cannot drift apart.
 // WRITE_PROFILES=1 rewrites the copies from the tables, and adds the file for a new table.
 test('the server\'s recorded profiles are exactly the declared client tables',()=>{
- const folder=new URL('../../../server-next/internal/streaming/profiles/',import.meta.url);
+ const folder=new URL('../../../server/internal/streaming/profiles/',import.meta.url);
  for(const [name,profile] of Object.entries(declaredProfiles)){
   assert.equal(capabilityDocumentProblem(profile),null,name);
   const file=new URL(name+'.json',folder),document=JSON.parse(JSON.stringify(profile));

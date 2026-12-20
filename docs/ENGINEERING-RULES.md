@@ -7,7 +7,7 @@ Both ratchets share the planner's comparison range. PRs use their merge base wit
 ## Sign-in and authority
 
 - **Bind to the sign-in, never the token.** An operation that spans several steps (a setup, an owner move, an email change, a deletion) keeps the account, its auth epoch and its session family. A routine refresh rotates the token inside the same family, and the operation carries on. An epoch change, a revocation, or another family, account or mode refuses it.
-  - Server: a renewal rotates the refresh token inside the same sign-in; an older refresh token used again ends it, and a token that is no longer good is answered `401` (`server-next/API.md`, "Sign-in").
+  - Server: a renewal rotates the refresh token inside the same sign-in; an older refresh token used again ends it, and a token that is no longer good is answered `401` (`server/API.md`, "Sign-in").
   - Clients: `compareSessionAuthority` and `bindAuthority` in `packages/client-core/src/session-authority.ts`.
   - Check: no new `accessToken ===` or `!==` comparisons in client code (ratchet `token-compare`).
 
@@ -49,7 +49,7 @@ The baseline names every rule, with an empty list when none is allowed. A rule t
 
 ## API contracts
 
-- **Contracts come from the server's route table, never from hand edits.** `go run ./cmd/portico-contracts` in `server-next` writes `packages/contracts/src/next/api.ts` and `server-next/api/openapi.json` from the routes and their Go types.
+- **Contracts come from the server's route table, never from hand edits.** `go run ./cmd/portico-contracts` in `server` writes `packages/contracts/src/next/api.ts` and `server/api/openapi.json` from the routes and their Go types.
   - Check: `TestContractsAreCurrent` (run in merge CI with `CONTRACTS_CHECK=1`) fails when the committed files differ from what the route table makes.
   - The older files beside them in `packages/contracts/src` (`routes.ts`, `schemas.ts`, `types.ts` and the rest) are a frozen copy from the previous server that nothing regenerates. Use `next/api.ts` for anything new.
 
@@ -62,8 +62,8 @@ The baseline names every rule, with an empty list when none is allowed. A rule t
 
 ## Database
 
-- **Only `internal/db` runs SQL, through one writer.** People's actions go ahead of background work, and one request is one transaction (`server-next/RULES.md`, rules 1-9).
-  - Check: `server-next/budget_test.go` holds the table, trigger, `CHECK`, file and data-layer budgets. The one-writer and SQL-only-in-`internal/db` rules are kept by review.
+- **Only `internal/db` runs SQL, through one writer.** People's actions go ahead of background work, and one request is one transaction (`server/RULES.md`, rules 1-9).
+  - Check: `server/budget_test.go` holds the table, trigger, `CHECK`, file and data-layer budgets. The one-writer and SQL-only-in-`internal/db` rules are kept by review.
 
 ## Git and CI
 

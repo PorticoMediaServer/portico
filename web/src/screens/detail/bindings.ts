@@ -162,7 +162,7 @@ export function createDetailBindings(context: ScreenContext) {
       const result = await deleteVersionFiles(commandApi(signal), preview, signal);
       current(data); signal?.throwIfAborted(); return result;
     },
-    /** Split the selected whole version; server-next does not accept a file occurrence. */
+    /** Split the selected whole version; the server does not accept a file occurrence. */
     async splitVersion(data: DetailProjection, versionId: string, signal?: AbortSignal) {
       fileCommand(data, signal);
       if (!SPLITTABLE_KINDS.includes(data.item.kind)) throw new Error('Title cannot be split');

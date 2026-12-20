@@ -30,7 +30,7 @@ static NSDictionary *answer;
 static NSString *header(NSString *name){for(NSString *key in answer[@"headers"])if([key caseInsensitiveCompare:name]==NSOrderedSame)return answer[@"headers"][key];return nil;}
 static NSString *failure;
 static NSUInteger resolved,rejected;
-// A book's address as the server signs it: `b.` and 118 base64url characters (server-next reading.go sign).
+// A book's address as the server signs it: `b.` and 118 base64url characters (server reading.go sign).
 #define GRANT @"b.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWVw"
 static PorticoQueueRequest *make(NSString *method,NSString *suffix,NSNumber *limit){
  answer=nil;failure=nil;resolved=0;rejected=0;

@@ -1,4 +1,4 @@
-/** First-run setup with a Portico Account on the rebuilt server (`server-next/API.md`, `POST /v1/setup/portico` and
+/** First-run setup with a Portico Account on the rebuilt server (`server/API.md`, `POST /v1/setup/portico` and
  * `/finish`). The server asks Portico Services for an approval address; the person approves there; the browser comes
  * back to this server's setup page with the approval in the address fragment (`#approval=…`, never sent to any
  * server by the browser), or a phone asks the server how the approval stands. The server checks the approval

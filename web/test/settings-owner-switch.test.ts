@@ -9,12 +9,12 @@ import {setInstallationIdentity} from '@core/installation.ts';
 setInstallationIdentity({installationId: 'i'.repeat(43), name: 'Test browser', platform: 'web', app: 'portico', appVersion: '1'});
 
 // The owner's switch of the kind of sign-in on the rebuilt server, tested against
-// answers recorded from server-next's sign_in_kind.go shapes. Nothing here runs a real switch.
+// answers recorded from server's sign_in_kind.go shapes. Nothing here runs a real switch.
 const preview = {to: 'portico', startOver: false, signInAgain: 2, removed: 0, profilesRemoved: 0, profilesKept: 3, signedOut: 4, invitationsCancelled: 1,
   keysPaused: 0, keysRemoved: 0, porticoAddressRemoved: false,
   approval: {approvalId: 'apr_1', approvalUrl: 'https://web.example/approve/apr_1', code: 'K7QP', pollToken: 'poll-token', expiresAt: '2026-11-16T20:00:00Z', pollAfterMs: 5}};
 const later = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString();
-/** The owner's new sign-in as the rebuilt server answers it (server-next SignInResponse). */
+/** The owner's new sign-in as the server answers it (SignInResponse). */
 const signedIn = () => ({session: {accessToken: 'access', expiresAt: later(15), sessionId: 'ses_1', tokenGeneration: '1', sessionExpiresAt: later(60 * 24 * 90), deviceId: 'dev_1',
   installationId: 'i'.repeat(43), refreshToken: 'refresh_token_0000000001', viewer: {accountId: 'owner', serverId: 'server', role: 'account'}},
   account: {id: 'owner', username: 'owner', role: 'owner'}, profiles: [{id: 'main', name: 'Owner', color: 'blue', isPrimary: true, pinRequired: false}]});
