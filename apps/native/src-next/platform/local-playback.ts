@@ -62,7 +62,7 @@ export class LocalPlayback {
       createPlayback: (itemId, requestId, signal) => inner.createPlayback(itemId, requestId, signal),
       progressPlayback: (id, payload) => inner.progressPlayback(id, payload),
       stopPlayback: (id, signal) => inner.stopPlayback(id, signal),
-      ...(inner.reportPlayerFailure ? {reportPlayerFailure: (id: string, code: Parameters<NonNullable<PlaybackApi['reportPlayerFailure']>>[1], detail: string, positionSeconds: number) => inner.reportPlayerFailure!(id, code, detail, positionSeconds)} : {}),
+      ...(inner.reportPlayerFailure ? {reportPlayerFailure: (id: string, code: Parameters<NonNullable<PlaybackApi['reportPlayerFailure']>>[1], detail: string, positionSeconds: number, generation?: number) => inner.reportPlayerFailure!(id, code, detail, positionSeconds, generation)} : {}),
       ...(inner.markerSkipped ? {markerSkipped: (id: string, skipped: Parameters<NonNullable<PlaybackApi['markerSkipped']>>[1]) => inner.markerSkipped!(id, skipped)} : {}),
       ...(inner.onServerEnded ? {onServerEnded: (listener: Parameters<NonNullable<PlaybackApi['onServerEnded']>>[0]) => inner.onServerEnded!(listener)} : {}),
     };

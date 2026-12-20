@@ -590,9 +590,18 @@ export class V1ChannelControl implements ChannelPlayback {
     const serverGen = a.session.presentation.generation;
     const body = {failure: {code, detail: playerFailureDetail(detail), generation: serverGen}};
     const delay = (ms: number) => new Promise<void>(resolve => {
-      if (this.timers?.setTimer) { this.timers.setTimer(resolve, ms); return; }
-      const t = setTimeout(resolve, ms);
+      const signal = a.startAbort.signal;
+      if (signal.aborted) { resolve(); return; }
+      if (this.timers?.setTimer) {
+        const handle = this.timers.setTimer(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+        const onAbort = () => { this.timers?.clearTimer?.(handle); resolve(); };
+        signal.addEventListener('abort', onAbort, {once: true});
+        return;
+      }
+      const onAbort = () => { clearTimeout(t); resolve(); };
+      const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
       (t as {unref?: () => void}).unref?.();
+      signal.addEventListener('abort', onAbort, {once: true});
     });
     for (let attempt = 0; ; attempt++) {
       if (!this.current(a) || a.id !== sessionId) return {escalates: false};

@@ -13,6 +13,7 @@ import * as sidecarSubtitle from '../../../packages/client-core/src/playback-v1/
 import * as captions from '../src-next/platform/playback/caption-style.ts';
 import * as external from '../src-next/platform/playback/external-presentation.ts';
 import * as failures from '../src-next/platform/playback/playback-failure.ts';
+import * as failureClassifier from '../../../packages/client-core/src/failure-classifier.ts';
 import * as styles from '../src-next/platform/playback/subtitle-style-choices.ts';
 import * as intent from '../src-next/platform/playback/start-intent.ts';
 import * as videoPolicy from '../src-next/platform/playback/video-policy.ts';
@@ -50,6 +51,7 @@ const {NativePlaybackRuntime} = await sourceModule(new URL('../src-next/platform
   '../../../../../packages/client-core/src/guide/legacy-source': {legacyChannel: unused},
   '../../../../../packages/client-core/src/playback-v1/types': {parseDiscTitleRef: unused, parseSession: unused},
   '../../../../../packages/client-core/src/playback-v1/quality': {qualityOptionRequest: unused}, '../../../../../packages/client-core/src/subtitles': {SubtitleService: unused}, '../../../../../packages/client-core/src/playback-v1/offers': {sessionSubtitlePlan: unused},
+  '../../../../../packages/client-core/src/failure-classifier': failureClassifier,
   '../../../../../packages/client-core/src/presentation/service-text': {serviceText},
   '../../../../../packages/client-core/src/server-clock': {serverNow: () => Date.now()},
   '../../../../../packages/player-core/src': {PlaybackDock: unused, PlayerSessionChoices: unused, activeSegment: unused, skipsAutomatically: unused,

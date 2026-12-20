@@ -113,6 +113,11 @@ export function classifyEngineFailure(facts: EngineFailureFacts): EngineFailureC
     if (facts.engineCode !== 'engine_error' || allowGeneric) {
       return Object.freeze({network: false, streamReplaced: false, engine: facts.engineCode});
     }
+    // Pre-first-frame non-uncertain engine_error (e.g. Android Media3 unmapped direct-play audio track)
+    // still escalates as uncertain `'engine_error'` so the server can re-plan without 7-day poisoning.
+    if (facts.hasPlayed === false && facts.uncertain !== true) {
+      return Object.freeze({network: false, streamReplaced: false, engine: 'engine_error'});
+    }
     return Object.freeze({network: false, streamReplaced: false, engine: null});
   }
 

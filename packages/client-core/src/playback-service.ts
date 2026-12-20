@@ -1358,25 +1358,38 @@ export class PlaybackService {
 
     void this.api.reportPlayerFailure!(session.id, code, detail, position, beforeGeneration).then(async result => {
       clearInFlight();
-      if (intentId !== this.snapshot.intentId || this.snapshot.session?.id !== session.id || this.snapshot.session?.generation !== beforeGeneration) return;
+      if (intentId !== this.snapshot.intentId || this.snapshot.session?.id !== session.id) return;
+      const currentGeneration = this.snapshot.session.generation;
+      // In production, controller.change() calls adopt() synchronously before resolving, which can
+      // already install the escalated presentation via installPresentation(). Spend the escalation
+      // budget whenever the server actually advanced to a higher generation (P1-1).
+      if (result?.escalates && result.session && result.session.generation > beforeGeneration) {
+        this.escalations++;
+        if (currentGeneration >= result.session.generation) return;
+        // The same session, another way: its new presentation replaces the old one in place, so
+        // the queue and the position stay.
+        const next = {...result.session, duration: result.session.duration || session.duration, resumeSeconds: position};
+        if (isChannel) {
+          this.resetGenerationHealth(position);
+          this.update({session: next, phase: 'starting', recovering: undefined, error: undefined});
+          return;
+        }
+        if (!this.installPresentation(next)) await this.adoptQueueSession(itemId!, next, intentId);
+        return;
+      }
+      if (currentGeneration !== beforeGeneration) return;
       // 404/410 session gone or 410 stream_replaced: controller lifecycle handles recovery; do not race onLeaseExpired.
-      if (result?.handled) return;
+      // Arm a recovery deadline so a dropped lifecycle refresh never leaves the UI stuck recovering.
+      if (result?.handled) {
+        this.armStartup(() => {
+          if (this.snapshot.intentId === intentId && this.snapshot.session?.id === session.id && this.snapshot.session.generation === beforeGeneration && this.snapshot.recovering) {
+            this.fail(intentId, message);
+          }
+        });
+        return;
+      }
       // Unchanged or lower generation (legacy server or no further route): terminal failure, never stuck recovering.
-      if (!result?.escalates || !result.session || result.session.generation <= beforeGeneration) {
-        this.fail(intentId, message);
-        return;
-      }
-      // Only spend escalation budget when the server actually advanced to a higher generation (L3 P1-2).
-      this.escalations++;
-      // The same session, another way: its new presentation replaces the old one in place, so
-      // the queue and the position stay.
-      const next = {...result.session, duration: result.session.duration || session.duration, resumeSeconds: position};
-      if (isChannel) {
-        this.resetGenerationHealth(position);
-        this.update({session: next, phase: 'starting', recovering: undefined, error: undefined});
-        return;
-      }
-      if (!this.installPresentation(next)) await this.adoptQueueSession(itemId!, next, intentId);
+      this.fail(intentId, message);
     }).catch(() => {
       clearInFlight();
       if (intentId === this.snapshot.intentId && this.snapshot.session?.id === session.id && this.snapshot.session?.generation === beforeGeneration) {

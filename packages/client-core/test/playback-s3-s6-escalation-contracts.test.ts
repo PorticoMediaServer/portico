@@ -734,3 +734,97 @@ test('PR-S6: FakePlaybackServer enforces strict request shapes, generation-fence
   assert.equal(ended.status, 200);
   assert.deepEqual((ended.body as {end: unknown}).end, {reason: 'failed', code: 'conversion_unavailable', message: 'Converter stopped.'});
 });
+
+test('PR-S3 review P1-1: escalation budget is spent even when adopt() installs the new generation synchronously before PATCH resolves', async () => {
+  let gen = 1;
+  const makeSession = (generation: number): PlaybackSession => ({
+    id: 's-sync', generation, streamUrl: `/v1/media/s-sync/${generation}`, mode: 'direct', duration: 600, resumeSeconds: 0, protocol: 'v1',
+  });
+  let service!: PlaybackService;
+  const api: PlaybackApi = {
+    createPlayback: async () => makeSession(1),
+    stopPlayback: async () => {},
+    progressPlayback: async () => {},
+    reportPlayerFailure: async () => {
+      gen++;
+      const next = makeSession(gen);
+      // Mirror production WebPlayback/NativePlayback: controller.adopt() synchronously calls installPresentation()
+      // before the PATCH promise resolves.
+      service.installPresentation(next);
+      return {escalates: true, session: next};
+    },
+  };
+  service = new PlaybackService(api, () => 'req');
+  try {
+    await service.play('movie-1');
+    for (let i = 0; i < 6; i++) {
+      const snap = service.getSnapshot();
+      service.engineFailed(snap.intentId, 'decode_error', '', 'Cannot play.', snap.session!.generation);
+      await settle();
+      assert.equal(service.getSnapshot().session?.generation, i + 2);
+      assert.notEqual(service.getSnapshot().phase, 'error');
+    }
+    // 7th escalation within 60s must hit the cap of 6 and fail terminally instead of looping.
+    const beforeCap = service.getSnapshot();
+    service.engineFailed(beforeCap.intentId, 'decode_error', '', 'Cannot play.', beforeCap.session!.generation);
+    await settle();
+    assert.equal(service.getSnapshot().phase, 'error');
+    assert.equal(gen, 7);
+  } finally { service.leave(); }
+});
+
+test('PR-S3 review P1-2: HTTP 401 on progress PUT stays transient so auth.recover() can refresh without ending playback', async () => {
+  const clock = makeTimers();
+  let calls = 0;
+  let refused = 0;
+  const reporter = new ProgressReporter({
+    everyMs: 10_000,
+    ...clock.timers,
+    onRefused: () => { refused++; },
+    send: async () => {
+      calls++;
+      if (calls === 1) throw new PlaybackApiError(401, 'unauthorized', 'never');
+      return {reportEveryMs: 10_000, generation: 1};
+    },
+  });
+  reporter.setGeneration(1);
+  reporter.observe({generation: 1, state: 'playing', positionMs: 4000, rate: 1}, 'state');
+  await clock.runTimers(2500);
+  await settle();
+  assert.equal(calls, 1);
+  assert.equal(refused, 0, '401 must NOT trigger permanent refusal');
+  assert.equal(reporter.snapshot().stopped, false, 'reporter must stay alive after 401');
+  await clock.runTimers(10_500);
+  await settle();
+  assert.equal(calls, 2, 'subsequent periodic report succeeds after token refresh');
+  assert.equal(reporter.snapshot().stopped, false);
+  reporter.stop();
+});
+
+test('PR-S3 review P1-3: in-flight failed(g) PUT resolving after setGeneration(g+1) does not stop reporter for g+1', async () => {
+  const clock = makeTimers();
+  let resolveFirst!: (v: {reportEveryMs: number; generation: number}) => void;
+  const sent: Array<{state: string; positionMs: number}> = [];
+  const reporter = new ProgressReporter({
+    everyMs: 10_000,
+    ...clock.timers,
+    send: report => {
+      sent.push({state: report.state, positionMs: report.positionMs});
+      if (sent.length === 1) return new Promise(resolve => { resolveFirst = resolve; });
+      return Promise.resolve({reportEveryMs: 10_000, generation: 2});
+    },
+  });
+  reporter.setGeneration(1);
+  reporter.observe({generation: 1, state: 'playing', positionMs: 5000, rate: 1}, 'time');
+  reporter.failed(1);
+  // Escalation PATCH wins the race and advances the same reporter to generation 2 before error PUT settles.
+  reporter.setGeneration(2);
+  resolveFirst({reportEveryMs: 10_000, generation: 1});
+  await settle();
+  assert.equal(reporter.snapshot().stopped, false, 'stale gen-1 error PUT must NOT stop gen-2 reporter');
+  reporter.observe({generation: 2, state: 'playing', positionMs: 6000, rate: 1}, 'state');
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], {state: 'playing', positionMs: 6000});
+  reporter.stop();
+});

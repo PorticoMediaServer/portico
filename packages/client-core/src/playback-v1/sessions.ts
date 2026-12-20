@@ -520,13 +520,13 @@ export class PlaybackSessionController {
       everyMs: session.lease.reportEveryMs,
       now: this.timers.now, setTimer: this.timers.setTimer, clearTimer: this.timers.clearTimer,
       send: report => this.client.progress(sessionId, report),
-      onLeaseRisk: () => { if (this.reporter === reporter && this.state.session?.id === sessionId) this.leaseAtRisk = true; },
-      onEnded: () => { if (this.reporter === reporter && this.state.session?.id === sessionId) void this.serverEnded(); },
-      onRefused: error => { if (this.reporter === reporter && this.state.session?.id === sessionId) this.serverRefused(session, error); },
-      onStreamReplaced: () => { if (this.reporter === reporter && this.state.session?.id === sessionId) void this.sessionUpdated(sessionId); },
+      onLeaseRisk: () => { if (this.reporter === reporter && this.state.session?.id === sessionId && this.state.phase === 'active') this.leaseAtRisk = true; },
+      onEnded: () => { if (this.reporter === reporter && this.state.session?.id === sessionId && this.state.phase === 'active') void this.serverEnded(); },
+      onRefused: error => { if (this.reporter === reporter && this.state.session?.id === sessionId && this.state.phase === 'active') this.serverRefused(session, error); },
+      onStreamReplaced: () => { if (this.reporter === reporter && this.state.session?.id === sessionId && this.state.phase === 'active') void this.sessionUpdated(sessionId); },
       // The server moved the session to another way of playing (a failure it planned around):
       // read it again and load the new address.
-      onNewer: () => { if (this.reporter === reporter) void this.sessionUpdated(sessionId); },
+      onNewer: () => { if (this.reporter === reporter && this.state.session?.id === sessionId && this.state.phase === 'active') void this.sessionUpdated(sessionId); },
     });
     return reporter;
   }
@@ -579,7 +579,7 @@ export class PlaybackSessionController {
       end = await this.client.get(session.id).then(
         s => s.end,
         e => {
-          if (e instanceof PlaybackApiError && e.status >= 400 && e.status < 500 && e.status !== 404 && e.status !== 408 && e.status !== 410 && e.status !== 429) {
+          if (e instanceof PlaybackApiError && e.status === 403) {
             return Object.freeze({reason: e.code, code: e.code, ...(e.serverMessage ? {message: e.serverMessage} : {})});
           }
           // 404/410 means the server forgot the session; a network error or 408/429/5xx while
