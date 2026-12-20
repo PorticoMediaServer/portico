@@ -10,7 +10,7 @@ export function pageGesture(width: number, displacement: number, velocity: numbe
 }
 
 /** The settle spring sampled for WAAPI: linear keyframe positions from `from` to `to`, launched at the
- * finger's `velocity` (px/s), ending exactly at `to`, with motion.html's 0.002 rest threshold. */
+ * finger's `velocity` (px/s), ending exactly at `to`, with a 0.002 rest threshold. */
 export function settleFrames(from: number, to: number, velocity = 0): Readonly<{values: readonly number[]; duration: number}> {
   const distance = to - from, normalized = distance && Number.isFinite(velocity) ? velocity / distance : 0;
   let last = 0;

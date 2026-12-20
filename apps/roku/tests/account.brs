@@ -190,7 +190,7 @@ sub main()
     answer(lastSent(), {ok: false, status: 200, error: {code: "list_key_unknown", message: "Update Portico on this TV to sign in with your Portico Account."}})
     check("unknown signing key shows update stage", m.stage = "update")
 
-    ' BUG-004: wordmarks stay locked at [markX, markY] ([120, 72]) across code, list, and state,
+    ' Wordmarks stay locked at [markX, markY] ([120, 72]) across code, list, and state,
     ' and chooser + PageState align cleanly with pageX (120) with generous headroom below wordmark
     fresh()
     check("codeMark, listMark, stateMark share exact [120, 72] anchor", m.nodes.codeMark.translation[0] = 120 and m.nodes.codeMark.translation[1] = 72 and m.nodes.listMark.translation[0] = 120 and m.nodes.listMark.translation[1] = 72 and m.nodes.stateMark.translation[0] = 120 and m.nodes.stateMark.translation[1] = 72)
@@ -198,14 +198,14 @@ sub main()
     check("chooser header sits at pageX (120) well clear of wordmark bottom (112)", m.nodes.signedInAs.translation[0] = 120 and m.nodes.signedInAs.translation[1] = 200 and m.nodes.listTitle.translation[1] = 236 and m.nodes.listBody.translation[1] = 336 and m.nodes.window.translation[1] = 412)
     check("loading state sits vertically balanced at pageX (120)", m.nodes.listWaitEyebrow.translation[0] = 120 and m.nodes.listWaitEyebrow.translation[1] = 396 and m.nodes.listWaitTitle.translation[1] = 432 and m.nodes.listWaitRow.translation[1] = 552)
 
-    ' BUG-004: loading state shows animated spinner + copy while fetching/probing, stops & hides when list renders
+    ' Loading state shows animated spinner + copy while fetching/probing, stops & hides when list renders
     signedInToServices()
     check("Looking for your servers shows centered loading group and starts spinner", m.nodes.listLoading.visible = true and m.nodes.listContent.visible = false and m.nodes.listWaitText.text = "Looking for your servers…" and m.nodes.listWaitEyebrow.text = "Signed in as sam" and m.nodes.listSpin.control = "start")
     listOf([{serverId: "srv_1", name: "One", addresses: [home]}])
     answer(lastSent(), {ok: true, status: 200, data: {id: "srv_1"}})
     check("loaded server list stops spinner, hides loading group, and positions buttons cleanly below 1 row", m.nodes.listLoading.visible = false and m.nodes.listContent.visible = true and m.nodes.listSpin.control = "stop" and m.nodes.listButtons.translation[0] = 120 and m.nodes.listButtons.translation[1] = 412 + 84 + 40)
 
-    ' BUG-004: 5+ servers cap button position at chooserButtonsY (828) so nothing clips at 1080p
+    ' 5+ servers cap button position at chooserButtonsY (828) so nothing clips at 1080p
     fresh()
     signedInToServices()
     listOf([
@@ -221,7 +221,7 @@ sub main()
     end for
     check("5+ servers clamp chooser buttons at 828 with help ending inside 1080p", m.nodes.listButtons.translation[1] = 828 and m.nodes.listHelp.translation[1] = 960)
 
-    ' BUG-004: opening interstitial uses spinner icon; waiting/accounts use PageState status spinner; cleanup stops spinners
+    ' Opening interstitial uses spinner icon; waiting/accounts use PageState status spinner; cleanup stops spinners
     m.focus = 0
     openServer()
     check("opening stage shows spinner icon on PageState", m.stage = "opening" and m.nodes.page.icon = "spinner" and m.nodes.page.status = "")
@@ -230,7 +230,7 @@ sub main()
     onCleanup()
     check("onCleanup stops list spinner and clears PageState spinner/status", m.nodes.listSpin.control = "stop" and m.nodes.page.status = "" and m.nodes.page.icon = "")
 
-    ' BUG-005 parity: activation code decline auto-refreshes a fresh code and preserves status note after onCode succeeds
+    ' Activation code decline auto-refreshes a fresh code and preserves status note after onCode succeeds
     fresh()
     start()
     answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec1", code: "1111-2222", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=1111-2222", pollAfterMs: 5000}})

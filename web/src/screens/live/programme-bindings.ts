@@ -47,7 +47,7 @@ const refusalText = (error: unknown) => {
 
 /** The same rule shape the guide's Record series action sends: a provider series id when the
  * guide has one, otherwise the real title-and-channel match the server accepts. */
-/** A series rule made from this programme with the editor's choices (definition 11: new episodes only or all, how many to
+/** A series rule made from this programme with the editor's choices (new episodes only or all, how many to
  * keep, start early and end late, this channel or any). */
 export function seriesRule(programmeId: string, choice: SeriesChoice): DvrRuleSave {
   return {programme: programmeId, newOnly: choice.episodes === 'new', ...(choice.keep === 'all' ? {} : {keepNewest: Number(choice.keep)}),

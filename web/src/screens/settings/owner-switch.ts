@@ -171,7 +171,7 @@ export class SettingsOwnerSwitch {
       throw error;
     } finally {operation.finish();}
   }
-  /** Change owner on a Portico Accounts server (definition area 2 rules 32 to 34): the dialog asks the server for the
+  /** Change owner on a Portico Accounts server: the dialog asks the server for the
    * approval the new owner gives with their Portico Account, so the confirm click can open it in a new tab at once.
    * Answers false when Portico Services could not make one. */
   async startChangeOwner(): Promise<boolean> {

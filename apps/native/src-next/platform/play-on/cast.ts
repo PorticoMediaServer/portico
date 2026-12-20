@@ -71,7 +71,7 @@ export class NativeCastCaller {
     try {const url = new URL(options.api.baseUrl ?? ''); if (!url.username && !url.password) logical = url.origin;} catch { /* unavailable */ }
     this.logical = logical;
     // The receiver is an HTTPS page on the sender's network: the sender's own route when it is
-    // secure, otherwise the best secure route the server lists, home first (P2-69).
+    // secure, otherwise the best secure route the server lists, home first.
     const routes = options.api.getRouteConnection?.(), memory = routes?.getMemory();
     const origin = logical ? castOrigin(routes?.getSnapshot().origin, [...(memory?.current?.document.candidates ?? []), {baseUrl: logical, class: 'manual'}], memory?.policy) ?? '' : '';
     this.origin = origin;

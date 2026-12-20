@@ -4,7 +4,7 @@ import {nextIcons} from '../../../packages/design/src/next-icons.ts';
 import {settingsStructure} from '../../../packages/client-core/src/presentation/settings-structure.ts';
 import {nativeSettingsIcon} from '../src-next/screens/settings-live/settings-icon.ts';
 
-// Owner, 13 Nov: Audio & subtitles, Appearance and This device all drew the slider glyph. Every settings page draws a glyph
+// Audio & subtitles, Appearance and This device all drew the slider glyph. Every settings page draws a glyph
 // of its own: none falls back to sliders but Appearance, which is sliders, and no two account pages share one.
 test('every settings page draws its own glyph, not the slider fallback', () => {
   const structure = settingsStructure({owner: true, platform: 'phone', capabilities: {liveTV: true}});

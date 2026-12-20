@@ -16,7 +16,7 @@ function terminalRefusal(error: unknown): boolean {
 export type NativeRemoteSourcesSnapshot = Readonly<{allowed: boolean; loading: boolean; sources: readonly RemoteSource[]; error?: unknown}>;
 
 /**
- * The owner's remote sources on the new server (definition 03, rules 7 to 14). Only the owner of this server, signed in
+ * The owner's remote sources on the new server. Only the owner of this server, signed in
  * on its main profile, is admitted (rule 7); a refusal of sign-in or permission retires the screen. Every call goes
  * through client-core's `remote-storage`; credential fields stay in the call, never in a snapshot.
  */

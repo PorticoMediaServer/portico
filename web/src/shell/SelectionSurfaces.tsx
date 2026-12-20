@@ -82,7 +82,7 @@ export function SelectionSurfaces({source}: {source: SelectionRendererSource}) {
   }, [controller, source]);
   const menu = snapshot.menu;
   const rating = menu?.member.entry && homeEntryCapabilities(menu.member.entry, {platform: 'web', playbackAvailable: true, queueAvailable: true}).rating;
-  // HM-1 (motion.html 3.10): Remove from Continue Watching leaves a note with Undo for 8 s.
+  // HM-1: Remove from Continue Watching leaves a note with Undo for 8 s.
   const [toast, setToast] = useState<ToastData | null>(null);
   const entries = menu ? titleMenuEntries(menu.groups, {rating, onSelect: id => run(source, async () => {
     const outcome = await controller.executeMenu(id);

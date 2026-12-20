@@ -1,6 +1,6 @@
 /** The landing time of a scrub in progress. The chrome holds only whether a scrub is under way;
  * the few nodes that print the time subscribe here, so a held scrub re-renders the scrubber and
- * its preview, never the whole player chrome (P2-71-PERF). */
+ * its preview, never the whole player chrome. */
 export type LandingStore = Readonly<{get: () => number | undefined; set: (seconds: number | undefined) => void; subscribe: (listener: () => void) => () => void}>;
 export function createLandingStore(): LandingStore {
   let value: number | undefined;

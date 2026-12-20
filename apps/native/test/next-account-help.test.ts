@@ -60,7 +60,7 @@ test('phone Portico Forgot password hands off directly without a native reset fo
   const host = createFabricHookHost(() => {tree = AccountEntry({onComplete: () => {}, onStageChange: (stage: string) => {stages.push(stage);}});});
   await act(() => host.mount());
   try {
-    // The first screen is the Portico Account page itself (auth.html frame 4); Forgot password? prepares on use.
+    // The first screen is the Portico Account page itself; Forgot password? prepares on use.
     assert.equal(tree.type, 'PhoneAccountSignIn'); assert.equal(tree.props.passwordEnabled, true); assert.equal(tree.props.recovery, true);
     // R-21: a link that cannot open is shown through the sign-in error state, never swallowed.
     assert.equal(tree.props.error, null);

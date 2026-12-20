@@ -5,7 +5,7 @@ import {Focusable} from '../controls/Focusable';
 import {Icon} from '../Icon';
 import {useTheme} from '../theme';
 
-/** The profile card at the top of Settings on a phone (phone-app 16): the avatar, the name, "Signed in to … as …", a chevron.
+/** The profile card at the top of Settings on a phone: the avatar, the name, "Signed in to … as …", a chevron.
  * The web kit's `SettingsProfileCard` draws the same card. */
 export function SettingsProfileCard({profile, description, onPress, testID, locked}: {profile: ProfileOption; description: string; onPress: () => void; testID?: string; locked?: boolean}) {
   const theme = useTheme();

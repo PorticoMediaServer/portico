@@ -66,7 +66,7 @@ export function TVManagementHandoff({url, onBack}: {url: string; onBack: () => v
   </View>;
 }
 
-/** During a move to Portico Accounts (P2-66): the TV never takes an old password with the remote,
+/** During a move to Portico Accounts: the TV never takes an old password with the remote,
  * so it hands the move to a phone at the server's own sign-in page, where the old sign-in or the
  * owner's move code proves the member. Afterwards they sign in here the Portico way. */
 export function TVMoveHandoff(props: Readonly<{serverName: string; url: string; onBack: () => void}>) {

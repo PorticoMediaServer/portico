@@ -618,7 +618,7 @@ export class PlaybackService {
   /** Both media deadlines count foreground time, with the same progress-based rearm. While the
    * server converts the stream neither runs out: a piece can take longer than either window to
    * make (quality is never cut for speed), and the player shows "Getting ready" until it arrives
-   * (definition 07, rule 3). A conversion that fails ends the session or fails the media request. */
+   * . A conversion that fails ends the session or fails the media request. */
   private visibleDeadline(ms: number, expire: () => void, converting?: () => boolean) {
     const visibility = this.options.pageVisibility, now = this.options.now ?? Date.now;
     let timer: ReturnType<typeof setTimeout> | undefined, off: (() => void) | undefined;

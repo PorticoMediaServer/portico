@@ -49,7 +49,7 @@ const when=(v:unknown)=>str(v,64)&&(v===''||Number.isFinite(Date.parse(v)));
 const roles=['poster','backdrop','cover','square','thumbnail','banner','logo','still','portrait'];
 function bad():never{throw Object.assign(new Error(unreadableServerResponse),{code:'invalid_metadata_repair'});}
 /*
- * The editor on the rebuilt server (definition area 4, rules 16 to 32): one title's document
+ * The editor on the rebuilt server: one title's document
  * (GET/PATCH /v1/admin/items/{id}/metadata, the edit naming the revision it was made from), its
  * pictures per role (…/artwork), its History and Undo (…/metadata/history), and its match
  * (…/matches, PUT …/match, POST …/metadata/refresh). The editor screens keep reading RepairData;

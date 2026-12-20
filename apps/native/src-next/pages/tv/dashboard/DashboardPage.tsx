@@ -29,7 +29,7 @@ export function DashboardPage({controller, ports, runtime, column, rows}: {
   const health = state.health ?? {degraded: false};
   const disk = useDiskUsage({enabled: state.admission === 'owner', context: ports.context, runtime, freeBytes: health.freeBytes, databaseBytes: health.databaseBytes});
   if (state.admission === 'denied') return null;
-  // Only the owner's header says how the server is: an administrator is sent only some alerts (console rule 4).
+  // Only the owner's header says how the server is: an administrator is sent only some alerts.
   const facts: ServerFact[] = state.health && state.admission === 'owner' ? [{id: 'state', text: t(health.degraded ? 'next.shell.health.attention' : 'next.shell.health.normal'), tone: health.degraded ? 'warning' : 'normal'}] : [];
   if (health.uptimeSeconds !== undefined) facts.push({id: 'uptime', text: t('settings.server.health.upFor', {duration: defaultI18n.duration(health.uptimeSeconds)})});
   if (health.freeBytes !== undefined) facts.push({id: 'free', text: t('settings.server.health.free', {bytes: formatBytes(health.freeBytes)})});

@@ -50,7 +50,7 @@ function blobBase64(blob:Blob):Promise<string>{
     reader.readAsDataURL(blob);
   });
 }
-/** The rebuilt server's support export is a ZIP (definition 12 rule 76): saved through the same system sheet and
+/** The rebuilt server's support export is a ZIP: saved through the same system sheet and
  * custody as the diagnostics, as portico-support-<day>.zip. At most 8 MB; the native side checks the bytes again. */
 export function supportZipSavePort(){
   const sink:unknown=NativeModules.PorticoHighlightsSave;

@@ -86,7 +86,7 @@
             <data android:path="/together/join" />
             <data android:path="/app/account-return" />
         </intent-filter>
-        <!-- O-162 shared links: web.getportico.tv/s/<serverId>/… only (not getportico.tv). -->
+        <!-- Shared links: web.getportico.tv/s/<serverId>/… only (not getportico.tv). -->
         <intent-filter android:autoVerify="true">
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.DEFAULT" />

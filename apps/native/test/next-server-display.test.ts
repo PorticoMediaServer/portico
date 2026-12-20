@@ -58,7 +58,7 @@ test('corrupt native display metadata is refused without reinterpreting it as a 
   assert.deepEqual(f.requests, []);
 });
 
-// E-mobile-36: first-run setup reads a server that requires setup, and must accept exactly
+// First-run setup reads a server that requires setup, and must accept exactly
 // that; signing in to the same server is still refused until someone has set it up.
 test('first-run setup reads a server awaiting setup; sign-in still refuses one', async () => {
   const f = fixture(); f.setupRequired(true);

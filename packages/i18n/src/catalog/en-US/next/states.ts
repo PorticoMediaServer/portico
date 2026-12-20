@@ -15,7 +15,7 @@ export const statesMessages = {
   'next.states.back': 'Back',
   'next.states.close': 'Close',
   'next.states.reload': 'Try again',
-  'next.states.reloadPage': 'Reload', // lint-glossary-allow states.html#24 last-resort page starts the app afresh
+  'next.states.reloadPage': 'Reload', // lint-glossary-allow crash-recovery page reloads the app afresh
   'next.states.reportProblem': 'Report a problem',
   'next.states.playbackInfo': 'Playback info',
   'next.states.cantReach': 'Can’t reach {server}',

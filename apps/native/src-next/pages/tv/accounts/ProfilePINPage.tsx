@@ -11,7 +11,7 @@ export type TVProfilePINFormProps = Readonly<{
   profile: ProfileOption; code: string; onCodeChange: (value: string) => void;
   busy: boolean; error?: React.ReactNode; hints?: React.ReactNode;
   onSubmit: (value: string) => void; onBack: () => void; onForgotPIN: () => void;
-  /** "Remember this profile on this device", under the boxes (auth.html frame 17). Absent when the
+  /** "Remember this profile on this device", under the boxes. Absent when the
    *  server doesn't allow remembering. */
   remember?: Readonly<{checked: boolean; onChange: (checked: boolean) => void}>;
 }>;

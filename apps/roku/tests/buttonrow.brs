@@ -1,4 +1,4 @@
-' ButtonRow focus lifecycle & hidden-state guard tests (BUG-064).
+' ButtonRow focus lifecycle & hidden-state guard tests.
 
 sub main()
     m._passed = 0

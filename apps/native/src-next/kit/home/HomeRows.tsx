@@ -62,7 +62,7 @@ export function HomeWindow({runtime, row, sectionOrder, visible, physicalIds, re
     if (!isTV) return;
     runtime.setHomeWindow(row, sectionOrder, range?.first ?? 0, range?.last ?? (row.collection ? 0 : -1), visible, physicalIds, retainedIds, range?.keys);
   }, [isTV, runtime, row, sectionOrder, visible, physicalIds, retainedIds, range]);
-  // An unmount never throws (P2-74 E-tv-30); the runtime reports a registration failure itself.
+  // An unmount never throws; the runtime reports a registration failure itself.
   useEffect(() => () => {const current = latest.current; try {runtime.setHomeWindow(current.row, current.sectionOrder, 0, -1, false);} catch { /* reported by the runtime */ }}, [runtime, rowId]);
   return children;
 }
@@ -74,7 +74,7 @@ const noPictureInPictureValue = () => '';
 
 export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, visible, preferred, cardType, current}: {
   runtime: NativeShellRuntime; row: HomeRow; entry: ContentEntry; rank?: number; context: LayoutItemContext; width: number; rowIndex: number; visible: boolean; preferred: boolean; current: () => boolean;
-  /** The medium window's card type (foldable.html 7, tablet.html 2), from the form that draws it. */
+  /** The medium window's card type (foldable.html 7), from the form that draws it. */
   cardType?: Readonly<{title: TextStyle; caption: TextStyle; titleMargin: number}>;
 }) {
   const theme = useTheme(), anchor = useRef<View>(null), target = homePlayTarget(row, entry);

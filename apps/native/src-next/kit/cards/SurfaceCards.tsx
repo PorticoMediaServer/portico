@@ -58,8 +58,8 @@ export function LiveCard(props: LiveCardProps) {
         </View>
       </View>
     </ArtFrame>
-    {/* The line under the card: a recorded show's "6 recordings  2 unwatched" (desktop-live live-recorded). On now cards keep
-        their caption inside the tile (mock.html home). */}
+    {/* The line under the card: a recorded show's "6 recordings 2 unwatched" (desktop-live live-recorded). On now cards keep
+ their caption inside the tile. */}
     {!!props.under?.length && <View style={{marginTop: t.isTV ? 12 : 8}}><Parts parts={props.under} /></View>}</>}
   </CardFrame>;
 }

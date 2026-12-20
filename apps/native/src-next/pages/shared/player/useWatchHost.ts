@@ -216,7 +216,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   const panelOpen = guideOpen || expanded && sameFence(state.fence, fence) && !!state.panel;
   const [lossNotice, setLossNotice] = useState<{key: string; value: NativeWatchNotice}>();
   const [waitingBottomInset, setWaitingBottomInset] = useState(0);
-  // A phone turns only while the video player is open (Justin, 21 Nov 2026).
+  // A phone turns only while the video player is open.
   useEffect(() => {
     if (isTV) return;
     nativePlayerOpen(expanded);

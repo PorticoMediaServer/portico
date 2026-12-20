@@ -83,8 +83,8 @@ test('a re-planned presentation replaces the old one in place: same session, sam
   service.leave();
 });
 
-// W1 F2 (16 Nov walk): the HDR10 film's first converted piece took 15 to 23 s on the demo box; the
-// 15 s seek window paused the start and the player unloaded it. Definition 07 rule 3.
+// The HDR10 film's first converted piece took 15 to 23 s on the demo box; the
+// 15 s seek window paused the start and the player unloaded it..
 test('a start the server is converting waits through both windows and begins by itself when its piece arrives', async t => {
   t.mock.timers.enable({apis: ['setTimeout', 'Date']});
   const service = setup({startupTimeoutMs: 40, seekTimeoutMs: 30}, true);

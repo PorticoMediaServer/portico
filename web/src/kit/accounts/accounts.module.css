@@ -1,18 +1,18 @@
-/* Exact public/auth geometry from auth.html 4, 4b, 13 and 14 (812dacac).
-   Browser chrome belongs to the browser and is excluded from content comparisons. */
-/* auth.html 2w (Justin, 1 Nov): desktop auth pages sit in a centred frame at most 1440 px wide, the
-   column inset 64 px up to a 1280 px window and growing a tenth of every extra pixel to 112 px. The
-   wordmark, the column and Terms and Privacy share this edge; right-hand elements mirror it. Phone
-   layouts set their own edges below; under 1280 px nothing moves.
-   Declared on the root so a sibling of the stage (setup's steps) shares it; the percentages resolve
-   against each user's own containing block, the full-width stage or setup host. */
+/* Exact public/auth geometry from b, 13 and 14 (812dacac).
+ Browser chrome belongs to the browser and is excluded from content comparisons. */
+/* w: desktop auth pages sit in a centred frame at most 1440 px wide, the
+ column inset 64 px up to a 1280 px window and growing a tenth of every extra pixel to 112 px. The
+ wordmark, the column and Terms and Privacy share this edge; right-hand elements mirror it. Phone
+ layouts set their own edges below; under 1280 px nothing moves.
+ Declared on the root so a sibling of the stage (setup's steps) shares it; the percentages resolve
+ against each user's own containing block, the full-width stage or setup host. */
 :global(:root) { --auth-left: calc(max(0px, (100% - 1440px) / 2) + clamp(64px, calc(64px + (100% - 1440px) * .1), 112px)); }
 .stage[data-layout="state"] { --state-left: var(--auth-left); }
-/* auth.html 2w: the column's content grows with the window, one shared factor: 1 up to 1280 px,
-   rising in even 32 px steps to 1.25 from 1920 px (1.0625 at 1440). Zoom scales the content's own
-   type, spacing, controls and hit targets crisply; each column width above multiplies by it, so the
-   column widens with its content. The wordmark and Terms/Privacy stay as they are, on the same edge.
-   Phone and tablet widths never reach a step. */
+/* w: the column's content grows with the window, one shared factor: 1 up to 1280 px,
+ rising in even 32 px steps to 1.25 from 1920 px (1.0625 at 1440). Zoom scales the content's own
+ type, spacing, controls and hit targets crisply; each column width above multiplies by it, so the
+ column widens with its content. The wordmark and Terms/Privacy stay as they are, on the same edge.
+ Phone and tablet widths never reach a step. */
 :global(:root) { --auth-zoom: 1; }
 @media (min-width: 1312px) { :global(:root) { --auth-zoom: 1.0125; } }
 @media (min-width: 1344px) { :global(:root) { --auth-zoom: 1.025; } }
@@ -87,8 +87,8 @@
 .error > svg { flex: none; margin-top: 1px; color: var(--color-danger); }
 .error.wait { background: rgba(232,188,106,.1); box-shadow: inset 0 0 0 1px rgba(232,188,106,.3); }
 .error.wait > svg { color: var(--color-amber); }
-/* A full-page state (states.html) on the auth stage: the state layout fills the window and places
-   its own column, so the stage's form column steps aside. */
+/* A full-page state on the auth stage: the state layout fills the window and places
+ its own column, so the stage's form column steps aside. */
 .stage[data-layout="state"] .content { display: block; width: auto; height: 100vh; height: 100svh; min-height: 560px; margin: 0; padding: 0; }
 .stage[data-layout="center"] .content { align-items: center; text-align: center; margin: 0; width: 100%; }
 .loadingCard { width: 480px; max-width: 100%; padding: 44px 24px; text-align: center; border-radius: 20px; background: rgba(13,27,37,.86); backdrop-filter: blur(26px) saturate(1.2); box-shadow: inset 0 0 0 1px rgba(237,245,250,.1), 0 40px 80px -28px rgba(0,0,0,.9); }
@@ -98,8 +98,8 @@
 @media (prefers-reduced-motion: reduce) { .loadingSpinner { animation: none; } }
 :global([data-reduce-motion='true']) .loadingSpinner { animation: none; }
 @media (prefers-reduced-transparency: reduce) { .loadingCard { background: var(--color-raised-soft); backdrop-filter: none; } }
-/* The picker heading is left-aligned over centred faces (auth.html 13 `.who h1`: text-align
-   start inside a centred flex column), not the centred PIN copy of the same stage. */
+/* The picker heading is left-aligned over centred faces (text-align
+ start inside a centred flex column), not the centred PIN copy of the same stage. */
 .pickerTitle { position: relative; font-size: 64px !important; line-height: normal !important; margin: 0 0 56px !important; text-align: start; }
 .pin { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .desktopFace > span { font-size: 58px; }

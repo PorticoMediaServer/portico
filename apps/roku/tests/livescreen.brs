@@ -1,4 +1,4 @@
-' LiveScreen time-header geometry & Now pill re-entry regression tests (BUG-034).
+' LiveScreen time-header geometry & Now pill re-entry regression tests.
 
 sub main()
     m._passed = 0

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-// MOB-055 (P2-42): an owner's Reading selection opens the shared bulk editor over exactly
+// MOB-055: an owner's Reading selection opens the shared bulk editor over exactly
 // the selected publications of one kind; members never get Edit details.
 async function fixture(role: 'owner' | 'member') {
   const route = {kind: 'shell', destination: {kind: 'read'}}, authority = {serverId: 'server', accountId: 'a', profileId: 'p', epoch: 'e', viewerFence: 'f'};

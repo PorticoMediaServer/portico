@@ -9,7 +9,7 @@ import {expiryChoices, inviteChoicesOf, ratingChoices, streamChoices} from './pe
 const t = defaultI18n.t;
 const spec = 'next.settingsSpec.server.people.panels.invite.';
 
-/** An invitation carries away from home, tokens and highest rating (owner ruling A16). Streams at once are the owner's
+/** An invitation carries away from home, tokens and highest rating. Streams at once are the owner's
  * stream limits and a named Portico Account is not kept on an invitation, so those two rows stay out. */
 const notOnInvitation = false;
 

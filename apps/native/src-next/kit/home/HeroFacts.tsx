@@ -39,7 +39,7 @@ export function HomeHeroReason({parts, flush = false}: {parts: readonly FactPart
 }
 
 /** The display context stays canonical; continuation timing is a separate genuine projection. */
-/** The hero's facts at a size of its own (tablet.html 2, desktop: 14 or 15 over 1.4), from the form that draws it. */
+/** The hero's facts at a size of its own (desktop: 14 or 15 over 1.4), from the form that draws it. */
 export type HomeHeroFactsSize = Readonly<{text: TextStyle; columnGap: number; rowGap: number}>;
 
 export function HomeHeroFacts({facts, continuation, centered, size}: {facts: readonly FactPart[]; continuation?: CardTextModel; centered?: boolean; size?: HomeHeroFactsSize}) {

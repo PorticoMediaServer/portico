@@ -1,4 +1,4 @@
-// The Change owner dialog (area 2 rules 32, 33): the owner's password, their two-step code when their account uses one,
+// The Change owner dialog: the owner's password, their two-step code when their account uses one,
 // the account that becomes owner (a member or an administrator) and what the owner becomes.
 import test from 'node:test';
 import assert from 'node:assert/strict';

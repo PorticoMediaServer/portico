@@ -58,7 +58,7 @@ sub init()
     setType(m.codeNote, "body", c.danger)
     setType(m.top.findNode("factorTitle"), "pageTitle", c.text)
     setType(m.top.findNode("factorBody"), "lede", c.textSecondary)
-    ' the steps (auth.html .tvl .lede): 26 px, the names to look for in bold and brighter
+    ' the steps (tvl.lede): 26 px, the names to look for in bold and brighter
     how = m.top.findNode("how")
     body = typeRoles().authBody
     how.lineSpacing = body[2] - body[1] * 1.25

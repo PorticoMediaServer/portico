@@ -30,7 +30,7 @@ const f = (name: FrameName) => formatMessage(framesFixtureMessages[`next.frames.
 const p = (name: PlayerName) => formatMessage(playerFixtureMessages[`next.player.fixture.${name}`]);
 const none = () => {};
 const fact = (text: string): FactPart[] => text.split(' · ').map((part, index) => ({id: index === 0 ? 'year' : `fact-${index}`, text: part, role: index === 0 ? 'identity' : 'context'}));
-const reference = (path: string) => new URL(`assets/${path}`, 'http://100.120.50.24:8787/').href;
+const reference = (path: string) => new URL(`assets/${path}`, 'http://127.0.0.1:8787/').href;
 
 function useQuery(query: string) {
   const [on, setOn] = useState(() => window.matchMedia(query).matches);
@@ -142,7 +142,7 @@ const episodeList: PlayerEpisodeList = {seasonId: 's1', seasons: [{id: 's1', num
   rows: ([f('episode1'), f('episode2'), f('episode3'), p('episode4')]).map((title, index) => ({itemId: `episode${index + 1}`, title, number: index + 1, stillUrl: index === 3 ? 'pool/tv/the-last-of-us--bd.jpg' : 'bd-tlou.jpg',
     overview: f('tlouSynopsis'), airDate: ['2023-01-15', '2023-01-22', '2023-01-29', '2023-02-05'][index], durationSeconds: [4860, 3180, 4560, 2760][index],
     progressSeconds: index === 1 ? 842 : undefined, watched: index === 0, playing: index === 1, next: index === 2}))};
-/** Episodes per form (owner ruling 5): the drawer across the bottom on the web (desktop-player f6), over the whole
+/** Episodes per form: the drawer across the bottom on the web (desktop-player f6), over the whole
  * window on a phone on its side; upright, Episodes is the watch page's own tab under the picture (phone-player 4). */
 function PlayerEpisodesCase() {
   const art = useReferenceArtwork(), upright = usePhone(), sideways = useSideways(), anchor = useRef<HTMLButtonElement>(null);

@@ -1,6 +1,6 @@
 import type {LiveScreenSearch} from './route-search';
 
-/** phone-app 12: Recordings is a sub-page of Live TV. Entering it pushes one history entry, marked as ours, so the
+/** Recordings is a sub-page of Live TV. Entering it pushes one history entry, marked as ours, so the
  * phone's system or swipe Back and the bar's "‹ Live TV" both return to the guide; switching views inside it
  * replaces that entry. Opened directly (a link, a reload), leaving replaces it with the guide. */
 export type RecordingsView = 'upcoming' | 'recorded' | 'rules' | 'history' | 'storage';

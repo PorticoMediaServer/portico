@@ -118,7 +118,7 @@ export type NativeRouteAdmission = (route: NativeShellRoute, origin: ShellDestin
 export type NativeTabStack = Readonly<{tab: string; presentations: readonly NativeRoutePresentation[]}>;
 export type NativeTabStacks = Readonly<{active: string; stacks: readonly NativeTabStack[]}>;
 export type NativeShellNavigationOptions = Readonly<{
-  /** motion.html 2.11: each tab keeps its own stack (touch). Off, history is one
+  /** Each tab keeps its own stack (touch). Off, history is one
    * linear list, which television's rail ladder relies on. */
   tabStacks?: boolean;
 }>;

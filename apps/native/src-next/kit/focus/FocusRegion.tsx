@@ -132,7 +132,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   } else if (!enabled || entryPolicy !== 'entry' || !ownsFocus) {
     nativeGuideLive.current = true;
   }
-  // UX-25: on tvOS Fabric (`RCTViewComponentView.mm`), leaving `autoFocus` active on an `entryPolicy="entry"` guide
+  // On tvOS Fabric (`RCTViewComponentView.mm`), leaving `autoFocus` active on an `entryPolicy="entry"` guide
   // causes `setDestinations([])` on focus entry to set `preferredFocusEnvironments = @[self]` instead of calling
   // `[self removeFocusGuide]`, jumping focus to the top-most subview (`Search`) when the rail expands.
   // However, dropping `destinations` and `autoFocus` together in the same commit flips `isTVSelectable` to `false`
@@ -147,7 +147,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   // On tvOS, `host.setDestinations([])` MUST run during `clearingEntryGuide` even when `handle` was
   // previously `null`, because `updateProps` sets `_autoFocus = NO` without calling `[self handleFocusGuide]`;
   // skipping the clear would leave `self.focusGuide != nil` after `isTVSelectable` drops to `false`,
-  // freezing all D-pad traversal inside the region (BUG-063).
+  // freezing all D-pad traversal inside the region.
   const clearingEntryGuide = isTV && Platform?.OS === 'ios' && enabled && entryPolicy === 'entry' && ownsFocus && nativeGuideLive.current;
   const autoFocus = !(entryPolicy === 'entry' && (ownsFocus || !!liveDestinations));
   const guideDestinations = liveDestinations ?? (clearingEntryGuide ? (lastLiveDestinations.current ?? emptyDestinations) : undefined);

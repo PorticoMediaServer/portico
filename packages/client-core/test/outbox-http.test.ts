@@ -61,7 +61,7 @@ test('a place the reader saves through the outbox is sent with one content type'
   } finally { reading.dispose(); outbox.dispose(); }
 });
 
-// Area 6 rule 43: a title added to a playlist while the server is out of reach is kept and sent later,
+// A title added to a playlist while the server is out of reach is kept and sent later,
 // with the caller's own idempotency key, so a second send never adds it twice.
 test('a title added to a playlist with no server is kept and sent when it is back', async () => {
   const kept = new Map<string, OutboxEntry>();

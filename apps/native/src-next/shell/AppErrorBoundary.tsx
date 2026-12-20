@@ -38,7 +38,7 @@ export class AppErrorBoundary extends React.Component<{children: React.ReactNode
     // Reuse the bounded, allowlisted receipt: numeric bundle coordinates only,
     // without exception text, component names, URLs or account/session data.
     homeActionDiagnostics.error('app-render', error, info.componentStack);
-    // Policy (P2-74 E-tv-21): an expected cancellation that reaches here remounts the tree quietly
+    // Policy: an expected cancellation that reaches here remounts the tree quietly
     // instead of showing the crash page; a repeating one within the window still shows it.
     if (isExpectedCancellation(error)) {
       // A quiet remount is still a full tear-down: always leave a local line naming where it came from.

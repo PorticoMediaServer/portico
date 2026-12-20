@@ -16,7 +16,7 @@ const wire = [
 ];
 const rows = (): BookChapter[] => wire.map(({startMs, endMs, ...row}) => ({...row, startSeconds: startMs / 1000, endSeconds: endMs / 1000}));
 
-// W1 F4 (16 Nov walk): the rebuilt server has no chapters route; a book's chapters are in its item read.
+// The rebuilt server has no chapters route; a book's chapters are in its item read.
 test('a book\'s chapters come from its item read: its chapter marks, else its parts on the book\'s clock', async () => {
   const asked: string[] = [];
   const marked = {id: 'book', kind: 'audiobook', durationMs: 1_500_000, versions: [{id: 'med_a', durationMs: 1_500_000, parts: [{durationMs: 1_500_000}],

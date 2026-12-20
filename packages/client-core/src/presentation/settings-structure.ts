@@ -4,7 +4,7 @@ import type {PreferencePatch, PreferenceValue} from '../preferences.ts';
 import type {ServerFormId} from '../server-admin/server-forms.ts';
 
 /**
- * The one Settings screen, authored (Justin, 2 Oct 2026). Personal and server settings are one
+ * The one Settings screen, authored. Personal and server settings are one
  * destination: pages listed under two headings, **Account** (personal) and **Server** (owners).
  *
  * The preference registry and the server's capabilities are vocabulary, not layout. This file is
@@ -495,7 +495,7 @@ const accountPages: readonly AuthoredPage[] = [
     id: 'region', title: 'settings.page.region', icon: 'globe', sections: [
       {id: 'region', rows: [
         pref('region.locale', 'settings.row.language', {type: 'locale'}, {help: 'next.settingsSpec.account.language.groups.0.rows.0.help'}),
-        // No time zone: every client shows times in the device's own zone (Justin, 5 Oct 2026).
+        // No time zone: every client shows times in the device's own zone.
         pref('region.hourCycle', 'pref.label.region.hourCycle', {type: 'choice', choices: (['auto', 'h12', 'h23'] as const).map(value => ({value, label: `pref.value.region.hourCycle.${value}` as MessageId}))}),
       ]},
       // ST-4: the spec's four format rows; the native runtime already builds dates, numbers, the
@@ -541,7 +541,7 @@ const accountPages: readonly AuthoredPage[] = [
         rows: [custom('servers', 'settings.section.servers')]},
       // account-device.json: About Portico is the last group of This device, not a page of its own.
       // Frames 11 and 12's advanced Connection group. Status is the route in use: secure from its
-      // scheme, at home from the server's own answer (`ConnectionDocument.remote`, P2-69). It sits
+      // scheme, at home from the server's own answer (`ConnectionDocument.remote`). It sits
       // before About so the Player section inserted ahead of it leaves About as the last group.
       // Insecure connections is Plex's "Allow insecure connections" (Never / On my network / Always).
       {id: 'deviceConnection', title: 'next.settingsSpec.account.device.advanced.groups.4.title', advanced: true, platforms: ['tv', 'phone'], rows: [
@@ -563,7 +563,7 @@ const accountPages: readonly AuthoredPage[] = [
 // A dozen pages in place of the console's fifteen sections; each duplicated concept has one home.
 // Status is at the top of a page and settings below it. Plain settings are `server-setting`
 // rows, written once for the web and the iPhone app; the rest are panels each client draws.
-// Phones and tablets have the owner's administration as on the web (Justin, 14 Oct 2026);
+// Phones and tablets have the owner's administration as on the web;
 // television shows the read-only Dashboard only (who is watching, alerts, health).
 // An administrator sees the sections marked `administrators`: what the server lets that tier do
 // (who is watching and their transport, people below them, invitations, devices, logs).
@@ -632,7 +632,7 @@ const serverPages: readonly AuthoredPage[] = [
       {id: 'recordingDefaults', tab: 'recording', title: 'web.dvrSettings.defaults', rows: [
         setting('recording', 'prePaddingMs', 'web.dvr.startEarly', {type: 'number', min: 0, max: 30, unit: 'settings.unit.minutes', scale: 60000}, {help: 'web.dvrSettings.startEarlyHelp'}),
         setting('recording', 'postPaddingMs', 'web.dvrSettings.finishLate', {type: 'number', min: 0, max: 120, unit: 'settings.unit.minutes', scale: 60000}, {help: 'web.dvrSettings.finishLateHelp'}),
-        // Justin (15 Oct): live viewing keeps its tuner unless the owner says otherwise.
+        // Live viewing keeps its tuner unless the owner says otherwise.
         setting('recording', 'liveTunerConflict', 'server.live.tunerConflict', {type: 'choice', choices: [{value: 'keep-watching', label: 'server.live.tunerConflict.keep'}, {value: 'stop-watching', label: 'server.live.tunerConflict.stop'}]}, {help: 'server.live.tunerConflictHelp'}),
         setting('recording', 'keepPolicy.mode', 'web.dvr.keepLabel', {type: 'choice', choices: [{value: 'keep-all', label: 'web.logs.everything'}, {value: 'keep-count', label: 'web.dvrSettings.keepNewest'}, {value: 'keep-days', label: 'web.dvrSettings.keepDays'}]}),
         setting('recording', 'keepPolicy.keepCount', 'web.dvrSettings.howMany', {type: 'number', min: 1, max: 1000}, {when: {key: 'keepPolicy.mode', equals: 'keep-count'}}),
@@ -704,7 +704,7 @@ const serverPages: readonly AuthoredPage[] = [
   ]},
   {id: 'remote', title: 'settings.server.remote', icon: 'network', sections: [
     panel('status', 'server.remoteStatus'),
-    // Secure connection (Justin, 15 Oct): status, what it does, on/off and the owner's own
+    // Secure connection: status, what it does, on/off and the owner's own
     // certificate, in plain words. With a Portico Account it is on from the start; without one
     // the status line says how to turn it on. The switch appears once there is a connection to
     // switch (`claimed`, derived by the certificate form).

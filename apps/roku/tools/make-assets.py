@@ -249,7 +249,7 @@ def shade(w, h, stops, horizontal=False):
 
 
 def face_shade(size=216):
-    """The light and shade over a profile's round face (auth.html .face: a 140-degree gradient from
+    """The light and shade over a profile's round face (a 140-degree gradient from
     the colour mixed with 18% white, through the colour at 55%, to 60% colour and 40% ink), as a
     layer over the tinted disc, so one picture serves every face colour."""
     s, ctx = surface(size, size)

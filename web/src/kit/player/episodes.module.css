@@ -62,8 +62,8 @@
 :global([data-reduce-motion='true']) .still { transition: none; }
 :global([data-reduce-motion='true']) .ep:hover .still, :global([data-reduce-motion='true']) .ep:focus-visible .still { transform: none; }
 
-/* motion.html 3.7-3.9: the panel arrives with a fade and a 24px rise over standard 180 (out);
-   reduced motion keeps the fade. Its exit is the owner's PanelPresence (kit/overlays): leave in 120, `in`. */
+/* -3.9: the panel arrives with a fade and a 24px rise over standard 180 (out);
+ reduced motion keeps the fade. Its exit is the owner's PanelPresence (kit/overlays): leave in 120, `in`. */
 .drawer { animation: drawer-arrive var(--motion-standard) var(--ease-out) both; }
 @keyframes drawer-arrive { from { opacity: 0; transform: translateY(24px); } }
 @media (prefers-reduced-motion: reduce) { .drawer { animation: drawer-arrive-fade var(--motion-reduced) linear both; } }

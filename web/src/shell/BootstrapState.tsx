@@ -19,7 +19,7 @@ const Context = createContext<BootstrapState | undefined>(undefined);
 export function ShellBootstrapState({value, children}: {value: BootstrapState | undefined; children: ReactNode}) { return <Context.Provider value={value}>{children}<BootProgress snapshot={value?.snapshot}/></Context.Provider>; }
 export const useShellBootstrapState = () => useContext(Context);
 function isPublicBootstrapPath(path: string): boolean {
-  // A link to a server this account can't open says so (O-161) with no server selected; it needs none.
+  // A link to a server this account can't open says so with no server selected; it needs none.
   return ['/setup', '/sign-in', '/profiles', '/servers', '/account', '/link-unavailable'].includes(path)
     || path.startsWith('/dev/')
     || isAccountEntryPath(path);

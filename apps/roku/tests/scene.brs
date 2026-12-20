@@ -317,7 +317,7 @@ sub main()
     onSystemCaps({data: {ok: true, data: {capabilities: ["scrub-previews"]}}, node: {ctx: {epoch: curEpoch}}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
     check("stale onSystemCaps from prior server epoch is ignored", m.global.serverCaps.loaded = false and m.global.serverCaps.list.count() = 0)
 
-    ' BUG-002: switching from an Owner primary profile to a Kids non-primary profile clears m.role and re-enters Home
+    ' Switching from an Owner primary profile to a Kids non-primary profile clears m.role and re-enters Home
     m.entered = true
     m.role = "owner"
     m.screens = makeScreens()
@@ -333,7 +333,7 @@ sub main()
     onMe({data: {ok: true, data: {role: "owner", account: {role: "owner"}, profile: {id: "p_main", name: "Main", color: "blue", isPrimary: true}, rememberProfiles: true}}, getData: function() as object : return m.data : end function})
     check("switching back to primary Owner profile restores owner role", m.role = "owner" and m.entered = true)
 
-    ' BUG-074(a): Offline profile menu falls back to "Profile" title and exposes "Switch server" -> opens SettingsScreen on servers page
+    ' Offline profile menu falls back to "Profile" title and exposes "Switch server" -> opens SettingsScreen on servers page
     m.rail.profileName = ""
     m.screens = makeScreens()
     m.sheet = {visible: false, active: false, model: invalid, hasField: function(f as string) as boolean : return false : end function}

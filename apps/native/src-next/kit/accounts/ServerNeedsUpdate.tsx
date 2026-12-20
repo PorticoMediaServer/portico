@@ -4,7 +4,7 @@ import {defaultI18n} from '../../../../../packages/i18n/src';
 import {StateLayout} from '../states/StateLayout';
 import type {NegotiationRefusal} from '../../platform/negotiation';
 
-/** O-159's named refusal, shown before sign-in: the server needs an update (pre-release, or no
+/** Named refusal shown before sign-in: the server needs an update (pre-release, or no
  * API major in common because it is older), or this app does (the server only speaks newer). */
 export function ServerNeedsUpdate({refusal, onBack, backLabel, testID = 'accounts-server-needs-update'}: {refusal: NegotiationRefusal; onBack: () => void; backLabel?: string; testID?: string}) {
   const t = defaultI18n.t, server = refusal.serverName ?? '';

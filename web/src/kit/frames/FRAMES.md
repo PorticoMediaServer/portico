@@ -1,7 +1,6 @@
 # Screen frames (web)
 
-The brief for building a screen. The rules are in the design package (`design/ui-v1`: `system-rules.html`,
-`system-frames.html`, `notes/system-rules.md`); their numbers are data in `packages/design/src/frames.ts`; the
+The brief for building a screen. The design rules are encoded as data in `packages/design/src/frames.ts`, and the
 frames here apply them through the `--frame-*` tokens in `kit/tokens.css`. The native apps have the same frames
 with the same names in `apps/native/src-next/kit/frames`.
 
@@ -167,7 +166,7 @@ For Stage 2, so two drawings are not inherited:
 
 Changed in the final round before the owner's review (r6):
 
-- `PlayerLive` upright (owner, 18 Nov): when its box is a short strip (a container query on its own height, so the live screen's full-window form is untouched until Stage 2 puts it in a strip), Guide, Record and More are icons in the top row, the transport with channel down and up is in the middle of the picture, and the time, how far behind live, Go to live and the options are along the bottom. The channel and programme are named on the page under the strip.
+- `PlayerLive` upright: when its box is a short strip (a container query on its own height, so the live screen's full-window form is untouched until put in a strip), Guide, Record and More are icons in the top row, the transport with channel down and up is in the middle of the picture, and the time, how far behind live, Go to live and the options are along the bottom. The channel and programme are named on the page under the strip.
 - `AudioPlayerFrame`: the artwork, title, scrubber and transport are one group; from 1024 the group is centred in the height.
 - The transport hides while the scrubber is held on a phone on its side too. A phone-width toast's message wraps and is never cut.
 - The gallery's sign-in case sits on the window's backdrop like every other page.
@@ -294,18 +293,18 @@ the `stack` cover, the kit's `CoverStack`; a book's first lines are `opening`); 
 (`EpisodeDetailsLayout`, `EpisodeBody`) still draw their own tables and people; `AboutTable`, `CastRow` and
 `EpisodeNeighbour` are their kit forms (`EpisodeNeighbour` is already the show page's).
 
-## Decided by the owner (Justin, 18 Nov)
+## Layout and interaction conventions
 
 - **Skip intro on an upright phone** sits in the picture's bottom row between the time and the options. It never covers the transport and is hidden while a panel or Up next is open.
 - **Scrubbing on a phone:** the transport hides while the scrubber is held, and the knob follows the previewed time.
 - **Live TV on an upright phone:** Guide, Record and More are icons in the top row; channel down and up sit either side of the transport; the time, how far behind live, Go to live and quality are in the bottom row.
-- **TV playback options open in place** under their headings, as the TV mock-up and today's TV app do. This is a requirement on the shared panel: it is built into `PlayerPanelGroup` when the TV player moves onto it in Stage 2. Until then the gallery's TV panel shows one list at a time.
+- **TV playback options open in place** under their headings inside `PlayerPanelGroup`.
 - **Episodes panel:** a drawer on the web, a column on a tablet. Both stay.
-- **Tablet title page:** the hero layout, the same as the web and a phone. tablet.html frame 7's header-bar layout is not used.
+- **Tablet title page:** uses the hero layout, the same as the web and a phone (not a header-bar layout).
 - **Button labels are never shrunk and never cut.** Buttons are sized so standard labels fit on every form; a long translation makes the button wider or takes a second line. An ellipsis on a button label is a fault. In the native kit: no label is shrunk to fit, and every labelled `Button` lets its label take a second line, its height being a minimum.
-- Also settled: the Watch Together pill comes in Stage 2; phone transport is 76 / 76 / 58; TV player type takes the nearest roles; Start over is a button on a tablet; the synopsis is two lines; both missing-art looks stay; the tablet gutter is 28; web Settings is a full page at phone width; the audio queue uses the kit's song row; web cards carry their second line; the native backdrop comes in Stage 2.
+- Additional invariants: phone transport is 76 / 76 / 58; TV player type takes the nearest roles; Start over is a button on a tablet; the synopsis is two lines; both missing-art looks stay; the tablet gutter is 28; web Settings is a full page at phone width; the audio queue uses the kit's song row; web cards carry their second line.
 
-## The backdrop (owner, 17 and 18 Nov; R10)
+## The backdrop (R10)
 
 ONE backdrop everywhere: `body` draws it (`kit/backdrop.css`) and nothing else does. A frame, a screen and a page draw
 no backdrop and no page colour. A sheet, menu or dialog is a plain kit surface. A full-window cover that must hide the
@@ -459,19 +458,19 @@ Rules this round (frames.ts `player` and `audio` blocks):
 - **SC-10: beside an open panel the bar drops its spare parts** (`PlayerBeside`; a `PlayerPill` or `PlayerControl`
   marked `spare`, the speed pill on a tablet), so nothing overlaps.
 - **The button whose panel is open shows it** (`open`): a raised disc with a dot (a control), the raised fill (a pill).
-- **TV playback options open in place under their headings** (owner ruling 4): `PlayerPanelGroup heading` (the list's
-  name and its current value in the accent; its rows follow while open). A tablet beside the picture does the same
-  (tablet-play 2b); a phone and the upright form drill in. Subtitles carry Timing and Search for subtitles (with the
+- **TV playback options open in place under their headings:** `PlayerPanelGroup heading` (the list's
+  name and its current value in the accent; its rows follow while open). A tablet beside the picture does the same;
+  a phone and the upright form drill in. Subtitles carry Timing and Search for subtitles (with the
   reason it cannot search); quality says two lines; More holds Subtitle style, Chapters and Playback info.
 - **The audio player's wide forms are their own layout** (R7): a column as wide as the cover (title with the heart and
   More, the album after the artist, the scrubber with its times at its ends, a compact transport, volume on the web or
   the pill row on an upright tablet) beside a raised queue panel; the device at the top right beside More. The
   audiobook puts its cover beside its title (Unabridged badge, "Read by"), a chapter line, a book-long scrubber and
-  Speed and Sleep timer as rows of choices. TV puts the regions at final3-tv-12's places (96 title, the queue to the
-  safe edge, titles never cut: a title takes its second line). **The frame draws no backdrop**: the audio player's
+  Speed and Sleep timer as rows of choices. TV places the regions with a 96 title and the queue to the
+  safe edge, with titles never cut (a title takes its second line). **The frame draws no backdrop**: the audio player's
   layer is the glow from the artwork (`Layer kind="audio"`; the gallery stands in for that host).
 
-Audio frame inputs for the screen move (lead, 19 Nov): `cover` (the screen's own view in the artwork's box, the shared
+Audio frame inputs: `cover` (the screen's own view in the artwork's box, the shared
 element the dock's morph paints into), `signal` (the music signal line under the words), and `data-group` 0/1/2 on the words,
 the scrubber + transport + volume, and the panel, the three groups the open motion fades in turn. The favourite's failure
 banner and the equaliser are `panel` content.
@@ -492,7 +491,7 @@ Still in the screens, with why (part 2 moved the rest, below): the web's Live TV
 own chrome rather than this frame.
 
 **Part 2 (18 Nov): the player's missing cases.**
-- **Episodes as each form draws it (owner ruling 5):** the drawer across the bottom (`PlayerEpisodes`, desktop-player f6:
+- **Episodes as each form draws it:** the drawer across the bottom (`PlayerEpisodes`:
   the season as the kit toolbar `Chip`, Close as the player's glass disc, the air date after the number); on a phone on
   its side (any window 500 or less high) the drawer takes the whole window so a row of cards fits; upright, Episodes is
   the watch page's own tab under the picture (phone-player 4), so the case is that page. The Chapters drawer shares the

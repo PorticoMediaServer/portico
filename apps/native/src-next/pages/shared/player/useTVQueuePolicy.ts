@@ -24,7 +24,7 @@ export function useTVQueuePolicy({fence, queue, policy, reportError, testID}: {
   }, [key]);
   const canApply = !!queue && !!policy?.canApply(fence);
   const queueId = queue?.queue.id;
-  // BUG-062: once queue policy has been admitted for this queue run, keep Shuffle and Repeat mounted
+  // Once queue policy has been admitted for this queue run, keep Shuffle and Repeat mounted
   // (disabled + focusableWhenDisabled) during transient track handovers so they never vanish or drop focus.
   const admittedQueue = useRef<string | undefined>(undefined);
   if (canApply && queueId) admittedQueue.current = queueId;

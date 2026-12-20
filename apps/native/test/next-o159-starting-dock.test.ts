@@ -12,7 +12,7 @@ import {listeningCoverFixture, screenModule} from './helpers/screen-harness.mjs'
 
 const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 
-// O-159 starting dock: drawn only until the real dock exists, Stop only, focus on Stop on TV,
+// Starting dock: drawn only until the real dock exists, Stop only, focus on Stop on TV,
 // and StartTimedOut offers Try again with preferredFocus when the start deadline expires.
 
 test('O-159 StartingDock: spinner + Stop only (no Play/Pause/progress/scrub) and TV preferredFocus on Stop', async () => {

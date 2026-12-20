@@ -39,7 +39,7 @@ export function activityPanelView(snapshot: ActivitySummarySnapshot, serverName:
 
 export function activityView(document: OwnerActivitySummary, _time: TimeEnvironment, actions: ActivityActions): ActivityPanelView {
   const {t} = defaultI18n;
-  // The server sends only its major alerts and update_available, most urgent first (console rule 4).
+  // The server sends only its major alerts and update_available, most urgent first.
   const major = document.alerts.find(alert => alert.major), update = document.alerts.find(alert => alert.code === 'update_available' && !!alert.params.latest);
   const majorIssue = activityMajorIssue(major, t, actions.openIssue, actions.onDashboard);
   const streams = document.streams, shown = streams.items;

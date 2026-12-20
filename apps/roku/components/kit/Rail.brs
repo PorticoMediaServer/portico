@@ -1,4 +1,4 @@
-' Left Rail (UX-4): one unified single-scroll list.
+' Left Rail: one unified single-scroll list.
 ' Order: Search -> Home -> Saved, then [Libraries + Live TV] as peer libraries, then Settings -> Profile.
 sub init()
     c = colours()
@@ -88,7 +88,7 @@ function makeRow(parent as object, y as integer, entry as object) as object
     return {id: entry.id, node: row, bar: bar, icon: row.getChild(1), face: face, initial: initial, fallback: fallback, label: label, y: y, h: 72}
 end function
 
-' Canonical UX-4 grouping: Search -> Home -> Saved at top, [Libraries + Live TV] as peers in the middle.
+' Canonical grouping: Search -> Home -> Saved at top, [Libraries + Live TV] as peers in the middle.
 function orderRailEntries(entries as dynamic) as object
     if entries = invalid then entries = []
     byTop = {}

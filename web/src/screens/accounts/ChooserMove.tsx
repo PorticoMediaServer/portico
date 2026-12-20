@@ -14,7 +14,7 @@ const t = defaultI18n.t;
  * account there to this Portico Account, with the move code the owner gave them. The server is
  * looked up at its address and proves its key before its name is shown; the proof goes only to
  * that server. A code is checked (`move/check`), a ticket (which the server answered for the member's
- * old password on its own page, P2-66) is named by the server without being spent
+ * old password on its own page) is named by the server without being spent
  * (`move/ticket`). Either way the page then always stops on a confirm built only from what it can
  * trust: the account's name from the server, the server's name from its own system answer after
  * its key check, and this page's own Portico Account. Arriving by a link never skips it, and

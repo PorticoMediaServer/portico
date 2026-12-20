@@ -5,7 +5,7 @@ import styles from './listening-seek.module.css';
 const t = defaultI18n.t;
 
 /** Native keyboard/assistive input over the authored rail, fill, chapter ticks and thumb. */
-/** `middle` (phone only) sits between the two times: phone-app 15's "4 h 32 min left in the book".
+/** `middle` (phone only) sits between the two times: 's "4 h 32 min left in the book".
  * `offset` shows the times from that point (a chapter's start) while seeking stays absolute. */
 export function ListeningSeek({position, duration, bounds, chapters, disabled, phone, className, middle, offset = 0, onSeek}: Readonly<{
   position: number; duration: number; bounds?: ListeningSeekBounds | null; chapters?: readonly ListeningSeekChapter[];

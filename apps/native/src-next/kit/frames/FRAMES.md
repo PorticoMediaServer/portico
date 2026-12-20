@@ -1,7 +1,6 @@
 # Screen frames (native)
 
-The brief for building a screen. The rules are in the design package (`design/ui-v1`: `system-rules.html`,
-`system-frames.html`, `notes/system-rules.md`); their numbers are data in `packages/design/src/frames.ts`; the
+The brief for building a screen. The design rules are encoded as data in `packages/design/src/frames.ts`, and the
 frames here apply them. The web has the same frames with the same names in `web/src/kit/frames`.
 
 A screen picks one frame and fills its slots. It never draws a backdrop, a header, page padding, a gutter, the
@@ -70,8 +69,8 @@ colours. Names and values: `packages/design/src/scale.ts`, `index.ts` (`formScal
   'loading'} | PageStateProps`. A `Row` draws its own heading; `Section` is only for a block that is not a row of cards, and
   a `Row` never goes inside one.
 - `HomeHero`: the kit `Hero`'s data and render props only (`candidates`, `renderArtwork`, `renderActions`, ...), and on TV
-  `focusedEntry` and `hints`: the hero follows the focused card (owner, 18 Nov), with no spotlight, buttons or pager, and the
-  key hints under its words. Its sizes are rule 14's.
+  `focusedEntry` and `hints`: the hero follows the focused card, with no spotlight, buttons or pager, and the
+  key hints under its words.
 - `TitleFrame`: its regions are `frameRegions.title` in `packages/design/src/frame-regions.ts` (which forms draw each, and
   which regions each kind of title page fills: `titleKinds`). `art` (the kit `AmbientArt treatment="title"`) or `cover`
   (`{node, shape: 'poster' | 'square' | 'circle'}`: a person, artist, album or book), `back`, `topAction?`, `kicker?`
@@ -208,7 +207,7 @@ Left for Stage 2, listed so it is not forgotten:
   and reads the guide directly.
 - `PlayerUpNext` and `PlayerLiveActions` keep the sizes and tints they had in the screen. Reading them from
   `frameSpec.player` is Stage 2 work.
-- The TV panel opens each list in place under its heading (owner's decision, below): built into `PlayerPanelGroup` when the TV player moves in Stage 2.
+- The TV panel opens each list in place under its heading: built into `PlayerPanelGroup`.
 - Audio player, still short of the mock-ups (`final3-desktop-13-now-playing.jpg`; tablet-play frames 9 and 10): the volume line under the transport, the queue as a panel with Up next and Lyrics tabs, and Save as playlist at its foot. The frame has the places (`body`, the side column); the parts are Stage 2.
 - A card's own menu (long press, or ⋯ on a pointer) has no gallery case here: `detail-phone-5-menu-file-info.jpg` and `detail-tv-5c-episode-menu.jpg` draw it. Stage 2 adds the case with the first screen that opens one.
 
@@ -245,7 +244,7 @@ Parts, the same names in both apps:
 Left for Stage 2, so it is not forgotten:
 - `screens/settings-live/LiveScreen.tsx` and `RecordingsScreen.tsx` their own guide, list, rows and programme details; `screens/downloads/DownloadsScreen.tsx` its own rows and Rules. Each is bound to its controller, so each moves onto these parts with its screen.
 - TV search's keyboard is the screen's `NativeTVKeyboard` (`screens/search/TVKeyboard.tsx`), drawn by the gallery from there: it reads destination focus, so it moves to the kit with the TV search screen.
-- Music, Audiobooks and Saved are named uses of `BrowseFrame`: they fill its `header.switcher` (libraries), `header.menu`, `header.trailing` (Shuffle all), `header.tabs` (client-core `libraryTabs`; Saved's seven), `toolbar` and `grid` (Saved's My List from tablet width, tablet 11) or rows. A phone's Saved is rows: My List, the downloads on this phone, then the list card (phone-app 9). The counts line under a library's title waits on a `header.counts` region (RULE-REQUESTS, newframes part 2).
+- Music, Audiobooks and Saved are named uses of `BrowseFrame`: they fill its `header.switcher` (libraries), `header.menu`, `header.trailing` (Shuffle all), `header.tabs` (client-core `libraryTabs`; Saved's seven), `toolbar` and `grid` (Saved's My List from tablet width) or rows. A phone's Saved is rows: My List, the downloads on this phone, then the list card.
 
 ## TV rules (round 8: R1, R9's TV column, R11)
 
@@ -381,18 +380,18 @@ episode opened in place; the gallery's is built from the kit parts). A person's 
 The runtime chip is outlined only on Home (rule 6213a8c02a); the gallery's facts use the shared ids (`season-count`,
 `content-rating`).
 
-## Decided by the owner (Justin, 18 Nov)
+## Layout and interaction conventions
 
 - **Skip intro on an upright phone** sits in the picture's bottom row between the time and the options. It never covers the transport and is hidden while a panel or Up next is open.
 - **Scrubbing on a phone:** the transport hides while the scrubber is held, and the knob follows the previewed time.
 - **Live TV on an upright phone:** Guide, Record and More are icons in the top row; channel down and up sit either side of the transport; the time, how far behind live, Go to live and quality are in the bottom row.
-- **TV playback options open in place** under their headings, as the TV mock-up and today's TV app do. This is a requirement on the shared panel: it is built into `PlayerPanelGroup` when the TV player moves onto it in Stage 2. Until then the gallery's TV panel shows one list at a time.
+- **TV playback options open in place** under their headings inside `PlayerPanelGroup`.
 - **Episodes panel:** a drawer on the web, a column on a tablet. Both stay.
-- **Tablet title page:** the hero layout, the same as the web and a phone. tablet.html frame 7's header-bar layout is not used.
+- **Tablet title page:** uses the hero layout, the same as the web and a phone (not a header-bar layout).
 - **Button labels are never shrunk and never cut.** Buttons are sized so standard labels fit on every form; a long translation makes the button wider or takes a second line. An ellipsis on a button label is a fault. In the kit: no label is shrunk to fit, and every labelled `Button` lets its label take a second line, its height being a minimum (the face every button already had at larger text). `labelLines` raises the limit.
-- Also settled: the Watch Together pill comes in Stage 2; phone transport is 76 / 76 / 58; TV player type takes the nearest roles; Start over is a button on a tablet; the synopsis is two lines; both missing-art looks stay; the tablet gutter is 28; web Settings is a full page at phone width; the audio queue uses the kit's song row; web cards carry their second line; the native backdrop comes in Stage 2.
+- Additional invariants: phone transport is 76 / 76 / 58; TV player type takes the nearest roles; Start over is a button on a tablet; the synopsis is two lines; both missing-art looks stay; the tablet gutter is 28; web Settings is a full page at phone width; the audio queue uses the kit's song row; web cards carry their second line.
 
-## The backdrop (owner, 17 and 18 Nov)
+## The backdrop
 
 ONE backdrop everywhere. `kit/shell/Layer.tsx` is the only file that draws it (#4189). A layer is anything that must
 hide what is beneath it (the app root, a stack screen, the TV route layer, a full-window page over the shell); whoever
@@ -550,19 +549,19 @@ Rules this round (frames.ts `player` and `audio` blocks):
 - **SC-10: beside an open panel the bar drops its spare parts** (`PlayerBeside`; a `PlayerPill` or `PlayerControl`
   marked `spare`, the speed pill on a tablet), so nothing overlaps.
 - **The button whose panel is open shows it** (`open`): a raised disc with a dot (a control), the raised fill (a pill).
-- **TV playback options open in place under their headings** (owner ruling 4): `PlayerPanelGroup heading` (the list's
-  name and its current value in the accent; its rows follow while open). A tablet beside the picture does the same
-  (tablet-play 2b); a phone and the upright form drill in. Subtitles carry Timing and Search for subtitles (with the
+- **TV playback options open in place under their headings:** `PlayerPanelGroup heading` (the list's
+  name and its current value in the accent; its rows follow while open). A tablet beside the picture does the same;
+  a phone and the upright form drill in. Subtitles carry Timing and Search for subtitles (with the
   reason it cannot search); quality says two lines; More holds Subtitle style, Chapters and Playback info.
 - **The audio player's wide forms are their own layout** (R7): a column as wide as the cover (title with the heart and
   More, the album after the artist, the scrubber with its times at its ends, a compact transport, volume on the web or
   the pill row on an upright tablet) beside a raised queue panel; the device at the top right beside More. The
   audiobook puts its cover beside its title (Unabridged badge, "Read by"), a chapter line, a book-long scrubber and
-  Speed and Sleep timer as rows of choices. TV puts the regions at final3-tv-12's places (96 title, the queue to the
-  safe edge, titles never cut: a title takes its second line). **The frame draws no backdrop**: the audio player's
+  Speed and Sleep timer as rows of choices. TV places the regions with a 96 title and the queue to the
+  safe edge, with titles never cut (a title takes its second line). **The frame draws no backdrop**: the audio player's
   layer is the glow from the artwork (`Layer kind="audio"`; the gallery stands in for that host).
 
-Audio frame inputs for the screen move (lead, 19 Nov): `cover` (the screen's own view in the artwork's box: the listening
+Audio frame inputs: `cover` (the screen's own view in the artwork's box: the listening
 cover the dock's morph paints into) and `signal` (the music signal line under the words). The listening parts fill the
 frame's regions; the screen does not re-draw them.
 
@@ -582,7 +581,7 @@ Still in the screens, with why (part 2 moved the rest, below): the web's Live TV
 own chrome rather than this frame.
 
 **Part 2 (18 Nov): the player's missing cases.**
-- **Episodes as each form draws it (owner ruling 5).** A tablet: a column beside the picture (`panel`; tablet-play 2a).
+- **Episodes as each form draws it.** A tablet: a column beside the picture (`panel`).
   A phone on its side: the same panel as a side sheet. Upright: Episodes is the watch page's own tab under the picture
   (phone-player 4), so the case is that page. TV: a band of tiles across the bottom (tv-player p1 frame 3): new frame
   region `band` (TV only; `frameRegions.player`), filled by the kit `PlayerEpisodeBand` (heading, count, the season at

@@ -42,7 +42,7 @@ export type SwitchProfileServerDialogProps = Readonly<{
   t?: ShellTranslate;
 }>;
 
-/** auth.html 22: switching profile or server from the avatar menu, desktop only.
+/** Switching profile or server from the avatar menu, desktop only.
  * The frame draws no phone variant, so this presenter is the authored desktop
  * surface and its invocation stays with the caller. */
 export function SwitchProfileServerDialog({open, onClose, profilesLabel, profiles, serversLabel, servers, localLabel, localServers,

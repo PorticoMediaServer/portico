@@ -145,7 +145,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   fact(t('title.genres'), genres.join(', '));
   fact(t('title.added'), instantDate(album.addedAt, locale));
   const hasDetails = !!album.overview || details.length > 0;
-  // The album on the title frame (desktop-listen album; phone-app 13): the square cover, Album, the artist and facts, Play,
+  // The album on the title frame (desktop-listen album): the square cover, Album, the artist and facts, Play,
   // Shuffle, the favourite, Add to playlist and More; the songs are the panel and Details the side.
   const favorite = favourite?.album === album.id ? favourite.value : album.favorite === true;
   const setFavorite = () => runScreenCommand(context, async () => {

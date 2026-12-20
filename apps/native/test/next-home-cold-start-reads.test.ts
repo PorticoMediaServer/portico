@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {standardHomeApp} from './helpers/standard-home-app-harness.mjs';
 
-// E-mobile-01 cold launch: Home was read about four times while it loaded. A cold start reads the
+// Cold launch: Home was previously read about four times while loading. A cold start reads the
 // Home document once (the restore's own read); only a real change reads it again.
 test('a cold start with a healthy server reads the Home document exactly once', async () => {
   const reads: string[] = [], lines: string[] = [];

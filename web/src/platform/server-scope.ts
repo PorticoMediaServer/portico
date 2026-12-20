@@ -1,10 +1,10 @@
-/** O-161 (Justin, 29 Oct): Hosted web paths name the server they belong to, as Plex's do, so a
+/** Hosted web paths name the server they belong to, as Plex's do, so a
  * copied or shared address opens that thing on that server: `/s/<serverId>/item/<id>`. The server
  * is its stable pinned ID, never an address. Routes inside the app stay unscoped; the router's
  * URL rewrite adds the prefix on the way out and removes it (noting the server) on the way in.
  * A server serving its own UI keeps plain paths: it is the only server there. */
 
-// The link grammar is shared with the apps (client-core, frozen in REQUESTS for O-162).
+// The link grammar is shared with the apps (client-core, frozen in REQUESTS for).
 import {isScopedScreenPath, parseServerLinkPath, scopedPathname, validServerId} from '@core/server-links.ts';
 export {isScopedScreenPath, scopedPathname, validServerId};
 export const parseScopedPath = parseServerLinkPath;

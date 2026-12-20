@@ -8,7 +8,7 @@ type Pagination = Readonly<{cursor: string; loading: boolean; onMore: () => void
 const idle = () => () => undefined;
 
 /**
- * A relation row read to its end (JUSTIN-ANSWERS #34): the first page as its page returned it,
+ * A relation row read to its end: the first page as its page returned it,
  * then each later page as the viewer nears the row's end. The pager belongs to one first page
  * (`first`, a stable snapshot value) on one captured screen, and is disposed with it.
  */

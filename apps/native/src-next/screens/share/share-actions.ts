@@ -10,7 +10,7 @@ export type ShareLinkFeedback = Readonly<{notice?: (message: string) => void; re
  * in to it with a Portico Account (`hosted`), and its own address as this device reaches it. */
 export type NativeShareScope = Readonly<{serverId: string; hosted: boolean; origin?: string}>;
 
-/** O-161/O-162, N5-6: the shareable address of one destination, as web's `shareableLink` builds it. A
+/** N5-6: the shareable address of one destination, as web's `shareableLink` builds it. A
  * Portico Account server's is the one canonical `https://web.getportico.tv/s/<serverId>/…` link
  * (client-core's builder), which the apps open too; a local-account server's is its own plain address,
  * where its own web UI answers. Undefined when neither can be built. */
@@ -21,7 +21,7 @@ export function nativeShareLink(scope: NativeShareScope | undefined, destination
   return own && origin && /^https?:\/\/[^/]+$/.test(origin) ? origin + own.pathname + own.search : undefined;
 }
 
-/** O-162: Share (the system share sheet) and Copy link for one destination on one server. No
+/** Share (the system share sheet) and Copy link for one destination on one server. No
  * timestamp is ever written. Nothing is offered when no link can be built. */
 export function shareLinkActions(scope: NativeShareScope | undefined, destination: ServerDestination, params: Readonly<Record<string, string>>, feedback: ShareLinkFeedback = {}): readonly ShareLinkAction[] {
   const link = nativeShareLink(scope, destination, params);

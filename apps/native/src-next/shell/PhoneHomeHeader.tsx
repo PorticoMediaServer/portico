@@ -19,7 +19,7 @@ export function PhoneHomeHeader({profile, unread, avatarRef, onProfile, castCont
   const geometry = phoneHeaderGeometry(insets.top, scrolled);
   // Clip the blurred backdrop to the header once scrolled: Android's BlurView otherwise dims the
   // whole screen under it once Home scrolls (walk, 1 Nov). Unscrolled, overflow stays visible so
-  // the top BarScrim can taper gracefully 32px below the bar over bright hero artwork (UX-27).
+  // the top BarScrim can taper gracefully 32px below the bar over bright hero artwork.
   return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, top: 0, paddingTop: geometry.top, paddingHorizontal: 20, height: geometry.height, overflow: scrolled ? 'hidden' : 'visible', zIndex: theme.layers.navigation, flexDirection: 'row', alignItems: 'center'}}>
     {!scrolled && <BarScrim extendBottom={32}/>}
     {scrolled && <BarSurface/>}

@@ -126,7 +126,7 @@ sub main()
     o404 = sessionLeaseOutcome({ok: false, status: 404, error: {}}, false)
     check("404 requests clean session restart", o404.action = "restart")
 
-    ' A3 P2-1: Out-of-order onChanged, onSeekAnswer, onSession, onAdvanced/onWindow are fenced
+    ' Out-of-order onChanged, onSeekAnswer, onSession, onAdvanced/onWindow are fenced
     m.sent = []
     m._seq = {}
     m.ended = false
@@ -387,7 +387,7 @@ sub main()
     releasePlayerResources()
     check("releasePlayerResources clears trickplay sheet URI and cached file", m.trickplay = invalid and m.scrubSheet.uri = "" and m.scrubCachedFile = "" and m.scrubBox.visible = false)
 
-    ' --- BUG-033: Hidden MiniGuide and child overlays must never retain focus in PlayerScreen ---
+    ' Hidden MiniGuide and child overlays must never retain focus in PlayerScreen ---
     focusState = {holder: "miniGuide"}
     makeStop = function(state as object, name as string) as object
         return {
@@ -573,7 +573,7 @@ sub main()
     hideAll()
     check("hideAll clears all child overlays and transfers focus to focusStop", m.miniGuide.visible = false and m.miniGuide.active = false and m.confirm.visible = false and m.notice.visible = false and m.notice.active = false and m.prompt.active = false and focusState.holder = "undoStop")
 
-    ' --- BUG-064: Systemic m.prompt / HUD / Up Next / Undo focus handoffs & single focus ring ---
+    ' Systemic m.prompt / HUD / Up Next / Undo focus handoffs & single focus ring ---
     makeFocusChild = function(state as object, name as string) as object
         return {
             _state: state, _name: name, visible: false, active: false, buttons: [], translation: [0, 0],
@@ -644,7 +644,7 @@ sub main()
     check("subsequent Right moves further across HUD transport/pills without deadlock", onKeyEvent("right", true) = true and m.focus = m.playIndex + 2)
     check("Back while playing hides HUD and hands focus cleanly back to Skip intro", onKeyEvent("back", true) = true and m.controls.visible = false and m.prompt.active = true)
 
-    ' 2. BUG-064 repro: Activating Skip intro while HUD is visible hides prompt, transfers focus to focusStop, seeks past intro, and keeps HUD D-pad unlocked
+    ' 2. repro: Activating Skip intro while HUD is visible hides prompt, transfers focus to focusStop, seeks past intro, and keeps HUD D-pad unlocked
     m.controls.visible = true
     m.prompt.visible = true
     m.prompt.active = true
@@ -770,7 +770,7 @@ sub main()
     fail("Stream unavailable")
     check("fail() hides HUD controls/ring, clears prompts/sheet, and activates notice without overlap", m.controls.visible = false and m.ring.visible = false and m.prompt.visible = false and m.prompt.active = false and m.upNext.visible = false and m.unRow.active = false and m.undo.visible = false and m.undoRow.active = false and m.sheetOpen = false and m.notice.visible = true and m.notice.active = true)
 
-    ' --- BUG-073(d): Up Next countdown time sits right beside "Starts in" (not +350px to the right) ---
+    ' Up Next countdown time sits right beside "Starts in" (not +350px to the right) ---
     unNodes = {
         unLabel: {text: "Up next", translation: [0, 0]},
         unTitle: {text: "The First Day", translation: [0, 0], boundingRect: function() as object : return {width: 200, height: 42} : end function},
@@ -801,7 +801,7 @@ sub main()
     check("layoutCard restores 350px wrap box on unWhen when no countdown time follows", unNodes.unWhen.width = 350 and unNodes.unWhen.wrap = true)
     m.top = savedTop
 
-    ' --- BUG-074(c): Owner Stop stream custom reason message surfaced in PlayerScreen fail() ---
+    ' Owner Stop stream custom reason message surfaced in PlayerScreen fail ---
     oTerm = sessionLeaseOutcome({ok: true, status: 200, data: {state: "ended", end: {reason: "terminated", message: "Server going down for maintenance"}}}, false)
     check("sessionLeaseOutcome surfaces owner stop message and Playback stopped title", oTerm.action = "fail" and oTerm.title = "Playback stopped" and oTerm.message = "Server going down for maintenance")
     oTermEmpty = sessionLeaseOutcome({ok: true, status: 200, data: {state: "ended", end: {reason: "terminated", message: "  "}}}, false)

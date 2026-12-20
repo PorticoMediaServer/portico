@@ -98,7 +98,7 @@ test('UX-23: TV pivot tabs render a frosted glass capsule with luminous selected
   assert.ok(plainTV.some(node => flat(node.props.style).backgroundColor === 'a'), 'non-pivot TV tabs keep accent underline');
 });
 
-// W-17 (lead ruling): the sticky header's tab strip has the stops while browsing, so the header lets their presses
+// W-17: the sticky header's tab strip has the stops while browsing, so the header lets their presses
 // through then, and blocks touch and focus while it is folded away.
 test('W-17: the sticky header lets its tabs work only while browsing', async () => {
   const h = hooks();

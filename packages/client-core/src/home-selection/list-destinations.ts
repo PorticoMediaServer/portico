@@ -3,7 +3,7 @@
  * (`GET /v1/lists?kind=`), an addition is `POST /v1/lists/{id}/entries`, and making one with the titles in it is
  * `POST /v1/lists`. There is no fence: a list carries its own revision.
  *
- * Definition area 6: any profile may add to its own lists and to those shared with it to edit (rules 25, 27); a library's
+ * Any profile may add to its own lists and to those shared with it to edit (rules 25, 27); a library's
  * collection is changed by the owner and administrators (rule 29), which the list's role already says; a playlist takes
  * a show, season or album as its playable titles and may hold a title twice (rule 24); a collection holds each title once
  * and says "Already in" for the rest (rule 33).

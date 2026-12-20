@@ -51,10 +51,10 @@ export function useFullScreenSurface(active: boolean, doc: Document | undefined 
   return active && covered;
 }
 
-/** states.html 4b / desktop-app.html#16: one quiet line under the top bar while
+/** b / desktop-app.html#16: one quiet line under the top bar while
  * the server stops answering. It goes by itself when the connection is back.
  * Only the desktop host offers Downloads; a browser has none, so its line is not
- * interactive (states.html frame 4) and hides under full-screen surfaces. */
+ * interactive and hides under full-screen surfaces. */
 export function ConnectionAway({serverName, downloads = true, insecure = false}: {serverName: string; downloads?: boolean; insecure?: boolean}) {
   // Only the browser's line hides under full-screen surfaces; the desktop host's line is unchanged.
   const covered = useFullScreenSurface(!downloads);

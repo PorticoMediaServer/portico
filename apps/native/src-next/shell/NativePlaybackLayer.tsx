@@ -474,7 +474,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
             void action({type: open ? 'expand' : 'collapse', fence}).catch(runtime.reportError);
           }}
           onAction={command => {void action(command).catch(runtime.reportError);}}/>}
-        {/* O-159 / UX-12: an accepted Play is drawn at once; full-screen on TV, bottom dock on touch. */}
+        {/* An accepted Play is drawn at once; full-screen on TV, bottom dock on touch. */}
         {!dockSuppressed && snapshot.starting && !snapshot.dock.local && !snapshot.retired && sameAuthority(snapshot.authority, authority) && (!theme.isTV || (!snapshot.startFailure && !snapshot.capacityWait)) && <StartingDock key={snapshot.starting.key}
           title={snapshot.starting.display.title} subtitle={snapshot.starting.display.subtitle} icon={snapshot.starting.display.icon}
           reason={snapshot.starting.reason === 'channel_source' ? runtime.text.t('next.dock.channelSourceWaiting') : undefined}

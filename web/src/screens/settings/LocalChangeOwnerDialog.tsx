@@ -36,7 +36,7 @@ export function LocalChangeOwnerDialog({open, port, onClose, onError}: {
   const [selected, setSelected] = useState(''), [mode, setMode] = useState<LocalOwnerChoiceMode>('existing');
   const [username, setUsername] = useState(''), [name, setName] = useState(''), [newPassword, setNewPassword] = useState('');
   const [password, setPassword] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  // What the owner becomes: an administrator unless they choose otherwise (area 2 rule 33).
+  // What the owner becomes: an administrator unless they choose otherwise.
   const [previousOwner, setPreviousOwner] = useState<PreviousOwner>('admin');
   // The owner's two-step code, asked for only when their account uses one; like the password, it is never kept.
   const [code, setCode] = useState('');

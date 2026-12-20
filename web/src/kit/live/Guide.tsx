@@ -58,7 +58,7 @@ function markOverflow(title: HTMLElement | null) {
   if (title && !title.hasAttribute('data-one-line') && title.scrollWidth > title.clientWidth + 1) title.setAttribute('data-one-line', '');
 }
 export type ChannelRowProps = Readonly<{channel: Omit<GuideChannel, 'cells'>; title: string; left?: string; progress?: number; live?: string; next?: string; onPress?: () => void}>;
-/** The channel list (phone-app 10, desktop-live live-list): mark and number, the channel, what is on with the time left and a bar, then what is next. */
+/** The channel list (desktop-live live-list): mark and number, the channel, what is on with the time left and a bar, then what is next. */
 export function ChannelRow({channel, title, left, progress, live, next, onPress}: ChannelRowProps) {
   const phone = usePhone();
   return <button type="button" className={styles.channelRow} onClick={onPress}>

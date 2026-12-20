@@ -13,7 +13,7 @@ export function nativeScreenError(service: ErrorPresenter, context: ErrorContext
   return (error: unknown, retry: () => void) => <StateView variant="centered" {...service.error(error, retry, context)}/>;
 }
 
-/** A screen's whole-page load failure (states.html 13, phone-detail.html): the standard backdrop, the state drawn below
+/** A screen's whole-page load failure (phone-detail.html): the standard backdrop, the state drawn below
  * the screen's own Back row and clear of the status bar, as the title page's removed and restricted states are. TV keeps
  * its side backdrop with the state centred. Inline places (a panel, a plate) keep nativeScreenError. */
 export function nativeScreenErrorPage(service: ErrorPresenter, context: ErrorContext) {

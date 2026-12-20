@@ -6,7 +6,7 @@ import {SettingsLibrarySource} from '../src/screens/settings/library-source.ts';
 const library = (id = 'selected', revision = '7') => ({id, revision, name: 'Art Films', kind: 'movies', language: 'en', region: 'CA',
   metadataProvider: 'local', metadataProviders: [{id: 'local', available: true}], folders: [],
   options: {depth: 'basic', watch: true, allowDelete: false, groupSeries: true, trash: 'keep', rescan: 3600}});
-/** Every account is read beside a library, for Who can see it (W2 F5). Tests about the library itself get no accounts
+/** Every account is read beside a library, for Who can see it. Tests about the library itself get no accounts
  * from the fixture, so their own fakes and counts see only the library's requests; `ownMembers` passes it through. */
 function fixture(api: LibraryContentApi, ownMembers = false) {
   if (!ownMembers) {const inner = api.request;api = {...api, request: async <T>(path: string, ...rest: unknown[]) => path === '/v1/admin/members' ? {items: []} as T : (inner as (...args: unknown[]) => Promise<T>)(path, ...rest)};}
@@ -18,7 +18,7 @@ function fixture(api: LibraryContentApi, ownMembers = false) {
 
 test('the real AdminLibrary reader offers only honoured fields, without invented defaults', async () => {
   const calls: string[] = [];
-  // Who can see it comes from every account beside the library (W2 F5): one member here, held to another library.
+  // Who can see it comes from every account beside the library: one member here, held to another library.
   const members = {items: [{id: 'o', role: 'owner', state: 'active', disabled: false, allLibraries: true, libraries: []}, {id: 'm', role: 'member', state: 'active', disabled: false, allLibraries: false, libraries: ['other']}]};
   const f = fixture({request: async <T>(path: string) => {calls.push(path);return (path === '/v1/admin/members' ? members : library()) as T;}}, true);
   try {

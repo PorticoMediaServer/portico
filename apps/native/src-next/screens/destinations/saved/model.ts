@@ -190,7 +190,7 @@ export function createNativeTVSavedDestination(context: NativeShellBootstrapCont
   const controller = new NativeTVSavedController({api: context.api, scope: lifetime.scope, current: () => !disposed && lifetime.current(), requestId: common.requestId});
   const navigation = context.navigation;
   // useSyncExternalStore needs the same snapshot until something changes: a fresh object on every read
-  // re-rendered TV Saved without end ("Maximum update depth exceeded", P2-74 E-tv-11).
+  // re-rendered TV Saved without end ("Maximum update depth exceeded").
   let snapshot: NativeDestinationActivation | undefined;
   const activation: NativeDestinationActivationPort = {
     subscribe: navigation.subscribe,

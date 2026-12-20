@@ -225,7 +225,7 @@ export function useTVSavedPage({controller, runtime, activation, authority, init
     const at = measurement.cards.get(id), grid = at ? measurement.grids.get(at.section) : undefined;
     return at && grid !== undefined ? measurement.region + measurement.body + measurement.section + grid + at.y : undefined;
   };
-  // Owner, 20 Nov 19:45: on TV Jump to is the letter rail at the right, as on phones. It draws the letters of the titles
+  // on TV Jump to is the letter rail at the right, as on phones. It draws the letters of the titles
   // this page has loaded, the band over the cards in view, and scrolls to a letter's first card.
   const inView = (() => {
     let first: number | undefined, last: number | undefined;

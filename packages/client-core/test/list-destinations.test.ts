@@ -1,5 +1,5 @@
 // Adding titles to playlists and collections on the rebuilt server: the rows, the additions, a new list made with the
-// titles in it, and a whole view resolved to its titles (area 6 rules 24, 25, 27, 29, 33).
+// titles in it, and a whole view resolved to its titles.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addToDestination, createDestination, readDestinationPage, selectionItemIds, LIST_ADD_AT_ONCE} from '../src/home-selection/list-destinations.ts';

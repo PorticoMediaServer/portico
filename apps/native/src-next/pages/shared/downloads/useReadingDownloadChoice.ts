@@ -23,7 +23,7 @@ type Family = {retired: boolean; active?: Opening;
   binding: Readonly<{context: NativeShellBootstrapContext; request: NativeDownloadRequest}>};
 type State = Readonly<{opening?: Opening; versions?: readonly Version[]; policy?: DownloadOptionsView; busy?: string; error?: unknown}>;
 
-/** The versions this device can read once downloaded (owner's ruling, 16 Nov: the app only downloads a
+/** The versions this device can read once downloaded (the app only downloads a
  * version it can read). A MOBI or AZW3 arrives as the EPUB the server makes from it, and a CBR, a CB7
  * or a folder of pictures as a CBZ. */
 const readableOffline = (format: string) => ['epub', 'pdf', 'cbz', 'mobi', 'azw3', 'cbr', 'cb7', 'images'].includes(format);

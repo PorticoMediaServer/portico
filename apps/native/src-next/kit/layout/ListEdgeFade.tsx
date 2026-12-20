@@ -37,7 +37,7 @@ export function useListEdges(): {edges: ListEdges; scroll: EdgeScrollProps} {
   }};
 }
 
-/** TV (owner, 20 Nov 20:30): a scrolled list or row stops only on whole items and never shows one cut at either end, under
+/** TV: a scrolled list or row stops only on whole items and never shows one cut at either end, under
  * its fade or not. When a scroll for focus settles, the scroller moves to the nearest offset where an item starts and the
  * focused item shows whole with its ring room (`lead` and `trail`: the content's ring room before the first item and after
  * the last). An item the window still cuts stays focusable (tvOS refuses focus to a view drawn even partly see-through, so
@@ -47,7 +47,7 @@ export function useListEdges(): {edges: ListEdges; scroll: EdgeScrollProps} {
  * - `blank` (a list whose length is fixed, between pinned items): the caller draws a cut item's contents blank (`cut(key)`),
  *   keeping the focusable item itself.
  * Spread `scroll` on the ScrollView (merging handlers it already has), `item(key)` on a View around each item, and call
- * `focus(key)` from the item's onFocus. Phones keep their partly shown chip (owner, 20 Nov 17:35): TV only. */
+ * `focus(key)` from the item's onFocus. Phones keep their partly shown chip: TV only. */
 type ItemBox = Readonly<{start: number; length: number}>;
 export function useWholeItems(axis: 'x' | 'y', mode: 'fit' | 'blank', keys: readonly string[], lead: number, trail: number) {
   const ref = useRef<ScrollView>(null), boxes = useRef(new Map<string, ItemBox>()), focused = useRef<string | undefined>(undefined);

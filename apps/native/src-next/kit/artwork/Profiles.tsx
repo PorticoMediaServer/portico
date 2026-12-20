@@ -77,7 +77,7 @@ export type ProfileOption = Readonly<{
   primary?: boolean;
   unavailableReason?: 'restricted' | 'not-shared' | 'access-removed';
   disabled?: boolean;
-  /** A small outlined tag under the name in place of the quiet line (phone-app 20: "Current"). */
+  /** A small outlined tag under the name in place of the quiet line ("Current"). */
   tag?: string;
 }>;
 export type ProfilePickerProps = Readonly<{
@@ -85,7 +85,7 @@ export type ProfilePickerProps = Readonly<{
   profiles: readonly ProfileOption[];
   onSelect: (id: string) => void;
   onAdd?: () => void;
-  /** A line under Add profile ("Up to 8", phone-app 20). */
+  /** A line under Add profile ("Up to 8"). */
   addNote?: string;
   onManage?: () => void;
   selectedId?: string;
@@ -141,9 +141,9 @@ export function ProfilePicker({profiles, onSelect, onAdd, addNote, onManage, sel
   const faceSize = layout === 'tv' ? 216 : phone ? 90 : 160;
   const retainsDisabledFocus = (profile: ProfileOption, forwarded: ReturnType<NonNullable<typeof profileProps>> | undefined) =>
     nativeScope ? !profile.unavailableReason && (focusBusy || forwarded?.focusableWhenDisabled === true) : forwarded?.focusableWhenDisabled === true;
-  // J-30 (auth.html 13b/13c): faces are centred at any count; on phone a short last row (or just two profiles)
+  // J-30 (b/13c): faces are centred at any count; on phone a short last row (or just two profiles)
   // sits in the middle like the rows above it, never against the left edge.
-  // Tiles keep their own height: stretched in the iPad row they grew to the window's height and pushed the heading off the top (P2-74 E-mobile-15).
+  // Tiles keep their own height: stretched in the iPad row they grew to the window's height and pushed the heading off the top.
   const tiles = <View style={{flexDirection: 'row', alignItems: layout === 'row' ? 'flex-start' : 'stretch', flexWrap: phone ? 'wrap' : 'nowrap', justifyContent: 'center', columnGap: phone ? 0 : layout === 'tv' ? 60 : 32, rowGap: phone ? 26 : 0}}>
     {profiles.map(profile => {
       const forwarded = profileProps?.(profile);

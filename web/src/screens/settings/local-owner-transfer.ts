@@ -4,7 +4,7 @@ import {localOwnerChangeOnly, transferLocalOwnership, transferLocalOwnershipToNe
 
 export type LocalOwnerCandidate = Readonly<{accountId: string; username: string; role?: 'admin' | 'member'}>;
 export type LocalOwnerTransferCaller = Readonly<{isCurrent: () => boolean; signal: AbortSignal}>;
-/** `members`: the accounts that may become the owner, members and administrators (area 2 rule 32). `twoStep`: the owner's
+/** `members`: the accounts that may become the owner, members and administrators. `twoStep`: the owner's
  * account signs in with a two-step code, which Change owner then asks for too. */
 export type LocalOwnerTransferOpening = Readonly<{members: readonly LocalOwnerCandidate[]; ownerRevision: number; twoStep: boolean}>;
 export type LocalOwnerTransferInput = Readonly<{currentPassword: string; expectedRevision: number; previousOwner: PreviousOwner; code?: string}> & (Readonly<{accountId: string; newAccount?: never}> | Readonly<{accountId?: never; newAccount: LocalOwnerCreate}>);
@@ -85,7 +85,7 @@ export class LocalOwnerTransferSource {
       this.assert(entry);
       // Settings opens this only from the owner's own main profile; the rebuilt server's member answer does not name it.
       if (owner.accountId !== this.accountId || owner.role !== 'owner' || owner.disabled || owner.hostedAccountId) throw changed();
-      // Any existing account may become the owner (area 2 rule 32): a member or an administrator.
+      // Any existing account may become the owner: a member or an administrator.
       const members = Object.freeze(page.items.filter(row => (row.role === 'member' || row.role === 'admin') && !row.disabled && row.accountId !== this.accountId)
         .map(row => Object.freeze({accountId: row.accountId, username: row.username, role: row.role as 'admin' | 'member'})));
       // The owner is one of the active accounts read; any other there must have become a choice.

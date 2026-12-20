@@ -12,7 +12,7 @@ const t = defaultI18n.t;
 const LABEL = 'next.settingsSpec.server.signin.groups.0.rows.4.control.label';
 const CONFIRM = 'next.settingsSpec.server.signin.groups.0.rows.4.control.confirm';
 
-/** Change owner on a Portico Accounts server (definition area 2 rules 31 to 34). The owner chooses what they become
+/** Change owner on a Portico Accounts server. The owner chooses what they become
  * (an administrator unless they choose member or to leave); the new owner approves with their Portico Account in a new
  * tab; this page waits for that approval, hands the server over and reloads, since the owner's own powers end. */
 export function ChangeOwner({source, isCurrent, onError}: {

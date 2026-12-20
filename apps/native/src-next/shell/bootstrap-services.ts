@@ -71,7 +71,7 @@ export class NativeShellBootstrapServices {
       if (!object(raw) || !Array.isArray(raw.items) || !Number.isSafeInteger(raw.unreadCount) || (raw.unreadCount as number) < 0) throw invalid();
       return raw;
     }};
-    // Home's document is read once at a time (E-mobile-01 cold launch): a load and the quiet
+    // Home's document is read once at a time (cold launch): a load and the quiet
     // re-reads that arrive while it runs share one request.
     const homeReads = createSharedReads(), logHomeRead = createHomeReadLog();
     this.home = new HomeService({request: <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal) =>
@@ -175,7 +175,7 @@ export class NativeShellBootstrapServices {
     this.assertCurrent();
     if (signal?.aborted) throw cancelled();
     if (account.account.disabled) this.retire();
-    // A non-primary profile's session is a member's, whatever the account's own role (E-mobile-01/25).
+    // A non-primary profile's session is a member's, whatever the account's own role (/25).
     if (profileSessionRole(account.account, viewer.profileId) !== viewer.role) this.retireForRole();
     return account;
   };

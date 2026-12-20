@@ -278,7 +278,7 @@ export class V1QueuePlayer implements QueueController {
       if (this.session?.id === session.id) {
         const prevQuality = this.session.presentation.quality;
         this.session = session;
-        // L3 P2-23: when the server lowers/changes quality during recovery, keep qualityOverride aligned.
+        // L3: when the server lowers/changes quality during recovery, keep qualityOverride aligned.
         if (session.presentation.quality) {
           const nextQuality = requestInForce(session.presentation.quality);
           const prevRequest = prevQuality ? requestInForce(prevQuality) : undefined;

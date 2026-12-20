@@ -518,7 +518,7 @@ test('the two listening settings are the profile\'s own settings: read from /v1/
  assert.deepEqual([f.service.getSnapshot().preferences?.bookRate,f.service.getSnapshot().preferences?.passoutMinutes],[2,60]);
 });
 
-// W1 F8 (16 Nov walk): the rebuilt server has no /v1/items/{id}/listening; every song and audiobook play asked it and got 404.
+// The rebuilt server has no /v1/items/{id}/listening; every song and audiobook play asked it and got 404.
 test('the playing item\'s listening details and chapters come from its own item read',async t=>{
  const engine=new Engine();engine.state={...engine.state,itemId:'book',positionSeconds:40};const paths:string[]=[];
  const request:ListeningRequest=async path=>{paths.push(path);

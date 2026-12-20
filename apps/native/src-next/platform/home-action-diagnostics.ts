@@ -326,7 +326,7 @@ export function createHomeActionDiagnostics(
         /* passive */
       }
     },
-    /** The app boundary swallowed an expected cancellation and remounted the tree (P2-74). It is never
+    /** The app boundary swallowed an expected cancellation and remounted the tree. It is never
      * silent: the error class, the top component's name (code identifiers only) and its coordinates. */
     cancellationRemount(error: unknown, componentStack?: unknown): void {
       try {

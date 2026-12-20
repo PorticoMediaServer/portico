@@ -20,7 +20,7 @@ import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 const t = defaultI18n.t;
 
 /** `matches`: on a phone or tablet the toolbar has no count line, so while a filter applies the control reads "Filters · 12"
- * (owner, 18 Nov) in place of the applied-filter badge. */
+ *  in place of the applied-filter badge. */
 export function FiltersButton({count = 0, matches, onPress, open = false, anchorRef, testID}: {count?: number; matches?: number; onPress: () => void; open?: boolean;
   /** The control a popover of filters opens under (Saved's My List). */ anchorRef?: React.Ref<View>; testID?: string}) {
   const theme = useTheme(), tv = theme.isTV, phone = theme.platform === 'phone';
@@ -106,8 +106,8 @@ export function AppliedFilterChips({filters, onRemove, onClear, platform, childr
 
 /** The toolbar's sideways chip rail (phone and tablet). A chip is never shown cut (owner): while chips lie past the end, the rail
  * fades out from the end of the last chip that fits whole, so a partly visible chip is never drawn (it read as a stray "(" beside
- * grid / list, SMALL-FAULTS 29); on a phone the next chip peeks under a plain end fade instead (owner, 20 Nov). With every chip in view there is no fade. With no room for even its first chip whole, the rail is
- * not drawn at all (lead, 19 Nov); its choices stay in Filters. */
+ * grid / list); on a phone the next chip peeks under a plain end fade instead. With every chip in view there is no fade. With no room for even its first chip whole, the rail is
+ * not drawn at all; its choices stay in Filters. */
 export function chipRailCut(box: number, offset: number, content: number, ends: readonly number[]): number | undefined {
   // Nothing past the end (all in view, or scrolled to the end): no fade.
   if (box <= 0 || content <= box + 1 || offset + box >= content - 1) return undefined;
@@ -127,10 +127,10 @@ export function ChipRail({children}: {children: ReactNode}) {
     : React.Fragment !== undefined && typeof node === 'object' && 'type' in node && node.type === React.Fragment ? flatten((node.props as {children?: ReactNode}).children) : [node];
   const items = flatten(children);
   const cut = chipRailCut(box, offset, content, ends);
-  // Drawn only with room for its first chip whole (lead, 19 Nov); its choices are all in Filters too, so nothing is lost. Without
+  // Drawn only with room for its first chip whole; its choices are all in Filters too, so nothing is lost. Without
   // room it keeps its place (grid / list stays pinned) and keeps measuring, but is invisible, takes no touch and is not read.
   const room = ends[0] === undefined || ends[0] <= box + .5;
-  // Solid to 12 before the cut (a chip's own end padding), clear from the cut on. On a phone (owner, 20 Nov) the next chip
+  // Solid to 12 before the cut (a chip's own end padding), clear from the cut on. On a phone the next chip
   // shows partly under a plain fade at the row's end instead, so people can see the row scrolls.
   const peek = theme.platform === 'phone' && cut !== undefined && box > 0;
   const solid = peek ? Math.max(0, box - theme.space.xl) / box : cut === undefined || box <= 0 ? 1 : Math.max(0, cut - 12) / box;
@@ -168,10 +168,10 @@ export function ChipRail({children}: {children: ReactNode}) {
 }
 
 /** The host pins this measured block above its windowed grid; it never owns scrolling data.
- * Phone and tablet (owner, 18 Nov): ONE row under the tabs: Filters, sort, then the applied filters and quick chips in a sideways
+ * Phone and tablet: ONE row under the tabs: Filters, sort, then the applied filters and quick chips in a sideways
  * rail that fades where more lie past it, and grid / list pinned at the right end. No count line: while a filter applies the
- * Filters control says how many match ("Filters · 12"). TV keeps its two rows (final3-tv-08): the controls, then the applied
- * filters with the count. On every form Sort sits directly after Filters, and Select at the trailing end (owner, 18 Nov). */
+ * Filters control says how many match ("Filters · 12"). TV keeps its two rows: the controls, then the applied
+ * filters with the count. On every form Sort sits directly after Filters, and Select at the trailing end. */
 export function BrowseToolbar({model, platform, sticky = false, resultCount, resultTotal, onQuickChange, onFilters, filtersOpen = false, onSortChange, onReshuffle, labels, applied = [], onRemoveFilter, onClearFilters, view, save, onJump, jumpEnabled, onSelect, selection, region, appliedRegion, children, testID}: BrowseToolbarProps) {
   const theme = useTheme(), {width} = useWindowDimensions(), target = browsePlatform(theme, platform), phone = target === 'phone', tv = target === 'tv';
   if (applied.length > 0 && !onRemoveFilter) throw new Error('Applied browse filters need a real remove callback.');

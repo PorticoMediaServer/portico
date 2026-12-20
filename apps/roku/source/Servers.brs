@@ -64,7 +64,7 @@ function listedServers(payload as dynamic) as object
     return list.servers
 end function
 
-' --- Portico Services' list, checked a second time on a Roku (owner ruling 16; _scratch/roku/ACCOUNT-SIGNATURE.md) ---
+' --- Portico Services' list, verified on Roku ---
 
 ' The keys this app carries for the list's RSA signature (source/services-list-<keyId>.pem).
 function listKeyIds() as object
@@ -155,7 +155,7 @@ end function
 
 ' A server found on the home network: when this TV's signed account list knows its id, the
 ' fingerprint it announces (TXT fp, base64url SHA-256 of its key) must be the one pinned from that
-' list (owner ruling 18). A server the list does not know is checked by its id alone.
+' list. A server the list does not know is checked by its id alone.
 function printHolds(prints as dynamic, record as object) as boolean
     if type(prints) <> "roAssociativeArray" or prints[record.id] = invalid then return true
     return record.fp = prints[record.id]

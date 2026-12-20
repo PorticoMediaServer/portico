@@ -24,7 +24,7 @@ export function useLibraryRouteGuard(context: ShellAssemblyContext | undefined, 
       isCurrent: () => authority() && routeCurrent(), canReplace: () => authority() && canReplace(),
       ...(itemId ? {readParent: async (signal: AbortSignal) => {
         signal.throwIfAborted();if (!authority() || !routeCurrent()) throw new DOMException('Item route retired', 'AbortError');
-        // The title's detail route, which serves Reading titles too (E-web-23).
+        // The title's detail route, which serves Reading titles too.
         const item = await readTitleIdentity(context.freshness.queries, itemId, signal);
         signal.throwIfAborted();if (!authority() || !routeCurrent()) throw new DOMException('Item route retired', 'AbortError');
         claimTitleLibrary(itemId, item.libraryId);

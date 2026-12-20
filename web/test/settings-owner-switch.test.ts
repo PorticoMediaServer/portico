@@ -8,7 +8,7 @@ import {setInstallationIdentity} from '@core/installation.ts';
 // The switch names this device for the owner's new sign-in.
 setInstallationIdentity({installationId: 'i'.repeat(43), name: 'Test browser', platform: 'web', app: 'portico', appVersion: '1'});
 
-// The owner's switch of the kind of sign-in on the rebuilt server (definition 02 rules 15 to 30), tested against
+// The owner's switch of the kind of sign-in on the rebuilt server, tested against
 // answers recorded from server-next's sign_in_kind.go shapes. Nothing here runs a real switch.
 const preview = {to: 'portico', startOver: false, signInAgain: 2, removed: 0, profilesRemoved: 0, profilesKept: 3, signedOut: 4, invitationsCancelled: 1,
   keysPaused: 0, keysRemoved: 0, porticoAddressRemoved: false,

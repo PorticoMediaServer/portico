@@ -93,7 +93,7 @@ test('TV Down from the hero buttons goes straight to the first row; the sticky h
     assert.equal(row.props.edges.up, actions.props.id);
     assert.equal(actions.props.entry, 'watch-title-play');
     assert.deepEqual(posters().map((node: React.ReactElement<{focusId: string}>) => node.props.focusId), ['first', 'second']);
-    // W-17 (lead ruling: follow tv-detail): Down from the hero buttons goes straight into the first row, so the strip
+    // W-17 (follow tv-detail): Down from the hero buttons goes straight into the first row, so the strip
     // under the hero is a visible marker with no stops; the sticky header's copy has the tab stops while browsing.
     const strips = () => descendants(tree).filter(node => node.props.testID === 'watch-title-tabs');
     assert.deepEqual(strips().map(node => node.props.passive), [true, true], 'on the hero, neither strip takes focus: no stop between Play and the first row');

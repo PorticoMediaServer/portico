@@ -7,7 +7,7 @@ import {defaultI18n} from '@i18n';
 import type {ContentEntry} from '@core/library-content.ts';
 import {transformTsx} from './transform-tsx.mjs';
 
-// SMALL-FAULTS #15 (lead's ruling): a grid has ONE card shape. A square See all (Recently Added) drew its books and comics as
+// A grid has ONE card shape. A square See all (Recently Added) drew its books and comics as
 // 2:3 cover cards among square cards, and every row took the tallest card's height: square rows carried empty bands.
 (globalThis as {devicePixelRatio?: number}).devicePixelRatio = 1;
 registerHooks({load(url, context, next) {
@@ -41,7 +41,7 @@ test('in a poster grid an audiobook is a poster card (its square cover drawn who
 });
 
 test('a MIXED poster grid draws books, comics and ebooks as poster cards (their covers whole over a wash); a Books library keeps cover cards', () => {
-  // SMALL-FAULTS 27: See all's books and comics sat at the foot of their slots with no wash, a ragged row beside the posters.
+  // See all's books and comics sat at the foot of their slots with no wash, a ragged row beside the posters.
   for (const kind of ['ebook', 'comic'] as const) {
     const html = render(entry(kind, {readingMark: {read: true}} as never), 'poster', kind === 'comic' ? 'comic' : 'book', true);
     assert.match(html, /class="card poster/, `${kind} in a mixed grid`);

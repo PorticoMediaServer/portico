@@ -24,7 +24,7 @@ test('rows the device keeps say This device, and so do quality and delivery, whi
       if (row.kind === 'composite' && row.storage === 'device') assert.equal(row.scope, 'device', `${row.id} is kept by the device`);
     }
   }
-  // Two phones on one profile keep their own quality (owner's ruling): `quality.remote` is saved for one device.
+  // Two phones on one profile keep their own quality: `quality.remote` is saved for one device.
   const quality = rows('web').find(row => row.kind === 'preference' && row.key === 'quality.remote');
   assert.equal(quality && 'scope' in quality ? quality.scope : undefined, 'device');
 });

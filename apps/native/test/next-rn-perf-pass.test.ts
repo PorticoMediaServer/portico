@@ -338,7 +338,7 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     './model': cardModel,
   });
 
-  // 1. Resting TV ArtFrame mounts zero ring layers and allocates zero Reanimated hooks (BUG-089)
+  // 1. Resting TV ArtFrame mounts zero ring layers and allocates zero Reanimated hooks
   const artHost = await fabricHost();
   try {
     await artHost.render(React.createElement(ArtFrame, {height: 225, focused: false, holding: false}, null));
@@ -363,7 +363,7 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     assert.ok(fullRings.some(n => flatten(n.props.style).shadowRadius === 20), 'full tier paints holding drop shadow');
   } finally {await artHost.unmount();}
 
-  // 3b. Lite tier CardFrame + ArtFrame allocate zero Reanimated shared values/mappers even when focused (BUG-089)
+  // 3b. Lite tier CardFrame + ArtFrame allocate zero Reanimated shared values/mappers even when focused
   lite = true; glow = false; shadows = false; animatedStyleCalls = 0; sharedValueCalls = 0;
   const liteCardHost = await fabricHost();
   try {
@@ -423,7 +423,7 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     assert.ok(focusRings.every(n => flatten(n.props.style).boxShadow === undefined), 'lite tier omits Focusable TV boxShadow glow');
   } finally {await focusHost.unmount();}
 
-  // 5b. Lite-tier Focusable (Vega Kepler) allocates zero Reanimated shared values, mappers, or AnimatedViews even when focused (BUG-089)
+  // 5b. Lite-tier Focusable (Vega Kepler) allocates zero Reanimated shared values, mappers, or AnimatedViews even when focused
   lite = true; glow = false; timingCalls = 0; animatedStyleCalls = 0; sharedValueCalls = 0;
   const liteFocusHost = await fabricHost();
   try {

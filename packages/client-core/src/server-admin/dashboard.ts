@@ -25,7 +25,7 @@ export function healthFacts(health?: Measurement, storage?: Measurement): Health
 
 export type LoadTile = Readonly<{metric: MetricName; label: MessageId; unit: 'percent' | 'mbps' | 'count'}>;
 
-/** The load tiles, in the order they are shown: what console rule 12 names and the rebuilt server measures. */
+/** The load tiles, in the order they are shown: what names and the rebuilt server measures. */
 export const LOAD_TILES: readonly LoadTile[] = [
   {metric: 'homeMbps', label: 'next.dashboard.bandwidthHome', unit: 'mbps'}, {metric: 'awayMbps', label: 'next.dashboard.bandwidthAway', unit: 'mbps'},
   {metric: 'cpu', label: 'next.dashboard.processor', unit: 'percent'}, {metric: 'memory', label: 'next.dashboard.memory', unit: 'percent'},

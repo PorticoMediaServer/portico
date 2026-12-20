@@ -287,7 +287,7 @@ function OfflineBookReader({handle, onClose}: {handle: OfflineBookHandle; onClos
   </div>;
 }
 
-/** states.html#3. The server the saved sign-in points at is not answering. The
+/** -in points at is not answering. The
  * page waits on the bootstrap's own retries, so the countdown is the real one
  * and Try again now asks immediately. Identity, access and version failures
  * never reach this page; they keep the ordinary error path. */

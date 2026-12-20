@@ -43,7 +43,7 @@ export function TopResult({binding, result, fallbackArtwork, compact, onOpen}: {
       void task?.catch(binding.context.effects.reportError);
     }
     // The bindings' own cancel: leaving Search disposes them first (React tears a page down parent first),
-    // and a binding's cancel is harmless after that, where its service's is not (W1 F5).
+    // and a binding's cancel is harmless after that, where its service's is not.
     return () => { title.cancel(); show.cancel(); };
   }, [binding, entry, title, show]);
   const movie = entry.kind === 'movie' && titleState.data?.item.id === entry.id && titleState.phase === 'ready' ? titleState.data : undefined;

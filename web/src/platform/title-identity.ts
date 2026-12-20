@@ -5,7 +5,7 @@ import type {ViewerQueries} from '@core/query/viewer-queries.ts';
 /** A title's own library and kind, read from its detail route. Unlike the bare item read
  * (`GET /v1/items/{id}`, timed media only), the detail route serves every kind the viewer may
  * see, Reading included, under the same privacy fence, so a Reading title never "vanishes"
- * behind the wrong route (P2-74 E-web-23). It is the same cached page the title's screen shows:
+ * behind the wrong route. It is the same cached page the title's screen shows:
  * a route guard, the screen and a card menu asking for one title read it once. */
 export type TitleIdentity = Readonly<{id: string; libraryId: string; kind: string; title: string; posterUrl?: string; backdropUrl?: string}>;
 

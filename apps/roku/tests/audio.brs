@@ -71,7 +71,7 @@ sub main()
     onKeyEvent("rewind", true)
     check("rewind seeks audiobook back 15s", m.audio.seek = 115.0)
 
-    ' A3 P2-1: Stale onSession is ignored and cleans up orphaned server session
+    ' Stale onSession is ignored and cleans up orphaned server session
     setupAudio()
     m._seq = {}
     m.queue = {id: "q_2", current: {entryId: "e_2"}}
@@ -80,7 +80,7 @@ sub main()
     onSession(ev({ok: true, status: 201, data: {id: "ses_old", presentation: {url: "/a/old.mp3"}}}, {seq: staleSesSeq, queueId: "q_2"}))
     check("stale AudioScreen onSession drops old session and sends DELETE", m.session = invalid and m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].path = "/v1/playback/sessions/ses_old")
 
-    ' A3 P2-1: Stale onAdvanced does not call leave() or overwrite current queue
+    ' Stale onAdvanced does not call leave or overwrite current queue
     setupAudio()
     m._seq = {}
     m.queue = {id: "q_1", current: {entryId: "e_1"}}
@@ -90,7 +90,7 @@ sub main()
     onAdvanced(ev({ok: false, status: 500, data: invalid}, m.sent[0].ctx))
     check("stale onAdvanced error does not leave or clear queue", m.top.closed = false and m.queue <> invalid and m.queue.id = "q_1")
 
-    ' A3 P2-1: onCommitted retries transient error once, then falls back to advance("next") instead of desyncing
+    ' OnCommitted retries transient error once, then falls back to advance("next") instead of desyncing
     setupAudio()
     m._seq = {}
     m.queue = {id: "q_1", current: {entryId: "e_1"}}
@@ -115,7 +115,7 @@ sub main()
     onCommitted(ev({ok: true, status: 200, data: {session: {id: "ses_stale"}, queue: {id: "q_old"}}}, {queueId: "q_old", seq: 1}))
     check("stale onCommitted preserves current queue/session and deletes orphaned session", m.queue.id = "q_new" and m.session.id = "ses_new" and m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].path = "/v1/playback/sessions/ses_stale")
 
-    ' BUG-073(c): fitAudioTitle steps down font size when a single word would break mid-word
+    ' FitAudioTitle steps down font size when a single word would break mid-word
     m._fonts = invalid
     m.global = invalid
     titleLbl = {
@@ -131,7 +131,7 @@ sub main()
     fitAudioTitle(titleLbl, "Dune", 500)
     check("fitAudioTitle keeps 96px display for short titles", titleLbl.font.size = 96)
 
-    ' BUG-074(c): AudioScreen onProgress 410 fetches session end reason and surfaces owner stop message
+    ' AudioScreen onProgress 410 fetches session end reason and surfaces owner stop message
     setupAudio()
     m.session = {id: "ses_audio_stop"}
     onProgress(ev({ok: false, status: 410, error: {code: "session_ended", message: "This playback has ended."}}, {id: "ses_audio_stop"}))

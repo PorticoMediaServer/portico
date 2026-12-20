@@ -96,7 +96,7 @@ for (const platform of ['android', 'tvos'] as const) test(`${platform} grid: wit
   assert.deepEqual(result.requests, []); assert.notEqual(result.focused, 'e3');
 });
 
-// Once per serial (lead, 5 Nov): a replacement's request is decided once. A later change of the region's id (the effect
+// Once per serial: a replacement's request is decided once. A later change of the region's id (the effect
 // running again with the same serial) does not ask again.
 for (const platform of ['android', 'tvos'] as const) test(`${platform} grid: a region id change after the request does not ask again for the same replacement`, async () => {
   const s = await scene(platform);

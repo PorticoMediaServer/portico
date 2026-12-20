@@ -9,11 +9,11 @@ import {BlurView} from '../../platform/native-blur';
 import {alpha, dockStyles as s, dockType} from './visual';
 import type {DockBarFrame} from './model';
 
-/** O-159's starting surface: an accepted Play drawn at once from the pressed card, in a connecting
+/** Starting surface: an accepted Play drawn at once from the pressed card, in a connecting
  * look (art under a pending ring, the title, Stop only). It never shows Pause or progress, and the
  * real player or dock replaces it in place.
  *
- * On TV (UX-12), every playback start (video and audio alike) opens full-screen immediately — never
+ * On TV, every playback start (video and audio alike) opens full-screen immediately — never
  * as a top-right floating mini-pill — with Stop taking preferred focus. On touch, it draws in the
  * bottom dock slot. Untitled (a catalogue or group start before its first entry is known), it reads
  * "Starting…" with its kind's icon when known, and is named in place once the runtime learns it. */

@@ -135,7 +135,7 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
     const releaseKeys = retainOverlayKeys();
     const releaseMenu = captureTVMenuKey();
     // TV: an overlay opened without an initial target (a library Sort or Card size popover) enters its own region;
-    // otherwise the remote's focus stayed on the opener and Down walked into the page behind (P2-74 E-tv-15).
+    // otherwise the remote's focus stayed on the opener and Down walked into the page behind.
     const timer = setTimeout(() => {
       if (!stack.isTop(registration)) return;
       const target = initial.current?.current;

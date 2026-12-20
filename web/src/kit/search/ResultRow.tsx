@@ -20,7 +20,7 @@ export type ResultRowProps = Readonly<{
   rootProps?: HTMLAttributes<HTMLDivElement>;
 }>;
 
-/** One search result as a row (final3-mobileweb-02, phone-app 8): the picture, the title and its facts, then ⋯. A phone's
+/** One search result as a row (final3-mobileweb-02): the picture, the title and its facts, then ⋯. A phone's
  * search lists a group's first results this way instead of a shelf. */
 export function ResultRow({art, shape = 'poster', title, facts, end, onPress, lead, more, selected, preview, rootRef, rootProps}: ResultRowProps) {
   return <div ref={rootRef} className={styles.resultRow} data-selected={selected || undefined} data-preview={preview || undefined} {...rootProps}>

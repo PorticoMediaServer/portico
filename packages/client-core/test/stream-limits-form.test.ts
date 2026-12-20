@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServerForm} from '../src/server-admin/server-forms.ts';
 import {applySettingsBindingPatch, readSettingsBinding, settingsBinding, settingsBindingPatch} from '../src/presentation/settings-bindings.ts';
 
-// People › Advanced › Streams at once for each person (definition 07 rule 36), on the rebuilt server's stream limits.
+// People › Advanced › Streams at once for each person, on the rebuilt server's stream limits.
 test('streams at once for each person reads and saves the stream limits, naming only perPerson', async () => {
   const sent: unknown[] = [];
   let limits: Record<string, unknown> = {total: 4};

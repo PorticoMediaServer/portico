@@ -10,10 +10,10 @@ import {SetupCaption, SetupChoice, SetupChoices, SetupCodeFolders, SetupField, S
 import type {NativeSetupTarget} from '../../../platform/setup-adapter';
 import {useSetupController, useSetupStates} from '../../shared/accounts/useNativeSetup';
 
-/** First-run setup in the phone app (auth.html frame 1p, B-DESIGN §6) on the shared setup controller. The server decides
+/** First-run setup in the phone app on the shared setup controller. The server decides
  * every state; this draws it. A Portico Account signed in to the app approves here (label 28 to 29); otherwise the
  * approval page opens in the browser and setup carries on when the person comes back (label 30). The only way out is the
- * ordinary Back (Justin, 31 Oct). Once the owner is admitted, the first library is the shell's `PhoneFirstLibrary`. */
+ * ordinary Back. Once the owner is admitted, the first library is the shell's `PhoneFirstLibrary`. */
 export function SetupPage({target, onAdmitted, onLeave}: {target: NativeSetupTarget; onAdmitted: (serverId: string) => void; onLeave: () => void}) {
   const controller = useSetupController(target);
   return controller ? <SetupStates controller={controller} target={target} onAdmitted={onAdmitted} onLeave={onLeave}/> : <Waiting/>;
@@ -53,14 +53,14 @@ function SetupStates({controller, target, onAdmitted, onLeave}: {controller: Set
       if (setup.offer.offer) return view.retryable ? message(t('accounts.setup.title'), setupErrorMessage(view.error), tryAgain(), startOver) : message(t('accounts.setup.title'), setupErrorMessage(view.error), startOver);
       return message(t('accounts.setup.title'), setupErrorMessage(view.error), view.retryable ? tryAgain() : undefined);
     case 'code':
-      // From outside the server's network: the setup code from its log (auth.html 1e panels 1–2).
+      // From outside the server's network: the setup code from its log (e panels 1–2).
       return <Layout testID="accounts-setup" title={t('web.setup.codeTitle')} body={view.invalid ? t('web.setup.codeInvalid') : t('web.setup.codeHint')}
         primaryAction={{id: 'continue', label: t('accounts.signIn.continue'), disabled: busy || !setup.setupCode.trim(), loading: busy, onPress: setup.submitCode}}
         secondaryAction={back}
         beforeActions={<SetupFields><SetupField label={t('web.setup.codeLabel')} value={setup.setupCode} onChange={setup.setSetupCode} editable={!busy}/>
           <SetupCodeFolders lines={codeFolders.map(key => ({key, text: t(key)}))}/></SetupFields>}/>;
     case 'lockout': {
-      // The address in use won't work once setup is complete (auth.html 1e panel 5): only the fixes that would let it in,
+      // The address in use won't work once setup is complete (e panel 5): only the fixes that would let it in,
       // and always a quiet Back, to choose again (on its own where no fix applies: Remote access leaves this network out).
       const keep = {id: 'keep-allowing', label: t('web.setup.keepAllowing'), disabled: busy, onPress: () => setup.lockoutFix('address')};
       const standard = {id: 'switch-standard', label: t('web.setup.switchStandard'), disabled: busy, onPress: () => setup.lockoutFix('standard')};

@@ -26,7 +26,7 @@ export const isTabletForm = (form: FrameForm): boolean => form === 'medium' || f
 export const frame = {
   /** Rule 4: on a phone a grouped card sits 16 from the edge and its text 14 inside it. On wider forms a card starts at the gutter. */
   card: {phoneInset: 16, padding: forms(14, 14, 24, 28), radius: forms(14, 14, 14, 20)},
-  /* Card art rule (owner, 18 Nov): real art is never cut. A card slot draws art of another shape whole (contain), centred over
+  /* Card art invariant: real art is never cropped. A card slot draws art of another shape whole (contain), centred over
      its own blurred wash; art of the slot's own shape (within 8%) fills it as before (kit PosterCard, both apps). */
   /** Rule 5 and R5. The frame is the one owner of the space between sections: a kit `Row`, `Shelf`, `Section` or
    * `SectionCard` adds no margin or padding of its own, and a screen types none.
@@ -75,7 +75,7 @@ export const frame = {
       copyBottom: {...forms(0, 36, 36, 106), web: 64},
       tabsGap: forms(0, 0, 0, 16),
       synopsisLines: forms(2, 2, 2, 2),
-      /** A tablet on its side: the tagline, synopsis and credits keep this width over the art (tablet.html f6 `.t-hero .blurb` 530); the
+      /** A tablet on its side: the tagline, synopsis and credits keep a 530pt width over the art; the
        * art fades into its own wash by alpha behind them, with no shade of ink (the AmbientArt mask). */
       copyWidth: 530,
       /** The tagline over the synopsis and the credits line under it are drawn inside the art box from tablet width. */
@@ -96,9 +96,8 @@ export const frame = {
        * at 170 (`.ttabs`) and the section that holds focus from 262 (`.rows-tv`, `.seasons`, `.eps`). The title page's tabs on TV
        * have the frames' rule under them, gutter to safe edge (`.ttabs` border-bottom 1.5, frames 1 to 5). */
       tvFoldedTabsTop: 170, tvFoldedSectionTop: 262, tvTabRule: 1.5,
-      /** A cover page's cover, its width per form (a poster is 1.5 times as tall): phone-app 13 and phone-detail d3 frame 7
-       * (220 square, 180 poster, 104 circle), tablet f8, desktop-listen album, artist and book (340); TV's square is tv-more frame 6's
-       * album (480). R5 interim. */
+      /** A cover page's cover width per form (a poster is 1.5 times as tall): phone (220 square, 180 poster, 104 circle),
+       * tablet, desktop (340), and TV (480 square). */
       cover: {square: {...forms(220, 280, 300, 480), web: 340}, poster: {...forms(180, 220, 260, 340), web: 340}, circle: {...forms(104, 160, 300, 280), web: 340}},
       /** A cover page's name: smaller than a title's lockup on a phone (phone-detail d3 frame 7's person, 28/800). */
       coverLockup: {...forms(28, 52, 52, 100), web: 72},
@@ -162,8 +161,8 @@ export const frame = {
   sheet: {fullTop: 62, fullRadius: 16, footerClear: 34},
   /** Frame 6: the centred column on a tablet. A phone uses its width; the web's column and inset are the auth stage's. */
   signIn: {column: forms(0, 380, 380, 0), keyboardClearance: 80},
-  /** Frame 1, a library's fixed regions under its header (desktop-browse grid and filters, phone-app 4 to 6, tablet 3 to 5,
-   * final3-tv-08). The regions are `frameRegions.browse`. R5 interim: these numbers move to the rules hand's rhythm table. */
+  /** Frame 1, a library's fixed regions under its header across desktop, phone, tablet, and TV.
+   * The regions are `frameRegions.browse`. */
   browse: {
     /** The page's foot under its rows (Home's Customize: phone-app notes, "not drawn but kept"): the action centred over
      * one line of description, this far apart. */
@@ -171,7 +170,7 @@ export const frame = {
     /** The toolbar's last line to the grid's first row. The toolbar's own top padding is the gap under the tabs' rule (kit `BrowseToolbar`). */
     gridGap: forms(12, 12, 26, 24), // R5: a phone's is the header gap (phone-app .pg: 12 under the bar); desktop-browse .pgrid 26
     /** The poster grid: the narrowest a column's card may be (the columns stretch to both gutters), and the gaps between
-     * columns and rows (desktop-browse .pgrid 20 / 30; phone-app 5; tablet 4 and 5). Its loading boxes use the same. */
+     * columns and rows across desktop, phone, and tablet. Its loading boxes use the same. */
     grid: {card: forms(100, 130, 160, 200), columnGap: forms(10, 16, 20, 32), rowGap: forms(16, 22, 30, 40)}, // R2 and R5 interim; TV: every TV grid frame (tv.html .lgrid, tv-more .sgrid) is 32 / 40
     /** TV toolbar (tv.html .sep): the rule between Jump to and the quick chips. */
     toolbarRule: {width: 1.5, height: 40, inset: 6},
@@ -189,15 +188,15 @@ export const frame = {
     listHeadTV: {top: 64 - 19, backGap: 6 - 19, introGap: 12, actionsGap: 24},
   },
   /** Frame 8 and rule 12: every region is placed from the frame's edges, so nothing moves when content is missing.
-   * The phone (phone-app 14 and 15) is one column; the wide forms (desktop-listen "now" and "book-player", tablet-play
-   * 9, 10 and 12, final3-tv-12) are their own layout: a column of the cover's width (title, scrubber with its times at
+   * The phone is one column; the wide forms (desktop, tablet, and TV)
+   * use a two-column layout: a column of the cover's width (title, scrubber with its times at
    * its ends, a compact transport, volume on the web) beside a raised queue panel. The backdrop is the layer's glow. */
   audio: {
     topBar: {...forms(46, 64, 64, 40), web: 84},
     /** A phone's and a TV's artwork size; a tablet's and the web's is the room there is, up to this. */
     artwork: {...forms(334, 370, 420, 600), web: 480},
     inset: forms(28, 40, 56, 96),
-    /** A phone's audiobook cover is narrower than a song's (phone-app 15). */
+    /** A phone's audiobook cover is narrower than a song's. */
     bookArtShare: .86,
     /** One title line and a byline on a phone (longer titles take room from the flexible space below the transport); the wide forms let the title take its lines. */
     titleSlot: forms(56, 104, 104, 200),
@@ -205,10 +204,10 @@ export const frame = {
     scrubber: forms(48, 48, 48, 72),
     transport: forms(80, 80, 80, 120),
     nextLine: forms(22, 22, 22, 32),
-    /** A phone's next song under the transport (phone-app 16 `.peek`): a dim pill, the label quiet and the title a step brighter. */
+    /** A phone's next song under the transport: a dim pill, the label quiet and the title a step brighter. */
     nextPill: {paddingX: 14, paddingY: 8, radius: 18, ink: .35, gap: 8},
     bottomRow: forms(64, 64, 64, 90),
-    /** TV: the title and controls column beside the artwork (final3-tv-12: 540, the scrubber and transport 500). */
+    /** TV: the title and controls column beside the artwork (540 wide; scrubber and transport 500). */
     controlsWidth: {...forms(0, 0, 0, 540), web: 0},
     /** The queue panel (desktop 452, tablet 380, upright tablet 366; TV's list starts at 1440 and runs to the safe edge). */
     upNextWidth: {...forms(0, 366, 380, 384), web: 452},
@@ -224,14 +223,14 @@ export const frame = {
       panelRadius: 20, panelInset: {...forms(0, 20, 20, 0), web: 32}, row: 60, rowArt: 44, rowArtRadius: 6, handle: 22, foot: 70,
     },
     /** R4 interim: the music transport's classes. Play or Pause's disc, Previous and Next (primary, white), shuffle and
-     * repeat (secondary: smaller and dimmer), on each form. A phone's are the owner's 76 (phone-app 14). */
+     * repeat (secondary: smaller and dimmer), on each form (76pt primary disc on phone). */
     icons: {
       primary: {...forms(76, 74, 74, 96), web: 74}, primaryIcon: {...forms(32, 30, 30, 44), web: 30},
       control: {...forms(56, 52, 52, 72), web: 50}, stepIcon: {...forms(30, 26, 26, 34), web: 26}, secondaryIcon: {...forms(24, 22, 22, 32), web: 22},
       /** The heart and More beside the title (tertiary class, at the control's size). */
       inlineIcon: forms(24, 22, 22, 28),
     },
-    /** TV (final3-tv-12): the title is a display line, the queue rows are 88 with 72 artwork. */
+    /** TV audio layout: the title is a display line, and queue rows are 88 with 72 artwork. */
     // titleLine: tv.html 7 `.np-info h1` line-height .98 (the title sits on that line; the native line floor draws a taller box).
     tv: {fromTop: 124, artTop: 230, titleTop: 50, titleLine: .98, scrubberTop: 360, transportTop: 442, moreTop: 576, scrubberWidth: 500, row: 88, rowArt: 72, rowArtRadius: 10, moreHeight: 64},
   },
@@ -295,10 +294,10 @@ export const frame = {
     /** Skip intro and Up next: the white prompt and the round dismiss beside it, and how far the corner sits above the bottom edge. */
     prompt: {height: forms(44, 52, 52, 72), radius: forms(10, 12, 12, 14), paddingX: forms(18, 24, 24, 36), dismiss: forms(0, 48, 44, 0), gap: 10, bottom: forms(26, 64, 64, 96)},
   },
-  /** A page's second pane (`SplitFrame`): its width beside the page from tablet width (tablet-play 6 and 7, final3-tv-10;
-   * the web from 1024 is desktop-live live-sheet). A phone draws the pane as a sheet. */
+  /** A page's second pane (`SplitFrame`): its width beside the page from tablet width up.
+   * A phone draws the pane as a sheet. */
   pane: {width: {...forms(0, 380, 420, 640), web: 600}},
-  /** TV Search: the keyboard column beside the results (final3-tv-09: 416 of 1600) and the Top result's 16:9 picture (400 of 1600). */
+  /** TV Search: the keyboard column beside the results and the Top result's 16:9 picture. */
   /** Watch Together on TV (tv-more 11 to 16): the lobby card's width; the room's two columns (what is on, its controls and the
    * queue; the people and the invite) and the gap between them; the card of what is on; faces in the lobby and the people
    * list; a queue row's still; the form's side sheet narrow (Start a group) and wide (with the keyboard beside the fields). */
@@ -308,17 +307,16 @@ export const frame = {
   /** TV (tv.html 5 `.sfield`, `.kb`, `.voice`): the keyboard 32 under the field; the voice hint 52 under the keyboard, its mic
    * a 56 circle with a 28 glyph. */
   search: {tvKeyboardGap: 32, tvVoice: {gap: 52, mic: 56, glyph: 28}, keyboardWidth: 500, topResultArt: 480, tvResultsGap: 80, tvFocusRoom: 52, onNowCardWidth: 244, resultRowArt: {poster: {width: 46, height: 69}, wide: {width: 100, height: 56}, square: {width: 56, height: 56}}},
-  /** The Live TV guide grid: minutes to points (phone-guide g1, tablet-play 6, desktop-live live-guide, final3-tv-10), the
+  /** The Live TV guide grid: minutes to points across phone, tablet, desktop, and TV, the
    * channel column, a row, a channel's mark, the time column of a list of airings, the ruler, the gap between cells. */
   guide: {
     perMinute: {...forms(3, 4, 4, 8), web: 8}, channel: {...forms(56, 176, 176, 300), web: 220}, row: {...forms(72, 72, 72, 100), web: 76},
     mark: forms(36, 40, 40, 56), timeColumn: forms(76, 76, 76, 120), ruler: 36, gap: 4, radius: 8, nowPill: 120,
   },
-  /** The picture beside a row's words: a recording's 16:9 (a phone's row has none, phone-app 12) and a download's poster (tablet 11b, collections-34). */
+  /** The picture beside a row's words: a recording's 16:9 (omitted on phone) and a download's poster. */
   rowArt: {recording: forms(0, 132, 160, 220), download: forms(44, 48, 48, 72)},
-  /** A quick tile's height (its square cover the same) and width (Recently played: phone-app 15a 58 x 190, final3-desktop-12 76 x 354,
-   * final3-tv-11 112 x 420). A grid of them takes as many columns, two to four, as tiles of about that width fit, `gap` apart
-   * (desktop-listen's quick grid: 12; TV keeps the 16 it had until a TV frame is measured). */
+  /** A quick tile's height (its square cover the same) and width across phone, desktop, and TV.
+   * A grid of them takes as many columns, two to four, as tiles of about that width fit, `gap` apart. */
   quickTile: {height: forms(58, 76, 76, 112), width: forms(190, 350, 350, 420), gap: forms(12, 12, 12, 16)},
   /** Rule 9: the in-section state row's tile, and the error tile's tint of the record colour. */
   stateRow: {tile: forms(30, 30, 30, 40), iconShare: .6, errorTint: .16},

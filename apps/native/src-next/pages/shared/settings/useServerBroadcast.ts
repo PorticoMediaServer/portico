@@ -18,7 +18,7 @@ type Opening = {
 };
 const emptyDraft: BroadcastDraft = Object.freeze({message: '', audience: 'everyone'});
 
-/** General and Feedback share one "Message everyone" sheet (definition 12 rule 80): the words go into people's notifications. */
+/** General and Feedback share one "Message everyone" sheet: the words go into people's notifications. */
 export function useServerBroadcast({ports, runtime, open, onOpenChange}: {ports: NativeSettingsLivePorts; runtime: NativeShellRuntime; open: boolean; onOpenChange: (open: boolean) => void}) {
   const t = runtime.text.t, {api, lifetime} = useSettingsRequestScope(ports.context);
   const active = useRef<Opening | undefined>(undefined), choices = useRef<Pick<BroadcastDraft, 'audience'>>({audience: 'everyone'});

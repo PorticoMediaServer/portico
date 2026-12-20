@@ -12,7 +12,7 @@ export function nativeServerAdmission(account: DirectSnapshot, lifetime: NativeS
   return role === 'owner' ? 'owner' : role === 'admin' ? 'administrator' : 'denied';
 }
 
-/** Troubleshooting is the one Server page a TV never shows (definition 12 rule 2, G35): the server's messages and their
+/** Troubleshooting is the one Server page a TV never shows (G35): the server's messages and their
  * live feed, problem reports with their logs, and the activity record, with anything under them. */
 const troubleshooting = [serverPath('GET /v1/admin/logs'), serverPath('GET /v1/admin/reports'), serverPath('GET /v1/admin/audit')];
 const troubleshootingRead = (base: string) => troubleshooting.some(path => base === path || base.startsWith(path + '/'));

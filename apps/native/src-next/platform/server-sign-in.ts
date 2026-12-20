@@ -146,7 +146,7 @@ export class NativeServerSignIn {
         this.pendingIdentity = captured; return undefined;
       }
       if (!server) throw this.probe.getSnapshot().error ?? mismatch();
-      // Before any credential: a server this app can't talk to gets its named page (O-159).
+      // Before any credential: a server this app can't talk to gets its named page.
       negotiateNativeServer(server);
       if (this.expectedTarget && (server.id !== this.expectedTarget.serverId || server.signIn !== 'local' || server.setupRequired)) throw mismatch();
       if (this.expectedInvitation && (server.setupRequired || this.expectedInvitation.signIn && server.signIn !== this.expectedInvitation.signIn || this.expectedInvitation.serverId && server.id !== this.expectedInvitation.serverId)) throw mismatch();
@@ -494,7 +494,7 @@ export class NativeServerSignIn {
         const result = {...picked, session: keepSignInRenewal(picked.session, signedIn)};
         this.issued.set(result.session.sessionFamilyId, result.session);
         try {await this.persist(result.session, trace);} catch (error) {
-          // E-mobile-01: only a proven different identity ends the picked session; anything else leaves it unpublished.
+          // Only a proven different identity ends the picked session; anything else leaves it unpublished.
           logPickFailure('sign-in', 'persist', error);
           if (provenIdentityMismatch(error)) {try {await this.retire(result.session);} catch { /* the original error wins */ }}
           else this.issued.delete(result.session.sessionFamilyId);
@@ -528,7 +528,7 @@ export class NativeServerSignIn {
       if (!route || !pin || pin.serverId !== descriptor.id) throw mismatch();
       const server = parseServerSignIn(await readServerSystem(api, this.controller.signal), true); this.assertCurrent();
       if (server.id !== descriptor.id || server.signIn !== descriptor.signIn || server.move !== descriptor.move) throw mismatch();
-      // Before release an app opens only a server of its own API level (P2-66 G-2).
+      // Before release an app opens only a server of its own API level (G-2).
       negotiateNativeServer(server);
       this.server = server;
       const now = await nativeAppSessions.read(); this.assertCurrent();
@@ -706,7 +706,7 @@ export class NativeServerSignIn {
         fingerprint: pin.fingerprint, origin: this.api.baseUrl, serverName: this.server.name, username: this.snapshot.account.username, signIn: this.server.signIn}).catch(() => {});
     }
     const temporary = this.account; this.account = undefined;
-    // E-mobile-01: ending the replaced and temporary sessions is mandatory but never blocks Home.
+    // Ending the replaced and temporary sessions is mandatory but never blocks Home.
     // Both go over the route that just served this sign-in; a slow or failed try is queued.
     const live = this.api.getRouteConnection();
     void this.owner.retireReplacedServerSession(previous, live);

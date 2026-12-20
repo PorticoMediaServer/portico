@@ -13,7 +13,7 @@ function reducedNow(element: HTMLElement): boolean {
 }
 
 /**
- * The authored entrance of the desktop collapsed bar (motion.html §3.6): the bar rises
+ * The authored entrance of the desktop collapsed bar: the bar rises
  * 92 px and fades in over slow 320 on the `out` curve while its words follow 300 ms in.
  * Reduced motion is a 160 ms linear opacity paint with no rise and no delay.
  *

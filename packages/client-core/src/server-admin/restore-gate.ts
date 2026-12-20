@@ -1,5 +1,5 @@
 /**
- * When the restore dialog may send. Every restore asks for the typed word (console rule 60), typed exactly;
+ * When the restore dialog may send. Every restore asks for the typed word, typed exactly;
  * the owner's password and two-step code are checked by the server, so the page only asks that a password
  * was given. A backup that has not passed its check is never offered.
  */

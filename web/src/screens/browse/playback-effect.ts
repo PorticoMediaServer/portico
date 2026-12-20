@@ -3,7 +3,7 @@ import type {ScreenContext} from '../detail/context';
 
 /** The shell builds this viewer's player from the session, so it exists whether or not Home
  * loaded. If it is still absent (the shell failed to build it), Play is refused out loud: an
- * AbortError would be presented as a cancel and the press would silently do nothing (P2-74). */
+ * AbortError would be presented as a cancel and the press would silently do nothing. */
 function playbackNotReady(): Error {
   return Object.assign(new Error('Playback is still loading'), {code: 'operation_unavailable'});
 }

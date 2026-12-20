@@ -2,7 +2,7 @@ import {addressClass, hostAddress, isLocalHost, parseIP, type ServerNetworkPolic
 import {browserRestrictedOrigin} from './browser-ports.ts';
 
 /**
- * Which plain-HTTP (insecure) connections this device may use (P2-69, Plex's "Allow insecure
+ * Which plain-HTTP (insecure) connections this device may use (Plex's "Allow insecure
  * connections"). Secure connections are always allowed and always preferred: an insecure route is
  * used only when no secure one works.
  *

@@ -167,7 +167,7 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
       await act(async () => {registry.didFocus({regionId: playbackRowsId, childId: 'playback.autoplay'});});
       assert.equal(model.searching, false);
 
-      // BUG-088 (a): Android TV focus drop onto settings-search while focus came from rows must NOT open search.
+      //  (a): Android TV focus drop onto settings-search while focus came from rows must NOT open search.
       let restoredFocus = false;
       const prevRestore = registry.restore;
       const prevFocus = registry.focus;
@@ -187,14 +187,14 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
       assert.equal(model.searching, false, 'focus drop from right-pane row must not hijack into search');
       assert.equal(restoredFocus, true, 'focus must be restored back to the right-pane row');
 
-      // BUG-088 (b): Focus drop during switch save (state.busy === true) even from column must NOT open search.
+      //  (b): Focus drop during switch save (state.busy === true) even from column must NOT open search.
       await act(async () => {registry.didFocus({regionId: columnId, childId: 'playback'});});
       await act(async () => {setBusy(true);});
       await act(async () => {model.focusSearch();});
       assert.equal(model.searching, false, 'focus drop while saving (state.busy) must not open search');
       await act(async () => {setBusy(false);});
 
-      // BUG-088 (c): Overlay dismissal holds off spurious Android Modal focus drop beyond 1 frame.
+      //  (c): Overlay dismissal holds off spurious Android Modal focus drop beyond 1 frame.
       const releaseOverlay = registry.retain({regionId: playbackRowsId, childId: 'playback.autoplay'});
       await act(async () => {releaseOverlay();});
       await act(async () => {
@@ -206,7 +206,7 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
       // Wait 420ms for post-modal + busy-clear grace windows to expire.
       await new Promise(resolve => setTimeout(resolve, 420));
 
-      // BUG-088 (d): Focus drop onto settings-search from non-top column items (e.g. Audio & subtitles
+      //  (d): Focus drop onto settings-search from non-top column items (e.g. Audio & subtitles
       // or Playback on D-pad Right fallback) must NOT open Search — ONLY top item (`orderedPages[0]`) may.
       const topColumnId = model.orderedPages[0].id;
       assert.notEqual(topColumnId, 'languages');
@@ -223,7 +223,7 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
       await act(async () => {model.focusSearch();});
       assert.equal(model.searching, true, 'deliberate D-pad Up from top item of settings column opens TV Settings Search');
 
-      // BUG-082: Type a query ("play") BEFORE match regions have mounted controls -> matchRegions initially empty.
+      // Type a query ("play") BEFORE match regions have mounted controls -> matchRegions initially empty.
       await act(async () => {model.setQuery('play');});
       assert.deepEqual(model.matchRegions, [], 'before match controls attach, matchRegions is empty');
 
@@ -239,7 +239,7 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
       );
       assert.ok(!model.matchRegions.includes(matchQualityId), 'empty match group stays excluded');
 
-      // BUG-088 (e): Selecting a Settings Search match focuses the target row even when Android TV
+      //  (e): Selecting a Settings Search match focuses the target row even when Android TV
       // synchronously drops focus onto `settings-search` as the match list unmounts and even when
       // the matched row (e.g. under Advanced) attaches on a later commit!
       const focusedTargets: string[] = [];
@@ -282,7 +282,7 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
     globalThis.cancelAnimationFrame = prevCancelRaf;
   }
 
-  // Also verify NativeTVKeyboard sets entryRegion on its outer FocusRegion (BUG-082).
+  // Also verify NativeTVKeyboard sets entryRegion on its outer FocusRegion.
   const {NativeTVKeyboard} = await screenModule(new URL('../src-next/kit/search/TVKeyboard.tsx', import.meta.url), {
     react: {...React, default: React},
     'react-native': {Text: 'Text', View: 'View'},

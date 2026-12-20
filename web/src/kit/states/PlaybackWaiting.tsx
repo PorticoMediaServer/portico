@@ -2,9 +2,9 @@ import {useEffect, useState} from 'react';
 import {defaultI18n} from '@i18n';
 import {playbackWaitingDelayMs} from '@core/presentation/playback-waiting.ts';
 import styles from './playback-waiting.module.css';
-/** states.html f23: the drawn ring and its one plain line, once it has waited three seconds.
+/** The drawn ring and its one plain line, once it has waited three seconds.
  * It observes a real media recovery and owns no retry, clock or transport. While the server is
- * converting the stream (`preparing`) the line is "Getting ready" (definition 07, rule 3). */
+ * converting the stream (`preparing`) the line is "Getting ready". */
 export function PlaybackWaiting({waiting, preparing = false}: {waiting: boolean; preparing?: boolean}) {
   const [shown, setShown] = useState(false);
   useEffect(() => {

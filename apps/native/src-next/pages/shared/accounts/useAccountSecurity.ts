@@ -27,7 +27,7 @@ export function accountSecurityAvailability(security: Pick<SecurityState, 'hasPa
 export function useAccountSecurity({workspace, security}: {workspace: NativeAccountWorkspace; security: SecurityState}) {
   const [source, setSource] = useState<NativeAccountSecurity>();
   const [unavailable, setUnavailable] = useState<string>();
-  // A Google- or Apple-only account (Justin, 1 Nov): Add a password waits behind More sign-in options.
+  // A Google- or Apple-only account: Add a password waits behind More sign-in options.
   const [moreSignIn, setMoreSignIn] = useState(false);
   // Add a password and Two-step's "Set a password" open the hosted reset page after one plain line (#3392).
   const [resetAsk, setResetAsk] = useState(false);

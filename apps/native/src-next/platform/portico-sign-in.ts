@@ -184,7 +184,7 @@ export class NativePorticoSignIn {
         contactVerified: true, needsUsername, mfaRequired, ...(suggestedName ? {suggestedName} : {})};
     } finally {this.providerStarting = false;}
   }
-  /** `acceptTerms`: a new account's form had the 13-or-older and Terms of Use box ticked (definition 01 rule 55). */
+  /** `acceptTerms`: a new account's form had the 13-or-older and Terms of Use box ticked. */
   async finishProvider(username?: string, displayName?: string, factor?: string,
     caller?: Readonly<{signal: AbortSignal; isCurrent: () => boolean}>, acceptTerms = false): Promise<HostedSession> {
     const predicate = caller?.isCurrent.bind(caller);

@@ -17,7 +17,7 @@ export const troubleshootingRoutes = Object.freeze({
   // Stuck files (titles a rebuild set aside): on the same viewer, and its own part, because the spec
   // gives administrators "Messages and stuck files" while app logs stay the owner's.
   stuckFiles: ['GET /v1/admin/skipped'],
-  // What this server can do, its data folder's permissions, and the export made when asked (definition 12 rules 74 to 76).
+  // What this server can do, its data folder's permissions, and the export made when asked.
   support: ['GET /v1/admin/capabilities', 'GET /v1/admin/data-folder/permissions', 'POST /v1/admin/data-folder/permissions/fix', 'POST /v1/admin/support-export'],
 } satisfies Record<string, readonly (keyof Routes)[]>);
 
@@ -29,7 +29,7 @@ const rebuiltAccess={
  'GET /v1/admin/audit':'owner','GET /v1/admin/skipped':'admin',
  'GET /v1/admin/capabilities':'owner','GET /v1/admin/data-folder/permissions':'owner','POST /v1/admin/data-folder/permissions/fix':'owner','POST /v1/admin/support-export':'owner',
 } as const satisfies {[K in keyof Routes]?:Routes[K]['access']};
-/** Record more detail is the owner's (definition 12: "Owner: read messages, record more detail"; administrators get
+/** Record more detail is the owner's ("Owner: read messages, record more detail"; administrators get
  * Messages). It stays the owner's here whatever access the server publishes for it. */
 const ownerOnly: ReadonlySet<keyof Routes> = new Set<keyof Routes>(['PUT /v1/admin/logs/detail']);
 

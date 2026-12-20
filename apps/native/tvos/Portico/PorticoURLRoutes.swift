@@ -130,7 +130,7 @@ public enum PorticoURLRoutes {
     fragmentPairs(fragment).first(where: { $0.0 == name })?.1
   }
 
-  /// O-162 shared links (client-core `server-links.ts`, frozen): `portico://shared/{serverId}/{segment}…`
+  /// shared links (client-core `server-links.ts`, frozen): `portico://shared/{serverId}/{segment}…`
   /// with an optional short query. 1–6 encoded segments (the server alone is its Home); an encoded
   /// slash, `?`, `#` or control character, a dot segment, or a fragment never passes.
   static let sharedForbidden = "%(2[fF]|3[fF]|23|[01][0-9a-fA-F]|7[fF])"
@@ -165,7 +165,7 @@ public enum PorticoURLRoutes {
             let parts = URLComponents(url: web, resolvingAgainstBaseURL: false), parts.user == nil, parts.password == nil, parts.port == nil
       else { return nil }
       let path = parts.path.hasSuffix("/") && parts.path.count > 1 ? String(parts.path.dropLast()) : parts.path
-      // O-162: only web.getportico.tv shares; the fragment is dropped, a short query is kept for the parser.
+      // Only web.getportico.tv shares; the fragment is dropped, a short query is kept for the parser.
       // The encoded path: an encoded slash or anything outside the identifier set stays refused.
       let encoded = parts.percentEncodedPath.hasSuffix("/") && parts.percentEncodedPath.count > 1 ? String(parts.percentEncodedPath.dropLast()) : parts.percentEncodedPath
       if encoded == "/s" || encoded.hasPrefix("/s/") {

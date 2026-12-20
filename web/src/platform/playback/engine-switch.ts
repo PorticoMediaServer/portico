@@ -6,7 +6,7 @@ import type {PlaybackMediaPort} from './web-playback.ts';
 /**
  * A device that carries a second player (the desktop app's mpv) plays each presentation in the
  * one the server planned it for (`presentation.engine`): mpv only where it saves converting or a
- * burn, the page's own player for everything else (playback rule 15). Everything the session
+ * burn, the page's own player for everything else. Everything the session
  * core asks goes to the player that holds the current presentation; the other stays unloaded.
  */
 export class EngineSwitch implements PlaybackMediaPort {

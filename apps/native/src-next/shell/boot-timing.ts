@@ -1,6 +1,6 @@
 import {launchStartedAt} from '../platform/boot-host';
 
-/** Cold-launch milestones, each logged once per process in release builds too (P2-74 round 4b:
+/** Cold-launch milestones, each logged once per process in release builds too (round 4b:
  * Home painted at +6.0 s although its data was in by +4.3 s). Offsets from the platform's launch
  * time and step names only. */
 const logged = new Set<string>();

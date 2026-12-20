@@ -132,7 +132,7 @@ export function ServerIntros({source, modeRows, advancedRows, onPreview, artwork
       </header>
       {!status?.libraries.length ? <p className={styles.empty}>{t('web.segments.noLibraries')}</p> : <div className={styles.columns}>
         <div className={styles.shows} id="segments.libraries">
-          {/* final-desktop-11: the library is one choice over its titles, with how it finds them on one line under it. */}
+          {/* The library is one choice over its titles, with how it finds them on one line under it. */}
           {(() => {const library = status.libraries.find(value => value.libraryId === snapshot.libraryId);
             return <div className={styles.libraryPick}>
               <Select aria-label={t('web.segments.libraries')} value={snapshot.libraryId ?? ''} placeholder={t('web.segments.libraries')}

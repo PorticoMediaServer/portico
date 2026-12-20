@@ -26,7 +26,7 @@ export type HeroProps<T extends HeroCandidate> = Omit<HTMLAttributes<HTMLElement
   active?: boolean; visible?: boolean; heroFocused?: boolean; reducedMotion?: boolean; platform?: LayoutPlatform;
   /** Rule 14 (design/ui-v1 system-rules.html): the moderate hero, at the frame tokens' fixed height, lockup and copy position. */
   moderate?: boolean;
-  /** tablet.html's centred medium-width Home composition. */
+  /** 's centred medium-width Home composition. */
   sizeClass?: 'medium';
   showNavigation?: boolean;
   contentVisible?: boolean;

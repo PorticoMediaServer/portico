@@ -44,7 +44,7 @@ export function isStreamReplacedFailure(fact: FailureFact): boolean {
   }).streamReplaced;
 }
 
-/** E-mobile-27: a media failure at the natural end (within a second of a known duration) is the
+/** A media failure at the natural end (within a second of a known duration) is the
  * end of the item, not a stop. A short clip's last read can fail on the server after the final
  * frame; the viewer saw it all, so it is Finished with Replay, never "Playback stopped". */
 export function atNaturalEnd(position: unknown, duration: unknown): boolean {

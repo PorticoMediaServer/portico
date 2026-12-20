@@ -127,7 +127,7 @@ test('The glyph draws grey idle, blue with the count and its tint, and the bell\
   assert.equal(tree.find(node => node.props.testID === 'activity-glyph-count'), undefined, 'a scan alone is blue without a count');
   assert.equal(tree[0].props.style.backgroundColor, 'transparent');
 
-  // UX-27: over hero artwork, idle ActivityGlyph uses translucent dark circular backing + hairline rim and crisp white icon; busy keeps accent.
+  // Over hero artwork, idle ActivityGlyph uses translucent dark circular backing + hairline rim and crisp white icon; busy keeps accent.
   state = {known: true, count: 0, busy: false, update: false};
   const overArtIdle = nodes(host.render(() => ActivityGlyph({activity, overArtwork: true})));
   assert.equal(overArtIdle[0].props.style.backgroundColor, 'rgba(7,16,24,0.48)');

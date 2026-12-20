@@ -7,9 +7,9 @@ import {defaultI18n} from '../../../../../packages/i18n/src';
 import {sameFence, type DockPlayback, type PlaybackFence} from '../../../../../packages/player-core/src';
 import type {NativePlaybackRuntimeSnapshot, NativePlaybackStarting, NativePlaybackStartTimedOut, NativeStartDisplay} from './types';
 
-/** O-159: something (the starting dock or the real dock) is drawn within this time of Play. */
+/** Something (the starting dock or the real dock) is drawn within this time of Play. */
 export const NATIVE_START_DRAWN_MS = 5000;
-/** O-159: the start deadline, as web's START_DEADLINE_MS. From Play, the real dock or player is
+/** The start deadline, as web's START_DEADLINE_MS. From Play, the real dock or player is
  * drawn within this time, accepted or not; otherwise "Couldn't start playback". */
 export const NATIVE_START_DEADLINE_MS = 20_000;
 
@@ -57,7 +57,7 @@ type StartingState = {
   fence?: PlaybackFence;
 };
 
-/** O-159, two clocks as on web. (a) By NATIVE_START_DRAWN_MS something is drawn: the starting
+/** two clocks as on web. (a) By NATIVE_START_DRAWN_MS something is drawn: the starting
  * dock drawn at Play from the pressed card satisfies it at once. (b) By NATIVE_START_DEADLINE_MS
  * from Play the real dock or player replaces it in place, accepted or not; otherwise the start
  * is stopped, recorded locally and offered again. Slow buffering never trips it, because a drawn
@@ -72,7 +72,7 @@ export class NativeStartWatch {
     this.host = host;
   }
 
-  /** O-159 for every other start path: drawn at once (generic until its title is known), bounded
+  /** Starting dock for every other start path: drawn at once (generic until its title is known), bounded
    * by NATIVE_START_DEADLINE_MS from Play, and cancelled for real by Stop. A Live tune, as on web,
    * has no start deadline: it is drawn at tune acceptance, and the channel's own 60 s bound
    * (CHANNEL_STREAM_WAIT_MS) ends a stream that never comes up. A start that ends without a

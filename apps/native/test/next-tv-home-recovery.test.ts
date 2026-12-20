@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 import {defaultI18n} from '../../../packages/i18n/src';
 
-/** states.html 5 on TV: the recovery's facts and actions belong to the ticket they were drawn for. */
+/** The recovery's facts and actions belong to the ticket they were drawn for. */
 test('Home recovery: actions carry their ticket, Details belongs to its ticket, and the facts name the address', async () => {
   const host = hooks();
   const {useTVHomeRecoveryView} = await screenModule(new URL('../src-next/pages/shared/home/useTVHomeRecoveryView.ts', import.meta.url), {

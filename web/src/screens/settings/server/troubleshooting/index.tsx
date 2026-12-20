@@ -112,7 +112,7 @@ export function TroubleshootingPage({messages, reports, feedback, support, subsc
 
 const DETAIL_LENGTH = (minutes: LogDetailMinutes) => `next.settingsSpec.server.troubleshooting.advanced.groups.0.rows.1.control.options.${LOG_DETAIL_MINUTES.indexOf(minutes)}.label` as MessageId;
 
-/** "Record more detail" (console rule 67): for 30 minutes unless another length is chosen; it switches itself off. The
+/** "Record more detail": for 30 minutes unless another length is chosen; it switches itself off. The
  *  length is the source's, so starting it from the Messages view uses the same one. */
 function DetailWindowRow({source, reportError}: {source: SettingsMessagesSource; reportError: (error: unknown) => void}) {
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot), [now, setNow] = useState(serverNow());
@@ -131,7 +131,7 @@ function DetailWindowRow({source, reportError}: {source: SettingsMessagesSource;
   </SettingsRow>;
 }
 
-/** How long messages are kept (console rule 68): 30 days unless the owner chooses 7 or 14. */
+/** How long messages are kept: 30 days unless the owner chooses 7 or 14. */
 function KeepMessagesRow({source, reportError}: {source: SettingsMessagesSource; reportError: (error: unknown) => void}) {
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   if (!state.keepDays) return null;

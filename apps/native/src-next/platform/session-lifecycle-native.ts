@@ -29,7 +29,7 @@ import {drainRevocations, revokeInBackground} from './session-revocation';
 import {nativeSignInEnded, readNativeSignInHint, type NativeSignInEnded, type NativeSignInHint} from './sign-in-ended';
 import {purgeStaleRoutes} from './stale-routes';
 
-/** Queued sign-outs start this long after a restore, never during the reads that open Home (E-mobile-01). */
+/** Queued sign-outs start this long after a restore, never during the reads that open Home. */
 export const LIFECYCLE_REVOCATION_DRAIN_DELAY_MS = 10_000;
 
 /** Everything the native ports touch on the device. Defaults wire the real modules; tests hand in fakes. */
@@ -204,7 +204,7 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       const {saved, connection, env} = prepared;
       if (!saved.viewer) throw cancelled();
       const original = saved.viewer;
-      // E-mobile-01: routes to the retired `c-…` direct names can never answer; forget them once.
+      // Routes to the retired `c-…` direct names can never answer; forget them once.
       const beforePurge = await deps.sessions.read(); check();
       if (deps.purgeStaleRoutes(beforePurge) !== beforePurge) {await deps.storage.change(record => deps.purgeStaleRoutes(record as typeof beforePurge)).catch(() => {}); check();}
       const selected = await deps.sessions.selected(); check();
@@ -317,7 +317,7 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       // account under that fresh grant before allowing it into protected storage.
       const account = parseDirectSnapshot(await readDirectAccount(api, abort.signal),
         {authority: 'local', serverId, accountId: record.session.viewer.accountId}, true);
-      // E-tv-41: identity only. The snapshot was read under the new profile's session, so its account
+      // Identity only. The snapshot was read under the new profile's session, so its account
       // role is that session's role; the issued session's role is checked against it just below.
       check(); accountBinding.assertSameAccount(account);
       if (profileSessionRole(account.account, issued.viewer.profileId) !== issued.viewer.role || !account.profiles.some(value => value.id === issued!.viewer.profileId))
@@ -345,7 +345,7 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       if (restored.session.sessionFamilyId !== issued.sessionFamilyId)
         revoking = deps.revokeInBackground({...record, session: restored.session}, api.getRouteConnection());
     } catch (error) {
-      // E-mobile-01/25: only a proven different identity ends the picked session on the server.
+      // /25: only a proven different identity ends the picked session on the server.
       if (issued && !published) {refused = provenIdentityMismatch(error); logPickFailure('switch', step, error);}
       throw error;
     } finally {

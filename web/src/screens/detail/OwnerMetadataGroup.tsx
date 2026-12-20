@@ -9,7 +9,7 @@ export type MetadataTarget = Parameters<EntryMetadataEffect>[0];
 
 /**
  * The ⋯ menu's Owner section (owner-metadata.html frame 6: "Edit metadata… (the ⋯ menu's Owner
- * section)"; tablet.html frame 7). One shared section for every title page that is not the leaf
+ * section)"). One shared section for every title page that is not the leaf
  * Detail page — show, season, album, artist, book and their rows — so each opens the same editor.
  * Edit metadata… is drawn only where the editor effect exists (a local owner); `children` are the
  * page's other owner rows. `guard` throws when the page the menu was opened for has gone.

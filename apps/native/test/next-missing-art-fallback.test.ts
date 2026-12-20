@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 // Walk W-15 (2 Nov): on Android TV an item with no artwork drew an empty dark frame (search movie and episode
-// cards, the artist page's album cards, the audiobook cover). mock.html "No artwork": a picture that was never
+// cards, the artist page's album cards, the audiobook cover).: a picture that was never
 // served is the generated cover of the title. Cards take it by default; a surface's own fallback still wins.
 const react = {
   createElement: (type: any, props: any, ...children: any[]) => ({type, props: {...props, ...(children.length ? {children: children.length === 1 ? children[0] : children} : {})}}),

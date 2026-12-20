@@ -30,7 +30,7 @@ export function createEntryPrimitives(view: AccountEntryView) {
     tvDevice, openLegalLink, providerNotice,
   } = view;
 
-  // Every password field on a touch screen can be shown (auth.html frame 6), the new one and the one you sign in with.
+  // Every password field on a touch screen can be shown, the new one and the one you sign in with.
   const revealable = (credential: string | undefined, label: string) => !theme.isTV && label === t('auth.password')
     && (credential === 'new-password' || credential === 'password');
 
@@ -69,7 +69,7 @@ export function createEntryPrimitives(view: AccountEntryView) {
   const codeField = (label: string, value: string, change: (next: string) => void) =>
     field(label, value, change, false, undefined, undefined, undefined, undefined, true);
 
-  // A two-step code on a phone or tablet is six boxes in two threes (auth.html 6, account-10 frame 3, account-31 frame 3);
+  // A two-step code on a phone or tablet is six boxes in two threes (account-10 frame 3, account-31 frame 3);
   // TV keeps its own code field.
   const twoStepField = (value: string, change: (next: string) => void) => theme.isTV
     ? codeField(t('auth.verificationCode'), value, change)
@@ -93,7 +93,7 @@ export function createEntryPrimitives(view: AccountEntryView) {
     ? <FormError placement="block">{t('accounts.provider.unavailable', {provider: t(providerNotice === 'apple' ? 'accounts.provider.apple' : 'accounts.provider.google')})}</FormError>
     : null;
 
-  // Phone and tablet share the compact form column (auth.html frames 4 to 6).
+  // Phone and tablet share the compact form column.
   const FormLayout = theme.isTV ? TVAuthLayout : AccountForm;
   // Pickers and directory/recovery states keep their authored centred composition; Choose a server uses SignInFrame (AccountForm) on touch.
   const EntryLayout = theme.isTV ? TVAuthLayout : ['profiles', 'profile-pin', 'account-sign-out', 'tv'].includes(stage) ? StateLayout : FormLayout;

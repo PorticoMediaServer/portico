@@ -68,7 +68,7 @@ export function createFocusRegistry() {
   const scopedListeners = new Map<string, Set<() => void>>(), scopedRevisions = new Map<string, number>();
   // Focus targets read only structure (config, order, attached hosts) and, in grid and time-grid
   // regions, the cell memory a focus move updates. A plain focus move must not re-render every
-  // target of the region and its ancestors (P2-71-PERF): targets get their own revision.
+  // target of the region and its ancestors: targets get their own revision.
   const targetListeners = new Map<string, Set<() => void>>(), targetRevisions = new Map<string, number>();
   // In a grid the cell memory a move updates changes edges, but only the focused cell's edges are
   // ever read (the native engine reads them from the focused view): it alone is told.

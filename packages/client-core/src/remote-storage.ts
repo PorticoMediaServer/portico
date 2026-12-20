@@ -1,5 +1,5 @@
 /**
- * Remote storage on the new server, for the owner (definition 03, rules 7 to 14): WebDAV, rclone
+ * Remote storage on the new server, for the owner: WebDAV, rclone
  * remotes built from fields or pasted from rclone's configuration, and Google Drive with the owner's
  * own service account key or OAuth client. Nothing is saved until the connection works: changing an address
  * or a password are tested by the server first (rule 10). A source has one of four presets and its

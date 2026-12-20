@@ -78,7 +78,7 @@ export type BottomSheetProps = SurfaceProps & {
   dismissOnGesture?: boolean;
   scrollable?: boolean;
   /** With `scrollable` off: the content scrolls and clears the bottom itself (Settings' list), so the sheet adds no
-   * bottom room round it and the list runs under the home indicator, as phone-app 21 draws it. */
+   * bottom room round it and the list runs under the home indicator, as draws it. */
   contentClearsBottom?: boolean;
   /** Inset phone sheet content horizontally to align with the standard header (20pt); tablet and TV side sheets already pad their body. */
   contentInset?: boolean;

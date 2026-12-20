@@ -11,7 +11,7 @@ import type {useProfiles} from '../../shared/accounts/useProfiles';
 const t = defaultI18n.t;
 const profileLimit = 8;
 
-/** Profiles (phone-app 20, Settings > Switch profile): on a phone a page in the Settings sheet, "‹ Settings · Profiles";
+/** Profiles (Settings > Switch profile): on a phone a page in the Settings sheet, "‹ Settings · Profiles";
  * on a tablet the same page on its own. The intro, the faces with Add profile ("Up to 8"), then the current profile's
  * card: Rename, Add a picture, Set a PIN, Limits and permissions, Forget remembered devices. Its PIN page, recovery
  * and dialogs stay with the route that owns the profile commands. */

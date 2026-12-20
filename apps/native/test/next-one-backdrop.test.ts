@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 
-// Owner, 17 Nov: ONE backdrop everywhere. kit/shell/Layer.tsx is the only file that draws it, and only the files
+// ONE backdrop everywhere. kit/shell/Layer.tsx is the only file that draws it, and only the files
 // below, each of which mounts something that must hide what is beneath it, may put that thing on a Layer. A screen
 // that wants a backdrop of its own is asking for a fix in its host or its frame, not for a line here.
 const root = new URL('../src-next/', import.meta.url);

@@ -37,7 +37,7 @@ export interface SetupPorts {
   readState(context: SetupPortContext): Promise<SetupRead>;
   /** S1. The setup code is asked on every network and at every address (decision O11: plain HTTP is accepted from any address). */
   start(context: SetupPortContext, code?: string): Promise<Of<'startDone' | 'notLocalSource' | 'addressNotAllowed' | 'setupInProgress' | 'alreadyComplete' | 'tokenRefused' | 'setupCodeRequired' | 'setupCodeInvalid'>>;
-  /** The lockout check (auth.html 1e panel 5): would this address be refused once setup is complete, with these choices. */
+  /** The lockout check (e panel 5): would this address be refused once setup is complete, with these choices. */
   remoteCheck(remote: SetupRemoteChoices | undefined, context: SetupPortContext): Promise<Of<'remoteOk' | 'remoteRefused'>>;
   /** S4. */
   initializeHosted(name: string, remote: SetupRemoteChoices | undefined, context: SetupPortContext): Promise<Of<'initializeDone' | 'tokenRefused' | 'alreadyComplete' | 'setupCodeInvalid'>>;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fetchSongLyrics, pasteSongLyrics, readSongLyrics} from '../src/metadata-lyrics.ts';
 
-// A song's Lyrics tab reads, pastes and fetches on the rebuilt server (area 4 rule 64), never the old lyrics routes.
+// A song's Lyrics tab reads, pastes and fetches on the rebuilt server, never the old lyrics routes.
 test('song lyrics are read, pasted and fetched through the rebuilt routes', async () => {
   const calls: unknown[][] = [];
   const page = {items: [{id: 'lyr0', origin: 'pasted', format: 'lrc', text: '[00:01.00] La', lines: [], offsetMs: 0}]};

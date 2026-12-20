@@ -46,7 +46,7 @@ test('a page reads the configuration through its own reader, once per successful
   } finally {f.dispose();}
 });
 
-// W2 F1 (16 Nov walk): the rebuilt server keeps no configuration document and no console settings; a page
+// The rebuilt server keeps no configuration document and no console settings; a page
 // with no reader of its own asks for neither, so it never answers 404 and its other rows still draw.
 test('a server page with no reader of its own asks the server for no old configuration or console settings', async () => {
   const f = fixture({engines: true});

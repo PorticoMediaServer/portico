@@ -4,7 +4,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {goTo, inPageClick, registerInPageNavigation} from '../src/platform/hosted-navigation.ts';
 
-// H14 (Justin, 29 Oct): "Switching pages shouldn't tear the whole page down." Every move between
+// H14: "Switching pages shouldn't tear the whole page down." Every move between
 // the Portico Account pages, the server chooser, Join, Set up and a joined server stays in one
 // document at web.getportico.tv.
 test('in-page moves use the registered router and never reload the document', () => {

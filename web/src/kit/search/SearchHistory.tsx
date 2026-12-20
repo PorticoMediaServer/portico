@@ -11,7 +11,7 @@ export type SearchHistoryProps = Readonly<{
   compact: boolean;
 }>;
 
-/** Recent searches (phone-app 7, desktop-search s-empty): the heading with Clear, then each search. At phone width they
+/** Recent searches (desktop-search s-empty): the heading with Clear, then each search. At phone width they
  * are rows on one card with a clock and a remove ×; wider, chips on a line that wraps. Moved from `screens/search`; the
  * Search screen draws this same part. */
 export function SearchHistory({title, clear, items, compact: phone}: SearchHistoryProps) {

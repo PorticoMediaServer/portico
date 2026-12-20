@@ -228,7 +228,7 @@ export function SettingsEntry() {
   </>;
 }
 
-/** At phone width the list starts with who you are and the four quick tiles (phone-web 9, phone-app 16). */
+/** At phone width the list starts with who you are and the four quick tiles (phone-web 9). */
 function phoneLead(identity: ShellAssemblyContext['facts']['identity']): SettingsPhoneLead {
   const t = defaultI18n.t, go = (to: '/profiles' | '/servers' | '/notifications' | '/watch-together') => () => {void router.navigate({to});};
   return {

@@ -9,7 +9,7 @@ export type PhonePINEntryProps = Readonly<{
   /** False when the screen draws its own number pad: a hardware keyboard and code autofill still reach the field, the on-screen keyboard stays down
    * (`inputMode` 'none': React Native's TextInput ignores showSoftInputOnFocus whenever an inputMode is given). */
   softKeyboard?: boolean;
-  /** Six boxes in two threes for a two-step code (auth.html frame 6), its digits shown; four dots for a PIN. */
+  /** Six boxes in two threes for a two-step code, its digits shown; four dots for a PIN. */
   length?: 4 | 6;
 }>;
 

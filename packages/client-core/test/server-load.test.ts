@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readServerLoad} from '../src/telemetry.ts';
 
-// The server's load on the rebuilt server (console rule 12), read as the reading the Dashboard's charts draw.
+// The server's load on the rebuilt server, read as the reading the Dashboard's charts draw.
 test('the load is read for live or the last 24 hours; a metric the server leaves out reads as unavailable', async () => {
   const paths: string[] = [];
   const api = {request: async <T,>(path: string) => {paths.push(path); return {period: '24h', from: '2026-11-12T00:00:00Z', until: '2026-11-13T00:00:00Z', observedAt: '2026-11-13T00:00:00Z',

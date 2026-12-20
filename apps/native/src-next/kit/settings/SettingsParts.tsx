@@ -17,7 +17,7 @@ export function SettingsPageLink({id, testID, title, icon, selected, server, onP
   id: string; testID?: string; title: string; icon: IconName; selected: boolean; server?: boolean; onPress: () => void; onFocus?: () => void;
 }) {
   const theme = useTheme(), frame = useFrameMetrics(), phone = frame.form === 'phone', tv = theme.isTV;
-  // A tablet's list beside the page (tablet.html `.sx .it`): a plain glyph, the words in the secondary colour, no tile and no
+  // A tablet's list beside the page: a plain glyph, the words in the secondary colour, no tile and no
   // arrow; the open page has the neutral fill (text at .1), the accent bar and an accent glyph. A phone keeps its tiles and arrows.
   const list = !tv && !phone;
   // TV (tv-more 21-29 `.s-item`): 22/600, the other pages' names in the secondary colour and their glyphs in the tertiary, 18 apart.

@@ -623,7 +623,7 @@ export class NativePlaybackRuntime {
     this.remember(old);
     if (this.snapshot.fence && sameFence(old.fence, this.snapshot.fence)) this.playback.pause();
   }
-  /** O-159: a Home selection's Play is drawn at once from its first pressed entry. */
+  /** A Home selection's Play is drawn at once from its first pressed entry. */
   private playSelection(request: HomeSelectionPlaybackRequest, current: (context: SelectionContext) => boolean) {
     const first = request.items[0], pressed = first && 'entry' in first ? first.entry : undefined;
     return this.startWatch.watched(pressed ? entryDisplay(pressed) : undefined,
@@ -631,7 +631,7 @@ export class NativePlaybackRuntime {
       () => playSelectionNow(this.selectionHost(), request, current));
   }
 
-  /** O-159: a Home channel row's Play is drawn at once as that channel. */
+  /** A Home channel row's Play is drawn at once as that channel. */
   private playChannel(channel: HomeChannel, context: SelectionContext, signal: AbortSignal, current: (context: SelectionContext) => boolean): Promise<void> {
     const name = channel.channel.name, logo = (channel.channel as {logoPath?: string}).logoPath;
     return this.startWatch.watched(name ? {title: name, ...(logo ? {posterUrl: logo} : {})} : undefined,
@@ -640,7 +640,7 @@ export class NativePlaybackRuntime {
   }
 
   /** Route/Guide playback re-reads the viewer's channel; only the real channel POST grants tuning. */
-  /** O-159: drawn at once as the guide row's channel, then its real dock. */
+  /** Drawn at once as the guide row's channel, then its real dock. */
   startChannel = (input: NativePlaybackChannelStart): Promise<void> => {
     const row = input.guide && legacyChannel(input.guide.row);
     return this.startWatch.watched(row?.name ? {title: row.name, ...(row.logoPath ? {posterUrl: row.logoPath} : {})} : undefined,
@@ -652,7 +652,7 @@ export class NativePlaybackRuntime {
 
   /** Opens the actual verified device file through this same player. No server
    * options, queue creation or source URL is supplied by the screen. */
-  /** O-159: a download is drawn at once from its own title and kept cover. */
+  /** A download is drawn at once from its own title and kept cover. */
   startOffline = (entry: OfflineEntry, lifetime: NativeOfflinePlaybackLifetime): Promise<void> =>
     this.startWatch.watched({title: entry.title, ...(entry.artworkUrl ? {localArtwork: entry.artworkUrl} : {})},
       () => this.startOffline(entry, this.retryLifetime()), () => startOfflinePlayback(this.offlineHost(), entry, lifetime));
@@ -673,7 +673,7 @@ export class NativePlaybackRuntime {
    * selection membership, page expansion or independent queue/session store. */
   cataloguePlayback = () => this.cataloguePort;
 
-  /** O-159: an album, artist, playlist or radio start is named by its first entry once known. */
+  /** An album, artist, playlist or radio start is named by its first entry once known. */
   private playCatalogueSegments(segments: readonly SegmentInput[], options: NonNullable<Parameters<V1QueuePlayer['playSegments']>[1]>): Promise<QueueHeader> {
     return this.startWatch.watched({icon: 'i-music'},
       async () => {await this.playCatalogueSegments(segments, {...options, ...this.retryLifetime()});},
@@ -682,13 +682,13 @@ export class NativePlaybackRuntime {
 
   /** Play the server-owned whole group, never the screen's loaded preview.
    * The caller supplies its genuine route/member lifetime through adoption. */
-  /** O-159: a group or shuffle start is named by its first entry once the queue knows it. */
+  /** A group or shuffle start is named by its first entry once the queue knows it. */
   startGroup = (input: Readonly<{source: Selector; shuffle: boolean; signal: AbortSignal; isCurrent: () => boolean}>): Promise<void> =>
     this.startWatch.watched({}, () => this.startGroup({...input, ...this.retryLifetime()}), () => startGroupNow(this.selectionHost(), input));
 
   /** A menu cannot start a version from another authority or replace a newer source. Its
    * cached options prove what was drawn; a fresh scoped read proves it is still offered. */
-  /** O-159: "Play a different version" is drawn at once from its title. */
+  /** "Play a different version" is drawn at once from its title. */
   startVersion = (input: NativePlaybackStart, selection: NativePlaybackVersionSelection): Promise<void> =>
     this.startWatch.watched(entryDisplay(input.entry), () => this.startVersion({...input, lifetime: undefined, presentation: undefined}, {...selection, lifetime: this.retryLifetime()}),
       () => startVersionPlayback(this.startHost(), input, selection));

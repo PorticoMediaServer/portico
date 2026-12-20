@@ -238,7 +238,7 @@ function Collection() {
   </TitleFrame></Page>;
 }
 
-/** An album (desktop-listen album; phone-app 13): the cover, Album, the artist and facts, Play, Shuffle, the songs, the Details side. */
+/** An album (desktop-listen album): the cover, Album, the artist and facts, Play, Shuffle, the songs, the Details side. */
 const songs = (names: readonly Name[], album?: string): TrackRowData[] => names.map((name, index) => ({id: name, number: index + 1, text: {id: name, title: f(name), caption: album ? [{id: 'album', text: album, role: 'context'}] : [], detail: []},
   plays: [18, 9, 31, 12][index], duration: {id: 'duration', text: ['4:10', '3:59', '3:31', '3:11'][index]!, role: 'context'}, playing: !album && index === 2, favorite: !album && index === 2}));
 function Album() {

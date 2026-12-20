@@ -9,7 +9,7 @@ import styles from './filters-surface.module.css';
 const t = defaultI18n.t, widths = frameSpec.browse.filtersWidth;
 export type FiltersSurfaceForm = 'sheet' | 'panel' | 'docked';
 export type FiltersSurfaceProps = Readonly<{
-  /** A sheet at phone width (phone-app 6), a side panel over the page (desktop-browse filters), or docked beside the grid on a
+  /** A sheet at phone width, a side panel over the page (desktop-browse filters), or docked beside the grid on a
    * touch tablet (tablet 4). `BrowseFrame` picks it from the form. */
   form: FiltersSurfaceForm;
   /** The upright tablet's narrower panel (tablet 5). */

@@ -49,7 +49,7 @@ sub main()
     onFadeState()
     check("after fade stops, m.back.uri is cleared too", m.back.uri = "")
 
-    ' BUG-073(b): Square audiobook/album cover renders 1:1 with scaleToFit instead of 2:3 crop
+    ' Square audiobook/album cover renders 1:1 with scaleToFit instead of 2:3 crop
     m.top.posterSquare = true
     m.top.poster = "http://tv.example/v1/images/hp?w=280&h=280"
     onPoster()

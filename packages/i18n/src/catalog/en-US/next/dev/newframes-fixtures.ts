@@ -1,7 +1,7 @@
 /** Reference-domain text for the round 8 frames' sections (Search, Live TV, Saved, Downloads, music, audiobooks, the
  * reader), from the mock-ups' own words. Import only from the development galleries (native and web). */
 export const newFramesFixtureMessages = {
-  // Search (desktop-search, phone-app 7 and 8, final3-tv-09).
+  // Search fixtures across desktop, mobile, and TV forms.
   'next.newframes.fixture.search': 'Search',
   'next.newframes.fixture.searchPlaceholder': 'Movies, shows, music and more…',
   'next.newframes.fixture.cancel': 'Cancel',
@@ -67,7 +67,7 @@ export const newFramesFixtureMessages = {
   'next.newframes.fixture.noMatchesBody': 'Check the spelling or try a shorter search.',
   'next.newframes.fixture.browseInstead': 'Browse instead',
   'next.newframes.fixture.voiceHint': 'Prefer to talk? Hold your remote’s microphone button and say what you want.',
-  // Live TV (desktop-live, phone-guide, phone-app 10 to 12, tablet-play 6 and 7, final3-tv-10).
+  // Live TV fixtures across desktop, mobile, tablet, and TV forms.
   'next.newframes.fixture.liveTv': 'Live TV',
   'next.newframes.fixture.allChannels': 'All channels',
   'next.newframes.fixture.liveFacts': 'Synthetic Live TV · 14 channels · Guide through Saturday',
@@ -256,7 +256,7 @@ export const newFramesFixtureMessages = {
   'next.newframes.fixture.musicCounts': '10 artists · 10 albums · 40 songs',
   'next.newframes.fixture.bookCounts': '8 books · 7 authors',
   'next.newframes.fixture.recordedCounts': '10 shows and films · 20 recordings · 8 unwatched',
-  // Saved and Downloads (desktop-search saved, phone-app 9, tablet 11 and 11b, collections-34).
+  // Saved and Downloads fixtures across desktop, mobile, and tablet forms.
   'next.newframes.fixture.saved': 'Saved',
   'next.newframes.fixture.favorites': 'Favorites',
   'next.newframes.fixture.playlists': 'Playlists',

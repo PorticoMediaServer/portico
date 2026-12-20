@@ -503,7 +503,7 @@ sub main()
         isValidBase64url("bad+char=")
     ], [1, 2, 1, true, false, true, false, false])
 
-    ' BUG-073(b): pageArt returns "square|" for square covers (audiobook/album) and "poster|" for movies/shows
+    ' PageArt returns "square|" for square covers (audiobook/album) and "poster|" for movies/shows
     same("pageArt square covers", [
         pageArt({title: "Harry Potter", kind: "audiobook", images: {cover: "/v1/images/hp"}}),
         pageArt({title: "Kind of Blue", kind: "album", images: {poster: "/v1/images/kob"}}),

@@ -8,8 +8,8 @@ const t = defaultI18n.t;
 export type LinkUnavailableReason = 'access' | 'offline';
 export const linkUnavailableSearch = (raw: Record<string, unknown>): {reason: LinkUnavailableReason} => ({reason: raw.reason === 'offline' ? 'offline' : 'access'});
 
-/** O-161: a shared link for a server this account cannot open, or one that is not answering. The
- * not-found layout (states.html#12): one plain sentence, the colour backdrop and the way Home. */
+/** A shared link for a server this account cannot open, or one that is not answering. The
+ * not-found layout: one plain sentence, the colour backdrop and the way Home. */
 export function LinkUnavailableState({reason, onHome}: {reason: LinkUnavailableReason; onHome: () => void}) {
   const width = useShellWidth();
   return <StateLayout className={styles.page} backdrop={{kind: 'colour', shape: 'side'}} contentStyle={{top: width >= 1024 ? 330 : 250}}

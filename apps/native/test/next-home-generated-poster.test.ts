@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 // Walk, 1 Nov: titles without a poster drew blank cards on TV and phone. They draw the
-// generated cover of mock.html's "No artwork" (initial, title, tint), as web does.
+// generated cover of 's "No artwork" (initial, title, tint), as web does.
 test('a title without a poster draws its generated cover at the card size', async () => {
   const react = await import('react');
   const {generatedPoster} = await screenModule(new URL('../src-next/kit/artwork/GeneratedPoster.tsx', import.meta.url), {

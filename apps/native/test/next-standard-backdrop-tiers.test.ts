@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
-// Justin, 29 Oct: the standard backdrop is drawn the same, all three glows (blue top-right,
+// The standard backdrop is drawn the same, all three glows (blue top-right,
 // green bottom, deep blue-teal top-left), in every effects tier, including lite.
 test('the standard backdrop draws all three glows in every effects tier', async () => {
   for (const tier of ['full', 'reduced', 'lite'] as const) for (const width of [390, 1280]) {

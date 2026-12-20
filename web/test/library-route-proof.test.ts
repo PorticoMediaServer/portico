@@ -96,7 +96,7 @@ async function mounted(target: {libraryId?: string; itemId?: string}) {
   let location: object = opening, parentRaw: unknown = {id: 'item', libraryId: 'target', title: 'Book', kind: 'book', available: true, durationMs: 0, progressMs: 0};
   let parentCalls = 0, parentHold: ReturnType<typeof deferred<unknown>> | undefined;
   const api = new HttpLocalApi('https://unit.invalid', '', async (input: RequestInfo | URL) => {parentCalls++;const reply = parentHold ? await parentHold.promise : parentRaw;
-    // The parent is read from the title's own detail route (E-web-23): the same facts in its shape.
+    // The parent is read from the title's own detail route: the same facts in its shape.
     const parent = reply as {id?: unknown; libraryId?: unknown} | null;
     const raw = String(input).includes('/detail') && parent && typeof parent === 'object' ? {item: parent, scope: {serverId: f.session().viewer.serverId, itemId: parent.id, libraryId: parent.libraryId, viewerFence: 'fence'}, revision: {catalog: 1, viewer: 1},
       personal: {watchlisted: false, favorite: false, watched: false, rating: null, revision: 1, progressMs: 0, lastPlayedAt: '', status: 'current', conflicts: []}, actions: []} : reply;

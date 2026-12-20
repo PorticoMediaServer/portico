@@ -44,7 +44,7 @@ export type GuideGridProps = Readonly<{
   onCell?: (channel: GuideChannel, cell: GuideCell) => void;
 }>;
 
-/** The Live TV guide grid (desktop-live live-guide, phone-guide g1, tablet-play 6, final3-tv-10): a channel column that
+/** The Live TV guide grid (desktop-live live-guide, phone-guide g1, tablet-play 6): a channel column that
  * stays put, a time ruler with now marked on it, and one row of programmes per channel that scrolls sideways, crossed by
  * the now-line. The real guide (`screens/settings-live/LiveScreen.tsx`, web `screens/live/GuideScreen.tsx`) still draws
  * its own grid; Stage 2 moves it onto this part (FRAMES.md). */
@@ -131,7 +131,7 @@ export type ChannelRowProps = Readonly<{
   onPress?: () => void;
 }>;
 
-/** The channel list (phone-app 10, desktop-live live-list): the channel's mark and number, its name, what is on with the
+/** The channel list (desktop-live live-list): the channel's mark and number, its name, what is on with the
  * time left and a bar, then what is next. */
 export function ChannelRow({channel, title, left, progress, live, next, onPress}: ChannelRowProps) {
   const theme = useTheme(), frame = useFrameMetrics(), mark = guideSpec.mark[frame.form] + 10;

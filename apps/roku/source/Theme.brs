@@ -160,13 +160,13 @@ function frames() as object
         sheet: {x: 1200, width: 720, top: 64, rowsX: 1260, rowsWidth: 600, hintsY: 1006}
         ' Before a profile is chosen (frame "Sign-in"): a hand-off to a phone (the TV code page, Forgot
         ' PIN?): words from `pageX`, the eyebrow, title, body and buttons on their lines, the QR card's
-        ' corner; the wordmark's corner; Who's watching (auth.html frame 16): the title's bottom line,
+        ' corner; the wordmark's corner; Who's watching: the title's bottom line,
         ' the faces' row and its pitch, a refusal's line; a PIN (frame 17): the column from `pinX`, its
         ' face, title, name, boxes and note lines, the number pad's corner, the key hints' line
         signIn: {pageX: 120, eyebrowY: 354, titleY: 385, bodyY: 494, buttonsY: 656, cardX: 1060, cardY: 212,
             markX: 120, markY: 72, whoTitleBottom: 391, facesY: 470, facePitch: 296, whoNoteY: 860,
             pinX: 240, pinWidth: 640, pinFaceY: 238, pinTitleY: 462, pinNameY: 540, boxesY: 619, pinRememberY: 790, pinNoteY: 860, keysX: 1176, keysY: 219, hintsY: 988, factorBodyY: 512, factorBoxesY: 640, factorTitleY: 420, noteY: 760, pressY: 976, localTitleY: 127, localBodyY: 229, nearbyLabelY: 300, nearbyRowsY: 340, elsewhereLabelY: 700, localButtonsY: 740, localNoteY: 840,
-            ' a Portico Account's code page (auth.html frame 8): its title's bottom line, steps, buttons and terms;
+            ' a Portico Account's code page: its title's bottom line, steps, buttons and terms;
             ' the server chooser (connect.html frame 7) at `pageX`: "Signed in as", title, words, the
             ' rows' room from `rowsY`, the buttons under it, and the vertically balanced loading state
             activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
@@ -249,10 +249,10 @@ end function
 function typeRoles() as object
     return {
         about: [400, 24, 35]                ' a title page's or a person's About text
-        ' the steps on a sign-in page (auth.html .tvl .lede)
+        ' the steps on a sign-in page (tvl.lede)
         authBody: [400, 26, 38]
         authorInitials: [800, 130, 0]       ' an author's initials over the blur of their covers (collections frame 44)
-        authTitle: [800, 72, 0]             ' before a profile is chosen: a page's title (auth.html .tvl h1, Who's watching)
+        authTitle: [800, 72, 0]             ' before a profile is chosen: a page's title (tvl h1, Who's watching)
         badge: [800, 18, 0]                 ' a small badge on a card
         body: [400, 24, 33]
         bodyStrong: [700, 24, 33]

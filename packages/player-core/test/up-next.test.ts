@@ -36,7 +36,7 @@ test('the countdown starts the next title early only when the viewer allows it, 
   const at = {positionSeconds: 1300, durationSeconds: 1380, rate: 1, autoplay: true, countdownSeconds: 10, elapsedSeconds: 3.2, startDuringCredits: true};
   assert.deepEqual(upNextCountdown({...at, offer: sure}), {automatic: true, seconds: 7});
   assert.deepEqual(upNextCountdown({...at, offer: sure, elapsedSeconds: 12}), {automatic: true, seconds: 0});
-  // "Start the next episode during the credits" is off by default (Justin, 15 Oct): the card still
+  // "Start the next episode during the credits" is off by default: the card still
   // says when the next title starts, but nothing starts before this title ends.
   const {startDuringCredits: _on, ...byDefault} = at;
   assert.deepEqual(upNextCountdown({...byDefault, offer: sure, elapsedSeconds: 12}), {automatic: false, seconds: 90});

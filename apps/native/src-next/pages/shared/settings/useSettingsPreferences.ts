@@ -81,7 +81,7 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
       : [...page.sections, playerSection]
     : page.sections;
   // Frame 12: Apple TV's Advanced holds Capabilities, Connection, Storage and Support, so the
-  // Connection group (with Insecure connections, P2-69) is on every native platform.
+  // Connection group (with Insecure connections) is on every native platform.
   // A search result aimed at a row under Advanced opens Advanced, once per opening.
   const aimedAdvanced = !!aimedRow && pageSections.some(section => section.advanced && section.rows.some(row => settingsRowId(row) === aimedRow.rowId));
   useLayoutEffect(() => {if (aimedAdvanced) setAdvanced(true);}, [aimedAdvanced, aimedRow?.serial]);
@@ -96,7 +96,7 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
   // Non-focusable decorative/informational custom rows (e.g. SubtitlePreview on Audio & subtitles,
   // SettingsPrivacyNote on Privacy) must neither appear in `rowIds` nor disable `hostedRows`,
   // otherwise `<SettingsControlRows>` drops `entry` and `order` and D-pad Right from the sidebar
-  // falls back to Android ViewGroup geometry (BUG-088).
+  // falls back to Android ViewGroup geometry.
   const nonFocusableCustomRows = new Set(['equalizer', 'subtitlePreview', 'privacyNote']);
   const rowIds = sections.flatMap(section => [...section.rows.filter(visible).map(settingsRowId).filter(id => !nonFocusableCustomRows.has(id)),
     ...(showEqualizer && section.id === 'sound' ? ['settings-equalizer'] : []),

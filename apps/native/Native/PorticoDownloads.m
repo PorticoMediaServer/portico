@@ -595,7 +595,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
     [self saveManifest];
   }
   [self changed:identifier force:YES];
-  // No notifications (Justin's rule): completion shows in the app (Downloads state and a toast).
+  // No notifications: completion shows in the app (Downloads state and a toast).
 }
 
 /** All events for a background relaunch have been delivered: let iOS suspend the app again. */
@@ -747,7 +747,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
   NSData *resume = [NSData dataWithContentsOfURL:resumeURL];
   NSString *address = url.absoluteString;
   // Resume data carries its original request: address and mobile-data policy. Either change is
-  // written into the saved request so the bytes already here are kept (N12, JUSTIN-ANSWERS #17).
+  // written into the saved request so the bytes already here are kept.
   BOOL samePolicy = PorticoDownloadResumePolicyMatches(entry, self->_cellular);
   BOOL sameGrant = sameFile && samePolicy && resume.length > 0 && [entry[@"grantUrl"] isKindOfClass:NSString.class] && [entry[@"grantUrl"] isEqual:address];
   [entry removeObjectForKey:@"retargeted"];

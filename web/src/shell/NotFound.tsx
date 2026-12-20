@@ -6,7 +6,7 @@ import styles from './states.module.css';
 
 const t = defaultI18n.t;
 
-/** states.html#12. A bad or old link keeps the app's own frame: the shell draws
+/** 's own frame: the shell draws
  * the navigation, and only this page's copy, actions and colour backdrop change.
  * The frame's "Proposed" Continue Watching row is not drawn here: it would need a
  * Home read on every miss, and the drawn page itself already says where to go. */

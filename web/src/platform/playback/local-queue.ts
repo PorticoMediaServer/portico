@@ -9,7 +9,7 @@ export type WebLocalQueuePreparation = Readonly<{preparationId: string; scope: L
 /** Runtime takes ownership through stop, replacement or retained paused restoration.
  * release retires only this app-owned preparation, never another queue's handles. */
 export type WebLocalQueueResource = Readonly<{preparation: WebLocalQueuePreparation; release(): Promise<void>;
-  /** Part of the offline-resource contract (O-159). Supplied by the launch host: prepares a FRESH
+  /** Part of the offline-resource contract. Supplied by the launch host: prepares a FRESH
    * resource (new handle or blob URL) for the same items, itself carrying reacquire. Try again
    * after a watchdog stop uses it, because the stopped start's resource is already released. A
    * host without it gets the named failure `local_playback_unavailable`, never a silent no-op.

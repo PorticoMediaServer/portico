@@ -76,7 +76,7 @@ export class NativeLibraryDestination {
   private readonly listeners = new Set<() => void>();
   private controller?: AbortController;
   private operation = 0;
-  /** P2-61 HOME-RESILIENCE: one automatic re-read per query when its FIRST page is refused as
+  /** One automatic re-read per query when its FIRST page is refused as
    * stale (a 412 revision_mismatch while a library imports). Reset only by the viewer's own query. */
   private staleRetried = false;
   private disposed = false;
@@ -101,7 +101,7 @@ export class NativeLibraryDestination {
     const tabs = libraryTabs(options.library.kind);
     const offered = options.initial ? tabs.find(value => value.pivot === options.initial!.definition.pivot) : undefined;
     this.initialOffered = !!offered;
-    // UX-17: Every library that offers a Discover tab opens on Discover by default;
+    // Every library that offers a Discover tab opens on Discover by default;
     // explicit tab routes and saved-view openings still land on their requested tab.
     const tab = options.tab ?? offered ?? tabs.find(value => value.id === 'discover') ?? tabs[0]!;
     this.state = Object.freeze({library: options.library, tab, phase: 'idle', predicates: [], queryRevision: 0, discover: this.discover.getSnapshot(), memory: {firstVisibleIndex: 0, offset: 0}});

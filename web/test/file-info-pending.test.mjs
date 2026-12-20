@@ -3,7 +3,7 @@ import test from 'node:test';
 import {componentModule} from './helpers/component-harness.mjs';
 import {createRenderer, tree} from './helpers/interaction-harness.mjs';
 
-// P2-29 amendment: the opening preparation may arrive before its Detail is known. The panel shows
+// The opening preparation may arrive before its Detail is known. The panel shows
 // its own shell with quiet version-shaped lines, never a blank, an error or a different frame,
 // so nothing jumps when the versions arrive.
 async function fileInfo(h) {

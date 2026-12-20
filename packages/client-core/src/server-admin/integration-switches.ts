@@ -1,7 +1,7 @@
 /**
  * The owner's two Integrations switches (`GET`/`PUT /v1/admin/settings/integrations`): the Jellyfin-compatible routes
  * that companion tools such as Sonarr, Radarr and Home Assistant sign in to, and the assistant address. Both start off
- * (definition 13 rule 37); turning the compatible routes off also ends what was signed in through them.
+ * turning the compatible routes off also ends what was signed in through them.
  * The Integrations page draws them; this reads and saves, one change at a time, and keeps the server's answer.
  */
 import type {IntegrationSettings} from '../../../contracts/src/next/api.ts';

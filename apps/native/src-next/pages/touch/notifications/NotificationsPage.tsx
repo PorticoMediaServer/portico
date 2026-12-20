@@ -8,7 +8,7 @@ import {OwnFeedbackReport} from '../../../kit/shell/OwnFeedbackReport';
 import {useTheme} from '../../../kit/theme';
 import {useNotifications, type NotificationsPageProps} from '../../shared/notifications/useNotifications';
 
-/** Notifications (phone-app 21, R9 `notifications`): on a phone a page in the Settings sheet, "‹ Settings · Notifications ·
+/** Notifications (R9 `notifications`): on a phone a page in the Settings sheet, "‹ Settings · Notifications ·
  * Mark all read"; on a tablet the same page on its own. Unread / All / Archived, then each audience's notices as one card. */
 export function NotificationsPage(props: NotificationsPageProps) {
   const {t} = props.runtime.text, theme = useTheme(), view = useNotifications(props);

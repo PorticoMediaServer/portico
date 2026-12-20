@@ -51,7 +51,7 @@ function useReferenceArtwork() {
     signal.addEventListener('abort',abort,{once:true});
     picture.onload=() => { void picture.decode().then(() => { clear(); if(signal.aborted) reject(new DOMException('Aborted','AbortError')); else resolve({src:picture.src,width:picture.naturalWidth,height:picture.naturalHeight}); },error => { clear(); reject(error); }); };
     picture.onerror=() => { clear(); reject(new Error('Reference artwork failed to decode.')); };
-    if(signal.aborted) abort(); else picture.src=new URL(key,'http://100.120.50.24:8787/').href;
+    if(signal.aborted) abort(); else picture.src=new URL(key,'http://127.0.0.1:8787/').href;
   }), classify: () => ({retryable: false}), concurrency: 1, priorityExtra: 0, backoffMs: []}), []);
   useEffect(() => () => scheduler.dispose(), [scheduler]);
   return (key: string): ArtworkSource => ({scheduler, key});

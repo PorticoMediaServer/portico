@@ -85,7 +85,7 @@ export const TVSearchResults = memo(function TVSearchResults(props: Pick<NativeT
   const {view, destination, runtime, explore, actions, selection, ids, keyboard, screenStart, scroll} = props;
   const theme = useTheme(), frame = useFrameMetrics(), focusRoom = frameSpec.search.tvFocusRoom;
   const {t, state, landing, active, typed, empty, emptyAll, emptyIn, top, groups, problem, chips, chipsDrawn} = view;
-  // The chip row shows whole chips only, never one cut at its ends (owner, 20 Nov 20:30).
+  // The chip row shows whole chips only, never one cut at its ends.
   const wholeChips = useWholeItems('x', 'fit', chips.map(chip => chip.id), focusRoom, focusRoom);
   const genreTiles = nativeSearchGenreTiles(landing.genres, 'tv'), allGenres = `${ids.searchLanding}.all`;
   const sections = typed && !empty && !problem ? groups.filter(group =>

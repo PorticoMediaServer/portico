@@ -101,7 +101,7 @@ test('unoffered parents stay unoffered, ungranted ones offer what any profile ma
   const show = {id: 'show', libraryId: 'tv', kind: 'show', title: 'Show', playback: {itemId: 'first-episode'}} as const;
   const refused = await readCatalogueSelectionItem(withQueries(options), {...show, homeActions} as never, allPorts);
   assert.deepEqual(refused.capabilities, selectionCapabilities('show', {}));
-  // Web Audiobooks walk (16 Nov): the rebuilt server sends no grants, and a chosen audiobook, show or album offered nothing.
+  // The rebuilt server sends no grants, and a chosen audiobook, show or album offered nothing.
   const ungranted = await readCatalogueSelectionItem(withQueries(options), show, allPorts);
   assert.deepEqual(ungranted.capabilities, selectionCapabilities('show', {play: true, myList: true, favorite: true, watched: true}), 'all that the screen\'s ports carry out');
   assert.equal(ungranted.capabilities.edit || ungranted.capabilities.delete, false, 'the owner\'s actions stay on the title\'s page');

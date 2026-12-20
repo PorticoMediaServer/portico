@@ -279,7 +279,7 @@ export function createSetupAdapter(deps: SetupAdapterDeps): SetupAdapter {
       await current();
       return {kind: 'approvedInApp'};
     },
-    /** Back during setup. The rebuilt server holds nothing for a setup that has not finished (definition 02, section 5),
+    /** Back during setup. The rebuilt server holds nothing for a setup that has not finished,
      * so there is nothing to abandon there: this page forgets the Portico Account approval it asked for. */
     async abandon() {
       porticoApproval = undefined; returnedApproval = undefined;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {React, fabricHost} from './helpers/fabric-host.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-// Policy (P2-74 E-tv-21): an expected cancellation (AbortError) must never reach the crash page.
+// Policy: an expected cancellation (AbortError) must never reach the crash page.
 let caught = 0;
 const reported: string[] = [];
 const {AppErrorBoundary} = await screenModule(new URL('../src-next/shell/AppErrorBoundary.tsx', import.meta.url), {

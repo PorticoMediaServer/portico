@@ -223,7 +223,7 @@ test('phone Home wires the drawn row rhythm, the 13 px sub-line and the live row
   for (const wrapper of wrappers) assert.equal(wrapper.props.style, undefined, 'the frame spaces the rows (frameSpec rhythm.rowSection)');
   assert.equal(descendants(tree).filter(node => node.type === 'Hero').length, 0, 'no spotlight: no empty 560 px hero');
   assert.equal(descendants(tree).find(node => node.type === 'BrowseFrameRows').props.children[0], null, 'no spotlight: no hero; the frame starts the rows under the bar');
-  // With a spotlight the hero comes back at rule 14's moderate 470 px (owner, 17 Nov; phone-app frame 1).
+  // With a spotlight the hero comes back at rule 14's moderate 470 px (phone-app frame 1).
   const lit = hooks(), litHome = (await homeModule(() => currentTheme, rows, lit.react)).HomeScreen;
   const litRuntime = {...runtime, home: {...runtime.home, getSnapshot: () => ({document: {rows, spotlight: [{entry, reason: 'Because you watched'}], serverId: 'actual', viewerFence: 'viewer'}, phase: 'ready'})}};
   const litTree = lit.render(() => litHome({runtime: litRuntime, authority, bottomInset: 84}));

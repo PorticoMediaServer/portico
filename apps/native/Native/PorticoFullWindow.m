@@ -92,7 +92,7 @@ static void PorticoFullWindowAsk(UIWindowScene *scene, UIInterfaceOrientationMas
   }
 }
 
-/** Phones are upright everywhere except the video player (Justin, 21 Nov 2026): while the player is open an iPhone may
+/** Phones are upright everywhere except the video player: while the player is open an iPhone may
  * turn as it did before; otherwise it keeps the app's own (portrait) set. iPads always keep their own set. */
 static BOOL PorticoFullWindowPlayerOpen = NO;
 

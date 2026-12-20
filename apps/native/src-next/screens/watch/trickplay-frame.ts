@@ -4,7 +4,7 @@ import {trickplayFrameAt, type TrickplaySet} from '../../../../../packages/clien
  * The sheet image is laid out unscaled (so every tile of the strip on that sheet asks for the
  * same decode, which Android decodes once and shares), offset so the wanted frame sits at the
  * window's corner; the window, one source frame in size, is then scaled to the display box on
- * the GPU. Nothing upscales the whole sheet in memory (P2-71-PERF). The set's own geometry and
+ * the GPU. Nothing upscales the whole sheet in memory. The set's own geometry and
  * sheet URLs come from the server (PB-2); none is derived here. */
 export function nativeTrickplayWindow(set: TrickplaySet | null | undefined, seconds: number, box: Readonly<{width: number; height: number}>) {
   if (!set || !(box.width > 0 && box.height > 0) || !Number.isFinite(seconds)) return undefined;

@@ -25,7 +25,7 @@ export function parseResetFileLocation(raw:unknown):ResetFileLocation {
  if(!v||typeof v!=='object'||v.fileName!=='reset-code.txt'||!Number.isInteger(v.retryAfterMs)||Number(v.retryAfterMs)<0||Number(v.retryAfterMs)>60_000||'code' in v||'username' in v||'account' in v||'session' in v)throw new Error('The reset file response was invalid.');
  return Object.freeze({fileName:'reset-code.txt',retryAfterSeconds:Math.ceil(Number(v.retryAfterMs)/1000)});
 }
-/** Asks the server to write the owner's one-time code to `reset-code.txt` in its data folder (definition 01 rule 40,
+/** Asks the server to write the owner's one-time code to `reset-code.txt` in its data folder (
  * `POST /v1/auth/owner-reset`). Anyone at the sign-in page may ask; the page is never shown the code. */
 export async function requestOwnerResetFile(api:ProfileAPI,username?:string,signal?:AbortSignal):Promise<ResetFileLocation>{
  return parseResetFileLocation(await api.request(serverPath('POST /v1/auth/owner-reset'),'POST',username===undefined?{}:{username},signal));

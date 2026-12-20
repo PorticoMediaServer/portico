@@ -2,7 +2,7 @@ import type {MatchCandidate, MatchResult, UnmatchedEntry, UnmatchedEntryPage} fr
 import {callServer, type ServerRequester} from './query/server-api.ts';
 
 /**
- * Fix match on the rebuilt server (definition area 4, rules 12 to 17 and 13a): a library's
+ * Fix match on the rebuilt server: a library's
  * Unmatched items, the matches a title could have, choosing one, Keep as is, and Look it up
  * again. Every lookup is the server's; an app never asks a provider itself (rule 7).
  */

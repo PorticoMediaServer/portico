@@ -14,7 +14,7 @@ const emphasis: Readonly<Record<StateSentenceId, readonly string[]>> = {
   'next.states.versionFailureBody': ['failedVersion','alternative'],
   'next.states.convertingOffBody': ['title'],
   'next.states.droppedBody': ['position'],
-  // states.html 4b and the Banner piece: "Can't reach **Portico demo**. Trying again."
+  // b and the Banner piece: "Can't reach **Portico demo**. Trying again."
   'next.states.awayLine': ['server'],
   'next.states.awayInsecureLine': ['server'],
 };

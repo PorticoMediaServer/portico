@@ -2,10 +2,10 @@ import type {ContentEntry} from '../library-content.ts';
 import type {MessageId, MessageValues} from '../../../i18n/src/index.ts';
 
 /**
- * The line under a card's title, one rule for every client (Justin, 2 Oct 2026): an album always
+ * The line under a card's title, one rule for every client: an album always
  * names its artist, a book its author, an episode its number and show, and nothing ever reads
  * "0 items". Continue Watching says what is left ("24 min left"). Cards lay TV out in Plex's
- * shape through `cardLines` (Justin, 18 Oct 2026); this is the line for everything else.
+ * shape through `cardLines`; this is the line for everything else.
  */
 type Translate = (id: MessageId, values?: MessageValues) => string;
 export type CaptionEntry = Pick<ContentEntry, 'kind' | 'subtitle' | 'seasonNumber' | 'episodeNumber' | 'absoluteNumber' | 'count' | 'duration' | 'artist' | 'author' | 'year' | 'airDate' | 'latestEpisode' | 'progressSeconds' | 'countIsLowerBound'>;
@@ -98,7 +98,7 @@ export type CardLines = Readonly<{title: string; caption?: string; detail?: stri
 export type CardLinesEntry = CaptionEntry & Pick<ContentEntry, 'title' | 'seasonCount'>;
 
 /**
- * A card's lines, in Plex's shape for TV (Justin, 18 Oct 2026), on every client and every row:
+ * A card's lines, in Plex's shape for TV, on every client and every row:
  * an episode reads its show, its own title, then "S1 · E3"; a season its show, then "Season 1";
  * a show added whole (Recently Added) its title, then "6 seasons". Everything else is its title
  * over `cardCaption`.

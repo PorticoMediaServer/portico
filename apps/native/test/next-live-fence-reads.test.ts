@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {liveActionOffer} from '../src-next/screens/watch/live-actions.ts';
 
-// Step 7 (CLIENT-DATA-REVIEW 4.4), the playback lane's live reads: a moved viewer fence on a guide read is
+// Step 7 (4.4), the playback lane's live reads: a moved viewer fence on a guide read is
 // a newer answer; the channel's own identity (id, source, kind, generation) and the programme's exact
 // time still bind it. A read the server refuses (401/403) never reaches these checks.
 const channel = (over: Record<string, unknown> = {}) => ({id: 'ch1', sourceId: 'src', provenance: 'live-source', generation: 'g1',

@@ -12,7 +12,7 @@ const noReachability = () => () => {};
 const reachable = () => 'reachable' as const;
 
 /**
- * states.html 4b: the server stopped answering after this viewer was connected. The tabs and the
+ * b: the server stopped answering after this viewer was connected. The tabs and the
  * pages stay (each page shows its own error); one quiet line says "Can't reach {server}. Trying
  * again." once the shell's reads have failed for a while, and goes as soon as one succeeds.
  * Phone: under the top bar. Tablet: top centre. TV: top centre in the 1920 canvas, never focusable.

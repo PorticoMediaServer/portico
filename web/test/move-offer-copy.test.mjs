@@ -3,7 +3,7 @@ import test from 'node:test';
 import {componentModule} from './helpers/component-harness.mjs';
 import {createRenderer, tree, textOf} from './helpers/interaction-harness.mjs';
 
-// P2-66 (Justin, binding): during a move to Portico Accounts the server's sign-in says so, then
+//  (Justin, binding): during a move to Portico Accounts the server's sign-in says so, then
 // offers the old sign-in with the server's own remaining days. A fresh Portico server shows neither.
 async function render(props) {
   const h = createRenderer();

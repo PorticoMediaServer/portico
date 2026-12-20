@@ -52,7 +52,7 @@ test('one bounded original inventory uses the CALLER revision and never fabricat
   const f = fixture(), life = caller();
   try {
     const port = await f.source.open(life);
-    // Any existing account may become the owner, a member or an administrator (area 2 rule 32).
+    // Any existing account may become the owner, a member or an administrator.
     assert.deepEqual(port.opening.members, [{accountId: 'admin', username: 'admin', role: 'admin'}, {accountId: 'member', username: 'member', role: 'member'}]);
     assert.equal(port.opening.twoStep, false);
     assert.equal(port.opening.ownerRevision, 1, 'the rebuilt server keeps no revisions: always 1'); assert.equal(f.calls.length, 2);

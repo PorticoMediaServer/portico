@@ -29,7 +29,7 @@ sub init()
     m.rememberStop = m.top.findNode("rememberStop")
     setType(m.top.findNode("rememberLabel"), "body", c.textSecondary)
     m.top.findNode("rememberBox").blendColor = c.lineStrong
-    m.rememberOn = true          ' on unless the person turns it off (owner, 18 Nov)
+    m.rememberOn = true          ' on unless the person turns it off
     m.onRemember = false
     m.pad.boxesAt = [f.pinX + (f.pinWidth - 470) / 2 - f.keysX, f.boxesY - f.keysY]     ' four boxes are 470 across
     hints = m.top.findNode("hints")
@@ -62,7 +62,7 @@ sub init()
     m.top.observeField("focusedChild", "paint")
 end sub
 
-' Each face (auth.html frame 16): the colour with its light and shade, the initial, a lock for a
+' Each face: the colour with its light and shade, the initial, a lock for a
 ' profile with a PIN, the name and the line under it. The one in focus grows and takes the ring.
 sub onProfiles()
     c = colours()

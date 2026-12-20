@@ -183,7 +183,7 @@ test('R-21: a Portico Account page that cannot open says so instead of doing not
   } finally {f.dispose();}
 });
 
-// Justin, 1 Nov: a Google- or Apple-only account never sees Set a password in Settings either.
+// A Google- or Apple-only account never sees Set a password in Settings either.
 test('A Google-only Settings account shows a Password row with Add a password after More sign-in options', async () => {
   const f = await fixture({hasPassword: false, kind: 'password'});
   try {

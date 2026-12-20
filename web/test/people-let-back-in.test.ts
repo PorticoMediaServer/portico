@@ -1,4 +1,4 @@
-// Let back in on People (area 2 rule 39): the owner's, on someone who left, with one confirmation.
+// Let back in on People: the owner's, on someone who left, with one confirmation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {componentModule} from './helpers/component-harness.mjs';

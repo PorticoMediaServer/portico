@@ -48,7 +48,7 @@ function Overlays({props, hovered, height, holding = false, playSize = 40, cente
   </View>;
 }
 
-function Marks({progress, watched, isNew, onNewBadge, insetProgress = false}: Media & {onNewBadge?: (bottom: number) => void; /** A poster's bar sits inside the art's edges (mock.html cards); a still's runs along its bottom edge. */ insetProgress?: boolean}) {
+function Marks({progress, watched, isNew, onNewBadge, insetProgress = false}: Media & {onNewBadge?: (bottom: number) => void; /** A poster's bar sits inside the art's edges; a still's runs along its bottom edge. */ insetProgress?: boolean}) {
   const t = useTheme(), inset = t.spec.card.badge.inset[t.column];
   return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
     {isNew && <View onLayout={event => onNewBadge?.(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={{position: 'absolute', left: inset, top: inset}}><Badge kind="new">{defaultI18n.t('next.kit.new')}</Badge></View>}
@@ -63,7 +63,7 @@ function useBadgeClearance(isNew: boolean | undefined) {
   return [isNew && bottom > 0 ? bottom + t.spec.card.badge.inset[t.column] / 2 : 0, setBottom] as const;
 }
 
-/** A card with no picture served (or whose picture fails to load) draws its generated cover (mock.html "No artwork"),
+/** A card with no picture served (or whose picture fails to load) draws its generated cover,
  * unless the surface chose its own fallback (null keeps the frame plain). While a picture loads, Artwork draws only
  * its loading shimmer, never the fallback. */
 function fallbackFor(props: Media & {title: string}, shape: MissingArtShape, width: number, height: number): ReactNode {
@@ -125,7 +125,7 @@ export function SquareCard(props: SquareCardProps) {
   </Frame>;
 }
 
-/** Off TV a 16:9 card's title wraps rather than cut (owner, 13 Nov): three lines of 16 pt, with its facts and progress,
+/** Off TV a 16:9 card's title wraps rather than cut: three lines of 16 pt, with its facts and progress,
  * still sit inside the card's art (a 60-character title takes three on a phone's 262 pt card). */
 export const wideTitleLines = 3;
 
@@ -262,7 +262,7 @@ export function EpisodeTile(props: EpisodeTileProps) {
       {playingBars(t.colors.accentStrong)}</View>}
   </ArtFrame>;
   const text = <View style={{flex: row ? 1 : undefined, minWidth: 0, marginTop: row ? 0 : t.spec.episode.titleMargin[t.column], gap: 3, paddingRight: row && (props.onDownload || props.onMore) ? 40 : 0}}>
-    {/* A touch tile is a grid card: two lines, then "…" on a whole word (owner, 20 Nov). */}
+    {/* A touch tile is a grid card: two lines, then "…" on a whole word. */}
     {!row && !t.isTV ? <View style={{flexDirection: 'row'}}><GuideProgrammeTitle title={props.title} lines={2} style={[t.type.episodeTitle, {color: props.selection?.selected || props.playing ? t.colors.accentStrong : t.colors.text}]}/></View>
       : <Text numberOfLines={row && !t.isTV ? 2 : 1} style={[t.type.episodeTitle, {color: props.selection?.selected || props.playing ? t.colors.accentStrong : t.colors.text}]}>{props.title}</Text>}
     {/* A tablet row's length is on its picture, so its status leads the number's line ("Up next  Episode 3", tablet-play 2a);
@@ -288,7 +288,7 @@ export function EpisodeTile(props: EpisodeTileProps) {
   </View> : <Overlays props={props} hovered={s.hovered} holding={s.holding} height={height} playSize={48} persistentPlay={!t.isTV} episode />}>
     {s => <><View style={[{flexDirection: row ? 'row' : 'column', gap: row ? wide ? 18 : 14 : 0, alignItems: wide ? 'flex-start' : row ? 'center' : undefined},
       /* A tablet row that is playing is raised (tablet-play 2a). */ wide && props.playing && {padding: t.space.xs, margin: -t.space.xs, borderRadius: t.spec.card.badge.radius[t.column] * 2, backgroundColor: t.colors.raisedHigh}]}>{art(s.focused, s.hovered, s.holding)}{text}</View>
-      {/* A tile's synopsis: two lines on a tablet (tablet.html `.ep p`), cut on a whole word; TV keeps three (tv-detail, kit.css). */}
+      {/* A tile's synopsis: two lines on a tablet, cut on a whole word; TV keeps three (tv-detail, kit.css). */}
       {props.synopsis && !wide && !phoneRow && (!t.isTV && !row
         ? <View style={{marginTop: 8}}><PreviewText text={props.synopsis} lines={2} style={[t.type.episodeBody, {color: t.colors.textSecondary}]}/></View>
         : <Text numberOfLines={row ? 2 : 3} style={[t.type.episodeBody, {color: t.colors.textSecondary, marginTop: row ? 9 : 8}]}>{props.synopsis}</Text>)}

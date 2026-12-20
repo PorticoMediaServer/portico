@@ -73,7 +73,7 @@ test('a wide tablet title is never cut and keeps the word rule; a frame-sized ti
   assert.equal(flat(home.props.style).fontSize, design.typeScale.desktop.lockup.size, 'no phone length steps on a wide tablet');
 });
 
-// Owner, 13 Nov (Home hero "The Extraordinary O…"): size down in steps, then wrap; never dots on the hero.
+//  (Home hero "The Extraordinary O…"): size down in steps, then wrap; never dots on the hero.
 test('a title past three lines steps down the scale to the display size, then wraps; a caller\'s own size steps too', async () => {
   const {draw} = await lockup();
   const lines = (count: number) => ({nativeEvent: {lines: Array.from({length: count}, (_, index) => ({text: index < count - 1 ? 'word ' : 'end'}))}});

@@ -73,7 +73,7 @@
 .listRow:hover .listActions, .listRow:focus-within .listActions { opacity: 1; }
 @media (pointer: coarse) { .listActions { opacity: 1; } }
 @media (max-width: 1023px) { .results:has(> .rail) { margin-right: calc(44px - var(--shell-gutter) - var(--grid-overflow, 0px)); } .rail { right: calc(-36px + var(--grid-overflow, 0px)); } }
-/* E-web-20: the phone rail sits 4px from the edge in a 30px gutter of its own, clear of the cards. */
+/* The phone rail sits 4px from the edge in a 30px gutter of its own, clear of the cards. */
 @media (max-width: 599px) { .results:has(> .rail) { margin-right: calc(30px - var(--shell-gutter) - var(--grid-overflow, 0px)); } .rail { right: calc(-26px + var(--grid-overflow, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .results * { scroll-behavior: auto; } }
 .headerTabs { padding-inline: var(--shell-gutter); }

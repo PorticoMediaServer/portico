@@ -1,5 +1,5 @@
 /**
- * What a write confirmed on this device moves (CLIENT-DATA-REVIEW §6 row 7).
+ * What a write confirmed on this device moves (row 7).
  *
  * Every write goes out through the API's one transport (`HttpLocalApi.send`), whoever makes it: a
  * title page, a grid's selection, a menu, the music player, a settings form. When the server

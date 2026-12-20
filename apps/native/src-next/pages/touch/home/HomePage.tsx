@@ -14,7 +14,7 @@ const homeCardKey = (item: HomeCardModel) => item.entry.id;
 const noopFocus = () => {};
 
 /**
- * Home on a phone or tablet (phone-app.html 1, 2 and tablet.html 1, 2), drawn by the library frame (`BrowseFrame`): the spotlight with its
+ * Home on a phone or tablet, drawn by the library frame (`BrowseFrame`): the spotlight with its
  * reason, title, facts, Play and My List and its dots; then the server's rows (Continue Watching, the shelves, On now,
  * Continue Listening, the ranked row, a collection) and Music's mixes; Customize Home at the foot (kept, not drawn:
  * notes/phone.md). The frame places everything and scrolls it; the page's scroll handler drives the row window, the

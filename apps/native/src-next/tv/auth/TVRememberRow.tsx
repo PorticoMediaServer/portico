@@ -6,7 +6,7 @@ import {Focusable} from '../../kit/controls';
 import {Icon} from '../../kit/Icon';
 import {nativeType, useTheme} from '../../kit/theme';
 
-/** "Remember this profile on this device" at ten feet (auth.html frame 17): a focusable checkbox with the focus ring. Shown only where the server allows remembering. */
+/** "Remember this profile on this device" at ten feet: a focusable checkbox with the focus ring. Shown only where the server allows remembering. */
 export function TVRememberRow({checked, onChange, busy, focusId = 'tv.auth.profile.remember', marginTop = 40}: {
   checked: boolean; onChange: (checked: boolean) => void; busy: boolean; focusId?: string; marginTop?: number;
 }) {

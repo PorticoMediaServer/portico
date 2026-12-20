@@ -13,7 +13,7 @@ const descendants = (node: any): any[] => Array.isArray(node) ? node.flatMap(des
 const text = (node: any): string => Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' ? node : node?.props ? text(node.props.children) : '';
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-// ---- Library, first scan (states.html #15) ----
+// ---- Library, first scan (#15) ----
 
 const job = (id: string, status = 'running') => ({id, status, libraryId: 'films', actions: []});
 const managed = (lastScan: unknown) => ({phase: 'ready', data: {library: {id: 'films', lastScan}}});

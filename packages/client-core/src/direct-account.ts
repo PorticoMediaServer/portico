@@ -62,8 +62,7 @@ export function parsePeopleInvitationPage(raw:unknown):PeopleInvitationPage{
 const defaultAccess=Object.freeze({maxStreamsMode:'inherit',maxStreams:0,allowRemote:true,accessTokens:true,maxContentRating:''});
 const invitationStates:Readonly<Record<string,ServerInvitation['state']>>={open:'pending',accepted:'accepted',revoked:'revoked',expired:'expired'};
 const notOnServerYet=():never=>{throw new CodedError('not_available','This is not available on this server yet.');};
-/** An invitation's away-from-home, tokens and highest-rating choices as the account limits it carries (owner ruling A16:
- * the account is held to them from its first sign-in). Streams at once are the owner's stream limits, not an
+/** An invitation's away-from-home, tokens and highest-rating choices as the account limits it carries (* the account is held to them from its first sign-in). Streams at once are the owner's stream limits, not an
  * invitation's, so a choice other than the server's default is refused, never dropped; so is a rating with no age. */
 function invitationLimits(access:InvitationAccess,edit:boolean){
  if(access.maxStreamsMode!=='inherit'||access.maxStreams)notOnServerYet();

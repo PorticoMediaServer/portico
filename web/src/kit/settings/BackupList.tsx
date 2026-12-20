@@ -20,7 +20,7 @@ export type BackupListProps = Readonly<{
   requestDelete: (backup: BackupSummary) => void;
 }>;
 
-/** Each backup shows its date, whether it was scheduled, its size, the version that made it (console rule 54), and whether it
+/** Each backup shows its date, whether it was scheduled, its size, the version that made it, and whether it
  * needs a passphrase: its own protection, not the server's setting for the next backups. */
 export function BackupList(props: BackupListProps) {
   const current = useSyncExternalStore(props.subscribeAuthority, props.isCurrent, props.isCurrent);

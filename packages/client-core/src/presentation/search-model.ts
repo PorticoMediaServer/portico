@@ -3,7 +3,7 @@ import type {MessageId} from '../../../i18n/src/index.ts';
 export type {TopSearchResult} from '../search.ts';
 
 /**
- * Search as every client draws it (Justin, 2 Oct 2026): the type chips in one authored order,
+ * Search as every client draws it: the type chips in one authored order,
  * result sections in that same order, "Audiobooks" rather than "Books", and the Top result labels.
  */
 export type SearchChip = Readonly<{id: SearchGroup | 'all'; label: MessageId}>;

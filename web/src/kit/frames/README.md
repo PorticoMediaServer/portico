@@ -2,7 +2,7 @@
 
 `src/dev/families/frames.tsx` draws every frame and its states from the app's own components, with reference text
 (`packages/i18n/.../dev/frames-fixtures.ts`, shared with native) and the reference artwork served by the capture
-run at `http://100.120.50.24:8787/assets/`. The Kit page exists only on the Vite dev server (`import.meta.env.DEV`).
+run at `http://127.0.0.1:8787/assets/`. The Kit page exists only on the Vite dev server (`import.meta.env.DEV`).
 
 Open one case with no chrome around it:
 

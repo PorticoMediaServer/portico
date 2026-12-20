@@ -1,4 +1,4 @@
-/** No step between a profile pick and Home waits without a bound (P2-74: an iPhone sat on Who's
+/** No step between a profile pick and Home waits without a bound (an iPhone sat on Who's
  * watching for 8 minutes with no request open). The pick's server request, the identity check and
  * the durable save share one deadline; when it passes the person sees a timeout they can retry,
  * and one diagnostic line names the step that was still waiting. */

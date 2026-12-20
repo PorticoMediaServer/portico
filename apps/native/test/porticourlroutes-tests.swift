@@ -93,7 +93,7 @@ struct URLRouteTests {
     expectRoute("https://web.getportico.tv/app/account-return?x=1#tx=tx_A&code=" + code, nil, "https account return with a query")
     expectRoute("https://evil.example.com/app/account-return#tx=tx_A&code=" + code, nil, "account return on another host")
 
-    // O-162: shared links (client-core server-links.ts, frozen) open the app only for web.getportico.tv/s/….
+    // Shared links (client-core server-links.ts, frozen) open the app only for web.getportico.tv/s/….
     expectRoute("https://web.getportico.tv/s/srv_1/item/abc-123", "portico://shared/srv_1/item/abc-123", "a shared item link")
     expectRoute("https://web.getportico.tv/s/srv_1", "portico://shared/srv_1", "the server alone is its Home")
     expectRoute("https://web.getportico.tv/s/srv.1~x/library/lib_9/", "portico://shared/srv.1~x/library/lib_9", "the server id charset, trailing slash")

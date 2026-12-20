@@ -83,7 +83,7 @@ test('a proxy error page for a down server is a lost route; Portico answers are 
 
 import {RouteConnection,type RouteProbeFailure} from '../src/route-connection.ts';
 import {RouteError} from '../src/route-identity.ts';
-// Promotion only ever moves to a secure route (P2-69), so nearby HTTPS stands in for recovered LAN.
+// Promotion only ever moves to a secure route, so nearby HTTPS stands in for recovered LAN.
 const secureGood = {...good, baseUrl: 'https://192.168.1.8:32500'};
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 

@@ -28,7 +28,7 @@ export type TroubleshootingTab = 'messages' | 'feedback' | 'reports' | 'support'
 type ViewerRole = 'owner' | 'administrator' | 'member';
 
 /** Settings › Server › Troubleshooting (owner-server.html frame 33). An administrator reads Messages and the files Portico
- * could not prepare (console rule 1); Feedback, Reports and Support are the owner's. */
+ * could not prepare; Feedback, Reports and Support are the owner's. */
 export function useTroubleshooting(ports: NativeSettingsLivePorts, runtime: NativeShellRuntime, initialTab?: TroubleshootingTab) {
   const t = runtime.text.t as Translate, context = ports.context;
   const effectiveRole = effectiveServerRole(context.account, context.session?.()?.viewer ?? context.authority?.());
@@ -45,7 +45,7 @@ export function useTroubleshooting(ports: NativeSettingsLivePorts, runtime: Nati
         {value: 'reports', label: t('server.reportsTab')}, {value: 'support', label: t('server.support')}] : [])]};
 }
 
-/** The owner and administrators read Messages (console rule 1, frame 33); only the owner keeps it and records more detail. */
+/** The owner and administrators read Messages; only the owner keeps it and records more detail. */
 /** Troubleshooting's server calls on the phone: on this screen's lifetime, and only while `current` holds. */
 export function troubleshootingApi(context: NativeShellBootstrapContext, lifetime: NativeScreenLifetime, current: () => boolean) {
   return {request: <T,>(path: string, method?: string, body?: unknown, caller?: AbortSignal): Promise<T> => current()
@@ -316,7 +316,7 @@ export function useSupportGroup(ports: NativeSettingsLivePorts) {
   return group?.context === context ? group : undefined;
 }
 /** Support: the data folder's permissions, what this server can do (each check with the server's own sentence and path),
- * the parts the app skipped, and the support export, a ZIP saved through the system's save sheet (definition 12 rules 74, 76). */
+ * the parts the app skipped, and the support export, a ZIP saved through the system's save sheet. */
 export function useSupport(group: SupportGroup) {
   const t = defaultI18n.t;
   useSyncExternalStore(subscribeSkipped, skippedVersion, skippedVersion);

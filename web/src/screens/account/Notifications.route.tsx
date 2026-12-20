@@ -42,7 +42,7 @@ function NotificationsScreen() {
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => undefined;
-/** phone-app 21 at phone width: "‹ Settings", the title and Mark all read; one Unread / All / Archived row; then the
+/** Phone width layout: "‹ Settings", the title and Mark all read; one Unread / All / Archived row; then the
  * notices "For you" and, for an owner, "Server · Owner only". The Server section is its own inbox, made on this page
  * for owners only and gone when the page goes; the bell and the desktop feed keep the shell's one inbox. */
 function PhoneNotifications({captured}: {captured: Captured}) {
@@ -96,7 +96,7 @@ function NotificationsPopover({open = true, anchorRef, onClose}: ShellPopoverPro
   </Popover></>;
 }
 
-/** One section of phone-app 21: an audience at the page's view, drawn as a heading and its notices. */
+/** One section of: an audience at the page's view, drawn as a heading and its notices. */
 type FeedSection = Readonly<{audience: NotificationAudience; view: InboxView; title: ReactNode}>;
 function NotificationsFeed({captured, mode, limit, onDone, service: given, section, head = false}: {captured: Captured; mode: 'page' | 'popover'; head?: boolean; limit?: number; onDone?: () => void;
   /** The shell's inbox unless a page brings its own (the phone page's Server section). */

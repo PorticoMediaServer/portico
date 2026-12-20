@@ -57,7 +57,7 @@ function GenreTiles({count}: {count: number}) {
   const art = useReferenceArtwork(), phone = usePhone();
   // The live Search page lays its genre tiles out the same way (screens/search/search.module.css .genres): four across, two at phone width.
   return <div style={{display: 'grid', gridTemplateColumns: `repeat(${phone ? 2 : 4}, minmax(0, 1fr))`, gap: 'var(--space-sm)', padding: '0 var(--g)'}}>
-    {/* phone-app 7 draws a fan of two posters at phone width; desktop-search s-empty a backdrop. */}
+    {/* Draws a fan of two posters at phone width and a backdrop on wide empty search. */}
     {genres.slice(0, count).map(([name, titles, path], index) => <GenreTile key={index} visible variant={phone ? 'poster' : 'video'} artwork={art(`${path}.jpg`)} covers={posterFan(index).map(id => art(`pool/movies/${id}.jpg`))}
       model={{title: f(name), caption: [fact('count', f(titles), 'supplement')]}} style={{width: '100%'}} onNavigate={none}/>)}
   </div>;
@@ -94,7 +94,7 @@ function Scopes() {
     dim={index > 0 && count === undefined && name !== 'scopePeople' && name !== 'scopeLive'} onClick={none}>{f(name)}</Chip>)}</>;
 }
 /** Search's Episodes row: the kit's episode tile, as the live Search page draws a found episode (Search.tsx): the still with its
- * length, the title, the show and the code, two lines of synopsis (final-desktop-6 "Episodes 4 of 10"). */
+ * length, the title, the show and the code, two lines of synopsis ("Episodes 4 of 10"). */
 function EpisodesShelf() {
   const art = useReferenceArtwork(), phone = usePhone(), ep = (name: string) => formatMessage(titleFixtureMessages[`next.title.fixture.${name}` as keyof typeof titleFixtureMessages]);
   const items = [['episode1', 'episodeCode1', .67, 1], ['episode2', 'episodeCode2', undefined, 2], ['episode3', 'episodeCode3', undefined, 3], ['episode4', 'episodeCode4', undefined, 4]] as const;
@@ -292,7 +292,7 @@ function CardGrid({children}: {children: ReactNode}) {
 function Saved() {
   const art = useReferenceArtwork(), phone = usePhone();
   const listening = [['book', 'project-hail-mary-unabridged', 'bHailMary', 'wWeir'], ['book', 'the-hobbit', 'bHobbit', 'wTolkien'], ['album', 'rumours', 'aRumours', 'rFleetwood'], ['album', 'random-access-memories', 'aRam', 'rDaftPunk']] as const;
-  // At phone width Saved is a page of entries (phone-web 6, phone-app 9): My List's row, then the other lists, each opening its own page.
+  // At phone width Saved is a page of entries (phone-web 6): My List's row, then the other lists, each opening its own page.
   if (phone) return <Page current="saved"><BrowseFrame header={{title: f('saved')}}>
     <Shelf heading={f('myList')} subtitle={f('titles12')} onSeeAll={none} platform="phone-web" items={listed.slice(0, 6)} getKey={item => item[0]}
       renderItem={([id, name, line]) => <PosterCard model={{title: name, caption: caption(line)}} artwork={art(posterPath(id))} style={{width: 'var(--card-poster-width)'}} onNavigate={none}/>}/>

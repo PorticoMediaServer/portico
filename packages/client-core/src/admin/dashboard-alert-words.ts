@@ -4,7 +4,7 @@ import type {DashboardStatus} from './dashboard.ts';
 type DashboardAlert = DashboardStatus['alerts'][number];
 type Translate = (id: MessageId, values?: MessageValues) => string;
 
-/** The Dashboard's alerts in words, as the web draws them (console rule 10): a known code by its own sentence, any other
+/** The Dashboard's alerts in words, as the web draws them: a known code by its own sentence, any other
  *  by the server's message, or "unknown" when it sends none. */
 const ALERT_COPY: Readonly<Record<string, MessageId>> = {
   update_available: 'next.dashboard.updateAvailable', upload_budget_exhausted: 'next.dashboard.uploadAlert', state_permissions: 'next.dashboard.permissionsAlert',

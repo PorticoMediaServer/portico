@@ -269,7 +269,7 @@ function useLibraryScan(context: ScreenContext, library: Library, life: ScanLeas
   } : undefined;
   return scan;
 }
-/** O-161: the library's ⋯ copies its shareable address (this server's, on Hosted), with a toast saying how it went. */
+/** The library's ⋯ copies its shareable address (this server's, on Hosted), with a toast saying how it went. */
 function useCopyLibraryLink(libraryId: string) {
   const [linkToast, setLinkToast] = useState<ToastData | null>(null);
   const copyLibraryLink = () => {void copyLink('library', {libraryId}).then(
@@ -368,7 +368,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
     void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {...rest, ...addressedSearch(query, defaults)}, replace: true, resetScroll: false})
       .catch(error => {if (resources.life.current() && context.isCurrent()) context.effects.reportError(error);});
   }) : undefined, [browse, controller, resources, context, library.id]);
-  // O-161: the library's ⋯ copies its shareable address (this server's, on Hosted).
+  // The library's ⋯ copies its shareable address (this server's, on Hosted).
   const [linkToast, setLinkToast, copyLibraryLink] = useCopyLibraryLink(library.id);
   // phone-app 4c: Edit pins in the library's ⋯.
   const pins = usePinEditor(context, () => {if (captured.context.isCurrent()) captured.context.retryLibraries?.();});
@@ -468,7 +468,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
   const navigate = (value: LibraryScreenSearch, id = library.id) => {if (resources.life.current() && context.isCurrent()) void router.navigate({to: '/library/$libraryId', params: {libraryId: id}, search: value}).catch(context.effects.reportError);};
   const actions = (entry: ContentEntry, witness = () => !browse || !!controller?.contains(entry)) => {
     const current = () => resources.life.current() && witness();
-    /** P2-74 E-web-02: a press that crossed a re-read of the list (a stale selection query
+    /** A press that crossed a re-read of the list (a stale selection query
      * re-browses it) waits once for the fresh list and acts on the same title there; if the title
      * is gone it says so. It never does nothing. */
     const act = (run: (target: ContentEntry, isCurrent: () => boolean) => void | Promise<unknown>) => {
@@ -503,7 +503,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
   };
   // Frame #grid: seven fluid columns at 1440 on Medium. 170 is the Medium card size the
   // drawn column paints; the screen fills each column to the gutter.
-  // phone-app 5: a phone's poster grid is three across (about 100px cards at 375–390); square grids (albums,
+  // A phone's poster grid is three across (about 100px cards at 375–390); square grids (albums,
   // audiobooks) stay two across as the phone frames draw them.
   const phoneCard = library.kind === 'music' || library.kind === 'audiobook' ? 112 : 88;
   const appearanceBase = {view: appearance.libraryView, cardWidth: (width < 600 ? phoneCard : 170) * (size === 'small' ? .8 : size === 'large' ? 1.2 : 1), backdrops: appearance.showBackdrops, cardSize: size};
@@ -613,7 +613,7 @@ function LibraryRouteScreen() {
     primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: destination.retry}}/>;
   return !captured?.context.isCurrent() ? null : library ? isReadingLibrary(library.kind) ? <ReadingLibrary key={`${libraryId}:${readingGeneration}`} captured={captured} library={library} search={search} onMarked={() => setReadingGeneration(value => value + 1)}/>
     : <BoundLibrary key={libraryId} captured={captured} library={library} search={search} musicLookup={search.section === 'mixes' ? destination : undefined}/>
-    // P2-74 E-web-16: a library directory that did not answer (a 503) is not a missing library.
+    // A library directory that did not answer (a 503) is not a missing library.
     // It is the library's retry state, laid out as every page state on the standard backdrop.
     : facts?.identity.librariesUnavailable ? <StateView variant="page" title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')}
       primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => {if (captured.context.isCurrent()) captured.context.retryLibraries?.();}}}/>

@@ -4,7 +4,7 @@ import {nativeDispatchedPlayLifetime, nativeHomeEntryLifetime, reportDispatchedP
 
 const emitter = () => {const listeners = new Set<() => void>(); return {subscribe: (listener: () => void) => {listeners.add(listener); return () => {listeners.delete(listener);};}, emit: () => listeners.forEach(listener => listener())};};
 
-// E-tv-36: Home Play logged dispatch and then nothing. The start's lifetime followed the Home
+// Home Play logged dispatch and then nothing. The start's lifetime followed the Home
 // document and the navigation snapshot, so a Home re-read during the start aborted it before the
 // options request, and the abort was swallowed. A dispatched Play now ends only with authority.
 test('E-tv-36: a dispatched Home Play survives a Home re-read and ends only with the authority', () => {

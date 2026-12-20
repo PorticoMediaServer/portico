@@ -75,7 +75,7 @@ function FiltersFields({model}: {model: ReturnType<typeof browseToolbarModel>}) 
     playState: {kind: 'choice', value: undefined, options: [{value: 'unplayed', label: t('next.kit.browse.unwatched')}, {value: 'in-progress', label: t('next.kit.browse.inProgress')}, {value: 'played', label: t('next.kit.browse.watched')}]},
     favorite: {kind: 'toggle', value: undefined}, watchlisted: {kind: 'toggle', value: undefined},
   }));
-  // A phone sheet opens Genre in place (phone-app 6); on a desktop a field opens as its own popover (H10), so none is open here.
+  // A phone sheet opens Genre in place; on a desktop a field opens as its own popover (H10), so none is open here.
   const [openFields, setOpenFields] = useState<readonly string[]>(phone ? ['genre'] : []);
   const change = (id: string, change: FilterFieldChange) => setFields(current => {
     const previous = current[id];

@@ -21,14 +21,14 @@ export type TextFieldProps = TextInputProps & {
   label?: React.ReactNode;
   description?: React.ReactNode;
   error?: React.ReactNode;
-  /** Draws the field in the error colour with no message of its own: the form's error box says why (auth.html frame 6). */
+  /** Draws the field in the error colour with no message of its own: the form's error box says why. */
   invalid?: boolean;
   leadingIcon?: IconName;
   iconSize?: number;
   trailing?: React.ReactNode;
   /** `find`: a TV list's small find field (Settings); elsewhere the same as `search`. */
   variant?: 'field' | 'search' | 'find';
-  /** The Search page's own field (`search` only): larger on a tablet (tablet.html `.sf`), as any search field elsewhere. */
+  /** The Search page's own field (`search` only): larger on a tablet, as any search field elsewhere. */
   prominent?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
   fieldStyle?: StyleProp<ViewStyle>;

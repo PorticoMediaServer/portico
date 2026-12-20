@@ -2,7 +2,7 @@ import type {BrowseNode, BrowseSortSelection} from '../browse.ts';
 import type {LibraryMemoryScope, RememberedFilter, RememberedSort} from '../library-memory.ts';
 
 /**
- * Groups of titles as the common browse route sorts and filters them (Justin, 14 October: the same
+ * Groups of titles as the common browse route sorts and filters them (the same
  * sort and filter in every grouping). Pure and shared by every client.
  *
  * A group is a condition that is always sent (the group itself) and a pivot its members are read

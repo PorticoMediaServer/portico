@@ -20,7 +20,7 @@ export function retainedPlaybackNotice<Runtime>(notice: Readonly<{runtime: Runti
   return bookmark && fenceKey(bookmark.fence) === key && presentations.some(value => fenceKey(value.fence) === key) ? notice.value : null;
 }
 
-/** O-159: the starting dock from the pressed card's own facts, drawn like the real dock's
+/** The starting dock from the pressed card's own facts, drawn like the real dock's
  * identity and art; the bar adds the pending ring and Stop only. */
 export function startingDock(starting: NonNullable<WebPlaybackRuntimeSnapshot['starting']>, environment: TextEnvironment, artwork: ShellArtwork): DockStarting {
   const subject = starting.display.subject, kind = subject.kind === 'music' || subject.kind === 'audiobook' ? subject.kind : 'video', audio = kind !== 'video';

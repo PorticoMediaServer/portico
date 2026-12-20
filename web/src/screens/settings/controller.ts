@@ -139,7 +139,7 @@ function checkSectionVisible(this: Readonly<{options: SettingsSectionAccess}>, s
   if (section.id === 'remote-sources') return this.options.capabilities.manageServer && this.options.role === 'owner' && this.options.environment.signIn === 'local';
   // Troubleshooting is shared with administrators when any of its parts is theirs (parts.ts).
   if (section.id === 'troubleshooting') return this.options.capabilities.manageServer && this.options.role !== 'member' && troubleshootingParts(this.options.role).size > 0;
-  // An administrator sees the Dashboard (Now playing) and Play history (console rule 1).
+  // An administrator sees the Dashboard (Now playing) and Play history.
   return this.options.capabilities.manageServer && (this.options.role === 'owner' || section.id === 'dashboard' || section.id === 'history');
 }
 export function settingsSectionPermitted(section: SettingsSection, access: SettingsSectionAccess): boolean {

@@ -135,7 +135,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   };
   const sameRegistration = (before: Registration | undefined, next: Registration) => !!before && before.row === next.row && before.order === next.order
     && before.context === next.context && before.coordinate === next.coordinate && before.first === next.first && before.last === next.last;
-  // Cleanup never throws (P2-74 E-tv-30): a throw from an unmount or deregistration reaches the app boundary.
+  // Cleanup never throws: a throw from an unmount or deregistration reaches the app boundary.
   const release = (cleanup?: () => void) => {try {cleanup?.();} catch (error) {reportError(error, 'home-registration');}};
   // An expired Live row's window is dropped, never thrown: the next Home read brings a current one.
   const dropWindow = (window: Window) => {
@@ -275,7 +275,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
       const row = document.rows.find(value => value.id === id);
       if (!row) {release(window.cleanup); windows.delete(id);} else window.row = row;
     }
-    // A Home re-read never throws into the Home service (E-tv-30): a window that can't register is reported.
+    // A Home re-read never throws into the Home service: a window that can't register is reported.
     try {registerSpotlights(document.spotlight); reconcileWindows();} catch (error) {reportError(error, 'home-registration');}
     publish();
   };
@@ -331,7 +331,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   };
   const render = (route: NativeShellRoute) => runtime && context.current() ? routes.render(route, runtime) : null;
   const scrollToTop = (destination: ShellDestination) => {if (context.current()) {const handler = scroll.get(JSON.stringify(destination)); if (handler) handler(); else {const route = context.navigation.getSnapshot().route; routes.scrollToTop(route);}}};
-  // motion.html 2.9-2.11: touch hosts every tab's stack natively. Television keeps one route layer.
+  // -2.11: touch hosts every tab's stack natively. Television keeps one route layer.
   const stacks: NativeTouchStacksPort | undefined = Platform.isTV ? undefined : Object.freeze({
     subscribe: context.navigation.subscribe,
     getSnapshot: () => context.navigation.tabStacks(),
@@ -378,7 +378,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
         const selected = (() => {try {return find(entry);} catch (error) {reportError(error); return undefined;}})();
         if (!selected) return;
         const signal = new AbortController(); operations.add(signal);
-        // E-tv-36: checked current just above; once dispatched the start belongs to the player.
+        // Checked current just above; once dispatched the start belongs to the player.
         const operation = nativeDispatchedPlayLifetime(() => alive && context.current(), context.subscribeAuthority, signal.signal);
         homeActionDiagnostics.action('home-assembly', 'primary-play', 'dispatch');
         void context.playback.start({entry, target, ...(entry.kind === 'chapter' && same(entry.playback, target) && target.startSeconds !== undefined ? {startIntent: 'explicit' as const} : {}), lifetime: operation.lifetime})

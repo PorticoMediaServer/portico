@@ -42,14 +42,14 @@ const shortcutItems: ShellAction[] = [
   {id: 'together', icon: 'i-people', label: t('next.shell.watchTogether'), onAction: none},
 ];
 
-/** The Settings index (desktop-settings f1, phone-app 16, phone-web 9): the shell's own `SettingsNav` as the frame's
+/** The Settings index (desktop-settings f1, phone-web 9): the shell's own `SettingsNav` as the frame's
  * list, with the profile card and the quick tiles at phone width. */
 function Index({selected, query = '', onQuery, onOpen}: {selected: string; query?: string; onQuery?: (value: string) => void; onOpen: (id: string) => void}) {
   const phone = useFrameForm() === 'phone';
   return <SettingsNav layout={phone ? 'phone' : 'desktop'} accountName={sample.current.name} serverName={serverName} viewerRole="owner" account={sample.accountNav} server={sample.serverNav}
     selectedId={selected} onNavigate={onOpen} query={query} onQueryChange={onQuery ?? none} matches={query ? sample.settingsSearch : undefined} selectedSearchResult={query ? {pageId: 'languages', rowId: 'show-subtitles'} : undefined} onSearchResult={none} />;
 }
-/** desktop-settings f1 and phone-app 18: Saved, section help, a switch with dependent rows under it, inline selects, the
+/** desktop-settings f1 and: Saved, section help, a switch with dependent rows under it, inline selects, the
  * three-column choice matrix with Changed and Reset, a collapsed Advanced row and the subtitle preview. */
 function PlaybackSections() {
   const art = useReferenceArtwork(), [autoplay, setAutoplay] = useState(true), [credits, setCredits] = useState(false), [wait, setWait] = useState('10');
@@ -111,8 +111,7 @@ function SettingsOwner() {
 /** A settings page shown alone (tablets SC-8): Back, the gutter and the page's column limit. */
 const SettingsAlone = () => <Page current="settings"><OwnerPage back={none} /></Page>;
 
-/** The owner's Integrations page (owner-server 16, 23, phone 38-40) with its two switches (definition 13 rules 33 and 37;
- * client-core `IntegrationSwitchesSource`): the Jellyfin-compatible routes and Assistants, each off until the owner turns
+/** The owner's Integrations page (owner-server 16, 23, phone 38-40) with its two switches (* client-core `IntegrationSwitchesSource`): the Jellyfin-compatible routes and Assistants, each off until the owner turns
  * it on. No mock-up draws the switches: they lead the Assistants tab as one "Connections" section of switch rows. A save
  * the server refused leaves the switch as it was and says so as rule 9's error row in that section (`failed`). */
 function IntegrationsSections({failed = false}: {failed?: boolean}) {
@@ -207,7 +206,7 @@ function ChoicePopover() {
     </SheetFrame></Page>;
 }
 
-/** Sign-in and its steps: the kit's own pages on the frame's stage (auth.html, auth-4, auth-4b, auth-6). */
+/** Sign-in and its steps: the kit's own pages on the frame's stage (auth-4, auth-4b, auth-6). */
 const remembered = [{accountId: 'nana', username: 'nana_r', displayName: 'Nana'}, {accountId: 'theo', username: 'theo', displayName: 'Theo'}];
 const SignInServer = () => <LocalServerSignIn serverName={f('serverName')} initialUsername="nana_r" remembered={remembered} onSignIn={none} onForgotPassword={none} onJoin={none} />;
 const SignInLocked = () => <LocalServerSignIn serverName={f('serverName')} initialUsername="nana_r" remembered={remembered} retryAt={Date.now() + 32_000} onSignIn={none} onForgotPassword={none} onJoin={none} />;
@@ -228,7 +227,7 @@ function Account() {
   return <OverPage><div style={{position: 'absolute', top: 18, right: 'var(--page-gutter)', zIndex: 1}}><AccountMenu open={open} onOpenChange={setOpen} trigger={<ProfileAvatar initial={sample.current.initial} name={sample.current.name} notificationDot />} current={sample.current} primary accountFacts={sample.accountFacts} profiles={sample.profiles} notificationCount={3}
     actions={{manageProfiles: none, addProfile: none, switchProfile: none, switchServer: none, settings: none, notifications: none, watchTogether: none, downloads: none, feedback: none, help: none, signOut: none, forgetRememberedProfile: none}} /></div></OverPage>;
 }
-/** The Notifications panel under the bell (desktop-search notif) and, at phone width, the page in the Settings sheet (phone-app 21). */
+/** The Notifications panel under the bell (desktop-search notif) and, at phone width, the page in the Settings sheet. */
 const inbox = {phase: 'ready', audience: 'profile', audiences: ['profile', 'account-admin'], view: 'unread', items: [], counts: {unread: 2, read: 4, archived: 1, total: 7}, unread: 3, unreadBy: {'account-admin': 1}, revision: 1, more: false, busy: false} as unknown as InboxSnapshot;
 function NotificationList() {
   const art = useReferenceArtwork(), phone = useFrameForm() === 'phone';

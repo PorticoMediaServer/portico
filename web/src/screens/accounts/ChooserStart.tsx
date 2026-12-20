@@ -36,7 +36,7 @@ export function keepHandoffInvitation(): void {
   if (invitation !== null && parseShortInvitationCode(invitation)) carryInvitation(invitation, address);
   // A waiting member's move code (the server's own page checked it with the server): moved here.
   else if (move !== null && /^[A-Za-z0-9]{12}$/.test(move.replace(/[-\s]/g, ''))) carryInvitation(move, address, Date.now(), 'move');
-  // The server's ticket for an old password proved on its own page (P2-66); the password stayed there.
+  // The server's ticket for an old password proved on its own page; the password stayed there.
   else if (ticket !== null && /^[a-z2-7]{32,64}$/.test(ticket)) carryInvitation(ticket, address, Date.now(), 'ticket');
 }
 

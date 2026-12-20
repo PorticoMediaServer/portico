@@ -1,5 +1,5 @@
 // List changes from the web Saved screen go through its runtime's transport wrapper, and still name the list's revision
-// (area 6 rule 34, decision R4).
+// .
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSavedRuntime} from '../src/screens/saved/runtime.ts';

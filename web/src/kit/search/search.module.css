@@ -14,7 +14,7 @@
 .recentRow:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 .recentRemove { position: absolute; right: var(--space-xs); top: 50%; transform: translateY(-50%); color: var(--color-text-tertiary); }
 
-/* The phone Top result (phone-app 8). Moved from screens/search/search.module.css with TopResultCard. */
+/* The phone Top result. Moved from screens/search/search.module.css with TopResultCard. */
 /* The drawn top result: the title's own art behind it, the artist's circle when it has
    one, its real facts, and Play only where this title really plays. */
 .phoneTop { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; min-height: 148px; margin: 14px 0 2px; padding: 14px 16px; border-radius: 14px; overflow: hidden; background: var(--color-raised); isolation: isolate; }
@@ -30,7 +30,7 @@
 .phoneTopCopy > :last-child { font-size: var(--type-fixed-size-13px); color: var(--color-text-secondary); }
 .phoneTopPlay { position: relative; z-index: var(--layer-content); flex: none; width: 46px; height: 46px; border-radius: 50%; }
 
-/* One result as a row (final3-mobileweb-02, phone-app 8): picture, title and facts, ⋯. */
+/* One result as a row (final3-mobileweb-02): picture, title and facts, ⋯. */
 .resultRow { display: flex; align-items: center; gap: var(--space-xs); }
 .resultOpen { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-md); padding: var(--space-tight) 0; border: 0; background: transparent; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
 .resultOpen:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-artwork); }

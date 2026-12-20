@@ -146,7 +146,7 @@ export function useServersRoute(props: ServersRouteProps) {
     if (panel === 'servers' && !returnToApp) return false;
     cancel(); return true;
   }, {scope: 'surface'}); return () => subscription();});
-  // BUG-044: capture tvOS Menu whenever Switch server (or a sub-panel) can return cleanly to Portico,
+  // Capture tvOS Menu whenever Switch server (or a sub-panel) can return cleanly to Portico,
   // so pressing Menu never drops the viewer to Apple TV Home while leaving Portico stuck on Switch server.
   useTVMenuCapture(Platform.isTV && !embedded && !isEntryPanel(panel) && (panel !== 'servers' || !!returnToApp));
   const action = (id: string, label: string, work: () => Promise<void>, disabled = false) => ({id, label, disabled: busy || disabled, loading: busy, onPress: () => {void run(work);}});
@@ -194,7 +194,7 @@ export function useServersRoute(props: ServersRouteProps) {
   const deviceNoun = Platform.isTV ? Platform.OS === 'ios' ? 'device.noun.appleTV' : String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon' ? 'device.noun.fireTV' : 'device.noun.androidTV'
     : Platform.OS === 'ios' ? (Platform as {isPad?: boolean}).isPad ? 'device.noun.iPad' : 'device.noun.iPhone' : Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= 600 ? 'device.noun.tablet' : 'device.noun.phone';
   const selectedServer = !!captured && servers?.selectedServerId === captured.session.connection.pin.serverId;
-  // BUG-043: TV platforms (tvOS, Android TV, Vega) do not support offline downloads; gate downloads copy & toggle.
+  // TV platforms (tvOS, Android TV, Vega) do not support offline downloads; gate downloads copy & toggle.
   const downloadsSupported = !theme.isTV && !Platform.isTV;
   const canRemoveDownloads = downloadsSupported && selectedServer;
   // Sign out and Forget share one confirmation: the same downloads choice, a different title, line and action.
@@ -245,7 +245,7 @@ export function useServersRoute(props: ServersRouteProps) {
   };
   const select = (value: ServerRow) => {
     if (value.saved === false) {openHosted(value.hosted); return;}
-    // BUG-044: choosing the already-connected signed-in server returns cleanly to Portico.
+    // Choosing the already-connected signed-in server returns cleanly to Portico.
     if (value.id === servers?.selectedServerId && value.signedIn) {
       if (returnToApp) {returnToApp(); return;}
     }

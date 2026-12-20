@@ -1,6 +1,6 @@
 const {execFileSync} = require('child_process');
 
-// O-159: every bundle names the source it was built from (Settings › About, diagnostics).
+// Every bundle names the source it was built from (Settings › About, diagnostics).
 // PORTICO_BUILD_ID wins (CI can pass its own); otherwise the checkout's short commit, else "dev".
 function buildId() {
   const given = process.env.PORTICO_BUILD_ID;

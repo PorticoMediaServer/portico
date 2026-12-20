@@ -12,7 +12,7 @@ import {alpha} from '../shell/visual';
 import {useTheme} from '../theme';
 
 /** The audio player's queue panel and its rows (desktop-listen "now" and "book-player", tablet-play 9, 10 and 12,
- * final3-tv-12). `AudioPlayerFrame` places the panel (its `panel` region): a raised panel beside the column on a tablet,
+ *). `AudioPlayerFrame` places the panel (its `panel` region): a raised panel beside the column on a tablet,
  * the list after the controls on TV. The web has the same parts with the same names in `web/src/kit/player`. */
 
 const wide = frameSpec.audio.wide, tvSpec = frameSpec.audio.tv;

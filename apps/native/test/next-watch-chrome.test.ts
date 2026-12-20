@@ -317,7 +317,7 @@ test('a slow first frame never bypasses ordinary timer and toggle hiding after t
   } finally {await host.unmount(); controls.dispose(); isTV = previousTV;}
 });
 
-// JUSTIN-ANSWERS #29 over the shared PlaybackPolicy: the policy owns Undo's six-second window;
+// Over the shared PlaybackPolicy: the policy owns Undo's six-second window;
 // with a screen reader the note stays, announced, and later returns to the segment start.
 for (const screenReader of [false, true]) test(`auto-skip Undo ${screenReader ? 'persists and announces for AT' : 'follows the policy\'s six-second window'}`, async () => {
   const previousTV = isTV; isTV = false;

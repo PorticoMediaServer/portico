@@ -49,7 +49,7 @@ export function TVTitleCompactHeader({title, browsing, top, children}: {title: s
   </Animated.View>;
 }
 
-/** motion.html 4.4: entering a title page, its lockup, details, buttons and tabs rise 24 px and
+/** Entering a title page, its lockup, details, buttons and tabs rise 24 px and
  * fade in 60 ms apart (standard 180, out; at most three steps). A backdrop both pages share
  * doesn't move, so only the copy arrives. Reduced motion: the same fade, no rise or stagger. */
 function TVTitleArrival({index, children}: {index: number; children: ReactNode}) {

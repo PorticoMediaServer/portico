@@ -16,7 +16,7 @@ export const titleMenuIcons: Readonly<Record<EntryActionId, IconName>> = Object.
   watchWithGroup: 'i-people', addToGroupQueue: 'i-queue', watchlist: 'i-bookmark', favorite: 'i-heart', watched: 'i-check', removeFromContinueWatching: 'i-x', notInterested: 'i-eyeoff', rate: 'i-star',
   addToPlaylist: 'i-listplus', addToCollection: 'i-layers', download: 'i-download', details: 'i-info', editMetadata: 'i-edit', refreshMetadata: 'i-refresh', separateArtist: 'i-link', delete: 'i-trash'});
 
-/** Phone and tablet draw one flat list in the mock-ups' order (select.html 17, tablet.html 9):
+/** Phone and tablet draw one flat list in the mock-ups' order (select.html 17):
  * Play, My List, Watched, Favorites, Rate, playlist, collection, Download. Queue, Watch Together
  * and Play from beginning belong to the TV side sheet. */
 // Watch with group and Add to group queue exist only while this viewer is in a group that lets them add (entryActions).

@@ -22,7 +22,7 @@ const errorCode = (error: unknown) => (error as {code?: unknown} | null)?.code;
 const refusalOf = (error: unknown) => error instanceof Error && error.message ? error.message : 'This can’t be deleted.';
 
 /**
- * What deleting these titles takes, before it is confirmed (definition 03 rules 63 to 69): one title is
+ * What deleting these titles takes, before it is confirmed: one title is
  * `GET /v1/admin/items/{id}/deletion`, several `POST /v1/admin/items/deletion`. One title is confirmed by typing its
  * name, several by typing the count. A library with deleting off, or files on remote storage, is a preview that says
  * why and cannot be confirmed.
@@ -53,7 +53,7 @@ export async function readCatalogueDeletion(api: CatalogueActionsApi, targets: r
 
 /**
  * Deletes the titles and their files (`DELETE /v1/admin/items/{id}`, or `POST /v1/admin/items/delete` for several):
- * files are always deleted, never only Portico's record (definition 03, decision O03). The answer says title by title
+ * files are always deleted, never only Portico's record. The answer says title by title
  * what was removed; a title one of whose files was kept stays, and the files kept are named with why (rule 68).
  */
 export async function deleteCatalogueTitles(api: CatalogueActionsApi, targets: readonly DeletionTarget[], signal?: AbortSignal): Promise<DeleteResult> {

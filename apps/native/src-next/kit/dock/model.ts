@@ -106,7 +106,7 @@ export function seekTo(occupant: DockRenderOccupant, position: number): DockComm
   return bounds && Number.isFinite(position) && commandAllowed(occupant, 'seek') ? dockCommand(occupant, 'seek', Math.min(bounds.end, Math.max(bounds.start, position))) : undefined;
 }
 
-/** O-159: a Live start the server reports recoverable (its source isn't responding) says so in the
+/** A Live start the server reports recoverable (its source isn't responding) says so in the
  * dock's second line while it is still starting and the server keeps trying; once the stream is up
  * (or the start ends) the ordinary identity returns. */
 export function liveWaitingIdentity<T extends Readonly<{subtitle: readonly FactPart[]}>>(identity: T,

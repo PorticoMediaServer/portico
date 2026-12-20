@@ -1,6 +1,6 @@
 // Adding to a playlist and making one still work from transports that cannot send headers (the pickers outside the
 // Saved screens): an addition overwrites nothing, so it is sent as before, without its Idempotency-Key. An edit that
-// must name the list's revision is still refused there (area 6 rule 34).
+// must name the list's revision is still refused there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sendPlaylistCommand} from '../src/saved-next.ts';

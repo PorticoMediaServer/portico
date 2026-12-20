@@ -23,7 +23,7 @@ import {defaultI18n} from '../../../i18n/src/index.ts';
 import {setContinueDismissed} from '../continue-watching.ts';
 
 /** Removing a window is cleanup and must never throw: a cleanup that throws reaches the app's error boundary
- * (P2-74 E-tv-30, an unmount during a Live expiry re-read). An already removed or stale window is a no-op. */
+ * (an unmount during a Live expiry re-read). An already removed or stale window is a no-op. */
 const releaseWindow = (unregister: () => void) => {try {unregister();} catch { /* nothing left to remove */ }};
 
 const idle = (): HomeSelectionActionState => ({phase: 'idle', action: null, progress: null, results: [], error: null, jobIds: []});
@@ -557,7 +557,7 @@ export class HomeSelectionController {
       }
     });
   }
-  /** HM-1 (motion.html 3.10): the server's non-destructive dismissal. The card leaves when Home
+  /** HM-1: the server's non-destructive dismissal. The card leaves when Home
    * reads again; the caller shows the note with Undo, which restores this exact title for this
    * viewer at the revision the dismissal returned, and never after the viewer changed. */
   private async removeFromContinue(ticket: Ticket, member: HomeSelectionMember): Promise<HomeMenuOutcome | undefined> {

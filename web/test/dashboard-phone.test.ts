@@ -70,7 +70,7 @@ test('the phone Dashboard is a page: its own bar and server header over the stan
   const html = renderToStaticMarkup(createElement(DashboardScreen, {bindings: bindings() as never, phone: true, chrome: {serverName: 'Portico demo', audience: 'owner'}}));
   assert.match(html, /data-dashboard-page/);
   assert.match(html, /class="phoneBar"(?: [^>]*)?>.*<h1>Dashboard<\/h1>/s);
-  // Justin, 29 Oct: no per-screen glow; the page shows the one standard backdrop.
+  // No per-screen glow; the page shows the one standard backdrop.
   assert.doesNotMatch(html, /phoneBand/);
   assert.match(html, /Only you and administrators see this page/);
   assert.match(html, /Portico demo/);

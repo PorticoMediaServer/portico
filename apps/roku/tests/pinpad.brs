@@ -1,4 +1,4 @@
-' BUG-074(b): PinPad emits typing=true only when the viewer enters a new digit (never during onWrong/onClear).
+' PinPad emits typing=true only when the viewer enters a new digit (never during onWrong/onClear).
 
 sub main()
     m.passed = 0

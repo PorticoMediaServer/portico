@@ -6,8 +6,8 @@ import {ProfilePickerStage, ProfilePINStage} from '../../../pages/shared/account
 import {useLifecycleProfileGate} from './useLifecycleProfileGate';
 
 /** Who's watching, and a profile's PIN, as the session lifecycle asks for them (phone, tablet and TV). The drawn frames
- * are AccountEntry's profile stages (auth.html 13–17). "Remember this profile on this device" is offered under the faces
- * and under the PIN, only where the server allows remembering (auth.html section 8, 2 Nov). */
+ * are AccountEntry's profile stages (–17). "Remember this profile on this device" is offered under the faces
+ * and under the PIN, only where the server allows remembering. */
 export function ProfileGatePage() {
   const gate = useLifecycleProfileGate();
   if (!gate) return null;

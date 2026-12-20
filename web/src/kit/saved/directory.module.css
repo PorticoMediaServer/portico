@@ -1,4 +1,4 @@
-/* Saved's directory rows at phone width (phone-app 9, phone-web 6): moved from screens/saved, one copy. */
+/* Saved's directory rows at phone width (phone-web 6): moved from screens/saved, one copy. */
 .rows { margin: 14px 16px 0; border-radius: 14px; background: var(--color-raised); overflow: hidden; }
 .rows > [role='listitem'] + [role='listitem'] { position: relative; }
 .rows > [role='listitem'] + [role='listitem']::before { content: ''; position: absolute; z-index: 1; top: 0; left: 56px; right: 0; height: 1px; background: color-mix(in srgb, var(--color-line-strong) 45%, transparent); pointer-events: none; }

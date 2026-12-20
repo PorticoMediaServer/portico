@@ -35,7 +35,7 @@ type Options<T> = Readonly<{
   restore: (signal: AbortSignal) => Promise<T>;
   discard: (result: T) => void;
   retryable: (error: unknown) => boolean;
-  /** One restore attempt's bound (E-mobile-01): past it the attempt ends as a retryable timeout,
+  /** One restore attempt's bound: past it the attempt ends as a retryable timeout,
    * shown like any other, and its slot is released even if a native read never answers. */
   attemptTimeoutMs?: number;
   onAttemptTimeout?: () => void;
@@ -129,7 +129,7 @@ export function createNativeStartupRecovery<T>(options: Options<T>) {
       if (flight === captured) flight = undefined;
       if (!attemptCurrent()) {options.discard(result); resumeAfterRetirement(); return;}
       // The runtime now belongs to its owner: finishing or disposing recovery never aborts the
-      // signal it was restored under (E-tv-21), the owner retires it explicitly.
+      // signal it was restored under, the owner retires it explicitly.
       if (attempt === captured) attempt = undefined;
       pending = false; settled = true; clearTimers();
       options.onReady(result);

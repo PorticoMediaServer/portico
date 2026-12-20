@@ -521,7 +521,7 @@ export function useTVLibrary(props: LibraryProps) {
     rememberedMusicShelf.set(props.destination, {regionId, childId});
     setRefocusTab(current => current ? undefined : current);
   }, [discoverRows, props.activation, props.destination]);
-  // Pinned Focus-Stage Hero + clipped active-row viewport for TV Library Discover (UX-16).
+  // Pinned Focus-Stage Hero + clipped active-row viewport for TV Library Discover.
   const [focusedDiscover, setFocusedDiscover] = useState<Readonly<{libraryId: string; rowId: string; entryId: string}>>();
   const [repeating, setRepeating] = useState(false);
   const vertical = useFocusAnchor(false, active.visible && discoverRows, 'start');

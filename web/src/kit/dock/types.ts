@@ -31,7 +31,7 @@ export type DockPresentation = Readonly<{
   shuffle?: boolean; repeat?: 'off' | 'all' | 'one'; rate?: number; sleepLabel?: string;
   volume?: number; muted?: boolean; deviceName?: string; remoteError?: string;
 }>;
-/** O-159: an accepted start that has no playable dock yet, drawn from the pressed card's own facts
+/** An accepted start that has no playable dock yet, drawn from the pressed card's own facts
  * in the connecting look (phone-player f7d-7f): title and art, a pending ring, and Stop only. It
  * never claims playing: no Pause, no progress. Stop cancels the start itself. */
 export type DockStarting = Readonly<{key: string; kind: 'music' | 'audiobook' | 'video'; identity: PlaybackIdentityModel; artwork?: ArtworkSource | null; stop: () => void; waiting?: 'channel_source'}>;

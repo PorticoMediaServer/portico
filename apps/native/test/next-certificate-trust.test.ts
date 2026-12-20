@@ -110,7 +110,7 @@ for (const version of ['1', '2'] as const) test(`an obsolete home flag cannot ad
 
 for (const mode of ['matched', 'wrong TXT key hash', 'wrong TXT id', 'stale discovery', 'missing observed leaf', 'CGNAT'] as const) test(`canonical same-proof home conjunction: ${mode}`, async () => {
   resetCertificateDecisions();
-  const origin = mode === 'CGNAT' ? 'https://100.120.50.24:32500' : 'https://192.168.1.25:32500';
+  const origin = mode === 'CGNAT' ? 'https://100.64.0.1:32500' : 'https://192.168.1.25:32500';
   const f = fixture({bindings: [LEAF], ...(mode === 'missing observed leaf' ? {observed: null} : {})});
   const records: readonly DiscoveryRoute[] = [{baseUrl: origin, serverId: mode === 'wrong TXT id' ? DIFFERENT.serverId : SERVER.serverId,
     fingerprint: mode === 'wrong TXT key hash' ? DIFFERENT.fingerprint : SERVER.fingerprint, port: 32500, path: '/',

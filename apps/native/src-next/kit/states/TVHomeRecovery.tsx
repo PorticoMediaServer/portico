@@ -5,7 +5,7 @@ import {SidePanel} from '../overlays';
 import {useTheme} from '../theme';
 import {StateLayout} from './StateLayout';
 
-/** states.html 5 on TV: Home's server failure inside the shell, with its countdown, Try now, Switch server, Details and the
+/** Home's server failure inside the shell, with its countdown, Try now, Switch server, Details and the
  * connection help; Details opens a side panel of the attempt and address facts. */
 export function TVHomeRecovery({title, body, retry, facts, detailsOpen, opener, onRetryNow, onSwitchServer, onDetails, onCloseDetails}: {
   title: string; body?: string; retry: Readonly<{progress: number | null; label: string; detail?: string}>; facts: readonly string[];

@@ -18,7 +18,7 @@ import {rememberSettingsReturn, trackSettingsReturn} from './shell/settings-retu
 // the initial history entry; account return/Security paths are never captured.
 if (typeof location !== 'undefined' && typeof history !== 'undefined') localDeviceHint.capture(location, history);
 
-/** O-161: Hosted paths name their server; the router reads and writes them through this scope. */
+/** Hosted paths name their server; the router reads and writes them through this scope. */
 export const serverScope = createServerScope(typeof location !== 'undefined' && currentWebEnvironment().hostedWeb, link => scopedLinks.remember(link));
 
 export const rootRoute = createRootRoute({component: ShellRoot, notFoundComponent: NotFoundScreen, errorComponent: RootErrorRethrow});

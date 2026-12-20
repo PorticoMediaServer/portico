@@ -76,7 +76,7 @@ test('sign-up, then the code confirms the account this tab signed up and signs i
   let page = h.render(() => h.react.createElement(signUp.AccountSignUp, {next: '/account'}));
   type(page, 'email', 'ada@example.test'); type(page, 'username', 'ada'); type(page, 'new-password', 'long enough password');
   page = h.render(() => h.react.createElement(signUp.AccountSignUp, {next: '/account'}));
-  // Definition 01 rule 55: the 13-or-older and Terms of Use box starts unticked and Create stays off until it is ticked.
+  // The 13-or-older and Terms of Use box starts unticked and Create stays off until it is ticked.
   const create = () => nodes(page).find(node => node.props?.type === 'submit');
   const box = () => nodes(page).find(node => node.type === 'ServicesAgeTerms');
   assert.equal(box().props.checked, false); assert.equal(create().props.disabled, true);

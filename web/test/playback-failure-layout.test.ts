@@ -5,7 +5,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {transformTsx} from './transform-tsx.mjs';
 
-// states.html frames 8 and 10: a playback that stopped inside the full player is drawn as the kit's state: its icon,
+// A playback that stopped inside the full player is drawn as the kit's state: its icon,
 // title and sentence, a white Try again, a glass button, and Report a problem as a text link.
 test('the full player draws a stopped playback as the drawn state, on a desktop and on a phone', async context => {
   const loader = registerHooks({load(url, ctx, next) {

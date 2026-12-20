@@ -5,7 +5,7 @@ import {AccountFields, AccountLinks} from '../../../kit/accounts/AccountParts';
 import {StateActionButton} from '../../../kit/states/StateActionButton';
 import {SignInFrame} from '../../../kit/frames';
 
-/** auth.html frame 6: signing in to a server's own account on a phone or tablet. "Sign in to" over the server's name,
+/** Signing in to a server's own account on a phone or tablet. "Sign in to" over the server's name,
  * the error box above the fields, the address it signs in to (shown, not edited), username, password with show/hide,
  * Sign in, then Forgot password? and the server's other ways in (`links`). */
 export function ServerSignInPage({busy, error, passwordInvalid = false, serverName, address, username, password, onUsernameChange, onPasswordChange, onSignIn, onBack, links}: {

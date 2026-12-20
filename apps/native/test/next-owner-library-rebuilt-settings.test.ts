@@ -16,7 +16,7 @@ async function fixture(shows = false) {
     metadataProviders: [{id: 'tmdb', available: true}, {id: 'local', available: true}],
     folders: [{id: 'folder-1', path: '/media/films', available: true, watched: true, scanEveryMinutes: 0}],
     options: {depth: 'basic', watch: true, allowDelete: false, groupSeries: true, includeOnHome: true, rescanMinutes: 0, trash: {mode: 'days', days: 30}, segmentDetection: 'server'}};
-  // A show library carries Episode thumbnails (definition area 4, rule 46), as the rebuilt server sends it.
+  // A show library carries Episode thumbnails, as the rebuilt server sends it.
   if (shows) library = {...library, kind: 'shows', options: {...library.options, groupSeries: undefined, episodeThumbnails: 'provider_then_made'}};
   const api: LibraryContentApi = {
     request: async <T,>(path: string): Promise<T> => {

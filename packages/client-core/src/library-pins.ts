@@ -136,7 +136,7 @@ export async function savePinOrder(api:PinsApi,serverId:string,expectedRevision:
 export async function readProfilePins(api:PinsApi,signal?:AbortSignal):Promise<readonly string[]|undefined>{
  try{return await readPins(api,signal);}catch{throwIfAborted(signal);return undefined;}
 }
-/** Whether this profile pinned one list (its `pins` preference, area 6 rule 38); undefined when that cannot be read. */
+/** Whether this profile pinned one list (its `pins` preference); undefined when that cannot be read. */
 export async function resourcePinned(api:PinsApi,kind:PinnedResourceKind,resourceId:string,signal?:AbortSignal):Promise<boolean|undefined>{
  return (await readProfilePins(api,signal))?.includes(kind+':'+resourceId);
 }

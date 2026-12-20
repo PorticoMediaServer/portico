@@ -96,7 +96,7 @@ for(const order of ['ordinary-first','quiet-first'] as const)test(`ordinary and 
  assert(f.outcomes.some(value=>value.id==='selected-detail'&&value.kind==='adopted'));
 });
 
-// W2 F8 (16 Nov walk): opening your own row's Devices tab asked a route that refuses your own account, and the page left
+// Opening your own row's Devices tab asked a route that refuses your own account, and the page left
 // Settings for Home. Your own devices are in Profile & account; the tab is offered only for an account you manage.
 test('the person panel offers Devices for an account the viewer manages, never for the viewer\'s own', async t => {
  const f=await fixture(t);

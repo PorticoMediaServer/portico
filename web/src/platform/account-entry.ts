@@ -469,7 +469,7 @@ export class BrowserAccountEntry {
   if(state.phase!=='portico'||state.server?.signIn!=='portico'||state.server.move!=='to_portico'||state.invitation||state.busy||!api)return false;
   const op=this.operation();this.moveProof=undefined;this.porticoMoveProof=undefined;this.publish({...state,busy:true,error:undefined});
   try{
-   // P2-66: the old sign-in proves the member here, on the server's own page. The server answers a
+   // The old sign-in proves the member here, on the server's own page. The server answers a
    // one-use ticket for it, which finishes the move at web.getportico.tv; the password goes nowhere else.
    const checked=await checkPorticoMove(api,{username,password},op.signal);if(!op.current())return false;
    this.porticoMoveProof=checked.proof;
@@ -564,7 +564,7 @@ export class BrowserAccountEntry {
   }
  }
  /** The code from the reset file, held until the new password is chosen: the rebuilt server proves it only with the
-  * new password (definition 01 rule 40). `username` is what was typed when the file was asked for. */
+  * new password. `username` is what was typed when the file was asked for. */
  async verifyLocalOwnerReset(code:string,username:string):Promise<OwnerResetDetails|undefined>{
   const state=this.state;
   if(state.phase!=='password'||state.server?.signIn!=='local'||state.invitation||!this.api||state.busy||!code.trim()||!username.trim())return;

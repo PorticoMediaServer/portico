@@ -80,7 +80,7 @@ export class NativeScreenServices {
   };
 }
 
-/** Which failure raised an error toast (E-mobile-11/24: toasts from unidentified background reads).
+/** Which failure raised an error toast (/24: toasts from unidentified background reads).
  * Release builds too; codes and classes only. A message is kept only when it is itself a code. */
 function logErrorToast(error: unknown, context: ErrorContext, category: string) {
   const value = (error ?? {}) as {name?: unknown; code?: unknown; status?: unknown; message?: unknown};

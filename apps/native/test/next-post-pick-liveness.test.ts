@@ -3,7 +3,7 @@ import test from 'node:test';
 import {screenModule} from './helpers/screen-harness.mjs';
 import {purgeStaleRoutes, staleDirectRoute, withoutStaleRoutes} from '../src-next/platform/stale-routes.ts';
 
-// E-mobile-01 ruling (Claude, 29 Oct): nothing between an accepted profile pick and Home waits on a
+// Nothing between an accepted profile pick and Home waits on a
 // stored or retired address, and ending a replaced session is queued, bounded and retried.
 
 const fresh = 'https://203-0-113-7.ptc-abcdefghijklmnopqrsa.portico.direct:32500';

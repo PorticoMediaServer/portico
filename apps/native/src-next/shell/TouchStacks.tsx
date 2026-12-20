@@ -9,18 +9,18 @@ import {pageInsetElement} from '../kit/layout/page-inset';
 import {isModalRoot, type NativeRoutePresentation, type NativeShellRoute, type NativeTabStack} from './routes';
 import type {NativeTouchStacksPort} from './runtime';
 
-/** The central motion tier (P2-70). Until it lands, Reduce Motion reads as `reduced`. */
+/** The central motion tier. Until it lands, Reduce Motion reads as `reduced`. */
 export type NativeStackMotionTier = 'full' | 'reduced' | 'lite';
 export const nativeStackMotionTier = (motion: Readonly<{reduce: boolean; tier?: NativeStackMotionTier}>): NativeStackMotionTier =>
   motion.tier ?? (motion.reduce ? 'reduced' : 'full');
-/** motion.html 2.9/2.10: the system's own push and pop (iOS slide with the edge swipe,
+/** The system's own push and pop (iOS slide with the edge swipe,
  * Android's horizontal slide). Cheaper tiers cross-fade (`reduced`) or cut (`lite`); the iOS
  * edge swipe still follows the finger in every tier. On Android, react-native-screens'
  * `default` left every pushed page unpainted (laid out, never drawn) on Android 16, so
  * Android takes the native horizontal slide, the platform's own push since Android 14. */
 export const nativeStackAnimation = (tier: NativeStackMotionTier, os: string = Platform.OS): StackAnimationTypes =>
   tier !== 'full' ? 'none' : os === 'android' ? 'slide_from_right' : 'default';
-/** M18: `reduced` is motion.html's 160 ms cross-fade (push and pop alike), drawn here rather than by the platform's
+/** M18: `reduced` is 's 160 ms cross-fade (push and pop alike), drawn here rather than by the platform's
  * animators, which Android's "Remove animations" scales to nothing (React Native reports that
  * setting as Reduce Motion). Tab switches get their incoming fade (2.11: 120 ms; 160 reduced). */
 export const NATIVE_PUSH_FADE_MS = 160;

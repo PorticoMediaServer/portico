@@ -14,7 +14,7 @@ export type TVCodePresenterProps = Readonly<{
   body: React.ReactNode;
   verificationUri?: string; verificationUriComplete?: string; userCode?: string;
   status?: React.ReactNode; busy: boolean; onTypeCredentials: () => void; onBack: () => void;
-  /** The TV's first screen (auth.html frame 8): the second button signs in directly to a server, and the remote's
+  /** The TV's first screen: the second button signs in directly to a server, and the remote's
    * Back leaves the app, so no Back button is drawn. */
   onLocal?: () => void;
   /** No code could be created: the card says why and what to do instead of showing a code (the caller retries). */
@@ -82,7 +82,7 @@ function CodePresenter(props: TVCodePresenterProps) {
   </TVAuthLayout>;
 }
 
-/** The right-hand card of the TV's Activate screen (auth.html frame 8, `.codecard`): the QR code and code, or, when no
+/** The right-hand card of the TV's Activate screen (`.codecard`): the QR code and code, or, when no
  * code could be fetched, the reason and what to do. One card, so the screen keeps its composition either way. */
 export function TVCodeCard({children}: {children: React.ReactNode}) {
   const theme = useTheme();

@@ -121,7 +121,7 @@ export function TVHomePage(props: TVHomeProps) {
   </LoadingPaint>;
 }
 
-/** states.html 5: Home's server failure, drawn by the kit from the recovery's facts. */
+/** Home's server failure, drawn by the kit from the recovery's facts. */
 function HomeRecovery(props: Parameters<typeof useTVHomeRecoveryView>[0]) {
   const view = useTVHomeRecoveryView(props);
   return <TVHomeRecovery title={view.title} body={view.body} retry={view.retry} facts={view.facts} detailsOpen={view.detailsOpen}

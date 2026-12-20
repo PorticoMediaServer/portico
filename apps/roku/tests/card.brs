@@ -51,7 +51,7 @@ sub main()
     onContent()
     check("invalid itemContent clears m.art.uri", m.art.uri = "")
 
-    ' 6. BUG-073(c): Generated cover title steps down when a long word would break mid-word ("Brotherhood")
+    ' 6.: Generated cover title steps down when a long word would break mid-word ("Brotherhood")
     m.madeTitle.boundingRect = function() as object
         sz = 26
         if m.font <> invalid and m.font.size <> invalid then sz = m.font.size

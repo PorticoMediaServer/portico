@@ -1,5 +1,5 @@
 .home { min-height: 100dvh; }
-/* mock.html#extras: a poster-only hero uses its poster for the wash and a sharp side poster. */
+/* A poster-only hero uses its poster for the wash and a sharp side poster. */
 .heroPoster { position: absolute; inset: 0; overflow: hidden; contain: strict; background: var(--color-ink); }
 .heroPosterWash { position: absolute; top: 50%; left: 50%; width: 35%; height: 35%; transform: translate3d(-50%, -50%, 0) scale(4); opacity: .55; }
 .heroPosterWash img { filter: blur(18px) saturate(1.5); }

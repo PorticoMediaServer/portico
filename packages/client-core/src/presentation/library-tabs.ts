@@ -2,7 +2,7 @@ import type {BrowseCapabilities, BrowseNode} from '../browse.ts';
 import type {MessageId} from '../../../i18n/src/index.ts';
 
 /**
- * The tabs of a library, authored (Justin, 2 Oct 2026). Discover is first and the default on
+ * The tabs of a library, authored. Discover is first and the default on
  * every library; there is no Categories tab (genres, decades and studios are filters; Music's
  * Genres tab is genres only). Every client renders these in this order with these names: the
  * server's pivots are vocabulary, not layout.

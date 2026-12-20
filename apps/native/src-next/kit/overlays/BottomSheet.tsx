@@ -132,7 +132,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   // so the footer stays pinned to the visible bottom edge at partial detents instead of sitting off-screen.
   const footerStyle = useAnimatedStyle(() => ({opacity: opacity.value, transform: side ? [] : [{translateY: shown.value - max + Math.max(0, (1 - shown.value / baseHeight) * footerHeight)}]}));
   const tvStyle = useAnimatedStyle(() => ({opacity: opacity.value, transform: motion.reduce ? [] : [{translateX: (1 - sideProgress.value) * sideWidth}]}));
-  // A sheet's footer holds its own way out (a confirm sheet's Cancel under its verb, states.html 4): the header Done
+  // A sheet's footer holds its own way out (a confirm sheet's Cancel under its verb): the header Done
   // is only for a sheet with no footer, so a sheet never offers both Done and Cancel.
   const close = <Button testID={testID ? `${testID}-close` : undefined} focusId="close" ref={closeRef} variant="text" size="small" style={theme.isTV ? undefined : {height: 24, paddingHorizontal: 0}} textStyle={{color: theme.colors.textSecondary}} hitSlop={theme.isTV ? undefined : 10} onPress={() => dismiss('close-button')}>{defaultI18n.t('action.done')}</Button>;
   const edges = useListEdges();

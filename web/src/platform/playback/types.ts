@@ -32,7 +32,7 @@ import type {WebPreparingStarts} from './preparing-start';
 export type WebPlaybackAuthority = V1Viewer & Readonly<{epoch: string | number; viewerFence?: string}>;
 export type WebPlaybackStart = Readonly<{entry: ContentEntry; target: NonNullable<ContentEntry['playback']>; origin?: Readonly<{kind: 'home-row'; rowId: string}>}>;
 export type WebPlaybackVersionStart = Readonly<{itemId: string; versionId: string; context: SelectionContext; signal: AbortSignal}>;
-/** O-159: the pressed card's own facts, so an accepted start is drawn at once (the starting dock). */
+/** The pressed card's own facts, so an accepted start is drawn at once (the starting dock). */
 export type WebPlaybackStartDisplay = Readonly<{subject: PlaybackSubject; posterUrl?: string; /** The title's backdrop, for the starting player's picture. */ backdropUrl?: string; imageMeta?: ImageMetaMap}>;
 /** `from` is the list a row was pressed in (an artist's top songs) when that, not the item's own
  * show, album or book, is what plays on; absent, the server's `PlaybackOptions.container` is. */
@@ -118,7 +118,7 @@ export type WebPlaybackRuntimeSnapshot = Readonly<{
   startFailure?: WebPlaybackStartFailure;
   /** The server refused conversion capacity and directed an exact idempotent retry. */
   capacityWait?: WebPlaybackCapacityWait;
-  /** O-159 watchdog: a start drawn before its dock exists, and one stopped at its deadline. */
+  /** Start watchdog: a start drawn before its dock exists, and one stopped at its deadline. */
   starting?: WebPlaybackStarting; startTimedOut?: WebPlaybackStartTimedOut;
   /** Actual app-local receipt/queue state, never projected as a V1 session or queueView. */
   local?: WebLocalQueueSnapshot;

@@ -42,7 +42,7 @@ export function crashDetailsText(details: CrashDetails): string {
   return rows.map(([label, value]) => `${label}: ${value}`).join('\n');
 }
 
-/** states.html#24. The last-resort page: the app itself failed rather than one
+/** -resort page: the app itself failed rather than one
  * page, so nothing in the shell can be trusted to draw. The error text never
  * reaches the screen; Copy details is the only way out of the browser. */
 export function LastResort({details}: {details: CrashDetails}) {

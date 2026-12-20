@@ -6,16 +6,16 @@ import type {HeroCandidate} from '../layout/types';
 import {nativeType, useTheme} from '../theme';
 import {useFrameMetrics} from './metrics';
 
-/** A featured title that is part-watched: its progress and the time left, drawn in the facts row (final3-tv-01). An episode's
+/** A featured title that is part-watched: its progress and the time left, drawn in the facts row. An episode's
  * number and name go in `reason`, the kicker over the title. */
 export type HomeHeroEntry = HeroCandidate & Readonly<{progress?: number; remaining?: string}>;
 
 /** What a screen may say about Home's hero: what to feature and how to draw its art and buttons. Never a size. */
 export type HomeHeroProps<T extends HomeHeroEntry> = Pick<HeroProps<T>, 'candidates' | 'activeIndex' | 'onIndexChange' | 'active' | 'visible' | 'heroFocused'
   | 'renderArtwork' | 'renderActions' | 'renderMetadata' | 'renderReason' | 'onArtworkError' | 'onArtworkReady' | 'testID'> & Readonly<{
-  /** TV (owner, 18 Nov): the hero follows the focused card, so it has no spotlight of its own, no buttons and no pager. */
+  /** TV: the hero follows the focused card, so it has no spotlight of its own, no buttons and no pager. */
   focusedEntry?: T;
-  /** TV: the key hints under the words, OK Resume and Hold OK More options (final3-tv-01). */
+  /** TV: the key hints under the words, OK Resume and Hold OK More options. */
   hints?: (entry: T) => ReactNode;
 }>;
 

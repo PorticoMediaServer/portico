@@ -159,7 +159,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
   const pinnedBar = pinned ? <View testID="watch-title-pinned-bar" style={{position: 'absolute', top: 0, left: 0, right: 0, height: 56 + insets.top, paddingTop: insets.top, zIndex: 11,
     flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10}}
     onLayout={event => setPinnedWidth(event.nativeEvent.layout.width)}>
-    {/* tablet.html 7: the shared translucent bar surface (blur under ink, one hairline), not flat navy. */}
+    {/* The shared translucent bar surface (blur under ink, one hairline), not flat navy. */}
     <BarSurface/>
     <Button testID="watch-title-back" variant="icon" icon="i-left" iconOnly accessibilityLabel={t('action.back')} onPress={props.back}/>
     <Text {...textLines(1)} style={[theme.type.bodyStrong, shellType(18, 600, 'normal', 0, 1), {fontWeight: '800', color: theme.colors.text, minWidth: 0, flexShrink: 1,

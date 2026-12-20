@@ -101,7 +101,7 @@ export class NativeAccounts {
   }
   /** Called after the candidate has taken durable ownership, so a cleanup failure can never
    * send the caller down its unpublished-candidate rollback path. */
-  /** E-mobile-01: the replaced session has already left the session store. Ending it on the server
+  /** The replaced session has already left the session store. Ending it on the server
    * is queued and tried in the background over the route that just served the sign-in (`live`),
    * never its stored routes, so the way to Home never waits on another host. */
   retireReplacedServerSession(previous: AppServerSession | undefined, live?: RouteConnection) {

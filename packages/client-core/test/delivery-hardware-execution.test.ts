@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {parseHardwareExecution,parseSessionDelivery,type HardwareExecution} from '../src/delivery.ts';
 
-/** The P2-65 diagnostic addition: where each successful conversion start ran.
+/** The diagnostic addition: where each successful conversion start ran.
  * The fixture that fails software, unknown and fallback launches reads this
  * parser, so a value outside the published set must never become hardware. */
 

@@ -541,7 +541,7 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     maybePrepare()
   }
 
-  /** One observation (P2-21): the latest state, once a second. The first claims the session's
+  /** One observation: the latest state, once a second. The first claims the session's
    * epoch (naming JS's, when it handed over); a refused or lost sample is replaced by the next one,
    * never resent. The lease is the one the server last wrote, from the ack. */
   private fun report() {

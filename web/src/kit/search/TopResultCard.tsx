@@ -8,7 +8,7 @@ export type TopResultCardProps = Readonly<{
   eyebrow: string; title: string;
   /** The facts line (kit `TitleFactsLine`). */
   facts: ReactNode;
-  /** The title's own picture: sharp, fading in from the left (phone-app 8); behind an artist's circle, blurred (phone-web 4). */
+  /** The title's own picture: sharp, fading in from the left; behind an artist's circle, blurred (phone-web 4). */
   background?: ArtworkSource;
   /** An artist's circle: their picture, or their initials when there is none. */
   ring?: Readonly<{source?: ArtworkSource; initials: string}>;
@@ -17,7 +17,7 @@ export type TopResultCardProps = Readonly<{
   play?: Readonly<{label: string; onPress: () => void}>;
 }>;
 
-/** The Top result at phone width (phone-app 8): one card with the title's own background, the artist's circle when it
+/** The Top result at phone width: one card with the title's own background, the artist's circle when it
  * has one, its facts, and a round Play. From 600 the Top result is the kit title's `SearchResultHero`. Moved from
  * `screens/search/TopResult.tsx`; the Search screen draws this same part. */
 export function TopResultCard({eyebrow, title, facts, background, ring, onOpen, play}: TopResultCardProps) {

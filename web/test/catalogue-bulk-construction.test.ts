@@ -71,7 +71,7 @@ test('web bulk retirement during ID allocation sends no body', async () => {
   assert.equal(f.ids(), 2); assert.equal(f.writes.length, 0);
 });
 
-// Several titles: the rebuilt server's selection routes (definition 03 rules 63 to 69).
+// Several titles: the rebuilt server's selection routes.
 function deletion(options: {removed?: number} = {}) {
   const targets = ['first', 'second'].map(itemId => ({itemId, libraryId: 'library', kind: 'movie' as const, title: itemId === 'first' ? 'First' : 'Second'}));
   const writes: any[] = [], reads: string[] = [];

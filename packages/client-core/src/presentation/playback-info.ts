@@ -2,7 +2,7 @@ import type {MessageId, MessageValues} from '../../../i18n/src/index.ts';
 import {playbackContainerName} from '../playback-info-projection.ts';
 
 /**
- * Playback information (Justin, 2 Oct 2026): what the player says under More about the stream on
+ * Playback information: what the player says under More about the stream on
  * screen. One model for every client: whether the file plays as it is or is being converted and
  * why, the codecs and picture size, the bitrate, and what the player itself measures (dropped
  * frames, buffer). The server's reason codes become plain words here; a code this build does not

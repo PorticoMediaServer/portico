@@ -36,7 +36,7 @@ export function useSurfaceMotion(open: boolean, kind: 'dialog' | 'menu' | 'side'
   const exit = motion.reduce ? 160 : kind === 'side' && isTV ? 240 : 120;
   const duration = motion.reduce ? 160 : kind === 'side' ? 320 : 180;
   const progress = useSharedValue(0), opening = useSharedValue(open);
-  // motion.html 3.7–3.9: leaving is a fade with no movement; only TV side sheets slide out (4.7).
+  // –3.9: leaving is a fade with no movement; only TV side sheets slide out (4.7).
   const exitMoves = kind === 'side' && isTV;
   useEffect(() => {opening.value = open; progress.value = withTiming(open ? 1 : 0, {...motion.timing(open ? kind === 'side' ? 'slow' : 'standard' : 'quick', open ? 'out' : 'in'), duration: open ? duration : exit});}, [open, motion, progress, opening, duration, exit, kind]);
   const style = useAnimatedStyle(() => {

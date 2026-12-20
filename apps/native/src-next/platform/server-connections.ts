@@ -258,7 +258,7 @@ function observedRouteStorage(storage: ConnectionEnvironment['storage']): Connec
 }
 /** Capture one server for the whole runtime. A later switch never retargets its refresh writes. */
 // Each environment's probe reports carry its own ordinal: a report that repeats at steady state
-// names the one connection that keeps re-resolving (P2-74 round 4b).
+// names the one connection that keeps re-resolving (round 4b).
 let environments = 0;
 const probeReports = (kind: 'server' | 'selected') => {
   const env = ++environments;

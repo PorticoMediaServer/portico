@@ -39,7 +39,7 @@ export function ShortcutTiles({actions, testID}: {testID?: string; actions: read
 }
 
 /** The accepted sheet owns gesture/back/focus lifecycles. Real settings content is supplied by the caller. */
-/** One surface: the header, the search field's row and the list sit on the same colour (owner, 13 Nov). As a sheet it is a
+/** One surface: the header, the search field's row and the list sit on the same colour. As a sheet it is a
  * plain ink surface; as a page it is transparent on its layer's backdrop. */
 export function SettingsSheet({profile, shortcuts, children, ...surface}: Omit<BottomSheetProps, 'title' | 'children'> & {profile: ReactNode; shortcuts: ReactNode; children: ReactNode}) {
   const theme = useTheme();

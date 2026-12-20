@@ -713,7 +713,7 @@ test('every documented row 0–38 (except 22) is exercised by a table case', () 
   for (const row of DOCUMENTED_ROWS) assert.ok(seen.has(row), `row ${row} has a test`);
 });
 
-// ---- review fixes (lead, 31 Oct) -------------------------------------------------------------
+// ---- review fixes -------------------------------------------------------------
 
 test('a non-result event during a pending action keeps it pending, so its result still lands', () => {
   const gated = nextLifecycle(snap(entering({reason: 'pick', profile: MAIN}), {pending: 'pin'}), {type: 'otherProfiles'});

@@ -3,7 +3,7 @@ import * as ReactNative from 'react-native';
 import {Platform, ScrollView, type ScrollViewProps} from 'react-native';
 import {KeyboardAwareScrollView, KeyboardEvents, KeyboardProvider as ControllerProvider, type KeyboardEventData} from 'react-native-keyboard-controller';
 
-/** Touch keyboards follow react-native-keyboard-controller (P2-70 LIB-2): the keyboard's own
+/** Touch keyboards follow react-native-keyboard-controller (LIB-2): the keyboard's own
  * frames, with Will events on Android as well as iOS, in an edge-to-edge window. Televisions keep
  * React Native's views: tvOS doesn't link the library and Vega replaces this file. */
 export const touchKeyboard = () => !Platform.isTV;

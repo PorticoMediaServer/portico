@@ -1,4 +1,4 @@
-/** Platform wording from states.html; shared state copy lives in states.ts. */
+/** Native platform state wording; shared state copy lives in states.ts. */
 export const statesNativeMessages = {
   'next.states.native.galleryTitle': 'Errors, empty states and loading',
   'next.states.native.tvConnectionHelp': 'Make sure your server is awake and this TV is on the same network.',

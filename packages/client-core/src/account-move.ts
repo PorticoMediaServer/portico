@@ -173,7 +173,7 @@ export class OwnerSignInSettingsClient extends MoveTransport {
  }
 }
 /** The owner's switch of this server's kind of sign-in, Start over, Finish now and the codes for people waiting, on the
- * rebuilt server (`server-next/internal/api/sign_in_kind.go`; definition 02 rules 15 to 30). A preview holds nothing on the
+ * rebuilt server (`server-next/internal/api/sign_in_kind.go`). A preview holds nothing on the
  * server; the switch is one request that answers the owner's new sign-in on this device. */
 export type OwnerSwitchInput=Readonly<{to:SignInKind;startOver:boolean;serverName?:string;currentPassword?:string;code?:string;username?:string;password?:string;approval?:string}>;
 export type OwnerSwitchApproval=Readonly<{approvalId:string;approvalUrl:string;pollToken:string;expiresAt:string;pollAfterMs:number}>;
@@ -222,7 +222,7 @@ export class AccountMoveClient extends MoveTransport {
   }
   throw declined();
  }
- /** Change owner on a Portico Accounts server (area 2 rule 32) starts here: Portico Services makes the approval the new
+ /** Change owner on a Portico Accounts server starts here: Portico Services makes the approval the new
   * owner gives with their Portico Account, coming back to `returnUrl`. */
  ownerApproval(returnUrl:string,signal?:AbortSignal):Promise<OwnerChangeApproval>{
   if(!text(returnUrl,2048))invalid();

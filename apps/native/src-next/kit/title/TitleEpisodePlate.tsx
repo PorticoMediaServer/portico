@@ -37,7 +37,7 @@ const departments = (credits: readonly Readonly<{name: string; department: strin
   [...new Set(credits.filter(credit => names.includes(credit.department.toLowerCase())).map(credit => credit.name))];
 
 /** phone-detail frame 4: the episode opened in place under its own row. It is
- * the show page's flow, never a sheet or a layer (Justin, 18 Oct 2026). */
+ * the show page's flow, never a sheet or a layer. */
 export function NativeTitleEpisodePlate(props: NativeTitleEpisodePlateProps) {
   const {entry, code, snapshot, width} = props, theme = useTheme(), t = defaultI18n.t, more = useRef<View>(null);
   const data = snapshot.data, personal = data?.personal;

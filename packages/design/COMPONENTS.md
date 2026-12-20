@@ -1,6 +1,6 @@
 # Portico component specification
 
-`src/index.ts` and `src/components.ts` are the shared numeric specification for `web/src/kit` and `apps/native/src-next/kit`. The approved `kit.css`, page-local CSS, `DESIGN.md` and answered product questions define their values. The motion table in `motion.html#1` takes precedence over older page timings and reduced-motion rules. Renderers build the components; this package has no renderer or application data.
+`src/index.ts` and `src/components.ts` are the shared numeric specification for `web/src/kit` and `apps/native/src-next/kit`. The shared motion token table takes precedence over legacy page timings and reduced-motion overrides. Renderers build the components; this package has no renderer or application data.
 
 Geometry is in logical pixels, with explicit `web`, `phone`, `tablet` and `tv` columns where the drawings differ. TV is a 1920×1080 canvas. Tablet follows the phone layout below 1024; above that width web uses the desktop layout. Never multiply all TV radii by one factor. Never stretch cards or type to fill a wider screen.
 

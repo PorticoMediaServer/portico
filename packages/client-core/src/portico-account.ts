@@ -140,7 +140,7 @@ export function porticoAccount(held: HeldSignIn, origin = '', {cookie = false, f
 
   return {
     capabilities: () => anyone<{capabilities?: string[]}>('system').then(value => value.capabilities ?? []),
-    /** `acceptTerms`: the person ticked "I am 13 or older and I agree to the Terms of Use" (definition 01 rule 55). */
+    /** `acceptTerms`: the person ticked "I am 13 or older and I agree to the Terms of Use". */
     signUp: (details: {email: string; username: string; password: string; displayName: string; acceptTerms: boolean}) =>
       anyone<{accountId: string; email: string}>('signUp', {}, details, {create: true}),
     confirmSignUp: (accountId: string, code: string, device: Device) =>

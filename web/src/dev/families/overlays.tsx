@@ -76,7 +76,7 @@ function DialogCase() {
 }
 function RecordingDialog({responsive = false}: {responsive?: boolean} = {}) {
   const fixture = useFixture(), cancel = useRef<HTMLButtonElement | null>(null);
-  return <Fixture event={fixture.event} events={fixture.events}><Button size="small" data-testid="open-recording" onClick={fixture.show}>{t('next.overlays.deleteRecording')}</Button><div className={styles.confirmBackplate}><ReferenceImage src="http://100.120.50.24:8787/assets/pool/movies/the-dark-knight--bd.jpg" className={styles.referenceBackdrop} /></div><Dialog responsive={responsive} className={responsive ? styles.phoneRecordingSheet : styles.recordingDialog} bodyClassName={responsive ? styles.phoneRecordingBody : undefined} headerClassName={responsive ? styles.phoneRecordingHeader : undefined} showCloseButton={!responsive} role="alertdialog" width={436} open={fixture.open} onOpenChange={fixture.change} title={t('next.overlays.deleteRecordingTitle')} initialFocusRef={cancel}
+  return <Fixture event={fixture.event} events={fixture.events}><Button size="small" data-testid="open-recording" onClick={fixture.show}>{t('next.overlays.deleteRecording')}</Button><div className={styles.confirmBackplate}><ReferenceImage src="http://127.0.0.1:8787/assets/pool/movies/the-dark-knight--bd.jpg" className={styles.referenceBackdrop} /></div><Dialog responsive={responsive} className={responsive ? styles.phoneRecordingSheet : styles.recordingDialog} bodyClassName={responsive ? styles.phoneRecordingBody : undefined} headerClassName={responsive ? styles.phoneRecordingHeader : undefined} showCloseButton={!responsive} role="alertdialog" width={436} open={fixture.open} onOpenChange={fixture.change} title={t('next.overlays.deleteRecordingTitle')} initialFocusRef={cancel}
     footer={responsive ? undefined : <><Button ref={cancel} size="small" onClick={() => fixture.change(false, 'action')}>{t('next.overlays.cancel')}</Button><Button size="small" icon="i-trash" iconSize={18} className={styles.destructive} onClick={() => fixture.change(false, 'action')}>{t('next.overlays.deleteRecording')}</Button></>}><p><b>{reference.programme}</b>{t(responsive ? 'next.overlays.recordingRemovalPhone' : 'next.overlays.recordingRemoval', {server: reference.server})}</p>{responsive && <div className={styles.phoneRecordingActions}><Button size="small" className={styles.destructive} onClick={() => fixture.change(false, 'action')}>{t('next.overlays.deleteRecording')}</Button><Button ref={cancel} size="small" onClick={() => fixture.change(false, 'action')}>{t('next.overlays.cancel')}</Button></div>}</Dialog></Fixture>;
 }
 function PhoneRecordingDialog() { return <RecordingDialog responsive />; }
@@ -108,9 +108,9 @@ function ReferenceImage({alt = '', ...props}: ImgHTMLAttributes<HTMLImageElement
   return <img {...props} alt={alt} data-reference-artwork={status}
     onLoad={event => { void event.currentTarget.decode().then(() => setStatus('decoded'), () => setStatus('failed')); }} onError={() => setStatus('failed')} />;
 }
-function ReferencePoster() { return <ReferenceImage src="http://100.120.50.24:8787/assets/pool/movies/titanic.jpg" />; }
+function ReferencePoster() { return <ReferenceImage src="http://127.0.0.1:8787/assets/pool/movies/titanic.jpg" />; }
 function ToastBackplate({children}: {children: ReactNode}) {
-  return <div className={styles.toastBackplate}><div className={styles.referencePosters}>{['the-incredibles', 'spirited-away', 'wall-e'].map(value => <ReferenceImage key={value} src={`http://100.120.50.24:8787/assets/pool/movies/${value}.jpg`} />)}</div>{children}</div>;
+  return <div className={styles.toastBackplate}><div className={styles.referencePosters}>{['the-incredibles', 'spirited-away', 'wall-e'].map(value => <ReferenceImage key={value} src={`http://127.0.0.1:8787/assets/pool/movies/${value}.jpg`} />)}</div>{children}</div>;
 }
 function ToastCase({action = false, host = false}: {action?: boolean; host?: boolean}) {
   const fixture = useFixture();
@@ -123,7 +123,7 @@ function ToastCase({action = false, host = false}: {action?: boolean; host?: boo
 function PlainToast() { return <ToastCase />; }
 function ActionToast() { return <ToastCase action />; }
 function PhoneToast() { return <ToastCase action host />; }
-function QuietBannerCase({phone = false}: {phone?: boolean}) { return <Fixture><div className={phone ? styles.phoneBannerBackplate : styles.bannerBackplate}><ReferenceImage src="http://100.120.50.24:8787/assets/bd-spirited.jpg" className={styles.bannerBackdrop} /><div className={styles.bannerPosition}><Banner variant="quiet">{t('next.overlays.unreachableStart')}<b>{reference.server}</b>{t('next.overlays.unreachableEnd')}</Banner></div></div></Fixture>; }
+function QuietBannerCase({phone = false}: {phone?: boolean}) { return <Fixture><div className={phone ? styles.phoneBannerBackplate : styles.bannerBackplate}><ReferenceImage src="http://127.0.0.1:8787/assets/bd-spirited.jpg" className={styles.bannerBackdrop} /><div className={styles.bannerPosition}><Banner variant="quiet">{t('next.overlays.unreachableStart')}<b>{reference.server}</b>{t('next.overlays.unreachableEnd')}</Banner></div></div></Fixture>; }
 function QuietBanner() { return <QuietBannerCase />; }
 function PhoneQuietBanner() { return <QuietBannerCase phone />; }
 function Notice() { const [open, setOpen] = useState(true); return <Fixture><div className={styles.noticePosition}><Banner open={open} icon="i-update" action={{label: t('next.overlays.reload'), onAction: () => setOpen(false)}}><b>{t('next.overlays.updated', {server: reference.server})}</b>{' '}{t('next.overlays.reloadHelp')}</Banner></div></Fixture>; }

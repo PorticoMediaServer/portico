@@ -40,7 +40,7 @@ const SHOWN: PanelModal = Object.freeze({visible: true});
 /** A panel drawn as a native `Modal`: pass these as its `key`, `visible` and `onDismiss` (a `modal` TVPanelTransition). */
 export function useTVPanelModal(): PanelModal {return useContext(Context)?.modal ?? SHOWN;}
 
-/** motion.html 4.7: one interruptible UI-thread path for every custom TV panel. A `modal` panel (its own native
+/** One interruptible UI-thread path for every custom TV panel. A `modal` panel (its own native
  * `Modal`, useTVPanelModal) exits only once the platform reports the `Modal` gone (useNativeModalPresence). */
 export function TVPanelTransition({open, onExited, modal = false, children}: {open: boolean; onExited: () => void; modal?: boolean; children: ReactNode}) {
   const motion = useMotion(), progress = useSharedValue(0), [landed, setLanded] = useState(false);
@@ -76,8 +76,8 @@ export function TVPanelScrim({color = '#0710189e'}: {color?: string}) {
  * Keeps `autoFocus` (same rule as `CoveredLayer` §4.4.1): on tvOS a guide without `autoFocus` or
  * `destinations` leaves `isTVSelectable=false` when `focusable` flips `false -> true` without a layout
  * pass, keeping its mount-time `focusGuide` alive with `isUserInteractionEnabled=NO` and freezing D-pad
- * navigation inside the panel (BUG-063). On Android TV `autoFocus` keeps the wrapper a focus guide so
- * the container itself cannot steal focus when the chrome unmounts (BUG-058). */
+ * navigation inside the panel. On Android TV `autoFocus` keeps the wrapper a focus guide so
+ * the container itself cannot steal focus when the chrome unmounts. */
 export function TVPanelSlide({width, children, style}: {width: number; children: ReactNode; style?: StyleProp<ViewStyle>}) {
   const context = useContext(Context), interactive = context?.interactive ?? true;
   const parentPaint = useOverlayPaintMode(), parentReturnCurrent = useOverlayPaintReturnCurrent();

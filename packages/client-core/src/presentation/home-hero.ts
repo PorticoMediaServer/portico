@@ -5,7 +5,7 @@ import type {MessageId, MessageValues} from '../../../i18n/src/index.ts';
 import {continueTitle, episodeCode} from './card-caption.ts';
 
 /**
- * Home's hero (Justin, 2 Oct 2026): what the viewer was last in the middle of. The server names
+ * Home's hero: what the viewer was last in the middle of. The server names
  * the entry — the newer of the first Continue Watching and the first Continue Listening entry —
  * and this is everything a client writes on it, so the web, iPhone and Apple TV say the same
  * thing. There is no hero when nothing is in progress; Home then opens with its first row.

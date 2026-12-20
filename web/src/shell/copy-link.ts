@@ -2,7 +2,7 @@ import {buildServerLink, destinationLocation, type ServerDestination} from '@cor
 import {copyText} from '../platform/copy-text';
 import {serverScope} from '../router';
 
-/** O-161/O-162: the full shareable address of a place, from the shared link builder. On Hosted it
+/** The full shareable address of a place, from the shared link builder. On Hosted it
  * is the one canonical link to this server (`https://web.getportico.tv/s/<serverId>/…`), which the
  * apps open too; a server's own UI shares its own plain address. Never a server address, never a
  * timestamp. */

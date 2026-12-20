@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {accountProofFromURL} from '../src-next/dev/account-proof-entry.ts';
 
 test('DEV account proof launch carries only the typed server address into genuine sign-in', () => {
-  assert.deepEqual(accountProofFromURL('portico://account-proof?server=http%3A%2F%2F100.120.50.24%3A32743'), {serverAddress: 'http://100.120.50.24:32743'});
+  assert.deepEqual(accountProofFromURL('portico://account-proof?server=http%3A%2F%2F100.64.0.1%3A32743'), {serverAddress: 'http://100.64.0.1:32743'});
   assert.deepEqual(accountProofFromURL('portico://account-proof?server=https%3A%2F%2FMedia.Example.com'), {serverAddress: 'https://Media.Example.com'});
 });
 test('credentials, injected state, malformed addresses and other launch routes are refused', () => {

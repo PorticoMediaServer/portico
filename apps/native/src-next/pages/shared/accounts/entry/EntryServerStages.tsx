@@ -116,7 +116,7 @@ export function renderEntryServerStage({view, props, kit}: EntryStageContext): R
   }
 
   if (stage === 'uses-portico') {
-    // During a move to Portico Accounts the notice says so before the old sign-in is offered (P2-66).
+    // During a move to Portico Accounts the notice says so before the old sign-in is offered.
     const moveDays = server?.move === 'to_portico' ? moveOfferDays(server.moveEndsAt) : undefined;
     const notice = server?.move === 'to_portico' ? t('accounts.move.toPortico', {server: server.name}) + ' ' + t('accounts.signIn.porticoNotice') : t('accounts.signIn.porticoNotice');
     if (tvDevice && server?.move === 'to_portico') {

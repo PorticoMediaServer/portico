@@ -32,7 +32,7 @@ export function DeleteMediaDialog(props: DeleteMediaDialogProps | QueryDeletePro
   const dependencies = [...totals].filter(([kind]) => kind !== 'progress').map(([kind, count]) => selectionText(kind === 'playlist' ? 'next.selection.native.dependent.playlist' : kind === 'collection' ? 'next.selection.native.dependent.collection' : kind === 'progress' ? 'next.selection.native.dependent.progress' : kind === 'saved' ? 'next.selection.native.dependent.saved' : kind === 'library-channel' ? 'next.selection.native.dependent.channel' : 'next.selection.native.dependent.recording', {count}));
   const phoneSummary = phone && (preview?.targets.length ?? 0) > 1 && [...totals.keys()].every(kind => kind === 'playlist' || kind === 'collection' || kind === 'progress');
   const kept = result?.receipts.filter(receipt => !receipt.removed) ?? [];
-  // The rebuilt server counts what goes with the titles across the whole selection (definition 03 rule 65).
+  // The rebuilt server counts what goes with the titles across the whole selection.
   const goesWith = preview?.listEntries === undefined ? [] : [
     ...(preview.listEntries > 0 ? [defaultI18n.t('next.selection.listEntriesGo', {count: preview.listEntries})] : []),
     ...(preview.otherPeople ? [defaultI18n.t('next.selection.othersSavedGo', {count: preview.otherPeople})] : []),
@@ -67,7 +67,7 @@ export function DeleteMediaDialog(props: DeleteMediaDialogProps | QueryDeletePro
           </View>)}{preview.targets.length > 5 ? <SelectionText size={isTV ? 22 : 13.5} secondary>{selectionText('next.selection.native.andMore', {count: preview.targets.length - 5})}</SelectionText> : null}</View> : null}
           <SelectionText size={isTV ? undefined : 14} weight={phone ? 400 : undefined} secondary style={{lineHeight: isTV ? undefined : phone ? 21 * theme.textScale : 21, ...(phone ? {color: colors.textSecondary, includeFontPadding: false} : {})}}><SelectionText weight={700}>{selectionText('next.selection.native.fileFacts', {count: preview.totalFiles, size: preview.totalBytesText})}</SelectionText>{phoneSummary ? totals.size ? ` ${defaultI18n.t('next.selection.dependentsMany')}` : '' : <>{dependencies.length ? selectionText('next.selection.native.dependencies', {dependencies: defaultI18n.list(dependencies)}) : ''}{totals.get('progress') ? selectionText('next.selection.native.savedPlaces', {count: totals.get('progress')!}) : ''}</>}</SelectionText>
           {goesWith.length ? <SelectionText size={isTV ? undefined : 14} secondary>{goesWith.join(' ')}</SelectionText> : null}
-          {/* Delete always deletes the files (definition 03, decision O03): there is no "only Portico's record". */}
+          {/* Delete always deletes the files: there is no "only Portico's record". */}
           {phone && phoneSummary ? null : <SelectionText size={isTV ? 20 : 12} weight={phone ? 400 : undefined} secondary style={phone ? {lineHeight: 18 * theme.textScale, includeFontPadding: false} : undefined}>{selectionText('next.selection.native.irrecoverable')}</SelectionText>}
           <TextField appearance="selection" testID={controlID(props.testID, 'confirmation')} value={props.confirmation} onChangeText={props.onConfirmationChange} editable={!props.pending} fieldStyle={phone ? {height: 46} : undefined} style={phone ? {fontSize: 16 * theme.textScale} : undefined}
             label={preview.confirmationKind === 'title' ? selectionText('next.selection.native.typeTitle') : selectionText('next.selection.native.typeCount', {count: preview.confirmation})}

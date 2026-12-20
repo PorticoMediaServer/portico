@@ -288,7 +288,7 @@ test('History draws rebuilt play history and loads more with the server cursor',
   person.props.onValueChange('a2');await settle();assert.equal(historyReads.at(-1)?.searchParams.get('person'), 'a2');
   filter(render(), 'server-history-period').props.onValueChange('7d');await settle();
   assert.match(historyReads.at(-1)?.searchParams.get('from') ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-  // Play history is kept indefinitely (owner, 16 Nov): the page offers no keep choice.
+  // Play history is kept indefinitely: the page offers no keep choice.
   assert.equal(nodes(render()).some((node: any) => node.props.testID === 'history.keepHistory'), false);
 
   form = 'expanded';

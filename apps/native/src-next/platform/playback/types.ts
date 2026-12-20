@@ -165,9 +165,9 @@ export type NativePlaybackRuntimeSnapshot = Readonly<{
   firstVideoFrame?: NativeFirstVideoFrame;
   /** N1-7: why the current failure happened, for the failure state and Details; only while it is that failure. */
   failureReason?: import('./playback-failure').NativePlaybackFailureReason;
-  /** O-159: a Play drawn at once from the pressed card (Stop only) until its real dock exists. */
+  /** A Play drawn at once from the pressed card (Stop only) until its real dock exists. */
   starting?: NativePlaybackStarting;
-  /** O-159: a Play whose real dock or player was not drawn within NATIVE_START_DEADLINE_MS of Play. */
+  /** A Play whose real dock or player was not drawn within NATIVE_START_DEADLINE_MS of Play. */
   startTimedOut?: NativePlaybackStartTimedOut;
 }>;
 /** What a start is drawn as before its real dock: the pressed card's title and art (a local file

@@ -65,7 +65,7 @@ export type HeroProps<T extends HeroCandidate> = {
   testID?: string;
 };
 
-/** `runtimeChip`: Home's hero outlines the runtime too (mock.html home); a title page draws it as plain text (phone-detail d1,
+/** `runtimeChip`: Home's hero outlines the runtime too; a title page draws it as plain text (phone-detail d1,
  * desktop-detail f1, f2). */
 /** Set by a frame whose head is centred (a stacked title page): the facts under it centre too, also when they wrap. */
 export const HeroFactsCentred = createContext(false);
@@ -89,7 +89,7 @@ export function HeroMetadata({facts, centered: given, runtimeChip: _runtimeChip 
   </View>;
 }
 
-/** A continuing title's place in the facts row (final3-tv-01, web `HeroProgress`): a short track and the time left, bold. */
+/** A continuing title's place in the facts row (web `HeroProgress`): a short track and the time left, bold. */
 export function HeroProgress({progress, remaining}: {progress: number; remaining: string}) {
   const theme = useTheme(), value = Math.max(0, Math.min(1, progress));
   return <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.isTV ? 14 : 10}}>

@@ -233,7 +233,7 @@ export class NativeWatchControls {
     this.publish({panel, panelFocus: undefined, panelReturning: false, panelExitRevision: undefined, returnTarget: undefined, panelOffset: this.offsets.get(panel) ?? 0, visible: this.isTV ? false : !this.context.hiddenByPanel, focus: 'panel'}); return true;
   }
   /** Recorded, not published: a scroll is the panel's own, and publishing every scroll event
-   * re-rendered the whole player chrome (P2-71-PERF). Reopening the panel publishes it. */
+   * re-rendered the whole player chrome. Reopening the panel publishes it. */
   rememberPanel(fence: PlaybackFence, offset: number): void {
     if (!this.current(fence) || !this.state.panel || !Number.isFinite(offset) || offset < 0) return;
     this.offsets.set(this.state.panel, offset);

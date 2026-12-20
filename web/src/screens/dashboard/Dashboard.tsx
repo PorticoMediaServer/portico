@@ -70,7 +70,7 @@ function DashboardView({bindings: b, embedded = false, initialSection, phone = f
   if (!allowed) return null;
   const allFailed = sessions.failed && !sessions.value && (b.role !== 'owner' || status.failed && !status.value && (phone ? health.failed && !health.value : live.failed && !live.value));
   const retry = () => {sessions.refresh(); if (b.role === 'owner') {status.refresh(); if (phone) health.refresh(); else {live.refresh(); if (loadRange === '24h') day.refresh();} accounts.refresh(); server.refresh();}};
-  /* settings.html's Dashboard (lead, 4 Nov): Alerts, Now playing, Server load, the statistics, then Background tasks, quiet or busy. */
+  /* settings.html's Dashboard: Alerts, Now playing, Server load, the statistics, then Background tasks, quiet or busy. */
   const groupedQuiet = !phone && !allFailed && b.role === 'owner';
   const sections = phone
     ? <><div data-dashboard-section="streams"><NowPlaying bindings={b} state={sessions} phone /></div>

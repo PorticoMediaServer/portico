@@ -117,7 +117,7 @@ export function createShowBindings(context: ScreenContext) {
         if (data?.nextUp?.libraryId && data.nextUp.playback) await primary.select({libraryId: data.nextUp.libraryId, itemId: data.nextUp.playback.itemId}, active);
       } finally { active.removeEventListener('abort', cancel); }
     },
-    /** Another season is chosen: the main action becomes that season's next episode (W1 F3). */
+    /** Another season is chosen: the main action becomes that season's next episode. */
     async selectSeason(seasonId: string) {
       life.assert(); await service.selectSeason(seasonId); await followNextUp();
     },

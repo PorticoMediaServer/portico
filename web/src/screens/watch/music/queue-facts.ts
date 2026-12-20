@@ -18,7 +18,7 @@ export function musicQueueOrigin(snapshot: WebPlaybackRuntimeSnapshot): string |
   return label?.trim() || undefined;
 }
 
-/** phone-app 14's "Next  {title}": the entry the queue itself says plays next, named from its own
+/** 's "Next {title}": the entry the queue itself says plays next, named from its own
  * rows, only while that answer belongs to this playing occurrence. */
 export function musicQueueNext(snapshot: WebPlaybackRuntimeSnapshot): string | undefined {
   const view = currentOccurrence(snapshot)?.view, next = view?.next;

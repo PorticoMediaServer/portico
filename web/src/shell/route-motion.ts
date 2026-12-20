@@ -1,6 +1,6 @@
 import {browserOwnsBackTransition} from './model';
 
-/** motion.html 3.1: a page change is a View Transition. A same-page change (a library
+/** A page change is a View Transition. A same-page change (a library
  * tab, a Settings section, any query-only update) keeps the page and its controls still;
  * the screen's own content motion owns it. Browsers without transition types keep the
  * page transition for every navigation. */

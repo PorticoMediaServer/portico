@@ -142,7 +142,7 @@ export type AudioPlayerFrameProps = Readonly<{
   panel?: ReactNode;
   loading?: boolean;
 }>;
-/** Frame 8, now playing (rule 12; R7: each form its own layout). Phone width (phone-app 14 and 15, final3-mobileweb-03
+/** Frame 8, now playing (rule 12; R7: each form its own layout). Phone width (final3-mobileweb-03
  * frame 8): one column with the bottom row. From 600 (desktop-listen "now" and "book-player"): the bar with Close, the
  * context, the device and More; a column as wide as the cover with the title, the heart and More, the scrubber with its
  * times at its ends, a compact transport and the volume; and the raised queue panel beside it. Every region keeps its box. */

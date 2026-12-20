@@ -39,8 +39,8 @@ export function HomeSkeleton({elapsedMs, pressed, shell, slowNotice, rowTitle, r
   const rowTop = tv ? 588 : 586;
   return <View testID={testID} accessibilityState={{busy: true}} accessibilityLabel={defaultI18n.t('status.loading')}
     style={[{flex: 1, overflow: 'hidden'}, style]}>
-    {/* The skeleton stands on its layer's backdrop (Justin, 29 Oct: never a screen-specific loading glow, never flat
-        ink). Pressed art layers over it. */}
+    {/* The skeleton stands on its layer's backdrop (never a screen-specific loading glow, never flat
+ ink). Pressed art layers over it. */}
     {pressed?.art && <View pointerEvents="none" style={{position: 'absolute', left: 0, top: 0, width, height: tv ? 900 : 560}}><AmbientArt {...pressed.art} visible={visible && pressed.art.visible !== false} arrivalDurationMs={skeletonTiming.pictureFadeMs} treatment={tv ? 'hero' : 'phone'} /></View>}
     {shell}
     {tv && pressed ? <View style={{position: 'absolute', left: gutter, top: 150, width: 960}}>

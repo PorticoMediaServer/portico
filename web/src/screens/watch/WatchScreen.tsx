@@ -108,7 +108,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const bodyScroll = useRef<{identity?: string; top: number; left: number; anchor?: HTMLElement; offset?: number}>({top: 0, left: 0});
   const [panel, setPanel] = useState<WatchPanel | null>(null), [more, setMore] = useState(false), [shortcuts, setShortcuts] = useState(false), [visible, setVisible] = useState(true), [fullWindow, setFullWindow] = useState(false), [liveGuideOpen, setLiveGuideOpen] = useState(false);
   const [controlsExit, setControlsExit] = useState<'idle' | 'tap'>('idle');
-  // motion.html 3.5/3.6: the controls arrive after the picture lands and leave (quick 120) as it starts to go.
+  // The controls arrive after the picture lands and leave (quick 120) as it starts to go.
   const [landing, setLanding] = useState(false), [leaving, setLeaving] = useState(false);
   const reducedMotion = useReducedMotion();
   type Scrub = {snapshot: WatchScreenProps['snapshot']; fence: PlaybackFence; seconds: number; pointerId: number};
@@ -467,7 +467,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
       } catch {return false;}
     }};
   }, [binding, snapshot.authority, sourceKey, promptFenceKey, snapshot.playback.intentId, snapshot.playback.playbackRun]);
-  // While playback has failed only the transport gives way (states.html frames 8 and 10): nothing can play until the
+  // While playback has failed only the transport gives way: nothing can play until the
   // viewer chooses, and the failure's words and Try again take its place. The top and bottom rows stay.
   const playbackFailed = snapshot.playback.phase === 'error';
   const seekPresent = !endCard && chromeVisible && !!bounds, gestureInactive = !videoGesture?.active;

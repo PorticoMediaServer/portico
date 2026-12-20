@@ -27,15 +27,15 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/live.brs source/Live.brs source/Present.brs components/kit/ChannelMark.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED [0-9]* FAILED 0$'
-# LiveScreen time-header clipping and Now pill width stability on re-entry and scroll (BUG-034).
+# LiveScreen time-header clipping and Now pill width stability on re-entry and scroll.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/livescreen.brs components/screens/LiveScreen.brs source/Live.brs source/Present.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# MiniGuide focus handoff, dismissal, and hidden-state key guard (BUG-033).
+# MiniGuide focus handoff, dismissal, and hidden-state key guard.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/miniguide.brs components/screens/MiniGuide.brs components/kit/Hold.brs source/Theme.brs source/Present.brs source/Live.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# ButtonRow focus release on deactivate/hide and hidden-state key guard (BUG-064).
+# ButtonRow focus release on deactivate/hide and hidden-state key guard.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/buttonrow.brs components/kit/ButtonRow.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
@@ -126,14 +126,14 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/serverscreen.brs components/screens/ServerScreen.brs source/Server.brs source/ServerPages.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# ProfilesScreen wrong-PIN error text & clear-on-typing, plus PinPad typing signal (BUG-074).
+# ProfilesScreen wrong-PIN error text & clear-on-typing, plus PinPad typing signal.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/profiles.brs components/screens/ProfilesScreen.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/pinpad.brs components/kit/PinPad.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# SettingsScreen offline Switch server access (BUG-074).
+# SettingsScreen offline Switch server access.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/settings.brs components/screens/SettingsScreen.brs source/Theme.brs source/Settings.brs source/Servers.brs source/Address.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

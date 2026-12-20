@@ -1,5 +1,5 @@
 // A member waiting on a server that switched to Portico Accounts moves with the owner's move code
-// (lead ruling (b)): the server's own page checks the code and hands it on to web.getportico.tv,
+// The server's own page checks the code and hands it on to web.getportico.tv,
 // which moves the account to the Portico Account held there. Stand-ins for the server and for
 // Portico Services; nothing calls the real Services.
 import test from 'node:test';

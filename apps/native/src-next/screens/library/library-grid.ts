@@ -1,6 +1,6 @@
 /** The tablet browse grid is measured from the pane it actually sits in.
  *
- * tablet.html #4 docks Filters and the grid beside it reads three columns at
+ *  #4 docks Filters and the grid beside it reads three columns at
  * about 145 pt; #5 draws the upright grid as four columns of 152 pt cards. The
  * drawn values are a 152 pt card, 16 pt between columns, 26 pt between rows, a
  * 32 pt gutter when expanded and 28 pt on medium, and 52 pt kept clear on the

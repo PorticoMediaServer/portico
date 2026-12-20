@@ -210,7 +210,7 @@ export class NativeLoadedDestinations {
       if (!this.collectionItems.length || this.collectionRow?.id !== this.chosen.id) throw unavailable();
       const id = this.chosen.id;
       this.collectionKey ??= (await this.requestId()).replaceAll('-', '');
-      // One title at a time, so each says whether it went in or was already there (area 6 rule 33). Each names its own
+      // One title at a time, so each says whether it went in or was already there. Each names its own
       // key, the same on a retry, so a title that went in is never added twice.
       const added: string[] = [], unchanged: string[] = [], failed: {itemId: string; code: string}[] = [];
       for (const itemId of this.collectionItems) {

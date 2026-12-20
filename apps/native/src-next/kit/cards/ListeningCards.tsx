@@ -43,8 +43,8 @@ function Resume({read = false, kind = 'book', ...props}: ReadResumeCardProps & {
           <MediaArt {...props.artworkProps} visible={props.visible ?? props.artworkProps?.visible} priority={props.priority ?? props.artworkProps?.priority} kind={read ? kind : 'square'} source={props.artwork} fallback={props.artworkFallback} width={coverWidth} height={coverHeight} style={{borderRadius: coverRadius}} />
         </View>
         <View style={{flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: hasDetail ? 'flex-start' : 'center', paddingTop: hasDetail ? 4 : 0}}>
-          {/* Two lines, then "…" after a whole word (owner ruling, 20 Nov, as grid titles): a long title no longer grows the
-            card and with it the whole row. */}
+          {/* Two lines, then "…" after a whole word (as grid titles): a long title no longer grows the
+ card and with it the whole row. */}
           <View style={{flexDirection: 'row'}}><GuideProgrammeTitle title={displayTitle} lines={2} style={[titleStyle(t, t.isTV ? 26 : 16, 800, -0.015), {lineHeight: (t.isTV ? 31.2 : 19.2) * t.textScale, color: props.selection?.selected ? t.colors.accentStrong : t.colors.text}]}/></View>
           {!!props.caption?.length && <View style={{marginTop: 3}}><Parts parts={props.caption} fit="wrap" lines={0} style={{color: t.colors.textSecondary}} /></View>}
           {/* The facts share one line when they fit; when they do not, the second takes a line of its own, so neither is cut

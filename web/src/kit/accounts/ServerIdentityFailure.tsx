@@ -18,7 +18,7 @@ export type ServerIdentityFailureProps = Readonly<{
   onForget: () => Promise<void>;
 }>;
 
-/** Server-identity 6a/6b, on states.html's full-page state layout (connect 2), as the mock-up's
+/** Server-identity 6a/6b, on 's full-page state layout (connect 2), as the mock-up's
  * panels stand for: desktop holds the left column, a tablet or phone centres it and stacks the
  * buttons (frame 1a). `after` is the caller's own error line. No explicit pin confirmation or
  * Trust fallback. */

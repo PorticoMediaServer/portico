@@ -1,4 +1,4 @@
-/** Timestamped steps of the latest native restore (E-mobile-01). Step names and offsets only: no
+/** Timestamped steps of the latest native restore. Step names and offsets only: no
  * addresses, identifiers or credentials. A restore that outlives its deadline is reported with
  * the step it was still waiting on. */
 let started = 0;

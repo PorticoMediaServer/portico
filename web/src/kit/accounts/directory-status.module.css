@@ -1,4 +1,4 @@
-/* connect 2: the six connection states, on states.html's full-page state layout. */
+/* connect 2: the six connection states, on 's full-page state layout. */
 .page { min-height: 100dvh; color: var(--color-text); }
 .main { position: relative; padding: 0 var(--gutter-desktop); min-height: calc(100dvh - 52px); display: flex; align-items: center; }
 .state { width: 620px; max-width: 100%; }

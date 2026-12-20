@@ -51,7 +51,7 @@ function wellFormed(value: string): boolean {
  }
  return true;
 }
-/** Change owner on a local server (area 2 rules 32 and 33): `POST /v1/admin/owner` with the owner's password, the
+/** Change owner on a local server: `POST /v1/admin/owner` with the owner's password, the
  * account that becomes the owner, and what the previous owner becomes: an administrator unless they choose to be a
  * member or to leave the server.
  * This helper never signs in, retiers, signs anyone out or falls back to a Hosted assertion. */
@@ -64,7 +64,7 @@ export function localOwnerChangeOnly(api:ProfileAPI):ProfileAPI{
   return api.request<T>(path,method,body,signal);
  }});
 }
-/** What the previous owner becomes (area 2 rule 33): an administrator unless they choose to be a member or to leave the
+/** What the previous owner becomes: an administrator unless they choose to be a member or to leave the
  * server, which deletes their account and its profiles. */
 export type PreviousOwner = 'admin' | 'member' | 'removed';
 const previousOwners: readonly PreviousOwner[] = ['admin', 'member', 'removed'];

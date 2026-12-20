@@ -159,7 +159,7 @@ export function parseTranscodeCapacity(value:unknown):TranscodeCapacity{
 }
 
 /**
- * The server's load on the rebuilt server (console rule 12): `GET /v1/admin/load` for `live` (the last two minutes as
+ * The server's load on the rebuilt server: `GET /v1/admin/load` for `live` (the last two minutes as
  * sampled) or `24h` (hourly averages, the current hour last and partial). The charts start again after a restart.
  * It is read as the reading the Dashboard's charts already draw: a metric the server sends is available with its last
  * value; one it leaves out (it cannot measure it here) is unavailable. Conversions are the server's one total.
