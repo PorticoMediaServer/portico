@@ -1,3 +1,4 @@
+import {Platform} from 'react-native';
 import {readPlaybackSubtitleFonts, readPlaybackSubtitleLines} from '../../../../../packages/client-core/src/query/playback';
 import type {HttpLocalApi, PlaybackService} from '../../../../../packages/client-core/src/index';
 import {presentedSidecarSubtitle, presentedSubtitleDocumentUrl} from '../../../../../packages/client-core/src/playback-v1/sidecar-subtitle';
@@ -150,12 +151,13 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   const session = host.currentSession(), plan = host.subtitles?.plan;
   const binding = {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation};
   const engine = host.coordinator.getEngine();
+  const isAndroidMedia3 = engine === 'native' && (Platform.OS === 'android' || host.nativeLocalSubtitleTiming === true);
   const audioIndex = directAudioStreamIndex(engine, session, host.options);
-  const audioMetadata = directAudioTrackMetadata(session, host.options);
-  // Media3 maps direct-play audio tracks by audio-ordinal + (language, codec, channels)
-  // rather than raw FFmpeg streamIndex; wait until options arrive before issuing a Media3
-  // direct track command so multi-audio TS/MKV/MP4 starts do not spuriously re-plan.
-  const effectiveAudioIndex = engine === 'native' && audioIndex !== undefined && !audioMetadata ? undefined : audioIndex;
+  const audioMetadata = isAndroidMedia3 ? directAudioTrackMetadata(session, host.options) : undefined;
+  // Android Media3 maps direct-play audio tracks by audio-ordinal + (language, codec, channels)
+  // rather than raw FFmpeg streamIndex; wait until options arrive for Android Media3 only so
+  // Apple AVPlayer and mpv are unaffected.
+  const effectiveAudioIndex = isAndroidMedia3 && audioIndex !== undefined && !audioMetadata ? undefined : audioIndex;
   host.coordinator.setAudioTrack(host.audioTrackSelection.select(binding, effectiveAudioIndex, audioMetadata));
   const optionsForOtherItem = !!host.options && !!session && host.options.itemId !== session.itemId;
   const switchingToNative = session?.presentation.engine === 'native';
@@ -165,7 +167,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
     host.playback.fail(state.intentId, serviceText('player.opt.unavailable')); return;
   }
   const audioTrack = host.audioTrackSelection.getSnapshot();
-  host.path.setTracks((engine === 'mpv' || engine === 'native') && session?.presentation.mode === 'direct'
+  host.path.setTracks((engine === 'mpv' || isAndroidMedia3) && session?.presentation.mode === 'direct'
     ? audioTrack?.state === 'applied' ? session.presentation.audioTrackId : undefined : session?.presentation.audioTrackId,
   session?.presentation.subtitle?.trackId ?? null);
   let subtitles: Record<string, unknown> | null = null;

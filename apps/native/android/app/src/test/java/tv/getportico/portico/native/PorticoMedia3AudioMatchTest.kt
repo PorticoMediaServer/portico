@@ -198,4 +198,35 @@ class PorticoMedia3AudioMatchTest {
     assertNull(PorticoMedia3AudioMatch.parseRequest(mapOf("streamIndex" to 65536.0)))
     assertNull(PorticoMedia3AudioMatch.parseRequest(emptyMap<String, Any?>()))
   }
+
+  @Test
+  fun iso6392AndMacrolanguageNormalizationAndChannelDifferencesNeverVetoValidOrdinalMatches() {
+    // Slovak (slk -> sk), Indonesian (ind -> ms-ind), Norwegian Bokmal (nob -> no-nob), plus DTS-HD core 6ch vs ffprobe 8ch.
+    val tracks = listOf(
+        candidate("sk-track", id = "1", language = "sk", mime = MimeTypes.AUDIO_AC3, channels = 6),
+        candidate("id-track", id = "2", language = "ms-ind", mime = MimeTypes.AUDIO_AAC, channels = 2),
+        candidate("nb-track", id = "3", language = "no-nob", mime = MimeTypes.AUDIO_DTS_HD, channels = 6),
+    )
+    assertEquals(
+        PorticoMedia3AudioMatch.Result.Matched("sk-track", "ordinal_verified"),
+        PorticoMedia3AudioMatch.match(
+            tracks,
+            PorticoMedia3AudioMatch.Request(streamIndex = 1, audioOrdinal = 0, audioCount = 3, language = "slk", codec = "ac3", channels = 6),
+        ),
+    )
+    assertEquals(
+        PorticoMedia3AudioMatch.Result.Matched("id-track", "ordinal_verified"),
+        PorticoMedia3AudioMatch.match(
+            tracks,
+            PorticoMedia3AudioMatch.Request(streamIndex = 2, audioOrdinal = 1, audioCount = 3, language = "ind", codec = "aac", channels = 2),
+        ),
+    )
+    assertEquals(
+        PorticoMedia3AudioMatch.Result.Matched("nb-track", "ordinal_verified"),
+        PorticoMedia3AudioMatch.match(
+            tracks,
+            PorticoMedia3AudioMatch.Request(streamIndex = 3, audioOrdinal = 2, audioCount = 3, language = "nob", codec = "dts", channels = 8),
+        ),
+    )
+  }
 }

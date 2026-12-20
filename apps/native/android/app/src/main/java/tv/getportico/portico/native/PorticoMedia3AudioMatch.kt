@@ -2,6 +2,7 @@ package tv.getportico.portico.native
 
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import java.util.Locale
 
 /**
  * Deterministic audio-track matching for AndroidX Media3 (ExoPlayer) direct play.
@@ -84,12 +85,13 @@ internal object PorticoMedia3AudioMatch {
     val reqChannels = request.channels?.takeIf { it > 0 }
 
     // Step 1: Audio-ordinal match when the extractor exposed the expected count (or count is
-    // unspecified), verified against any known language/codec/channel metadata.
+    // unspecified). Accept unless codec positively conflicts, or language positively conflicts
+    // with another candidate uniquely matching (reordered PMT). Channels never veto Step 1.
     val ordinal = request.audioOrdinal
     val countMatches = request.audioCount == null || request.audioCount == candidates.size
     if (ordinal != null && ordinal in candidates.indices && countMatches) {
       val target = candidates[ordinal]
-      if (isConsistent(target, reqLang, reqCodec, reqChannels)) {
+      if (isConsistentForOrdinal(target, reqLang, reqCodec)) {
         val verified = hasPositiveAgreement(target, reqLang, reqCodec, reqChannels)
         return Result.Matched(target.payload, if (verified) "ordinal_verified" else "ordinal_count")
       }
@@ -107,7 +109,7 @@ internal object PorticoMedia3AudioMatch {
       }
 
       val relaxedMatches = candidates.filter { cand ->
-        matchesRelaxed(cand, reqLang, reqCodec, reqChannels)
+        matchesRelaxed(cand, reqLang, reqCodec)
       }
       if (relaxedMatches.size == 1) {
         return Result.Matched(relaxedMatches[0].payload, "metadata_unique")
@@ -118,11 +120,11 @@ internal object PorticoMedia3AudioMatch {
     }
 
     // Step 3: Single audio track fallback when the container has exactly one audio track and
-    // the request targets the first/only track without metadata conflicts.
+    // the request targets the first/only track without a positive codec conflict.
     if (candidates.size == 1 &&
         (ordinal == null || ordinal == 0) &&
         (request.audioCount == null || request.audioCount == 1 || ordinal == 0) &&
-        isConsistent(candidates[0], reqLang, reqCodec, reqChannels)) {
+        !codecConflicts(candidates[0], reqCodec)) {
       return Result.Matched(candidates[0].payload, "single_track")
     }
 
@@ -134,11 +136,52 @@ internal object PorticoMedia3AudioMatch {
     return Result.Unmapped(reason)
   }
 
+  // Complete ISO-639-2/T + ISO-639-2/B -> ISO-639-1 map built once from JVM/Android Locale tables,
+  // avoiding Android-stub crashes in JVM unit tests while covering every ISO-639 language.
+  private val iso3ToIso1: Map<String, String> by lazy {
+    val map = HashMap<String, String>(256)
+    for (iso1 in Locale.getISOLanguages()) {
+      val canonical = when (iso1) {
+        "in" -> "id"
+        "iw" -> "he"
+        "ji" -> "yi"
+        else -> iso1
+      }
+      runCatching { Locale(iso1).isO3Language.lowercase(Locale.ROOT) }
+          .getOrNull()
+          ?.takeIf { it.isNotEmpty() }
+          ?.let { map[it] = canonical }
+    }
+    // ISO-639-2/B bibliographic codes that differ from ISO-639-2/T
+    map["alb"] = "sq"; map["arm"] = "hy"; map["baq"] = "eu"; map["bur"] = "my"
+    map["chi"] = "zh"; map["cze"] = "cs"; map["dut"] = "nl"; map["fre"] = "fr"
+    map["geo"] = "ka"; map["ger"] = "de"; map["gre"] = "el"; map["ice"] = "is"
+    map["mac"] = "mk"; map["mao"] = "mi"; map["may"] = "ms"; map["per"] = "fa"
+    map["rum"] = "ro"; map["slo"] = "sk"; map["tib"] = "bo"; map["wel"] = "cy"
+    // Legacy / deprecated 2- and 3-letter aliases
+    map["in"] = "id"; map["ind"] = "id"; map["iw"] = "he"; map["heb"] = "he"
+    map["ji"] = "yi"; map["yid"] = "yi"; map["nob"] = "nb"; map["nno"] = "nn"
+    map["slk"] = "sk"
+    map
+  }
+
   internal fun normalizeLanguage(raw: String?): String? {
-    val trimmed = raw?.trim()?.lowercase() ?: return null
+    val trimmed = raw?.trim()?.lowercase(Locale.ROOT) ?: return null
     if (trimmed.isEmpty()) return null
-    val base = PorticoMpvSupport.baseLanguage(trimmed)
-    return if (base.isEmpty() || base == "und" || base == "unk" || base == "zxx") null else base
+    val parts = trimmed.split('-', '_')
+    val primary = when {
+      parts.size >= 2 && parts[0] == "ms" && (parts[1] == "ind" || parts[1] == "id" || parts[1] == "in") -> "id"
+      parts.size >= 2 && parts[0] == "no" && (parts[1] == "nob" || parts[1] == "nb") -> "nb"
+      parts.size >= 2 && parts[0] == "no" && (parts[1] == "nno" || parts[1] == "nn") -> "nn"
+      else -> parts[0]
+    }
+    val mapped = iso3ToIso1[primary] ?: when (primary) {
+      "in" -> "id"
+      "iw" -> "he"
+      "ji" -> "yi"
+      else -> PorticoMpvSupport.baseLanguage(primary).ifEmpty { primary }
+    }
+    return if (mapped.isEmpty() || mapped == "und" || mapped == "unk" || mapped == "zxx") null else mapped
   }
 
   internal fun normalizeCodec(raw: String?): String? {
@@ -182,13 +225,15 @@ internal object PorticoMedia3AudioMatch {
     return false
   }
 
-  private fun isConsistent(candidate: Candidate<*>, reqLang: String?, reqCodec: String?, reqChannels: Int?): Boolean {
+  private fun codecConflicts(candidate: Candidate<*>, reqCodec: String?): Boolean {
+    val candCodec = candidateCodec(candidate)
+    return reqCodec != null && candCodec != null && reqCodec != candCodec
+  }
+
+  private fun isConsistentForOrdinal(candidate: Candidate<*>, reqLang: String?, reqCodec: String?): Boolean {
+    if (codecConflicts(candidate, reqCodec)) return false
     val candLang = normalizeLanguage(candidate.language)
     if (reqLang != null && candLang != null && reqLang != candLang) return false
-    val candCodec = candidateCodec(candidate)
-    if (reqCodec != null && candCodec != null && reqCodec != candCodec) return false
-    val candChannels = candidateChannels(candidate)
-    if (!channelsCompatible(candidate, candChannels, reqChannels)) return false
     return true
   }
 
@@ -213,11 +258,11 @@ internal object PorticoMedia3AudioMatch {
   }
 
   /**
-   * Tolerates missing candidate channel count (common in MPEG-TS before frame decode) while still
-   * requiring requested language to match positively and forbidding any codec/channel conflict.
+   * Tolerates missing or differing candidate channel counts (common in MPEG-TS / DTS-HD / HE-AACv2)
+   * while still requiring requested language to match positively and forbidding any codec conflict.
    */
-  private fun matchesRelaxed(candidate: Candidate<*>, reqLang: String?, reqCodec: String?, reqChannels: Int?): Boolean {
-    if (!isConsistent(candidate, reqLang, reqCodec, reqChannels)) return false
+  private fun matchesRelaxed(candidate: Candidate<*>, reqLang: String?, reqCodec: String?): Boolean {
+    if (!isConsistentForOrdinal(candidate, reqLang, reqCodec)) return false
     val candLang = normalizeLanguage(candidate.language)
     val candCodec = candidateCodec(candidate)
     if (reqLang != null && candLang != reqLang) return false

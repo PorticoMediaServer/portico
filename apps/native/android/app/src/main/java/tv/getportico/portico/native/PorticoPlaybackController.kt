@@ -133,6 +133,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private var routeSuspended = false
   private var routeResume = false
+  private var audioTrackUnmappedHold = false
   private var routeSeeking = false
   private var routeFailed = false
   private var routeEpoch = 0
@@ -648,6 +649,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
     itemInstanceId = UUID.randomUUID().toString()
     hasPlayed = false
+    audioTrackUnmappedHold = false
     previousProgress = Double.NaN
     readyAnnounced = false
     measuredBitrate = 0
@@ -708,6 +710,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     localAudioSelection.invalidate()
     unindexedMedia = null
     hasPlayed = false
+    audioTrackUnmappedHold = false
     previousProgress = Double.NaN
     closeIncoming()
     enginePlan = null
@@ -823,6 +826,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
     when (val match = PorticoMedia3AudioMatch.match(candidates, request)) {
       is PorticoMedia3AudioMatch.Result.Matched -> {
+        audioTrackUnmappedHold = false
         val chosen = match.payload
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -836,11 +840,13 @@ internal class PorticoPlaybackController(private val context: Context) {
       }
       is PorticoMedia3AudioMatch.Result.Unmapped -> {
         android.util.Log.w("PorticoPlayback", "Media3 audio track unmapped (streamIndex=${request.streamIndex}, ordinal=${request.audioOrdinal}, reason=${match.reason})")
+        audioTrackUnmappedHold = true
         engine.playWhenReady = false
         val localSource = source?.startsWith("file:", ignoreCase = true) == true
         if (!localSource && timelineOriginMs == null && listeningOwner == null) {
-          // Non-fatal re-plan signal: ask the server to deliver the exact requested audio track
-          // instead of silently playing the wrong language or failing fatally.
+          // Non-fatal re-plan signal: use uncertain engine_error (6h, never 7-day certain
+          // source_not_supported) so the server delivers the exact requested audio track
+          // without poisoning direct play for all tracks for a week.
           val position = if (routeResume || routeFailed) routePosition else sourcePosition()
           val fact = HashMap<String, Any?>()
           fact["instanceId"] = instanceId
@@ -853,7 +859,7 @@ internal class PorticoPlaybackController(private val context: Context) {
           fact["httpStatus"] = 0.0
           fact["hasPlayed"] = hasPlayed
           fact["uncertain"] = false
-          fact["engineCode"] = "source_not_supported"
+          fact["engineCode"] = "engine_error"
           fact["reason"] = "unmapped"
           fact["audioTrackRevision"] = revision.toDouble()
           fact["streamIndex"] = request.streamIndex.toDouble()
@@ -1156,7 +1162,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun applyIntent() {
     val engine = player ?: return
     val pending = command?.get("pendingSeek") is Map<*, *>
-    if (desiredPaused || seeking || pending || displayHold || localAudioSelection.holdsPlayback || localAudioSelection.failed || (!readyAnnounced && listeningOwner == null) || routeSuspended || routeResume || routeSeeking || routeFailed || (backgroundHold && listeningOwner == null) || (listeningOwner != null && !listeningAllowed)) {
+    if (desiredPaused || audioTrackUnmappedHold || seeking || pending || displayHold || localAudioSelection.holdsPlayback || localAudioSelection.failed || (!readyAnnounced && listeningOwner == null) || routeSuspended || routeResume || routeSeeking || routeFailed || (backgroundHold && listeningOwner == null) || (listeningOwner != null && !listeningAllowed)) {
       engine.playWhenReady = false
       incoming?.playWhenReady = false
     } else if (heldAtEnd) {
@@ -1742,8 +1748,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     publishFailure(
         error,
         httpStatus = httpStatus,
-        passthroughExhausted = error.errorCode in PorticoPlaybackFailures.AUDIO_OUTPUT_ERRORS &&
-            (passthroughFallbackTried || effectivePassthroughPolicy().disabled),
+        passthroughExhausted = error.errorCode in PorticoPlaybackFailures.AUDIO_OUTPUT_ERRORS && passthroughFallbackTried,
         reclaimExhausted = error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED && reclaimRetryTried,
     )
   }
@@ -1766,26 +1771,31 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
     passthroughFallbackTried = true
     itemPassthroughDisabled = true
+    val previousEnginePlan = enginePlan
     val resumeAt = (if (routeResume || routeFailed) routePosition else sourcePosition())
         .takeIf { it.isFinite() && (timelineOriginMs != null || it >= 0.0) }
     android.util.Log.w("PorticoPlayback", "Media3 audio output error (${error.errorCode} ${error.errorCodeName}); retrying once with PCM fallback at ${resumeAt ?: 0.0}s")
     @Suppress("UNCHECKED_CAST") val localAudio = activeCommand["localAudioTrack"] as? Map<String, Any?>
     val retainedAudio = if (currentSource.startsWith("file://")) localAudioSelection.retain(localAudio) else null
-    if (resumeAt != null && (timelineOriginMs != null || resumeAt > 0.0)) {
+    if (resumeAt != null && (timelineOriginMs != null || resumeAt > 0.0) && activeCommand["pendingSeek"] !is Map<*, *>) {
       routePosition = resumeAt
       routeResume = true
       routeFailed = false
       routeEpoch++
+    } else if (activeCommand["pendingSeek"] is Map<*, *>) {
+      routeResume = false
     }
     subtitles.invalidate()
     audioSelection.invalidate()
     unload()
+    enginePlan = previousEnginePlan
     seeking = false
     seekWait = null
     routeSeeking = false
     seekRevision = -1
     @Suppress("UNCHECKED_CAST") val indexed = PorticoSeekIndex.spec(plan ?: activeCommand["seekPlan"] as? Map<String, Any?>, url.toString())
     load(url, null, indexed, retainedAudio, plan)
+    applyRenderEdges(render)
     attachmentListeners.toList().forEach { it() }
     if (routeResume) {
       val epoch = routeEpoch

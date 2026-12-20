@@ -77,6 +77,7 @@ test('both runtimes mark a failure that is not about the media, so start-up does
   assert.ok(uncertain);
   assert.deepEqual([...uncertain.matchAll(/PlaybackException\.ERROR_CODE_([A-Z_]+)/g)].map(m => m[1]), [
     'TIMEOUT', 'REMOTE_ERROR', 'DECODING_RESOURCES_RECLAIMED', 'AUDIO_TRACK_INIT_FAILED', 'AUDIO_TRACK_WRITE_FAILED',
+    'AUDIO_TRACK_OFFLOAD_WRITE_FAILED', 'AUDIO_TRACK_OFFLOAD_INIT_FAILED',
   ]);
   const apple = source('Native/PorticoPlaybackController.m') + source('Native/PorticoPlaybackFailures.h');
   const classification = source('Native/PorticoPlaybackFailures.h');
