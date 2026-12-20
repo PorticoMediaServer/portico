@@ -63,6 +63,7 @@ export class NativePlaybackCoordinator {
   private engineEpoch = 0;
   private routeReady=true;
   private routeRevision=0;
+  private routeOrigin='';
   private routeSource='';
   private routeParts?: readonly LocalPart[];
   private listeners = new Set<() => void>();
@@ -133,12 +134,16 @@ export class NativePlaybackCoordinator {
     return {engine:this.engine,active:this.active,routeReady:this.routeReady,connected:this.connected(),routeSource:!!this.routeSource,leaseAcquired:!!this.lease,acquiring:this.acquiring,commandSent:this.lastSemantic!=='',commandRevision:this.commandRevision,factSequence:this.factSequence,boundSession:this.binding?.sessionId??null,snapshotSession:s.session?.id??null,nativeListening:!!s.nativeListening};
   }
   private connected():boolean{return this.routeReady||isLocalSource(this.service.getSnapshot().session?.streamUrl);}
-  setConnection(ready:boolean) {
-    if(this.routeReady===ready)return;
+  setConnection(ready:boolean, routeOrigin?:string|null) {
+    const nextOrigin=typeof routeOrigin==='string'?routeOrigin:'';
+    const originChanged=ready&&!!nextOrigin&&!!this.routeOrigin&&nextOrigin!==this.routeOrigin;
+    if(nextOrigin)this.routeOrigin=nextOrigin;
+    if(this.routeReady===ready&&!originChanged)return;
     this.routeReady=ready;this.routeRevision++;
     // Fence queued facts immediately, not only after the next native command.
-    // A route change preserves the item/lease, so binding identity alone cannot
-    // distinguish progress/end/error emitted by the superseded AVPlayerItem.
+    // A route change (including ready->ready origin promotion) preserves the
+    // item/lease, so binding identity alone cannot distinguish progress/end/error
+    // emitted by the superseded media item.
     this.barrier=this.commandRevision+1;
     this.schedule();
   }

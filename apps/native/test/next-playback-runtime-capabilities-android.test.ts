@@ -108,9 +108,9 @@ const boxFacts = {
 } as const;
 const box = {television: true, pad: false, family: 'androidtv', osVersion: '14'} as const;
 
-test('the Android platform player declares only the subtitles it draws: plain text', () => {
+test('the Android platform player declares native text and bitmap subtitle rendering (pgs, vobsub, dvb)', () => {
   const d = deviceCapabilityDocument({setting: 'automatic', native: boxFacts as never, mpv: stick, mpvAvailable: true, appVersion: '0.1.0', device: box});
-  assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
+  assert.deepEqual([...d.engines.native.subtitleRendering!], ['text', 'pgs', 'vobsub', 'dvb']);
   assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.deepEqual([...d.engines.mpv!.subtitleRendering!], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
   // BUG-086: Android portico-mpv builds FFmpeg with --disable-muxers and --disable-decoder=eac3,truehd,mlp,dca,
@@ -120,6 +120,69 @@ test('the Android platform player declares only the subtitles it draws: plain te
   assert.ok(!d.engines.mpv!.transports!.find(t => t.transport === 'direct')!.audio!.includes('dts'), 'mpv direct transport never claims unsupported DTS passthrough');
   assert.equal(probedDevice(d).audioPassthrough, true, 'Settings still sees HDMI passthrough from engines.native');
   assert.ok(JSON.stringify(d).length < 64 * 1024);
+});
+
+test('unprobed Android Media3 codecs fall back conservatively to 1080p30 and never claim 4K60', () => {
+  const unprobed = deviceCapabilityDocument({setting: 'automatic', native: null, mpv: null, mpvAvailable: false, appVersion: '0.1.0', device: box});
+  for (const v of unprobed.engines.native.video!) {
+    assert.ok(typeof v.maxWidth === 'number' && v.maxWidth <= 1920, `${v.codec} maxWidth must be <= 1920 when unprobed`);
+    assert.ok(typeof v.maxHeight === 'number' && v.maxHeight <= 1080, `${v.codec} maxHeight must be <= 1080 when unprobed`);
+    assert.ok(typeof v.maxFrameRate === 'number' && v.maxFrameRate <= 30, `${v.codec} maxFrameRate must be <= 30 when unprobed`);
+  }
+
+  const partialProbe = deviceCapabilityDocument({
+    setting: 'automatic',
+    native: {...boxFacts, decoders: [{codec: 'hevc', hardware: true, profiles: ['main'], tenBit: false, hdr: []}]} as never,
+    mpv: null,
+    mpvAvailable: false,
+    appVersion: '0.1.0',
+    device: box,
+  });
+  const hevc = partialProbe.engines.native.video!.find(v => v.codec === 'hevc')!;
+  assert.deepEqual([hevc.maxWidth, hevc.maxHeight, hevc.maxFrameRate], [1920, 1080, 30]);
+});
+
+test('Android Media3 advertises hdr10plus only when both display and codec report HDR10+', () => {
+  const displayOnly = deviceCapabilityDocument({
+    setting: 'automatic',
+    native: {...boxFacts, displayHdr: ['hdr10', 'hdr10plus']} as never,
+    mpv: null,
+    mpvAvailable: false,
+    appVersion: '0.1.0',
+    device: box,
+  });
+  assert.ok(!displayOnly.display?.dynamicRanges?.includes('hdr10plus'), 'display-only HDR10+ must not be advertised');
+  assert.ok(displayOnly.engines.native.video!.every(v => !v.dynamicRanges?.includes('hdr10plus')));
+
+  const codecOnly = deviceCapabilityDocument({
+    setting: 'automatic',
+    native: {
+      ...boxFacts,
+      displayHdr: ['hdr10', 'hlg'],
+      decoders: [{codec: 'hevc', hardware: true, maxWidth: 3840, maxHeight: 2160, maxFrameRate: 60, tenBit: true, hdr: ['hdr10', 'hdr10plus', 'hlg']}],
+    } as never,
+    mpv: null,
+    mpvAvailable: false,
+    appVersion: '0.1.0',
+    device: box,
+  });
+  assert.ok(!codecOnly.display?.dynamicRanges?.includes('hdr10plus'));
+  assert.ok(!codecOnly.engines.native.video!.find(v => v.codec === 'hevc')!.dynamicRanges?.includes('hdr10plus'), 'codec-only HDR10+ must not be advertised');
+
+  const both = deviceCapabilityDocument({
+    setting: 'automatic',
+    native: {
+      ...boxFacts,
+      displayHdr: ['hdr10', 'hdr10plus', 'hlg'],
+      decoders: [{codec: 'hevc', hardware: true, maxWidth: 3840, maxHeight: 2160, maxFrameRate: 60, tenBit: true, hdr: ['hdr10', 'hdr10plus', 'hlg']}],
+    } as never,
+    mpv: null,
+    mpvAvailable: false,
+    appVersion: '0.1.0',
+    device: box,
+  });
+  assert.ok(both.display?.dynamicRanges?.includes('hdr10plus'), 'display HDR10+ allowed when both display and codec support it');
+  assert.ok(both.engines.native.video!.find(v => v.codec === 'hevc')!.dynamicRanges?.includes('hdr10plus'), 'codec HDR10+ allowed when both display and codec support it');
 });
 
 test('BUG-086: Android mpv omits eac3/truehd/dts even when HDMI reports eac3 passthrough, while ExoPlayer retains decode and passthrough', () => {

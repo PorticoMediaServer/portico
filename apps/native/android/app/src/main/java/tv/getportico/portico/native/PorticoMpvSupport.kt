@@ -285,13 +285,14 @@ internal object PorticoMpvSupport {
     return mapped
   }
 
-  /** The codecs FFmpeg reports for each subtitle kind of the capability document. */
+  /** The codecs FFmpeg reports for each subtitle kind of the capability document.
+   * Excludes `ttml` and `dvb_teletext`, which Android Media3/Portico do not render cleanly. */
   val SUBTITLE_CODECS: Map<String, Set<String>> = mapOf(
-      "text" to setOf("subrip", "srt", "webvtt", "mov_text", "text", "microdvd", "sami", "ttml"),
+      "text" to setOf("subrip", "srt", "webvtt", "mov_text", "text", "microdvd", "sami"),
       "ass" to setOf("ass", "ssa"),
       "pgs" to setOf("hdmv_pgs_subtitle"),
       "vobsub" to setOf("dvd_subtitle"),
-      "dvb" to setOf("dvb_subtitle", "dvb_teletext"))
+      "dvb" to setOf("dvb_subtitle"))
 
   /** The subtitle kinds mpv draws itself, by the names the capability document uses. */
   val RENDERED_SUBTITLE_KINDS = listOf("text", "ass", "pgs", "vobsub", "dvb")

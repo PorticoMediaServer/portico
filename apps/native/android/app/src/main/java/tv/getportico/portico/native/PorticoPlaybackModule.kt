@@ -43,8 +43,8 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
 
   /**
    * What this engine is and does (`Native/ENGINE-CONTRACT.md`, section 2), so the player offers
-   * only what applies while it is the active engine. The app draws the server's plain-text cues
-   * itself and nothing else: Media3's own subtitle drawing is switched off.
+   * only what applies while it is the active engine. Plain text subtitles use Portico's styled
+   * cue overlay; embedded bitmap subtitles (PGS, VobSub, DVB) render natively via Media3.
    */
   override fun getConstants(): Map<String, Any> = mapOf(
       "engine" to "native",
@@ -55,7 +55,7 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
           "liveChannels" to true,
           "musicSessions" to true,
           "audioTrackSwitching" to true,
-          "subtitleRendering" to listOf("text"),
+          "subtitleRendering" to PorticoMedia3BitmapSubtitles.CAPABILITY_RENDERING_KINDS,
           "chapters" to false))
 
   /** Music's Match sample rate, this device's own value (smart/strict/off). The listening

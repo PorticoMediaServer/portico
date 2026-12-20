@@ -18,6 +18,8 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -70,6 +72,9 @@ internal class PorticoPlaybackController(private val context: Context) {
     private set
   var subtitleCue = PorticoSubtitleSelection.Display("", italic = false, top = false)
     private set
+  /** Active Media3 bitmap subtitle cues (PGS / VobSub / DVB) for [PorticoBitmapSubtitleView]. */
+  var bitmapSubtitleCues: List<Cue> = emptyList()
+    private set
   /** Portico's caption style for the line the app draws ({scale, background}), from the subtitle command in force. */
   var subtitleStyle: Map<*, *>? = null
     private set
@@ -77,8 +82,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   val videoSize: VideoSize get() = player?.videoSize?.takeIf { it.width > 0 && it.height > 0 } ?: lastVideoSize
   private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
 
-  /** The chosen subtitles are drawn by the app. */
-  val subtitleOverlayActive: Boolean get() = subtitles.overlayActive
+  /** The chosen subtitles are drawn by the app (styled text overlay or Media3 bitmap overlay). */
+  val subtitleOverlayActive: Boolean get() = subtitles.overlayActive || bitmapSubtitleActive
   val binding: Map<String, Any?>? get() = currentBinding
   val paused: Boolean get() = desiredPaused
   /** A picture is being decoded (music and audiobooks have none). */
@@ -130,6 +135,9 @@ internal class PorticoPlaybackController(private val context: Context) {
   private var seekWait: SeekWait? = null
   private var seekCoalesce: Runnable? = null
   private var handledAudioTrackRevision = 0L
+  private var bitmapSubtitleActive = false
+  private var pendingBitmapSubtitle: PorticoMedia3BitmapSubtitles.Request? = null
+  private var appliedBitmapSubtitleKey: String? = null
 
   private var routeSuspended = false
   private var routeResume = false
@@ -241,6 +249,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   fun release(lease: String?) {
     if (lease == null || this.lease != lease) return
     subtitles.invalidate()
+    clearBitmapSubtitles()
     audioSelection.invalidate()
     resetItemRecoveryBudgets()
     unload()
@@ -407,7 +416,7 @@ internal class PorticoPlaybackController(private val context: Context) {
         applyPendingSeek(); applyIntent(); startTicking()
         return
       }
-      if (!routeSuspended) { subtitles.invalidate(); audioSelection.invalidate(); unload(); routeSeeking = false; seeking = false; seekWait = null }
+      if (!routeSuspended) { subtitles.invalidate(); clearBitmapSubtitles(); audioSelection.invalidate(); unload(); routeSeeking = false; seeking = false; seekWait = null }
       routeSuspended = true
       return
     }
@@ -429,6 +438,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (reload) {
       routeEpoch++
       subtitles.invalidate()
+      clearBitmapSubtitles()
       audioSelection.invalidate()
       unload()
       seeking = false
@@ -477,7 +487,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     val chosenSubtitles = scoped(next["subtitles"])
     val style = chosenSubtitles?.get("style") as? Map<*, *>
     if (style != subtitleStyle) { subtitleStyle = style; subtitleListeners.toList().forEach { it() } }
-    subtitles.apply(chosenSubtitles, source)
+    applySubtitles(chosenSubtitles)
     applyRenderEdges(render)
     applyRouteResume()
     applyPendingSeek()
@@ -707,6 +717,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun unload() {
     seekCoalesce?.let { main.removeCallbacks(it) }
     seekCoalesce = null
+    clearBitmapSubtitles()
     localAudioSelection.invalidate()
     unindexedMedia = null
     hasPlayed = false
@@ -787,6 +798,12 @@ internal class PorticoPlaybackController(private val context: Context) {
       audioSelection.tracksChanged(tracks)
       localAudioSelection.tracksChanged(tracks)
       applyAudioTrack(command?.get("audioTrack"))
+      applyPendingBitmapSubtitle()
+    }
+
+    override fun onCues(cueGroup: CueGroup) {
+      val next = if (bitmapSubtitleActive) PorticoMedia3BitmapSubtitles.filterBitmapCues(cueGroup.cues) else emptyList()
+      updateBitmapCues(next)
     }
 
     override fun onVideoSizeChanged(size: VideoSize) {
@@ -800,6 +817,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun becameReady() {
     if (player?.playbackState != Player.STATE_READY || localAudioSelection.failed) return
     applyAudioTrack(command?.get("audioTrack"))
+    applyPendingBitmapSubtitle()
     applyRouteResume()
     if (!readyAnnounced && !routeResume && !routeFailed && !localAudioSelection.holdsPlayback) { readyAnnounced = true; emit("ready", null) }
     finishSeek()
@@ -874,6 +892,99 @@ internal class PorticoPlaybackController(private val context: Context) {
               "reason" to "unmapped",
           ))
         }
+      }
+    }
+  }
+
+  private fun applySubtitles(chosenSubtitles: Map<String, Any?>?) {
+    val bitmapRequest = PorticoMedia3BitmapSubtitles.parseRequest(chosenSubtitles)
+    if (bitmapRequest != null && bitmapRequest.embeddedPresent) {
+      subtitles.invalidate()
+      if (appliedBitmapSubtitleKey != bitmapRequest.key || !bitmapSubtitleActive) {
+        updateBitmapCues(emptyList())
+        pendingBitmapSubtitle = bitmapRequest
+        appliedBitmapSubtitleKey = null
+        applyPendingBitmapSubtitle()
+      }
+      return
+    }
+    if (bitmapRequest != null) {
+      clearBitmapSubtitles()
+      if (chosenSubtitles?.get("documentUrl") is String) {
+        subtitles.apply(chosenSubtitles, source)
+      } else {
+        subtitles.invalidate()
+        emit("subtitleStatus", "Selected bitmap subtitle track is unavailable.")
+      }
+      return
+    }
+    clearBitmapSubtitles()
+    subtitles.apply(chosenSubtitles, source)
+  }
+
+  private fun clearBitmapSubtitles() {
+    val hadPendingOrActive = bitmapSubtitleActive || pendingBitmapSubtitle != null || appliedBitmapSubtitleKey != null
+    bitmapSubtitleActive = false
+    pendingBitmapSubtitle = null
+    appliedBitmapSubtitleKey = null
+    player?.let { engine ->
+      val params = engine.trackSelectionParameters
+      val hasTextOverride = params.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }
+      if (!params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || hasTextOverride) {
+        engine.trackSelectionParameters = params.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+      }
+    }
+    if (bitmapSubtitleCues.isNotEmpty() || hadPendingOrActive) {
+      updateBitmapCues(emptyList())
+    }
+  }
+
+  private fun updateBitmapCues(next: List<Cue>) {
+    if (next == bitmapSubtitleCues) return
+    bitmapSubtitleCues = next
+    subtitleListeners.toList().forEach { it() }
+  }
+
+  /** Enable and select an embedded PGS / VobSub / DVB track inside Media3 via ordinal + metadata matching. */
+  private fun applyPendingBitmapSubtitle() {
+    val request = pendingBitmapSubtitle ?: return
+    val engine = player ?: return
+    if (appliedBitmapSubtitleKey == request.key) return
+    if (engine.playbackState == Player.STATE_IDLE) return
+    val textGroups = engine.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+    if (textGroups.isEmpty() && engine.playbackState != Player.STATE_READY) return
+    val candidates = ArrayList<PorticoMedia3BitmapSubtitles.Candidate<Pair<androidx.media3.common.TrackGroup, Int>>>()
+    for (group in textGroups) {
+      for (i in 0 until group.length) {
+        candidates.add(PorticoMedia3BitmapSubtitles.Candidate.fromFormat(Pair(group.mediaTrackGroup, i), group.getTrackFormat(i)))
+      }
+    }
+    when (val match = PorticoMedia3BitmapSubtitles.match(candidates, request)) {
+      is PorticoMedia3BitmapSubtitles.Result.Matched -> {
+        val chosen = match.payload
+        bitmapSubtitleActive = true
+        appliedBitmapSubtitleKey = request.key
+        engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .addOverride(TrackSelectionOverride(chosen.first, listOf(chosen.second)))
+            .build()
+        emit("subtitleStatus", "")
+      }
+      is PorticoMedia3BitmapSubtitles.Result.Unmapped -> {
+        if (engine.playbackState != Player.STATE_READY) return
+        android.util.Log.w("PorticoPlayback", "Media3 bitmap subtitle unmapped (kind=${request.kind}, ordinal=${request.ordinal}, reason=${match.reason})")
+        bitmapSubtitleActive = false
+        appliedBitmapSubtitleKey = request.key
+        engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        updateBitmapCues(emptyList())
+        emit("subtitleStatus", "Selected bitmap subtitle track is unavailable.")
       }
     }
   }
@@ -1474,6 +1585,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (listeningOwner != owner) return
     listeningAttachment = currentBinding?.let { mapOf("binding" to it) } ?: listeningAttachment
     subtitles.invalidate()
+    clearBitmapSubtitles()
     audioSelection.invalidate()
     resetItemRecoveryBudgets()
     unload()
@@ -1786,6 +1898,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       routeResume = false
     }
     subtitles.invalidate()
+    clearBitmapSubtitles()
     audioSelection.invalidate()
     unload()
     enginePlan = previousEnginePlan
@@ -1812,7 +1925,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     audioSelection.apply(scoped(activeCommand["audio"]), player, itemInstanceId)
     applyAudioTrack(activeCommand["audioTrack"])
     val chosenSubtitles = scoped(activeCommand["subtitles"])
-    subtitles.apply(chosenSubtitles, source)
+    applySubtitles(chosenSubtitles)
     applyRouteResume()
     applyPendingSeek()
     applyIntent()

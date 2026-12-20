@@ -1,10 +1,14 @@
 import {limitPassthroughFormats, type PassthroughFormats} from './passthrough-formats';
 import {androidProfile, appleProfile, capabilityDocumentProblem, withViewerSettings, type AndroidNativeFacts, type AppleNativeFacts, type CapabilityDocument, type CapabilityOverrides, type EngineCapabilities as DocumentEngine, type EngineSetting} from '../../../../../packages/client-core/src/client-profile';
+import type {SubtitleRendering} from '../../../../../packages/client-core/src/subtitles';
 import {androidAudioDecodeFor, appleAudioDecode} from './audio-decode';
 import type {NativeFacts} from './device-profile';
 import {mpvDeviceClass, mpvDisplayRanges, mpvEngineCapabilities, softwareLimit, type EngineCapabilities, type MpvDeviceClass, type MpvDeviceFacts} from './mpv-profile';
 
 export type {CapabilityDocument};
+
+/** Subtitle kinds Android Media3 renders natively: styled app text + embedded PGS/VobSub/DVB bitmaps. */
+export const androidNativeSubtitleRendering: readonly SubtitleRendering[] = Object.freeze(['text', 'pgs', 'vobsub', 'dvb']);
 
 /**
  * The device's capability document (`PUT /v1/me/devices/current/capabilities`): the one
@@ -16,18 +20,49 @@ export type {CapabilityDocument};
  * The platform player's profile is the shared one for the platform (the declared table narrowed by
  * what the device reports), with what is true of this app's own engines stated on top:
  *
- * - It draws text subtitles only: the app draws the server's plain cue document itself, whatever
- *   the system's player could draw on its own.
+ * - Android Media3 draws plain text via Portico's cue overlay and native bitmap subtitles
+ *   (`pgs`, `vobsub`, `dvb`) via Media3's bundled parsers (`PgsParser`, `VobsubParser`, `DvbParser`).
  * - It switches between embedded audio tracks inside direct-played original files (verified by
  *   audio-ordinal and stream metadata on Android Media3, with server re-plan fallback on mismatch)
  *   as well as named tracks of a stream.
- * - Android: a codec the system has only a software decoder for is held to what software keeps
- *   up with on this class of device, or left out where it does not keep up at all.
+ * - Android: unprobed video codecs fall back conservatively to 1080p (never 4K60), `hdr10plus`
+ *   requires both display and codec support, and a codec with only a software decoder is held to
+ *   what software keeps up with on this class of device, or left out where it does not keep up.
  */
 export function nativeEngineCapabilities(document: CapabilityDocument, android?: Readonly<{facts: AndroidNativeFacts | null; deviceClass: MpvDeviceClass}>): DocumentEngine {
   const base = document.engines.native;
   let video = base.video ?? [];
   let transports = base.transports ?? [];
+  if (android) {
+    const probedByCodec = new Map((android.facts?.decoders ?? []).map(d => [d.codec, d]));
+    const displayHasHdr10Plus = (document.display?.dynamicRanges ?? []).includes('hdr10plus');
+    const codecHasHdr10Plus = (android.facts?.decoders ?? []).some(d => (d.hdr ?? []).includes('hdr10plus'));
+    const allowHdr10Plus = displayHasHdr10Plus && codecHasHdr10Plus;
+    video = video.map(v => {
+      const probed = probedByCodec.get(v.codec);
+      // Never default unprobed Media3 codecs (or missing VideoCapabilities fields) to 4K60 or unbounded:
+      // reflect verified VideoCapabilities, falling back conservatively to 1080p30 when probe fails.
+      const maxWidth = probed
+        ? (typeof v.maxWidth === 'number' && v.maxWidth > 0 ? v.maxWidth : 1920)
+        : Math.min(v.maxWidth ?? 1920, 1920);
+      const maxHeight = probed
+        ? (typeof v.maxHeight === 'number' && v.maxHeight > 0 ? v.maxHeight : 1080)
+        : Math.min(v.maxHeight ?? 1080, 1080);
+      const maxFrameRate = probed
+        ? (typeof v.maxFrameRate === 'number' && v.maxFrameRate > 0 ? v.maxFrameRate : 30)
+        : Math.min(v.maxFrameRate ?? 30, 30);
+      const dynamicRanges = v.dynamicRanges
+        ? (allowHdr10Plus ? v.dynamicRanges : v.dynamicRanges.filter(r => r !== 'hdr10plus'))
+        : undefined;
+      return {
+        ...v,
+        maxWidth,
+        maxHeight,
+        maxFrameRate,
+        ...(dynamicRanges ? {dynamicRanges} : {}),
+      };
+    });
+  }
   const software = new Set((android?.facts?.decoders ?? []).filter(d => d.hardware === false).map(d => d.codec));
   if (android && software.size) {
     video = video.flatMap(v => {
@@ -42,7 +77,8 @@ export function nativeEngineCapabilities(document: CapabilityDocument, android?:
     const names = new Set(video.map(v => v.codec));
     transports = transports.map(t => (t.video ? {...t, video: t.video.filter(name => names.has(name))} : t));
   }
-  return {...base, video, transports, subtitleRendering: ['text'], embeddedAudioSwitching: true};
+  const subtitleRendering: SubtitleRendering[] = android ? [...androidNativeSubtitleRendering] : ['text'];
+  return {...base, video, transports, subtitleRendering, embeddedAudioSwitching: true};
 }
 
 /** The mpv profile in the document's own (plain) shape. */
@@ -90,12 +126,16 @@ function baseDeviceCapabilityDocument(input: CapabilityDocumentInput): Capabilit
     ? appleProfile({television: device.television, phone: !device.pad, osVersion, model: input.native?.model, appVersion: input.appVersion}, input.native as AppleNativeFacts | null)
     : androidProfile({family: device.family, television: device.television, tablet: device.pad, osVersion, model: input.native?.model}, input.native as AndroidNativeFacts | null);
   const native = nativeEngineCapabilities(shared, apple ? undefined : {facts: input.native as AndroidNativeFacts | null, deviceClass: mpvDeviceClass(input.mpv)});
+  const display = !apple && shared.display?.dynamicRanges?.includes('hdr10plus') && !native.video?.some(v => v.dynamicRanges?.includes('hdr10plus'))
+    ? {...shared.display, dynamicRanges: shared.display.dynamicRanges.filter(r => r !== 'hdr10plus')}
+    : shared.display;
   const settings = {engine: input.setting, overrides: input.overrides ?? {}};
   // The screen is one screen: what it shows is said once, for the platform player. Where mpv
   // shows less (an Apple TV shows mpv's picture in standard range) its own tone mapping covers
   // the difference, and `mpvDisplayRanges` is what a planner that weighs it would read.
   const base: CapabilityDocument = {
     ...shared,
+    ...(display ? {display} : {}),
     client: {...shared.client, ...(input.appVersion ? {appVersion: input.appVersion} : {})},
     engines: {native},
     audioDecode: (apple ? appleAudioDecode : androidAudioDecodeFor(input.native as AndroidNativeFacts | null)).map(({sampleRates, ...d}) => ({...d, containers: [...d.containers], ...(sampleRates ? {sampleRates: [...sampleRates]} : {})})),

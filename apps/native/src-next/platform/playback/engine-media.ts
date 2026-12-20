@@ -1,5 +1,5 @@
 import type {PlaybackSession} from '../../../../../packages/client-core/src/index';
-import type {Session} from '../../../../../packages/client-core/src/playback-v1/types';
+import type {PlaybackOptions, Session} from '../../../../../packages/client-core/src/playback-v1/types';
 import type {SubtitlePlan, SubtitleResource} from '../../../../../packages/client-core/src/subtitles';
 import type {PlaybackChoices} from '../../../../../packages/client-core/src/playback-v1/choices';
 
@@ -26,7 +26,15 @@ export type SubtitleDelivery = SubtitleFileClock & Readonly<{format: SubtitleKin
 export type SubtitleFonts = Readonly<{key: string; fonts: readonly Readonly<{name: string; url: string}>[]}>;
 export type SubtitleRender = SubtitleFileClock & Readonly<{
   kind: SubtitleKind;
-  embedded?: Readonly<{language?: string; title?: string}>;
+  embedded?: Readonly<{
+    language?: string;
+    title?: string;
+    ordinal?: number;
+    subtitleCount?: number;
+    kindOrdinal?: number;
+    kindCount?: number;
+    forced?: boolean;
+  }>;
   url?: string;
   companionUrl?: string;
   fonts?: readonly Readonly<{name: string; url: string}>[];
@@ -70,9 +78,9 @@ export function deliveriesOf(resource: SubtitleResource | null | undefined): rea
 export function kindOfFormat(format: string | undefined): SubtitleKind {
   switch (format) {
     case 'ass': case 'ssa': return 'ass';
-    case 'pgs': case 'sup': return 'pgs';
-    case 'vobsub': case 'idx': return 'vobsub';
-    case 'dvb': case 'mks': return 'dvb';
+    case 'pgs': case 'sup': case 'hdmv_pgs_subtitle': return 'pgs';
+    case 'vobsub': case 'idx': case 'dvd_subtitle': return 'vobsub';
+    case 'dvb': case 'mks': case 'dvb_subtitle': return 'dvb';
     default: return 'text';
   }
 }
@@ -181,7 +189,7 @@ export function deviceDrawnTrack(plan: SubtitlePlan | null | undefined, v1: Sess
  * `fonts` is the fetched font list for a styled file that has one; while it is still being
  * fetched (`'pending'`) nothing is returned, so the track is added once, with its fonts.
  */
-export function engineSubtitleRender(plan: SubtitlePlan | null, session: PlaybackSession, rendering: readonly string[], absolute: (path: string) => string, fonts?: SubtitleFonts | 'pending', v1?: Session): SubtitleRender | undefined {
+export function engineSubtitleRender(plan: SubtitlePlan | null, session: PlaybackSession, rendering: readonly string[], absolute: (path: string) => string, fonts?: SubtitleFonts | 'pending', v1?: Session, options?: PlaybackOptions): SubtitleRender | undefined {
   if (v1?.presentation.subtitle?.delivery === 'burn' || plan?.mode === 'track' && plan.renderer === 'burn_in') return undefined;
   const drawn = deviceDrawnTrack(plan, v1);
   const selected = plan && plan.mode === 'track' ? plan.selected : null;
@@ -196,9 +204,52 @@ export function engineSubtitleRender(plan: SubtitlePlan | null, session: Playbac
   const wantsFonts = !!url && kind === 'ass' && !!original?.fontsUrl && !inFile;
   if (wantsFonts && fonts === 'pending') return undefined;
   const list = wantsFonts && fonts && fonts !== 'pending' && fonts.key === original!.fontsUrl ? fonts.fonts.map(f => ({name: f.name, url: absolute(f.url)})) : [];
+  let embedded: SubtitleRender['embedded'];
+  if (inFile) {
+    const trackId = selected?.id ?? drawn?.id;
+    let ordinal: number | undefined;
+    let subtitleCount: number | undefined;
+    let kindOrdinal: number | undefined;
+    let kindCount: number | undefined;
+    let forced: boolean | undefined;
+    let offeredLang: string | undefined;
+    let offeredTitle: string | undefined;
+    if (options && v1 && options.itemId === v1.itemId && trackId) {
+      const versions = options.versions.filter(v => v.id === v1.versionId);
+      if (versions.length === 1) {
+        const embeddedSubs = versions[0]!.subtitles.filter(s => s.source === 'embedded');
+        const idx = embeddedSubs.findIndex(s => s.id === trackId);
+        if (idx >= 0) {
+          const matched = embeddedSubs[idx]!;
+          ordinal = idx;
+          subtitleCount = embeddedSubs.length;
+          const sameKind = embeddedSubs.filter(s => kindOfFormat(s.format) === kind);
+          const kIdx = sameKind.findIndex(s => s.id === trackId);
+          if (kIdx >= 0) {
+            kindOrdinal = kIdx;
+            kindCount = sameKind.length;
+          }
+          forced = matched.forced;
+          offeredLang = matched.language || undefined;
+          offeredTitle = matched.title || undefined;
+        }
+      }
+    }
+    const language = track?.language || offeredLang;
+    const title = track?.title || offeredTitle;
+    embedded = Object.freeze({
+      ...(language ? {language} : {}),
+      ...(title ? {title} : {}),
+      ...(ordinal !== undefined ? {ordinal} : {}),
+      ...(subtitleCount !== undefined ? {subtitleCount} : {}),
+      ...(kindOrdinal !== undefined ? {kindOrdinal} : {}),
+      ...(kindCount !== undefined ? {kindCount} : {}),
+      ...(forced !== undefined ? {forced} : {}),
+    });
+  }
   return Object.freeze({
     kind,
-    ...(inFile ? {embedded: Object.freeze({...(track?.language ? {language: track.language} : {}), ...(track?.title ? {title: track.title} : {})})} : {}),
+    ...(embedded ? {embedded} : {}),
     ...(url ? {url} : {}),
     ...(url && original?.companionUrl ? {companionUrl: absolute(original.companionUrl)} : {}),
     ...fileClock(original),

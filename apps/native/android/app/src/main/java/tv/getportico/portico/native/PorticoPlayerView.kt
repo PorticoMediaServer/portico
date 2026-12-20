@@ -29,6 +29,7 @@ import com.facebook.react.uimanager.annotations.ReactProp
  */
 internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   val surface = SurfaceView(context)
+  private val bitmapSubtitle = PorticoBitmapSubtitleView(context)
   private val subtitle = TextView(context)
   private var subtitleBottomInset = 0f
   private val suppliedSurface: () -> android.view.Surface? = { surface.holder.surface }
@@ -39,7 +40,11 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
       // Fabric ancestor can leave these native descendants at their old bounds.
       surface.visibility = if (active) View.VISIBLE else View.GONE
       visibility = if (active) View.VISIBLE else View.GONE
-      if (!active) { subtitle.text = ""; subtitle.visibility = View.GONE }
+      if (!active) {
+        bitmapSubtitle.clear()
+        subtitle.text = ""
+        subtitle.visibility = View.GONE
+      }
     },
     detach = { player ->
       val controller = PorticoPlaybackController.shared
@@ -67,6 +72,7 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   init {
     setBackgroundColor(Color.BLACK)
     addView(surface)
+    addView(bitmapSubtitle)
     subtitle.setTextColor(Color.WHITE)
     subtitle.setBackgroundColor(0xB3000000.toInt())
     subtitle.gravity = Gravity.CENTER
@@ -88,6 +94,8 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   fun shows(player: ExoPlayer?): Boolean = binding.shows(player)
 
   fun update(controller: PorticoPlaybackController?, active: Boolean) {
+    val bitmapCues = if (active) controller?.bitmapSubtitleCues ?: emptyList() else emptyList()
+    bitmapSubtitle.setCues(bitmapCues)
     val cue = controller?.subtitleCue
     val text = if (active) cue?.text ?: "" else ""
     subtitle.text = text
@@ -113,8 +121,15 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     val top = (height - h) / 2
     surface.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
     surface.layout(left, top, left + w, top + h)
-    if (subtitle.visibility != View.VISIBLE) return
     val density = resources.displayMetrics.density
+    val letterboxBottom = Math.max(0, height - (top + h))
+    val bitmapHudInset = if (subtitleBottomInset > 0f) Math.max(0, Math.round(subtitleBottomInset * density) - letterboxBottom) else 0
+    bitmapSubtitle.setBottomInsetPx(bitmapHudInset)
+    if (bitmapSubtitle.visibility == View.VISIBLE) {
+      bitmapSubtitle.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+      bitmapSubtitle.layout(left, top, left + w, top + h)
+    }
+    if (subtitle.visibility != View.VISIBLE) return
     val line = (w * 0.9f).toInt()
     // Portico's caption style (size and background) on top of the system's own caption settings.
     PorticoMpvSupport.styleCaptionLine(subtitle, context, controller?.subtitleStyle, Math.max(12 * density, Math.min(40 * density, w * 0.035f)), controller?.subtitleCue?.italic == true)

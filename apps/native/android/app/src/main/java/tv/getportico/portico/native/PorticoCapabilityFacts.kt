@@ -46,6 +46,78 @@ internal object PorticoVideoCodecs {
   }
 }
 
+/** Verified ceiling resolved from MediaCodec VideoCapabilities without inventing 4K60 on probe failure. */
+internal data class PorticoVideoCeiling(val maxWidth: Int, val maxHeight: Int, val maxFrameRate: Int)
+
+internal object PorticoVideoCapabilitiesProbe {
+  private val STANDARD_SIZES = listOf(
+      3840 to 2160,
+      2560 to 1440,
+      1920 to 1080,
+      1280 to 720,
+  )
+  private const val FALLBACK_WIDTH = 1920
+  private const val FALLBACK_HEIGHT = 1080
+  private const val FALLBACK_FPS = 30
+
+  fun resolve(
+    supportedWidthsUpper: Int,
+    supportedHeightsUpper: Int,
+    supportedFrameRatesUpper: Int,
+    heightForWidth: (Int) -> Int?,
+    isSizeSupported: (Int, Int) -> Boolean,
+    frameRateForSize: (Int, Int) -> Int?,
+  ): PorticoVideoCeiling {
+    var width = 0
+    var height = 0
+    if (supportedWidthsUpper > 0) {
+      val pairedHeight = try { heightForWidth(supportedWidthsUpper) } catch (_: Exception) { null }
+      if (pairedHeight != null && pairedHeight > 0 && safeSizeSupported(isSizeSupported, supportedWidthsUpper, pairedHeight)) {
+        width = supportedWidthsUpper
+        height = pairedHeight
+      }
+    }
+    if (width <= 0 || height <= 0) {
+      for ((w, h) in STANDARD_SIZES) {
+        if (supportedWidthsUpper in 1 until w || supportedHeightsUpper in 1 until h) continue
+        if (safeSizeSupported(isSizeSupported, w, h)) {
+          width = w
+          height = h
+          break
+        }
+      }
+    }
+    if (width <= 0 || height <= 0) {
+      // Conservative 1080p fallback only when VideoCapabilities probing fails; never invent 4K60.
+      width = if (supportedWidthsUpper in 1..FALLBACK_WIDTH) supportedWidthsUpper else FALLBACK_WIDTH
+      height = if (supportedHeightsUpper in 1..FALLBACK_HEIGHT) supportedHeightsUpper else FALLBACK_HEIGHT
+      val fps = if (supportedFrameRatesUpper in 1..FALLBACK_FPS) supportedFrameRatesUpper else FALLBACK_FPS
+      return PorticoVideoCeiling(width, height, fps)
+    }
+    val probedFps = try { frameRateForSize(width, height) } catch (_: Exception) { null }
+    val maxFrameRate = if (probedFps != null && probedFps in 1..960) {
+      probedFps
+    } else if (supportedFrameRatesUpper in 1..FALLBACK_FPS) {
+      supportedFrameRatesUpper
+    } else {
+      FALLBACK_FPS
+    }
+    return PorticoVideoCeiling(width, height, maxFrameRate)
+  }
+
+  private fun safeSizeSupported(check: (Int, Int) -> Boolean, width: Int, height: Int): Boolean =
+      try { check(width, height) } catch (_: Exception) { false }
+}
+
+/** HDR10+ requires positive evidence from BOTH the display and at least one probed video decoder. */
+internal object PorticoCapabilityHdr {
+  fun allowHdr10Plus(displayHdr: Collection<String>, decoders: Collection<PorticoVideoDecoder>): Boolean =
+      "hdr10plus" in displayHdr && decoders.any { "hdr10plus" in it.hdr }
+
+  fun filterDisplayHdr(displayHdr: List<String>, allowHdr10Plus: Boolean): List<String> =
+      if (allowHdr10Plus) displayHdr.distinct() else displayHdr.filter { it != "hdr10plus" }.distinct()
+}
+
 /** Keep every published video limit and profile on the decoder that reported it. */
 internal class PorticoVideoDecoder(val codec: String) {
   var hardware = false
@@ -84,8 +156,12 @@ internal class PorticoVideoDecoder(val codec: String) {
     return maxBitrate > previous.maxBitrate
   }
 
-  /** Decoding stays true on an SDR output; presentation is checked against displayHdr separately. */
-  fun decodedRanges(): List<String> = (hdr + if (dolbyVision.isEmpty()) emptySet() else setOf("dolby_vision")).toList()
+  /** Decoding stays true on an SDR output; presentation is checked against displayHdr separately.
+   * HDR10+ is advertised only when both the display and codec explicitly report HDR10+. */
+  fun decodedRanges(allowHdr10Plus: Boolean = true): List<String> {
+    val base = if (allowHdr10Plus) hdr else hdr.filter { it != "hdr10plus" }
+    return (base + if (dolbyVision.isEmpty()) emptySet() else setOf("dolby_vision")).distinct()
+  }
 }
 
 internal data class PorticoOutputDevice(val type: Int, val channels: List<Int>, val encodings: List<Int>)

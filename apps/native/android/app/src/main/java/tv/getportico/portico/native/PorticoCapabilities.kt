@@ -105,11 +105,15 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
       result.putString("deviceName", try { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: "" } catch (_: Exception) { "" })
       result.putString("appVersion", try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
       val codecs = try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } } catch (_: Exception) { emptyList() }
-      result.putArray("decoders", videoDecoders(codecs))
-      result.putArray("audioDecoders", audioDecoders(codecs))
       val display = displays.getDisplay(Display.DEFAULT_DISPLAY)
-      result.putArray("displayHdr", displayHdr(display))
+      val rawDisplayHdr = displayHdrTypes(display)
+      val probedVideo = probeVideoDecoders(codecs)
+      val allowHdr10Plus = PorticoCapabilityHdr.allowHdr10Plus(rawDisplayHdr, probedVideo)
+      result.putArray("decoders", videoDecodersArray(probedVideo, allowHdr10Plus))
+      result.putArray("audioDecoders", audioDecoders(codecs))
+      result.putArray("displayHdr", Arguments.fromList(PorticoCapabilityHdr.filterDisplayHdr(rawDisplayHdr, allowHdr10Plus)))
       result.putMap("screen", screen(display))
+      result.putArray("subtitleRendering", Arguments.fromList(PorticoMedia3BitmapSubtitles.CAPABILITY_RENDERING_KINDS))
       val outputs = try { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
       val output = PorticoCapabilityAudio.output(outputs, PorticoMpvDevice.isTelevision, hdmiPlug())
       result.putArray("passthrough", passthrough(output))
@@ -125,7 +129,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
 
   // --- video -----------------------------------------------------------------------------
 
-  private fun videoDecoders(codecs: List<MediaCodecInfo>): WritableArray {
+  private fun probeVideoDecoders(codecs: List<MediaCodecInfo>): List<PorticoVideoDecoder> {
     val found = LinkedHashMap<String, PorticoVideoDecoder>()
     var dolbyVision: Set<Int> = emptySet()
     for (info in codecs) {
@@ -141,20 +145,30 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
         val video = capabilities.videoCapabilities ?: continue
         val entry = PorticoVideoDecoder(codec)
         entry.hardware = hardware(info)
-        val width = video.supportedWidths.upper
-        val height = try { video.getSupportedHeightsFor(width).upper } catch (_: Exception) { video.supportedHeights.upper }
-        entry.maxWidth = width
-        entry.maxHeight = height
-        entry.maxFrameRate = try { video.getSupportedFrameRatesFor(width, height).upper.toInt() } catch (_: Exception) { video.supportedFrameRates.upper }
-        entry.points = videoPoints(video, width, height)
+        val ceiling = PorticoVideoCapabilitiesProbe.resolve(
+            supportedWidthsUpper = try { video.supportedWidths.upper } catch (_: Exception) { 0 },
+            supportedHeightsUpper = try { video.supportedHeights.upper } catch (_: Exception) { 0 },
+            supportedFrameRatesUpper = try { video.supportedFrameRates.upper } catch (_: Exception) { 0 },
+            heightForWidth = { w -> video.getSupportedHeightsFor(w).upper },
+            isSizeSupported = { w, h -> video.isSizeSupported(w, h) },
+            frameRateForSize = { w, h -> video.getSupportedFrameRatesFor(w, h).upper.toInt() },
+        )
+        entry.maxWidth = ceiling.maxWidth
+        entry.maxHeight = ceiling.maxHeight
+        entry.maxFrameRate = ceiling.maxFrameRate
+        entry.points = videoPoints(video, ceiling.maxWidth, ceiling.maxHeight)
         entry.maxBitrate = video.bitrateRange.upper
         for (level in capabilities.profileLevels) describe(codec, level, entry)
         if (entry.preferredOver(found[codec])) found[codec] = entry
       }
     }
     for (entry in found.values) entry.addDolbyVisionProfiles(dolbyVision)
+    return found.values.toList()
+  }
+
+  private fun videoDecodersArray(decoders: List<PorticoVideoDecoder>, allowHdr10Plus: Boolean): WritableArray {
     val out = Arguments.createArray()
-    for (entry in found.values) {
+    for (entry in decoders) {
       if (entry.maxWidth <= 0 || entry.maxHeight <= 0) continue
       out.pushMap(Arguments.createMap().apply {
         putString("codec", entry.codec)
@@ -167,7 +181,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
         if (entry.profiles.isNotEmpty()) putArray("profiles", Arguments.fromList(entry.profiles.toList()))
         if (entry.maxLevel > 0) putInt("maxLevel", entry.maxLevel)
         putBoolean("tenBit", entry.tenBit)
-        putArray("hdr", Arguments.fromList(entry.decodedRanges()))
+        putArray("hdr", Arguments.fromList(entry.decodedRanges(allowHdr10Plus)))
         if (entry.dolbyVision.isNotEmpty()) putArray("dolbyVisionProfiles", Arguments.fromList(entry.dolbyVision.sorted()))
       })
     }
@@ -282,12 +296,14 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
 
   // --- display ---------------------------------------------------------------------------
 
-  private fun displayHdr(display: Display?): WritableArray {
-    val out = Arguments.createArray()
-    @Suppress("DEPRECATION")
-    val types = try { display?.hdrCapabilities?.supportedHdrTypes } catch (_: Exception) { null } ?: return out
-    for (type in types) HDR_TYPES[type]?.let { out.pushString(it) }
-    return out
+  private fun displayHdrTypes(display: Display?): List<String> {
+    val types: IntArray? = try {
+      if (Build.VERSION.SDK_INT >= 34) display?.mode?.supportedHdrTypes
+      else @Suppress("DEPRECATION") display?.hdrCapabilities?.supportedHdrTypes
+    } catch (_: Exception) {
+      null
+    }
+    return (types ?: IntArray(0)).toList().mapNotNull { HDR_TYPES[it] }.distinct()
   }
 
   private fun screen(display: Display?): WritableMap {
@@ -321,7 +337,11 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
         "audio/true-hd" to "truehd", "audio/vnd.dts" to "dts", "audio/vnd.dts.hd" to "dts")
 
     /** `Display.HdrCapabilities` types. */
-    private val HDR_TYPES = mapOf(1 to "dolby_vision", 2 to "hdr10", 3 to "hlg", 4 to "hdr10plus")
+    private val HDR_TYPES = mapOf(
+        Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION to "dolby_vision",
+        Display.HdrCapabilities.HDR_TYPE_HDR10 to "hdr10",
+        Display.HdrCapabilities.HDR_TYPE_HLG to "hlg",
+        Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS to "hdr10plus")
 
     /** `CodecProfileLevel.DolbyVisionProfile*` to the profile number a file names. */
     private val DOLBY_VISION = mapOf(
