@@ -1,6 +1,7 @@
 import DeviceInfo from '@amazon-devices/react-native-device-info';
 import {AppState, Platform} from '@amazon-devices/react-native-kepler';
-import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer} from './capability-probe';
+import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer, readCachedVegaProfile, writeCachedVegaProfile} from './capability-probe';
+import {probeVegaDisplay, subscribeVegaDisplayChanges} from './display-hdr';
 import type {CapabilityDocument} from '../../../../packages/client-core/src/client-profile';
 import {base64Url} from './encoding';
 import {ModuleEvents, failure, withEvents} from './events';
@@ -8,6 +9,10 @@ import {randomBytes, uuid} from './random';
 import {readRecord, serialized, writeRecord} from './storage';
 
 const appVersion: string = String((require('../../package.json') as {version?: string}).version ?? '');
+const currentOsVersion = (): string => {
+  const constants = Platform.constants as {Release?: string};
+  return constants.Release ?? String(Platform.Version ?? '');
+};
 
 let named: Promise<string> | undefined;
 /** A name that only says what kind of device this is: no better than no name at all. */
@@ -38,22 +43,57 @@ function deviceName(): Promise<string> {
  * `portico.capabilities`, sent when the answer may have changed.
  */
 export const capabilityEvents = new ModuleEvents();
+const capabilityCacheKey = () => ({osVersion: currentOsVersion(), appVersion});
 const capabilities = createCapabilityController(
   refresh => probeVegaPlayer(refresh),
   () => capabilityEvents.emit('portico.capabilities'),
+  undefined,
+  {
+    load: () => readCachedVegaProfile(capabilityCacheKey()),
+    save: document => writeCachedVegaProfile(capabilityCacheKey(), document),
+  },
 );
 // Output facts must be asked again after the television/receiver could have changed (returning from
-// background/inactive). Ignore cold-launch 'unknown' -> 'active' and redundant 'active' emissions
-// so startup never double-probes.
+// background/inactive or receiving a native display config/HDR mode change). Ignore cold-launch
+// 'unknown' -> 'active' and redundant 'active' emissions so startup never double-probes.
 const shouldRefreshCapabilities = createForegroundRefreshGuard(AppState.currentState);
 AppState.addEventListener('change', state => {
   if (!shouldRefreshCapabilities(state)) return;
   capabilities.refreshOnResume();
 });
+subscribeVegaDisplayChanges(() => {
+  capabilities.refreshOnResume();
+});
 export const PorticoCapabilities = withEvents({
-  async facts(): Promise<{model: string; osVersion: string; deviceName: string; appVersion: string; vegaProfile: CapabilityDocument | null}> {
+  async facts(): Promise<{
+    model: string;
+    osVersion: string;
+    deviceName: string;
+    appVersion: string;
+    vegaProfile: CapabilityDocument | null;
+    display: {hdr: boolean};
+    hdrModes: {hdr10: boolean; hlg: boolean; dolbyVision: boolean};
+    audio: {maxOutputChannels: number};
+  }> {
     const constants = Platform.constants as {Model?: string; Release?: string};
-    return {model: constants.Model ?? '', osVersion: constants.Release ?? String(Platform.Version ?? ''), deviceName: await deviceName(), appVersion, vegaProfile: capabilities.readImmediate()};
+    const [name] = await Promise.all([deviceName(), capabilities.hydrate()]);
+    const vegaProfile = capabilities.readImmediate();
+    const displayRanges = vegaProfile?.display?.dynamicRanges ?? probeVegaDisplay()?.dynamicRanges ?? ['sdr'];
+    const hdrModes = {
+      hdr10: displayRanges.includes('hdr10') || displayRanges.includes('hdr10plus'),
+      hlg: displayRanges.includes('hlg'),
+      dolbyVision: displayRanges.includes('dolby_vision'),
+    };
+    return {
+      model: constants.Model ?? '',
+      osVersion: constants.Release ?? String(Platform.Version ?? ''),
+      deviceName: name,
+      appVersion,
+      vegaProfile,
+      display: {hdr: hdrModes.hdr10 || hdrModes.hlg || hdrModes.dolbyVision},
+      hdrModes,
+      audio: {maxOutputChannels: vegaProfile?.audioOutput?.maxChannels ?? 2},
+    };
   },
 }, capabilityEvents);
 

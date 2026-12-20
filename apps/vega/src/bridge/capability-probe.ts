@@ -1,15 +1,74 @@
 import {MediaSource, decodingInfo} from '@amazon-devices/react-native-w3cmedia';
-import {probeWebProfile, type CapabilityDocument, type DecodingAnswer, type VideoDecodingQuestion} from '../../../../packages/client-core/src/client-profile';
+import {capabilityDocumentProblem, probeWebProfile, type CapabilityDocument, type DecodingAnswer, type VideoDecodingQuestion} from '../../../../packages/client-core/src/client-profile';
 import {trace} from '../debug';
-import {boundedVegaProbe, probeVegaOutputs, yieldProbeSlice} from './capability-output';
+import {boundedVegaProbe, probeVegaOutputs, yieldProbeSlice, type OutputProbeOptions} from './capability-output';
+import {readRecord, writeRecord} from './storage';
 
-/** The SDK's decodingInfo includes the connected screen/AVR, unlike a browser's decoder-only
- * answer. Ask exact transfer functions, Dolby Vision profiles and audio configurations. Failed
- * or missing probes contribute no output facts. SDK 2.3.2 ignores spatialRendering and drops
- * hdrMetadataType internally, so neither Atmos nor HDR10+ can be inferred from those switches.
- * https://developer.amazon.com/docs/vega/0.24/media-capabilities
+/**
+ * Probes Vega OS hardware media decoders via `@amazon-devices/react-native-w3cmedia`.
+ *
+ * Important SDK 0.24 / `w3cmedia` 2.3.2 facts:
+ * - `decodingInfo()` queries `KeplerMediaDescriptor` (hardware video/audio decoder support only)
+ *   and does **NOT** include connected HDMI display EDID or AVR speaker channel capabilities.
+ * - SDK 2.3.2 ignores `spatialRendering` and drops `hdrMetadataType` internally, so neither
+ *   Atmos nor HDR10+ can be inferred from `decodingInfo()` alone.
+ * - Actual connected HDMI display resolution and HDR modes (`IDisplayConfig#getSupportedHdrType`)
+ *   are queried separately via `@amazon-devices/kepler-graphics` in `display-hdr.ts` with
+ *   graceful fallback to SDR.
  */
 const H264 = 'video/mp4; codecs="avc1.640028"';
+const CAPABILITY_CACHE_ACCOUNT = 'probed-v1';
+const CAPABILITY_CACHE_SCHEMA = 1;
+const CACHE_HYDRATE_TIMEOUT_MS = 250;
+
+export type CapabilityCacheKey = Readonly<{osVersion: string; appVersion: string}>;
+export type CapabilityProfileCache = Readonly<{
+  load: () => Promise<CapabilityDocument | null>;
+  save: (document: CapabilityDocument) => Promise<void>;
+}>;
+
+type PersistedCapabilityRecord = Readonly<{
+  schema: number;
+  osVersion: string;
+  appVersion: string;
+  document: CapabilityDocument;
+}>;
+
+/** Reads the last valid probed Vega capability document from `/data` when OS and app versions match. */
+export async function readCachedVegaProfile(key: CapabilityCacheKey): Promise<CapabilityDocument | null> {
+  try {
+    const raw = await readRecord('capabilities', CAPABILITY_CACHE_ACCOUNT);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedCapabilityRecord> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.schema !== CAPABILITY_CACHE_SCHEMA) return null;
+    if (parsed.osVersion !== key.osVersion || parsed.appVersion !== key.appVersion) return null;
+    const doc = parsed.document;
+    if (!doc || typeof doc !== 'object') return null;
+    if (doc.engines?.native?.evidence !== 'probed') return null;
+    if (capabilityDocumentProblem(doc)) return null;
+    return doc;
+  } catch (error) {
+    trace(`capability cache read ignored: ${String((error as Error)?.message ?? error)}`);
+    return null;
+  }
+}
+
+/** Persists a valid probed Vega capability document to `/data` for instant cold-boot honesty. */
+export async function writeCachedVegaProfile(key: CapabilityCacheKey, document: CapabilityDocument): Promise<void> {
+  if (document.engines?.native?.evidence !== 'probed' || capabilityDocumentProblem(document)) return;
+  try {
+    const payload: PersistedCapabilityRecord = {
+      schema: CAPABILITY_CACHE_SCHEMA,
+      osVersion: key.osVersion,
+      appVersion: key.appVersion,
+      document,
+    };
+    await writeRecord('capabilities', CAPABILITY_CACHE_ACCOUNT, JSON.stringify(payload));
+  } catch (error) {
+    trace(`capability cache write ignored: ${String((error as Error)?.message ?? error)}`);
+  }
+}
 
 function isW3cMediaProbeNoise(args: readonly unknown[]): boolean {
   const joined = args.map(arg => (typeof arg === 'string' ? arg : '')).join(' ');
@@ -93,19 +152,27 @@ export function createForegroundRefreshGuard(initialState: string | null | undef
 const DEFERRED_PROBE_DELAY_MS = 5000;
 
 /**
- * Coordinates deferred cold-boot probing and foreground-resume re-probing without blocking
- * `JSReactThread` during app startup. Cold boot serves `null` (so client-core immediately uses the
- * declared Vega table) while scheduling a single deferred, macrotask-yielded probe after startup
- * settles, which then caches the probed document and triggers `emitChange`.
+ * Coordinates cached cold-boot capability loading, deferred probing, and non-destructive
+ * foreground-resume re-probing without blocking `JSReactThread` during app startup:
+ * - Warm/cold starts hydrate the last valid probed profile from `/data` immediately while
+ *   scheduling one deferred background re-probe after startup settles.
+ * - First-ever boot (no cache) serves `null` (which maps to the safe 1080p60 8-bit SDR floor)
+ *   until the deferred probe completes and persists to `/data`.
+ * - `refreshOnResume()` NEVER blanks the cached profile back to `null`; it re-probes in the
+ *   background and emits `portico.capabilities` only when the resulting document actually changed.
  */
 export function createCapabilityController(
   runProbe: (refresh: boolean) => Promise<CapabilityDocument | null>,
   emitChange: () => void,
   deferMs = DEFERRED_PROBE_DELAY_MS,
+  cache?: CapabilityProfileCache,
 ) {
   let playerProfile: CapabilityDocument | null = null;
+  let lastEmittedJson: string | null = null;
   let probing: Promise<CapabilityDocument | null> | undefined;
+  let hydrating: Promise<CapabilityDocument | null> | undefined;
   let deferredTimer: ReturnType<typeof setTimeout> | undefined;
+  let probedFresh = false;
   let capabilityGeneration = 0;
 
   const clearDeferred = () => {
@@ -114,33 +181,65 @@ export function createCapabilityController(
     deferredTimer = undefined;
   };
 
+  const scheduleDeferred = () => {
+    if (probedFresh || probing || deferredTimer) return;
+    deferredTimer = setTimeout(() => {
+      deferredTimer = undefined;
+      void startProbe(false);
+    }, deferMs);
+    (deferredTimer as {unref?: () => void}).unref?.();
+  };
+
+  const hydrate = (): Promise<CapabilityDocument | null> => {
+    if (!cache) return Promise.resolve(playerProfile);
+    if (hydrating) return hydrating;
+    const generation = capabilityGeneration;
+    hydrating = boundedVegaProbe(
+      cache.load().then(cached => {
+        if (generation !== capabilityGeneration) return playerProfile;
+        if (cached && !playerProfile) {
+          playerProfile = cached;
+          lastEmittedJson = JSON.stringify(cached);
+        }
+        return playerProfile;
+      }),
+      CACHE_HYDRATE_TIMEOUT_MS,
+    ).then(result => result ?? playerProfile);
+    return hydrating;
+  };
+
   const startProbe = (refresh = false): Promise<CapabilityDocument | null> => {
     clearDeferred();
-    if (refresh) { ++capabilityGeneration; probing = undefined; playerProfile = null; }
+    if (refresh) {
+      ++capabilityGeneration;
+      probing = undefined;
+    }
     const generation = capabilityGeneration;
     probing ??= runProbe(refresh).then(profile => {
       if (generation !== capabilityGeneration) return null;
+      probedFresh = true;
+      probing = undefined;
+      if (!profile) return playerProfile;
+      const nextJson = JSON.stringify(profile);
+      const changed = nextJson !== lastEmittedJson;
       playerProfile = profile;
-      if (profile) emitChange();
+      lastEmittedJson = nextJson;
+      if (cache) void cache.save(profile).catch(() => {});
+      if (changed) emitChange();
       return profile;
     });
     return probing;
   };
 
   const readImmediate = (): CapabilityDocument | null => {
-    if (!playerProfile && !probing && !deferredTimer) {
-      deferredTimer = setTimeout(() => {
-        deferredTimer = undefined;
-        void startProbe(false);
-      }, deferMs);
-      (deferredTimer as {unref?: () => void}).unref?.();
-    }
+    scheduleDeferred();
     return playerProfile;
   };
 
   const refreshOnResume = (): void => {
+    // Keep serving the current cached/probed profile while re-probing in the background;
+    // only notify listeners if the fresh probe produces a different document.
     void startProbe(true);
-    emitChange();
   };
 
   const dispose = (): void => {
@@ -149,12 +248,15 @@ export function createCapabilityController(
     probing = undefined;
   };
 
-  return {readImmediate, startProbe, refreshOnResume, dispose};
+  return {hydrate, readImmediate, startProbe, refreshOnResume, dispose};
 }
 
 let asked: Promise<CapabilityDocument | null> | undefined;
 
-export function probeVegaPlayer(refresh = false, options?: Readonly<{yieldSlice?: () => Promise<void>}>): Promise<CapabilityDocument | null> {
+export function probeVegaPlayer(
+  refresh = false,
+  options?: Readonly<{yieldSlice?: () => Promise<void>; displayProbe?: OutputProbeOptions['displayProbe']}>,
+): Promise<CapabilityDocument | null> {
   if (refresh) asked = undefined;
   const yieldSlice = options?.yieldSlice ?? yieldProbeSlice;
   asked ??= (async () => {
@@ -162,7 +264,7 @@ export function probeVegaPlayer(refresh = false, options?: Readonly<{yieldSlice?
       const supportCache = new Map<string, boolean>();
       const cachedSupports = (type: string) => supports(type, supportCache);
       await yieldSlice();
-      if (!cachedSupports(H264)) { trace('capability probe: the device did not answer; using the declared table'); return null; }
+      if (!cachedSupports(H264)) { trace('capability probe: the device did not answer; using the declared floor'); return null; }
       const askDecoding = (question: VideoDecodingQuestion) => decoding(question, yieldSlice);
       const document = await probeWebProfile({
         canPlayType: type => (type === 'application/vnd.apple.mpegurl' ? '' : cachedSupports(type) ? 'probably' : ''),
@@ -171,15 +273,12 @@ export function probeVegaPlayer(refresh = false, options?: Readonly<{yieldSlice?
         identity: {engine: 'w3cmedia'},
       });
       const native = document.engines.native;
-      // The shared question about 4K names H.264 at level 4.0, which no decoder owes a 4K
-      // picture: a device that answers by level says no. Asked again at the level 4K needs.
-      const h264 = native.video?.find(codec => codec.codec === 'h264');
-      if (native.evidence === 'probed' && h264 && (h264.maxHeight ?? 0) < 2160) {
-        const uhd = await boundedVegaProbe(askDecoding({contentType: 'video/mp4; codecs="avc1.640033"', width: 3840, height: 2160, bitrate: 40000000, framerate: 30}));
-        if (uhd?.supported) { h264.maxWidth = 4096; h264.maxHeight = 2160; }
-      }
-      const outputs = await probeVegaOutputs(document, undefined, {yieldSlice});
-      trace(`capability probe: video ${native.video?.map(codec => `${codec.codec} ${codec.maxHeight ?? '?'}p ${codec.bitDepths?.join('/') ?? ''}`).join(', ')}; audio ${native.audio?.map(codec => codec.codec).join(', ')}`);
+      const outputs = await probeVegaOutputs(document, undefined, {
+        yieldSlice,
+        mediaSourceSupports: cachedSupports,
+        displayProbe: options?.displayProbe,
+      });
+      trace(`capability probe: video ${native.video?.map(codec => `${codec.codec} ${codec.maxHeight ?? '?'}p ${codec.bitDepths?.join('/') ?? ''}`).join(', ')}; audio ${native.audio?.map(codec => codec.codec).join(', ')}; display ${outputs.display?.dynamicRanges?.join('/') ?? 'sdr'}`);
       return native.evidence === 'probed' ? outputs : null;
     } catch (error) {
       trace(`capability probe failed: ${String((error as Error)?.message ?? error)}`, true);

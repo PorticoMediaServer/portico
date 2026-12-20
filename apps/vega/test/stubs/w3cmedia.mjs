@@ -106,10 +106,13 @@ export class VideoPlayer extends Target {
   initialized = false;
   surface = null;
   source = null;
+  videoWidth = 1920;
+  totalVideoFrames = 0;
   #time = 0;
   #src = '';
   #described = false;
   constructor() { super(); world.players.push(this); }
+  getVideoPlaybackQuality() { return {totalVideoFrames: this.totalVideoFrames, droppedVideoFrames: 0}; }
   initialize() { this.initialized = true; return Promise.resolve(); }
   deinitialize() { this.initialized = false; return Promise.resolve(); }
   setSurfaceHandle(handle) { this.surface = handle; }

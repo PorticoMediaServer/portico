@@ -24,7 +24,8 @@ test('SDK decoder/audio answers stay truthful without inventing HDMI HDR display
   assert.deepEqual(document.display?.dynamicRanges, ['sdr']);
   assert.deepEqual(document.engines.native.video?.[0].dynamicRanges, ['sdr', 'hdr10', 'dolby_vision']);
   assert.deepEqual(document.engines.native.video?.[0].dolbyVisionProfiles, [5]);
-  assert.equal(document.audioOutput?.maxChannels, 6);
+  assert.equal(document.audioOutput?.maxChannels, 2);
+  assert.equal(document.engines.native.audio?.find(a => a.codec === 'aac')?.maxChannels, 6);
   assert.equal(document.engines.native.audio?.find(a => a.codec === 'flac')?.maxSampleRate, 96000);
   assert.equal(document.audioOutput?.route, undefined);
   assert.ok(document.engines.native.audio?.every(a => !a.objectAudio?.length));
@@ -45,6 +46,7 @@ test('negative or throwing SDK answers never manufacture HDR, DV, objects or sur
 
 test('a stereo high-rate answer cannot raise the surround rate ceiling', async () => {
   const document = await probeVegaOutputs(base(), async q => ({supported: q.video ? false : q.audio?.channels === '2' || q.audio?.samplerate === 48000}));
-  assert.equal(document.audioOutput?.maxChannels, 8);
+  assert.equal(document.audioOutput?.maxChannels, 2);
+  assert.equal(document.engines.native.audio?.find(a => a.codec === 'eac3')?.maxChannels, 8);
   assert.ok(document.engines.native.audio?.every(a => a.maxSampleRate === 48000));
 });

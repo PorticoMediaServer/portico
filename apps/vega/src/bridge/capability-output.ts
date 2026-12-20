@@ -1,5 +1,6 @@
-import {decodingInfo} from '@amazon-devices/react-native-w3cmedia';
+import {MediaSource, decodingInfo} from '@amazon-devices/react-native-w3cmedia';
 import type {CapabilityDocument, ClientAudioCodec, DynamicRange} from '../../../../packages/client-core/src/client-profile';
+import {probeVegaDisplay, type VegaDisplayProbeResult} from './display-hdr';
 
 /** Yields one frame turn so Kepler's JSReactThread watchdog services heartbeats between native queries. */
 export function yieldProbeSlice(ms = 16): Promise<void> {
@@ -18,10 +19,33 @@ export async function boundedVegaProbe<T>(question: Promise<T>, ms = 1500): Prom
 
 type OutputConfiguration = Omit<Parameters<typeof decodingInfo>[0], 'audio' | 'video'> & Partial<Pick<Parameters<typeof decodingInfo>[0], 'audio' | 'video'>>;
 type OutputProbe = (configuration: OutputConfiguration) => Promise<Pick<Awaited<ReturnType<typeof decodingInfo>>, 'supported'>>;
-type OutputProbeOptions = Readonly<{yieldSlice?: () => Promise<void>}>;
+export type OutputProbeOptions = Readonly<{
+  yieldSlice?: () => Promise<void>;
+  mediaSourceSupports?: (type: string) => boolean;
+  displayProbe?: () => VegaDisplayProbeResult | null;
+}>;
 
-/** Keep the device's exact output answers on the document; never turn codec support into an
- * invented HDMI route, bit-perfect output, or Atmos support. Exported for controlled SDK tests. */
+function defaultMediaSourceSupports(type: string): boolean {
+  try { return MediaSource.isTypeSupported(type) === true; } catch { return false; }
+}
+
+function safeDisplayProbe(probe: () => VegaDisplayProbeResult | null): VegaDisplayProbeResult | null {
+  try { return probe(); } catch { return null; }
+}
+
+/**
+ * Probes exact Vega decoder and display output facts without inventing HDMI audio routes,
+ * passthrough, or Atmos support.
+ *
+ * - `w3cmedia.decodingInfo` on Vega OS SDK 0.24 queries `KeplerMediaDescriptor` (hardware decoder
+ *   capabilities) and does NOT inspect HDMI display EDID or AVR speaker channels.
+ * - Dolby Vision profiles require `MediaSource.isTypeSupported` confirmation (`dvh1`) so MSE
+ *   never receives a container sample entry that `addSourceBuffer` rejects.
+ * - Display HDR ranges and native display dimensions come from `@amazon-devices/kepler-graphics`
+ *   (`IDisplayConfig#getSupportedHdrType`), intersected with probed decoder support and strictly
+ *   wrapped with graceful fallback to `['sdr']` when unavailable or failing.
+ * - `audioOutput.maxChannels` remains honest stereo (`2`) unless explicitly declared via Settings.
+ */
 export async function probeVegaOutputs(
   document: CapabilityDocument,
   ask: OutputProbe = configuration => decodingInfo(configuration as Parameters<typeof decodingInfo>[0]),
@@ -29,6 +53,8 @@ export async function probeVegaOutputs(
 ): Promise<CapabilityDocument> {
   const native = document.engines.native;
   const yieldSlice = options.yieldSlice ?? yieldProbeSlice;
+  const supportsMediaSource = options.mediaSourceSupports ?? defaultMediaSourceSupports;
+  const displayProbe = options.displayProbe ?? (() => probeVegaDisplay());
   const supported = async (configuration: OutputConfiguration) => {
     await yieldSlice();
     try { return (await boundedVegaProbe(ask(configuration)))?.supported === true; } catch { return false; }
@@ -48,7 +74,8 @@ export async function probeVegaOutputs(
     }
     if (codec.codec === 'hevc') {
       for (const profile of [5, 7, 8]) {
-        if (await supported({type: 'media-source', video: {...question, contentType: `video/mp4; codecs="dvh1.${String(profile).padStart(2, '0')}.07"`}})) profiles.push(profile);
+        const dvMime = `video/mp4; codecs="dvh1.${String(profile).padStart(2, '0')}.07"`;
+        if (supportsMediaSource(dvMime) && await supported({type: 'media-source', video: {...question, contentType: dvMime}})) profiles.push(profile);
       }
       if (profiles.length) dynamicRanges.push('dolby_vision');
     }
@@ -56,11 +83,12 @@ export async function probeVegaOutputs(
   }
   // The SDK uses `samplerate` (lowercase) and a string channel count. Test the channel/rate
   // combination together: a stereo hi-res answer must not raise a surround format's ceiling.
-  const types: Record<string, string> = {aac: 'mp4a.40.2', mp3: 'mp4a.69', ac3: 'ac-3', eac3: 'ec-3', flac: 'fLaC', opus: 'Opus', vorbis: 'vorbis', alac: 'alac', pcm: 'lpcm'};
+  // Omit `alac` and `pcm` (`lpcm`) which never resolve in Vega SDK 2.3.2 `w3cmedia`.
+  const types: Record<string, string> = {aac: 'mp4a.40.2', mp3: 'mp4a.69', ac3: 'ac-3', eac3: 'ec-3', flac: 'fLaC', opus: 'Opus', vorbis: 'vorbis'};
   const audio: ClientAudioCodec[] = [];
   for (const codec of native.audio ?? []) {
     const contentType = codec.codec === 'vorbis' ? 'audio/webm; codecs="vorbis"' : `audio/mp4; codecs="${types[codec.codec]}"`;
-    const query = (channels: number, samplerate: number) => supported({type: 'media-source', audio: {contentType, channels: String(channels), samplerate, bitrate: codec.codec === 'flac' || codec.codec === 'pcm' ? 8_000_000 : 768_000, spatialRendering: false}});
+    const query = (channels: number, samplerate: number) => supported({type: 'media-source', audio: {contentType, channels: String(channels), samplerate, bitrate: codec.codec === 'flac' ? 8_000_000 : 768_000, spatialRendering: false}});
     let maxChannels = 2, maxSampleRate: number | undefined;
     let answered = false;
     for (const channels of [8, 6, 2]) { if (types[codec.codec] && await query(channels, 48000)) { maxChannels = channels; answered = true; break; } }
@@ -72,14 +100,36 @@ export async function probeVegaOutputs(
     const {objectAudio: _unverifiedObjects, ...plain} = codec;
     audio.push({...plain, maxChannels, ...(maxSampleRate ? {maxSampleRate} : {}), evidence: answered ? 'probed' as const : 'declared' as const});
   }
-  // Keep `display.dynamicRanges` at the declared SDR floor (`['sdr']`). On Vega OS SDK 0.24,
-  // `w3cmedia.decodingInfo` only queries `KeplerMediaDescriptor` (hardware video decoder support)
-  // and does NOT inspect HDMI display EDID / HDR output modes. Promoting decoder-only HDR10/HLG
-  // answers onto `display.dynamicRanges` tells the server an SDR stick/TV can display raw
-  // bt2100-pq HDR10, skipping server-side HDR->SDR tone mapping and freezing `kepler_viddec_hw_h265`.
-  // Viewers with HDR displays explicitly opt in via Settings (`withDeclaredOutputs(..., {hdr: true})`).
-  const displayRanges = document.display?.dynamicRanges?.length ? [...document.display.dynamicRanges] : ['sdr' as const];
-  // The player accepts Dolby through the SDK; its answer does not distinguish decode from
-  // passthrough. Declare playable audio, without asserting an unobserved receiver route.
-  return {...document, display: {...document.display, dynamicRanges: displayRanges}, audioOutput: {maxChannels: Math.max(2, ...audio.map(codec => codec.maxChannels ?? 2))}, engines: {native: {...native, video, audio, audioPassthrough: []}}};
+  // Only advertise `hls_ts` when MediaSource actually accepts `video/mp2t`.
+  const supportsTs = supportsMediaSource('video/mp2t') || supportsMediaSource('video/mp2t; codecs="avc1.640028,mp4a.40.2"');
+  const transports = (native.transports ?? []).filter(transport => transport.transport !== 'hls_ts' || supportsTs);
+
+  // Query native Kepler Graphics display config (`IDisplayConfig#getSupportedHdrType`) with strict
+  // fallback to SDR if unavailable, disconnected, disabled in system settings, or throwing.
+  // Intersect native display HDR modes with probed hardware decoder support so an SDR-only
+  // decoder never claims HDR presentation.
+  const decoderRanges = new Set<DynamicRange>(video.flatMap(codec => codec.dynamicRanges ?? ['sdr']));
+  const displayInfo = safeDisplayProbe(displayProbe);
+  const displayRanges: DynamicRange[] = ['sdr'];
+  if (displayInfo) {
+    for (const range of displayInfo.dynamicRanges) {
+      if (range === 'sdr' || displayRanges.includes(range)) continue;
+      const decoded = range === 'hdr10plus' ? decoderRanges.has('hdr10') : decoderRanges.has(range);
+      if (decoded) displayRanges.push(range);
+    }
+  }
+  const display = {
+    ...document.display,
+    ...(displayInfo?.width ? {width: displayInfo.width} : {}),
+    ...(displayInfo?.height ? {height: displayInfo.height} : {}),
+    dynamicRanges: displayRanges,
+  };
+  // Decoder channel counts must not inflate `audioOutput.maxChannels`: Vega `decodingInfo` does
+  // not inspect HDMI AVR channel capability. Keep stereo (`2`) until explicitly opted in.
+  return {
+    ...document,
+    display,
+    audioOutput: {maxChannels: 2},
+    engines: {native: {...native, video, audio, audioPassthrough: [], transports}},
+  };
 }

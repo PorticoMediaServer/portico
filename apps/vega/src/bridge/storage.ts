@@ -14,7 +14,7 @@ import {hex, utf8} from './encoding';
  * not hold the current version, with a sequence number and a checksum, and is read back before
  * the older slot is removed: at every moment one complete version exists.
  */
-export type Service = 'queues' | 'credentials' | 'playback' | 'network' | 'profile-trust' | 'account-continuation' | 'top-shelf';
+export type Service = 'queues' | 'credentials' | 'playback' | 'network' | 'profile-trust' | 'account-continuation' | 'top-shelf' | 'capabilities';
 
 const ROOT = '/data';
 const ENCODING = 'UTF-8';
