@@ -22,6 +22,7 @@
  * - Everything DOM- or hls.js-shaped is behind small interfaces so the port is tested with fakes.
  */
 import {airPlaySources, wirelessPlayback, type AirPlaySource} from './airplay.ts';
+import {probeMediaUrl} from '@core/playback-v1/http.ts';
 import type {MediaPlayer, PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '@core/playback-v1/index.ts';
 import {channelMediaTime, channelSourceTime, type DatedFragment} from '@core/playback/channel-clock.ts';
 
@@ -206,6 +207,8 @@ export class WebMediaPlayer implements MediaPlayer {
   private started = false;
   private rate = 1;
   private mediaRecoveries = 0;
+  private totalMediaRecoveries = 0;
+  private code4Reprobed = false;
   /** hls.js recovery detaches src and calls load(), which queues one internal pause.
    * Consume it only for this engine/load; metadata/readiness closes the reset window. */
   private mediaRecoveryPause?: {engine: HlsLike; serial: number};
@@ -269,6 +272,8 @@ export class WebMediaPlayer implements MediaPlayer {
     this.suspended = false;
     this.subtitle = null;
     this.mediaRecoveries = 0;
+    this.totalMediaRecoveries = 0;
+    this.code4Reprobed = false;
     this.recoveredAtMs = 0;
     this.recoveredAtPositionMs = 0;
     this.handedToNative = false;
@@ -830,7 +835,8 @@ export class WebMediaPlayer implements MediaPlayer {
   /** Detect a stalled/frozen decoder on the native `<video>` path when buffered media is present. */
   private watchFrozen(at: number) {
     const v = this.video;
-    if (this.hls || !this.started || this.target || this.recovery || !this.wantPlaying || v.paused || v.seeking || this.bufferedAhead() < 1.0) {
+    const remoteState = (v as {remote?: {state?: string}}).remote?.state;
+    if (this.hls || !this.started || this.target || this.recovery || !this.wantPlaying || v.paused || v.seeking || wirelessPlayback(v) || this.receiver || remoteState === 'connected' || this.bufferedAhead() < 1.0) {
       this.clearFreezeWatch();
       return;
     }
@@ -935,8 +941,9 @@ export class WebMediaPlayer implements MediaPlayer {
     }
     // Codecs MediaSource will not take, or a decoding error two recoveries did not cure: the
     // browser's own HLS player may still play the stream, and is tried before anything is reported.
-    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && (this.mediaRecoveries >= 2 || /incompatiblecodecs/i.test(String(data.details ?? ''))) && this.handToNative()) return;
-    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.mediaRecoveries < 2) {
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && (this.mediaRecoveries >= 2 || this.totalMediaRecoveries >= 6 || /incompatiblecodecs/i.test(String(data.details ?? ''))) && this.handToNative()) return;
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.mediaRecoveries < 2 && this.totalMediaRecoveries < 6) {
+      this.totalMediaRecoveries++;
       // The second attempt also swaps the audio codec hint, which rescues a stream whose AAC
       // profile the browser's demuxer guessed wrong.
       if (this.mediaRecoveries++ === 1) engine.swapAudioCodec();
@@ -972,7 +979,12 @@ export class WebMediaPlayer implements MediaPlayer {
     // A browser reports an unreachable server as a network error, or as "source not supported"
     // when the reload itself gets no answer. Media that has already played did not become
     // unsupported, so both mean "try again", quietly, from where playback was.
-    if (code === 2 || (code === 4 && (this.started || this.recovery))) { this.recover(() => this.reopen(), 'network_error'); return; }
+    if (code === 2 || (code === 4 && this.started)) { this.recover(() => this.reopen(), 'network_error'); return; }
+    if (code === 4 && this.recovery) {
+      if (!this.code4Reprobed) { this.code4Reprobed = true; this.probeCode4(detail); return; }
+      this.recover(() => this.reopen(), 'network_error');
+      return;
+    }
     if (code === 4) { this.probeCode4(detail); return; }
     this.fail(code === 3 ? 'decode_error' : 'source_not_supported', detail);
   }
@@ -986,7 +998,7 @@ export class WebMediaPlayer implements MediaPlayer {
     const serial = this.loadSerial;
     if (this.errorProbe?.serial === serial) return;
     const url = this.video.src || (this.source ? this.resolve(this.source.url) : '');
-    const fetcher: ProbeFetch | undefined = this.options.probeFetch ?? (typeof fetch === 'function' ? (u, init) => fetch(u, init) : undefined);
+    const fetcher: ProbeFetch | undefined = this.options.probeFetch ?? probeMediaUrl;
     if (!url || !fetcher) { this.fail('source_not_supported', detail); return; }
     this.abortErrorProbe();
     const abort = typeof AbortController === 'function' ? new AbortController() : undefined;
@@ -1026,7 +1038,7 @@ export class WebMediaPlayer implements MediaPlayer {
         finish(() => {
           if (status === 408 || status === 429 || status >= 500) { retryNetwork(); return; }
           if (REFUSED.includes(status)) { this.fail('stream_gone', `HTTP ${status}`); return; }
-          if (status === 200 || status === 206) { this.fail('source_not_supported', detail); return; }
+          if (status === 200 || status === 206) { this.fail(isPlaylist ? 'engine_error' : 'source_not_supported', detail); return; }
           this.fail('engine_error', detail || `HTTP ${status}`);
         });
       },

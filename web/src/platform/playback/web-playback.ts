@@ -620,22 +620,35 @@ export class WebPlayback implements PlaybackAdapter {
     }
   }
 
-  /** Attempt 1× clean session restart at the current position when a stream/grant expires (401/403/404/410). */
+  /** Attempt 1× clean session restart at the current position when a stream/grant expires (401/403/404/410),
+   * after checking the session on the server so an admin stop, stream-limit eviction, or removed
+   * access is never undone by an automatic restart. */
   private async recoverStreamGone(service: PlaybackService, intent: number, sessionId: string, positionMs: number, itemKey: string) {
     this.streamGoneRecovering = true;
     this.streamGoneRecoveredKey = itemKey;
     service.recovering(intent, true);
     let recovered = false;
+    let finalEnd = false;
     try {
-      recovered = await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
+      const state = await this.client.get(sessionId).then(
+        s => ({lost: false, end: s.end}),
+        e => ({lost: e instanceof PlaybackApiError && (e.status === 404 || e.status === 410), end: undefined}),
+      );
+      if (this.disposed || this.service !== service) return;
+      if (state.end && state.end.reason !== 'lease_expired') {
+        finalEnd = true;
+        this.serverEnded(sessionId, state.end);
+        return;
+      }
+      if (state.lost || !state.end || state.end.reason === 'lease_expired') {
+        recovered = await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
+      }
     } finally {
       this.streamGoneRecovering = false;
-      if (!this.disposed && this.service === service) {
-        const now = service.getSnapshot();
-        service.recovering(now.intentId, false);
-      }
+      const current = service.getSnapshot();
+      service.recovering(current.intentId, false);
     }
-    if (this.disposed || this.service !== service) return;
+    if (finalEnd || this.disposed || this.service !== service) return;
     const now = service.getSnapshot();
     if (!recovered && now.intentId === intent && now.session?.id === sessionId && now.phase !== 'error' && now.phase !== 'ended') {
       service.fail(intent, failure.streamGone);

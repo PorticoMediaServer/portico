@@ -102,3 +102,19 @@ export function idempotencyKey(random: () => string = () => randomId()): string 
 }
 
 export const enc = encodeURIComponent;
+
+export type MediaProbeInit = Readonly<{
+  method: 'GET';
+  credentials: 'omit';
+  cache: 'no-store';
+  headers?: Readonly<Record<string, string>>;
+  signal?: AbortSignal;
+}>;
+export type MediaProbeResponse = Readonly<{status: number; body?: {cancel?: () => unknown} | null}>;
+
+/** Performs one unauthenticated diagnostic GET against a media/playlist URL to disambiguate
+ * HTMLMediaElement MEDIA_ERR_SRC_NOT_SUPPORTED (code 4) from HTTP 401/403/404/410/5xx faults. */
+export function probeMediaUrl(url: string, init: MediaProbeInit): Promise<MediaProbeResponse> {
+  if (typeof fetch !== 'function') return Promise.reject(new Error('fetch unavailable'));
+  return fetch(url, init);
+}

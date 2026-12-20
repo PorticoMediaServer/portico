@@ -345,16 +345,38 @@ test('Chromium nativeHlsPolicy never ignores canPlayType(m3u8) for HLS transport
  assert.equal(p.transports!.find(t=>t.transport==='hls_ts')!.audio!.includes('eac3'),false);
 });
 
-test('above-1080p operating points require powerEfficient decode; software smooth caps at 1080p',async()=>{
+test('above-4K (8K) operating points require powerEfficient decode while smooth 4K remains allowed',async()=>{
  const d=await probeWebProfile(chromeLike({
-  decodingInfo:async q=>({supported:!/hvc1|dvh1/.test(q.contentType)&&q.transferFunction===undefined,smooth:true,powerEfficient:q.width<=1920&&q.height<=1080}),
+  decodingInfo:async q=>({supported:!/hvc1|dvh1/.test(q.contentType)&&q.transferFunction===undefined,smooth:true,powerEfficient:q.width<=3840&&q.height<=2160}),
  }));
  for(const codec of ['h264','av1','vp9']){
   const entry=d.engines.native.video!.find(v=>v.codec===codec)!;
-  assert.equal(entry.maxWidth,1920,codec);
-  assert.equal(entry.maxHeight,1080,codec);
+  assert.equal(entry.maxWidth,3840,codec);
+  assert.equal(entry.maxHeight,2160,codec);
   assert.equal(entry.maxFrameRate,60,codec);
  }
+});
+
+test('a single slow decodingInfo timeout does not drop codecs or downgrade H.264 to 720p30',async()=>{
+ let calls=0;
+ const d=await probeWebProfile({
+  canPlayType:type=>/avc1\.64|hvc1|av01|vp09|mp4a\.40\.2/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|hvc1|av01|vp09|mp4a\.40\.2/.test(type),
+  decodingInfo:async q=>{
+   calls++;
+   if(q.width===7680)return {supported:false,smooth:false,powerEfficient:false};
+   return new Promise(()=>{});
+  },
+  probeTimeoutMs:40,
+ });
+ assert.ok(calls>=2);
+ for(const codec of ['h264','hevc','av1','vp9']){
+  const entry=d.engines.native.video!.find(v=>v.codec===codec);
+  assert.ok(entry,`${codec} survives timeout via canPlayType 1080p fallback`);
+  assert.equal(entry!.maxWidth,1920,codec);
+  assert.equal(entry!.maxHeight,1080,codec);
+ }
+ assert.equal(capabilityDocumentProblem(d),null);
 });
 
 test('hanging decodingInfo hits a single overall probe deadline and stops asking',async()=>{
@@ -367,7 +389,7 @@ test('hanging decodingInfo hits a single overall probe deadline and stops asking
   probeTimeoutMs:40,
  });
  assert.ok(Date.now()-started<500,'overall deadline bounds hanging probes');
- assert.equal(calls,1,'stops asking after the first timeout');
+ assert.equal(calls,1,'stops asking after the deadline expires');
  assert.ok(d.engines.native.video!.some(v=>v.codec==='h264'));
  assert.equal(capabilityDocumentProblem(d),null);
 });
@@ -384,12 +406,12 @@ test('Firefox (Gecko) never advertises 10-bit H.264 even when canPlayType accept
  }
 });
 
-test('audio channel claims stay declared unless probed via audioDecodingInfo',async()=>{
+test('detected audio codecs keep probed evidence and refine maxChannels via audioDecodingInfo',async()=>{
  const unprobed=await probeWebProfile(chromeLike());
- for(const a of unprobed.engines.native.audio!)assert.equal(a.evidence,'declared',`${a.codec} without channel probe is declared`);
+ for(const a of unprobed.engines.native.audio!)assert.equal(a.evidence,'probed',`${a.codec} detected via canPlayType/MSE stays probed`);
  const probed=await probeWebProfile({
-  canPlayType:type=>/avc1\.64|mp4a|ec-3/.test(type)?'probably':'',
-  mediaSourceSupports:type=>/avc1\.64|mp4a|ec-3/.test(type),
+  canPlayType:type=>/avc1\.64|mp4a\.40\.2|ec-3/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|mp4a\.40\.2|ec-3/.test(type),
   audioDecodingInfo:async q=>({
    supported:q.contentType.includes('ec-3')?Number(q.channels)<=6:Number(q.channels)<=2,
    smooth:true,powerEfficient:true,
@@ -404,8 +426,8 @@ test('audio channel claims stay declared unless probed via audioDecodingInfo',as
 test('AV1 4K60 uses level 5.1, 4K PQ HDR uses uhdTenBit, and MP3 in hls_fmp4 requires MP4 MIME',async()=>{
  const askedVideo:{contentType:string;width:number;framerate:number;transferFunction?:string}[]=[];
  const d=await probeWebProfile({
-  canPlayType:type=>/avc1\.64|av01|vp09|mp4a\.40|audio\/mpeg/.test(type)?'probably':'',
-  mediaSourceSupports:type=>/avc1\.64|av01|vp09|mp4a\.40|audio\/mpeg/.test(type),
+  canPlayType:type=>/avc1\.64|av01|vp09|mp4a\.40\.2|audio\/mpeg/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|av01|vp09|mp4a\.40\.2|audio\/mpeg/.test(type),
   matchMedia:q=>/dynamic-range: high/.test(q),
   decodingInfo:async q=>{askedVideo.push({contentType:q.contentType,width:q.width,framerate:q.framerate,transferFunction:q.transferFunction});return {supported:true,smooth:q.width<=3840,powerEfficient:true};},
  });
@@ -414,10 +436,10 @@ test('AV1 4K60 uses level 5.1, 4K PQ HDR uses uhdTenBit, and MP3 in hls_fmp4 req
  assert.ok(askedVideo.some(q=>q.transferFunction==='pq'&&q.width===3840&&q.contentType.includes('av01.0.13M.10')),'AV1 4K PQ uses level 5.1 uhdTenBit');
  assert.equal(d.engines.native.transports!.find(t=>t.transport==='hls_fmp4')!.audio!.includes('mp3'),false,'audio/mpeg alone does not grant MP3 in fMP4');
  const withMp4Mp3=await probeWebProfile({
-  canPlayType:type=>/avc1\.64|mp4a\.40|audio\/mpeg/.test(type)?'probably':'',
-  mediaSourceSupports:type=>/avc1\.64|mp4a\.40|audio\/mp4; codecs="mp3"/.test(type),
+  canPlayType:type=>/avc1\.64|mp4a\.40\.2|audio\/mpeg/.test(type)?'probably':'',
+  mediaSourceSupports:type=>/avc1\.64|mp4a\.40\.2|audio\/mp4; codecs="mp4a\.40\.34"/.test(type),
  });
- assert.equal(withMp4Mp3.engines.native.transports!.find(t=>t.transport==='hls_fmp4')!.audio!.includes('mp3'),true,'explicit MP4 MP3 grants MP3 in fMP4');
+ assert.equal(withMp4Mp3.engines.native.transports!.find(t=>t.transport==='hls_fmp4')!.audio!.includes('mp3'),true,'explicit MP4 MP3 (mp4a.40.34) grants MP3 in fMP4');
 });
 
 
