@@ -141,11 +141,9 @@
       <Rectangle id="unBar" height="4" visible="false"/>
       <ButtonRow id="unRow"/>
     </Group>
-    <!-- The end of a film with nothing queued (tv-player frame 7): its art comes back behind Finished. -->
+    <!-- The end of a film with nothing queued (tv-player frame 7): the standard ambient backdrop with its art layered top-right when present. -->
     <Group id="finished" visible="false">
-      <Rectangle id="finBack" width="1920" height="1080"/>
-      <Poster id="finArt" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.55"/>
-      <Poster uri="pkg:/images/fade-down.png" width="1920" height="540" translation="[0,540]"/>
+      <Backdrop id="finBack"/>
       <Label id="finLabel" text="Finished"/>
       <Label id="finTitle" width="760" wrap="true" maxLines="2" ellipsizeOnBoundary="true"/>
       <Label id="finMeta" width="1100"/>

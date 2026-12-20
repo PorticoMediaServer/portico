@@ -137,7 +137,6 @@ sub init()
     m.top.findNode("unPlate").blendColor = c.promptPlate
     m.top.findNode("unBack").color = c.raised
     m.top.findNode("unStill").blendColor = c.stillDim
-    m.top.findNode("finBack").color = c.ink
     m.top.findNode("finLabel").translation = [f.left, f.finished.top]
     m.top.findNode("finTitle").translation = [f.left, f.finished.titleY]
     m.top.findNode("finMeta").translation = [f.left, f.finished.metaY]
@@ -524,8 +523,8 @@ sub releasePlayerResources()
     end for
     unStill = m.top.findNode("unStill")
     if unStill <> invalid and unStill.uri <> "" then unStill.uri = ""
-    finArt = m.top.findNode("finArt")
-    if finArt <> invalid and finArt.uri <> "" then finArt.uri = ""
+    finBack = m.top.findNode("finBack")
+    if finBack <> invalid and finBack.art <> "" then finBack.art = ""
     resetTrickplay()
     if m.finRelated <> invalid then m.finRelated.cards = invalid
     if m.video <> invalid then m.video.content = invalid
@@ -2790,7 +2789,9 @@ sub showFinished()
     hideAll()
     item = m.top.item
     art = pick(item.images, ["backdrop", "still"])
-    m.top.findNode("finArt").uri = imageUrl(art, 1280, 720)
+    if m.global <> invalid and m.global.looks <> invalid and m.global.looks.showBackdrops = false then art = ""
+    finBack = m.top.findNode("finBack")
+    if finBack <> invalid then finBack.art = imageUrl(art, 1344, 756)
     m.top.findNode("finTitle").text = item.title
     meta = []
     if item.year <> invalid then meta.push(item.year.toStr())
@@ -2875,6 +2876,8 @@ end sub
 sub onFinished(event as object)
     if event.getData() = "replay"
         m.finished.visible = false
+        finBack = m.top.findNode("finBack")
+        if finBack <> invalid and finBack.art <> "" then finBack.art = ""
         if m.finRow <> invalid then m.finRow.active = false
         if m.finStars <> invalid then m.finStars.active = false
         if m.finRelated <> invalid then m.finRelated.active = false

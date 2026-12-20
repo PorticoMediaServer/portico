@@ -39,9 +39,9 @@ const fact = (text: string) => text.split(' · ').map((part, index) => ({id: chi
 /** One whole window, on the layer the real player stands on (R10): the audio player's `Layer kind="audio"` with the glow
  * from its artwork, the video player's black `Layer kind="player"`. The gallery stands in for those hosts here; the frame
  * draws no backdrop of its own. */
-function Window({children, glow, video = false}: {children: ReactNode; glow?: ArtworkSource | null; video?: boolean}) {
+function Window({children, glow, video = false, page = false}: {children: ReactNode; glow?: ArtworkSource | null; video?: boolean; page?: boolean}) {
   const theme = useTheme(), window = useWindowDimensions();
-  return <Layer kind={video ? 'player' : 'audio'} art={glow as never} style={{flex: 0, height: window.height, marginHorizontal: -theme.gutter}}>{children}</Layer>;
+  return <Layer kind={page ? 'page' : video ? 'player' : 'audio'} art={glow as never} style={{flex: 0, height: window.height, marginHorizontal: -theme.gutter}}>{children}</Layer>;
 }
 
 /** A show's episodes as the watch page and the player's Episodes panel and band draw them (tablet-play 2a, tv-player p1 frame 3). */
@@ -226,7 +226,7 @@ function PlayerLiveCase({edge = false, guide = false}: {edge?: boolean; /** The 
  * backdrop. A phone draws its compact geometry. */
 function PlayerEndCase() {
   const {form} = useFrameMetrics(), related = ([['spirited-away', 'spiritedAway', 2001], ['alien', 'alien', 1979], ['blade-runner', 'bladeRunner', 1982], ['dune', 'dune', 2021], ['barbie', 'barbie', 2023], ['aliens', 'aliens', 1986]] as const);
-  return <Window video><PlayerEndCard title={p('insideOut')} year={2015} runtime={p('insideOutRuntime')} backdrop={asset('pool/movies/inside-out--bd.jpg')} compact={form === 'phone'}
+  return <Window page><PlayerEndCard title={p('insideOut')} year={2015} runtime={p('insideOutRuntime')} backdrop={asset('pool/movies/inside-out--bd.jpg')} compact={form === 'phone'}
     rating={{stars: 4, onRate: none}} onReplay={none} onClose={none}
     related={related.map(([id, name, year]) => ({id, title: p(name), year, poster: asset(`pool/movies/${id}.jpg`), onPress: none}))}/></Window>;
 }

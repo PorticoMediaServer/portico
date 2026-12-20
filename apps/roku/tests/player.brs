@@ -962,6 +962,67 @@ sub main()
     restoreCaptionMode()
     check("restoreCaptionMode preserves user * button caption change", m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
 
+    ' Finished screen ambient backdrop: layers media art via Backdrop.art when present, leaves empty when absent or backdrops disabled, and clears on replay/teardown
+    finNodes = {
+        finBack: {art: "stale"},
+        finTitle: {text: ""},
+        finMeta: {text: ""},
+        unStill: {uri: ""},
+        undoRun: {control: "stop"},
+        spin: {control: "stop"},
+        waitText: {text: ""},
+        waitTitle: {text: ""},
+        title: {text: ""},
+        code: {text: "", boundingRect: function() as object : return {width: 0, height: 0} : end function},
+        sub: {text: "", translation: [0, 0], width: 0}
+    }
+    m._finNodes = finNodes
+    m.sent = []
+    m.f = frames().player
+    m.global = {looks: {showBackdrops: true}, together: {phase: "idle"}}
+    m.finRow = {buttons: [], active: false}
+    m.finStars = {visible: true, active: false, stars: 0}
+    m.finRelated = {visible: true, active: false, cards: invalid}
+    m.finished = {visible: false}
+    m.wait = {visible: false}
+    m.controls = {visible: false}
+    m.prompt = {visible: false, active: false}
+    m.undo = {visible: false}
+    m.undoRow = {active: false}
+    m.upNext = {visible: false}
+    m.unRow = {active: false}
+    m.miniGuide = {visible: false, active: false}
+    m.confirm = {visible: false}
+    m.notice = {visible: false, active: false}
+    m.top = {
+        item: {id: "m1", kind: "movie", title: "Timecode AV1 1080p", images: {}},
+        startOver: false,
+        together: false,
+        findNode: function(id as string) as dynamic
+            if m._nodes.doesExist(id) then return m._nodes[id]
+            return invalid
+        end function,
+        _nodes: finNodes
+    }
+    showFinished()
+    check("showFinished without artwork leaves finBack.art empty so standard ambient backdrop shows", finNodes.finBack.art = "" and m.finished.visible = true and finNodes.finTitle.text = "Timecode AV1 1080p")
+
+    m.top.item = {id: "m2", kind: "movie", title: "Arrival", year: 2016, durationMs: 6960000, images: {backdrop: "/v1/images/arrival-bd"}}
+    showFinished()
+    check("showFinished with artwork sets finBack.art to 1344x756 imageUrl", finNodes.finBack.art = "/v1/images/arrival-bd?w=1344&h=756")
+
+    releasePlayerResources()
+    check("releasePlayerResources clears finBack.art", finNodes.finBack.art = "")
+
+    m.global.looks.showBackdrops = false
+    showFinished()
+    check("showFinished respects showBackdrops=false by clearing finBack.art", finNodes.finBack.art = "")
+
+    m.global.looks.showBackdrops = true
+    showFinished()
+    onFinished({getData: function() as string : return "replay" : end function})
+    check("onFinished(replay) clears finBack.art to free texture memory", finNodes.finBack.art = "")
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
 
@@ -996,7 +1057,8 @@ sub logApp(level as string, area as string, message as string)
 end sub
 
 function imageUrl(path as dynamic, w as integer, h as integer) as string
-    return ""
+    if path = invalid or path = "" then return ""
+    return path + "?w=" + w.toStr() + "&h=" + h.toStr()
 end function
 
 function UpTime(dummy as integer) as integer
