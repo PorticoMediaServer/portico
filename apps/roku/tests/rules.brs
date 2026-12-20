@@ -227,7 +227,7 @@ sub main()
         "3840x2160@30", "sdr,hdr10,hlg", "speaker:2", "0"
     ])
 
-    ' 4. 4K Roku + 7.1 AVR passthrough + DV (without DV8 probe): DV5 only (not inferred DV8 from Hdr10), no H264 DV9,
+    ' 4. 4K Roku + 7.1 AVR passthrough + DV + HDR10 + HEVC 10-bit: DV [5,8] declared, no H264 DV9,
     '    container-accurate transports (no opus/dts in mp4, no vp9 in hls_fmp4, no raw ts/m2ts)
     devAvr = mockDeviceInfo({
         videoMode: "2160p60b10",
@@ -249,12 +249,13 @@ sub main()
             if ct = "ts" or ct = "m2ts" then hasTsContainer = true
         end for
     end for
-    same("deviceProfile 4K AVR passthrough, honest DV5, and container-accurate transports", [
+    same("deviceProfile 4K AVR passthrough, DV5+8, and container-accurate transports", [
         pAvr.display.dynamicRanges.join(","),
         pAvr.audioOutput.route + ":" + pAvr.audioOutput.maxChannels.toStr(),
         pAvr.engines.native.audioPassthrough.count().toStr(),
         formatJson(pAvr.engines.native.video[0].dolbyVisionProfiles),
         formatJson(pAvr.engines.native.video[1].dolbyVisionProfiles),
+        pAvr.engines.native.video[2].maxWidth.toStr(),
         mp4T.containers.join(",") + "|" + mp4T.video.join(",") + "|" + mp4T.audio.join(","),
         mkvT.containers.join(",") + "|" + mkvT.video.join(","),
         fmp4T.transport + "|" + fmp4T.video.join(","),
@@ -264,30 +265,31 @@ sub main()
         "hdmi:8",
         "3",
         "[]",
-        "[5]",
+        "[5,8]",
+        "1920",
         "mp4,m4v,mov|h264,hevc,av1|aac,mp3,ac3,eac3,alac,flac,pcm",
         "mkv|h264,hevc,vp9,av1",
         "hls_fmp4|h264,hevc,av1",
         false
     ])
 
-    ' 5. Explicit DV8 flag grants [5,8] and empty GetVideoMode falls back to GetDisplaySize()
-    devDv8 = mockDeviceInfo({
+    ' 5. DV without HDR10 stays [5] unless DolbyVisionProfile8 is explicit; empty GetVideoMode falls back to GetDisplaySize()
+    devDv5Only = mockDeviceInfo({
         videoMode: "",
         displaySize: {w: 1280, h: 720},
-        props: {DolbyVision: true, DolbyVisionProfile8: true},
+        props: {DolbyVision: true},
         audioChannel: "5.1 surround",
         videos: {"mpeg4 avc|high|4.1": true, "hevc|main 10|4.1": true},
         audios: {"aac|2|0": true, "eac3|8|1": true}
     })
-    pDv8 = deviceProfile(devDv8)
-    same("deviceProfile explicit DV8, 5.1 clamp, and GetDisplaySize fallback", [
-        pDv8.display.width.toStr() + "x" + pDv8.display.height.toStr(),
-        formatJson(pDv8.engines.native.video[1].dolbyVisionProfiles),
-        pDv8.audioOutput.maxChannels.toStr(),
-        pDv8.engines.native.audioPassthrough[0].maxChannels.toStr()
+    pDv5Only = deviceProfile(devDv5Only)
+    same("deviceProfile DV without HDR10 stays [5], 5.1 clamp, and GetDisplaySize fallback", [
+        pDv5Only.display.width.toStr() + "x" + pDv5Only.display.height.toStr(),
+        formatJson(pDv5Only.engines.native.video[1].dolbyVisionProfiles),
+        pDv5Only.audioOutput.maxChannels.toStr(),
+        pDv5Only.engines.native.audioPassthrough[0].maxChannels.toStr()
     ], [
-        "1280x720", "[5,8]", "6", "6"
+        "1280x720", "[5]", "6", "6"
     ])
     ' Playback info says what client-core's playbackInfoRows says for the same facts (it writes 8.0 Mbps; Roku keeps its quality list's 8 Mbps)
     info = playbackInfoRows({decision: {video: {action: "transcode", reasons: ["video_codec_unsupported"], to: "h264"}, audio: {action: "copy"}}, source: {container: "mkv", videoCodec: "hevc", audioCodec: "eac3", width: 3840, height: 2160}, bitrate: "8 Mbps", chosenQuality: "1080p"})

@@ -36,8 +36,10 @@ sub init()
     m.launchSignalled = false
     m.launchDialogOpen = false
     m.sheet.observeField("dismissed", "onSheetClosed")
+    ' Restore system caption mode if an earlier playback session exited via Home while overridden.
+    restoreOrphanCaptionMode()
     ' each library's name by id, for the words over a title's menu (kit/CardMenu.brs)
-    m.global.addFields({libraryNames: {}, serverCaps: {loaded: false, list: []}, capsState: {published: false, digest: ""}})
+    m.global.addFields({libraryNames: {}, serverCaps: {loaded: false, list: []}, capsState: {published: false, rejected: false, digest: ""}})
     m.lastCapsHash = ""
     m.capsRetryCount = 0
     m.capsInFlight = false
@@ -987,9 +989,25 @@ function capsBackoffSeconds(attempt as integer) as integer
     return delays[idx]
 end function
 
-sub setSceneCapsState(digest as string, published as boolean)
+sub restoreOrphanCaptionMode()
+    saved = storeRead("captionRestore")
+    if saved = "" then return
+    info = createObject("roDeviceInfo")
+    curMode = ""
+    if info <> invalid
+        cm = info.getCaptionsMode()
+        if cm <> invalid and getInterface(cm, "ifString") <> invalid then curMode = cm
+    end if
+    if curMode = "" or curMode = "On"
+        v = createObject("roSGNode", "Video")
+        if v <> invalid then v.globalCaptionMode = saved
+    end if
+    storeWrite({captionRestore: ""})
+end sub
+
+sub setSceneCapsState(digest as string, published as boolean, rejected = false as boolean)
     if m.global = invalid then return
-    val = {published: published, digest: digest}
+    val = {published: published, rejected: rejected, digest: digest}
     if type(m.global) = "roSGNode" or type(m.global) = "Node"
         if m.global.hasField("capsState") then m.global.capsState = val
     else
@@ -1001,12 +1019,12 @@ end sub
 ' requests and retrying transient failures with bounded exponential backoff.
 sub publishCapabilities(force = false as boolean)
     if m.entered <> true then return
-    doc = deviceProfile()
-    digest = formatJson(doc)
     if m.capsInFlight = true
         m.capsDirty = true
         return
     end if
+    doc = deviceProfile()
+    digest = formatJson(doc)
     if not force and m.lastCapsHash <> invalid and m.lastCapsHash <> "" and m.lastCapsHash = digest then return
     if m.top <> invalid
         capsRetry = m.top.findNode("capsRetryTimer")
@@ -1036,7 +1054,7 @@ sub onCapabilitiesSent(event as object)
         if ctx <> invalid and ctx.digest <> invalid then digest = ctx.digest
         m.lastCapsHash = digest
         m.capsRetryCount = 0
-        setSceneCapsState(digest, true)
+        setSceneCapsState(digest, true, false)
         if m.capsDirty = true
             m.capsDirty = false
             publishCapabilities(false)
@@ -1046,8 +1064,11 @@ sub onCapabilitiesSent(event as object)
     status = 0
     if result <> invalid and result.status <> invalid then status = result.status
     logApp("warn", "capabilities", "publish failed: HTTP " + status.toStr())
-    ' Do not spin on schema rejection (400/422); retry transient/network/5xx errors with bounded backoff.
-    if status = 400 or status = 422 then return
+    ' Do not spin on schema rejection (400/422); cache rejection for this digest so pre-play skips re-PUT.
+    if status = 400 or status = 422
+        if ctx <> invalid and ctx.digest <> invalid then setSceneCapsState(ctx.digest, false, true)
+        return
+    end if
     if m.capsRetryCount = invalid then m.capsRetryCount = 0
     if m.capsRetryCount >= 5 then return
     m.capsRetryCount = m.capsRetryCount + 1

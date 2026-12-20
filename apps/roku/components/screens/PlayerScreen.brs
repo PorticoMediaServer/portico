@@ -1085,22 +1085,28 @@ sub capturePriorCaptionMode()
 end sub
 
 ' Temporarily enables globalCaptionMode = "On" ONLY when the viewer explicitly selects a subtitle
-' or caption track inside Portico, saving the prior mode to restore on Off or player exit (D11).
+' or caption track inside Portico, saving the prior mode in registry so a Home-button exit can
+' still restore it on next launch (D11).
 sub enableCaptionMode()
     if m.video = invalid then return
     capturePriorCaptionMode()
     if m.priorCaptionMode <> "On"
         m.video.globalCaptionMode = "On"
         m.captionModeOverridden = true
+        storeWrite({captionRestore: m.priorCaptionMode})
     end if
 end sub
 
 sub restoreCaptionMode()
     if m.captionModeOverridden <> true then return
     if m.video <> invalid and m.priorCaptionMode <> invalid and m.priorCaptionMode <> ""
-        m.video.globalCaptionMode = m.priorCaptionMode
+        ' Only restore if the user has not changed captions via the * button during playback.
+        if deviceCaptionMode() = "On"
+            m.video.globalCaptionMode = m.priorCaptionMode
+        end if
     end if
     m.captionModeOverridden = false
+    storeWrite({captionRestore: ""})
 end sub
 
 ' Select or clear the subtitle track for this playback. Only explicit in-app choices (chosenHere=true)
@@ -1125,9 +1131,9 @@ function globalCapsState() as dynamic
     return m.global.capsState
 end function
 
-sub setGlobalCapsState(digest as string, published as boolean)
+sub setGlobalCapsState(digest as string, published as boolean, rejected = false as boolean)
     if m.global = invalid then return
-    val = {published: published, digest: digest}
+    val = {published: published, rejected: rejected, digest: digest}
     if type(m.global) = "roSGNode" or type(m.global) = "Node"
         if m.global.hasField("capsState") then m.global.capsState = val
     else
@@ -1143,7 +1149,7 @@ function ensureCapabilitiesBeforePlay(isLive as boolean) as boolean
     if state = invalid then return false
     doc = deviceProfile()
     digest = capabilitiesDigest(doc)
-    if state.published = true and state.digest = digest
+    if (state.published = true or state.rejected = true) and state.digest = digest
         m.capsSyncedThisStart = true
         return false
     end if
@@ -1158,9 +1164,12 @@ sub onPrePlayCaps(event as object)
     if ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("caps") then return
     result = event.getData()
     if result <> invalid and result.ok = true and ctx <> invalid and ctx.digest <> invalid
-        setGlobalCapsState(ctx.digest, true)
+        setGlobalCapsState(ctx.digest, true, false)
     else if result <> invalid
         logApp("warn", "capabilities", "pre-play capability publish failed: HTTP " + result.status.toStr())
+        if (result.status = 400 or result.status = 422) and ctx <> invalid and ctx.digest <> invalid
+            setGlobalCapsState(ctx.digest, false, true)
+        end if
     end if
     if ctx <> invalid and ctx.isLive = true
         startLive()
@@ -1193,6 +1202,7 @@ sub onSession(event as object)
     end if
     m.session = result.data
     m.startKey = invalid
+    m.escalatedNetwork = false
     m.playedMs = 0
     m.clock.mark()
     load(m.session.presentation)
@@ -1209,9 +1219,15 @@ function streamFormat(p as object) as string
     if p.url <> invalid and getInterface(p.url, "ifString") <> invalid then url = lcase(p.url)
     if instr(1, url, ".m3u8") > 0 then return "hls"
     if instr(1, url, ".mpd") > 0 then return "dash"
-    if p.mode <> "direct" then return "hls"
     container = ""
     if p.container <> invalid and getInterface(p.container, "ifString") <> invalid then container = lcase(p.container)
+    if p.mode = "live"
+        if container = "mkv" or container = "matroska" or container = "webm" then return "mkv"
+        if container = "mp4" or container = "m4v" or container = "mov" then return "mp4"
+        if container = "dash" or container = "mpd" then return "dash"
+        return "hls"
+    end if
+    if p.mode <> "direct" then return "hls"
     if container = "mkv" or container = "matroska" or container = "webm" then return "mkv"
     if container = "hls" or container = "m3u8" or container = "mpegts" or container = "ts" or container = "m2ts" then return "hls"
     if container = "dash" or container = "mpd" then return "dash"
@@ -1280,6 +1296,11 @@ function classifyVideoError(errorCode as dynamic, errorMsg as dynamic, errorInfo
                 end if
             end if
         end for
+        ' Roku puts the HTTP status code in errorInfo.errcode when category = "http".
+        if httpStatus = 0 and cat = "http" and subcode <> ""
+            parsed = int(val(subcode))
+            if parsed >= 100 and parsed < 600 then httpStatus = parsed
+        end if
     end if
 
     parts = []
@@ -1300,38 +1321,40 @@ function classifyVideoError(errorCode as dynamic, errorMsg as dynamic, errorInfo
     isHttpOrNetText = (instr(1, hay, "timeout") > 0 or instr(1, hay, "timed out") > 0 or instr(1, hay, "connection") > 0 or instr(1, hay, "network") > 0 or instr(1, hay, "unreachable") > 0 or instr(1, hay, "socket") > 0 or instr(1, hay, "dns") > 0 or instr(1, hay, "http 404") > 0 or instr(1, hay, "http 503") > 0 or instr(1, hay, "http 502") > 0 or instr(1, hay, "http 504") > 0 or instr(1, hay, "http 500") > 0 or instr(1, hay, "http 408") > 0 or instr(1, hay, "http 429") > 0)
 
     if cat = "http" or cat = "network" or ec = -1 or ec = -2 or httpStatus >= 400
-        return {kind: "network", code: "network_error", reportToServer: false, detail: detail}
+        return {kind: "network", code: "network_error", reportToServer: false, httpStatus: httpStatus, detail: detail}
     end if
     if ec = -4
         if isHttpOrNetText
-            return {kind: "network", code: "network_error", reportToServer: false, detail: detail}
+            return {kind: "network", code: "network_error", reportToServer: false, httpStatus: httpStatus, detail: detail}
         end if
-        return {kind: "manifest", code: "manifest_incompatible", reportToServer: true, detail: detail}
+        return {kind: "manifest", code: "manifest_incompatible", reportToServer: true, httpStatus: httpStatus, detail: detail}
     end if
     if ec = -5 or cat = "mediaerror"
         if instr(1, hay, "audio") > 0 and (instr(1, hay, "decode") > 0 or instr(1, hay, "codec") > 0 or instr(1, hay, "unsupported") > 0) and instr(1, hay, "video") = 0
-            return {kind: "media", code: "audio_decode_error", reportToServer: true, detail: detail}
+            return {kind: "media", code: "audio_decode_error", reportToServer: true, httpStatus: httpStatus, detail: detail}
         end if
         if instr(1, hay, "manifest") > 0 or instr(1, hay, "playlist") > 0 or instr(1, hay, "m3u8") > 0
-            return {kind: "manifest", code: "manifest_incompatible", reportToServer: true, detail: detail}
+            return {kind: "manifest", code: "manifest_incompatible", reportToServer: true, httpStatus: httpStatus, detail: detail}
         end if
         if not hasPlayed
-            return {kind: "media", code: "source_not_supported", reportToServer: true, detail: detail}
+            return {kind: "media", code: "source_not_supported", reportToServer: true, httpStatus: httpStatus, detail: detail}
         end if
-        return {kind: "media", code: "decode_error", reportToServer: true, detail: detail}
+        return {kind: "media", code: "decode_error", reportToServer: true, httpStatus: httpStatus, detail: detail}
     end if
     if ec = -6 or cat = "drm"
-        return {kind: "drm", code: "source_not_supported", reportToServer: true, detail: detail}
+        return {kind: "drm", code: "source_not_supported", reportToServer: true, httpStatus: httpStatus, detail: detail}
     end if
     if isHttpOrNetText
-        return {kind: "network", code: "network_error", reportToServer: false, detail: detail}
+        return {kind: "network", code: "network_error", reportToServer: false, httpStatus: httpStatus, detail: detail}
     end if
-    return {kind: "engine", code: "engine_error", reportToServer: true, detail: detail}
+    return {kind: "engine", code: "engine_error", reportToServer: true, httpStatus: httpStatus, detail: detail}
 end function
 
 ' A stream the server is still making can answer "not there yet" for a moment, and Roku's player
 ' gives up at once. Classify the Video node error BEFORE stopping playback so transient network/HTTP
 ' errors retry in place with backoff while true media/decode/manifest failures escalate to the server.
+' If HTTP/network retries are exhausted (or persistent non-408/429 4xx repeats), escalate once to the
+' server with network_error so the server can supply a fallback stream instead of dead-ending.
 sub again(prematureFinish = false as boolean)
     if m.session = invalid or m.ended then return
     errCode = 0
@@ -1343,13 +1366,18 @@ sub again(prematureFinish = false as boolean)
         errInfo = m.video.errorInfo
     end if
     classified = classifyVideoError(errCode, errMsg, errInfo, m.hasPlayed = true, prematureFinish)
-    if m.tries >= 6
+    persistent4xx = (classified.kind = "network" and classified.httpStatus >= 400 and classified.httpStatus < 500 and classified.httpStatus <> 408 and classified.httpStatus <> 429)
+    shouldEscalateNet = (classified.kind = "network" and m.escalatedNetwork <> true and ((persistent4xx and m.tries >= 2) or m.tries >= 6))
+    if shouldEscalateNet
+        classified.reportToServer = true
+        m.escalatedNetwork = true
+    else if m.tries >= 6
         if m.live = true then fail("This channel could not be played on this TV.") else fail("This title could not be played on this TV.")
         return
     end if
     m.tries = m.tries + 1
     m.video.control = "stop"
-    if classified.kind = "network" then busy("Reconnecting…") else busy("Getting ready…")
+    if classified.kind = "network" and not shouldEscalateNet then busy("Reconnecting…") else busy("Getting ready…")
     api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: true, failure: classified})
 end sub
 
@@ -1503,6 +1531,7 @@ sub onRecheck(event as object)
     if handleSessionLease(result, false) then return
     if result.ok and result.data <> invalid and result.data.presentation <> invalid and result.data.presentation.generation <> m.presentation.generation
         m.session = result.data
+        m.escalatedNetwork = false
         p = m.session.presentation
         if m.live <> true then p.startPositionMs = int(m.last * 1000)
         load(p)
@@ -1536,22 +1565,27 @@ sub onFailureAnswer(event as object)
         m.session = result.data
         m.presentation = nextP
         if replaced
-            reload()          ' a replacement stream (VOD or live fallback): play it now
+            m.escalatedNetwork = false
+            reload(false)     ' a replacement stream (VOD or live fallback): play it fresh
             return
         end if
+    end if
+    if m.tries >= 6
+        if m.live = true then fail("This channel could not be played on this TV.") else fail("This title could not be played on this TV.")
+        return
     end if
     m.retry.duration = retryBackoffSeconds(m.tries)
     m.retry.control = "start"
 end sub
 
-sub reload()
+sub reload(keepPlayed = true as boolean)
     if m.session = invalid or m.ended then return
     p = m.presentation
     if m.live <> true then p.startPositionMs = int(m.last * 1000)
-    load(p)
+    load(p, false, keepPlayed)
 end sub
 
-sub load(p as object, chosenSubtitle = false as boolean)
+sub load(p as object, chosenSubtitle = false as boolean, keepPlayed = false as boolean)
     content = createObject("roSGNode", "ContentNode")
     content.url = m.global.origin + p.url
     content.streamFormat = streamFormat(p)
@@ -1578,7 +1612,7 @@ sub load(p as object, chosenSubtitle = false as boolean)
         makeButtons(false, false)
     end if
     m.loading = true        ' until the picture runs, a wait is "Getting ready", not "Catching up"
-    m.hasPlayed = false
+    if not keepPlayed then m.hasPlayed = false
     m.video.content = content
     m.video.control = "play"
     drawSubtitle(p, chosenSubtitle)
