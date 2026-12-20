@@ -18,9 +18,8 @@ export type {CapabilityDocument};
  *
  * - It draws text subtitles only: the app draws the server's plain cue document itself, whatever
  *   the system's player could draw on its own.
- * - It switches between embedded audio tracks inside direct-played original files (verified by
- *   audio-ordinal and stream metadata on Android Media3, with server re-plan fallback on mismatch)
- *   as well as named tracks of a stream.
+ * - It does not switch between the audio tracks inside an original file: the app switches between
+ *   the named tracks of a stream, and asks the server for the title again for anything else.
  * - Android: a codec the system has only a software decoder for is held to what software keeps
  *   up with on this class of device, or left out where it does not keep up at all.
  */

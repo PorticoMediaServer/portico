@@ -43,12 +43,12 @@ Constants (never change while the app runs):
 | --- | --- | --- |
 | `engine` | `'native' \| 'mpv'` | Which engine this module is. |
 | `available` | boolean | The engine is built in and can start. |
-| `features.pictureInPicture` | boolean | It can float its picture. mpv: false; native: true on iPhone and iPad, false on tvOS. |
+| `features.pictureInPicture` | boolean | It can float its picture. mpv: false. |
 | `features.airPlayVideo` | boolean | It can send video to an AirPlay receiver. mpv: false; native: true on iPhone and iPad. |
 | `features.liveChannels` | boolean | It plays channels (`timelineOriginMs`). mpv: the module's `liveChannels` switch (off until played on a device; see §10). |
 | `features.musicSessions` | boolean | It plays the listening owner's music and audiobooks. mpv: false. |
-| `features.audioTrackSwitching` | boolean | It switches a file's audio track itself (`audioTrack`). native (Apple AVPlayer): true; mpv: true. |
-| `features.subtitleRendering` | string[] | Subtitle kinds it draws itself: `text`, `ass`, `pgs`, `vobsub`, `dvb`. native (Apple): `['text', 'ass', 'pgs', 'vobsub', 'dvb']`. |
+| `features.audioTrackSwitching` | boolean | It switches a file's audio track itself (`audioTrack`). native: false; mpv: true. |
+| `features.subtitleRendering` | string[] | Subtitle kinds it draws itself: `text`, `ass`, `pgs`, `vobsub`, `dvb`. native: `['text']`. |
 | `features.chapters` | boolean | Its `mediaInfo` fact carries the file's chapters. native: false; mpv: true. |
 
 The player hides Picture in Picture and AirPlay while an engine without them is active, and
@@ -176,8 +176,7 @@ While a kept position is being restored only `error` facts are sent. JavaScript 
 | `error` | The media cannot continue. `paused` is true. The Android native engine also sends it, with `engineCode: 'source_not_supported'`, when a seek lands at the start of a streamed file that has no index to seek by: the server then delivers the title another way at the position asked for. | `networkError`, `deliveryError` (booleans), `httpStatus` (0 or 400-599), `hasPlayed` (a frame was shown or time advanced), `uncertain` (the cause is not the media: an interruption, an output that would not start), `engineCode` (`''`, `decode_error` or `source_not_supported`; empty when it is a network or delivery error), `errorDetail` (a short technical string) |
 | `subtitleStatus` | The subtitle command was taken up or could not be. `error` is empty on success. | |
 | `externalPlayback` (Apple) | AirPlay video started or ended. JavaScript burns in the captions it draws while it is active (SUP-007). | `active` (boolean) |
-| `systemPaused` | The system paused a video the app wanted playing (backgrounding, interruption, or external control). JavaScript sets its intent to paused. | `reason` (mpv: `'background'`) |
-| `systemResumed` | The system resumed a video the app had paused (interruption ended with ShouldResume, or external PiP/control play). | |
+| `systemPaused` | The system paused a video the app wanted playing (the app left the screen). JavaScript sets its intent to paused. | `reason` (mpv: `'background'`) |
 | `audioMapped`, `audioObserved`, `audioApplied`, `audioFailed`, `audioUnavailable` | Section 6. | |
 | `audioTrackApplied`, `audioTrackFailed` (mpv) | An `audioTrack` choice finished. | `audioTrackRevision`, `streamIndex` |
 | `mediaInfo` (mpv; native local audio) | When the current inventory changes. mpv also reports after `ready`. | mpv: `durationSeconds`; `chapters`: `{startSeconds, title}[]`; `video`: `{width, height, framesPerSecond, codec, dynamicRange (sdr, hdr10, hlg, dolby_vision), outputDynamicRange (sdr, hdr), hardwareDecoding}`; `audioTracks`, `subtitleTracks`: `{streamIndex, language, title, codec, channels, selected, external, default, forced}[]`. Native local audio: `audioTrackCatalogRevision`, `audioTracks: {id, selected, language?, title?, codec?, channels?}[]`. Local audio can include the optional proven `sourceTrackIdentity` described in section 6. |
@@ -313,9 +312,9 @@ does not apply baked `offsetUs` again. Rich originals and Android/mpv retain the
 
 Two ways to draw a track:
 
-1. **The cue document** (`documentUrl`): the server's plain-text cues as WebVTT or JSON. The engine fetches
+1. **The cue document** (`documentUrl`): the server's plain-text cues as JSON. The engine fetches
    it and the app draws the line over the picture, inside the picture area: white on a 70 % black
-   box, 5 % of the picture's height (12 to 44 points, times `style.scale` and the viewer's system
+   box, 3.5 % of the picture's width (12 to 40 points, times `style.scale` and the viewer's system
    caption size), bottom centred, or at the top for a cue marked `top`, italic for a cue marked
    `italic`. For a downloaded title (a `file:` source) the address is instead a WebVTT file
    (`.vtt`) inside the app's Downloads folder, checked like the source: the engine reads it once
@@ -326,9 +325,10 @@ Two ways to draw a track:
    address does not belong to this playback session.` The document is re-checked every 25 seconds
    with its ETag and blanked after 40 seconds without a good answer. A subtitle file or font is
    accepted from any host over `http` or `https` under the same origin and grant rule (the media
-   source itself stays restricted, and redirects stay refused). Inline text tracks on Apple and
-   Android are always drawn from the cue document via the app overlay; on Apple, embedded text tracks
-   are handed off to AVPlayer with `AVTextStyleRule` only while Picture in Picture is active.
+   source itself stays restricted, and redirects stay refused). On Android, plain text that also
+   has a cue document is always drawn from the cue document. Native also lets the system
+   draw an embedded text track when it can match one by `manifestName` or by language and title.
+   Both engines implement this. It is the only way the native engine draws subtitles.
 2. **The engine draws the track itself** (`render`; engines whose `features.subtitleRendering`
    lists the `kind`). The engine first looks for the track inside the media (`embedded`: by
    stream index, else by position among the file's own subtitle tracks, else by language and

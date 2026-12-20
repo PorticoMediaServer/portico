@@ -2,7 +2,6 @@
 #import "PorticoLocalSubtitle.h"
 #import "PorticoServerTrust.h"
 #import <Foundation/Foundation.h>
-#import <CoreMedia/CoreMedia.h>
 #import <MediaAccessibility/MediaAccessibility.h>
 #import <CoreText/CoreText.h>
 
@@ -64,49 +63,10 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  NSString *_etag,*_responseEtag;BOOL _notModified;BOOL _vtt;
  // A download's subtitle file on this device: read once, never re-checked with a server.
  BOOL _local;NSInteger _localEpoch,_selectionEpoch;
- // D8: inline text always renders via Portico's overlay; AVPlayer native captions + AVTextStyleRule
- // are engaged only while Picture in Picture is starting or active.
- BOOL _pipActive; NSDictionary *_style;
-}
-+ (CGFloat)scaleForStyle:(NSDictionary *)style {
- NSDictionary *scales=@{@"small":@0.8,@"medium":@1,@"large":@1.25,@"extra-large":@1.55};
- NSString *sizeKey=[style[@"size"] isKindOfClass:NSString.class]?style[@"size"]:nil;
- NSNumber *named=sizeKey?scales[sizeKey]:nil;
- CGFloat scale=named?[named doubleValue]:([style[@"scale"] isKindOfClass:NSNumber.class]?[style[@"scale"] doubleValue]:1);
- if(!isfinite(scale)||scale<0.5||scale>3)scale=1;
- return scale;
-}
-+ (NSArray<AVTextStyleRule *> *)textStyleRulesForStyle:(NSDictionary *)style {
- if([style[@"useSystemCaptionStyle"] isEqual:@YES])return @[];
- CGFloat scale=[self scaleForStyle:style];
- CGFloat fontPct=MAX(2.5,MIN(10.0,5.0*scale));
- NSDictionary *colors=@{
-  @"white":@[@1.0,@1.0,@1.0,@1.0],
-  @"yellow":@[@1.0,@1.0,@1.0,@0.0],
-  @"cyan":@[@1.0,@0.0,@1.0,@1.0],
-  @"green":@[@1.0,@0.0,@1.0,@0.0],
-  @"pink":@[@1.0,@1.0,@0.5,@0.75],
- };
- NSString *colorKey=[style[@"color"] isKindOfClass:NSString.class]?style[@"color"]:@"white";
- NSArray<NSNumber *> *fg=colors[colorKey]?:colors[@"white"];
- NSString *background=[style[@"background"] isKindOfClass:NSString.class]?style[@"background"]:@"translucent";
- NSArray<NSNumber *> *bg=[background isEqual:@"opaque"]?@[@1.0,@0.0,@0.0,@0.0]:([@[@"none",@"outline",@"shadow"] containsObject:background]?@[@0.0,@0.0,@0.0,@0.0]:@[@0.7,@0.0,@0.0,@0.0]);
- NSString *edge=[background isEqual:@"outline"]?(__bridge NSString *)kCMTextMarkupCharacterEdgeStyle_Uniform:([background isEqual:@"shadow"]?(__bridge NSString *)kCMTextMarkupCharacterEdgeStyle_DropShadow:(__bridge NSString *)kCMTextMarkupCharacterEdgeStyle_None);
- NSString *family=[style[@"font"] isKindOfClass:NSString.class]?style[@"font"]:@"default";
- NSString *genericFont=[family isEqual:@"serif"]?(__bridge NSString *)kCMTextMarkupGenericFontName_Serif:([family isEqual:@"mono"]?(__bridge NSString *)kCMTextMarkupGenericFontName_Monospace:(__bridge NSString *)kCMTextMarkupGenericFontName_ProportionalSansSerif);
- NSDictionary *attrs=@{
-  (__bridge NSString *)kCMTextMarkupAttribute_BaseFontSizePercentageRelativeToVideoHeight:@(fontPct),
-  (__bridge NSString *)kCMTextMarkupAttribute_ForegroundColorARGB:fg,
-  (__bridge NSString *)kCMTextMarkupAttribute_CharacterBackgroundColorARGB:bg,
-  (__bridge NSString *)kCMTextMarkupAttribute_BackgroundColorARGB:@[@0.0,@0.0,@0.0,@0.0],
-  (__bridge NSString *)kCMTextMarkupAttribute_CharacterEdgeStyle:edge,
-  (__bridge NSString *)kCMTextMarkupAttribute_GenericFontFamilyName:genericFont,
- };
- AVTextStyleRule *rule=[[AVTextStyleRule alloc]initWithTextMarkupAttributes:attrs];
- return rule?@[rule]:@[];
 }
 + (void)applyCaptionAppearanceToLabel:(UILabel *)label baseSize:(CGFloat)base style:(NSDictionary *)style italic:(BOOL)italic {
- CGFloat scale=[self scaleForStyle:style];
+ NSDictionary *scales=@{@"small":@0.8,@"medium":@1,@"large":@1.3,@"extra-large":@1.6};
+ CGFloat scale=[style[@"scale"] isKindOfClass:NSNumber.class]?[style[@"scale"] doubleValue]:[scales[style[@"size"]?:@"medium"] doubleValue];if(!isfinite(scale)||scale<0.5||scale>3)scale=1;
  BOOL system=[style[@"useSystemCaptionStyle"] isEqual:@YES];MACaptionAppearanceBehavior behavior=kMACaptionAppearanceBehaviorUseContentIfAvailable;
  CGFloat relative=system?MACaptionAppearanceGetRelativeCharacterSize(kMACaptionAppearanceDomainUser,&behavior):1;
  if(!isfinite(relative)||relative<=0)relative=1;CGFloat size=base*scale*MAX(.5,MIN(3,relative));
@@ -165,10 +125,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
 - (void)status:(NSString *)error{if(self.onStatus)self.onStatus(error?:@"");}
 - (void)resetNativeSelection {
  _selectionEpoch++;
- if(_item){
-  _item.textStyleRules=nil;
-  if(_nativeSelected){AVMediaSelectionGroup *group=[_item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];if(group)[_item selectMediaOption:nil inMediaSelectionGroup:group];}
- }
+ if(_nativeSelected&&_item){AVMediaSelectionGroup *group=[_item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];if(group)[_item selectMediaOption:nil inMediaSelectionGroup:group];}
  _legibleRequested=NO;_nativeSelected=NO;
 }
 - (void)invalidate {
@@ -177,47 +134,18 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  _command=nil;_item=nil;_cues=nil;_prefixEnds=nil;_bytes=nil;_url=nil;_etag=nil;_responseEtag=nil;_notModified=NO;_revision=0;_offset=0;_authorizedUntil=0;_lastRequest=0;_legibleRequested=NO;_nativeSelected=NO;_nativeName=nil;_nativeLanguage=nil;_nativeTitle=nil;
  [self setText:@""];
 }
-- (void)setPictureInPictureActive:(BOOL)active style:(NSDictionary *)style {
- if(style)_style=[style copy];
- if(_pipActive==active){
-  if(_pipActive&&_item&&_nativeSelected)_item.textStyleRules=[PorticoSubtitleSelection textStyleRulesForStyle:_style];
-  return;
- }
- _pipActive=active;
- _legibleRequested=NO;
- if(!active&&_item){
-  _item.textStyleRules=nil;
-  AVMediaSelectionGroup *group=[_item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
-  if(group)[_item selectMediaOption:nil inMediaSelectionGroup:group];
-  _nativeSelected=NO;
-  [self tick:_time];
- }
- [self syncNativeLegibleSelection:_item];
-}
-- (void)syncNativeLegibleSelection:(AVPlayerItem *)item {
+- (void)disableEmbedded:(AVPlayerItem *)item {
  if(!item||_legibleRequested)return;_legibleRequested=YES;NSInteger epoch=++_selectionEpoch;__weak PorticoSubtitleSelection *weakSelf=self;
  [item.asset loadValuesAsynchronouslyForKeys:@[@"availableMediaCharacteristicsWithMediaSelectionOptions"] completionHandler:^{dispatch_async(dispatch_get_main_queue(),^{
   PorticoSubtitleSelection *self=weakSelf;if(!self||self->_item!=item||self->_selectionEpoch!=epoch)return;
-  AVMediaSelectionGroup *group=[item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];if(!group)return;
-  AVMediaSelectionOption *selected=nil;
-  // D8: inline playback always draws captions through Portico's overlay; hand off to AVPlayer
-  // with AVTextStyleRule only while Picture in Picture is active.
-  if(self->_pipActive&&(self->_nativeName.length||self->_nativeLanguage.length)){
-   for(AVMediaSelectionOption *option in group.options){if(self->_nativeName.length&&[option.displayName isEqual:self->_nativeName]){selected=option;break;}}
-   if(!selected&&self->_nativeLanguage.length)selected=[PorticoSubtitleSelection option:group.options language:self->_nativeLanguage title:self->_nativeTitle];
-  }
-  item.textStyleRules=selected?[PorticoSubtitleSelection textStyleRulesForStyle:self->_style]:nil;
-  [item selectMediaOption:selected inMediaSelectionGroup:group];
-  self->_nativeSelected=selected!=nil;
-  [self tick:self->_time];
+  AVMediaSelectionGroup *group=[item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];if(group){AVMediaSelectionOption *selected=nil;for(AVMediaSelectionOption *option in group.options){if(self->_nativeName.length&&[option.displayName isEqual:self->_nativeName]){selected=option;break;}}if(!selected&&self->_nativeLanguage.length)selected=[PorticoSubtitleSelection option:group.options language:self->_nativeLanguage title:self->_nativeTitle];[item selectMediaOption:selected inMediaSelectionGroup:group];self->_nativeSelected=selected!=nil;[self tick:self->_time];}
  });}];
 }
 - (void)apply:(NSDictionary *)command item:(AVPlayerItem *)item source:(NSString *)source {
  if(![command isKindOfClass:NSDictionary.class]||![command[@"mode"] isEqual:@"track"]){
   if(_command||_cues||_item!=item){[self invalidate];_item=item;}
-  [self syncNativeLegibleSelection:item];[self setText:@""];return;
+  [self disableEmbedded:item];[self setText:@""];return;
  }
- if([command[@"style"] isKindOfClass:NSDictionary.class])_style=[command[@"style"] copy];
  int64_t offset=0;
  if(!PositiveInteger(command[@"revision"])||!PositiveInteger(command[@"resourceRevision"])||!DecimalUS(command[@"offsetUs"],600000000,YES,&offset)||![command[@"documentUrl"] isKindOfClass:NSString.class]||![command[@"resourceId"] isKindOfClass:NSString.class]){[self invalidate];[self status:@"subtitle_command_invalid"];return;}
  NSURL *url=[NSURL URLWithString:command[@"documentUrl"]],*media=[NSURL URLWithString:source];
@@ -231,7 +159,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
   if(_item==item&&_local&&[_command[@"binding"]isEqual:command[@"binding"]]&&[command[@"revision"]integerValue]<_revision)return;
   if(_item==item&&_local&&[_url isEqual:url]&&[_command[@"binding"] isEqual:command[@"binding"]]){_command=[command copy];_revision=[command[@"revision"] integerValue];_offset=offset;[self tick:_time];return;}
   [self invalidate];_item=item;_url=url;_local=YES;_command=[command copy];_revision=[command[@"revision"] integerValue];_offset=offset;
-  [self syncNativeLegibleSelection:item];[self readLocal:url source:source];return;
+  [self disableEmbedded:item];[self readLocal:url source:source];return;
  }
  NSArray *mediaParts=media.path.pathComponents;
  NSString *grant=mediaParts.count>=4?mediaParts[3]:@"";
@@ -260,7 +188,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  NSString *title=embedded&&[command[@"title"] isKindOfClass:NSString.class]&&[command[@"title"] length]<=256?command[@"title"]:nil;
  if(!(_nativeLanguage==language||[_nativeLanguage isEqual:language])||!(_nativeTitle==title||[_nativeTitle isEqual:title])){[self resetNativeSelection];_nativeLanguage=[language copy];_nativeTitle=[title copy];}
  _command=[command copy];_revision=[command[@"revision"] integerValue];_offset=offset;
- [self syncNativeLegibleSelection:item];
+ [self disableEmbedded:item];
  if(!_session){NSURLSessionConfiguration *configuration=NSURLSessionConfiguration.ephemeralSessionConfiguration;configuration.URLCache=nil;configuration.HTTPCookieStorage=nil;configuration.URLCredentialStorage=nil;configuration.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;configuration.timeoutIntervalForRequest=15;configuration.timeoutIntervalForResource=20;configuration.HTTPMaximumConnectionsPerHost=1;if(self.configureSession)self.configureSession(configuration);_session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:NSOperationQueue.mainQueue];}
  if(!_timer&&!self.manualTimer){__weak PorticoSubtitleSelection *weakSelf=self;_timer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer){[weakSelf timerTick];}];}
  if(!sameResource||refreshRequested)[self fetch];else [self tick:_time];

@@ -544,8 +544,7 @@ sub describe()
         m.rest.control = "start"
     end if
     if item.kind = "episode"
-        ' Option A hero parity: episode keeps its own title, compact S1 E2 code in meta (no eyebrow), progress,
-        ' and PR A logo/logoMeta; its show fills year, genres, content rating (never season count), synopsis, backdrop
+        ' an episode keeps its own eyebrow, title, progress, and PR A logo/logoMeta; its show fills meta, synopsis, backdrop
         model = heroFor(item)
         if full <> invalid
             show = heroFor(full)
@@ -553,8 +552,8 @@ sub describe()
             if show.logoMeta <> invalid then model.logoMeta = show.logoMeta
             model.year = show.year
             model.facts = show.facts
-            if model.tag = "" and full.contentRating <> invalid then model.tag = full.contentRating
-            if model.synopsis = "" then model.synopsis = show.synopsis
+            model.tag = show.tag
+            model.synopsis = show.synopsis
             model.art = show.art
         end if
     else

@@ -174,7 +174,7 @@ async function accountEntry(f: Awaited<ReturnType<typeof fixture>>, prepare: () 
     '../../../kit/controls': {Button: 'Button', Focusable: 'Focusable', TextField: 'Field'}, '../../../kit/artwork': {ProfilePicker: 'Picker'},
     '../../../tv/auth/code-retry': await screenModule(new URL('../src-next/tv/auth/code-retry.ts', import.meta.url), {react: {...React, default: React},
       '../../../../../packages/client-core/src/timer': await import('../../../packages/client-core/src/timer.ts')}),
-    '../../../tv/auth': {TVCodePresenter: 'Code', TVCredentialForm: 'Credentials'},
+    '../../../tv/auth': {TVCodePresenter: 'Code', TVFrontDoor: 'Front', TVCredentialForm: 'Credentials'},
     '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: approvedAccounts ?? {accountCredentials: () => ({synchronize: async () => {}, getSnapshot: () => ({}), subscribe: () => () => {}})}},
     '../../../platform/server-sign-in': {NativeServerSignIn: LocalSource},
     '../../../platform/portico-sign-in': {NativePorticoSignIn: AuthSource},
@@ -195,9 +195,8 @@ async function accountEntry(f: Awaited<ReturnType<typeof fixture>>, prepare: () 
   await act(() => host.mount());
   return {host, background: () => appStateChange('background'), tree: () => tree, completed: () => completed, back, accounts, refs, writes, AuthSource,
     async enter(kind: TVCodeKind) {
-      if (kind === 'portico') {
-        if (tree.type !== 'Code' || tree.props.mode !== 'portico') await act(() => {tree.props.onNewCode?.();});
-      } else {
+      if (kind === 'portico') await act(() => {tree.props.onPortico();});
+      else {
         await act(() => {tree.props.onLocal();});
         await act(() => {nodes(tree.props.beforeActions).find(n => n.type === 'Field').props.onChangeText('https://local.example');});
         await act(() => {tree.props.primaryAction.onPress();});
@@ -307,26 +306,13 @@ test('Portico TV current prepare refusal leaves readiness unready and settlement
 for (const kind of ['local', 'portico'] as const) {
   test(`${kind}: actual AccountEntry owns initial storage settlement after Back, not a stale generic run-finally`, async t => {
     t.mock.timers.enable({apis: ['Date', 'setTimeout']});
-    const f = fixture();
-    const porticoHold = kind === 'portico' ? f.holdNext() : undefined;
-    const entry = await accountEntry(f);
+    const f = fixture(), entry = await accountEntry(f);
     try {
-      let activeHold = porticoHold;
-      if (kind === 'local') {
-        await act(() => {entry.tree().props.onLocal();});
-        await act(() => {nodes(entry.tree().props.beforeActions).find(n => n.type === 'Field').props.onChangeText('https://local.example');});
-        activeHold = f.holdNext();
-        await act(() => {entry.tree().props.primaryAction.onPress();});
-        assert.equal(entry.tree().type, 'Code');
-      } else {
-        await entry.enter('portico');
-      }
-      assert.equal(entry.tree().props.busy, true);
+      const hold = f.holdNext(); await entry.enter(kind); assert.equal(entry.tree().props.busy, true);
       await act(() => {assert.equal([...entry.back][0](), true);});
-      if (kind === 'portico') await entry.enter('local');
-      t.mock.timers.tick(0); await settle();
+      await entry.enter(kind === 'local' ? 'portico' : 'local'); t.mock.timers.tick(0); await settle();
       const successor = entry.tree().props; assert.equal(successor.busy, false);
-      activeHold!.reject(new Error('late original initial storage')); await settle();
+      hold.reject(new Error('late original initial storage')); await settle();
       assert.equal(entry.tree().props, successor); assert.equal(entry.completed(), 0);
     } finally {await entry.host.unmount(); f.cleanup();}
   });
@@ -337,37 +323,34 @@ for (const kind of ['local', 'portico'] as const) {
     const entry = await accountEntry(f, kind === 'portico' ? async () => {throw new Error('prepare unavailable');} : undefined);
     try {
       await entry.enter(kind); t.mock.timers.tick(0); await settle();
-      const target = f.services.at(-1)!;
       let expectedCancels = 1;
       if (kind === 'portico') {
         // Trigger an explicit error while a code is still displayed so manual onNewCode recovery is presented.
         await act(() => {entry.tree().props.onTypeCredentials();}); await settle();
       } else {
         // Decline auto-replaces the code; fail its cancellation once so manual onNewCode recovery is presented.
-        const originalCancel = target.service.cancel;
+        const originalCancel = f.services[0].service.cancel;
         let failAutoCancel = true;
-        target.service.cancel = async () => {
-          if (failAutoCancel) {failAutoCancel = false; target.cancels++; throw new Error('auto-refresh offline');}
+        f.services[0].service.cancel = async () => {
+          if (failAutoCancel) {failAutoCancel = false; f.services[0].cancels++; throw new Error('auto-refresh offline');}
           return originalCancel();
         };
         t.mock.timers.tick(5000); await settle();
-        assert.equal(target.cancels, 1, 'declined code automatically attempted one cancellation/replacement');
+        assert.equal(f.services[0].cancels, 1, 'declined code automatically attempted one cancellation/replacement');
         expectedCancels = 2;
       }
       assert.equal(typeof entry.tree().props.onNewCode, 'function');
       const old = entry.tree().props, hold = f.holdNext(); old.onNewCode(); old.onNewCode(); await settle();
-      assert.equal(target.cancels, expectedCancels);
+      assert.equal(f.services[0].cancels, expectedCancels);
       await act(() => {assert.equal([...entry.back][0](), true);});
-      assert.equal(entry.tree().type, 'Code', 'hardware Back leaves the pending original synchronously on the direct QR screen');
-      assert.equal(entry.tree().props.onNewCode, undefined, 'retired pending code is cleared immediately');
-      if (kind === 'portico') await entry.enter('local');
-      t.mock.timers.tick(0); await settle();
+      assert.equal(entry.tree().type, 'Front', 'hardware Back leaves the pending original synchronously');
+      await entry.enter(kind === 'local' ? 'portico' : 'local'); t.mock.timers.tick(0); await settle();
       const successor = entry.tree().props;
       hold.reject(new Error('late original cancellation')); await settle();
       old.onNewCode(); old.onTypeCredentials(); old.onBack(); await settle();
       assert.equal(entry.tree().props, successor, 'retained handlers do not set busy/error, close or replace successor');
-      target.service.getSnapshot = () => {throw new Error('old AccountEntry source read');};
-      target.callbacks[0](); assert.equal(entry.completed(), 0);
+      f.services[0].service.getSnapshot = () => {throw new Error('old AccountEntry source read');};
+      f.services[0].callbacks[0](); assert.equal(entry.completed(), 0);
       await entry.host.unmount(); const last = f.services.at(-1)!;
       last.service.getSnapshot = () => {throw new Error('unmounted AccountEntry source read');}; last.callbacks[0]();
     } finally {await entry.host.unmount(); f.cleanup();}
@@ -534,12 +517,12 @@ for (const during of ['adoption', 'journal']) test(`FX213 actual background duri
   try {
     const hold = during === 'adoption' ? accounts.hold() : f.holdCompletion(); await approveAccount(t, f, entry);
     assert.equal(entry.tree().type, 'Code'); const retained = entry.tree().props;
-    await act(() => entry.background()); assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.userCode, undefined); const successor = entry.tree();
+    await act(() => entry.background()); assert.equal(entry.tree().type, 'Front'); const successor = entry.tree();
     hold.resolve(); await settle(); retained.onTypeCredentials(); retained.onBack(); await settle();
-    assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.userCode, undefined); assert.equal(entry.completed(), 0); assert.equal(f.calls.cancel, 0);
+    assert.equal(entry.tree().type, 'Front'); assert.equal(entry.completed(), 0); assert.equal(f.calls.cancel, 0);
     if (during === 'journal') {assert.equal(accounts.credentials.getSnapshot().session?.familyId, 'family'); assert.ok(!accounts.calls.includes('revoke:family'));}
     else assert.equal(accounts.credentials.getSnapshot().session, undefined);
-    assert.equal(f.calls.create, 1); assert.equal(successor.type, 'Code');
+    assert.equal(f.calls.create, 1); assert.equal(successor.type, 'Front');
   } finally {await entry.host.unmount(); f.cleanup();}
 });
 test('FX213 complete=false retires actual entry without a directory transition or new consent', async t => {
@@ -548,7 +531,7 @@ test('FX213 complete=false retires actual entry without a directory transition o
   try {
     await entry.enter('portico'); f.services[0].service.complete = async () => false;
     t.mock.timers.tick(0); await settle(); f.poll('approved'); t.mock.timers.tick(5000); await settle();
-    assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.userCode, undefined); assert.equal(f.calls.create, 1); assert.equal(f.calls.cancel, 0);
+    assert.equal(entry.tree().type, 'Front'); assert.equal(f.calls.create, 1); assert.equal(f.calls.cancel, 0);
     assert.equal(accounts.credentials.getSnapshot().session?.familyId, 'family');
   } finally {await entry.host.unmount(); f.cleanup();}
 });
@@ -574,7 +557,7 @@ test('FX213 adopted journal failure refuses direct credentials/New-code and Back
     await opening.newCode(); await opening.credentials(); await settle();
     assert.equal(entry.tree().type, 'Code'); assert.equal(entry.accounts.length, 0); assert.equal(f.calls.cancel, 0); assert.equal(f.calls.create, 1);
     await act(() => entry.tree().props.onBack()); await settle();
-    assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.userCode, undefined); assert.equal(f.calls.cancel, 0); assert.equal(accounts.credentials.getSnapshot().session?.familyId, 'family');
+    assert.equal(entry.tree().type, 'Front'); assert.equal(f.calls.cancel, 0); assert.equal(accounts.credentials.getSnapshot().session?.familyId, 'family');
     assert.ok(!accounts.calls.includes('revoke:family'));
   } finally {await entry.host.unmount(); f.cleanup();}
 });
@@ -591,7 +574,7 @@ test('FX213 a foreign canonical family adopted and logged out spends retained Re
     await accounts.credentials.logout();
     const before = [...accounts.calls]; accounts.fail(undefined); retained.onRetry(); retained.onTypeCredentials(); retained.onBack();
     assert.deepEqual(accounts.calls, before, 'old UI makes no /me/admit/revoke call after foreign family retirement');
-    assert.equal(completions, 0); await settle(); assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.onRetry, undefined); assert.equal(f.calls.cancel, 0);
+    assert.equal(completions, 0); await settle(); assert.equal(entry.tree().type, 'Front'); assert.equal(f.calls.cancel, 0);
   } finally {await entry.host.unmount(); f.cleanup();}
 });
 
@@ -615,7 +598,7 @@ for (const [field, mutate] of Object.entries(grantMutations)) test(`FX213 held a
     mutate(grant); hold.resolve(); await settle();
     assert.equal(accounts.credentials.getSnapshot().session, undefined); assert.equal(completions, 0); assert.equal(accounts.activeWrites.length, 0);
     assert.deepEqual(accounts.tokens, ['fixture-access']); assert.ok(!accounts.calls.includes('revoke:replacement-family'));
-    assert.equal(f.calls.cancel, 0); assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.userCode, undefined);
+    assert.equal(f.calls.cancel, 0); assert.equal(entry.tree().type, 'Front');
   } finally {await entry.host.unmount(); f.cleanup();}
 });
 for (const [field, mutate] of Object.entries(grantMutations)) test(`actual NativeAccounts independently captures immutable ${field} before /me`, async () => {
@@ -633,7 +616,7 @@ for (const code of ['invalid_grant', 'cancelled']) for (const committed of [true
     const terminal = new ApiError(401, code, 'Unknown finalization outcome', false);
     if (committed) accounts.uncertain(terminal); else accounts.fail(terminal);
     const sync = accounts.credentials.synchronize.bind(accounts.credentials); let reads = 0;
-    accounts.credentials.synchronize = async () => {if (++reads === 2) throw new Error('Protected readback unavailable'); await sync();};
+    accounts.credentials.synchronize = async () => {if (++reads === 3) throw new Error('Protected readback unavailable'); await sync();};
     await approveAccount(t, f, entry);
     assert.ok(entry.tree().props.onRetry, 'uncertainty retains explicit readback recovery');
     assert.equal(entry.tree().props.onNewCode, undefined); assert.equal(entry.tree().props.credentialsDisabled, true);
@@ -652,7 +635,7 @@ test('FX213 a grant mutated between failed verification and Retry cannot re-ente
     accounts.fail(new ApiError(503, 'unavailable', 'Temporary refusal', true)); await approveAccount(t, f, entry);
     const retry = entry.tree().props.onRetry, grant = f.services[0].service.getSnapshot().grant!;
     grant.refreshToken = 'replacement-refresh'; accounts.fail(undefined); await act(() => retry()); await settle();
-    assert.deepEqual(accounts.calls, ['admit', 'verify']); assert.equal(accounts.activeWrites.length, 0); assert.equal(f.calls.cancel, 0); assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.onRetry, undefined);
+    assert.deepEqual(accounts.calls, ['admit', 'verify']); assert.equal(accounts.activeWrites.length, 0); assert.equal(f.calls.cancel, 0); assert.equal(entry.tree().type, 'Front');
   } finally {await entry.host.unmount(); f.cleanup();}
 });
 test('FX213 a grant mutated after adoption cannot journal-complete on retained Retry', async t => {
@@ -663,7 +646,7 @@ test('FX213 a grant mutated after adoption cannot journal-complete on retained R
     const retry = entry.tree().props.onRetry, service = f.services[0].service; let completions = 0;
     service.complete = async () => {completions++; return true;}; service.getSnapshot().grant!.familyId = 'replacement-family';
     await act(() => retry()); await settle(); assert.equal(completions, 0); assert.equal(f.calls.cancel, 0);
-    assert.equal(accounts.credentials.getSnapshot().session?.familyId, 'family'); assert.equal(entry.tree().type, 'Code'); assert.equal(entry.tree().props.onRetry, undefined);
+    assert.equal(accounts.credentials.getSnapshot().session?.familyId, 'family'); assert.equal(entry.tree().type, 'Front');
   } finally {await entry.host.unmount(); f.cleanup();}
 });
 

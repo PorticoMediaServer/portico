@@ -1,12 +1,6 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 @class PorticoSubtitleOverlay;
-typedef NS_ENUM(NSInteger, PorticoPiPState) {
- PorticoPiPStateIdle = 0,
- PorticoPiPStateStarting,
- PorticoPiPStateActive,
- PorticoPiPStateStopping
-};
 @interface PorticoPlaybackController : NSObject
 @property(nonatomic,copy) void (^onFact)(NSDictionary *fact);
 /** PiP events include the immutable request binding and requestId, so stale callbacks are rejected. */
@@ -30,8 +24,6 @@ typedef NS_ENUM(NSInteger, PorticoPiPState) {
 /** The window the picture is shown in, whose display is asked to match the title. The player
  * view sets it; without one the app's key window is used. */
 @property(nonatomic,weak) UIWindow *displayWindow;
-/** Withdraws display criteria only when this controller still owns the active request (D-1). */
-- (void)clearOwnedDisplayCriteria;
 #endif
 // Canonical audio controls belong to the native listening owner. JS supplies only
 // attachment identity/options while this token is active.
@@ -59,8 +51,7 @@ typedef NS_ENUM(NSInteger, PorticoPiPState) {
 - (double)currentSubtitlePosition;
 /** OS-02: the chosen subtitles are drawn by the app, so PiP and AirPlay won't carry them. */
 @property(nonatomic,readonly) BOOL subtitleOverlayActive;
-/** Controller-owned PiP lifecycle state machine (L-1). */
-@property(nonatomic,readonly) PorticoPiPState pipState;
-@property(nonatomic,readonly) BOOL pictureInPictureActive;
-- (void)transitionPiPState:(PorticoPiPState)state;
+/** Set by PorticoPlayerView while AVPictureInPictureController is active or stopping so foreground
+ * activation does not emit a spurious systemPaused during PiP -> inline handoff. */
+@property(nonatomic) BOOL pictureInPictureActive;
 @end

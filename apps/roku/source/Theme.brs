@@ -165,7 +165,7 @@ function frames() as object
         ' face, title, name, boxes and note lines, the number pad's corner, the key hints' line
         signIn: {pageX: 120, eyebrowY: 354, titleY: 385, bodyY: 494, buttonsY: 656, cardX: 1060, cardY: 212,
             markX: 120, markY: 72, whoTitleBottom: 391, facesY: 470, facePitch: 296, whoNoteY: 860,
-            pinX: 240, pinWidth: 640, pinFaceY: 238, pinTitleY: 462, pinNameY: 540, boxesY: 619, pinRememberY: 790, pinNoteY: 860, keysX: 1176, keysY: 219, hintsY: 988, factorBodyY: 512, factorBoxesY: 640, factorTitleY: 420, noteY: 760, pressY: 976, localTitleY: 127, localBodyY: 229, nearbyLabelY: 300, nearbyRowsY: 340, elsewhereLabelY: 700, localButtonsY: 740, localNoteY: 840,
+            pinX: 240, pinWidth: 640, pinFaceY: 238, pinTitleY: 462, pinNameY: 540, boxesY: 619, pinRememberY: 790, pinNoteY: 860, keysX: 1176, keysY: 219, hintsY: 988, doorButtonsY: 576, doorNoteY: 690, doorTitleY: 416, factorBodyY: 512, factorBoxesY: 640, factorTitleY: 420, noteY: 760, pressY: 976, localTitleY: 127, localBodyY: 229, nearbyLabelY: 300, nearbyRowsY: 340, elsewhereLabelY: 700, localButtonsY: 740, localNoteY: 840,
             ' a Portico Account's code page (auth.html frame 8): its title's bottom line, steps, buttons and terms;
             ' the server chooser (connect.html frame 7) at `pageX`: "Signed in as", title, words, the
             ' rows' room from `rowsY`, the buttons under it, and the vertically balanced loading state
@@ -305,6 +305,7 @@ function typeRoles() as object
         tag: [600, 20, 0]                   ' a small label on a card, the hero or the rail
         title: [800, 44, 0]
         upNextTitle: [800, 34, 0]           ' the next title on the Up next card (tv-player frame 5)
+        welcome: [800, 88, 0]               ' the welcome on the sign-in front door
         wideTitle: [700, 26, 0]             ' the title on a wide card
     }
 end function

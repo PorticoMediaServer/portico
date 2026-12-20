@@ -634,7 +634,6 @@ function songNode(p as object) as object
     node = createObject("roSGNode", "ContentNode")
     node.url = m.global.origin + p.url
     node.streamFormat = audioStreamFormat(p)
-    if left(lcase(node.url), 8) = "https://" then node.httpCertificatesFile = "common:/certs/ca-bundle.crt"
     return node
 end function
 

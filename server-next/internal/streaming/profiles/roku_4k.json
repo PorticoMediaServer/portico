@@ -35,8 +35,7 @@
       "codec": "h264",
       "evidence": "declared",
       "bitDepths": [
-       8,
-       10
+       8
       ],
       "maxWidth": 3840,
       "maxHeight": 2160,

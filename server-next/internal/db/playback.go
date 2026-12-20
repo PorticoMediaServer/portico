@@ -446,6 +446,89 @@ func (d *DB) playRecords(ctx context.Context, where string, arg int64, limit int
 	return out, rows.Err()
 }
 
+// RouteFailure is one remembered "this way of playing this file failed on this device".
+type RouteFailure struct {
+	Player    string
+	Route     string
+	Code      string
+	Detail    string
+	FailedAt  time.Time
+	ExpiresAt time.Time
+}
+
+// RecordRouteFailure remembers that a way of delivering a file failed on a device's player,
+// until expires. A later failure of the same way replaces the earlier one.
+func (d *DB) RecordRouteFailure(ctx context.Context, deviceID, fileID int64, f RouteFailure) error {
+	return d.write(ctx, User, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO playback_route_failures (public_id, device_id, file_id, player, route, code, detail, failed_at, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?) ON CONFLICT (device_id, file_id, player, route) DO UPDATE SET
+			code = excluded.code, detail = excluded.detail, failed_at = excluded.failed_at, expires_at = excluded.expires_at`,
+			NewID("prf"), deviceID, fileID, f.Player, f.Route, f.Code, f.Detail, f.FailedAt.UnixMilli(), f.ExpiresAt.UnixMilli())
+		return err
+	})
+}
+
+// RouteFailures returns what is remembered now for one file on one device, for planning.
+func (d *DB) RouteFailures(ctx context.Context, deviceID, fileID int64, now time.Time) ([]RouteFailure, error) {
+	active, _, err := d.RouteFailureLookup(ctx, deviceID, fileID, now)
+	return active, err
+}
+
+// RouteFailureLookup returns active route failures for planning and whether any expired
+// failure row exists for the same device and file, avoiding a write lock on clean starts.
+func (d *DB) RouteFailureLookup(ctx context.Context, deviceID, fileID int64, now time.Time) ([]RouteFailure, bool, error) {
+	rows, err := d.read.QueryContext(ctx, `SELECT player, route, code, ifnull(detail, ''), failed_at, expires_at
+		FROM playback_route_failures WHERE device_id = ? AND file_id = ?
+		ORDER BY failed_at DESC, id DESC LIMIT 500`, deviceID, fileID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	nowMS := now.UnixMilli()
+	var out []RouteFailure
+	hasExpired := false
+	for rows.Next() {
+		var f RouteFailure
+		var failed, expires int64
+		if err := rows.Scan(&f.Player, &f.Route, &f.Code, &f.Detail, &failed, &expires); err != nil {
+			return nil, false, err
+		}
+		if expires <= nowMS {
+			hasExpired = true
+			continue
+		}
+		f.FailedAt, f.ExpiresAt = time.UnixMilli(failed), time.UnixMilli(expires)
+		out = append(out, f)
+	}
+	return out, hasExpired, rows.Err()
+}
+
+// RetryRouteFailure consumes an expired failure only when its way is actually tried again.
+// Expired rows never affect planning; keeping them until then lets Messages say it once,
+// including after a restart. There is at most one row per device, file, player and route.
+func (d *DB) RetryRouteFailure(ctx context.Context, deviceID, fileID int64, player, route string, now time.Time) (bool, error) {
+	nowMS := now.UnixMilli()
+	var exists bool
+	err := d.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM playback_route_failures
+		WHERE device_id = ? AND file_id = ? AND player = ? AND route = ? AND expires_at <= ?)`,
+		deviceID, fileID, player, route, nowMS).Scan(&exists)
+	if err != nil || !exists {
+		return false, err
+	}
+	retried := false
+	err = d.write(ctx, User, func(tx *sql.Tx) error {
+		r, err := tx.Exec(`DELETE FROM playback_route_failures WHERE device_id = ? AND file_id = ? AND player = ? AND route = ? AND expires_at <= ?`,
+			deviceID, fileID, player, route, nowMS)
+		if err != nil {
+			return err
+		}
+		n, err := r.RowsAffected()
+		retried = n > 0
+		return err
+	})
+	return retried, err
+}
+
 // Progress is where one playback had got to when its device last said.
 type Progress struct {
 	// ProfilePublicID, when set, prevents a late observation from following a reused row id.

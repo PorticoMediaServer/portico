@@ -6,8 +6,6 @@
     <field id="deepLink" type="assocarray" alwaysNotify="true" onChange="onDeepLink"/>
     <!-- Set true when the viewer confirms Exit on Home: main.brs leaves its event loop cleanly. -->
     <field id="exitApp" type="boolean" value="false"/>
-    <!-- Set true by main.brs when roDeviceInfoEvent signals audio/video codec or HDMI capability changes. -->
-    <field id="capabilitiesChanged" type="boolean" alwaysNotify="true" onChange="onCapabilitiesChanged"/>
   </interface>
   <script type="text/brightscript" uri="MainScene.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
@@ -37,7 +35,6 @@
     <Toast id="reminder" seconds="10"/>
     <Timer id="reminderTimer"/>
     <Timer id="reminderPoll" duration="300" repeat="true"/>
-    <Timer id="capsRetryTimer" duration="2"/>
     <!-- Development builds only: counts drawn frames, for judging smoothness without eyes on the screen. -->
     <Rectangle id="frameProbe" width="1" height="1" opacity="0"/>
     <Animation id="frameClock" duration="1" repeat="true" easeFunction="linear">

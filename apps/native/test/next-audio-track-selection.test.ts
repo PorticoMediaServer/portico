@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {directAudioStreamIndex, directAudioTrackMetadata, NativeAudioTrackSelection} from '../src-next/platform/playback/audio-track-selection.ts';
+import {directAudioStreamIndex, NativeAudioTrackSelection} from '../src-next/platform/playback/audio-track-selection.ts';
 
 const binding = {intentId: 2, sessionId: 'session-1', generation: 3};
 const source = (patch: object = {}): any => ({id: 'session-1', itemId: 'item', versionId: 'version', role: 'local', kind: 'vod',
   presentation: {mode: 'direct', audioTrackId: 'a7'}, ...patch});
-const options = (audio: any[] = [{id: 'a1'}, {id: 'a7'}]): any => ({itemId: 'item', versions: [{id: 'version', audio}]});
+const options = (audio = [{id: 'a1'}, {id: 'a7'}]): any => ({itemId: 'item', versions: [{id: 'version', audio}]});
 
 test('mpv and native use the accepted absolute stream ID, including server-next plain decimal IDs and legacy a-prefixed IDs', () => {
   assert.equal(directAudioStreamIndex('mpv', source(), options()), 7);
@@ -52,41 +52,4 @@ test('only a matching native acknowledgement changes pending to applied or faile
   assert.equal(tracks.accept(fact), false);
   assert.equal(tracks.accept({...fact, type: 'audioTrackFailed', audioTrackRevision: next.revision, streamIndex: 1}), true);
   assert.equal(tracks.getSnapshot()?.state, 'failed');
-});
-
-test('directAudioTrackMetadata extracts audio-ordinal and expected language/codec/channels from options', () => {
-  const catalogue = options([
-    {id: '1', language: 'eng', codec: 'ac3', channels: 6},
-    {id: '2', language: ' spa ', codec: 'eac3', channels: 2},
-  ]);
-  assert.deepEqual(
-    directAudioTrackMetadata(source({presentation: {mode: 'direct', audioTrackId: '1'}}), catalogue),
-    {audioOrdinal: 0, audioCount: 2, language: 'eng', codec: 'ac3', channels: 6},
-  );
-  assert.deepEqual(
-    directAudioTrackMetadata(source({presentation: {mode: 'direct', audioTrackId: '2'}}), catalogue),
-    {audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'eac3', channels: 2},
-  );
-  assert.deepEqual(
-    directAudioTrackMetadata(source({presentation: {mode: 'direct', audioTrackId: 'a7'}}), options([{id: 'a1'}, {id: 'a7'}])),
-    {audioOrdinal: 1, audioCount: 2},
-  );
-  assert.equal(directAudioTrackMetadata(source(), undefined), undefined);
-  assert.equal(directAudioTrackMetadata(source({presentation: {mode: 'stream', audioTrackId: '1'}}), catalogue), undefined);
-  assert.equal(directAudioTrackMetadata(source({itemId: 'other'}), catalogue), undefined);
-  assert.equal(directAudioTrackMetadata(source({versionId: 'other'}), catalogue), undefined);
-  assert.equal(directAudioTrackMetadata(source({presentation: {mode: 'direct', audioTrackId: '1'}}), options([{id: '1'}, {id: '1'}])), undefined);
-});
-
-test('NativeAudioTrackSelection carries optional metadata and bumps revision when metadata arrives or changes', () => {
-  const tracks = new NativeAudioTrackSelection();
-  const bare = tracks.select(binding, 2)!;
-  assert.deepEqual(bare, {binding, revision: 1, streamIndex: 2});
-  const meta = {audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'ac3', channels: 2};
-  const enriched = tracks.select(binding, 2, meta)!;
-  assert.ok(enriched.revision > bare.revision);
-  assert.deepEqual(enriched, {binding, revision: 2, streamIndex: 2, ...meta});
-  assert.equal(tracks.select(binding, 2, {...meta}), enriched, 'identical metadata keeps the same command revision');
-  const changed = tracks.select(binding, 2, {...meta, channels: 6})!;
-  assert.ok(changed.revision > enriched.revision);
 });

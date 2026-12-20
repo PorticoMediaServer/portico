@@ -211,22 +211,14 @@ export class NativeExternalPresentation {
       // and only its own stop or restore (also 0) ends it. A later press is then its leaving
       // request, exactly as for an explicit window.
       const ready = this.host.snapshot().externalPresentationBinding;
-      if (state === 'stopped') {
-        // L-3: terminal `stopped` clears the active attempt for the same lease/binding even when
-        // externalPresentationBinding is temporarily null (e.g. during seek, replan, or handoff).
-        const expected = this.pictureBinding ?? ready;
-        if (!expected || !sameBindingFact(raw.binding, expected)) return false;
-      } else {
-        if (!ready || !sameBindingFact(raw.binding, ready) || state === 'started' && this.pictureBinding && !sameNativePresentation(this.pictureBinding, ready)) return false;
-        if (state === 'started') {this.pictureBinding = ready; this.pictureAttempt = Object.freeze({request: 0, state: 'active'}); this.pictureLeave = undefined;}
-      }
+      if (!ready || !sameBindingFact(raw.binding, ready) || state === 'started' && this.pictureBinding && !sameNativePresentation(this.pictureBinding, ready)) return false;
+      if (state === 'started') {this.pictureBinding = ready; this.pictureAttempt = Object.freeze({request: 0, state: 'active'}); this.pictureLeave = undefined;}
     } else {
       // Started, restore and stopped must name this attempt (or the later request
       // that asks to come back from an active one), carry its own complete
       // binding, and only move in one direction.
       const ready = this.host.snapshot().externalPresentationBinding;
-      if (!this.pictureBinding) return false;
-      if (state !== 'stopped' && (!ready || !sameNativePresentation(this.pictureBinding, ready))) return false;
+      if (!this.pictureBinding || !ready || !sameNativePresentation(this.pictureBinding, ready)) return false;
       if (!attempt || !sameBindingFact(raw.binding, this.pictureBinding)) return false;
       const owns = requested === attempt.request || (attempt.state === 'active' && requested !== 0 && requested === this.pictureLeave);
       if (!owns) return false;

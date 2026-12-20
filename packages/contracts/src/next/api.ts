@@ -736,16 +736,6 @@ export interface Device {
   current: boolean;
 }
 
-export interface DeviceCodecDemotion {
-  player: string;
-  kind: string;
-  codec: string;
-  cause: string;
-  strikes: number;
-  failedAt: string;
-  expiresAt: string;
-}
-
 export interface DeviceEdit {
   name: string;
 }
@@ -761,11 +751,6 @@ export interface DeviceInfo {
 export interface DevicePage {
   items: Device[];
   nextCursor?: string;
-}
-
-export interface DevicePlaybackFailures {
-  docRevision?: string;
-  codecDemotions: DeviceCodecDemotion[];
 }
 
 export interface DiscoveryInterface {
@@ -1156,7 +1141,6 @@ export interface Facets {
 export interface Failure {
   code: string;
   detail?: string;
-  generation?: number;
 }
 
 export interface Field {
@@ -3155,7 +3139,6 @@ export interface PlaybackDecisions {
 
 export interface PlaybackInfo {
   route: string;
-  strategy?: string;
   routes: PlaybackRoutes;
   reason: PlaybackReason;
   source: PlaybackMediaFacts;
@@ -5240,8 +5223,6 @@ export interface Routes {
   'POST /v1/playback/sessions': {access: 'withProfile'; request: PlaybackStart; response: PlaybackSession};
   'GET /v1/devices/{id}/capabilities': {access: 'signedIn'; request: undefined; response: CapabilityDocument};
   'PUT /v1/devices/{id}/capabilities': {access: 'signedIn'; request: CapabilityDocument; response: undefined};
-  'GET /v1/devices/{id}/playback-failures': {access: 'signedIn'; request: undefined; response: DevicePlaybackFailures};
-  'DELETE /v1/devices/{id}/playback-failures': {access: 'signedIn'; request: undefined; response: undefined};
   'GET /v1/playback/sessions/{id}': {access: 'withProfile'; request: undefined; response: PlaybackSession};
   'PUT /v1/playback/sessions/{id}/progress': {access: 'withProfile'; request: PlaybackProgress; response: PlaybackLease};
   'GET /v1/admin/playback/stream-limits': {access: 'owner'; request: undefined; response: StreamLimits};

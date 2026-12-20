@@ -311,10 +311,9 @@ test('UX-32 mini-player: dockBarFrame/dockVideoArtEstimate match MediaBar geomet
     assert.ok(tree && latestStyleFn);
     const style = latestStyleFn!();
     const ty = style.transform.find((t: any) => 'translateY' in t).translateY;
-    const scaleEntry = style.transform.find((t: any) => 'scale' in t || 'scaleY' in t);
-    const sy = scaleEntry.scale ?? scaleEntry.scaleY;
+    const sy = style.transform.find((t: any) => 'scaleY' in t).scaleY;
     // Frame starts at dockFrame (because mounted docked=true): overshoot p=1.12 must clamp to p=1,
-    // yielding translateY=0 and uniform scale=1 (never pushed below dockFrame.y!).
+    // yielding translateY=0 and scaleY=1 (never pushed below dockFrame.y!).
     assert.equal(ty, 0, 'overshoot must not push collapsed video below dockFrame.y');
     assert.equal(sy, 1, 'overshoot must not shrink collapsed video below dockFrame.height');
   } finally {

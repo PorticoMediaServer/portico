@@ -10,6 +10,8 @@ export type {TVProfilePINFormProps} from '../../pages/tv/accounts/ProfilePINPage
 export {TVNumericPad, TVCodeBoxes} from './TVNumericPad';
 export {TVRequiredSetupHandoff, TVManagementHandoff, TVForgotPINHandoff, TVMoveHandoff} from './TVHandoff';
 export type {TVRequiredSetupHandoffProps, TVForgotPINHandoffProps} from './TVHandoff';
+export {TVFrontDoor} from '../../pages/tv/accounts/SignInPage';
+export type {TVFrontDoorProps} from '../../pages/tv/accounts/SignInPage';
 export {TVWhosWatching} from '../../pages/tv/accounts/ProfilesPage';
 export {TVProfileSwitchPage} from './TVProfileSwitchPage';
 export {TVRememberRow, TVPickerRememberRow} from './TVRememberRow';

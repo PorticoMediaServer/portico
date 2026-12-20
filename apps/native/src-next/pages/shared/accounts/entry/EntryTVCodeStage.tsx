@@ -9,15 +9,10 @@ const t = defaultI18n.t;
 /** Renders the TV activation code stage (no-code-now, TV presenter, and handheld "Use a code from another device"). */
 export function renderEntryTVCodeStage({view, kit}: EntryStageContext): React.ReactElement {
   const {
-    setStage, setAddress, setUsername, setPassword, busy, error, setError, server, tvState, tvKind, tvDeclined,
+    setStage, busy, error, setError, server, tvState, tvKind, tvDeclined,
     busyRef, stageRef, back, tvDoor, noCodeNow, renderedTV, codeBack, tvDevice,
   } = view;
   const {status, layout, tvReason} = kit;
-  const openLocal = () => {
-    if (renderedTV?.current() && !busyRef.current) {
-      back(); setAddress(''); setUsername(''); setPassword(''); setError(undefined); stageRef.current = 'address'; setStage('address');
-    }
-  };
 
   const consentBody = tvKind === 'local' && server
     ? tvState.verificationUri ? t('accounts.consent.local', {server: server.name, address: tvState.verificationUri}) : undefined
@@ -35,7 +30,7 @@ export function renderEntryTVCodeStage({view, kit}: EntryStageContext): React.Re
   if (noCodeNow) {
     return <TVCodePresenter mode="portico" body={consentBody} busy={busy} reason={tvReason() ?? t('activation.unreachable')}
       onTypeCredentials={() => {void renderedTV?.credentials();}} onBack={codeBack} credentialsDisabled={!renderedTV?.canTypeCredentials()}
-      onLocal={tvDoor ? openLocal : undefined}/>;
+      onLocal={tvDoor ? () => {if (renderedTV?.current() && !busyRef.current) {back(); setError(undefined); stageRef.current = 'address'; setStage('address');}} : undefined}/>;
   }
 
   if (tvDevice) {
@@ -50,7 +45,7 @@ export function renderEntryTVCodeStage({view, kit}: EntryStageContext): React.Re
       refreshing={declinedNote && !tvState.userCode}
       status={<>{status}{codeNote && <AccountEntryCodeNote>{codeNote}</AccountEntryCodeNote>}</>}
       busy={busy} onTypeCredentials={() => {void renderedTV?.credentials();}} onBack={codeBack}
-      onLocal={tvDoor ? openLocal : undefined}
+      onLocal={tvDoor ? () => {if (renderedTV?.current() && !busyRef.current) {back(); setError(undefined); stageRef.current = 'address'; setStage('address');}} : undefined}
       onNewCode={newCode} onRetry={retryApproval} retryAt={approval?.retryAt}
       credentialsDisabled={!!approval && !renderedTV?.canTypeCredentials()}/>;
   }

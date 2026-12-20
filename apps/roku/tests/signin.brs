@@ -8,17 +8,6 @@ sub main()
     a = "https://a.example"
     b = "https://b.example"
 
-    ' Direct QR sign-in: SignInScreen opens directly on the account QR code screen (no bare front-door stage)
-    fresh()
-    check("SignInScreen opens directly on account QR stage and calls start()", m.stage = "account" and m.nodes.account.visible = true and m.nodes.account.started = 1)
-    check("Back on root account QR stage bubbles false to exit app / cancel switch", onKeyEvent("back", true) = false)
-    m.top.notice = "You were signed out of Home."
-    onNotice()
-    check("sign-out notice forwards directly to AccountPages", m.nodes.account.notice = "You were signed out of Home.")
-    onAccountLeft({getData: function() as string : return "local" : end function})
-    check("leaving AccountPages with local opens local server stage and cleans up account", m.stage = "local" and m.nodes.account.cleanup = true)
-    check("Back from local returns straight to account QR stage (never a bare front door)", onKeyEvent("back", true) = true and m.stage = "account" and m.nodes.account.started = 2)
-
     ' a password answer in time signs in, under the address the password was sent to
     fresh()
     choose(a)
@@ -134,7 +123,7 @@ sub main()
     onFound(found)
     check("a server already being asked is not asked again", m.sent.count() = asked)
     answer(lastSent(), {ok: true, status: 200, data: {id: "srv_home", name: "Home"}})
-    showAccount()
+    go("door")
     showLocal()
     check("found servers stay listed when the page is shown again", m.listed.count() = 2)
     m.kept = invalid
@@ -151,7 +140,7 @@ sub main()
         end sub
     }
     m.discovery = task
-    showAccount()
+    go("door")
     check("leaving local cancels, stops, unobserves, and releases DiscoveryTask", task.cancel = true and task.control = "stop" and task.unobserved.join(",") = "found,done" and m.discovery = invalid)
 
     go("local")
@@ -162,7 +151,7 @@ sub main()
 
     ' Local discovery card shows spinner status when empty and hides it when servers arrive
     fresh()
-    check("all SignInScreen wordmarks share exact [markX, markY] anchor", m.nodes.localMark.translation[0] = 120 and m.nodes.localMark.translation[1] = 72 and m.nodes.codeMark.translation[0] = 120 and m.nodes.codeMark.translation[1] = 72 and m.nodes.factorMark.translation[0] = 120 and m.nodes.factorMark.translation[1] = 72)
+    check("all SignInScreen wordmarks share exact [markX, markY] anchor", m.nodes.doorMark.translation[0] = 120 and m.nodes.doorMark.translation[1] = 72 and m.nodes.localMark.translation[0] = 120 and m.nodes.localMark.translation[1] = 72 and m.nodes.codeMark.translation[0] = 120 and m.nodes.codeMark.translation[1] = 72 and m.nodes.factorMark.translation[0] = 120 and m.nodes.factorMark.translation[1] = 72)
     showLocal()
     check("local screen shows On this network label and discovery status card while empty", m.nodes.nearbyLabel.text = "On this network" and m.nodes.nearbyEmpty.visible = true and m.nodes.nearbyStatus.text = "Looking on this network…" and m.nodes.nearbySpin.control = "start")
     m.discovery = {isSameNode: function(other as object) as boolean : return true : end function}
@@ -180,14 +169,8 @@ end sub
 sub fresh()
     m.sent = []
     m.nodes = {}
-    m.top = {signedIn: invalid, active: false, notice: "", address: "", nodes: m.nodes, setFocus: function(on as boolean) as boolean : return true : end function, findNode: function(id as string) as object
-        if m.nodes[id] = invalid then m.nodes[id] = {id: id, text: "", control: "", notice: "", started: 0, resumed: "", visible: false, cleanup: false, children: [],
-            callFunc: function(name as string, arg = "" as dynamic) as dynamic
-                if name = "start" then m.started = m.started + 1
-                if name = "resume" then m.resumed = arg
-                return invalid
-            end function,
-            observeField: function(field as string, callback as string) as boolean : return true : end function,
+    m.top = {signedIn: invalid, active: false, nodes: m.nodes, setFocus: function(on as boolean) as boolean : return true : end function, findNode: function(id as string) as object
+        if m.nodes[id] = invalid then m.nodes[id] = {id: id, text: "", control: "", children: [], observeField: function(field as string, callback as string) as boolean : return true : end function,
             removeChildrenIndex: function(count as integer, at as integer) as boolean : m.children = [] : return true : end function,
             createChild: function(kind as string) as object
                 child = {translation: [0, 0], rowHeight: 84, model: invalid, on: false, separator: false}
@@ -242,7 +225,7 @@ function colours() as object
 end function
 
 function frames() as object
-    return {gutter: 200, signIn: {markX: 120, markY: 72, localTitleY: 0, localBodyY: 0, nearbyLabelY: 0, nearbyRowsY: 0, elsewhereLabelY: 0, localButtonsY: 0, localNoteY: 0, pageX: 120, eyebrowY: 0, titleY: 0, bodyY: 0,
+    return {gutter: 200, signIn: {markX: 120, markY: 72, doorTitleY: 0, doorButtonsY: 0, doorNoteY: 0, localTitleY: 0, localBodyY: 0, nearbyLabelY: 0, nearbyRowsY: 0, elsewhereLabelY: 0, localButtonsY: 0, localNoteY: 0, pageX: 120, eyebrowY: 0, titleY: 0, bodyY: 0,
         buttonsY: 0, noteY: 0, pressY: 0, factorTitleY: 0, factorBodyY: 0, factorBoxesY: 0, cardX: 0, cardY: 0, keysX: 0, keysY: 0}}
 end function
 

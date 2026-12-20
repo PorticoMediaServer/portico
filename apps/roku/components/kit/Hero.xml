@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The words at the top of Home and of a title page, at the moderate size (rule 14), each in a
-     fixed slot measured from the hero's top (rule 12): the eyebrow (title collection links), the
-     title on the bottom of its slot, the meta line, three lines of synopsis, then
+     fixed slot measured from the hero's top (rule 12): the eyebrow, the title on the bottom of its
+     slot, the meta line, two lines of synopsis, then
        "preview" (Home): the OK and * hints for the card in focus (the hero never takes focus);
        "title" (a title page): the credits line and the page's action row.
      A missing line leaves its space, so nothing under it ever moves. The screen places the hero
@@ -9,7 +9,7 @@
 <component name="Hero" extends="Group">
   <interface>
     <field id="mode" type="string" value="preview" onChange="onModel"/>
-    <!-- {eyebrow, eyebrowMore, link, episode, title, year, facts, tag, progress, left, synopsis, credits}.
+    <!-- {eyebrow, eyebrowMore, link, title, year, facts, tag, progress, left, synopsis, credits}.
          `link` true makes the eyebrow a focus stop above the action row (a film's collection). -->
     <field id="model" type="assocarray" onChange="onModel"/>
     <!-- Title mode: the action row, [{id, text, icon}] (ButtonRow). -->
@@ -38,12 +38,11 @@
       <Label id="eyebrow"/>
       <Label id="eyebrowMore"/>
     </Group>
-    <Poster id="logo" loadWidth="560" loadHeight="104" loadDisplayMode="scaleToFit" visible="false"/>
+    <Poster id="logo" loadWidth="560" loadHeight="108" loadDisplayMode="scaleToFit" visible="false"/>
     <Timer id="logoFallback" duration="2.5" repeat="false"/>
     <Label id="title" ellipsizeOnBoundary="true"/>
     <Group id="details">
     <LayoutGroup id="meta" layoutDirection="horiz" vertAlignment="center" itemSpacings="[26]">
-      <Label id="episode"/>
       <Label id="year"/>
       <Label id="facts"/>
       <Group id="tagBox">
@@ -57,7 +56,7 @@
       </Group>
       <Label id="left"/>
     </LayoutGroup>
-    <Label id="synopsis" width="800" wrap="true" maxLines="3" ellipsizeOnBoundary="true"/>
+    <Label id="synopsis" width="800" wrap="true" maxLines="2" ellipsizeOnBoundary="true"/>
     <KeyHints id="hints"/>
     <Label id="credits" width="1300"/>
     <ButtonRow id="buttonRow"/>

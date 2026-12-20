@@ -239,11 +239,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     };
   }, [adapter, playOn,playOnState?.cast?.control]);
   const effectiveDockFrame = dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame;
-  // Track 1:1 with finger travel between expanded and docked picture centers (min 240 pt in landscape).
-  const morphTravel = Math.max(240, Math.abs(
-    (effectiveDockFrame.y + effectiveDockFrame.height / 2) - (fullFrame.y + fullFrame.height / 2),
-  ));
-  const morph = usePlayerMorph({docked, fence: snapshot.fence, dockMotionHosted: true, travel: morphTravel, onRelease: (collapse, original, fromDocked) => {
+  const morph = usePlayerMorph({docked, fence: snapshot.fence, dockMotionHosted: true, travel: height, onRelease: (collapse, original, fromDocked) => {
     const current = adapter.getSnapshot();
     if (!alive.current || !sameAuthority(current.authority, authority) || !sameFence(current.fence, original)
       || !current.dock.local || (!current.dock.local.expanded) !== fromDocked) return;
@@ -488,7 +484,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     </Animated.View>
     {listeningPaint && <ListeningPageBackground fallbackVisible={false} fence={listeningPaint.playback.fence} ambient={listeningPaint.presentation.ambient} height={height}/>}
     {initial && initialFull && <InitialPicturePresentation key={initialPictureKey(initial.key)} offer={initial} host={host} full={initialFull}
-      dock={dockSlot} docked={docked} firstFrame={!!initialFrame} controller={morph} travel={morphTravel}/>}
+      dock={dockSlot} docked={docked} firstFrame={!!initialFrame} controller={morph} travel={height}/>}
     {!theme.isTV && !snapshot.retired && sameAuthority(snapshot.authority, authority) && !snapshot.startFailure && !snapshot.capacityWait
       && snapshot.playback.preparation && <TouchPlaybackPreparation message={runtime.text.t(snapshot.playback.preparation.messageId)}/>}
     {preparation && <TVPlaybackPreparation message={runtime.text.t(preparation.messageId)}/>}

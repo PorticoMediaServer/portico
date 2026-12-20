@@ -39,35 +39,11 @@ static inline NSInteger PorticoErrorHTTPStatus(NSError *top) {
  * underlying code, so the app can tell the server which route failed and ask for the next one
  * instead of showing the viewer an error. `logRecent` says the item's last error-log event is
  * under 15 seconds old; its domain, status code and comment follow. */
-static inline BOOL PorticoErrorIsTransientDecoder(NSError *top) {
- NSError *error=top;
- for(int i=0;[error isKindOfClass:NSError.class]&&i<4;i++,error=error.userInfo[NSUnderlyingErrorKey]){
-  if([error.domain isEqual:AVFoundationErrorDomain]&&error.code==AVErrorDecoderTemporarilyUnavailable)return YES;
-  if([error.domain isEqual:NSOSStatusErrorDomain]&&(error.code==-12903||error.code==-12911))return YES;
- }
- return NO;
-}
-
 static inline NSDictionary<NSString *, id> *PorticoPlaybackFailureFacts(NSError *top, BOOL logRecent, NSString *_Nullable logDomain, NSInteger logStatusCode, NSString *_Nullable logComment) {
- BOOL interrupted=[top.domain isEqual:AVFoundationErrorDomain]&&(top.code==-11818||top.code==-11819||top.code==-11847||top.code==-11801);
- BOOL transientDecoder=PorticoErrorIsTransientDecoder(top);
  NSString *engine=@"";
- // E-2: walk the 4-level underlying error chain for genuine AVFoundation, VideoToolbox, and
- // CoreMedia codec/format refusals. Never run when the top error is an explicit system
- // interruption or a transient decoder lifecycle fault (-11839 / -12903 / -12911).
- if(!interrupted&&!transientDecoder){
-  NSError *engineError=top;
-  for(int i=0;[engineError isKindOfClass:NSError.class]&&i<4&&!engine.length;i++,engineError=engineError.userInfo[NSUnderlyingErrorKey]){
-   if([engineError.domain isEqual:AVFoundationErrorDomain]){
-    if(engineError.code==AVErrorDecodeFailed||engineError.code==AVErrorDecoderNotFound)engine=@"decode_error";
-    else if(engineError.code==AVErrorFileFormatNotRecognized||engineError.code==AVErrorFailedToParse||engineError.code==AVErrorFormatUnsupported||engineError.code==-11829||engineError.code==-11848)engine=@"source_not_supported";
-   }else if([engineError.domain isEqual:NSOSStatusErrorDomain]){
-    if(engineError.code==-12909)engine=@"decode_error";
-    else if(engineError.code==-12906)engine=@"source_not_supported";
-   }else if([engineError.domain isEqual:@"CoreMediaErrorDomain"]){
-    if(engineError.code==-12642||engineError.code==-12927||engineError.code==-12318)engine=@"source_not_supported";
-   }
-  }
+ if([top.domain isEqual:AVFoundationErrorDomain]){
+  if(top.code==AVErrorDecodeFailed||top.code==AVErrorDecoderNotFound||top.code==AVErrorDecoderTemporarilyUnavailable)engine=@"decode_error";
+  else if(top.code==AVErrorFileFormatNotRecognized||top.code==AVErrorFailedToParse||top.code==AVErrorFormatUnsupported)engine=@"source_not_supported";
  }
  NSInteger httpStatus=PorticoErrorHTTPStatus(top);
  // Only a recent log entry can be about this failure, and never when the engine has named a decoder
@@ -89,17 +65,18 @@ static inline NSDictionary<NSString *, id> *PorticoPlaybackFailureFacts(NSError 
   }
   if([error.domain isEqual:NSCocoaErrorDomain]&&(error.code==NSFileReadNoPermissionError||error.code==NSFileReadNoSuchFileError))delivery=YES;
   if([error.domain isEqual:AVFoundationErrorDomain]&&error.code==AVErrorContentIsUnavailable)delivery=YES;
-  if([error.domain isEqual:AVFoundationErrorDomain]&&error.code==-11850)delivery=YES;
  }
  // A stream's transport failure can arrive as a media error whose cause is only in the log.
  if(!network&&!delivery&&!httpStatus&&fresh&&[logDomain isEqual:NSURLErrorDomain]){
   if(PorticoURLErrorIsPermanent(logStatusCode))delivery=YES;else network=YES;
  }
  if(httpStatus){delivery=YES;network=httpStatus>=500||httpStatus==408||httpStatus==429;}
- // E-1: only explicit system interruptions/OOM (-11818, -11819, -11847, -11801), transient decoder
- // lifecycle faults (-11839, -12903, -12911), or fresh transport log failures suppress 7-day bans.
- BOOL freshTransport=fresh&&([logDomain isEqual:NSURLErrorDomain]||logStatusCode==408||logStatusCode==429||(logStatusCode>=500&&logStatusCode<=599));
- BOOL uncertain=!network&&!delivery&&!httpStatus&&!engine.length&&(interrupted||transientDecoder||freshTransport);
+ // Nothing says why it failed, but something says it was not the media: the system interrupted
+ // playback (session interrupted -11818, media services reset -11819, operation interrupted
+ // -11847, out of memory -11801), or the transport was reporting trouble moments ago. The app
+ // must not take that for an incompatibility and tell the server so.
+ BOOL interrupted=[top.domain isEqual:AVFoundationErrorDomain]&&(top.code==-11818||top.code==-11819||top.code==-11847||top.code==-11801);
+ BOOL uncertain=!network&&!delivery&&!httpStatus&&!engine.length&&(interrupted||fresh);
  NSError *under=top.userInfo[NSUnderlyingErrorKey];
  NSString *detail=[NSString stringWithFormat:@"%@ %ld%@",top.domain?:@"",(long)top.code,under?[NSString stringWithFormat:@" / %@ %ld",under.domain,(long)under.code]:@""];
  return @{@"networkError":@(network),@"deliveryError":@(delivery),@"httpStatus":@(httpStatus),@"uncertain":@(uncertain),@"engineCode":(network||delivery)?@"":engine,@"errorDetail":detail,@"error":network?@"playback_connection_interrupted":@"playback_failed"};

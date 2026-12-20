@@ -154,8 +154,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  NSUInteger epoch=_epoch;NSDictionary *render=_command[@"render"];NSString *kind=render[@"kind"];
  NSDictionary *style=[_command[@"style"] isKindOfClass:NSDictionary.class]?_command[@"style"]:@{};
  BOOL overrideStyle=[style[@"keepStyling"] isEqual:@NO]||[style[@"useSystemCaptionStyle"] isEqual:@YES];
- // S-4: 18 at PlayResY 360 equals 5.0% of picture height, matching Portico's inline text overlay scale.
- UILabel *appearance=[UILabel new];[PorticoSubtitleSelection applyCaptionAppearanceToLabel:appearance baseSize:18 style:style italic:NO];
+ UILabel *appearance=[UILabel new];[PorticoSubtitleSelection applyCaptionAppearanceToLabel:appearance baseSize:26 style:style italic:NO];
  CGFloat red=1,green=1,blue=1,alpha=1;[appearance.textColor getRed:&red green:&green blue:&blue alpha:&alpha];
  uint32_t foreground=((uint32_t)lround(red*255)<<24)|((uint32_t)lround(green*255)<<16)|((uint32_t)lround(blue*255)<<8)|(uint32_t)lround((1-alpha)*255);
  red=green=blue=0;alpha=0;[appearance.backgroundColor getRed:&red green:&green blue:&blue alpha:&alpha];

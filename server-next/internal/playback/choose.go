@@ -361,30 +361,16 @@ func askedQuality(q Quality, current Quality, menu []QualityOption) (Quality, er
 	return Quality{}, bad
 }
 
-// CapabilityRevision returns the canonical revision digest of a capability document,
-// or "" when absent or unparseable.
-func CapabilityRevision(raw []byte) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	doc, err := streaming.ParseCapabilityDocument(raw)
-	if err != nil {
-		return ""
-	}
-	return doc.Revision
-}
-
 // resolved is one title planned for one device.
 type resolved struct {
-	item        db.PlaybackItem
-	version     db.PlaybackVersion
-	choice      Choice
-	plan        Plan
-	network     string
-	menu        []QualityOption
-	device      db.SessionDevice
-	prefs       map[string]string
-	docRevision string
+	item    db.PlaybackItem
+	version db.PlaybackVersion
+	choice  Choice
+	plan    Plan
+	network string
+	menu    []QualityOption
+	device  db.SessionDevice
+	prefs   map[string]string
 	// others are the title's other versions that would play on this device.
 	others []Alternative
 	// audioPicked and subtitlePicked say the request's own track differs from what the server
@@ -442,8 +428,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 	if err != nil {
 		return out, err
 	}
-	docRevision := CapabilityRevision(capabilities)
-	out.item, out.device, out.network, out.prefs, out.docRevision = item, device, network(ask.Network, c.AtHome), prefs, docRevision
+	out.item, out.device, out.network, out.prefs = item, device, network(ask.Network, c.AtHome), prefs
 	roomKbps, limited, upload := s.room(item.Kind, out.network, self, device.ID, admitting, c.RelayMaxKbps)
 
 	type attempt struct {
@@ -517,7 +502,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			}
 			a.held = upload && a.choice.Quality != asked
 		}
-		failures, hasExpired, err := s.db.RouteFailureLookupForRevision(ctx, device.ID, version.FileID, docRevision, s.now())
+		failures, hasExpired, err := s.db.RouteFailureLookup(ctx, device.ID, version.FileID, s.now())
 		if err != nil {
 			a.err = err
 			return a

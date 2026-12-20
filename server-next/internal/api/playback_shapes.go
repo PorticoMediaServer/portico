@@ -30,24 +30,6 @@ func (c CapabilityDocument) MarshalJSON() ([]byte, error) {
 	return c.raw, nil
 }
 
-// DeviceCodecDemotion is one codec demoted device-wide after repeated distinct-file
-// playback failures under the same capability document revision.
-type DeviceCodecDemotion struct {
-	Player    string    `json:"player"`
-	Kind      string    `json:"kind"`
-	Codec     string    `json:"codec"`
-	Cause     string    `json:"cause"`
-	Strikes   int       `json:"strikes"`
-	FailedAt  time.Time `json:"failedAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
-}
-
-// DevicePlaybackFailures reports active device-wide codec demotions for a device.
-type DevicePlaybackFailures struct {
-	DocRevision    string                `json:"docRevision,omitempty"`
-	CodecDemotions []DeviceCodecDemotion `json:"codecDemotions"`
-}
-
 // PlaybackVideo, PlaybackAudio and PlaybackSubtitle are the tracks of a version. id is what
 // a start or a change names; apps never parse it.
 type PlaybackVideo struct {

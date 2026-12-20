@@ -36,9 +36,8 @@ sub init()
         "default": {fontUri: "pkg:/fonts/manrope-400.ttf", fontSize: body[1], color: "#" + mid(c.textSecondary, 3)},
         "b": {fontUri: "pkg:/fonts/manrope-700.ttf", fontSize: body[1], color: "#" + mid(c.text, 3)}
     }
-    ' auth.html frame 8: Sign in on this TV + Use a local server (no bare front-door screen)
-    m.codeButtonsRetry = invalid
-    setCodeButtons(false)
+    ' auth.html frame 8: Sign in on this TV (the account typed with the remote) is the main button
+    m.codeButtons.buttons = [{id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "back", text: "Back", icon: ""}]
     m.codeButtons.observeField("pressed", "onButton")
     ' the chooser aligned with pageX and wordmarks locked at [markX, markY] across all sign-in pages
     x = f.pageX
@@ -171,35 +170,11 @@ sub onRenewed(event as object)
     end if
 end sub
 
-sub setCodeButtons(canRetry as boolean)
-    if m.codeButtonsRetry = canRetry then return
-    m.codeButtonsRetry = canRetry
-    if canRetry
-        m.codeButtons.buttons = []
-        m.codeButtons.buttons = [{id: "retry", text: "Try again", icon: ""}, {id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]
-    else
-        m.codeButtons.buttons = [{id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]
-    end if
-end sub
-
-sub onNotice()
-    if m.stage = "code" and m.pendingCodeNote = "" and m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    end if
-end sub
-
 sub showCode()
     go("code")
     m.top.findNode("codeHow").text = "Scan the QR code, or visit <b>web.getportico.tv/tv</b> and enter the code. Sign in with Google, Apple, or your Portico Account in the browser."
     m.pendingCodeNote = ""
-    if m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    else
-        m.codeNote.color = colours().danger
-        m.codeNote.text = ""
-    end if
+    m.codeNote.text = ""
     newCode()
 end sub
 
@@ -209,23 +184,9 @@ sub newCode(note = "" as string)
     m.poll.control = "stop"
     m.tv = invalid
     m.pendingCodeNote = note
-    if note <> ""
-        m.codeNote.color = colours().danger
-        m.codeNote.text = note
-    else if m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    else
-        m.codeNote.color = colours().danger
-        m.codeNote.text = ""
-    end if
-    setCodeButtons(false)
+    m.codeNote.text = note
     m.card.code = ""
     m.card.link = ""
-    m.card.errorTitle = ""
-    m.card.errorBody = ""
-    if note <> "" then m.card.status = "Getting a new code…" else m.card.status = "Preparing your code…"
-    m.card.loading = true
     m.card.address = "web.getportico.tv/tv"
     m.secret = secretText()
     body = {device: {name: "Portico on Roku", kind: "tv"}, secretHash: digestText(m.secret)}
@@ -236,27 +197,12 @@ sub onCode(event as object)
     if late(event) then return
     result = event.getData()
     if not result.ok or result.data = invalid or result.data.id = invalid
-        m.card.loading = false
-        m.card.errorTitle = "Couldn’t get a sign-in code"
-        m.card.errorBody = "Portico Accounts aren’t answering right now. A new code comes by itself."
-        setCodeButtons(true)
+        m.codeNote.text = "Portico Accounts aren’t answering right now. A new code comes by itself."
         m.poll.duration = retryDelaySeconds(10, retryAfterOf(result))
         m.poll.control = "start"
         return
     end if
-    m.card.loading = false
-    m.card.errorTitle = ""
-    m.card.errorBody = ""
-    setCodeButtons(false)
-    if m.pendingCodeNote <> ""
-        m.codeNote.color = colours().danger
-        m.codeNote.text = m.pendingCodeNote
-    else if m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    else
-        m.codeNote.text = ""
-    end if
+    m.codeNote.text = m.pendingCodeNote
     m.pendingCodeNote = ""
     m.tv = {id: result.data.id, code: result.data.code, secret: m.secret}
     m.card.code = result.data.code
@@ -1007,14 +953,6 @@ sub onCleanup()
         m.page.status = ""
         m.page.icon = ""
     end if
-    if m.card <> invalid
-        m.card.loading = false
-        if (type(m.card) = "roSGNode" or type(m.card) = "Node") and m.card.hasField("cleanup")
-            m.card.cleanup = true
-        else if type(m.card) = "roAssociativeArray"
-            m.card.cleanup = true
-        end if
-    end if
     if m.poll <> invalid then m.poll.control = "stop"
     if m.again <> invalid then m.again.control = "stop"
     if m.tick <> invalid then m.tick.control = "stop"
@@ -1027,12 +965,12 @@ end sub
 
 sub onButton(event as object)
     which = event.getData()
-    if which = "retry"
-        newCode(m.pendingCodeNote)
-    else if which = "onTV"
+    if which = "onTV"
         m.pendingCodeNote = ""
         m.codeNote.text = ""
         typeIn("Username or email", "The username or email of your Portico Account.", "", false, "login")
+    else if which = "back"
+        leave("door")
     else if which = "local"
         leave("local")
     else if which = "refresh"
@@ -1049,14 +987,8 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if key = "back"
-        if m.stage = "code"
-            return false     ' Back on the root QR screen leaves the app (or returns to current server when switching)
-        else if m.stage = "list" or m.stage = "failed" or m.stage = "update" or m.stage = "start"
-            if m.wanted <> invalid
-                onCleanup()
-                return false
-            end if
-            start()
+        if m.stage = "code" or m.stage = "list" or m.stage = "failed" or m.stage = "update" or m.stage = "start"
+            leave("door")
         else if m.stage = "join"
             showStart(m.notice)
         else

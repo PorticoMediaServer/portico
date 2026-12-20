@@ -347,31 +347,8 @@ func (e *Engine) inspectRemote(ctx context.Context, sourceID int64, path string,
 }
 
 var routes = map[streaming.DeliveryStrategy]string{
-	streaming.DeliveryOriginal:        playback.RouteOriginal,
-	streaming.DeliveryCopyRemux:       playback.RouteRepackaged,
-	streaming.DeliveryAudioConversion: playback.RouteConverted,
-	streaming.DeliveryVideoConversion: playback.RouteConverted,
-	streaming.DeliverySafeFallback:    playback.RouteConverted,
-}
-
-var strategies = map[streaming.DeliveryStrategy]string{
-	streaming.DeliveryOriginal:        playback.StrategyOriginal,
-	streaming.DeliveryCopyRemux:       playback.StrategyRepackaged,
-	streaming.DeliveryAudioConversion: playback.StrategyAudioConverted,
-	streaming.DeliveryVideoConversion: playback.StrategyVideoConverted,
-	streaming.DeliverySafeFallback:    playback.StrategySafeFallback,
-}
-
-var strategyFromDB = map[string]streaming.DeliveryStrategy{
-	playback.StrategyOriginal:                 streaming.DeliveryOriginal,
-	playback.StrategyRepackaged:               streaming.DeliveryCopyRemux,
-	string(streaming.DeliveryCopyRemux):       streaming.DeliveryCopyRemux,
-	playback.StrategyAudioConverted:           streaming.DeliveryAudioConversion,
-	string(streaming.DeliveryAudioConversion): streaming.DeliveryAudioConversion,
-	playback.StrategyVideoConverted:           streaming.DeliveryVideoConversion,
-	string(streaming.DeliveryVideoConversion): streaming.DeliveryVideoConversion,
-	playback.StrategySafeFallback:             streaming.DeliverySafeFallback,
-	playback.RouteConverted:                   streaming.DeliveryAudioConversion,
+	streaming.DeliveryOriginal: playback.RouteOriginal, streaming.DeliveryCopyRemux: playback.RouteRepackaged,
+	streaming.DeliveryAudioConversion: playback.RouteConverted, streaming.DeliveryVideoConversion: playback.RouteConverted,
 }
 
 func action(a string) string {
@@ -579,38 +556,19 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		}
 	}
 	for _, failure := range r.Failures {
-		stratKey := failure.Strategy
-		if stratKey == "" {
-			stratKey = failure.Route
-		}
-		strategy := strategyFromDB[stratKey]
-		if !failure.DeviceWide && strategy == "" {
-			continue
-		}
-		audioStream := -1
-		if !failure.DeviceWide && failure.AudioTrackID != "" {
-			if idx, ok := fileStream(r.Version, facts, failure.AudioTrackID); ok {
-				audioStream = idx
+		for strategy, route := range routes {
+			// A failed "converted" is remembered against the cheaper of the two conversions.
+			if route != failure.Route || strategy == streaming.DeliveryVideoConversion {
+				continue
 			}
+			if request.RouteFailures == nil {
+				request.RouteFailures = map[string]map[streaming.DeliveryStrategy]streaming.RouteRejection{}
+			}
+			if request.RouteFailures[failure.Player] == nil {
+				request.RouteFailures[failure.Player] = map[streaming.DeliveryStrategy]streaming.RouteRejection{}
+			}
+			request.RouteFailures[failure.Player][strategy] = streaming.RouteRejection{Code: failure.Code, Detail: failure.Detail}
 		}
-		cause := failure.Cause
-		if cause == "" {
-			cause = failure.Code
-		}
-		if request.Failures == nil {
-			request.Failures = map[string][]streaming.FailureRecord{}
-		}
-		request.Failures[failure.Player] = append(request.Failures[failure.Player], streaming.FailureRecord{
-			Strategy:     strategy,
-			Cause:        cause,
-			VideoCodec:   failure.VideoCodec,
-			AudioCodec:   failure.AudioCodec,
-			Container:    failure.Container,
-			AudioTrackID: failure.AudioTrackID,
-			AudioStream:  audioStream,
-			DeviceWide:   failure.DeviceWide,
-			Detail:       failure.Detail,
-		})
 	}
 	// The chosen subtitle is drawn into the picture when the app asks for that by name (a
 	// screen that shows the video alone: Cast, AirPlay, picture in picture), and by itself
@@ -692,16 +650,7 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		}
 	}
 
-	videoCodec := plan.OutputVideoCodec
-	if videoCodec == "" && plan.VideoAction != "none" {
-		videoCodec = plan.SourceVideoCodec
-	}
-	audioCodec := plan.OutputAudioCodec
-	if audioCodec == "" && plan.AudioAction != "none" {
-		audioCodec = plan.SourceAudioCodec
-	}
-	out := playback.Plan{Mode: "stream", Player: plan.Engine, Route: routes[plan.Strategy], Strategy: strategies[plan.Strategy],
-		VideoCodec: videoCodec, AudioCodec: audioCodec, Container: plan.OutputContainer,
+	out := playback.Plan{Mode: "stream", Player: plan.Engine, Route: routes[plan.Strategy], Container: plan.OutputContainer,
 		BitrateKbps: (plan.VideoBitrateBPS + plan.AudioBitrateBPS) / 1000, Quality: q, Notice: notice,
 		Audio:  &playback.Decision{Action: action(plan.AudioAction), Reasons: plan.ReasonCodes, To: plan.OutputAudioCodec, Channels: plan.AudioChannels},
 		Detail: &planned{plan: plan, request: request, path: path, place: place, remoteID: remoteID, strmFileID: r.Version.FileID, parts: parts, disc: disc}}
@@ -957,12 +906,6 @@ func (e *Engine) Stop(sessionID string) {
 	e.leave(sessionID, in)
 }
 
-// Alive reports whether a session's stream is still live (not stopped or failed).
-func (e *Engine) Alive(sessionID string) bool {
-	status, ok := e.place(sessionID).streams.Status(sessionID)
-	return ok && status.State == "playing" && status.Failure == nil
-}
-
 // Ready returns once the stream has something to play. A converter that needs longer is
 // "still preparing": the session layer answers the start with "try again".
 func (e *Engine) Ready(ctx context.Context, sessionID string) error {
@@ -979,4 +922,32 @@ func (e *Engine) Ready(ctx context.Context, sessionID string) error {
 	}
 	// The conversion failed before it produced anything: this way of playing does not work here.
 	return fmt.Errorf("%w: %v", playback.ErrUnsupported, err)
+}
+
+// subtitleFacts is the subtitle in force as the playback info names it: its format, language
+// and where it came from, and how it is shown. No title or file name is given. Nil when no
+// subtitle is shown.
+func subtitleFacts(v db.PlaybackVersion, in *playback.SubtitleInForce) *streaming.PlaybackSubtitleFacts {
+	if in == nil {
+		return nil
+	}
+	rendering := map[string]string{"burn": "burnedIn", "device": "drawnByDevice", "sidecar": "externalText"}[in.Delivery]
+	if rendering == "" {
+		return nil
+	}
+	out := &streaming.PlaybackSubtitleFacts{Rendering: rendering}
+	for _, track := range v.Tracks {
+		if track.Kind != db.StreamSubtitle || playback.TrackID(track) != in.TrackID {
+			continue
+		}
+		out.Format, out.Language, out.Origin = subtitleFormat(track), track.Language, "embedded"
+		switch {
+		case track.Downloaded != "":
+			out.Origin = "provider"
+		case track.Sidecar:
+			out.Origin = "sidecar"
+		}
+		break
+	}
+	return out
 }

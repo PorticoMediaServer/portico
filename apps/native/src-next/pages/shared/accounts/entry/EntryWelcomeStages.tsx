@@ -4,7 +4,7 @@ import {Button} from '../../../../kit/controls';
 import {AccountEntryActions} from '../../../../kit/accounts/AccountEntryParts';
 import {EndedMoveCodeAction} from '../../../../kit/accounts/EndedMoveCodeAction';
 import {nativeAccounts} from '../../../../platform/accounts';
-import {TVCodePresenter, TVCredentialForm, TVRequiredSetupHandoff} from '../../../../tv/auth';
+import {TVCredentialForm, TVFrontDoor, TVRequiredSetupHandoff} from '../../../../tv/auth';
 import {AccountWorkspacePage} from '../../../touch/accounts/AccountWorkspacePage';
 import {SignInPage} from '../../../touch/accounts/SignInPage';
 import type {EntryStageContext} from '../../../../pages/shared/accounts/entry/EntryPrimitives';
@@ -13,13 +13,13 @@ const t = defaultI18n.t;
 
 /** Renders welcome, ended-sign-in, TV credentials/required-setup, account workspace, and account sign-out stages. */
 export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): React.ReactElement | null | undefined {
-  const {onBack, endedSignIn} = props;
+  const {onBack, endedSignIn, resumeAccount} = props;
   const {
     latestEndedHint, busyProvider, pendingAccountBusy, theme, stage, setStage, busy, setError, address, setAddress, username, setUsername,
     password, setPassword, setCode, server, endedTarget, tvKind, requiredSetup, setRequiredSetup,
     memberMoveRef, memberOperation, lifetime, operation, account, busyRef, stageRef, stageError,
     accountWorkspace, retireAccountWorkspace, accountScope, acting, run, reset, openInvitationEntry,
-    back, tvDoor, consume, directory, portico, openPorticoCredentials, setProviderNotice, startAccount, tvDoorTried,
+    back, tvDoor, consume, directory, portico, setProviderNotice, startAccount, tvDoorTried,
     beginEndedMemberCode, inspect, action, tvDevice, openLegalLink, openEndedSignInPage,
   } = view;
   const {field, fields, status, providerNoticeView, layout, tvReason} = kit;
@@ -91,19 +91,12 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
   }
 
   if (stage === 'welcome' && theme.isTV) {
-    const reason = tvReason();
-    const openLocal = () => {
-      if (lifetime.current && stageRef.current === 'welcome' && !busyRef.current && !acting.current) {
-        setAddress(''); setUsername(''); setPassword(''); setError(undefined); stageRef.current = 'address'; setStage('address');
-      }
-    };
-    const retryCode = () => {tvDoorTried.current = true; void run(portico);};
-    return <TVCodePresenter mode="portico" body={t('accounts.consent.portico')} busy={busy}
-      reason={reason}
-      onTypeCredentials={() => {tvDoorTried.current = true; void run(openPorticoCredentials);}}
-      onNewCode={reason ? retryCode : undefined}
-      onBack={back}
-      onLocal={tvDoor ? openLocal : undefined}/>;
+    return <TVFrontDoor busy={busy} reason={tvReason()} autoStart={tvDoor && !tvDoorTried.current && !resumeAccount && !stageError}
+      onPortico={() => {tvDoorTried.current = true; void run(portico);}} onLocal={() => {
+        if (lifetime.current && stageRef.current === 'welcome' && !busyRef.current && !acting.current) {
+          setAddress(''); setUsername(''); setPassword(''); setError(undefined); stageRef.current = 'address'; setStage('address');
+        }
+      }}/>;
   }
 
   if (stage === 'welcome') {

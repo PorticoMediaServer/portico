@@ -30,20 +30,8 @@ RCT_EXPORT_MODULE()
 - (void)invalidate { [self stopObserving]; [super invalidate]; }
 - (void)changed { if (_listening) [self sendEventWithName:@"portico.capabilities" body:@{}]; }
 
-static dispatch_queue_t PorticoCapabilitiesProbeQueue(void) {
- static dispatch_queue_t queue;
- static dispatch_once_t once;
- dispatch_once(&once, ^{
-  dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
-  queue = dispatch_queue_create("tv.getportico.capabilities.probe", attr);
- });
- return queue;
-}
-
-/* Converter creation checks the decoder at each named rate. Runs exclusively on
- * PorticoCapabilitiesProbeQueue (off the main thread, C-7) and caches per channel count.
- * This is not a USB DAC rate ceiling: iOS exposes the current accepted output rate, not the
- * hardware's full rate list. */
+/* Converter creation checks the decoder at each named rate. This is not a USB DAC rate
+ * ceiling: iOS exposes the current accepted output rate, not the hardware's full rate list. */
 - (NSArray *)audioDecoders:(NSInteger)outputChannels {
  NSInteger channels=MAX(1,MIN(8,outputChannels>0?outputChannels:2));
  static NSMutableDictionary *cache;static dispatch_once_t once;dispatch_once(&once,^{cache=[NSMutableDictionary new];});
@@ -72,80 +60,39 @@ RCT_REMAP_METHOD(facts, factsWithResolver:(RCTPromiseResolveBlock)resolve reject
 #if TARGET_OS_SIMULATOR
   model = NSProcessInfo.processInfo.environment[@"SIMULATOR_MODEL_IDENTIFIER"] ?: model;
 #endif
-  NSString *osVersion = UIDevice.currentDevice.systemVersion ?: @"";
-  NSString *deviceName = UIDevice.currentDevice.name ?: @"";
-  NSString *appVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
   // On Apple TV these follow the HDMI sink and the viewer's video settings.
-  BOOL eligibleForHDR = AVPlayer.eligibleForHDRPlayback;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
   AVPlayerHDRMode modes = AVPlayer.availableHDRModes;
-#pragma clang diagnostic pop
-#if TARGET_OS_TV
-  // On Apple TV with Match Dynamic Range enabled and SDR menus, eligibleForHDRPlayback can be NO
-  // until a mode switch; trust availableHDRModes for the attached HDMI sink.
-  BOOL hdr10 = (modes & AVPlayerHDRModeHDR10) != 0;
-  BOOL hlg = (modes & AVPlayerHDRModeHLG) != 0;
-  BOOL dvDisplay = (modes & AVPlayerHDRModeDolbyVision) != 0;
-#else
-  BOOL hdr10 = eligibleForHDR && ((modes & AVPlayerHDRModeHDR10) != 0);
-  BOOL hlg = eligibleForHDR && ((modes & AVPlayerHDRModeHLG) != 0);
-  BOOL dvDisplay = eligibleForHDR && ((modes & AVPlayerHDRModeDolbyVision) != 0);
-#endif
   UIScreen *screen = UIScreen.mainScreen;
   CGSize pixels = screen.nativeBounds.size;
-  NSInteger maxFrameRate = screen.maximumFramesPerSecond;
   AVAudioSession *audio = AVAudioSession.sharedInstance;
-  // C-1: configure Playback/MoviePlayback + multichannel support (without activating) before
-  // reading currentRoute, isSpatialAudioEnabled, and channel counts on both iOS and tvOS.
-  if (![audio.category isEqualToString:AVAudioSessionCategoryPlayback]) {
-   NSError *categoryError = nil;
 #if TARGET_OS_TV
-   [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&categoryError];
-#else
-   if (@available(iOS 13.0, *)) [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormVideo options:0 error:&categoryError];
-   if (categoryError) { categoryError = nil; [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&categoryError]; }
+  // COMPAT-03: without this the session reports 2 channels on a 5.1/7.1 HDMI receiver, so the
+  // server converted surround to stereo AAC. It must be set before the channels are read.
+  if (@available(tvOS 15.0, *)) [audio setSupportsMultichannelContent:YES error:nil];
 #endif
-  }
-  if (@available(iOS 15.0, tvOS 15.0, *)) [audio setSupportsMultichannelContent:YES error:nil];
   AVAudioSessionPortDescription *port = audio.currentRoute.outputs.firstObject;
-  BOOL spatial = NO;
+  BOOL spatial = NO, av1 = NO;
   if (@available(iOS 15.0, tvOS 15.0, *)) spatial = port.isSpatialAudioEnabled;
-  NSInteger maximumOutputChannels = audio.maximumOutputNumberOfChannels;
-  NSInteger outputChannels = audio.outputNumberOfChannels;
-  NSInteger maxOutputChannels = MAX(maximumOutputChannels, (NSInteger)port.channels.count);
-  double currentOutputSampleRate = audio.sampleRate;
-  NSString *route = [self route:port.portType];
-  NSString *routeUID = port.UID ?: @"";
-
-  // C-7: offload AudioConverterNew and VideoToolbox/MIME probes to the utility serial queue.
-  dispatch_async(PorticoCapabilitiesProbeQueue(), ^{
-   BOOL av1 = NO;
-   if (@available(iOS 17.0, tvOS 17.0, *)) av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1);
-   BOOL hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC);
-   BOOL dv = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC);
-   BOOL p5 = dv && [AVURLAsset isPlayableExtendedMIMEType:@"video/mp4; codecs=\"dvh1.05.06\""];
-   BOOL p8 = dv && [AVURLAsset isPlayableExtendedMIMEType:@"video/mp4; codecs=\"dvh1.08.06\""];
-   BOOL eac3Playable = [AVURLAsset isPlayableExtendedMIMEType:@"audio/mp4; codecs=\"ec-3\""];
-   BOOL joc = spatial && eac3Playable;
-   BOOL hlsFmp4Mp3 = [AVURLAsset isPlayableExtendedMIMEType:@"audio/mp4; codecs=\"mp4a.6b\""];
-   NSArray *decoders = [self audioDecoders:maximumOutputChannels];
-   resolve(@{
-    @"model": model,
-    @"osVersion": osVersion,
-    // APL-AUTH-06: the name the owner gave this device ("Living Room") for sign-in approvals, and
-    // the app's own version. On iOS 16+ the system may answer a generic name; the app falls back.
-    @"deviceName": deviceName,
-    @"appVersion": appVersion,
-    @"hardwareDecode": @{@"hevc": @(hevc), @"av1": @(av1), @"dolbyVision": @(dv)},
-    @"hdrModes": @{@"hdr10": @(hdr10), @"hlg": @(hlg), @"dolbyVision": @(dvDisplay)},
-    @"videoEligibility": @{@"dolbyVision5": @(p5), @"dolbyVision81": @(p8 && hdr10), @"dolbyVision84": @(p8 && hlg)},
-    @"audioDecode": decoders,
-    @"subtitleRendering": @[@"text", @"ass", @"pgs", @"vobsub", @"dvb"],
-    @"eligibleForHDRPlayback": @(eligibleForHDR),
-    @"screen": @{@"width": @(MAX(pixels.width, pixels.height)), @"height": @(MIN(pixels.width, pixels.height)), @"maxFrameRate": @(maxFrameRate)},
-    @"audio": @{@"maxOutputChannels": @(maxOutputChannels), @"route": route, @"spatial": @(spatial), @"spatialAudioAvailable": @(spatial), @"currentOutputSampleRate": @(currentOutputSampleRate), @"outputNumberOfChannels": @(outputChannels), @"maximumOutputNumberOfChannels": @(maximumOutputChannels), @"routeUID": routeUID, @"eac3JocEligible": @(joc), @"hlsFmp4Mp3": @(hlsFmp4Mp3)},
-   });
+  if (@available(iOS 17.0, tvOS 17.0, *)) av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1);
+  BOOL dv=VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC);
+  BOOL p5=dv&&[AVURLAsset isPlayableExtendedMIMEType:@"video/mp4; codecs=\"dvh1.05.06\""];
+  BOOL p8=dv&&[AVURLAsset isPlayableExtendedMIMEType:@"video/mp4; codecs=\"dvh1.08.06\""];
+  BOOL joc=spatial&&[AVURLAsset isPlayableExtendedMIMEType:@"audio/mp4; codecs=\"ec-3\""];
+  resolve(@{
+   @"model": model,
+   @"osVersion": UIDevice.currentDevice.systemVersion ?: @"",
+   // APL-AUTH-06: the name the owner gave this device ("Living Room") for sign-in approvals, and
+   // the app's own version. On iOS 16+ the system may answer a generic name; the app falls back.
+   @"deviceName": UIDevice.currentDevice.name ?: @"",
+   @"appVersion": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
+   @"hardwareDecode": @{@"hevc": @(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)), @"av1": @(av1), @"dolbyVision": @(VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC))},
+   @"hdrModes": @{@"hdr10": @((modes & AVPlayerHDRModeHDR10) != 0), @"hlg": @((modes & AVPlayerHDRModeHLG) != 0), @"dolbyVision": @((modes & AVPlayerHDRModeDolbyVision) != 0)},
+   @"videoEligibility":@{@"dolbyVision5":@(p5),@"dolbyVision81":@(p8&&((modes&AVPlayerHDRModeHDR10)!=0)),@"dolbyVision84":@(p8&&((modes&AVPlayerHDRModeHLG)!=0))},
+   @"audioDecode":[self audioDecoders:audio.maximumOutputNumberOfChannels],
+   @"subtitleRendering":@[@"text",@"ass",@"pgs",@"vobsub",@"dvb"],
+   @"eligibleForHDRPlayback": @(AVPlayer.eligibleForHDRPlayback),
+   @"screen": @{@"width": @(MAX(pixels.width, pixels.height)), @"height": @(MIN(pixels.width, pixels.height)), @"maxFrameRate": @(screen.maximumFramesPerSecond)},
+   @"audio": @{@"maxOutputChannels": @(MAX(audio.maximumOutputNumberOfChannels, (NSInteger)port.channels.count)), @"route": [self route:port.portType], @"spatial": @(spatial),@"currentOutputSampleRate":@(audio.sampleRate),@"outputNumberOfChannels":@(audio.outputNumberOfChannels),@"maximumOutputNumberOfChannels":@(audio.maximumOutputNumberOfChannels),@"routeUID":port.UID?:@"",@"eac3JocEligible":@(joc)},
   });
  });
 }

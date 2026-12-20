@@ -21,14 +21,14 @@ sub main()
 
     ' Logo loading with imageMeta.logo -> requests ?size=small, pre-sizes box on Frame 0, keeps text hidden (zero flash!)
     applyLogo({title: "Dune", logo: "/v1/images/logo1", logoMeta: {width: 800, height: 200}}, false)
-    check("loading logo requests ?size=small, pre-sizes on Frame 0, and holds text hidden (zero flash)", m.logo.uri = "http://home.example/v1/images/logo1?size=small" and m.title.visible = false and m.logo.visible = false and m.logo.width = 416 and m.logo.height = 104 and m.logo.translation[1] = m.slots.titleBase - 104 and m.logoFallback.control = "start")
+    check("loading logo requests ?size=small, pre-sizes on Frame 0, and holds text hidden (zero flash)", m.logo.uri = "http://home.example/v1/images/logo1?size=small" and m.title.visible = false and m.logo.visible = false and m.logo.width = 432 and m.logo.height = 108 and m.logo.translation[1] = m.slots.titleBase - 108 and m.logoFallback.control = "start")
 
     ' Logo ready -> reveals clearlogo bottom-aligned on titleBase, stops fallback timer, keeps text hidden
     m.logo.loadStatus = "ready"
     m.logo.bitmapWidth = 800
     m.logo.bitmapHeight = 200
     onLogoStatus()
-    check("ready logo reveals clearlogo and stops fallback timer", m.logo.visible = true and m.title.visible = false and m.logo.width = 416 and m.logo.height = 104 and m.logo.translation[0] = 0 and m.logo.translation[1] = m.slots.titleBase - 104 and m.logoFallback.control = "stop")
+    check("ready logo reveals clearlogo and stops fallback timer", m.logo.visible = true and m.title.visible = false and m.logo.width = 432 and m.logo.height = 108 and m.logo.translation[0] = 0 and m.logo.translation[1] = m.slots.titleBase - 108 and m.logoFallback.control = "stop")
 
     ' Logo timeout -> falls back to text title when slow/hung
     m.logo.loadStatus = "loading"
@@ -48,64 +48,8 @@ sub main()
     applyLogo({title: "Dune", logo: "/v1/images/logo1"}, true)
     check("folded hero hides logo and shows text title", m.logo.visible = false and m.title.visible = true)
 
-    ' Option A vertical rhythm: 3-line synopsis clears hints, credits, buttonRow, and the Home shelf below with zero overlap
-    s = heroSlots()
-    synLineH = typeRoles().synopsis[2]
-    synBottom = s.synopsisY + 3 * synLineH
-    browse = frames().browse
-    titleFrame = frames().title
-    check("Option A hero logoMaxH matches 104px budget", s.logoMaxH = 104 and s.logoMaxW = 560)
-    check("3-line synopsis clears preview hints and hints stay strictly above Home shelf clip top", synBottom < s.hintsMid - 16 and browse.heroTop + s.hintsMid + 16 < browse.rowsY - 30)
-    check("3-line synopsis clears title-page credits and buttonRow stays well above tabsY", synBottom < s.creditsY and s.creditsY + 27 < s.buttonsY and titleFrame.copyTop + s.buttonsY + 72 < titleFrame.tabsY)
-
-    ' Option A meta ordering: episode sits first in meta LayoutGroup before year, facts, tagBox, progressBox, left
-    m.meta = {
-        children: [],
-        insertChild: sub(node as object, at as integer)
-            node._parent = m
-            out = []
-            for i = 0 to m.children.count() - 1
-                if i = at then out.push(node)
-                out.push(m.children[i])
-            end for
-            if at >= m.children.count() then out.push(node)
-            m.children = out
-        end sub,
-        removeChild: sub(node as object)
-            node._parent = invalid
-            out = []
-            for each c in m.children
-                if c.id <> node.id then out.push(c)
-            end for
-            m.children = out
-        end sub
-    }
-    m.episode = mkMetaNode("episode")
-    m.year = mkMetaNode("year")
-    m.facts = mkMetaNode("facts")
-    m.tagBox = mkMetaNode("tagBox")
-    m.progressBox = mkMetaNode("progressBox")
-    m.left = mkMetaNode("left")
-    showInMeta(m.year, true)
-    showInMeta(m.facts, true)
-    showInMeta(m.episode, true)
-    showInMeta(m.tagBox, true)
-    ids = []
-    for each c in m.meta.children
-        ids.push(c.id)
-    end for
-    check("episode code inserts first in meta row ahead of year, facts, and tag", ids.join(",") = "episode,year,facts,tagBox")
-
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
-
-function mkMetaNode(id as string) as object
-    return {
-        id: id, _parent: invalid,
-        getParent: function() as dynamic : return m._parent : end function,
-        isSameNode: function(other as object) as boolean : return other.id = m.id : end function
-    }
-end function
 
 sub check(name as string, ok as boolean)
     if ok

@@ -6,4 +6,4 @@ import {registerNativeRoutes} from '../shell/register-routes';
 registerNativeRoutes(true);
 
 export {RestoredShell as TVRoot} from '../shell/RestoredShell';
-export {TVCredentialForm, TVCodePresenter, TVVerificationForm, TVProfilePINForm, TVRequiredSetupHandoff, TVManagementHandoff, TVForgotPINHandoff} from './auth';
+export {TVCredentialForm, TVCodePresenter, TVVerificationForm, TVProfilePINForm, TVRequiredSetupHandoff, TVManagementHandoff, TVForgotPINHandoff, TVFrontDoor} from './auth';

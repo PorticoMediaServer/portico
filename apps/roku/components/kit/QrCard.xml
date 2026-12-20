@@ -11,12 +11,6 @@
     <!-- The sign-in code, big under the address, or "" for none. -->
     <field id="code" type="string" onChange="onChange"/>
     <field id="note" type="string" onChange="onChange"/>
-    <!-- Inline loading / error states inside the card while requesting or retrying a sign-in code. -->
-    <field id="loading" type="boolean" value="false" onChange="onChange"/>
-    <field id="status" type="string" value="" onChange="onChange"/>
-    <field id="errorTitle" type="string" value="" onChange="onChange"/>
-    <field id="errorBody" type="string" value="" onChange="onChange"/>
-    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="QrCard.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
@@ -27,17 +21,5 @@
     <Label id="address" width="720" horizAlign="center"/>
     <Label id="code" width="720" horizAlign="center"/>
     <Label id="note" width="540" horizAlign="center" wrap="true" maxLines="2"/>
-    <Group id="loadingGroup" visible="false">
-      <Poster id="spinner" uri="pkg:/images/i-spinner-64.png" width="48" height="48" translation="[336, 224]" scaleRotateCenter="[24, 24]"/>
-      <Label id="loadingTitle" width="600" horizAlign="center" wrap="true" maxLines="2" translation="[60, 300]"/>
-      <Label id="loadingNote" width="540" horizAlign="center" wrap="true" maxLines="2" translation="[90, 360]"/>
-    </Group>
-    <Animation id="spin" duration="1" repeat="true" easeFunction="linear">
-      <FloatFieldInterpolator key="[0, 1]" keyValue="[0, -6.2832]" fieldToInterp="spinner.rotation"/>
-    </Animation>
-    <Group id="errorGroup" visible="false">
-      <Label id="errorHeading" width="600" horizAlign="center" wrap="true" maxLines="3" translation="[60, 232]"/>
-      <Label id="errorDetail" width="580" horizAlign="center" wrap="true" maxLines="4" translation="[70, 326]"/>
-    </Group>
   </children>
 </component>

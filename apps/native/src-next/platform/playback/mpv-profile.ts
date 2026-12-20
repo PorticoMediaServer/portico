@@ -8,10 +8,11 @@ import type {ClientAudioCodec, ClientTransport, ClientVideoCodec, DynamicRange, 
  * mpv brings its own demuxers and decoders (FFmpeg), so what it can *open* is the same on every
  * device. What differs by device is what it can decode *in time*:
  *
- * - Codecs the chip decodes in hardware (MediaCodec on Android: whatever `MediaCodecList` has a
- *   hardware decoder for) play at the chip's limits, as the system reports them.
+ * - Codecs the chip decodes in hardware (VideoToolbox on Apple: H.264, HEVC, and on newer chips
+ *   VP9 and AV1; MediaCodec on Android: whatever `MediaCodecList` has a hardware decoder for) play
+ *   at the chip's limits. On Android those limits are the decoder's own, as the system reports them.
  * - Everything else is decoded in software, within limits set by the device's class. The class is
- *   taken from memory and processor count, which every device can report the same way.
+ *   taken from memory and processor count, which every platform can report the same way.
  *
  * The picture is drawn by mpv's own renderer, which tone-maps HDR10 and HLG to whatever the screen
  * shows, so HDR10/HLG titles do not need server tone mapping for this engine. Dolby Vision RPU
@@ -31,14 +32,14 @@ export type MpvDeviceFacts = Readonly<{
   memoryBytes?: number;
   processorCount?: number;
   hardwareDecode?: Readonly<{h264?: boolean; hevc?: boolean; vp9?: boolean; av1?: boolean}>;
-  /** The screen can show HDR drawn by this engine (an Android device with an HDR screen and a
-   * hardware decoder for a 10-bit codec). */
+  /** The screen can show HDR drawn by this engine (an iPhone or iPad with an HDR panel; an Android
+   * device with an HDR screen and a hardware decoder for a 10-bit codec). */
   hdrOutput?: boolean;
   screen?: Readonly<{width: number; height: number; maxFrameRate?: number}>;
   audio?: Readonly<{maxOutputChannels?: number}>;
   /** Android: each hardware decoder's own limits, by codec (`MediaCodecList`). A codec listed here
-   * is decoded by the chip; `tenBit` says whether that includes 10-bit. Absent: a hardware codec
-   * plays at the chip's fixed limits. */
+   * is decoded by the chip; `tenBit` says whether that includes 10-bit. Absent (Apple): a
+   * hardware codec plays at the chip's fixed limits. */
   hardwareLimits?: Readonly<Record<string, Readonly<{maxWidth?: number; maxHeight?: number; maxFrameRate?: number; tenBit?: boolean; limits?: readonly Readonly<{maxWidth: number; maxHeight: number; maxFrameRate: number}>[]}> | undefined>>;
   /** The HDR kinds the screen shows from this engine. Absent: HDR10 and HLG when `hdrOutput`. */
   hdrOutputRanges?: readonly string[];
@@ -75,10 +76,10 @@ export type MpvDeviceClass = 'light' | 'standard' | 'strong';
 const GiB = 1024 ** 3;
 
 /**
- * - light: 2.5 GB of memory or less, or two processor cores (entry-level streaming sticks and
- *   low-RAM devices). Software decoding of the heavy codecs is left to the server.
- * - standard: up to 5 GB (mid-tier Android TV boxes and phones). Heavy codecs in software up to 1080p.
- * - strong: more than 5 GB and six or more cores (flagship Android phones and tablets).
+ * - light: 2.5 GB of memory or less, or two processor cores (Apple TV HD, phones and tablets of
+ *   that age). Software decoding of the heavy codecs is left to the server.
+ * - standard: up to 5 GB (Apple TV 4K, most phones). Heavy codecs in software up to 1080p.
+ * - strong: more than 5 GB and six or more cores (recent Pro phones, iPad Pro and Air).
  *   Heavy codecs in software up to 4K at film frame rates.
  * Unknown (the module did not answer): light, with no heavy software decoding claimed.
  */
@@ -139,8 +140,8 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
   const hardware = {h264: facts?.hardwareDecode?.h264 !== false, hevc: facts?.hardwareDecode?.hevc === true, vp9: facts?.hardwareDecode?.vp9 === true, av1: facts?.hardwareDecode?.av1 === true};
   const probed: ProfileEvidence = facts ? 'mixed' : 'declared';
   const heavy = heavySoftware[tier], light = lightSoftware[tier];
-  // A hardware codec's limits: the decoder's own where the device reports them, or default chip
-  // limits otherwise.
+  // A hardware codec's limits: the decoder's own where the device reports them (Android), the
+  // chip's fixed limits otherwise (Apple).
   const chip = (codec: string): Limit => {
     const own = facts?.hardwareLimits?.[codec];
     const width = whole(own?.maxWidth), height = whole(own?.maxHeight);
@@ -168,7 +169,7 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
   const video: ClientVideoCodec[] = [];
   // H.264: 8-bit in hardware. 10-bit (Hi10P) has no hardware decoder anywhere, so it is offered
   // only where software keeps up, within the software limit: the document's operating points let
-  // the two depths have different limits. Availability alone cannot give a light-tier device a
+  // the two depths have different limits. Availability alone cannot give an A8-based Apple TV HD a
   // 4K decoder; an Android device reports its H.264 decoder's own limits.
   const h264Hardware = facts?.hardwareLimits?.h264 ? chip('h264') : tier === 'light' ? hd60 : uhd60;
   if (hardware.h264) {
@@ -234,12 +235,16 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
 }
 
 /**
- * What the screen shows from this engine (Android only; Apple uses AVPlayer exclusively).
+ * What the screen shows from this engine. An iPhone or iPad with an HDR panel shows HDR10 and HLG
+ * (Dolby Vision is drawn as HDR10). An Apple TV shows this engine's picture in standard range:
+ * the system gives HDR output to its own video layers only, so HDR titles are tone-mapped on the
+ * device there. The server should know: an HDR title on an HDR television loses its HDR in mpv.
  * An Android device with an HDR screen shows HDR10 and HLG titles in HDR from this engine, except
  * while subtitles that mpv itself must draw are on.
  */
 export function mpvDisplayRanges(facts: MpvDeviceFacts | null): readonly DynamicRange[] {
   if (facts?.hdrOutput !== true) return ['sdr'];
+  // Android names the kinds its screen shows; an HDR iPhone or iPad shows both.
   const named = facts.hdrOutputRanges?.filter((r): r is 'hdr10' | 'hlg' => r === 'hdr10' || r === 'hlg');
   return ['sdr', ...(named ?? (['hdr10', 'hlg'] as const))];
 }

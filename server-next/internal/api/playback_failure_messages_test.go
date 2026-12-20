@@ -79,7 +79,6 @@ func TestRememberedFailures(t *testing.T) {
 		if code := status(t, th.s, "PATCH", path, again, uncertain); code != want {
 			t.Fatalf("a failure report answered %d, want %d", code, want)
 		}
-		th.clock.Add(2 * time.Second)
 	}
 	// An uncertain failure is forgotten after six hours, and Original is tried again.
 	th.clock.Add(6*time.Hour + time.Minute)

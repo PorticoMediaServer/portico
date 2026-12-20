@@ -55,7 +55,6 @@ RCT_EXPORT_MODULE()
     [center addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
     [center addObserver:self selector:@selector(timeJumped:) name:AVPlayerItemTimeJumpedNotification object:nil];
-    [center addObserver:self selector:@selector(externalResume:) name:@"PorticoPlaybackExternalResume" object:nil];
   }
   return self;
 }
@@ -334,28 +333,11 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
 
 #pragma mark - Audio session events (video only)
 
-- (void)externalResume:(NSNotification *)note {
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if (!self->_active || [self controller].listeningActive) return;
-    [self command:@{@"command": @"play", @"reason": @"system"}];
-  });
-}
-
 - (void)interruption:(NSNotification *)note {
   dispatch_async(dispatch_get_main_queue(), ^{
     if (!self->_active || [self controller].listeningActive) return;
     NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
     if (type == AVAudioSessionInterruptionTypeBegan) {
-      BOOL wasSuspended = NO;
-      if (@available(iOS 14.5, tvOS 14.5, *)) {
-        NSNumber *reason = note.userInfo[AVAudioSessionInterruptionReasonKey];
-        if (reason && reason.unsignedIntegerValue == AVAudioSessionInterruptionReasonAppWasSuspended) wasSuspended = YES;
-      }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-      if (!wasSuspended && [note.userInfo[AVAudioSessionInterruptionWasSuspendedKey] boolValue]) wasSuspended = YES;
-#pragma clang diagnostic pop
-      if (wasSuspended) return;
       // Siri, a call or an alarm: the system has already paused the player; make the player's
       // intent agree so it doesn't fight to resume.
       self->_interrupted = YES; [self command:@{@"command": @"pause", @"reason": @"interruption"}];

@@ -100,7 +100,6 @@ type PlaybackLoss struct {
 }
 type PlaybackInfo struct {
 	Route                string             `json:"route"`
-	Strategy             string             `json:"strategy,omitempty"`
 	Routes               PlaybackRoutes     `json:"routes"`
 	Reason               PlaybackReason     `json:"reason"`
 	Source               PlaybackMediaFacts `json:"source"`
@@ -147,7 +146,7 @@ func PlaybackInfoForPlan(p DeliveryPlan, subtitle *PlaybackSubtitleFacts) *Playb
 	if p.Trace == nil || p.Trace.Video == nil && p.Trace.Audio == nil && subtitle == nil {
 		return nil
 	}
-	out := &PlaybackInfo{Route: "original", Strategy: string(p.Strategy), Reason: PlaybackReason{Kind: "compatible"}, Losses: []PlaybackLoss{}, Network: "unknown", Basis: "committed_delivery_plan"}
+	out := &PlaybackInfo{Route: "original", Reason: PlaybackReason{Kind: "compatible"}, Losses: []PlaybackLoss{}, Network: "unknown", Basis: "committed_delivery_plan"}
 	if p.TargetReach == "local" {
 		out.Network = "home"
 	} else if p.TargetReach == "remote" {

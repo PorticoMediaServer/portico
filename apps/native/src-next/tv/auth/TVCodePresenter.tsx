@@ -76,7 +76,7 @@ function CodePresenter(props: TVCodePresenterProps) {
       <Button focusId="credentials" variant={hasRecoveryAction ? 'glass' : 'primary'} disabled={props.busy || props.credentialsDisabled} onPress={props.onTypeCredentials} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t(props.mode === 'portico' ? props.onLocal ? 'accounts.signIn.porticoOnTV' : 'accounts.signIn.onTV' : 'quickConnect.usePassword')}</Button>
       {props.onRetry && <Button focusId="retry-approval" variant="primary" focusableWhenDisabled disabled={retryDisabled} onPress={props.onRetry} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('action.tryAgain')}</Button>}
       {props.onNewCode && <Button focusId="new-code" variant={props.onRetry ? 'glass' : 'primary'} disabled={props.busy} onPress={props.onNewCode} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('activation.getNewCode')}</Button>}
-      {props.mode === 'portico' && props.onLocal && <Button focusId="local" variant="glass" disabled={props.busy} onPress={props.onLocal} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('accounts.signIn.local')}</Button>}
+      {props.mode === 'portico' && props.onLocal && <Button focusId="local" variant="glass" disabled={props.busy} onPress={props.onLocal} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('auth.signInDirectly')}</Button>}
       {props.mode === 'portico' && !props.onLocal && <Button focusId="back" variant="glass" disabled={props.busy} onPress={props.onBack} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('action.back')}</Button>}
     </FocusRegion>
   </TVAuthLayout>;

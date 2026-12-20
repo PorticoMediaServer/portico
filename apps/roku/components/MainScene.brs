@@ -36,16 +36,8 @@ sub init()
     m.launchSignalled = false
     m.launchDialogOpen = false
     m.sheet.observeField("dismissed", "onSheetClosed")
-    ' Restore system caption mode if an earlier playback session exited via Home while overridden.
-    restoreOrphanCaptionMode()
     ' each library's name by id, for the words over a title's menu (kit/CardMenu.brs)
-    m.global.addFields({libraryNames: {}, serverCaps: {loaded: false, list: []}, capsState: {published: false, rejected: false, digest: ""}})
-    m.lastCapsHash = ""
-    m.capsRetryCount = 0
-    m.capsInFlight = false
-    m.capsDirty = false
-    capsRetry = m.top.findNode("capsRetryTimer")
-    if capsRetry <> invalid then capsRetry.observeField("fire", "onCapsRetryTimer")
+    m.global.addFields({libraryNames: {}, serverCaps: {loaded: false, list: []}})
     m.rail.observeField("isOpen", "onRailOpen")
     if createObject("roAppInfo").isDev()
         m.frames = 0
@@ -145,23 +137,17 @@ sub resetServerState()
     m.listedProfiles = invalid
     m.reminders = []
     m.remindersShown = {}
-    m.lastCapsHash = ""
-    m.capsRetryCount = 0
-    m.capsInFlight = false
-    m.capsDirty = false
     if m.reminderSeq <> invalid then m.reminderSeq = m.reminderSeq + 1
     if m.global <> invalid
         if type(m.global) = "roSGNode" or type(m.global) = "Node"
             if m.global.hasField("libraryNames") then m.global.libraryNames = {}
             if m.global.hasField("looks") then m.global.looks = {}
             if m.global.hasField("serverCaps") then m.global.serverCaps = {loaded: false, list: []}
-            if m.global.hasField("capsState") then m.global.capsState = {published: false, digest: ""}
             if m.global.hasField("together") and m.global.together <> invalid then m.global.together.ask = {do: "forget"}
         else
             if m.global.libraryNames <> invalid then m.global.libraryNames = {}
             if m.global.looks <> invalid then m.global.looks = {}
             if m.global.serverCaps <> invalid then m.global.serverCaps = {loaded: false, list: []}
-            if m.global.capsState <> invalid then m.global.capsState = {published: false, digest: ""}
             if m.global.together <> invalid then m.global.together.ask = {do: "forget"}
         end if
     end if
@@ -175,8 +161,6 @@ sub resetServerState()
         if poll <> invalid then poll.control = "stop"
         timer = m.top.findNode("reminderTimer")
         if timer <> invalid then timer.control = "stop"
-        capsRetry = m.top.findNode("capsRetryTimer")
-        if capsRetry <> invalid then capsRetry.control = "stop"
         audio = m.top.findNode("audioPlayer")
         if audio <> invalid
             if audio.now <> invalid and audio.now.title <> invalid then audio.command = "stop"
@@ -233,7 +217,6 @@ sub onRouteChanged(event as object)
     updated = updateRememberedRoute(kept, oldOrigin, serverId, info.origin, addrs)
     storeWrite({servers: formatJson(updated)})
     logApp("info", "network", "switched server route")
-    refreshCapabilitiesIfChanged()
 end sub
 
 ' Stops timers/animations/video, clears remote Poster textures, and drops list/grid content on a
@@ -981,121 +964,9 @@ sub signInElsewhere(serverId as string)
     if serverId <> "" then m.screen.callFunc("openAccount", serverId) else m.screen.callFunc("askAddress")
 end sub
 
-function capsBackoffSeconds(attempt as integer) as integer
-    delays = [2, 4, 8, 16, 30]
-    idx = attempt - 1
-    if idx < 0 then idx = 0
-    if idx >= delays.count() then idx = delays.count() - 1
-    return delays[idx]
-end function
-
-sub restoreOrphanCaptionMode()
-    saved = storeRead("captionRestore")
-    if saved = "" then return
-    info = createObject("roDeviceInfo")
-    curMode = ""
-    if info <> invalid
-        cm = info.getCaptionsMode()
-        if cm <> invalid and getInterface(cm, "ifString") <> invalid then curMode = cm
-    end if
-    if curMode = "" or curMode = "On"
-        v = createObject("roSGNode", "Video")
-        if v <> invalid then v.globalCaptionMode = saved
-    end if
-    storeWrite({captionRestore: ""})
-end sub
-
-sub setSceneCapsState(digest as string, published as boolean, rejected = false as boolean)
-    if m.global = invalid then return
-    val = {published: published, rejected: rejected, digest: digest}
-    if type(m.global) = "roSGNode" or type(m.global) = "Node"
-        if m.global.hasField("capsState") then m.global.capsState = val
-    else
-        m.global.capsState = val
-    end if
-end sub
-
-' Publishes the current device capability document when changed or forced, deduplicating in-flight
-' requests and retrying transient failures with bounded exponential backoff.
-sub publishCapabilities(force = false as boolean)
-    if m.entered <> true then return
-    if m.capsInFlight = true
-        m.capsDirty = true
-        return
-    end if
-    doc = deviceProfile()
-    digest = formatJson(doc)
-    if not force and m.lastCapsHash <> invalid and m.lastCapsHash <> "" and m.lastCapsHash = digest then return
-    if m.top <> invalid
-        capsRetry = m.top.findNode("capsRetryTimer")
-        if capsRetry <> invalid then capsRetry.control = "stop"
-    end if
-    m.capsInFlight = true
-    m.capsDirty = false
-    api("PUT", "/v1/devices/current/capabilities", doc, "onCapabilitiesSent", epochCtx({digest: digest}))
-end sub
-
 sub onCapabilitiesSent(event as object)
-    if not isCurrentEpoch(event) then return
-    m.capsInFlight = false
     result = event.getData()
-    ctx = invalid
-    if event <> invalid
-        if type(event) = "roSGNodeEvent"
-            node = event.getRoSGNode()
-            if node <> invalid then ctx = node.ctx
-        else if type(event) = "roAssociativeArray" and event.getRoSGNode <> invalid
-            node = event.getRoSGNode()
-            if node <> invalid then ctx = node.ctx
-        end if
-    end if
-    if result <> invalid and result.ok = true
-        digest = ""
-        if ctx <> invalid and ctx.digest <> invalid then digest = ctx.digest
-        m.lastCapsHash = digest
-        m.capsRetryCount = 0
-        setSceneCapsState(digest, true, false)
-        if m.capsDirty = true
-            m.capsDirty = false
-            publishCapabilities(false)
-        end if
-        return
-    end if
-    status = 0
-    if result <> invalid and result.status <> invalid then status = result.status
-    logApp("warn", "capabilities", "publish failed: HTTP " + status.toStr())
-    ' Do not spin on schema rejection (400/422); cache rejection for this digest so pre-play skips re-PUT.
-    if status = 400 or status = 422
-        if ctx <> invalid and ctx.digest <> invalid then setSceneCapsState(ctx.digest, false, true)
-        return
-    end if
-    if m.capsRetryCount = invalid then m.capsRetryCount = 0
-    if m.capsRetryCount >= 5 then return
-    m.capsRetryCount = m.capsRetryCount + 1
-    if m.top <> invalid
-        capsRetry = m.top.findNode("capsRetryTimer")
-        if capsRetry <> invalid
-            capsRetry.duration = capsBackoffSeconds(m.capsRetryCount)
-            capsRetry.control = "start"
-        end if
-    end if
-end sub
-
-sub onCapsRetryTimer()
-    if m.entered = true then publishCapabilities(true)
-end sub
-
-sub onCapabilitiesChanged()
-    m.capsRetryCount = 0
-    if m.entered = true then publishCapabilities(false)
-end sub
-
-' Re-checks device capabilities on app re-entry or route failover once initial publish has run (or failed).
-sub refreshCapabilitiesIfChanged()
-    if m.entered <> true then return
-    hasPublished = (m.lastCapsHash <> invalid and m.lastCapsHash <> "")
-    hasPendingRetry = (m.capsRetryCount <> invalid and m.capsRetryCount > 0)
-    if hasPublished or hasPendingRetry then publishCapabilities(false)
+    if not result.ok then ? "PORTICO capabilities refused "; result.status; " "; result.error
 end sub
 
 sub onSystemCaps(event as object)
@@ -1116,7 +987,7 @@ end sub
 sub showHome(startUnreachable = false as boolean)
     if not startUnreachable and m.entered <> true
         m.entered = true
-        publishCapabilities(true)
+        api("PUT", "/v1/devices/current/capabilities", deviceProfile(), "onCapabilitiesSent", epochCtx())
         api("GET", "/v1/system", invalid, "onSystemCaps", epochCtx())
         api("GET", "/v1/preferences?deviceClass=television", invalid, "onLooks", epochCtx())
         api("GET", "/v1/libraries", invalid, "onLibraries", epochCtx())
@@ -1158,7 +1029,6 @@ sub onDeepLink()
     link = m.top.deepLink
     if link = invalid or link.contentId = invalid or link.contentId = "" then return
     m.linked = link
-    refreshCapabilitiesIfChanged()
     if canOpenDeepLink() then openLinked()
 end sub
 

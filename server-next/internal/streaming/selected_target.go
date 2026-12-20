@@ -106,12 +106,7 @@ func finishConversionTarget(p *DeliveryPlan, video *SourceVideo, audio *SourceAu
 			}
 		} else {
 			t.DolbyVisionProfile, t.DolbyVisionCompatibility = video.DolbyVisionProfile, video.DolbyVisionCompatibility
-			targetCodec := client.videoCodec(p.OutputVideoCodec)
-			if p.Strategy == DeliverySafeFallback {
-				safe := safeFallbackH264Codec(client.videoCodec("h264"))
-				targetCodec = &safe
-			}
-			boundConvertedPicture(p, video, targetCodec)
+			boundConvertedPicture(p, video, client.videoCodec(p.OutputVideoCodec))
 			t.Width, t.Height, t.FrameRate = p.TargetWidth, p.TargetHeight, p.MaxFrameRate
 			w, h := convertedDimensions(*p)
 			rate := video.FrameRate
@@ -120,10 +115,7 @@ func finishConversionTarget(p *DeliveryPlan, video *SourceVideo, audio *SourceAu
 			}
 			if p.OutputVideoCodec == "h264" {
 				t.VideoLevel = decoder.H264OutputLevel(w, h, rate)
-				if p.Strategy == DeliverySafeFallback && t.VideoLevel > 41 {
-					t.VideoLevel = 41
-				}
-				t.VideoProfile = convertedH264Profile(targetCodec)
+				t.VideoProfile = convertedH264Profile(client.videoCodec("h264"))
 			}
 			if p.OutputVideoCodec == "hevc" {
 				t.VideoLevel = decoder.HEVCOutputLevel(w, h, rate)

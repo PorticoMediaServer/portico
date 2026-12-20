@@ -249,27 +249,6 @@ sub main()
     answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec4", code: "7777-8888", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=7777-8888", pollAfterMs: 5000}})
     check("expired code fetches fresh code and clears previous decline note", m.nodes.card.code = "7777-8888" and m.nodes.codeNote.text = "")
 
-    ' Direct QR sign-in parity: secondary action is "Use a local server", inline loading/error+retry inside QrCard, Back at root bubbles false
-    fresh()
-    start()
-    check("QR code screen exposes Sign in on this TV and Use a local server (no Back button)", m.nodes.codeButtons.buttons.count() = 2 and m.nodes.codeButtons.buttons[0].id = "onTV" and m.nodes.codeButtons.buttons[1].id = "local" and m.nodes.codeButtons.buttons[1].text = "Use a local server")
-    check("while requesting a TV code, QrCard shows inline loading state", m.nodes.card.loading = true and m.nodes.card.errorTitle = "" and instr(1, m.nodes.card.status, "Preparing") > 0)
-    check("Back on root QR code screen returns false (never bounces to bare front door)", onKeyEvent("back", true) = false and m.stage = "code" and m.top.leave = "")
-    answer(lastSent(), {ok: false, status: 503, error: {code: "unavailable", message: "Unavailable"}})
-    check("failed TV code creation stays on QR screen with inline card error and Try again button", m.stage = "code" and m.nodes.card.loading = false and m.nodes.card.errorTitle <> "" and m.nodes.card.errorBody <> "" and m.nodes.codeButtons.buttons[0].id = "retry" and m.nodes.codeButtons.buttons[2].id = "local")
-    onButton(joinEvent("retry"))
-    check("pressing Try again immediately requests a new TV code and returns card to loading", lastSent().path = "/v1/tv-codes" and m.nodes.card.loading = true and m.nodes.card.errorTitle = "")
-    answer(lastSent(), {ok: true, status: 200, data: {id: "tv_ok", code: "WXYZ-1234", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=WXYZ-1234", pollAfterMs: 5000}})
-    check("successful retry clears card error/loading, shows QR code, and restores 2 standard buttons", m.nodes.card.loading = false and m.nodes.card.errorTitle = "" and m.nodes.card.code = "WXYZ-1234" and m.nodes.codeButtons.buttons.count() = 2 and m.nodes.codeButtons.buttons[1].id = "local")
-    onButton(joinEvent("local"))
-    check("pressing Use a local server leaves AccountPages with local", m.top.leave = "local")
-
-    ' Back from server chooser returns directly to QR code screen (never bare front door)
-    fresh()
-    signedInToServices()
-    listOf([{serverId: "srv_1", name: "One", addresses: [home]}])
-    check("Back from server chooser returns straight to QR code screen", onKeyEvent("back", true) = true and m.stage = "code" and m.top.leave = "")
-
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -292,7 +271,7 @@ end sub
 sub fresh()
     m.sent = []
     m.nodes = {}
-    m.top = {signedIn: invalid, leave: "", notice: "", active: false, nodes: m.nodes, setFocus: function(on as boolean) as boolean : return true : end function,
+    m.top = {signedIn: invalid, leave: "", active: false, nodes: m.nodes, setFocus: function(on as boolean) as boolean : return true : end function,
         getScene: function() as object : return {dialog: invalid} : end function,
         findNode: function(id as string) as object
             if m.nodes[id] = invalid then m.nodes[id] = standIn(id)

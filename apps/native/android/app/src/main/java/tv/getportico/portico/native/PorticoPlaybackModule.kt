@@ -54,7 +54,7 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
           "airPlayVideo" to false,
           "liveChannels" to true,
           "musicSessions" to true,
-          "audioTrackSwitching" to true,
+          "audioTrackSwitching" to false,
           "subtitleRendering" to listOf("text"),
           "chapters" to false))
 

@@ -46,9 +46,6 @@ type PlanRequest struct {
 	// RouteFailures are the routes this device reported broken for this file,
 	// per player engine.
 	RouteFailures map[string]map[DeliveryStrategy]RouteRejection
-	// Failures are structured, cause-aware failure records (per-file and device-wide),
-	// per player engine.
-	Failures map[string][]FailureRecord
 	// FragmentedOutput says this server can produce fragmented MP4 HLS.
 	// NoConverter says ffmpeg was not found, so only the original route exists.
 	FragmentedOutput bool
@@ -142,7 +139,6 @@ func (r PlanRequest) deliveryInput() DeliveryInput {
 		input.AudioStream, input.HasAudioChoice = *choice.AudioStream, true
 	}
 	input.ExcludedByEngine = r.RouteFailures
-	input.FailuresByEngine = r.Failures
 
 	// A quality that is the same as the source is the original: only the viewer's
 	// chosen rung is removed, never the owner's or the member's own ceiling.

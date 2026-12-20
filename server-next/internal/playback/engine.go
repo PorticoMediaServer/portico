@@ -154,16 +154,6 @@ const (
 	RouteConverted  = "converted"
 )
 
-// Strategies are the five internal delivery rungs remembered in failure memory.
-// AudioConverted, VideoConverted and SafeFallback all appear as RouteConverted on the wire.
-const (
-	StrategyOriginal       = "original"
-	StrategyRepackaged     = "repackaged"
-	StrategyAudioConverted = "audio_converted"
-	StrategyVideoConverted = "video_converted"
-	StrategySafeFallback   = "safe_fallback"
-)
-
 // Decision says what happens to one kind of track and why.
 type Decision struct {
 	// Action is direct, copy, transcode, burn, sidecar, device or drop.
@@ -201,12 +191,7 @@ type Plan struct {
 	// Player is which of the device's players plays it: native or mpv.
 	Player string
 	// Route is original, repackaged or converted.
-	Route string
-	// Strategy is original, repackaged, audio_converted, video_converted or safe_fallback.
-	Strategy string
-	// VideoCodec and AudioCodec are the delivered codecs, for cause-aware failure memory.
-	VideoCodec   string
-	AudioCodec   string
+	Route        string
 	Container    string
 	BitrateKbps  int
 	Video        *Decision

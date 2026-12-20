@@ -36,8 +36,6 @@
   <script type="text/brightscript" uri="pkg:/source/Together.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Live.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Trickplay.brs"/>
-  <script type="text/brightscript" uri="pkg:/source/Capabilities.brs"/>
-  <script type="text/brightscript" uri="pkg:/source/Store.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
   <children>
     <!-- Holds focus for the player itself: on Roku a parent cannot take focus back from its own

@@ -21,7 +21,6 @@ const (
 	DeliveryCopyRemux       DeliveryStrategy = "copy_remux"
 	DeliveryAudioConversion DeliveryStrategy = "audio_conversion"
 	DeliveryVideoConversion DeliveryStrategy = "video_conversion"
-	DeliverySafeFallback    DeliveryStrategy = "safe_fallback"
 )
 
 // Delivery reason codes. Every plan publishes the codes that produced it, and
@@ -44,7 +43,6 @@ const (
 	ReasonSubtitleBurnIn            = "subtitle_burn_in"
 	ReasonFiniteNormalization       = "finite_timeline_normalization"
 	ReasonAlternateAudioPolicy      = "alternate_audio_fixed_output_policy"
-	ReasonSafeFallback              = "safe_fallback_selected"
 
 	// Preference and owner-policy codes.
 	ReasonDirectPlayPreferred     = "direct_play_preferred"
@@ -228,8 +226,6 @@ type DeliveryInput struct {
 	CarriedAudioLanguage string
 	// Excluded routes were reported broken by this device for this source.
 	Excluded map[DeliveryStrategy]RouteRejection
-	// Failures are cause-aware failure records for this engine (per-file and device-wide).
-	Failures []FailureRecord
 	// FMP4Output says this server build can produce fragmented MP4 HLS.
 	FMP4Output bool
 	// NoHLS says this server has no converter (ffmpeg was not found), so only the
@@ -250,8 +246,6 @@ type DeliveryInput struct {
 	Engine string
 	// ExcludedByEngine is Excluded per engine, for a plan that chooses one.
 	ExcludedByEngine map[string]map[DeliveryStrategy]RouteRejection
-	// FailuresByEngine is Failures per engine, for a plan that chooses one.
-	FailuresByEngine map[string][]FailureRecord
 	// SubtitleKind is the kind of the subtitle the viewer chose for this
 	// presentation (ass, pgs, vobsub, dvb), empty for none or for text that is
 	// delivered beside the stream. An engine that cannot draw the kind itself
@@ -273,7 +267,6 @@ const (
 	costRemux
 	costAudioConversion
 	costVideoConversion
-	costSafeFallback
 )
 
 type candidate struct {
@@ -441,8 +434,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			}
 			// Joined video keeps its selected sound in the same bounded run.
 			// Choosing another track replans it through the ordinary session API.
-			// Safe fallback keeps a single stereo AAC audio stream without extra renditions.
-			if err == nil && !in.Joined && p.Strategy != DeliverySafeFallback {
+			if err == nil && !in.Joined {
 				p.Renditions = planAudioRenditions(p, source, client, in.Target, cfg.AudioConversionAllowed(in.TranscodingEnabled) && in.Policy.Transcode != "never")
 			}
 		}
@@ -547,15 +539,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		trace.Routes = append(trace.Routes, RouteEvaluation{Route: string(route), Transport: transport, Admissible: len(rejections) == 0, Rejections: rejections})
 		return len(rejections) == 0
 	}
-	constraints := buildFailureConstraints(in.Failures, in.Excluded, video, audio)
-	if constraints.DeviceWideDemoted {
-		trace.Notes = append(trace.Notes, NoteCodecDemoted)
-	}
-	constrainedOutputs := constraints.filterOutputs(outputs)
-	allowAudioCopy := !constraints.audioCopyForbidden(audio)
-
 	excluded := func(route DeliveryStrategy) []RouteRejection {
-		if r, ok := constraints.ExcludedStrategies[route]; ok {
+		if r, ok := in.Excluded[route]; ok {
 			return []RouteRejection{{RejectClientFailure, r.Code}}
 		}
 		return nil
@@ -630,15 +615,6 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	}
 
 	transports := hlsTransports(client, in.FMP4Output, video)
-	if len(constraints.ExcludedTransports) > 0 {
-		filtered := make([]ClientTransport, 0, len(transports))
-		for _, t := range transports {
-			if _, blocked := constraints.ExcludedTransports[t.Transport]; !blocked {
-				filtered = append(filtered, t)
-			}
-		}
-		transports = filtered
-	}
 	if in.NoHLS {
 		// This server has no converter at all: every HLS route closes with the
 		// same reason instead of being planned and then failing to start.
@@ -684,8 +660,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	// Route 3: video copied, audio converted.
 	if !audioOnly {
 		rejections := excluded(DeliveryAudioConversion)
-		transport, r := bestSourceAudioConversionTransport(transports, client, video, audio, in.Target, constrainedOutputs, in.Server)
-		converted := audioOutputFor(audio, client, in.Target, transportNamed(transports, transport), constrainedOutputs)
+		transport, r := bestSourceAudioConversionTransport(transports, client, video, audio, in.Target, outputs, in.Server)
+		converted := audioOutputFor(audio, client, in.Target, transportNamed(transports, transport), outputs)
 		rejections = append(rejections, serverConversionRejections(in.Server, in.Hardware, nil, audio, "", converted.Codec, false)...)
 		if audio != nil && converted.NoRate {
 			// Nothing this server converts audio to is at a rate the device takes.
@@ -715,20 +691,16 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	// Route 4: full conversion (or, for an audio file, audio conversion).
 	var picture videoOutput
 	{
-		route := DeliveryVideoConversion
-		if audioOnly {
-			route = DeliveryAudioConversion
-		}
-		rejections := excluded(route)
+		var rejections []RouteRejection
 		transport := ""
 		if audioOnly {
-			transport, _ = bestAudioConversionTransport(transports, client, nil, audio, in.Target, constrainedOutputs)
-		} else if chosen, ok := chooseVideoOutput(video, client, transports, in.Target.AllowHDR, hdr && cfg.ToneMapping, allowAudioCopy, constrainedOutputs, audio, in.Target); ok {
+			transport, _ = bestAudioConversionTransport(transports, client, nil, audio, in.Target, outputs)
+		} else if chosen, ok := chooseVideoOutput(video, client, transports, in.Target.AllowHDR, hdr && cfg.ToneMapping, outputs, audio, in.Target); ok {
 			picture, transport = chosen, chosen.Transport
 		}
 		carrier := transportNamed(transports, transport)
 		audioToDecode := audio
-		if audio != nil && allowAudioCopy && carrier != nil && len(audioRejections(audio, client, *carrier)) == 0 && serverCopyAudio(transport, audio.Codec) &&
+		if audio != nil && carrier != nil && len(audioRejections(audio, client, *carrier)) == 0 && serverCopyAudio(transport, audio.Codec) &&
 			!bitrateOver(max(audio.BitRate, audio.MaxBitRate), in.Target.MaxAudioBitrateBPS) &&
 			in.Source != nil &&
 			!audioOnly {
@@ -738,7 +710,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		if in.BurnIn {
 			hardware.NativeFilters = false
 		}
-		converted := audioOutputFor(audio, client, in.Target, carrier, constrainedOutputs)
+		converted := audioOutputFor(audio, client, in.Target, carrier, outputs)
 		// The owner's tone mapping switch does not take a title away: with it
 		// off an HDR picture is still converted for a device that needs a
 		// standard one, unmapped, and the plan's trace says why it looks flat.
@@ -760,13 +732,17 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		}
 		if transport == "" {
 			for _, t := range transports {
-				out := audioOutputFor(audio, client, in.Target, &t, constrainedOutputs)
+				out := audioOutputFor(audio, client, in.Target, &t, outputs)
 				if audio != nil && out.NoRate && !out.NoOutput {
 					rejections = append(rejections, RouteRejection{RejectAudioSampleRate, strconv.Itoa(audio.SampleRate)})
 					break
 				}
 			}
 			rejections = append(rejections, RouteRejection{RejectTransport, TransportHLSTS})
+		}
+		route := DeliveryVideoConversion
+		if audioOnly {
+			route = DeliveryAudioConversion
 		}
 		if evaluate(route, transport, rejections) {
 			// Every applicable reason is published, not only the first: a 4K HDR
@@ -801,16 +777,6 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 				codes = append(codes, ReasonVideoCodecRequiresConvert)
 			}
 			candidates = append(candidates, candidate{route, costVideoConversion, "hls", transport, codes, 0})
-		}
-	}
-
-	// Route 5: guaranteed safe terminal rung (H.264 High/Main <= L4.1, 8-bit SDR, 4:2:0,
-	// MPEG-TS HLS, stereo AAC 48 kHz). Only entered when remembered failure constraints
-	// closed normal routes or excluded Route 4; if safe fallback itself fails, no route remains.
-	if constraints.hasAny() && (len(candidates) == 0 || excluded(DeliveryVideoConversion) != nil || (audioOnly && excluded(DeliveryAudioConversion) != nil)) {
-		rejections := safeFallbackRejections(in, cfg, video, audio, audioOnly, hdr, conversionAllowed, excluded(DeliverySafeFallback))
-		if evaluate(DeliverySafeFallback, TransportHLSTS, rejections) {
-			candidates = append(candidates, candidate{DeliverySafeFallback, costSafeFallback, "hls", TransportHLSTS, []string{ReasonSafeFallback}, 1})
 		}
 	}
 
@@ -851,15 +817,9 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 
 	// Ranking. Explicit preferences outrank the planning policy, because a
 	// viewer's "prefer" is a statement about this device, not about this server.
-	planning := cfg.PlanningPolicy
 	for i := range candidates {
 		c := &candidates[i]
 		switch {
-		case c.strategy == DeliverySafeFallback:
-			if (planning == PlanningMaximumCompatible || policy.Transcode == "prefer" || policy.Transcode == "require") &&
-				(excluded(DeliveryVideoConversion) != nil || (audioOnly && excluded(DeliveryAudioConversion) != nil)) {
-				c.rank = -1
-			}
 		case policy.DirectPlay == "prefer" && c.cost == costDirect:
 			c.rank, c.codes = -1, append(c.codes, ReasonDirectPlayPreferred)
 		case policy.DirectStream == "prefer" && c.cost == costRemux:
@@ -868,6 +828,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			c.rank, c.codes = -1, append(c.codes, ReasonTranscodePreferred)
 		}
 	}
+	planning := cfg.PlanningPolicy
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].rank != candidates[j].rank {
 			return candidates[i].rank < candidates[j].rank
@@ -911,7 +872,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		output = "fmp4_hls"
 	}
 	convertAudio := func() {
-		target := audioOutputFor(audio, client, in.Target, transportNamed(transports, chosen.transport), constrainedOutputs)
+		target := audioOutputFor(audio, client, in.Target, transportNamed(transports, chosen.transport), outputs)
 		p.AudioAction, p.OutputAudioCodec, p.AudioChannels, p.AudioBitrateBPS = "convert", target.Codec, target.Channels, target.Bitrate
 		p.AudioSampleRate, p.AudioLossless = target.SampleRate, target.Lossless
 		if target.Downmix {
@@ -941,8 +902,6 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			p.VideoAction = "copy"
 		}
 		return p, nil
-	case DeliverySafeFallback:
-		return applySafeFallbackPlan(p, in, cfg, client, video, audio, audioOnly, hdr, height, ceiling, trace), nil
 	}
 	p.OutputContainer = output
 	p.VideoAction, p.OutputVideoCodec = "convert", picture.Codec
@@ -951,12 +910,77 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	// re-encoding a track the device can already decode only loses quality.
 	if audio == nil {
 		p.AudioAction, p.OutputAudioCodec = "none", ""
-	} else if tr := transportNamed(transports, chosen.transport); allowAudioCopy && tr != nil &&
-		len(audioRejections(audio, client, *tr)) == 0 && serverCopyAudio(chosen.transport, audio.Codec) &&
+	} else if t := transportNamed(transports, chosen.transport); t != nil && len(audioRejections(audio, client, *t)) == 0 && serverCopyAudio(chosen.transport, audio.Codec) &&
 		!bitrateOver(max(audio.BitRate, audio.MaxBitRate), in.Target.MaxAudioBitrateBPS) && in.Source != nil {
 		p.AudioAction = "copy"
 	} else {
 		convertAudio()
 	}
-	return finishVideoConversionPlan(p, in, cfg, client, picture, video, hdr, overHeight, height, ceiling, trace), nil
+	encoded := client.videoCodec(picture.Codec)
+	p.TargetWidth, p.TargetHeight = conversionBox(encoded, picture.BitDepth, video, in.Target.MaxVideoHeight, in.Target.MaxVideoWidth)
+	p.QualityHeight = in.Target.MaxVideoHeight
+	if encoded != nil && video != nil {
+		point := encoded.forConversion(picture.BitDepth, video.Width, video.Height, video.FrameRate)
+		encoded = &point
+	}
+	outHeight := height
+	if p.TargetHeight > 0 {
+		outHeight = min(outHeight, p.TargetHeight)
+	}
+	p.VideoBitrateBPS = decoder.CodecVideoBitrate("h264", outHeight)
+	if ceiling > 0 {
+		p.VideoBitrateBPS = min(p.VideoBitrateBPS, ceiling)
+	}
+	if picture.Codec == "hevc" {
+		p.VideoBitrateBPS = p.VideoBitrateBPS * 7 / 10
+	}
+	if picture.Codec == "av1" {
+		p.VideoBitrateBPS = p.VideoBitrateBPS * 6 / 10
+	}
+	if encoded != nil && encoded.MaxBitrateBPS > 0 {
+		p.VideoBitrateBPS = min(p.VideoBitrateBPS, encoded.MaxBitrateBPS)
+	}
+	if !overHeight && in.Target.MaxVideoHeight == 0 && (p.QualityID == "original" || p.QualityID == "automatic" || p.QualityID == "") {
+		p.VideoBitrateBPS = ceiling
+		if encoded != nil {
+			p.VideoBitrateBPS = narrowCeiling(p.VideoBitrateBPS, encoded.MaxBitrateBPS)
+		}
+	}
+	// A conversion that keeps the source's HDR needs no tone mapping. One that
+	// writes a standard picture from an HDR source does: left unmapped it is
+	// simply wrong — grey and washed out — so the owner's switch is the only
+	// thing that turns it off, and the trace says so.
+	if hdr && picture.Range == mediafacts.RangeSDR {
+		if cfg.ToneMapping {
+			p.ToneMap = true
+		} else {
+			p.ToneMapOff = true
+			trace.Notes = append(trace.Notes, NoteToneMapOwnerOff)
+		}
+	}
+	if video != nil {
+		p.Deinterlace = video.Interlaced
+		limit := 60.0
+		if encoded != nil && encoded.MaxFrameRate > 0 {
+			limit = encoded.MaxFrameRate
+		}
+		if video.FrameRate > limit+0.01 {
+			p.MaxFrameRate = limit
+		}
+	}
+	selectedHardware := measuredConversionProbe(in.Server, in.Hardware, picture.Codec, picture.BitDepth)
+	p.HardwareDevice = selectedHardware.Device
+	if selectedHardware.Available {
+		p.HardwareBackend, p.HardwareNative = string(selectedHardware.Backend), selectedHardware.NativeFilters
+		if p.ToneMap {
+			p.HardwareNative = selectedHardware.NativeToneMapping(video != nil && video.MasterDisplay != "")
+		}
+		if !p.ToneMap {
+			p.HardwareNative = p.HardwareNative || selectedHardware.ScaleFilters
+		}
+		p.ReasonCodes = append(p.ReasonCodes, ReasonHardwareBackend)
+	} else {
+		p.ReasonCodes = append(p.ReasonCodes, ReasonSoftwareFallback)
+	}
+	return p, nil
 }

@@ -2,6 +2,10 @@ sub init()
     c = colours()
     f = frames().signIn
     ' the wordmark stays locked at [markX, markY] across every sign-in page
+    m.top.findNode("doorMark").translation = [f.markX, f.markY]
+    m.top.findNode("welcome").translation = [frames().gutter - 4, f.doorTitleY]     ' 4 left: the W's own margin
+    m.top.findNode("doorButtons").translation = [frames().gutter, f.doorButtonsY]
+    m.top.findNode("doorNote").translation = [frames().gutter, f.doorNoteY]
     for each id in ["codeMark", "factorMark"]
         m.top.findNode(id).translation = [f.markX, f.markY]
     end for
@@ -10,7 +14,7 @@ sub init()
         m.top.findNode(id).translation = [f.pageX, lines[id]]
     end for
     m.top.findNode("server").translation = [f.pageX - 3, f.titleY]     ' 3 left: the capital's own margin
-    ' Use a local server, at the gutter
+    ' Use a local server, at the gutter like the front door
     m.top.findNode("localMark").translation = [f.markX, f.markY]
     lines = {localTitle: [f.localTitleY, "authTitle", c.text], localBody: [f.localBodyY, "authBody", c.textSecondary],
         nearbyLabel: [f.nearbyLabelY, "groupLabel", c.textSecondary], elsewhereLabel: [f.elsewhereLabelY, "groupLabel", c.textSecondary],
@@ -35,13 +39,16 @@ sub init()
     setType(nearbyStatus, "body", c.textSecondary)
     m.top.findNode("localButtons").translation = [frames().gutter, f.localButtonsY]
     m.top.findNode("localButtons").buttons = [{id: "type", text: "Type an address", icon: ""}]
-    m.top.findNode("localButtons").observeField("pressed", "onTypeAddress")
+    m.top.findNode("localButtons").observeField("pressed", "onDoor")
     localPress = m.top.findNode("localPress")
     localPress.translation = [frames().gutter, f.pressY]
     localPress.hints = [{before: "Press", keys: ["Back"], text: "to go back."}]
     m.top.findNode("press").hints = [{before: "Press", keys: ["Back"], text: "to change the server address."}]
+    m.door = m.top.findNode("door")
     m.code = m.top.findNode("code")
     m.factor = m.top.findNode("factor")
+    m.doorButtons = m.top.findNode("doorButtons")
+    m.doorNote = m.top.findNode("doorNote")
     m.localNote = m.top.findNode("localNote")
     m.local = m.top.findNode("local")
     m.nearbyRows = m.top.findNode("nearbyRows")
@@ -53,6 +60,8 @@ sub init()
     m.card.translation = [f.cardX, f.cardY]
     m.factorPad.translation = [f.keysX, f.keysY]
     m.factorPad.boxesAt = [f.pageX - f.keysX, f.factorBoxesY - f.keysY]
+    setType(m.top.findNode("welcome"), "welcome", c.text)
+    setType(m.doorNote, "body", c.danger)
     setType(m.top.findNode("eyebrow"), "eyebrow", c.accentStrong)
     setType(m.top.findNode("server"), "authTitle", c.text)
     setType(m.codeNote, "body", c.danger)
@@ -66,25 +75,28 @@ sub init()
         "default": {fontUri: "pkg:/fonts/manrope-400.ttf", fontSize: body[1], color: "#" + mid(c.textSecondary, 3)},
         "b": {fontUri: "pkg:/fonts/manrope-700.ttf", fontSize: body[1], color: "#" + mid(c.text, 3)}
     }
+    ' both ways in, as on the phone; the Portico Account first, with the focus (connect-14)
+    m.doorButtons.buttons = [{id: "portico", text: "Sign in with Portico Account", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]
+    m.doorButtons.observeField("pressed", "onDoorButton")
     m.account = m.top.findNode("account")
     m.account.observeField("signedIn", "onAccountSignedIn")
     m.account.observeField("leave", "onAccountLeft")
     m.codeButtons.observeField("pressed", "onCodeButton")
     m.factorPad.observeField("entered", "onFactor")
     m.poll.observeField("fire", "onPoll")
+    m.stage = "door"
     m.typed = ""
     m.expectedId = ""      ' a found server's id, which its /v1/system must name
     m.nearby = []
     m.listed = []          ' the found servers drawn, in their order
     m.nearbyAt = -1        ' the found server in focus, or -1 for Type an address
     m.step = 0
-    ' Open directly on the QR code sign-in screen (no bare front-door screen)
-    showAccount()
 end sub
 
 sub onNotice()
-    if m.account <> invalid and m.top.notice <> invalid
-        m.account.notice = m.top.notice
+    if m.top.notice <> ""
+        m.doorNote.color = colours().textSecondary
+        m.doorNote.text = m.top.notice
     end if
     if m.top.address <> "" and m.typed = "" then m.typed = m.top.address
 end sub
@@ -97,32 +109,22 @@ sub onActive()
         m.factorPad.active = true
     else if m.stage = "local"
         paintNearby()
-    else
+    else if m.stage = "account"
         m.account.active = true
-    end if
-end sub
-
-sub cleanupAccount()
-    if m.account = invalid then return
-    if (type(m.account) = "roSGNode" or type(m.account) = "Node") and m.account.hasField("cleanup")
-        m.account.cleanup = true
-    else if type(m.account) = "roAssociativeArray"
-        m.account.cleanup = true
+    else
+        m.doorButtons.active = true
     end if
 end sub
 
 sub go(stage as string)
     m.stage = stage
     m.step = m.step + 1
+    m.door.visible = (stage = "door")
     m.local.visible = (stage = "local")
     m.code.visible = (stage = "code")
     m.factor.visible = (stage = "factor")
     m.account.visible = (stage = "account")
-    if stage <> "code"
-        m.poll.control = "stop"
-        if m.card <> invalid then m.card.loading = false
-    end if
-    if stage <> "account" then cleanupAccount()
+    if stage <> "code" then m.poll.control = "stop"
     if stage <> "local"
         stopDiscovery()
         spin = m.top.findNode("nearbySpin")
@@ -136,18 +138,16 @@ sub onCleanup()
     spin = m.top.findNode("nearbySpin")
     if spin <> invalid then spin.control = "stop"
     if m.poll <> invalid then m.poll.control = "stop"
-    if m.card <> invalid
-        m.card.loading = false
-        if (type(m.card) = "roSGNode" or type(m.card) = "Node") and m.card.hasField("cleanup")
-            m.card.cleanup = true
-        else if type(m.card) = "roAssociativeArray"
-            m.card.cleanup = true
-        end if
-    end if
     if m.factorPad <> invalid
         if (type(m.factorPad) = "roSGNode" or type(m.factorPad) = "Node") and m.factorPad.hasField("cleanup") then m.factorPad.cleanup = true
     end if
-    cleanupAccount()
+    if m.account <> invalid
+        if (type(m.account) = "roSGNode" or type(m.account) = "Node") and m.account.hasField("cleanup")
+            m.account.cleanup = true
+        else if type(m.account) = "roAssociativeArray"
+            m.account.cleanup = true
+        end if
+    end if
 end sub
 
 ' --- one sign-in, one server ----------------------------------------------------------------
@@ -205,42 +205,31 @@ sub onAskClosed(event as object)
     onActive()
 end sub
 
-' --- direct QR sign-in (AccountPages) and Use a local server --------------------------------
+' --- the front door and the server's address ------------------------------------------------
 
-sub showAccount()
-    go("account")
-    if m.account <> invalid
-        if type(m.account) = "roSGNode" or type(m.account) = "Node"
-            m.account.callFunc("start")
-        else if m.account.callFunc <> invalid
-            m.account.callFunc("start")
-        end if
+sub onDoorButton(event as object)
+    m.doorNote.text = ""
+    if event.getData() = "portico"
+        go("account")
+        m.account.callFunc("start")
+    else
+        showLocal()
     end if
 end sub
 
-' "Use a local server" leaves AccountPages into the local server flow.
+' Back from the Portico Account pages returns to the front door; Use a local server opens its page.
 sub onAccountLeft(event as object)
-    if event.getData() = "local"
-        showLocal()
-    else
-        showAccount()
-    end if
+    go("door")
+    if event.getData() = "local" then showLocal()
 end sub
 
 sub askAddress()
-    showLocal()
-    onTypeAddress()
+    onDoor()
 end sub
 
 sub openAccount(serverId as string)
     go("account")
-    if m.account <> invalid
-        if type(m.account) = "roSGNode" or type(m.account) = "Node"
-            m.account.callFunc("resume", serverId)
-        else if m.account.callFunc <> invalid
-            m.account.callFunc("resume", serverId)
-        end if
-    end if
+    m.account.callFunc("resume", serverId)
 end sub
 
 sub onAccountSignedIn(event as object)
@@ -251,6 +240,7 @@ end sub
 ' --- Use a local server: servers found on this network, then a typed address ---------------------
 
 sub showLocal()
+    m.doorNote.text = ""
     go("local")
     m.localNote.text = ""
     m.nearbyAt = -1
@@ -415,7 +405,7 @@ sub openNearby(entry as object)
     tryNext()
 end sub
 
-sub onTypeAddress()
+sub onDoor()
     m.localNote.text = ""
     typeIn("Server address", "The address of your Portico server, such as 192.168.1.20 or media.example.com.", m.typed, false, "address")
 end sub
@@ -492,12 +482,6 @@ end sub
 
 sub newCode()
     m.poll.control = "stop"
-    m.card.code = ""
-    m.card.link = ""
-    m.card.errorTitle = ""
-    m.card.errorBody = ""
-    m.card.status = "Preparing your code…"
-    m.card.loading = true
     ask("POST", "/v1/auth/codes", {device: thisDevice()}, "onCode")
 end sub
 
@@ -505,23 +489,12 @@ sub onCode(event as object)
     result = event.getData()
     if late(event) then return
     if not result.ok
-        m.card.loading = false
-        m.card.errorTitle = "Couldn’t get a sign-in code"
-        if result.error <> invalid and result.error.message <> invalid and result.error.message <> ""
-            m.card.errorBody = result.error.message
-            m.codeNote.text = result.error.message
-        else
-            m.card.errorBody = "Portico will try again shortly."
-            m.codeNote.text = ""
-        end if
+        m.codeNote.text = result.error.message
         m.pending = invalid
         m.poll.duration = 10
         m.poll.control = "start"   ' try for a code again shortly
         return
     end if
-    m.card.loading = false
-    m.card.errorTitle = ""
-    m.card.errorBody = ""
     m.pending = result.data
     if createObject("roAppInfo").isDev() then ? "PORTICO code "; m.pending.code
     m.card.code = m.pending.code
@@ -632,14 +605,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
             showLocal()      ' the step before: Use a local server
             return true
         else if m.stage = "local"
-            showAccount()    ' back to the root QR code sign-in screen
+            go("door")
             return true
         else if m.stage = "factor"
             go("code")
             newCode()
             return true
         end if
-        return false   ' Back on the root QR screen leaves the app (or cancels Switch server in MainScene)
+        return false   ' Back at the front door leaves the app
     end if
     if m.stage = "local"
         count = m.nearbyRows.getChildCount()
