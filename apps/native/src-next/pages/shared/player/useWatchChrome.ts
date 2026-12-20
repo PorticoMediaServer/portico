@@ -308,7 +308,8 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     lastFailureAction.current = !!props.failureAction;
     if (groupSheetOpen) {wasGroupSheetOpen.current = true; return;}
     if (wasGroupSheetOpen.current) {wasGroupSheetOpen.current = false; return;}
-    if (!theme.isTV || !fence || !current() || state.panel || state.panelReturning || liveOverlayOpen || miniPaintPresent) return;
+    if (state.panel) {returnedPanelTarget.current = undefined; return;}
+    if (!theme.isTV || !fence || !current() || state.panelReturning || liveOverlayOpen || miniPaintPresent) return;
     if (failureEntered) {
       // Hand focus to the failure block's primary action after layout settles so any prior bottom-bar focus
       // (e.g. Quality) blurs cleanly instead of lingering beside Try again on Vega / Android TV.

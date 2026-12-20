@@ -1,9 +1,11 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {
+  beginRearmWave,
   blurHostIfFocused,
   clearKeplerNextFocus,
   clearRawRequestTVFocus,
+  endRearmWave,
   focusHostWithRetry,
   keplerFocusManager,
   markRawRequestTVFocus,
@@ -197,7 +199,11 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   const lastParentWave = useRef(parentWave);
   const wasWantFocusable = useRef(available);
   const wasRearming = useRef(false);
+  const rearmToken = useRef({});
   const registeredTag = useRef<number | null>(null);
+  const isFocusedRef = useRef(false);
+  const onBlurRef = useRef(onBlur);
+  onBlurRef.current = onBlur;
   const guides = useGuides();
   const guidesRef = useRef(guides);
   guidesRef.current = guides;
@@ -293,6 +299,13 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       blurHostIfFocused(currentNode);
       noteFocusableTagStale(fromTag);
       guidesRef.current.blurred(member);
+      // Volta does not reliably emit a JS `onBlur` when `focusable` flips to `false` (e.g.
+      // player chrome auto-hide); synthesize the blur so Focusable clears its focus ring and
+      // FocusRegistry clears its active entry cleanly.
+      if (isFocusedRef.current) {
+        isFocusedRef.current = false;
+        onBlurRef.current?.({} as never);
+      }
     } else {
       noteFocusableTagLive(fromTag);
     }
@@ -358,15 +371,18 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   // `false -> true` under an already-settled ancestor. Always skip if this view currently holds
   // native focus so Volta never clears active focus.
   useEffect(() => {
+    const token = rearmToken.current;
     if (!available) {
       wasWantFocusable.current = false;
       wasRearming.current = false;
       lastParentWave.current = parentWave;
+      endRearmWave(token);
       if (rearming) setRearming(false);
       return undefined;
     }
     if (rearming) {
       wasRearming.current = true;
+      beginRearmWave(token);
       return scheduleAfterCommit(() => setRearming(false));
     }
     if (wasRearming.current) {
@@ -375,33 +391,50 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       if (parentWave === lastParentWave.current) {
         const tag = resolveKeplerTag(node.current);
         if (latestEdgeState.current.active) syncEdges(true);
+        beginRearmWave(token);
         // Defer the re-arm wake-up until the frame after the `focusable=true` commit applies in Volta.
-        return scheduleAfterCommit(() => noteFocusableTagRearmed(tag));
+        return scheduleAfterCommit(() => {
+          noteFocusableTagRearmed(tag);
+          endRearmWave(token);
+        });
       }
     }
     const waveArrived = parentWave !== lastParentWave.current;
     const becameAvailable = !wasWantFocusable.current;
     lastParentWave.current = parentWave;
     wasWantFocusable.current = true;
-    if (!waveArrived && !becameAvailable) return undefined;
+    if (!waveArrived && !becameAvailable) {
+      endRearmWave(token);
+      return undefined;
+    }
     // If an ancestor guide is still mid-unblock, wait for its post-commit wave instead of pulsing
     // while the ancestor is still blocking in Volta.
     if (!waveArrived && rearmScope && !rearmScope.isSettled()) return undefined;
     const ownTag = resolveKeplerTag(node.current);
     let focusedTag: number | undefined;
     try { focusedTag = keplerFocusManager()?.getFocused?.(); } catch { focusedTag = undefined; }
-    if (ownTag !== null && focusedTag === ownTag) return undefined;
+    if (ownTag !== null && focusedTag === ownTag) {
+      endRearmWave(token);
+      return undefined;
+    }
+    beginRearmWave(token);
     setRearming(true);
     return undefined;
   }, [available, rearming, parentWave, rearmScope, syncEdges]);
+  useEffect(() => {
+    const token = rearmToken.current;
+    return () => endRearmWave(token);
+  }, []);
   useEffect(() => (available ? guides.join(member) : undefined), [available, guides, member]);
   const focused = useCallback<NonNullable<SdkProps['onFocus']>>(event => {
+    isFocusedRef.current = true;
     if (latestEdgeState.current.active) syncEdges(true);
     guides.focused(member);
     snap?.();
     onFocus?.(event);
   }, [guides, member, snap, onFocus, syncEdges]);
   const blurred = useCallback<NonNullable<SdkProps['onBlur']>>(event => {
+    isFocusedRef.current = false;
     guides.blurred(member);
     onBlur?.(event);
   }, [guides, member, onBlur]);

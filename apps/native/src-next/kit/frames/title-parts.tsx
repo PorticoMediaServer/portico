@@ -1,4 +1,4 @@
-import React, {useId, useRef, useState, type ReactNode} from 'react';
+import React, {createContext, useContext, useId, useRef, useState, type ReactNode} from 'react';
 import {ScrollView, Text, View} from 'react-native';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {ArtistCircle, Artwork, type ArtworkSource} from '../artwork';
@@ -21,6 +21,11 @@ import {SheetFrame} from './SheetFrame';
 import type {TopBarBack} from '../layout/TopBar';
 
 const sizes = frameSpec.hero.title.parts;
+
+/** Vertical TV focus-region edges provided by `TitleFrame` to nested section widgets (`TVSeasonList`,
+ * `TVEpisodeShelf`, `TVTitleDetails` cast row) so D-pad Up/Down follows the section stack deterministically. */
+export type TitleSectionEdges = Readonly<{up?: string; down?: string}>;
+export const TitleSectionEdgesContext = createContext<TitleSectionEdges | undefined>(undefined);
 
 /** R5 interim: the 12 between a table's rows and a row's padding (desktop-detail f3), until the rules hand names it. */
 const rowPad = 12;
@@ -361,41 +366,36 @@ export function PeopleSheet({open, onOpenChange, title, back, groups, more, note
 }
 
 function TVTitleDetails({about, people, collection}: TitleDetailsProps) {
-  const theme = useTheme(), frame = useFrameMetrics();
+  const theme = useTheme(), frame = useFrameMetrics(), castId = useId(), sectionEdges = useContext(TitleSectionEdgesContext);
   const words = about && (about.body !== undefined || about.note !== undefined);
-  // Directed by and Written by are facts here, after Released (detail-tv-4), not lines under the cast.
+  // Directed by and Written by are facts here, after Released, not lines under the cast.
   const lines = (people?.lines ?? []).filter(line => !about?.rows.some(row => row.label === line.label));
   const rows = about ? [...about.rows.slice(0, 1), ...lines.map(line => ({label: line.label, values: [{text: line.names}]})), ...about.rows.slice(1)] : [];
+  const castOrder = people ? people.groups.flat().map(person => `cast-${person.id}`) : [];
   return <>
     {about && (words || rows.length > 0) ? <PanelBlock><View style={{flexDirection: 'row', alignItems: 'flex-start', gap: sizes.tvAboutGap}}>
       <View style={{width: sizes.tvAboutWidth}}><PanelHeading title={about.title}/>
         {about.body !== undefined && <Text style={[theme.type.synopsis, {color: theme.colors.textSecondary}]}>{about.body}</Text>}
-        {/* detail-tv 4 `.about p.tagline`: 22, the quiet colour, 16 under. */}
         {about.note !== undefined && <Text style={[theme.type.about, {color: theme.colors.textTertiary, marginTop: theme.space.sm}]}>{about.note}</Text>}</View>
       {rows.length > 0 && <View style={{flex: 1, minWidth: 0}}><AboutTable rows={rows}/></View>}
     </View></PanelBlock> : null}
     {people && people.groups.some(group => group.length > 0) ? <View><PanelBlock><PanelHeading title={people.title} note={people.note}
       trailing={people.seeAll && <Button variant="text" size="small" trailingIcon="i-right" onPress={people.seeAll.onPress}>{people.seeAll.label}</Button>}/></PanelBlock>
-      <PanelBlock><CastRow groups={people.groups} onEnd={people.more}/></PanelBlock></View> : null}
+      <PanelBlock><FocusRegion id={`tv-cast.${castId}`} orientation="horizontal" order={castOrder} entry={castOrder[0]} edges={sectionEdges}><CastRow groups={people.groups} onEnd={people.more}/></FocusRegion></PanelBlock></View> : null}
     {collection ? <PanelBlock><CollectionBanner {...collection} width={frame.width - frame.gutter - frame.rightGutter}/></PanelBlock> : null}
   </>;
 }
 
-/** One season (or an owner's episode group) in the TV season column (detail-tv-5a). Focus on it selects it at once; Hold
- * OK opens its options. */
+/** One season (or an owner's episode group) in the TV season column. Focus selects it at once; Hold OK opens its options. */
 export type TVSeasonItem = Readonly<{id: string; label: string; detail?: string; progress?: number; current: boolean; onFocus: () => void; onLongPress?: () => void}>;
-/** detail-tv-5a and 5e: the show's seasons as a side list in its own window of six rows and half the seventh, the next row
- * peeking in when there are more; an edge fades only where the list goes on; the Hold OK hint under it while a season
- * holds focus. `onEnd` reads more seasons as focus nears the end. */
-/** `focusKey` names the list's focus region for its title (stable across the page being drawn again, so Back from the player
- * can find the season it left); without one the region takes a generated id. */
+/** The show's seasons as a side list in its own scrolling window with edge fades and Hold OK hint while focused. */
 export function TVSeasonList({items, hint, onEnd, focusKey}: Readonly<{items: readonly TVSeasonItem[]; hint?: Readonly<{key: string; label: string}>; onEnd?: () => void; focusKey?: string}>) {
   const theme = useTheme(), {edges, scroll} = useListEdges(), [focused, setFocused] = useState(false);
   const current = items.find(item => item.current)?.id ?? items[0]?.id;
-  // Free, not vertical: a vertical region holds Up and Down at its ends, and the column has to let Up go back to the
-  // buttons (through the frame's guide on tvOS) and Down on to the rows under it.
   const generated = useId(), room = tvFocusRoom(seasonColumn.width, rowHeight, 'row');
-  return <FocusWithin onChange={setFocused}><FocusRegion id={`tv-seasons.${focusKey ?? generated}`} orientation="free" order={items.map(item => item.id)} entry={current}>
+  const sectionEdges = useContext(TitleSectionEdgesContext);
+  const seasonEdges = sectionEdges ? {up: sectionEdges.up, down: sectionEdges.down} : undefined;
+  return <FocusWithin onChange={setFocused}><FocusRegion id={`tv-seasons.${focusKey ?? generated}`} orientation={seasonEdges ? 'vertical' : 'free'} order={items.map(item => item.id)} entry={current} edges={seasonEdges}>
     <View style={{maxHeight: seasonColumn.window * (rowHeight + seasonColumn.rowGap) + room.top + room.bottom, marginVertical: -room.top}}>
       <ScrollView showsVerticalScrollIndicator={false} style={{marginHorizontal: -room.side}} contentContainerStyle={{gap: seasonColumn.rowGap, paddingHorizontal: room.side, paddingTop: room.top, paddingBottom: room.bottom}} {...scroll}>
         {items.map((item, index) => <SeasonListRow key={item.id} focusId={item.id} testID={`tv-season-${item.id}`} label={item.label} detail={item.detail} progress={item.progress} current={item.current}
@@ -425,7 +425,8 @@ export type EpisodeBandData =
  * returns to the tile it was played from); without one the region takes a generated id. */
 export function TVEpisodeShelf({items, entry, band, empty, onEnd, focusKey}: Readonly<{items: readonly TVEpisodeItem[]; entry?: string; band?: EpisodeBandData; empty?: string; onEnd?: () => void; focusKey?: string}>) {
   const generated = useId(), theme = useTheme(), width = seasonColumn.tile, region = `tv-episodes.${focusKey ?? generated}`, caption = cardCaptionHeight(theme, 2);
-  // R1: a focused tile grows and draws its ring outside itself; the row keeps that room inside its scroller and the shelf
+  const sectionEdges = useContext(TitleSectionEdgesContext);
+  // A focused tile grows and draws its ring outside itself; the row keeps that room inside its scroller and the shelf
   // gives it back by the same amount, so the tiles stay on the column and the first one's ring and caption are never cut.
   const room = tvFocusRoom(width, width * 9 / 16 + caption, 'card').side;
   const onRange = (_first: number, last: number) => {if (onEnd && last >= items.length - 10) onEnd();};
@@ -434,12 +435,11 @@ export function TVEpisodeShelf({items, entry, band, empty, onEnd, focusKey}: Rea
   // own view (never flattened away when its opacity is 1): a tile re-parented as it took focus left tvOS unable to move
   // Left from it.
   const [at, setAt] = useState<string>(), before = items[items.findIndex(item => item.key === at) - 1]?.key;
-  // The band starts 130 under the stills (detail-tv-5a, 5b); the row keeps a second caption line so a long title wraps
-  // instead of being cut, so the gap after it is the smaller step and a wrapped title still clears the band.
+  // The row keeps a second caption line so a long title wraps instead of being cut while still clearing the band.
   return <View style={{gap: theme.space.sm}}>
     {items.length === 0 && empty !== undefined && <Text testID="tv-episodes-empty" accessibilityRole="header" style={[theme.type.groupLabel, {color: theme.colors.textSecondary}]}>{empty}</Text>}
     {items.length > 0 && <View style={{marginHorizontal: -room}}><Row showHeading={false} title="" items={items} getKey={item => item.key} itemWidth={width} itemHeight={width * 9 / 16 + caption} captionHeight={caption}
-      gutter={room} rightGutter={room} selection={resting} focus={{id: region, entry}} onVisibleRange={onRange}
+      gutter={room} rightGutter={room} selection={resting} focus={{id: region, entry, edges: sectionEdges}} onVisibleRange={onRange}
       renderItem={(item, context) => <View collapsable={false} style={{opacity: item.key === before ? seasonColumn.passed : 1}}>
         <EpisodeItem item={item} focusId={context.focusId} testID={context.testID} onFocus={() => {context.onFocus?.(); setAt(item.key); item.onFocus();}} onBlur={context.onBlur} width={width}/></View>}/></View>}
     {band && <EpisodeBand band={band}/>}

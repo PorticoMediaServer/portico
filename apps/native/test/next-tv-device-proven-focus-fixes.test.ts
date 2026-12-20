@@ -8,12 +8,13 @@ import {channelSeconds} from '../../../packages/client-core/src/playback/linear-
 import {channelTint, playbackIdentity} from '../../../packages/client-core/src/presentation/kit-model/index.ts';
 import {createTheme} from '../src-next/kit/theme';
 import * as registryModule from '../src-next/kit/focus/registry.ts';
+import * as cellNav from '../src-next/kit/focus/cell-navigation.ts';
 import * as hostRefModule from '../src-next/kit/focus/useHostRef.ts';
 import * as cardModel from '../src-next/kit/cards/model.ts';
 import {NativeWatchControls} from '../src-next/screens/watch/controls.ts';
 import * as landingStoreModule from '../src-next/screens/watch/landing-store.ts';
 import * as tvPlayPause from '../src-next/platform/tv-play-pause.ts';
-import {createFabricHookHost} from './helpers/fabric-hooks.mjs';
+import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
 import {loadWatchChrome} from './helpers/load-watch-chrome.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
 
@@ -293,4 +294,213 @@ test('tvRouteLayerCovered keeps native-shell-routes uncovered on pushed routes a
   assert.equal(tvRouteLayerCovered('listening', true), true);
   assert.equal(tvRouteLayerCovered(undefined, false), true);
   assert.equal(tvRouteLayerCovered(undefined, true), true);
+});
+
+test('TV TitleFrame omits passive Tabs, starts focus on Play, wires Down from actions to Episodes first, and guards against pre-settle Cast focus pull', async () => {
+  const design = await import('../../../packages/design/src/index.ts');
+  const {defaultI18n} = await import('../../../packages/i18n/src/index.ts');
+  const flat = (style: unknown): Record<string, unknown> => Array.isArray(style)
+    ? Object.assign({}, ...style.map(flat))
+    : style && typeof style === 'object' ? style as Record<string, unknown> : {};
+  const collect = (node: unknown): any[] => {
+    if (!node) return [];
+    if (Array.isArray(node)) return node.flatMap(collect);
+    if (typeof node !== 'object' || !('type' in node)) return [];
+    const el = node as {type: unknown; props?: {children?: unknown}};
+    return [el, ...collect(el.props?.children)];
+  };
+  let form: 'tv' | 'phone' = 'tv';
+  let startScopeId: string | undefined;
+  let lastFolded: boolean | undefined;
+  let primaryFocusCalls = 0;
+  const scrollCalls: Array<{y: number; animated: boolean}> = [];
+  const TitleSectionEdgesContext = React.createContext<Readonly<{up?: string; down?: string}> | undefined>(undefined);
+  const {TitleFrame, TitleSection} = await screenModule(new URL('../src-next/kit/frames/TitleFrame.tsx', import.meta.url), {
+    react: {...React, default: React},
+    'react-native': {
+      ScrollView: 'ScrollView',
+      StyleSheet: {absoluteFill: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, flatten: flat},
+      TVFocusGuideView: 'TVFocusGuideView',
+      Text: 'Text',
+      View: 'View',
+      useWindowDimensions: () => ({width: form === 'tv' ? 1920 : 390, height: form === 'tv' ? 1080 : 844}),
+    },
+    'react-native-reanimated': {
+      default: {View: 'AnimatedView'},
+      useAnimatedStyle: (fn: () => unknown) => fn(),
+      useSharedValue: (v: unknown) => React.useRef({value: v}).current,
+      withTiming: (v: unknown) => v,
+    },
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})},
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'},
+    '@portico/design': design,
+    '../../../../../packages/i18n/src/index': {defaultI18n},
+    '../layout/PreviewText': {PreviewText: 'PreviewText'},
+    '../controls/Button': {Button: 'Button'},
+    '../controls/ActionRow': {ActionRow: 'ActionRow'},
+    '../controls/Tabs': {Tabs: 'Tabs'},
+    '../controls/Focusable': {Focusable: 'Focusable'},
+    '../controls/Chip': {Chip: 'Chip'},
+    '../artwork/Circles': {PersonCircle: 'PersonCircle'},
+    '../Icon': {Icon: 'Icon'},
+    '../layout/Lockup': {Lockup: 'Lockup'},
+    '../layout/HeroTitleLogo': {HeroTitleLogo: 'HeroTitleLogo'},
+    '../layout/Hero': {HeroFactsCentred: React.createContext(false)},
+    '../layout/TopBar': {BarSurface: 'BarSurface', RoundBarButton: 'RoundBarButton', roundBarSize: 38},
+    '../shell/visual': {alpha: (c: string, o: number) => `${c}@${o}`},
+    '../states/SkeletonBlock': {SkeletonBlock: 'SkeletonBlock'},
+    '../controls/control-model': {buttonGeometry: () => ({height: 44})},
+    '../theme': {useTheme: () => createTheme({isTV: form === 'tv', width: form === 'tv' ? 1920 : 390}), textLines: (n: number) => ({numberOfLines: n})},
+    '../focus': {
+      FocusRegion: 'FocusRegion',
+      FocusWithin: 'FocusWithin',
+      StartFocusScope: ({id, children}: any) => {
+        startScopeId = id;
+        return children;
+      },
+      TVLoadingFocusHold: 'TVLoadingFocusHold',
+    },
+    '../useMotion': {useMotion: () => ({reduce: false, lite: true, transforms: true, timing: () => ({duration: 180})})},
+    './metrics': {
+      FrameReveal: React.createContext(() => {}),
+      useFrameMetrics: () => ({form, width: form === 'tv' ? 1920 : 390, gutter: form === 'tv' ? 200 : 16, rightGutter: form === 'tv' ? 96 : 16, headerGap: 28, titleTop: 64, headingGap: 22, sectionGap: 44, bottomClear: 56, cardRadius: 14}),
+    },
+    './loading': {useFrameLoading: () => ({showSkeleton: false, arrivalStyle: {}})},
+    './PageStateFrame': {PageStateFrame: 'PageStateFrame'},
+    './title-parts': {QuoteBlock: 'QuoteBlock', TitleSectionEdgesContext, seasonColumn: {width: 330, gap: 70}},
+  });
+
+  const makeProps = (scope: string) => ({
+    testID: 'watch-title-screen',
+    focusScope: scope,
+    title: 'Abbott Elementary',
+    back: {label: 'Back', onPress() {}},
+    primary: {icon: 'i-play', label: 'Play S1 E1', testID: 'watch-title-play', onPress() {}},
+    tabs: {
+      value: 'episodes',
+      onValueChange() {},
+      items: [{value: 'episodes', label: 'Episodes'}, {value: 'related', label: 'More like this'}, {value: 'details', label: 'Details'}],
+    },
+    seasons: {
+      tab: 'episodes',
+      column: React.createElement('SeasonList', {}),
+      episodes: React.createElement('EpisodeShelf', {}),
+    },
+    onFoldedChange: (folded: boolean) => { lastFolded = folded; },
+    children: [
+      React.createElement(TitleSection, {key: 'details', tab: 'details'}, React.createElement('DetailsBlock', {})),
+    ],
+  });
+
+  let currentScope = 'show-abbott-1';
+  let tree: any;
+  const host = createFabricHookHost(() => {
+    const outer = TitleFrame(makeProps(currentScope));
+    startScopeId = outer.props.id;
+    const inner = outer.props.children;
+    tree = inner.type(inner.props);
+  });
+  await host.mount();
+  try {
+    const allTV = collect(tree);
+    assert.equal(startScopeId, 'watch-title-play', 'TV Show Details starts focus on Play');
+    assert.equal(allTV.some(n => n.type === 'Tabs'), false, 'TV TitleFrame omits the passive Tabs strip from both hero and folded header');
+    const actionsRegion = allTV.find(n => n.type === 'FocusRegion' && n.props.id === 'title.actions.watch-title-screen.show-abbott-1');
+    assert.ok(actionsRegion, 'hero actions FocusRegion is mounted');
+    assert.equal(actionsRegion.props.entry, 'watch-title-play');
+    assert.equal(
+      actionsRegion.props.edges?.down,
+      'title.section.watch-title-screen.show-abbott-1.0',
+      'pressing Down from hero actions targets section 0 (Seasons/Episodes) explicitly rather than skipping to Cast & Crew',
+    );
+    assert.equal(lastFolded, false, 'Show Details opens unfolded at head');
+
+    // Attach primaryNode ref (ActionRow primaryRef) so pre-settle stray focus can reclaim Play.
+    const actionRowNode = allTV.find(n => n.type === 'ActionRow');
+    assert.ok(actionRowNode?.props?.primaryRef, 'ActionRow receives primaryRef callback');
+    await act(() => { actionRowNode.props.primaryRef({requestTVFocus: () => { primaryFocusCalls++; }}); });
+
+    const focusWithins = collect(tree).filter(n => n.type === 'FocusWithin');
+    assert.equal(focusWithins.length, 3, 'head + Episodes section + Details section FocusWithin wrappers');
+    const [headWithin, episodesWithin, detailsWithin] = focusWithins;
+
+    // Stray pre-settle focus arriving in Details (index 1) before head has focused must NOT fold the hero and must reclaim Play.
+    await act(() => { detailsWithin.props.onChange(true, null); });
+    assert.equal(lastFolded, false, 'stray pre-settle focus in Details does not pull/fold the page down to Cast & Crew');
+    assert.ok(primaryFocusCalls >= 1, 'stray pre-settle focus in Details reclaims Play');
+
+    // Once head focuses and user navigates into Episodes (index 0), folding works normally, and changing focusScope resets to head.
+    await act(() => { headWithin.props.onChange(true, null); });
+    await act(() => { episodesWithin.props.onChange(true, null); });
+    assert.equal(lastFolded, true, 'entering Episodes after head focused folds the hero');
+
+    currentScope = 'show-percy-2';
+    await act(() => host.rerender());
+    assert.equal(lastFolded, false, 'revisiting / switching show scope resets cleanly to head (unfolded)');
+
+    // Non-TV form (phone) still renders interactive Tabs intact.
+    form = 'phone';
+    await act(() => host.rerender());
+    const allPhone = collect(tree);
+    assert.equal(allPhone.some(n => n.type === 'Tabs'), true, 'non-TV TitleFrame keeps Tabs intact');
+    assert.equal(scrollCalls.length >= 0, true);
+  } finally {
+    await host.unmount();
+  }
+});
+
+test('useFocusTarget caches resolveTargetEdgeState across render and useSyncExternalStore snapshot for the same registry revision', async () => {
+  const contexts: Array<{current: unknown}> = [];
+  const reactWithContext = {
+    ...React, default: React,
+    createContext: (initial: unknown) => {
+      const box = {current: initial};
+      contexts.push(box);
+      return box as unknown as React.Context<unknown>;
+    },
+    useContext: (ctx: {current: unknown}) => ctx.current,
+  };
+  const native = {
+    Platform: {OS: 'kepler', isTV: true},
+    findNodeHandle: (host: {nativeTag?: number} | null) => host?.nativeTag ?? null,
+    TVFocusGuideView: 'TVFocusGuideView',
+    View: 'View',
+  };
+  const mod = await screenModule(new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url), {
+    react: reactWithContext,
+    'react-native': native,
+    '../theme': {useTheme: () => createTheme({isTV: true, width: 1920})},
+    './registry': registryModule,
+    './cell-navigation': cellNav,
+    './CoveredLayer': {useLayerCovered: () => false},
+    './useHostRef': hostRefModule,
+  });
+  const baseRegistry = registryModule.createFocusRegistry();
+  let destinationsCalls = 0;
+  const trackedRegistry = {
+    ...baseRegistry,
+    destinations: (address: Parameters<typeof baseRegistry.destinations>[0]) => {
+      destinationsCalls++;
+      return baseRegistry.destinations(address);
+    },
+  };
+  contexts[0]!.current = trackedRegistry;
+  baseRegistry.configure({id: 'row-cache', orientation: 'horizontal', order: ['a', 'b']});
+  contexts[1]!.current = 'row-cache';
+  const hostNode = {nativeTag: 700, requestTVFocus() {}} as unknown as Parameters<typeof baseRegistry.attach>[1];
+  let bound: any;
+  const driver = createFabricHookHost(() => {
+    bound = mod.useFocusTarget({focusId: 'a'});
+  });
+  await driver.mount();
+  try {
+    bound.ref(hostNode);
+    await driver.flush();
+    destinationsCalls = 0;
+    // Re-rendering without any registry revision change hits the memoized edge cache (0 extra resolveTargetEdgeState calls).
+    await act(() => driver.rerender());
+    assert.equal(destinationsCalls, 0, 'useFocusTarget reuses cached edge state when registry revision and inputs are unchanged');
+  } finally {
+    await driver.unmount();
+  }
 });

@@ -412,12 +412,46 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     requestStartFocus(native.current);
   }, [activeRegistry, disabled, native, preferredBlocked, wanted]);
   const leaves = isTV && edgesToLeaves();
-  const resolved = activeRegistry ? resolveTargetEdgeState(activeRegistry, regionId, childId, disabled, leaves, native.current) : undefined;
+  // Cache resolved target edge state against the registry revision and local inputs so
+  // render + useSyncExternalStore's getSnapshot never recompute resolveTargetEdgeState 2-3x
+  // for the same registry state during a single commit.
+  const edgeCache = useRef<{
+    registry: FocusRegistry;
+    revision: number;
+    regionId: string | undefined;
+    childId: string | undefined;
+    disabled: boolean | undefined;
+    leaves: boolean;
+    host: FocusHost | null;
+    result: ReturnType<typeof resolveTargetEdgeState>;
+  } | undefined>(undefined);
+  const readEdgeState = useCallback(() => {
+    if (!activeRegistry) return undefined;
+    const rev = activeRegistry.getSnapshot();
+    const host = native.current;
+    const cached = edgeCache.current;
+    if (
+      cached
+      && cached.registry === activeRegistry
+      && cached.revision === rev
+      && cached.regionId === regionId
+      && cached.childId === childId
+      && cached.disabled === disabled
+      && cached.leaves === leaves
+      && cached.host === host
+    ) {
+      return cached.result;
+    }
+    const result = resolveTargetEdgeState(activeRegistry, regionId, childId, disabled, leaves, host);
+    edgeCache.current = {registry: activeRegistry, revision: rev, regionId, childId, disabled, leaves, host, result};
+    return result;
+  }, [activeRegistry, childId, disabled, leaves, native, regionId]);
+  const resolved = readEdgeState();
   const dependencyKey = resolved?.dependencyKey ?? '';
   const dependencies = useMemo<readonly string[]>(() => dependencyKey ? JSON.parse(dependencyKey) : emptyDeps, [dependencyKey]);
   // Structure, edge hosts and (in grids) this cell's own focus: never another cell's focus move.
   const subscribe = useCallback((listener: () => void) => activeRegistry?.subscribeTarget(regionId, dependencies, listener, childId, leaves) ?? noopUnsubscribe, [activeRegistry, childId, dependencies, leaves, regionId]);
-  const getSnapshot = useCallback(() => activeRegistry ? resolveTargetEdgeState(activeRegistry, regionId, childId, disabled, leaves, native.current).snapshotKey : '', [activeRegistry, childId, disabled, leaves, native, regionId]);
+  const getSnapshot = useCallback(() => readEdgeState()?.snapshotKey ?? '', [readEdgeState]);
   useSyncExternalStore(activeRegistry ? subscribe : noopSubscribe, activeRegistry ? getSnapshot : emptySnapshot, activeRegistry ? getSnapshot : emptySnapshot);
   useLayoutEffect(() => {
     committed.current = {registry: activeRegistry, regionId, childId, disabled, cell, entityId};
@@ -427,15 +461,16 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     const registrationOwner = owner.current;
     return () => {activeRegistry.attach(address, null, registrationOwner);};
   }, [activeRegistry, cell, childId, disabled, entityId, native, regionId]);
+  const preferredActive = wanted && !disabled && !preferredBlocked;
   if (!activeRegistry) {
     return {
-      ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false,
+      ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, preferred: preferredActive,
       onFocus: () => {within?.(true, native.current);},
       onBlur: () => {within?.(false, native.current);},
     };
   }
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
-  return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, ...resolved!.edgeProps,
+  return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, preferred: preferredActive, ...resolved!.edgeProps,
     onFocus: () => {if (address && !disabled) activeRegistry.didFocus(address); within?.(true, native.current);},
     onBlur: () => {if (address) activeRegistry.didBlur(address); within?.(false, native.current);},
   };

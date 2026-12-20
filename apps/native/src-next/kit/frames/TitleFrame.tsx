@@ -27,7 +27,7 @@ import {useMotion} from '../useMotion';
 import {FrameReveal, useFrameMetrics} from './metrics';
 import {useFrameLoading} from './loading';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
-import {QuoteBlock, seasonColumn, type AboutValue} from './title-parts';
+import {QuoteBlock, TitleSectionEdgesContext, seasonColumn, type AboutValue} from './title-parts';
 
 /** A title page's buttons: the kit `ActionRow`'s (round on a phone and an upright tablet, labelled where `labelled` says
  * so on a tablet on its side and TV). */
@@ -166,7 +166,7 @@ export function TitleFrame({startFocus, ...props}: TitleFrameProps) {
     : fallbackAction
       ? (fallbackAction.testID ?? fallbackAction.label)
       : undefined;
-  return <StartFocusScope id={startFocus ?? defaultStart}><TitlePage {...props}/></StartFocusScope>;
+  return <StartFocusScope id={startFocus ?? defaultStart}><TitlePage {...props} explicitStartFocus={startFocus}/></StartFocusScope>;
 }
 
 /** One section of a title page's panel (More like this, Details, a related row), named by the tab it belongs to. On TV,
@@ -177,7 +177,7 @@ export function TitleSection({children}: Readonly<{tab: string; children?: React
 const titlePrimaryId = 'title-primary';
 /** How far the folded head's words fade: almost away, never to zero (tvOS will not focus a transparent view). */
 const tvFoldedCopy = .03;
-function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, logoDimensions, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID, focusScope, onFoldedChange}: Omit<TitleFrameProps, 'startFocus'>) {
+function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, logoDimensions, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID, focusScope, onFoldedChange, explicitStartFocus}: Omit<TitleFrameProps, 'startFocus'> & {explicitStartFocus?: string}) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), spec = frameSpec.hero.title;
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
@@ -203,6 +203,19 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   if (focusScope) latchedScope.current = focusScope;
   else if (latchedScope.current === undefined) latchedScope.current = title || fallbackScopeId;
   const regionScope = focusScope ?? latchedScope.current;
+  const headFocusedRef = useRef(false);
+  const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
+  useEffect(() => {
+    headFocusedRef.current = false;
+    setWhere('head');
+    if (tv && !scroller) scroll.current?.scrollTo({y: 0, animated: false});
+  }, [regionScope, scroller, tv]);
+  useEffect(() => {
+    if (loading && tv) {
+      headFocusedRef.current = false;
+      setWhere('head');
+    }
+  }, [loading, tv]);
   useEffect(() => {onFoldedChange?.(folded);}, [folded, onFoldedChange]);
   // tvOS moves focus only to what is on screen, and folded, the buttons are scrolled away above: a guide over the first
   // section sends Up to Play (or, with no Play, into the head). It is live only while folded, so Down from Play is untouched.
@@ -258,7 +271,6 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     if (tabs && tab !== undefined && tab !== tabs.value) tabs.onValueChange(tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [where, tabs?.value]);
-  const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
   const {showSkeleton, arrivalStyle} = useFrameLoading(loading, tv);
   if (failure) return <View testID={testID} style={{flex: 1}}>
     {!tv && <View style={{position: 'absolute', zIndex: theme.layers.sticky, left: theme.space.sm, top: insets.top + theme.space.tight}}><RoundBarButton icon="i-left" label={back.label} onPress={back.onPress} testID={back.testID}/></View>}
@@ -356,11 +368,19 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const actionRow = (primary || actions.length > 0) && <ActionRow loading={loading} actions={actions} primaryRef={setPrimaryNode}
     primary={primary && {...primary, focusId: primary.testID ?? titlePrimaryId,
       progress: lineUnder ? undefined : primary.progress, startOver: stacked ? undefined : primary.startOver}}/>;
-  // TV: the buttons are one focus region, so the shell remembers the one in use (Play or Resume at first) and Right from the
-  // side menu returns to it; without a region nothing on a pushed title page was remembered and Right went nowhere. Named
-  // by page and title like the head links: pages kept mounted in the back stack (two collections) must not share it.
+  // TV: the seasons and each of the panel's sections, in the order focus walks them.
+  const sections = !tv ? [] : [...(seasons ? [{tab: seasons.tab, node: <View style={{flexDirection: 'row', gap: seasonColumn.gap, paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}>
+    <View style={{width: seasonColumn.width}}>{seasons.column}</View><View style={{flex: 1, minWidth: 0}}>{seasons.episodes}</View></View>}] : []),
+    ...Children.toArray(children).map(node => ({tab: isValidElement<{tab?: string}>(node) && node.type === TitleSection ? node.props.tab : undefined, node}))];
+  sectionTabs.current = sections.map(section => section.tab);
+  const sectionRegionId = (index: number) => `title.section.${testID ?? 'page'}.${regionScope}.${index}`;
+  const hasTVSections = tv && !scroller && !loading && sections.length > 0;
+  // TV: the buttons are one focus region so the shell remembers the active action (Play or Resume at first),
+  // Right from the side menu returns to it, and Down always steps into the first content section (Seasons/Episodes
+  // on a show) rather than relying on spatial geometry that can skip straight to Details/Cast & Crew.
   const actionsId = `title.actions.${testID ?? 'page'}.${regionScope}`;
-  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
+  const actionsEntry = primary ? (primary.testID ?? titlePrimaryId) : undefined;
+  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" entry={actionsEntry} edges={hasTVSections ? {down: sectionRegionId(0)} : undefined} loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
   const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 100, now: Math.round(primary!.progress! * 100)}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
@@ -428,37 +448,42 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const panel = loading ? (showSkeleton ? <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{flexDirection: 'row', gap: theme.space.sm, paddingLeft: frame.gutter, overflow: 'hidden'}}>
     {Array.from({length: 6}, (_, index) => <SkeletonBlock key={index} width={posterWidth} height={posterWidth * 1.5} shine={index === 0}/>)}</View> : null) : !besideCoverTV && beside ? <>{beside}{children}</> : children;
   const besideAside = !!aside && !stacked && !loading;
-  // TV: the seasons and each of the panel's sections, in the order focus walks them.
-  const sections = !tv ? [] : [...(seasons ? [{tab: seasons.tab, node: <View style={{flexDirection: 'row', gap: seasonColumn.gap, paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}>
-    <View style={{width: seasonColumn.width}}>{seasons.column}</View><View style={{flex: 1, minWidth: 0}}>{seasons.episodes}</View></View>}] : []),
-    ...Children.toArray(children).map(node => ({tab: isValidElement<{tab?: string}>(node) && node.type === TitleSection ? node.props.tab : undefined, node}))];
-  sectionTabs.current = sections.map(section => section.tab);
-  const content = <Animated.View onLayout={event => {ys.current.content = event.nativeEvent.layout.y;}} style={[{marginTop: tabs ? frame.headerGap + frame.headingGap : frame.sectionGap, flexDirection: besideAside ? 'row' : 'column', alignItems: 'flex-start', gap: besideAside ? theme.space.xl : frame.sectionGap}, !loading && arrivalStyle]}>
+  const showTabs = !tv && !!tabs;
+  const content = <Animated.View onLayout={event => {ys.current.content = event.nativeEvent.layout.y;}} style={[{marginTop: tv ? frame.headerGap : showTabs ? frame.headerGap + frame.headingGap : frame.sectionGap, flexDirection: besideAside ? 'row' : 'column', alignItems: 'flex-start', gap: besideAside ? theme.space.xl : frame.sectionGap}, !loading && arrivalStyle]}>
     <View onLayout={event => {ys.current.column = event.nativeEvent.layout.y;}} style={{flex: besideAside ? 1 : undefined, alignSelf: besideAside ? undefined : 'stretch', minWidth: 0, gap: frame.sectionGap}}>
       {selectionBar}
       {tv && !scroller && !loading && <TVFocusGuideView destinations={upDestinations} autoFocus={!!upTarget} focusable={!!upTarget} style={{position: 'absolute', left: 0, right: 0, top: 0, height: 1}}/>}
-      {tv && !scroller && !loading ? sections.map((section, index) => <FocusWithin key={index} onChange={(focused, host) => {
-        if (!focused) return;
-        // A move within the section keeps the control on screen; entering a section aligns the section itself. A cover page
-        // only keeps things on screen going down; going back up it shows the section from its heading, and the first one
-        // with the whole head above it, as on arrival (f9).
-        const entering = whereNow.current !== index, up = typeof whereNow.current === 'number' && index < whereNow.current;
-        if (entering && cover && tv && up) {
-          const top = index === 0 ? 0 : ys.current.content + ys.current.column + (ys.current.sections[index] ?? 0) - frame.titleTop;
-          scroll.current?.scrollTo({y: Math.max(0, top), animated: !motion.reduce});
-        } else if (!entering || cover) reveal(host);
-        if (entering) setWhere(index);
-      }}>
-        <View style={{gap: frame.sectionGap}} onLayout={event => {ys.current.sections[index] = event.nativeEvent.layout.y; if (where === index) align();}}>{section.node}</View></FocusWithin>)
+      {tv && !scroller && !loading ? sections.map((section, index) => {
+        const upEdge = index === 0 ? actionsId : sectionRegionId(index - 1);
+        const downEdge = index < sections.length - 1 ? sectionRegionId(index + 1) : undefined;
+        return <TitleSectionEdgesContext.Provider key={index} value={{up: upEdge, down: downEdge}}>
+          <FocusRegion id={sectionRegionId(index)} orientation="free" edges={{up: upEdge, down: downEdge}}>
+            <FocusWithin onChange={(focused, host) => {
+              if (!focused) return;
+              // Guard fresh show/movie opens whose start target is Play in the head: ignore stray
+              // below-the-fold focus (e.g. Cast & Crew) before the hero has settled, and reclaim Play.
+              if (!explicitStartFocus && whereNow.current === 'head' && index > 0 && !headFocusedRef.current && primaryNode) {
+                (primaryNode as {requestTVFocus?: () => void}).requestTVFocus?.();
+                return;
+              }
+              const entering = whereNow.current !== index, up = typeof whereNow.current === 'number' && index < whereNow.current;
+              if (entering && cover && tv && up) {
+                const top = index === 0 ? 0 : ys.current.content + ys.current.column + (ys.current.sections[index] ?? 0) - frame.titleTop;
+                scroll.current?.scrollTo({y: Math.max(0, top), animated: !motion.reduce});
+              } else if (!entering || cover) reveal(host);
+              if (entering) setWhere(index);
+            }}>
+              <View style={{gap: frame.sectionGap}} onLayout={event => {ys.current.sections[index] = event.nativeEvent.layout.y; if (where === index) align();}}>{section.node}</View>
+            </FocusWithin>
+          </FocusRegion>
+        </TitleSectionEdgesContext.Provider>;
+      })
         : panel}</View>
     {aside && !loading && <View style={{width: besideAside ? form === 'expanded' ? spec.tabletSide : spec.side : undefined, alignSelf: besideAside ? undefined : 'stretch', marginRight: besideAside ? frame.rightGutter : 0, paddingHorizontal: besideAside ? 0 : frame.gutter, gap: frame.sectionGap}}>{aside}</View>}
   </Animated.View>;
-  // On TV the strip marks the section that holds focus and takes no focus itself: Down from the buttons goes straight into
-  // the first row and Up from it back to the buttons (detail-tv-3).
-  // TV: the rule under the tabs runs from the gutter to the safe edge (detail-tv 1 to 5), so the strip's box is set in, not its row.
-  const tabBar = (style?: object) => tabs && <Tabs items={tabs.items} value={tabs.value} onValueChange={tabs.onValueChange} passive={tv} disabled={loading}
-    style={[tv ? {marginLeft: frame.gutter, marginRight: frame.rightGutter, borderBottomWidth: spec.tvTabRule, borderBottomColor: theme.colors.line} : null, style]}
-    contentContainerStyle={tv ? {paddingLeft: 0, paddingRight: 0} : {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}/>;
+  // Interactive tabs for phone, tablet, and foldable layouts (TV stacks sections directly without a passive tab strip).
+  const tabBar = (style?: object) => showTabs && <Tabs items={tabs.items} value={tabs.value} onValueChange={tabs.onValueChange} disabled={loading}
+    style={style} contentContainerStyle={{paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}/>;
 
   // The collapsed bar (touch): it shows once the hero (the art and the title on it) has scrolled away under it, so Back
   // and the title are never lost (phone-detail d1 frame 2); the tabs join it once the page's own tabs reach it. A phone
@@ -504,9 +529,9 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {scroller ? <View style={{flex: 1}}>{scroller(<>{tabBar()}{content}</>, {paddingTop: insets.top, paddingBottom: frame.bottomClear}, noBar)}</View>
       : <ScrollView style={{flex: 1}} contentContainerStyle={{paddingTop: insets.top, paddingBottom: frame.bottomClear}}>{tabBar()}{content}</ScrollView>}
   </View>;
-  const strip = tabs && !held && <View onLayout={tv ? undefined : event => {setTabsY(event.nativeEvent.layout.y); tabsHeight.current = event.nativeEvent.layout.height;}}>{tabBar({marginTop: stacked ? theme.space.sm : tv ? spec.tabsGap.tv : 0})}</View>;
+  const strip = showTabs && !held && <View onLayout={event => {setTabsY(event.nativeEvent.layout.y); tabsHeight.current = event.nativeEvent.layout.height;}}>{tabBar({marginTop: stacked ? theme.space.sm : 0})}</View>;
   const page = tv ? <View ref={pageView} collapsable={false}>
-    <FocusWithin onChange={focused => {if (!focused) return; setWhere('head'); if (tv && cover) scroll.current?.scrollTo({y: 0, animated: !motion.reduce});}}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}{strip}</Animated.View></FocusWithin>
+    <FocusWithin onChange={focused => {if (!focused) return; headFocusedRef.current = true; setWhere('head'); if (tv && cover) scroll.current?.scrollTo({y: 0, animated: !motion.reduce});}}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}</Animated.View></FocusWithin>
     {content}
   </View> : <>
     {!held && (cover && art ? <View>
@@ -516,8 +541,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {strip}
     {content}
   </>;
-  // TV: the art stays where it is while the page moves under it (the title page's backdrop never follows focus), and the
-  // folded band (the title at display size and the tabs over a wash of ink) sits over the top of the page.
+  // TV: backdrop stays fixed while sections scroll beneath the compact folded header (title lockup over ink gradient).
   const band = tv && !scroller && <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={event => {const h = event.nativeEvent.layout.height; if (h > 0) setBandHeight(prev => prev === h ? prev : h);}}
     style={[{position: 'absolute', left: 0, right: 0, top: 0, height: spec.tvFoldedSectionTop, paddingTop: frame.titleTop}, bandStyle]}>
     {/* Sized and placed by number: tvOS draws nothing for this wash when it is laid out by absoluteFill. */}
@@ -526,7 +550,6 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       <Rect width="100%" height="100%" fill="url(#title-band)"/>
     </Svg>}
     <View style={{paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}><Lockup title={title} size={spec.tvFoldedLockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} lines={1}/></View>
-    {tabs && <View style={{position: 'absolute', left: 0, right: 0, top: spec.tvFoldedTabsTop}}>{tabBar()}</View>}
   </Animated.View>;
   return <View testID={testID} style={{flex: 1}}>
     {tv && loading && !primary && <TVLoadingFocusHold id={`title.loading.${testID ?? 'page'}`}/>}

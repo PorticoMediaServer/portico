@@ -73,14 +73,16 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
   const retainDisabledFocus = isTV && focusableWhenDisabled === true && paint.interactive;
   const nativeDisabled = !paint.interactive || disabled && !retainDisabledFocus;
   const covered = useCovered(), layerCovered = useLayerCovered(), inert = !paint.interactive || covered;
-  const {waiting, ...binding} = useFocusTarget({focusId, testID, disabled: nativeDisabled || focusable === false, ref, preferred: isTV && preferredFocus, preferredBlocked: inert});
+  const {waiting, preferred: preferredTarget, ...binding} = useFocusTarget({focusId, testID, disabled: nativeDisabled || focusable === false, ref, preferred: isTV && preferredFocus, preferredBlocked: inert});
   const accessibilityRole = props.accessibilityRole ?? (onPress ? 'button' : undefined);
   const observation = useNativeObservation<View>({kind: 'view', semanticId: binding.testID, role: accessibilityRole,
     flattenedStyle: typeof __DEV__ !== 'undefined' && __DEV__ && typeof style !== 'function' ? StyleSheet.flatten(style) : undefined,
     declaredStyleComplete: typeof style !== 'function'}, binding.ref);
   const [nativeFocused, setNativeFocused] = useState(false);
   const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
-  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
+  const focusBlocked = nativeDisabled || focusable === false || inert;
+  useEffect(() => {if (focusBlocked) setNativeFocused(false);}, [focusBlocked]);
+  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !focusBlocked && (!isTV || topLayer);
   const [hovered, setHovered] = useState(false);
   const [pressedState, setPressedState] = useState(false);
 
@@ -97,7 +99,7 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
 
   const declaredEdges = Object.fromEntries((['nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight'] as const)
     .flatMap(key => props[key] == null && binding[key] != null ? [[key, binding[key]]] : []));
-  return <PressableStyleAdapter {...binding} {...props} {...declaredEdges} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
+  return <PressableStyleAdapter {...binding} {...props} {...declaredEdges} hasTVPreferredFocus={preferredTarget} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
     accessibilityRole={accessibilityRole}
     accessibilityActions={longPressAccessibilityAction && onLongPressAction
       ? [...(accessibilityActions ?? []).filter(action => action.name !== longPressAccessibilityAction.name), ...(waiting ? [] : [longPressAccessibilityAction])] : accessibilityActions}
@@ -147,7 +149,7 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
   const retainDisabledFocus = isTV && focusableWhenDisabled === true && paint.interactive;
   const nativeDisabled = !paint.interactive || disabled && !retainDisabledFocus;
   const covered = useCovered(), layerCovered = useLayerCovered(), inert = !paint.interactive || covered;
-  const {waiting, ...binding} = useFocusTarget({focusId, testID, disabled: nativeDisabled || focusable === false, ref, preferred: isTV && preferredFocus, preferredBlocked: inert});
+  const {waiting, preferred: _preferredTarget, ...binding} = useFocusTarget({focusId, testID, disabled: nativeDisabled || focusable === false, ref, preferred: isTV && preferredFocus, preferredBlocked: inert});
   const accessibilityRole = props.accessibilityRole ?? (onPress ? 'button' : undefined);
   const observation = useNativeObservation<View>({kind: 'view', semanticId: binding.testID, role: accessibilityRole,
     flattenedStyle: typeof __DEV__ !== 'undefined' && __DEV__ && typeof style !== 'function' ? StyleSheet.flatten(style) : undefined,
