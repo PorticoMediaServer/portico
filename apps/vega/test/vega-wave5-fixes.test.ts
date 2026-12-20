@@ -174,9 +174,10 @@ test('XCODE-04: separate-audio HEVC 10-bit resume at 1:49 (109s) keeps primed vi
   const source = new HlsSource(player as never, `${base}master.m3u8`, error => failures.push(error));
   try {
     await source.open(109);
+    const mediaSource = player.source as unknown as {buffers: Array<{remove: (from: number, to: number) => void; spans: Array<[number, number]>}>};
     const removeCalls: Array<{buffer: number; from: number; to: number}> = [];
-    for (let idx = 0; idx < player.source!.buffers.length; idx++) {
-      const buf = player.source!.buffers[idx]!;
+    for (let idx = 0; idx < mediaSource.buffers.length; idx++) {
+      const buf = mediaSource.buffers[idx]!;
       const origRemove = buf.remove.bind(buf);
       buf.remove = (from: number, to: number) => {
         removeCalls.push({buffer: idx, from, to});
@@ -194,7 +195,7 @@ test('XCODE-04: separate-audio HEVC 10-bit resume at 1:49 (109s) keeps primed vi
     assert.equal(removeCalls.length, 0, 'initial resume seek to 109s must not flush freshly primed video');
 
     // Pump fills audio at 109s cleanly with zero failures.
-    await until(() => player.source!.buffers[1]!.spans.some(([s, e]: [number, number]) => s <= 109 && e > 109));
+    await until(() => mediaSource.buffers[1]!.spans.some(([s, e]: [number, number]) => s <= 109 && e > 109));
     assert.deepEqual(failures, []);
 
     // A subsequent far seek (to 12s) DOES clear buffers, and passes a strictly finite end bound.
