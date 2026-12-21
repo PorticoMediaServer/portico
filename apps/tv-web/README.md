@@ -59,6 +59,9 @@ The family's folder holds `src/platform.ts`, its packaging (an `.ipk`, a `.wgt`,
 and anything only that platform needs. Nothing in this folder names a family's app, so the three
 can be built at the same time without touching the same files.
 
+Builds carry no source maps, so packages hold only what the set runs. `TV_WEB_SOURCEMAP=1` before
+either build command writes them beside the bundle for debugging.
+
 ## Commands
 
 ```sh

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {globForContext, replacementOf, replacementsFor, withNativeStyleNames} from '../../vite/config.ts';
+import {globForContext, replacementOf, replacementsFor, tvWebConfig, withNativeStyleNames} from '../../vite/config.ts';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const repo = path.resolve(app, '../..');
@@ -53,4 +53,11 @@ test('React Native\'s gradient style is renamed to the web\'s, and a changed pre
   const code = 'var PROPERTIES_STANDARD = {\n  end: \'insetInlineEnd\',\n};';
   assert.match(withNativeStyleNames(code), /experimental_backgroundImage: 'backgroundImage'/);
   assert.throws(() => withNativeStyleNames('var STANDARD = {};'), /style preprocessor has changed/);
+});
+
+test('source maps stay out of a build unless asked for', () => {
+  // They are several times the bundle's size: a family's package carries only what the set runs.
+  assert.equal(tvWebConfig({mode: 'production'}).build?.sourcemap, false);
+  assert.equal(tvWebConfig({mode: 'production', adapter: path.join(repo, 'apps/webos/src/platform.ts')}).build?.sourcemap, false);
+  assert.equal(tvWebConfig({mode: 'production', sourcemap: true}).build?.sourcemap, true);
 });

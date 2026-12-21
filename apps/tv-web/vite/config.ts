@@ -251,6 +251,9 @@ export type TvWebBuildOptions = Readonly<{
   adapter?: string;
   /** Where the build is written. */
   outDir?: string;
+  /** Write source maps beside the bundle (`TV_WEB_SOURCEMAP=1`). Off by default: they are several
+   * times the bundle's size and would otherwise be packaged into every `.ipk`, `.wgt` and Xbox app. */
+  sourcemap?: boolean;
 }>;
 
 /** The oldest television engines in support run Chromium 79 (LG webOS 6). */
@@ -291,7 +294,7 @@ export function tvWebConfig(options: TvWebBuildOptions): UserConfig {
       target: BROWSER_TARGET,
       outDir: options.outDir ?? path.join(app, 'dist'),
       emptyOutDir: true,
-      sourcemap: true,
+      sourcemap: options.sourcemap === true,
       chunkSizeWarningLimit: 8000,
       assetsInlineLimit: 0,
       modulePreload: false,
