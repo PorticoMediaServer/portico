@@ -999,7 +999,7 @@
  "inputs": {
   "apps/native/assets/OFL-Manrope.txt": "58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b",
   "apps/native/licences/assets.json": "c342339c3d04dcc847df15902fe6e4fc3c8c9c69dab0380191dc9df67cf9a006",
-  "apps/tv-web/package-lock.json": "8becb8b84fa967445716208c74a6f01dfa83fe45847844b61701fbab41308999",
+  "apps/tv-web/package-lock.json": "e89af081850f55059932011a7c56d149715885631a3863e240bc07de7929c66a",
   "LICENSE": "89846531ec8ef0f54a147d33fcab9be487220fc1d0344b6b0d9e2fe2113736a6",
   "packages/design/LICENSE-LUCIDE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
   "third_party/hls.js/LICENSE": "ca8773cf798c7ed997d4dd7c8e23c348699f8d5b7462636694cc14de6cda12db"
