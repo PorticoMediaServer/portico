@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
@@ -13,6 +14,27 @@ test('a shared screen file the TV browser replaces resolves to its replacement',
   assert.equal(replacementOf(shared, path.join(repo, 'apps/native/src-next/shell/TVRail.tsx')), replacement);
   // The replacement itself still reaches the file it stands in for.
   assert.notEqual(replacementOf(shared, replacement), replacement);
+});
+
+test('sign-in uses the TV-web installation, not the Fire TV app\'s', () => {
+  const shared = path.join(repo, 'apps/native/src-next/platform/installation.ts');
+  assert.equal(replacementOf(shared, path.join(repo, 'apps/native/src-next/platform/installation-host.ts')),
+    path.join(app, 'src/overrides/native-next/platform/installation.ts'));
+});
+
+test('no Fire TV replacement that names the device as a Fire TV reaches the TV-web build', () => {
+  // The Fire TV app's replacements fill in wherever TV-web has none. One that reads the Fire TV
+  // app's platform word (`apps/vega/src/platform.ts`) would report an LG, Samsung or Xbox as `vega`.
+  const fireTv = path.join(repo, 'apps/vega/src/overrides/native-next');
+  const fireTvPlatform = path.join(repo, 'apps/vega/src/platform');
+  const files = fs.readdirSync(fireTv, {recursive: true, encoding: 'utf8'}).filter(name => /\.tsx?$/.test(name));
+  const naming = files.filter(name => [...fs.readFileSync(path.join(fireTv, name), 'utf8').matchAll(/from\s+'([^']+)'/g)]
+    .some(([, specifier]) => specifier!.startsWith('.') && path.resolve(path.dirname(path.join(fireTv, name)), specifier!) === fireTvPlatform));
+  assert.ok(naming.length >= 2, 'the Fire TV replacements that name the platform were found');
+  for (const name of naming) {
+    const shared = path.join(repo, 'apps/native/src-next', name);
+    assert.ok(replacementsFor(shared)[0]?.startsWith(path.join(app, 'src/overrides') + path.sep), `${name} has a TV-web replacement`);
+  }
 });
 
 test('a file with no replacement is left alone', () => {
