@@ -3,18 +3,19 @@
  * lite Reanimated stand-in.
  *
  * An animated component renders its styles with the current values of any animated styles in its
- * `style` prop, then follows those styles: when one changes, its CSS is written straight to the
- * component's element (react-native-web's own style compiler turns it into CSS), so an animation
- * never re-renders React. A component whose ref is not an element re-renders instead.
+ * `style` prop, then follows those styles (`style-follower.ts`): when one changes, its CSS is written
+ * straight to the component's element (react-native-web's own style compiler turns it into CSS), so
+ * an animation never re-renders React. A component whose ref is not an element re-renders instead.
  *
  * Layout animations (`entering`, `exiting`, `layout`) are dropped: a TV-web build always runs the
  * lite effects tier, where the shared screens arrive and leave without them.
  */
-import React, {forwardRef, useCallback, useLayoutEffect, useReducer, useRef} from 'react';
+import React, {forwardRef, useCallback, useLayoutEffect, useReducer, useRef, useState} from 'react';
 import {FlatList, Image, ScrollView, Text, View} from 'react-native';
 import createReactDOMStyle from 'react-native-web/dist/exports/StyleSheet/compiler/createReactDOMStyle';
 import preprocess from 'react-native-web/dist/exports/StyleSheet/preprocess';
 import {animatedStyleState, SCROLL_HANDLER} from './hooks';
+import {AnimatedStyleFollower} from './style-follower';
 
 type Style = Record<string, unknown>;
 type State = NonNullable<ReturnType<typeof animatedStyleState>>;
@@ -41,21 +42,8 @@ function flatten(style: unknown, into: Style = {}): Style {
   return into;
 }
 
-const written = new WeakMap<Element, Map<State, Set<string>>>();
-
-/** Writes an animated style's CSS to `element`, clearing what it wrote before and no longer sets. */
-function write(element: HTMLElement | SVGElement, state: State): void {
-  const css = createReactDOMStyle(preprocess(flatten(state.current)), true) as Record<string, string | number>;
-  let byState = written.get(element);
-  if (!byState) written.set(element, byState = new Map());
-  const before = byState.get(state) ?? new Set<string>(), now = new Set(Object.keys(css));
-  const style = element.style as unknown as Record<string, string>;
-  for (const name of before) if (!now.has(name)) style[name] = '';
-  for (const name of now) style[name] = String(css[name]);
-  byState.set(state, now);
-}
-
-const isStyledElement = (value: unknown): value is HTMLElement | SVGElement => value instanceof HTMLElement || value instanceof SVGElement;
+/** A React Native style as inline CSS, by react-native-web's own compiler. */
+const toCss = (style: Style) => createReactDOMStyle(preprocess(flatten(style)), true) as Record<string, string | number>;
 
 type AnimatedProps = {style?: unknown; entering?: unknown; exiting?: unknown; layout?: unknown; sharedTransitionTag?: unknown;
   onScroll?: unknown; scrollEventThrottle?: number; [name: string]: unknown};
@@ -65,23 +53,12 @@ export function createAnimatedComponent<P extends object>(Component: React.Compo
     sharedTransitionTag: _tag, ...props}, ref) {
     const node = useRef<unknown>(null);
     const [, rerender] = useReducer((count: number) => count + 1, 0);
+    const [follower] = useState(() => new AnimatedStyleFollower(() => node.current, toCss, rerender));
     const states = collect(style);
-    // The animated styles in the prop, not the prop's identity (often a new array each render).
-    const followed = useRef<{states: State[]; offs: (() => void)[]}>({states: [], offs: []});
-    useLayoutEffect(() => {
-      const current = followed.current;
-      if (current.states.length === states.length && current.states.every((state, index) => state === states[index])) return;
-      current.offs.forEach(off => off());
-      followed.current = {states, offs: states.map(state => state.listen(() => {
-        const element = node.current;
-        if (isStyledElement(element)) write(element, state);
-        else rerender();
-      }))};
-    });
-    useLayoutEffect(() => () => {
-      followed.current.offs.forEach(off => off());
-      followed.current = {states: [], offs: []};
-    }, []);
+    // Every commit: the animated styles in the prop (not the prop's identity, often a new array each
+    // render) are followed, and the element is brought back to their present values.
+    useLayoutEffect(() => follower.commit(states, () => flatten(resolve(style))));
+    useLayoutEffect(() => () => follower.stop(), [follower]);
     const attach = useCallback((value: unknown) => {
       node.current = value;
       if (typeof ref === 'function') ref(value);
