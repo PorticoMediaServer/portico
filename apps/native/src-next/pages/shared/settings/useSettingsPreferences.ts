@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
-import {Dimensions, Platform, type View} from 'react-native';
+import {Platform, type View} from 'react-native';
 import {compositePatch, settingsRowId, type SettingsPage, type SettingsRow as Row} from '../../../../../../packages/client-core/src/presentation/settings-structure';
 import type {PreferenceScope} from '../../../../../../packages/client-core/src/preferences';
 import {resetRecommendations} from '../../../../../../packages/client-core/src/recommendation-feedback';
@@ -10,6 +10,7 @@ import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeSettingsLivePorts} from '../../../screens/settings-live/ports';
 import type {NativeSettingsController} from '../../../screens/settings-live/settings-controller';
 import type {NativeDevicePreferences} from '../../../screens/settings-live/device-preference-consumer';
+import {deviceNoun} from '../../../platform/device-platform';
 import {passthroughFormats} from '../../../platform/playback/passthrough-formats';
 import {nativeDynamicRangeMatchingAvailable} from '../../../platform/playback/dynamic-range-matching';
 import {nativeEqualizer} from '../../../platform/playback/equalizer';
@@ -122,8 +123,8 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
     void controller.apply(scope, patch).catch(runtime.reportError);
   };
   if (pageSections.some(section => section.advanced)) rowIds.push('settings-advanced');
-  const device: MessageId = Platform.isTV ? Platform.OS === 'ios' ? 'device.noun.appleTV' : String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon' ? 'device.noun.fireTV' : 'device.noun.androidTV'
-    : Platform.OS === 'ios' ? (Platform as {isPad?: boolean}).isPad ? 'device.noun.iPad' : 'device.noun.iPhone' : Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= 600 ? 'device.noun.tablet' : 'device.noun.phone';
+  // The device's own noun ("this LG TV", "this Fire TV"), as every platform names itself.
+  const device: MessageId = deviceNoun;
   const confirm = () => {
     const opening = shown;
     if (!opening || confirmFlight.current || confirmRef.current !== opening) return;

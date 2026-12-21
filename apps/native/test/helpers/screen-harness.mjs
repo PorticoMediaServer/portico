@@ -112,7 +112,18 @@ const augment = (source, ns) => ns && typeof ns === 'object' && /(^|\/)theme(?:\
     ? new Proxy(ns, {get: (target, key, receiver) => key === 'effectiveServerRole' ? profileManagement.effectiveServerRole : Reflect.get(target, key, receiver)})
     : ns;
 const layerHost = {Layer: 'Layer', LayerStatusBar: 'LayerStatusBar'};
-const leaf = (source, react, native) => source === '@portico/design' ? design : /(^|\/)kit\/shell\/Layer$|^\.\.\/shell\/Layer$/.test(source) ? layerHost : /client-core\/src\/query\/playback(\.ts)?$/.test(source) ? playbackQueries
+// What the device is (platform/device-platform) is module state over react-native's Platform: a fixture that names no
+// namespace for it gets it worked out from its own react-native stand-in, as the module works it out from the real one.
+function devicePlatformLeaf(native) {
+  const platform = native?.Platform ?? {}, android = platform.OS === 'android';
+  const amazon = android && String(platform.constants?.Manufacturer ?? '').toLowerCase() === 'amazon';
+  const screen = android ? native?.Dimensions?.get?.('screen') : undefined;
+  const isTablet = !platform.isTV && (android ? !!screen && Math.min(screen.width, screen.height) >= 600 : platform.isPad === true);
+  const deviceNoun = platform.isTV ? (amazon ? 'device.noun.fireTV' : android ? 'device.noun.androidTV' : 'device.noun.appleTV')
+    : android ? (isTablet ? 'device.noun.tablet' : 'device.noun.phone') : isTablet ? 'device.noun.iPad' : 'device.noun.iPhone';
+  return {isTablet, nativeDeviceClass: platform.isTV ? 'television' : isTablet ? 'tablet' : 'mobile', deviceNoun};
+}
+const leaf = (source, react, native) => source === '@portico/design' ? design : /(^|\/)platform\/device-platform(?:\.ts)?$/.test(source) ? devicePlatformLeaf(native) : /(^|\/)kit\/shell\/Layer$|^\.\.\/shell\/Layer$/.test(source) ? layerHost : /client-core\/src\/query\/playback(\.ts)?$/.test(source) ? playbackQueries
   : /client-core\/src\/query\/catalogue-query-delete(?:\.ts)?$/.test(source) ? catalogueQueryDelete
   : /\/downloads\/request$/.test(source) ? downloadRequest
   : /client-core\/src\/query\/catalogue-actions(?:\.ts)?$/.test(source) ? catalogueActions

@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {Dimensions, Platform} from 'react-native';
+import {Platform} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {HostedServer} from '../../../../../../packages/client-core/src';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
@@ -8,6 +8,7 @@ import type {TVConsentApprover} from '../../../../../../packages/client-core/src
 import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import type {AppServerSession} from '../../../../../../packages/client-core/src/app-sessions';
 import {nativeAccounts} from '../../../platform/accounts';
+import {deviceNoun} from '../../../platform/device-platform';
 import {nativeAppSessions, subscribeNativeAppSessions} from '../../../platform/app-session-storage';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
 import type {NativeServersPanel} from '../../../shell/routes';
@@ -191,8 +192,6 @@ export function useServersRoute(props: ServersRouteProps) {
   const deny = () => {void run(async () => {await approver.current!.decide(preview!, 'deny'); setDone(t('linkTV.declined')); setPanel('consent-done');});};
   const doneAction = action('done', t('action.done'), async () => close());
 
-  const deviceNoun = Platform.isTV ? Platform.OS === 'ios' ? 'device.noun.appleTV' : String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon' ? 'device.noun.fireTV' : 'device.noun.androidTV'
-    : Platform.OS === 'ios' ? (Platform as {isPad?: boolean}).isPad ? 'device.noun.iPad' : 'device.noun.iPhone' : Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= 600 ? 'device.noun.tablet' : 'device.noun.phone';
   const selectedServer = !!captured && servers?.selectedServerId === captured.session.connection.pin.serverId;
   // TV platforms (tvOS, Android TV, Vega) do not support offline downloads; gate downloads copy & toggle.
   const downloadsSupported = !theme.isTV && !Platform.isTV;
