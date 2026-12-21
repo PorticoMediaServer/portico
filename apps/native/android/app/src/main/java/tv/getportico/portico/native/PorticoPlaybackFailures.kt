@@ -116,7 +116,6 @@ internal object PorticoPlaybackFailures {
     localSource: Boolean = false,
     passthroughExhausted: Boolean = false,
     reclaimExhausted: Boolean = false,
-    transientDecoderTimeout: Boolean = false,
   ): HashMap<String, Any?> {
     val localIoError = localSource && httpStatus < 400 && errorCode in NETWORK_ERRORS
     val delivery = httpStatus >= 400 || errorCode in DELIVERY_ERRORS || localIoError

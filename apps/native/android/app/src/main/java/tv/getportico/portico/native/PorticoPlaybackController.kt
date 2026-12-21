@@ -2300,7 +2300,6 @@ internal class PorticoPlaybackController(private val context: Context) {
         localSource = localSource,
         passthroughExhausted = passthroughExhausted,
         reclaimExhausted = reclaimExhausted,
-        transientDecoderTimeout = transientTimeout,
     )
     fact["instanceId"] = instanceId
     fact["type"] = "error"

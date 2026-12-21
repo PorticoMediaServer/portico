@@ -1281,8 +1281,53 @@ sub main()
     onMenuChosen({getData: function() as string : return "qua:0" : end function})
     check("quality switch at 179.5s/180s clamps positionMs to 178000 to avoid EOF wrap to 0:00", m.sent.count() = 1 and m.sent[0].body.positionMs = 178000)
 
+    ' PlayerScreen init() caches and positions m.hintsNode before makeHints() populates m.hints
+    initNodes = {}
+    for each id in [
+        "undoStop", "video", "controls", "notice", "buttons", "ring", "knob", "knobRing",
+        "played", "ahead", "was", "track", "at", "left", "clock", "ends", "hints", "flab",
+        "pillRing", "hide", "report", "tick", "settle", "again", "title", "code", "sub",
+        "flabText", "retry", "wait", "spinner", "waitTitle", "waitText", "prompt", "upNext",
+        "unRow", "finished", "finRow", "unLabel", "unTitle", "unSub", "unWhen", "unWhenTime",
+        "unTrack", "unBar", "finLabel", "finTitle", "finMeta", "undo", "undoRow", "undoRun",
+        "undoText", "count", "sleep", "times", "edge", "liveDot", "flabPlate", "undoPlate",
+        "undoTick", "undoTrack", "undoLeft", "unPlate", "unBack", "unStill", "finStars",
+        "finRelated", "pillPlate", "pillName", "pillState", "tools", "miniGuide", "confirm",
+        "scrubBox", "scrubPlate", "scrubBack", "scrubClip", "scrubSheet", "scrubTime", "scrubBorder"
+    ]
+        initNodes[id] = mkPlayerNode(id)
+    end for
+    m.top = {
+        item: invalid,
+        nodes: initNodes,
+        findNode: function(id as string) as dynamic : return m.nodes[id] : end function
+    }
+    m.hints = invalid
+    m.hintsNode = invalid
+    init()
+    fPlayer = frames().player
+    check("PlayerScreen init() positions m.hintsNode and builds 4 scrub hints without crashing", m.hintsNode <> invalid and m.hintsNode.id = "hints" and m.hintsNode.translation[0] = fPlayer.left and m.hintsNode.translation[1] = fPlayer.buttonsY + 26 and m.hints <> invalid and m.hints.count() = 4 and m.hintsNode.getChildCount() = 12)
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
+
+function mkPlayerNode(id as string) as object
+    return {
+        id: id, visible: true, opacity: 1.0, width: 0, height: 0, translation: [0, 0],
+        scaleRotateCenter: [0, 0], color: "", blendColor: "", text: "", font: invalid,
+        lineSpacing: 0, horizAlign: "", vertAlign: "", uri: "", slotX: 0, globalCaptionMode: "Off",
+        children: [],
+        observeField: sub(f as string, cb as string) : end sub,
+        getChildCount: function() as integer : return m.children.count() : end function,
+        removeChildrenIndex: sub(count as integer, idx as integer) : m.children = [] : end sub,
+        createChild: function(kind as string) as object
+            child = mkPlayerNode(kind)
+            m.children.push(child)
+            return child
+        end function,
+        boundingRect: function() as object : return {width: 80, height: 30} : end function
+    }
+end function
 
 sub storeWrite(values as object)
     if m._store = invalid then m._store = {}

@@ -148,7 +148,7 @@ sub ensureMade()
     madeTitle = made.createChild("Label")
     madeTitle.id = "madeTitle"
     madeTitle.wrap = true
-    madeTitle.maxLines = 2
+    madeTitle.maxLines = 5
     madeTitle.ellipsizeOnBoundary = true
     setType(madeTitle, "coverTitle", c.text)
 
@@ -678,7 +678,7 @@ sub fitMadeTitle(text as string)
     m.madeTitle.text = text
     m.madeTitle.width = maxW
     m.madeTitle.wrap = true
-    m.madeTitle.maxLines = 2
+    m.madeTitle.maxLines = 5
 end sub
 
 ' Scoped Back-navigation mask refresh: only nudge visible masked cards in the active focused list/grid

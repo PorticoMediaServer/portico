@@ -98,7 +98,7 @@ sub main()
         overlay: false, under: true, oneLine: true, artHeight: 300, padX: 14, padY: 20
     }
     onContent()
-    check("generated cover steps down from 26px coverTitle when Brotherhood exceeds card width", m.madeTitle <> invalid and m.madeTitle.font.size = 22 and m.madeTitle.text = "Fullmetal Alchemist: Brotherhood" and m.madeTitle.wrap = true and m.madeTitle.maxLines = 2)
+    check("generated cover steps down from 26px coverTitle when Brotherhood exceeds card width", m.madeTitle <> invalid and m.madeTitle.font.size = 22 and m.madeTitle.text = "Fullmetal Alchemist: Brotherhood" and m.madeTitle.wrap = true and m.madeTitle.maxLines = 5)
     check("fitMadeTitle performs zero synchronous boundingRect() calls", m.boundingRectCalls = 0)
     m.top.itemContent = {
         id: "sh_short", kind: "show", art: "", whole: false,
