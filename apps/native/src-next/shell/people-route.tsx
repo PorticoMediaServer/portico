@@ -128,4 +128,4 @@ function PersonHost({entry, runtime, back}: {entry: Entry; runtime: NativeShellR
   </View>);
 }
 
-nativeShellRoutes.registerRoute('person', createNativePersonRenderer);
+if (!nativeShellRoutes.hasRoute?.('person')) nativeShellRoutes.registerRoute('person', createNativePersonRenderer);

@@ -118,4 +118,4 @@ export function createNativeTVMusicRenderer(context: NativeShellBootstrapContext
   return Object.freeze(renderer);
 }
 
-nativeShellRoutes.registerRoute('music', createNativeTVMusicRenderer);
+if (!nativeShellRoutes.hasRoute?.('music')) nativeShellRoutes.registerRoute('music', createNativeTVMusicRenderer);

@@ -27,4 +27,4 @@ export function createNativeTogetherRenderer(context: NativeShellBootstrapContex
   };
 }
 
-nativeShellRoutes.registerRoute('together', createNativeTogetherRenderer);
+if (!nativeShellRoutes.hasRoute?.('together')) nativeShellRoutes.registerRoute('together', createNativeTogetherRenderer);

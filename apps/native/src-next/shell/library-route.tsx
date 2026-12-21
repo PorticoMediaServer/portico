@@ -95,4 +95,4 @@ export function createNativeHandheldLibraryModule(context: NativeShellBootstrapC
     dispose: () => {if (disposed) return; disposed = true; offRoute(); closeNaming(); closeMarkAll(); renderer.dispose(); listeners.clear();}};
 }
 
-nativeShellRoutes.registerDestination('library', createNativeHandheldLibraryModule);
+if (!nativeShellRoutes.hasDestination?.('library')) nativeShellRoutes.registerDestination('library', createNativeHandheldLibraryModule);

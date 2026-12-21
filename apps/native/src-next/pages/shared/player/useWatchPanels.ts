@@ -233,5 +233,7 @@ export function useWatchPanels({context, options, playback, reportError}: Native
     try {await command();} catch (error) {if (epoch === commandEpoch.current && current()) reportError(error);}
     finally {if (epoch === commandEpoch.current) {busy.current = false; if (current()) setPending(false);}}
   };
-  return {source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run};
+  const capturedFocus = registry?.capture?.();
+  const focusedPanelChildId = capturedFocus?.regionId === 'watch-panel' ? capturedFocus.childId : undefined;
+  return {source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, focusedPanelChildId, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run};
 }

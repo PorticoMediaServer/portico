@@ -90,14 +90,24 @@ function SkipIcon({seconds, forward, size, color}: {seconds: number; forward?: b
 
 /** Portico controls over the shell's one retained surface, from what `useWatchChrome` returns. This component owns no video view. */
 export function WatchChromeView({props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, onControlsFocus, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade}: WatchChromeViewProps) {
+  const linear = fence?.kind === 'channel' ? source.playback.linear : undefined;
+  const rawLiveEdge = linear ? channelSeconds(linear.media.liveEdgeUs) : undefined;
+  const liveTimeSubscribe = playback.subscribeTime ?? playback.subscribe;
+  const activeLiveEdge = !!fence && current() && source.dock.local?.expanded === true && rawLiveEdge !== undefined && visible;
+  const subscribeLiveBucket = activeLiveEdge ? (liveTimeSubscribe ?? noClockSubscribe) : noClockSubscribe;
+  const readLiveBucket = () => {
+    if (rawLiveEdge === undefined) return 0;
+    const raw = playback.getPositionSeconds?.() ?? playback.getSnapshot?.()?.playback?.positionSeconds;
+    const pos = typeof raw === 'number' && Number.isFinite(raw) ? raw : source.playback.positionSeconds;
+    return Math.floor(Math.max(0, rawLiveEdge - pos) / 5);
+  };
+  useSyncExternalStore(subscribeLiveBucket, readLiveBucket, readLiveBucket);
   if (!fence || !current() || source.dock.local?.expanded !== true) return null;
   const act = (command: (expected: PlaybackFence) => Promise<void>) => {if (controlsCurrent()) {controls.reveal(fence); void command(fence).catch(props.reportError);}};
   const skipSegment = (marker: Pick<SegmentMarker, 'id'>) => {if (!controlsCurrent() || !playback.policySkip) return; if (theme.isTV) controls.hide(fence); if (controlsCurrent()) void playback.policySkip(fence, marker.id).catch(props.reportError);};
   const panel = (value: NativeWatchPanel) => {if (controlsCurrent() && controls.open(value, fence, registry.capture())) props.onPanel?.(value, fence);};
   const identity = source.subject ? playbackIdentity(source.subject, 'full', props.text) : undefined;
   const queue = fence.kind === 'queue' && (source.queue.view?.items.length ?? 0) > 1;
-  // tv-player 11: a channel is the normal player with the guide's programme in it.
-  const linear = fence?.kind === 'channel' ? source.playback.linear : undefined;
   const liveOffer = actionsCurrent ? liveActions.offer : undefined;
   const liveRow = liveOffer?.channel ?? source.channelGuide?.row ?? liveGuide.rows?.find(row => row.step === 0)?.channel;
   const channelNumber = liveRow?.number;
@@ -127,9 +137,10 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   const liveConfirmation = liveActions.confirmed === 'series' ? t('guide.seriesSet') : liveActions.recording && liveOffer
     ? ['scheduled', 'recording', 'preparing'].includes(liveActions.recording.state)
       ? t('player.live.scheduled', {title: liveActions.recording.programme.title}) : `${recordingLabel(liveActions.recording.state)}: ${liveActions.recording.programme.title}` : undefined;
-  const rawLiveEdge = linear ? channelSeconds(linear.media.liveEdgeUs) : undefined;
   const liveEdge = rawLiveEdge !== undefined && rawLiveEdge > (source.seekWindow?.startSeconds ?? 0) ? rawLiveEdge : undefined;
-  const behindLive = rawLiveEdge === undefined ? 0 : Math.max(0, rawLiveEdge - source.playback.positionSeconds);
+  const liveRawPosition = playback.getPositionSeconds?.();
+  const livePosition = typeof liveRawPosition === 'number' && Number.isFinite(liveRawPosition) ? liveRawPosition : source.playback.positionSeconds;
+  const behindLive = rawLiveEdge === undefined ? 0 : Math.max(0, rawLiveEdge - livePosition);
   const liveEdgeAction = theme.isTV && !!linear && behindLive > 5 && !!props.goLive && !scrubbing;
   const audioTracks = source.fence?.kind === 'local' ? source.localTracks?.audio.length ?? 0
     : source.options?.versions.find(version => version.id === source.session?.versionId)?.audio.length ?? source.options?.versions[0]?.audio.length ?? 0;
@@ -311,9 +322,9 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <Button focusId="watch-skip-action" testID="watch-skip-action" disabled={!promptMotion.interactive} focusable={promptMotion.interactive} pressDurationMs={90} pressScale={.96} variant="primary" size={phone ? 'compact' : 'hero'} preferredFocus={false} icon="i-next" iconSize={phone ? 18 : undefined}
       style={phone ? {height: 44, paddingHorizontal: 16, borderRadius: 10, opacity: 1} : {opacity: 1}} textStyle={phone ? shellType(15, 700, 'normal', 0, 1) : undefined}
       onPress={promptMotion.interactive && prompt ? () => skipSegment(prompt) : undefined}>{t('player.skip', {kind: paintedPrompt.kind})}</Button></Animated.View> : undefined;
-  const liveTime = (active: boolean, format: (positionSeconds: number) => string): React.ReactNode => playback.subscribe
+  const liveTime = (active: boolean, format: (positionSeconds: number) => string): React.ReactNode => (playback.subscribeTime || playback.subscribe)
     ? <WatchLiveTime playback={playback} active={active} fallback={source.playback.positionSeconds} format={format}/>
-    : format(source.playback.positionSeconds);
+    : format(livePosition);
   const skipNodes = skipOfferNode ?? skipNoticeNode ?? skipPromptNode;
   if (!theme.isTV && compact && width < 600 && !tablet && !linear && !props.edgeInsets?.right) {
     const admitted = !initialPlayer || initialPlayer.controlsAdmitted;

@@ -155,9 +155,9 @@ function AllHost({entry, runtime, navigation, back}: {entry: All; runtime: Nativ
 /** All genres: the kit page for this form (desktop-search's "All genres ›"). */
 const AllPage = Platform.isTV ? TVAllGenresPage : AllGenresPage;
 
-nativeShellRoutes.registerDestination('search', createNativeSearchModule);
-nativeShellRoutes.registerRoute('search-genre', createNativeSearchModule);
-nativeShellRoutes.registerRoute('search-genres', createNativeSearchModule);
+if (!nativeShellRoutes.hasDestination?.('search')) nativeShellRoutes.registerDestination('search', createNativeSearchModule);
+if (!nativeShellRoutes.hasRoute?.('search-genre')) nativeShellRoutes.registerRoute('search-genre', createNativeSearchModule);
+if (!nativeShellRoutes.hasRoute?.('search-genres')) nativeShellRoutes.registerRoute('search-genres', createNativeSearchModule);
 
 /** A genre page on a phone or tablet: the kit page in the touch stack, covered while another page is on top. On TV the kit page
  * takes the screen while it is the page in front and is not drawn while another is. */

@@ -277,10 +277,13 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   }, [theme.isTV, fence, controls, registry, promptEntry, visible]);
   const wasSeekFocused = useRef(false);
   useEffect(() => {
-    if (seekFocused && !wasSeekFocused.current) setReturnAt(source.playback.positionSeconds);
+    if (seekFocused && !wasSeekFocused.current) {
+      const livePos = playback.getPositionSeconds?.();
+      setReturnAt(typeof livePos === 'number' && Number.isFinite(livePos) ? livePos : source.playback.positionSeconds);
+    }
     if (!seekFocused) setLanding(undefined);
     wasSeekFocused.current = seekFocused;
-  }, [seekFocused, setLanding, source.playback.positionSeconds]); // The return point is where the viewer was when the bar took focus.
+  }, [playback, seekFocused, setLanding, source.playback.positionSeconds]); // The return point is where the viewer was when the bar took focus.
   useEffect(() => {
     if (!theme.isTV || !visible) return;
     // The clock and "Ends" time are right the moment the controls rise, then tick on the minute.

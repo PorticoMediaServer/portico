@@ -6,7 +6,7 @@ import {createViewerQueries} from '../src/query/viewer-queries.ts';
 import {PlaybackService, type PlaybackApi, type PlaybackSession} from '../src/playback-service.ts';
 import {artworkRenditionFor} from '../src/artwork/renditions.ts';
 
-test('Wave B P0-2: ViewerQueries.setPaused pauses background SSE revalidation while covered and resumes cleanly', async () => {
+test('ViewerQueries.setPaused pauses background SSE revalidation while covered and resumes cleanly', async () => {
   let now = 0, nextId = 1;
   const timers = new Map<number, {at: number; fn: () => void}>();
   const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -78,7 +78,7 @@ test('Wave B P0-2: ViewerQueries.setPaused pauses background SSE revalidation wh
   }
 });
 
-test('Wave B P0-6: PlaybackService splits high-frequency position ticks from structural notifications', async () => {
+test('PlaybackService splits high-frequency position ticks from structural notifications', async () => {
   const session: PlaybackSession = {
     id: 'sess-1',
     streamUrl: 'https://portico.test/v1/stream/sess-1',
@@ -120,7 +120,7 @@ test('Wave B P0-6: PlaybackService splits high-frequency position ticks from str
   service.leave();
 });
 
-test('Wave C P1-5: artworkRenditionFor parses slot descriptors in a single pass', () => {
+test('artworkRenditionFor parses slot descriptors in a single pass', () => {
   const url = '/v1/items/abc/art/poster?v=42&sd=500x750.12000.0123456789abcdef&ld=1200x1800.48000.fedcba9876543210';
   const small = artworkRenditionFor(url, {width: 200, height: 300, dpr: 2});
   assert.equal(small.slot, 'small');

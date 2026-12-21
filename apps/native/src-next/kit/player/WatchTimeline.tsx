@@ -23,7 +23,7 @@ import type {TrickplaySet} from '../../../../../packages/client-core/src/trickpl
 type Props = Readonly<{
   source: NativePlaybackRuntimeSnapshot;
   controls: NativeWatchControls;
-  playback: Pick<NativeShellPlaybackAdapter, 'getSnapshot' | 'seek' | 'toggle'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'subscribeTime' | 'getPositionSeconds' | 'trickplay'>>;
+  playback: Pick<NativeShellPlaybackAdapter, 'getSnapshot' | 'seek' | 'toggle' | 'getPositionSeconds'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'subscribeTime' | 'getPositionSeconds' | 'trickplay'>>;
   /** The authority's image resolver for the TV strip's preview sheets. */
   artwork?: (path?: string) => ArtworkSource | undefined;
   compact: boolean;
@@ -109,11 +109,15 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
     }, {scope: 'overlay'});
     return () => {unregisterBack(); unregister(); clearRemotePreview();};
   }, [clearRemotePreview, controls, current, enabled, fence, focused, remoteScrubbing, tv]);
+  const livePos = () => {
+    const raw = playback.getPositionSeconds?.();
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : playback.getSnapshot().playback.positionSeconds;
+  };
   const remoteCurrent = () => tv && focused && enabled && !!fence && current() && playback.getSnapshot().capabilities.seek && span > 0;
   repeatStep.current = (direction, seconds) => {
     if (!remoteCurrent() || !fence) return false;
     controls.reveal(fence);
-    const position = previewRef.current ?? playback.getSnapshot().playback.positionSeconds;
+    const position = previewRef.current ?? livePos();
     const next = Math.max(start, Math.min(end, position + direction * seconds));
     previewRef.current = next; setPreview(next); onPreview?.(next); controls.scrub(fence, true);
     return next !== position && (direction < 0 ? next > start : next < end);
@@ -132,18 +136,17 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
     if (event.phase === 'long-begin' || event.repeat) {repeat.handle(event); return;}
     repeat.stop();
     const live = playback.getSnapshot();
-    const next = Math.max(start, Math.min(end, (previewRef.current ?? live.playback.positionSeconds) + (left ? -skipBackSeconds : skipForwardSeconds)));
+    const next = Math.max(start, Math.min(end, (previewRef.current ?? livePos()) + (left ? -skipBackSeconds : skipForwardSeconds)));
     if (previewRef.current !== undefined || live.playback.intent === 'paused') {
       previewRef.current = next; setPreview(next); onPreview?.(next); controls.scrub(fence, true);
     } else void playback.seek(fence, next).catch(reportError);
   });
-  // N3-3 (tv-player 2: "a single preview shows while the Siri Remote's touch surface
-  // scrubs"): sliding a finger moves the same preview as holding Left or Right, and the same
-  // OK commits it (F-PLAYER-31) or Back/Down cancels it. Listening only while this bar has focus.
+  // Sliding a finger on the Siri Remote touch surface moves the same preview as holding Left or Right,
+  // and OK commits it while Back/Down cancels it. Listen only while this bar has focus.
   const scrub = useMemo(() => touchScrub(span), [span]);
   useSiriRemoteTouch(tv && focused && enabled && !!fence && source.capabilities.seek && span > 0, touch => {
     if (!remoteCurrent() || !fence) return;
-    const landing = scrub.read(touch, () => previewRef.current ?? playback.getSnapshot().playback.positionSeconds);
+    const landing = scrub.read(touch, () => previewRef.current ?? livePos());
     if (landing === undefined) return;
     repeat.stop();
     const next = Math.max(start, Math.min(end, landing));

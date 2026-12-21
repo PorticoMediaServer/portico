@@ -157,5 +157,5 @@ export function createNativeBookRenderer(context: NativeShellBootstrapContext): 
   return Object.freeze(renderer);
 }
 
-nativeShellRoutes.registerRoute('book', createNativeBookRenderer);
-nativeShellRoutes.registerRoute('audiobook', createNativeBookRenderer);
+if (!nativeShellRoutes.hasRoute?.('book')) nativeShellRoutes.registerRoute('book', createNativeBookRenderer);
+if (!nativeShellRoutes.hasRoute?.('audiobook')) nativeShellRoutes.registerRoute('audiobook', createNativeBookRenderer);

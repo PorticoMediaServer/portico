@@ -25,7 +25,7 @@ export const createNativeLibraryOverviewModule: NativeRouteFactory = context => 
     dispose() {if (disposed) return; disposed = true; directory.dispose();}};
 };
 
-nativeShellRoutes.registerDestination('libraries', createNativeLibraryOverviewModule);
+if (!nativeShellRoutes.hasDestination?.('libraries')) nativeShellRoutes.registerDestination('libraries', createNativeLibraryOverviewModule);
 
 function LibrariesSurface(props: LibraryOverviewProps) {
   const {width, height} = useWindowDimensions();

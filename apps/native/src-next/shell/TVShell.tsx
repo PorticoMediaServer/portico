@@ -446,15 +446,17 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const backdropStageVisible = !snapshot.mediaExpanded && !tvListeningPresent && (!baseHidden || routeUsesStage);
   // Keep TV Home mounted across rail switches so returning to Home avoids full subtree remount,
   // re-measurement cascades, and hero decode/fade pop-in; increment entryEpoch on rail return.
-  // On lite-tier devices while full-screen Watch is active, park the covered basePage element
-  // reference so shell updates during playback never reconcile hidden Home/destination subtrees,
-  // preserving scroll/focus restoration cleanly on Back.
+  // On lite-tier devices while full-screen Watch is active, render basePage once with
+  // active=false so HomeScreen cleanly tears down reveal/demand/live-expiry/prefetch timers,
+  // then park that committed inactive element reference to skip reconciliation during playback.
   const onHome = destination.kind === 'home';
   const [homeVisit, setHomeVisit] = useState({onHome, epoch: 0});
   if (homeVisit.onHome !== onHome) setHomeVisit({onHome, epoch: onHome ? homeVisit.epoch + 1 : homeVisit.epoch});
   const parkedBasePage = useRef<React.ReactNode>(undefined);
+  const parkedInactiveCommitted = useRef(false);
   const parkingBasePage = motion.lite && !!snapshot.mediaExpanded;
-  const basePage = parkingBasePage && parkedBasePage.current !== undefined ? parkedBasePage.current : <>
+  const reuseParkedBasePage = parkingBasePage && parkedInactiveCommitted.current && parkedBasePage.current !== undefined;
+  const basePage = reuseParkedBasePage ? parkedBasePage.current : <>
     <View pointerEvents={onHome ? 'auto' : 'none'} accessibilityElementsHidden={!onHome} importantForAccessibility={onHome ? 'auto' : 'no-hide-descendants'}
       style={onHome ? fullFlex : hiddenHomeStyle}>
       <CoveredLayer covered={!onHome} style={fullFlex}>
@@ -465,7 +467,17 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       {runtime.renderDestination(destination, openLibrary)}
     </View>}
   </>;
-  parkedBasePage.current = basePage;
+  const pendingBasePage = useRef<React.ReactNode>(undefined);
+  pendingBasePage.current = basePage;
+  useLayoutEffect(() => {
+    if (parkingBasePage) {
+      parkedBasePage.current = pendingBasePage.current;
+      parkedInactiveCommitted.current = true;
+    } else {
+      parkedBasePage.current = undefined;
+      parkedInactiveCommitted.current = false;
+    }
+  }, [parkingBasePage]);
   const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} enabled={!railGuarded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : fallbackPageReturn} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
     railRelease.current?.(); railRelease.current = undefined;
     const focused = registry.capture(), inRail = focused?.regionId === ids.rail;

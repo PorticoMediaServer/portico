@@ -13,6 +13,7 @@ export function useDestinationEntryFocus(activation: NativeDestinationActivation
   const ownRequest = useMemo(() => createDestinationEntryFocus(registry), [registry]);
   const request = retainedRequest ?? ownRequest;
   const regionId = address?.regionId, childId = address?.childId;
+  const entityId = (address as Readonly<{entityId?: string}> | undefined)?.entityId;
   const active = activation.visible && activation.intent !== 'restore' && !!regionId && !!childId;
   const subscribe = useCallback((listener: () => void) => {
     if (!active || !regionId) return noopUnsubscribe;
@@ -22,15 +23,21 @@ export function useDestinationEntryFocus(activation: NativeDestinationActivation
   }, [active, childId, regionId, registry]);
   const readTargetHost = useCallback(() => {
     if (!active || !regionId || !childId) return undefined;
+    if (registry.config?.(regionId)?.enabled === false) return undefined;
+    if (entityId !== undefined && typeof registry.entityAddress === 'function') {
+      const resolved = registry.entityAddress(regionId, entityId);
+      return resolved ? registry.child(resolved) : undefined;
+    }
     return registry.child({regionId, childId});
-  }, [active, childId, regionId, registry]);
+  }, [active, childId, entityId, regionId, registry]);
   const targetHost = useSyncExternalStore(active ? subscribe : noopSubscribe, active ? readTargetHost : emptyHost, emptyHost);
   useLayoutEffect(() => {
     if (!active || !regionId || !childId || !targetHost) {
       request(activation, undefined); return;
     }
-    if (request(activation, {regionId, childId})) onRequested?.();
-  }, [activation, active, onRequested, childId, regionId, request, targetHost]);
+    const target = entityId !== undefined ? {regionId, childId, entityId} : {regionId, childId};
+    if (request(activation, target)) onRequested?.();
+  }, [activation, active, entityId, onRequested, childId, regionId, request, targetHost]);
   // A page that unmounts never goes on asking for its starting focus.
   useEffect(() => () => request.stop(), [request]);
 }

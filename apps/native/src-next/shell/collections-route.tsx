@@ -115,4 +115,4 @@ function CollectionHost({route, active, context, runtime}: {route: CollectionRou
     onRetry={() => {void controller.retry().catch(runtime.reportError);}}/>;
 }
 
-nativeShellRoutes.registerRoute('collection', createNativeCollectionRenderer);
+if (!nativeShellRoutes.hasRoute?.('collection')) nativeShellRoutes.registerRoute('collection', createNativeCollectionRenderer);
