@@ -31,7 +31,7 @@ type Props = Readonly<{
   reportError: (error: unknown) => void;
   skipBackSeconds: number;
   skipForwardSeconds: number;
-  /** TV draws its own bar (tv-player 2 and 12): the 8pt track grows to 12 and
+  /** TV draws its own scrubber bar: the 8pt track grows to 12 and
    * the knob to 30 under focus, the stretch about to be skipped is tinted, and
    * the recap, intro and credit bands are named under the bar. */
   tv?: boolean;
@@ -41,7 +41,7 @@ type Props = Readonly<{
   /** The landing time while the bar is being moved, for the TV key hints. */
   onPreview?: (seconds: number | undefined) => void;
   /** Live: the retained window's live edge. The stretch behind it is what the
-   * server lets you rewind, and a red mark rides the edge (tv-player 11). */
+   * server lets you rewind, and a red mark rides the edge. */
   liveEdge?: number;
 }>;
 
@@ -75,12 +75,12 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   }, [controls, fence, playback, tv]);
   useEffect(() => {repeat.stop(); dragging.current = false; previewRef.current = undefined; setPreview(undefined); onPreview?.(undefined);}, [fence, onPreview, repeat]);
   useEffect(() => () => repeat.stop(), [repeat]);
-  // PB-2: the TV strip's pictures are this session's own preview set, read once when a scrub
-  // first starts (never at start), kept for the session, and dark when there is none.
+  // The TV strip's preview frames belong to this session's own trickplay set, loaded lazily
+  // when a scrub first starts (never on playback start), kept for the session, and left dark if absent.
   const sessionKey = fence?.kind === 'queue' ? JSON.stringify([fence.sessionId, fence.generation, fence.sourceId])
     : fence?.kind === 'local' ? JSON.stringify(['local', fence.sessionId, fence.generation, fence.playId]) : '';
   const [previews, setPreviews] = useState<Readonly<{key: string; set: TrickplaySet | null}>>();
-  // WEBFIX-A1: phones and tablets read the same set when a drag starts, for the card above the knob.
+  // Phones and tablets load the same preview set when a drag starts, for the preview card above the knob.
   const scrubbing = preview !== undefined, readPreviews = useRef(playback.trickplay), drawnFence = useRef(fence);
   readPreviews.current = playback.trickplay; drawnFence.current = fence;
   useEffect(() => {
@@ -214,8 +214,8 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const markers = source.options?.itemId === (fence?.kind === 'queue' ? fence.itemId : undefined) ? source.options?.markers ?? [] : [];
   const marks = markers.filter(marker => ['intro', 'recap', 'credits'].includes(marker.type) && marker.endMs > marker.startMs && marker.startMs / 1000 < end && marker.endMs / 1000 > start);
   const adjust = (seconds: number) => {if (fence && current()) void playback.seek(fence, Math.max(start, Math.min(end, position + seconds))).catch(reportError);};
-  // tv-player 2: on focus the track thickens 8 → 12 and the knob grows 22 → 30. On TV both are laid out
-  // at their focused size and scaled down at rest, so the growth is a UI-thread transform over quick 120.
+  // On focus the TV track thickens 8 → 12 and the knob grows 22 → 30. Both are laid out at their
+  // focused size and scaled down at rest, so the growth is a UI-thread transform over quick 120 ms.
   const track = tv ? 12 : compact ? 3 : 4, knob = tv ? 30 : 14;
   const motion = useMotion(), grow = useSharedValue(tv && focused ? 1 : 0);
   useEffect(() => {if (tv) grow.value = withTiming(focused ? 1 : 0, motion.timing('quick'));}, [focused, grow, motion, tv]);

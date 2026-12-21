@@ -20,7 +20,7 @@ const realClock: Clock = {later: (run, ms) => setTimeout(run, ms), cancel: handl
 export const LAYER_FOCUS_WAIT_MS = 1000;
 
 /**
- * The TV layer stack (TV-FOCUS-REVIEW §5). Exactly one layer is on top; every other is covered. When a layer is
+ * The TV layer stack. Exactly one layer is on top; every other is covered. When a layer is
  * covered by a new one, the focus it had is kept as its opener and the new layer takes focus. When the layer
  * above it goes, it gets that focus back: the exact element (by title where it has one), waiting while it
  * attaches, then its row, region or neighbours, then the layer itself. It replaces the shell's per-case page and
@@ -33,7 +33,7 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
   let layers: readonly TVLayerSpec[] = [];
   const openers = new Map<string, Readonly<{snapshot: FocusSnapshot; release: () => void}>>();
   const listeners = new Set<() => void>();
-  let revision = 0, pending: (() => void) | undefined, disposed = false, seenPreferred = registry.preferredCount?.() ?? 0;
+  let revision = 0, pending: (() => void) | undefined, settlingOwed: FocusSnapshot | undefined, settlingAsking = false, disposed = false, seenPreferred = registry.preferredCount?.() ?? 0;
   const same = (a: FocusSnapshot | undefined, b: FocusSnapshot | undefined) => a?.regionId === b?.regionId && a?.childId === b?.childId;
   const emit = () => {revision++; for (const listener of [...listeners]) listener();};
   const drop = (key: string) => {const saved = openers.get(key); openers.delete(key); saved?.release();};
@@ -67,14 +67,16 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
       return strict ? onOwed && (registry.focusEpoch?.() ?? 0) !== askedAt : !!now && (!same(now, before) && !outside(now) || onOwed);
     };
     let finished = false, asking = false, granted = false, askedAt = -1;
+    settlingOwed = owed;
     const finish = () => {
       if (finished) return;
       finished = true; off(); clock.cancel(timer);
+      if (settlingOwed === owed) settlingOwed = undefined;
       const wasPending = pending === finish;
       if (wasPending) pending = undefined;
       if (wasPending && !disposed) emit();
     };
-    const tryAsk = () => {if (asking || finished) return; asking = true; askedAt = registry.focusEpoch?.() ?? -1; try {granted = ask() || granted;} finally {asking = false;} if (done()) finish();};
+    const tryAsk = () => {if (asking || finished) return; asking = true; settlingAsking = true; askedAt = registry.focusEpoch?.() ?? -1; try {granted = ask() || granted;} finally {asking = false; settlingAsking = false;} if (done()) finish();};
     // A claim on a page's named start (`once`) is sent again only if focus fell outside every layer: repeating it on every
     // registry change floods the native side with requests that race the page's own. Other claims ask again as elements attach.
     const off = registry.subscribe(() => {if (finished || asking) return; if (done()) finish(); else {const now = registry.capture(); if (!once || !granted || now && outside(now)) tryAsk();}});
@@ -140,13 +142,16 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     isTop: (key: string): boolean => layers.at(-1)?.key === key,
     /** Whether a layer push claim or Back restore is actively settling focus into the top layer. */
     isSettling: (): boolean => pending !== undefined,
+    /** Whether a focus arrival matches the layer stack's own active restore or claim target. */
+    isSettlingTarget: (snapshot: FocusSnapshot): boolean =>
+      settlingAsking || (!!settlingOwed && (same(snapshot, settlingOwed) || settlingOwed.entityId !== undefined && snapshot.entityId === settlingOwed.entityId && snapshot.regionId === settlingOwed.regionId)),
     /** The focus a covered layer is owed (tests and diagnostics). */
     opener: (key: string): FocusSnapshot | undefined => openers.get(key)?.snapshot,
     /** Drop a covered layer's remembered opener when the page beneath changed destination (e.g. rail navigation out of a pushed route). */
     dropOpener(key: string) {drop(key);},
     subscribe(listener: () => void) {listeners.add(listener); return () => {listeners.delete(listener);};},
     getSnapshot: () => revision,
-    dispose() {disposed = true; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
+    dispose() {disposed = true; settlingOwed = undefined; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
   };
 }
 export type TVLayerStack = ReturnType<typeof createTVLayerStack>;
@@ -163,7 +168,7 @@ export function tvRouteLayerKeys(navigation: LayerNavigation): string {
   return JSON.stringify(stack.slice(page + 1).map(presentation => `route:${presentation.occurrence}`));
 }
 /** How a layer drawn outside the shell (the listening screen) takes focus, provided by that layer while it is
- * mounted (TVF-A1). The stack asks it when the layer goes on top. */
+ * mounted. The stack asks it when the layer goes on top. */
 const layerClaims = new Map<string, () => boolean>();
 export function provideTVLayerClaim(key: 'listening', claim: () => boolean): () => void {
   layerClaims.set(key, claim);

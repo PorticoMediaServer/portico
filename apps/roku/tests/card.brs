@@ -31,7 +31,11 @@ sub main()
     onFocus()
     check("onFocus at full focus grows m.clip.maskSize cleanly", m.box.scale[0] > 1.04 and m.clip.maskSize[0] > maskBefore[0] and m.clip.maskSize[1] > maskBefore[1])
 
-    ' 0c. Scoped onShownAgain ignores unfocused cards and refreshes focused ones
+    ' 0c. Scoped onShownAgain ignores unfocused cards, refreshes focused ones, and preserves zoomed mask size
+    zoomedW = m.clip.maskSize[0]
+    zoomedH = m.clip.maskSize[1]
+    onShownAgain()
+    check("onShownAgain on zoomed focused card preserves zoomed width and nudges zoomed height without clipping", m.clip.maskSize[0] = zoomedW and m.clip.maskSize[1] <> zoomedH and m.clip.maskSize[1] >= zoomedH - 0.02 and m.clip.maskSize[0] > maskBefore[0] and m.clip.maskSize[1] > maskBefore[1])
     m.top.rowListHasFocus = false
     m.top.gridHasFocus = false
     m.top.itemHasFocus = false

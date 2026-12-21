@@ -921,6 +921,62 @@ test('TVShell never exits on fast double Back after returning to Home before com
       mediaExpanded = false;
       await act(async () => {await shellHost.rerender(); await shellHost.flush();});
       assert.equal(latestRailProps.expanded, false, `${os}: cancelled pending rail open does not fire after Watch re-opened and closed`);
+
+      // 3. Pending rail open is cancelled if the user moves focus in Home content before settle completes.
+      const card1 = {regionId: rowId, childId: 'c1'};
+      registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1'], edges: {left: ids.rail}, enabled: true});
+      registry.attach(card1, {
+        requestTVFocus() {
+          if (registry.config(rowId)?.enabled === false) return;
+          registry.didFocus(card1);
+        },
+      });
+      await act(() => {registry.didFocus(card0);});
+      navStack = [...navStack, {occurrence: '3', route: {kind: 'title', id: 'm2'}}];
+      await act(async () => {notifyNav(); await shellHost.rerender();});
+      await act(() => {registry.didFocus(routePlay);});
+      // Route pops synchronously; fast Back arms deferred rail open while Home row is still disabled.
+      navStack = navStack.slice(0, -1);
+      revision++;
+      assert.equal(back.dispatchBack(), true, `${os}: Back before commit arms deferred rail open`);
+      registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1'], edges: {left: ids.rail}, enabled: false});
+      await act(async () => {notifyNav(); await shellHost.rerender();});
+      // User moves focus to a different Home card (card1, not the layer restore target card0) before settle finishes.
+      await act(() => {registry.didFocus(card1);});
+      // Now settle finishes (Home row re-enables) -> pending rail open MUST stay cancelled (rail stays closed).
+      await act(async () => {
+        registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1'], edges: {left: ids.rail}, enabled: true});
+      });
+      await act(async () => {await shellHost.flush();});
+      assert.equal(latestRailProps.expanded, false, `${os}: user focus move in Home content cancels deferred rail open`);
+      assert.equal(registry.capture()?.regionId, rowId, `${os}: focus stays in Home content instead of rail`);
+
+      // Also verify when Home is already enabled and user moves from restored card0 to card1 before commit settles.
+      navStack = [...navStack, {occurrence: '4', route: {kind: 'title', id: 'm3'}}];
+      await act(async () => {notifyNav(); await shellHost.rerender();});
+      await act(() => {registry.didFocus(routePlay);});
+      navStack = navStack.slice(0, -1);
+      revision++;
+      assert.equal(back.dispatchBack(), true, `${os}: Back before commit arms deferred rail open`);
+      // User moves focus directly onto card1 before TVShell commits the route pop.
+      await act(() => {registry.didFocus(card1);});
+      await act(async () => {notifyNav(); await shellHost.rerender(); await shellHost.flush();});
+      assert.equal(latestRailProps.expanded, false, `${os}: pre-commit Home focus move cancels deferred rail open`);
+      assert.notEqual(registry.capture()?.regionId, ids.rail, `${os}: focus does not jump to rail after pre-commit move`);
+
+      // 4. Unguarded Home Back yields (returns false) instead of swallowing Back forever if focusRegion(rail) fails.
+      registry.attach(railHome, null);
+      assert.equal(back.dispatchBack(), false, `${os}: unguarded Home Back yields when focusRegion(rail) fails`);
+      assert.equal(latestRailProps.expanded, false, `${os}: failed unguarded focusRegion does not expand rail`);
+      // Re-attaching the rail later must not spuriously open a stale deferred rail open.
+      registry.attach(railHome, {
+        requestTVFocus() {
+          if (registry.config(ids.rail)?.enabled === false) return;
+          registry.didFocus(railHome);
+        },
+      });
+      await act(async () => {await shellHost.rerender(); await shellHost.flush();});
+      assert.equal(latestRailProps.expanded, false, `${os}: failed unguarded focusRegion does not arm openRailAfterSettle`);
     } finally {
       await shellHost.unmount();
     }

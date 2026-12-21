@@ -86,7 +86,18 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       if (!moved) return;
       const handoff = railHandoffRef.current;
       if (handoff && (saved?.regionId !== ids.rail || saved.childId !== handoff.railChildId)) clearRailHandoff();
-      if (saved?.regionId === ids.rail) openRailAfterSettleRef.current = false;
+      if (saved) {
+        if (saved.regionId === ids.rail) {
+          openRailAfterSettleRef.current = false;
+        } else if (openRailAfterSettleRef.current) {
+          const claimed = claimedHomeStartRef.current;
+          const matchesClaim = !!claimed && layersRef.current?.isSettling?.() === true
+            && saved.regionId === claimed.regionId && saved.childId === claimed.childId;
+          if (matchesClaim) claimedHomeStartRef.current = undefined;
+          const isLayerRestore = matchesClaim || layersRef.current?.isSettlingTarget?.(saved) === true;
+          if (!isLayerRestore) openRailAfterSettleRef.current = false;
+        }
+      }
       // A pushed page that keeps the rail is the rail's page: its element is the one to return to.
       const owner = pageOwner.current();
       if (!owner || now.mediaExpanded || tvListeningPresent || !owner.startsWith('route:') && (now.contentVisible === false || now.homeObscured
@@ -110,10 +121,12 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   /** Search keeps its page alive in the route layer (shell/search-route.tsx), so on Search that layer is the page's. */
   const pageInRouteLayer = useRef(false);
   pageInRouteLayer.current = destination.kind === 'search';
-  /** TV-FOCUS-REVIEW §5: one layer stack owns which full-screen layer is on top, what is covered, and where focus
-   * goes when a layer opens over another or closes (W-9, W-12). */
+  /** One layer stack owns which full-screen layer is on top, what is covered, and where focus
+   * goes when a layer opens over another or closes. */
   const railRegion = useRef(ids.rail); railRegion.current = ids.rail;
   const layers = useMemo(() => createTVLayerStack(registry, undefined, undefined, focus => focus.regionId === railRegion.current), [registry]);
+  const layersRef = useRef(layers); layersRef.current = layers;
+  const claimedHomeStartRef = useRef<Readonly<{regionId: string; childId: string}> | undefined>(undefined);
   useEffect(() => () => layers.dispose(), [layers]);
   const navigationPort = runtime.navigation;
   const routeLayerKeys = useSyncExternalStore(navigationPort?.subscribe ?? noNavigation, () => tvRouteLayerKeys(navigationPort), () => '[]');
@@ -135,12 +148,14 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     if (!routes.length && snapshot.contentVisible === false) routes.push('route:current');
     const homeClaim = destination.kind === 'home' ? () => {
       const start = homeStartNowRef.current();
-      return start.kind === 'ready' && registry.focus(start.address);
+      if (start.kind !== 'ready') return false;
+      claimedHomeStartRef.current = start.address;
+      return registry.focus(start.address);
     } : undefined;
     return tvLayerSpecs(routes, snapshot.mediaExpanded === true, tvListeningPresent, () => pageInRouteLayer.current ? routeLayer.current : baseLayer.current, () => routeLayer.current, homeClaim);
   }, [destination.kind, registry, routeLayerKeys, snapshot.contentVisible, snapshot.mediaExpanded, tvListeningPresent]);
   const topLayer = layerSpecs.at(-1)?.key;
-  /** Choice 16: a title, person, collection or See all page pushed over a rail page keeps the closed rail. */
+  /** A title, person, collection, or See all page pushed over a rail page keeps the closed rail. */
   const routeRail = !!topLayer?.startsWith('route:') && !!navigationPort && tvRouteKeepsRail(navigationPort.getSnapshot().route);
   const focusOwner = pageOwner.current();
   const currentPageFocus = focusOwner === undefined ? undefined : pageFocus.current.get(focusOwner);
@@ -197,9 +212,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       return previous = {inRail, homeStart, hasLoadingHold, focusedInContent};
     };
   }, [accountOpen, chromeHidden, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
-  // DS-427 (4 Nov amendment): a page that changed while a TV page `Modal` covered it (a profile switch, a route or
+  // A page that changed while a TV page `Modal` covered it (a profile switch, a route, or
   // the player opened under it) opens on its own entry once the Modal goes, not the old page's element. Asked when
-  // the Modal's hold ends, before this shell uncovers its layers: Home's declared start (#636), else the top layer's
+  // the Modal's hold ends, before this shell uncovers its layers: Home's declared start, else the top layer's
   // host (its first control). A control that declares its start asks for itself once uncovered, so it lands last
   // and wins. The host is never asked when Home declares a start: that request would land first, and Home's own
   // entry would then count it as already owned. The player and the listening screen claim themselves.
@@ -299,6 +314,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       && !nativeScreenChromeHidden();
   }, [runtime]);
   useEffect(() => {
+    if (!layerSettling) claimedHomeStartRef.current = undefined;
     if (openRailAfterSettleRef.current && (!isLiveTopHome() || railExpanded || registry.capture()?.regionId === ids.rail)) {
       openRailAfterSettleRef.current = false;
     }
@@ -351,10 +367,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           && topLayerRef.current === 'page'
           && !railGuardedRef.current
           && !(layers.isSettling?.() ?? false);
-        if (canFocusRailNow && registry.focusRegion(ids.rail)) {
+        if (canFocusRailNow) {
           openRailAfterSettleRef.current = false;
-          expanded(true);
-          return true;
+          if (registry.focusRegion(ids.rail)) {
+            expanded(true);
+            return true;
+          }
+          return false;
         }
         // Never allow a first Home Back to fall through to OS exit while the layer stack is settling
         // or before TVShell commits the return to Home; open the rail once the guard clears.
@@ -510,7 +529,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       }
       return;
     }
-    // F-RAIL: OK opens that page and hands focus to its entry; the shell and rail collapse together
+    // OK opens that page and hands focus to its entry; the shell and rail collapse together
     // once focus actually leaves the rail (never prematurely shifting the page under an open rail).
     if (inRail) {
       const handoff = {destinationKey: nextKey, railChildId: focused.childId};
@@ -524,8 +543,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   onProfile={() => setAccountOpen(true)} profileRef={avatarRef} onExpandedChange={expanded}/>;
   const routeRailLayer = railVisible ? <View pointerEvents="box-none" collapsable={false} style={{position: 'absolute', left: layout.left, top: layout.top,
     width: layout.width, height: layout.height, zIndex: theme.layers.navigation, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>
-    {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page
-        (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them.
+    {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page.
+        Plain views with a gradient and no input: tvOS's focus engine looks through them.
         Kepler (Vega OS) ignores experimental_backgroundImage, so use a smooth native SVG LinearGradient there. */}
     {/* Mount only the active KeplerRailScrim on Vega OS so only one 1920x1080 SVG gradient
         layer occupies GPU/Skia texture RAM at a time instead of two simultaneous surfaces. */}
@@ -571,10 +590,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   </TVBackdropStageContext.Provider>;
 }
 
-/** The rail's one scrim (tv.html f1/f2). Closed: the rail's own fade, gone before the page's first column (the gutter, 200),
- * less the R1 room a focused card grows into (20), so a first-column card and its caption are never dimmed. tv.html runs it
- * to the rail's 260 edge, over the column. Open: the 560 panel, then the page dimmed evenly to the right edge, so nothing
- * under or beside it reads as cut. */
+/** The rail's scrim gradient. Closed: fades out before the page's first column (the 200 px gutter
+ * minus the 20 px room a focused card grows into), so a first-column card and its caption are never
+ * dimmed. Open: covers the 560 px panel and dims the page evenly to the right edge so nothing reads as cut. */
 export function tvRailScrim(ink: string, open: boolean): string {
   const at = (alpha: number) => `${ink.slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`;
   const clear = designLayout.gutter.tv - railFocusRoom;
@@ -582,5 +600,5 @@ export function tvRailScrim(ink: string, open: boolean): string {
     ? `linear-gradient(to right, ${at(.99)} 0px, ${at(.96)} 370px, ${at(.42)} 560px, ${at(.42)} 100%)`
     : `linear-gradient(to right, ${at(.78)} 0px, ${at(.42)} ${Math.round(clear * .45)}px, ${at(0)} ${clear}px)`;
 }
-/** FRAMES "TV rules": a free-standing control's ring plus its growth needs 20 each side. */
+/** A free-standing control's focus ring plus its scale growth needs 20 px on each side. */
 const railFocusRoom = 20;

@@ -171,6 +171,7 @@
     <Timer id="settle" duration="0.6"/>
     <Timer id="again" duration="1"/>
     <Timer id="retry" duration="3"/>
+    <Timer id="stall" duration="60"/>
     <!-- Counts down the wait before the next episode, once a second. -->
     <Timer id="count" duration="1" repeat="true"/>
     <!-- The sleep timer chosen in the options panel: it pauses the title when it runs out. -->

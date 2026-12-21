@@ -44,6 +44,9 @@ sub init()
     m.again.observeField("fire", "start")
     m.retry = m.top.findNode("retry")
     m.retry.observeField("fire", "reload")
+    m.stall = m.top.findNode("stall")
+    if m.stall <> invalid then m.stall.observeField("fire", "onBufferStall")
+    m.stallArmed = false
     m.wait = m.top.findNode("wait")
     m.top.findNode("spinner").scaleRotateCenter = [32, 32]
     setType(m.top.findNode("waitTitle"), "heading", c.text)
@@ -576,9 +579,10 @@ sub onCloseNow()
     if m.finRow <> invalid then m.finRow.active = false
     if m.finStars <> invalid then m.finStars.active = false
     if m.finRelated <> invalid then m.finRelated.active = false
-    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.stall, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
+    m.stallArmed = false
     busy(invalid)
     if m.group <> invalid
         m.group.report = {state: "paused", positionMs: m.last * 1000}
@@ -974,6 +978,7 @@ sub onMenuChosen(event as object)
     m.changeInFlight = true
     m.stoppedForChange = false
     nextSeq("recheck")
+    stopStall()
     if m.retry <> invalid then m.retry.control = "stop"
     if isQuality and m.presentation <> invalid and not isSameQuality(m.presentation.quality, change.quality)
         m.stoppedForChange = true
@@ -1445,6 +1450,32 @@ function streamFormat(p as object) as string
     return "mp4"
 end function
 
+sub armStall()
+    if m.stall = invalid or m.ended = true or m.failed = true then return
+    if m.stallArmed = true then return
+    m.stallArmed = true
+    m.stall.control = "stop"
+    m.stall.control = "start"
+end sub
+
+sub stopStall()
+    m.stallArmed = false
+    if m.stall <> invalid then m.stall.control = "stop"
+end sub
+
+' Surfaces a recoverable failure notice if Roku's Video node remains stuck in "buffering"
+' past the stall deadline without emitting "error" or "finished".
+sub onBufferStall()
+    m.stallArmed = false
+    if m.ended = true or m.failed = true or m.session = invalid or m.video = invalid then return
+    if m.video.state <> "buffering" then return
+    if m.live = true
+        fail("This channel took too long to catch up.")
+    else
+        fail("This title took too long to catch up.")
+    end if
+end sub
+
 ' The waiting state: shown from the moment Play is pressed until the picture runs, and again
 ' whenever the stream has to catch up.
 sub busy(text as dynamic)
@@ -1800,6 +1831,7 @@ end sub
 
 sub load(p as object, chosenSubtitle = false as boolean, keepPlayed = false as boolean)
     nextSeq("recheck")
+    stopStall()
     if m.retry <> invalid then m.retry.control = "stop"
     if m.again <> invalid then m.again.control = "stop"
     m.atEof = false
@@ -1951,9 +1983,10 @@ sub leave(tell as boolean)
     if m.finRow <> invalid then m.finRow.active = false
     if m.finStars <> invalid then m.finStars.active = false
     if m.finRelated <> invalid then m.finRelated.active = false
-    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.stall, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
+    m.stallArmed = false
     busy(invalid)
     if m.group <> invalid
         ' this member is no longer watching along: the group hears where they stopped
@@ -1978,6 +2011,7 @@ sub stopSession()
     m.seekInFlight = false
     m.changeInFlight = false
     m.stoppedForChange = false
+    stopStall()
     m.report.control = "stop"
     m.tick.control = "stop"
     if m.session = invalid then return
@@ -1994,14 +2028,17 @@ sub onVideoState()
     clockState()
     state = m.video.state
     if state = "finished"
+        stopStall()
         ' the end of the title, or a stream that stopped short of it: if playback never started
         ' (m.hasPlayed <> true), a finished event is always a premature failure, never completion.
         if m.changeInFlight = true then return
         m.seekInFlight = false
         if m.live <> true and m.hasPlayed = true and (m.duration <= 0 or m.last >= m.duration - 5) then ended() else again(true)
     else if state = "error"
+        stopStall()
         again(false)
     else if state = "playing"
+        stopStall()
         m.loading = false
         m.hasPlayed = true
         m.restarts = 0
@@ -2023,8 +2060,10 @@ sub onVideoState()
         paint()
     else if state = "buffering"
         if m.loading = true then busy("Getting ready…") else busy("Catching up…")
+        armStall()
         paint()
     else
+        stopStall()
         paint()
     end if
 end sub
@@ -2033,6 +2072,7 @@ end sub
 ' seek bar or timestamps; focus starts on Try again, which picks up at the saved place; Back leaves.
 sub fail(message as string, title = "Playback failed" as string)
     busy(invalid)
+    stopStall()
     for each timer in [m.report, m.tick, m.hide, m.retry, m.again, m.settle]
         timer.control = "stop"
     end for
@@ -3527,6 +3567,8 @@ sub seekTo(target as float)
     if m.video <> invalid and m.video.position <> invalid then m.seekFrom = m.video.position
     m.seekTarget = target
     m.seekSettleUntil = UpTime(0) + 12
+    stopStall()
+    if m.video <> invalid and m.video.state = "buffering" then armStall()
     seq = nextSeq("seek")
     if m.presentation.mode = "direct" or m.presentation.mode = "live"
         m.seekInFlight = false
