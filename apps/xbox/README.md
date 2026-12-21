@@ -71,10 +71,11 @@ Disconnecting a controller lets go of everything it held.
 hidden, everything held is let go, so nothing stays pressed or repeats behind the overlay. Buttons
 still held on return are ignored until every controller is idle.
 
-**Text fields.** While a text field is being typed into, the controller leaves its keys to the
-field and the system keyboard; only B acts, and it ends typing (the field keeps what was typed)
-instead of leaving the screen. A button pressed while typing is ignored until it is let go, even
-if typing has ended by then.
+**Text fields.** The controller's keys pass through the core's text field gate
+(`../tv-web/src/input/fields.ts`), as every key source does. While a field is being typed into,
+Left and Right move the caret, A submits the field, and B, Up and Down end typing (the field keeps
+what was typed) instead of moving focus or leaving the screen. A key the field took keeps its
+release, so a B held past the end of typing does not go on to leave the screen.
 
 **Key events instead.** WebView2 can also deliver the controller as keyboard events (key codes
 195-218, the engine's gamepad-as-keyboard mode). The adapter asks the engine for raw Gamepad API
@@ -179,8 +180,9 @@ TV, so no extra margin is added here.
   requirements for apps; if it does not, the host can ignore `portico.exit`.
 - The local network permission is named as the host expects and granted without a prompt; sign-in
   reaches a plain-http server on the home network and a remote server over https.
-- The system keyboard opens for text fields; A and the D-pad type, and B closes it without leaving
-  the screen.
+- The system keyboard opens for a text field. Check whether the page also sees the controller
+  while that keyboard is up: if it does, A would submit the field as it types a letter, and the
+  core's text field gate needs to know when the keyboard is showing.
 - What the engine answers for HEVC, AV1, Dolby Digital and HDR10 on Xbox One, One S, One X,
   Series S and Series X, and whether the television switches to HDR for an HDR title.
 - Memory: the app's limit (`memoryBytes`), memory warnings arriving, and long sessions of Home

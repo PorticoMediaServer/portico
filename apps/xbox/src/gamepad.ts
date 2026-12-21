@@ -2,7 +2,7 @@
  * The Xbox controller as Portico's remote, read through the W3C Gamepad API.
  *
  * The shared core's reader (`apps/tv-web/src/input/gamepad.ts`) turns a controller into remote key
- * presses with a held direction repeating as a remote's does. This module puts three things in
+ * presses with a held direction repeating as a remote's does. This module puts two things in
  * front of it that a console needs and a generic browser can do without:
  *
  * - **One controller at a time.** A console often has several controllers connected (a second
@@ -12,18 +12,14 @@
  *   drifts), presses one direction only once it is pushed well along one axis, and keeps that
  *   direction until it comes most of the way back. Without that hysteresis a stick held near a
  *   diagonal, or near the press point, flickers between directions and focus jumps about.
- * - **Typing stays the keyboard's.** When a text field has focus, the console's on-screen keyboard
- *   is up and is driven by the same controller: A types the highlighted letter and the D-pad moves
- *   across the keys. Those presses must not also move focus or press controls behind the keyboard,
- *   so only B is used, to end typing (the same `STOP_TYPING_EVENT` a remote's Back sends,
- *   `apps/tv-web/src/input/fields.ts`); the shared field then takes focus back, and the next B
- *   goes back as usual. A key that went down while typing stays out of the remote until released.
  *
  * Every remote key the controller sends is delivered through `emit` as a down and an up, which is
- * the adapter's `subscribePlatformKeys` contract.
+ * the adapter's `subscribePlatformKeys` contract. The core passes those keys through its text field
+ * gate (`apps/tv-web/src/input/fields.ts`) as it does every other source: while a field is typed
+ * into, Left and Right move the caret, A submits, and B, Up and Down end typing, and a key the
+ * field took keeps its release.
  */
 import {createGamepadReader, type GamepadButtonMap, type GamepadSink} from '../../tv-web/src/input/gamepad';
-import {STOP_TYPING_EVENT} from '../../tv-web/src/input/fields';
 import type {Direction, RemoteKey} from '../../tv-web/src/input/keymap';
 
 /**
@@ -180,52 +176,6 @@ export function createXboxGamepadReader(sink: GamepadSink, options: XboxGamepadO
   };
 }
 
-/** Where a text field is being typed into, and how typing in it ends. */
-export type TypingHost = Readonly<{
-  /** The text field being typed into, if any. */
-  field(): EventTarget | undefined;
-  /** Ends typing in `field`; the shared field takes focus back. */
-  stopTyping(field: EventTarget): void;
-}>;
-
-/**
- * The remote's keys, except while someone types: then only B is used, to end typing, and every
- * press that began while typing is kept from the remote until it is released.
- */
-export function guardTyping(emit: (key: RemoteKey, phase: 'down' | 'up') => void, host: TypingHost): GamepadSink {
-  const kept = new Set<RemoteKey>();
-  return {
-    down(key, repeat = false) {
-      const field = host.field();
-      if (field) {
-        kept.add(key);
-        if (key === 'back' && !repeat) host.stopTyping(field);
-        return;
-      }
-      if (kept.has(key)) return;
-      emit(key, 'down');
-    },
-    up(key) {
-      if (kept.delete(key)) return;
-      emit(key, 'up');
-    },
-  };
-}
-
-/** The page's text field being typed into, as `keyboard.ts` decides it, and its way out of typing. */
-export function browserTypingHost(): TypingHost {
-  return {
-    field() {
-      const element = document.activeElement;
-      const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : undefined;
-      return field && !field.readOnly && !field.disabled ? field : undefined;
-    },
-    stopTyping(field) {
-      field.dispatchEvent(new CustomEvent(STOP_TYPING_EVENT));
-    },
-  };
-}
-
 /**
  * Whether a key event is the controller arriving as keys (a host that keeps the engine's
  * gamepad-as-keyboard mode on: codes 195-218, `Gamepad…` key names).
@@ -240,9 +190,9 @@ export function isControllerKeyEvent(event: Readonly<{keyCode?: number; key?: st
  * when one connects. If the controller also arrives as key events, the keymap already has it and
  * this reader stops, so no press is delivered twice. Answers a function that stops reading.
  */
-export function installXboxGamepad(emit: (key: RemoteKey, phase: 'down' | 'up') => void, options: XboxGamepadOptions = {}, typing: TypingHost = browserTypingHost()): () => void {
+export function installXboxGamepad(emit: (key: RemoteKey, phase: 'down' | 'up') => void, options: XboxGamepadOptions = {}): () => void {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return () => {};
-  const reader = createXboxGamepadReader(guardTyping(emit, typing), options);
+  const reader = createXboxGamepadReader({down: key => emit(key, 'down'), up: key => emit(key, 'up')}, options);
   let frame: number | undefined, stopped = false;
   const pads = (): ReadonlyArray<PadLike | null> => {
     try { return Array.from(navigator.getGamepads()); } catch { return []; }

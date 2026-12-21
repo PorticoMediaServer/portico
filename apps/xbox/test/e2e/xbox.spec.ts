@@ -85,15 +85,16 @@ test('opens on sign-in at the packaged origin, and a controller connects', async
   await screenshot('xbox-01-sign-in');
 });
 
-test('signs in to the server at its own address with the controller; B ends typing', async () => {
+test('signs in to the server at its own address with the controller; Left moves the caret, B ends typing, A submits', async () => {
   const typing = (focused: Focus) => focused.tag === 'INPUT';
   await press(Button.Right, /\.code\.local$/);
   await press(Button.A, focused => focused.tag === 'BUTTON' && focused.id === '');
   await press(Button.A, typing);
-  // The console's on-screen keyboard types into the field; the controller's A and D-pad are its.
+  // The console's on-screen keyboard types into the field.
   await page.keyboard.type(server);
+  // While typing, the controller's Left moves the caret instead of focus.
   await press(Button.Left, typing);
-  await press(Button.A, typing);
+  expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).selectionStart)).toBe(server.length - 1);
   // B ends typing and gives focus back to the field, which keeps what was typed.
   const field = await press(Button.B, focused => focused.tag === 'BUTTON' && focused.text.includes(server));
   expect(field.text).toContain(server);
@@ -102,11 +103,11 @@ test('signs in to the server at its own address with the controller; B ends typi
   await press(Button.A, /\.credentials\.username$/);
   await press(Button.A, typing);
   await page.keyboard.type(username);
-  // The on-screen keyboard's own Enter key submits the field.
-  await page.keyboard.press('Enter');
-  await expect.poll(async () => (await focus(page)).id).toMatch(/\.credentials\.password$/);
+  // The controller's A submits the field being typed into.
+  await press(Button.A, /\.credentials\.password$/);
   await press(Button.A, typing);
   await page.keyboard.type(password);
+  // So does the on-screen keyboard's own Enter key.
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await focus(page)).id).toMatch(/\.credentials\.submit$/);
   await screenshot('xbox-02-sign-in-filled');

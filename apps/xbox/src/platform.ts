@@ -82,7 +82,8 @@ export default defineTvWebPlatform({
   deviceNoun: 'device.noun.xbox',
   keymap: xboxAppKeymap,
   // The controller is read by `gamepad.ts` through `subscribePlatformKeys`, not the core's generic
-  // reader: it adds the one-controller rule, the stick's hysteresis and the typing guard.
+  // reader: it adds the one-controller rule, the stick's hysteresis, and letting go when the page
+  // loses focus. Text fields keep their keys through the core's gate, as for every source.
   gamepad: false,
   pointer: false,
   playback: {streamReader: 'hls.js', liveStreamReader: 'portico'},

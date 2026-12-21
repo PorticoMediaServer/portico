@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createXboxGamepadReader, DEFAULT_STICK, guardTyping, installXboxGamepad, isControllerKeyEvent, stickDirection, xboxGamepadButtons, type PadLike, type StickState} from '../../src/gamepad.ts';
+import {createXboxGamepadReader, DEFAULT_STICK, installXboxGamepad, isControllerKeyEvent, stickDirection, xboxGamepadButtons, type PadLike, type StickState} from '../../src/gamepad.ts';
 import type {RemoteKey} from '../../../tv-web/src/input/keymap.ts';
 
 const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, VIEW = 8, MENU = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
@@ -180,7 +180,7 @@ function withBrowser(body: (browser: Browser) => void): void {
 test('held buttons are let go when the Guide takes focus or the page is hidden, and not pressed again while held', () => {
   withBrowser(browser => {
     const sent: string[] = [];
-    const stop = installXboxGamepad((key, phase) => sent.push(`${phase}:${key}`), {}, {field: () => undefined, stopTyping() {}});
+    const stop = installXboxGamepad((key, phase) => sent.push(`${phase}:${key}`));
     browser.pads = [pad([UP])];
     browser.frame();
     assert.deepEqual(sent, ['down:up']);
@@ -208,59 +208,6 @@ test('held buttons are let go when the Guide takes focus or the page is hidden, 
     browser.window.dispatchEvent(new Event('blur'));
     assert.deepEqual(sent.slice(2), ['down:select', 'up:select'], 'once stopped, nothing is read or let go');
   });
-});
-
-function typing(field: object | undefined) {
-  const sent: string[] = [];
-  const stopped: object[] = [];
-  const state = {field};
-  const sink = guardTyping((key, phase) => sent.push(`${phase}:${key}`), {field: () => state.field as EventTarget | undefined, stopTyping: target => stopped.push(target)});
-  return {sink, sent, stopped, state};
-}
-
-test('outside a text field every key goes to the remote', () => {
-  const {sink, sent, stopped} = typing(undefined);
-  sink.down('select');
-  sink.up('select');
-  sink.down('back');
-  sink.up('back');
-  assert.deepEqual(sent, ['down:select', 'up:select', 'down:back', 'up:back']);
-  assert.deepEqual(stopped, []);
-});
-
-test('while typing, B ends typing and nothing reaches the remote; A and the D-pad are the on-screen keyboard\'s', () => {
-  const field = {name: 'username'};
-  const {sink, sent, stopped} = typing(field);
-  for (const key of ['select', 'left', 'down', 'options', 'playPause'] as const) {
-    sink.down(key);
-    sink.up(key);
-  }
-  assert.deepEqual(stopped, []);
-  sink.down('back');
-  sink.down('back', true);
-  sink.up('back');
-  assert.deepEqual(stopped, [field], 'B ends typing once, however long it is held');
-  assert.deepEqual(sent, []);
-});
-
-test('a key pressed while typing stays out of the remote until released, even after typing ends', () => {
-  const {sink, sent, state} = typing({});
-  sink.down('back');
-  state.field = undefined;
-  sink.down('back', true);
-  sink.up('back');
-  assert.deepEqual(sent, [], 'the B that ended typing does not also go back');
-  sink.down('back');
-  sink.up('back');
-  assert.deepEqual(sent, ['down:back', 'up:back'], 'the next B goes back');
-});
-
-test('a key pressed before typing began is released to the remote', () => {
-  const {sink, sent, state} = typing(undefined);
-  sink.down('select');
-  state.field = {};
-  sink.up('select');
-  assert.deepEqual(sent, ['down:select', 'up:select'], 'OK on the field\'s button still completes its press');
 });
 
 test('the controller arriving as key events is recognised', () => {
