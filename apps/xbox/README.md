@@ -63,7 +63,13 @@ like the D-pad.
 
 **Several controllers.** The controller in use keeps control while it holds anything. When it is
 let go, the first connected controller with something pressed takes over, the frame after the
-first one's keys are released. Disconnecting a controller lets go of everything it held.
+first one's keys are released. A stick counts as pressed only past the point where it would press
+a direction, so a worn stick resting slightly off centre never keeps its controller in charge.
+Disconnecting a controller lets go of everything it held.
+
+**Leaving the page.** When the page loses focus (the Guide or another system overlay opens) or is
+hidden, everything held is let go, so nothing stays pressed or repeats behind the overlay. Buttons
+still held on return are ignored until every controller is idle.
 
 **Text fields.** While a text field is being typed into, the controller leaves its keys to the
 field and the system keyboard; only B acts, and it ends typing (the field keeps what was typed)
@@ -87,7 +93,7 @@ the page runs without a host (in a browser, in the tests), and the host checks t
 | Direction | Message | Meaning |
 | --- | --- | --- |
 | Host to page | `window.porticoXboxHost` | Frozen facts injected before the page's scripts: `model`, `osVersion`, `deviceName`, `memoryBytes`, `display {width, height, hdr10, hlg, dolbyVision}`. The page drops any it cannot use (wrong type, too long, control characters, out of range). |
-| Page to host | `"portico.exit"` | Back on Home's rail: close the app. |
+| Page to host | `{"type":"portico.exit"}` | Back on Home's rail: close the app. |
 | Host to page | `{"type":"portico.memory-warning"}` | The app's memory use reached the system's high level; the core frees what it can. |
 
 The host does not report HDR modes today: it cannot yet tell which formats the console will switch
@@ -110,10 +116,12 @@ out). The engine's own media answers decide HDR until that is checked on a conso
   media answers. The server's matrix for it is `server/internal/streaming/profiles/xbox.json`.
 
 **Local network access.** Chromium (Chrome 142 and later, Edge 143 and later) asks permission
-before a page reaches a loopback or private address. The host grants that permission to its own
-origin only (`PermissionRequested` in `MainPage.xaml.cs`), and the browser tests grant it the same
-way. Without it, sign-in to a server on the home network fails with a CORS error naming the
-`loopback` or `local` address space.
+before a page reaches a private address or one on the device itself. WebView2 raises these as two
+permission kinds, `LocalNetwork` (14) and `LoopbackNetwork` (15). The host grants both to its own
+origin only (`PermissionRequested` in `MainPage.xaml.cs`), matching them by value as well as name
+because older SDKs pass them on unnamed, and the browser tests grant the same. Without it, sign-in
+to a server on the home network fails with a CORS error naming the `loopback` or `local` address
+space.
 
 ## Packaging
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createXboxGamepadReader, DEFAULT_STICK, guardTyping, isControllerKeyEvent, stickDirection, xboxGamepadButtons, type PadLike, type StickState} from '../../src/gamepad.ts';
+import {createXboxGamepadReader, DEFAULT_STICK, guardTyping, installXboxGamepad, isControllerKeyEvent, stickDirection, xboxGamepadButtons, type PadLike, type StickState} from '../../src/gamepad.ts';
 import type {RemoteKey} from '../../../tv-web/src/input/keymap.ts';
 
 const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, VIEW = 8, MENU = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
@@ -103,6 +103,20 @@ test('the first controller in use is the remote, and the others wait until it is
   assert.equal(read.activeIndex, 0);
 });
 
+test('a stick resting off centre, short of pressing a direction, never keeps its controller the remote', () => {
+  const drift = [0.4, -0.3, 0, 0];
+  const {read, calls} = reader();
+  read.read([pad([], drift, 0), pad([A], undefined, 1)], 0);
+  assert.equal(read.activeIndex, 1, 'a drifting stick is not a controller in use');
+  read.read([pad([], drift, 0), pad([], undefined, 1)], 16);
+  read.read([pad([B], drift, 0), pad([], undefined, 1)], 32);
+  read.read([pad([], drift, 0), pad([], undefined, 1)], 48);
+  read.read([pad([], drift, 0), pad([RIGHT], undefined, 1)], 64);
+  assert.deepEqual(calls, ['down:select', 'up:select', 'down:back', 'up:back', 'down:right'],
+    'the controller that pressed B and went back to its drift hands over to the other at once');
+  assert.equal(read.activeIndex, 1);
+});
+
 test('a controller that goes away lets go of what it held; one that is not connected is never read', () => {
   const {read, calls} = reader();
   read.read([pad([A, RIGHT])], 0);
@@ -122,6 +136,78 @@ test('release lets go of everything', () => {
   read.release();
   assert.equal(read.holding, 0);
   assert.deepEqual(calls.sort(), ['down:rewind', 'down:up', 'up:rewind', 'up:up']);
+});
+
+test('after a release, buttons still held are not pressed again until every controller is idle', () => {
+  const {read, calls} = reader();
+  read.read([pad([A])], 0);
+  read.release();
+  read.read([pad([A])], 16);
+  read.read([pad([], [0.9, 0, 0, 0]), pad([B], undefined, 1)], 32);
+  assert.deepEqual(calls, ['down:select', 'up:select'], 'held through the release: nothing is pressed twice');
+  read.read([pad([], [0.5, 0, 0, 0])], 48);
+  read.read([pad([A])], 64);
+  assert.deepEqual(calls, ['down:select', 'up:select', 'down:select'], 'once idle, the next press counts');
+});
+
+type Browser = {pads: PadLike[]; window: EventTarget; document: EventTarget & {visibilityState: string}; frame(): void};
+
+/** Runs `body` with a stand-in browser: listed controllers, a window, a document, animation frames. */
+function withBrowser(body: (browser: Browser) => void): void {
+  const names = ['navigator', 'window', 'document', 'requestAnimationFrame', 'cancelAnimationFrame'] as const;
+  const saved = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  let frames: Array<() => void> = [];
+  const browser: Browser = {
+    pads: [], window: new EventTarget(), document: Object.assign(new EventTarget(), {visibilityState: 'visible'}),
+    frame() { const due = frames; frames = []; for (const run of due) run(); },
+  };
+  const define = (name: string, value: unknown) => Object.defineProperty(globalThis, name, {value, configurable: true, writable: true});
+  define('navigator', {getGamepads: () => browser.pads});
+  define('window', browser.window);
+  define('document', browser.document);
+  define('requestAnimationFrame', (run: () => void) => frames.push(run));
+  define('cancelAnimationFrame', () => { frames = []; });
+  try {
+    body(browser);
+  } finally {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete (globalThis as Record<string, unknown>)[name];
+    }
+  }
+}
+
+test('held buttons are let go when the Guide takes focus or the page is hidden, and not pressed again while held', () => {
+  withBrowser(browser => {
+    const sent: string[] = [];
+    const stop = installXboxGamepad((key, phase) => sent.push(`${phase}:${key}`), {}, {field: () => undefined, stopTyping() {}});
+    browser.pads = [pad([UP])];
+    browser.frame();
+    assert.deepEqual(sent, ['down:up']);
+    browser.document.dispatchEvent(new Event('blur'));
+    assert.deepEqual(sent, ['down:up'], 'only the window\'s own blur counts');
+    browser.window.dispatchEvent(new Event('blur'));
+    assert.deepEqual(sent, ['down:up', 'up:up'], 'the Guide opening lets go');
+    browser.frame();
+    assert.deepEqual(sent, ['down:up', 'up:up'], 'still held on return: not pressed again');
+    browser.pads = [pad([])];
+    browser.frame();
+    browser.pads = [pad([A])];
+    browser.frame();
+    assert.deepEqual(sent.slice(2), ['down:select']);
+    browser.document.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(sent.slice(2), ['down:select'], 'still visible: nothing changes');
+    browser.document.visibilityState = 'hidden';
+    browser.document.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(sent.slice(2), ['down:select', 'up:select'], 'hidden lets go');
+    stop();
+    browser.pads = [pad([])];
+    browser.frame();
+    browser.pads = [pad([B])];
+    browser.frame();
+    browser.window.dispatchEvent(new Event('blur'));
+    assert.deepEqual(sent.slice(2), ['down:select', 'up:select'], 'once stopped, nothing is read or let go');
+  });
 });
 
 function typing(field: object | undefined) {

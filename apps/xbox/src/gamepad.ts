@@ -120,10 +120,16 @@ export function createXboxGamepadReader(sink: GamepadSink, options: XboxGamepadO
   // stick already reduced to a single full deflection or none.
   const keys = createGamepadReader(sink, {buttons, stickThreshold: 0.5, repeatDelayMs: options.repeatDelayMs, repeatIntervalMs: options.repeatIntervalMs});
   let active: number | undefined;
+  // After a release (the page lost focus or was hidden), buttons still held are not pressed again:
+  // reading resumes once no controller is in use.
+  let waitForIdle = false;
 
+  // A stick counts only once it is far enough along an axis to press a direction. A worn stick
+  // that rests off centre, inside that point, must not keep its controller the remote and lock
+  // out the others.
   const inUse = (pad: PadLike): boolean =>
     pad.buttons.some((button, index) => buttons[index] !== undefined && (button?.pressed === true || (button?.value ?? 0) > 0.5))
-    || Math.hypot(finite(pad.axes[0]), finite(pad.axes[1])) >= stick.deadzone;
+    || Math.max(Math.abs(finite(pad.axes[0])), Math.abs(finite(pad.axes[1]))) >= stick.engage;
 
   /** The controller that is the remote this frame, if any. */
   const choose = (pads: ReadonlyArray<PadLike | null | undefined>): PadLike | undefined => {
@@ -143,6 +149,10 @@ export function createXboxGamepadReader(sink: GamepadSink, options: XboxGamepadO
 
   return {
     read(pads: ReadonlyArray<PadLike | null | undefined>, now: number): void {
+      if (waitForIdle) {
+        if (pads.some(pad => !!pad && pad.connected !== false && inUse(pad))) return;
+        waitForIdle = false;
+      }
       const pad = choose(pads);
       if (!pad) {
         state.axis = undefined;
@@ -154,11 +164,15 @@ export function createXboxGamepadReader(sink: GamepadSink, options: XboxGamepadO
       const buttonsNow = pad.buttons.map(button => ({pressed: button?.pressed === true, value: button?.value ?? 0}));
       keys.read([{index: pad.index, connected: true, buttons: buttonsNow, axes}], now);
     },
-    /** Lets go of everything (the app left the screen, the controllers went away). */
+    /**
+     * Lets go of everything (the page lost focus or was hidden). Buttons still held then are
+     * ignored until every controller is idle, so nothing is pressed a second time on return.
+     */
     release(): void {
       state.axis = undefined;
       active = undefined;
       keys.release();
+      waitForIdle = true;
     },
     get holding(): number { return keys.holding; },
     /** The index of the controller that is the remote, if one is. */
@@ -242,11 +256,17 @@ export function installXboxGamepad(emit: (key: RemoteKey, phase: 'down' | 'up') 
   };
   const begin = () => { if (frame === undefined && !stopped) frame = requestAnimationFrame(tick); };
   const asKeys = (event: KeyboardEvent) => { if (isControllerKeyEvent(event)) stop(); };
-  const away = () => { if (document.visibilityState === 'hidden') reader.release(); };
+  // The Guide and other system overlays take focus from the page without hiding it: a button held
+  // as one opens must not stay pressed, or repeat, behind it. Only the window's own blur counts.
+  const away = (event: Event) => {
+    if (event.type === 'blur' ? event.target === window : document.visibilityState === 'hidden') reader.release();
+  };
   window.addEventListener('gamepadconnected', begin);
   window.addEventListener('keydown', asKeys, true);
+  window.addEventListener('blur', away);
   document.addEventListener('visibilitychange', away);
-  // An engine may list a controller only after its first press, without the connected event.
+  // A controller the engine lists already (connected before the page loaded) may raise no
+  // connected event, so read once now; reading goes on only while one is listed or a key is held.
   begin();
   function stop(): void {
     if (stopped) return;
@@ -255,6 +275,7 @@ export function installXboxGamepad(emit: (key: RemoteKey, phase: 'down' | 'up') 
     reader.release();
     window.removeEventListener('gamepadconnected', begin);
     window.removeEventListener('keydown', asKeys, true);
+    window.removeEventListener('blur', away);
     document.removeEventListener('visibilitychange', away);
   }
   return stop;

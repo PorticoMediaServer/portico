@@ -44,14 +44,16 @@ export function xboxModel(userAgent: string): string | undefined {
   return match ? match[1]!.trim() : undefined;
 }
 
+type BrowserScope = {navigator?: {userAgent?: string; deviceMemory?: number}; screen?: {width: number; height: number}; devicePixelRatio?: number};
+
 /** The engine's own estimate of the device's memory (`navigator.deviceMemory`, in GiB), in bytes. */
-function engineMemoryBytes(): number | undefined {
-  const gibibytes = (globalThis.navigator as {deviceMemory?: number} | undefined)?.deviceMemory;
+function engineMemoryBytes(scope: BrowserScope): number | undefined {
+  const gibibytes = scope.navigator?.deviceMemory;
   return typeof gibibytes === 'number' && Number.isFinite(gibibytes) && gibibytes > 0 ? Math.round(gibibytes * 1024 ** 3) : undefined;
 }
 
 /** What the console says about itself: the host's facts first, then the browser's. */
-export function xboxDeviceInfo(scope: {navigator?: {userAgent?: string}; screen?: {width: number; height: number}; devicePixelRatio?: number} = globalThis): TvWebDeviceInfo {
+export function xboxDeviceInfo(scope: BrowserScope = globalThis): TvWebDeviceInfo {
   const facts = hostFacts(scope);
   const userAgent = scope.navigator?.userAgent ?? '';
   const ratio = scope.devicePixelRatio || 1;
@@ -63,7 +65,7 @@ export function xboxDeviceInfo(scope: {navigator?: {userAgent?: string}; screen?
     ? {hdr10: shown.hdr10 === true, hlg: shown.hlg === true, dolbyVision: shown.dolbyVision === true} : undefined;
   const model = facts.model ?? xboxModel(userAgent);
   const chromium = chromiumVersion(userAgent);
-  const memoryBytes = facts.memoryBytes ?? engineMemoryBytes();
+  const memoryBytes = facts.memoryBytes ?? engineMemoryBytes(scope);
   return {
     ...(model ? {model} : {}),
     ...(facts.osVersion ? {osVersion: facts.osVersion} : {}),
