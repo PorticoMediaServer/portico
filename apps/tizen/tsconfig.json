@@ -1,0 +1,35 @@
+{
+  // The Samsung adapter, its player, packaging and tests. Imports from the shared core
+  // (`../tv-web`) are checked as they are used here; the core checks itself (`apps/tv-web`).
+  // Libraries the core's sources import resolve from apps/tv-web's install (`npm ci` there first).
+  // `src/video-fallback.ts` (the hls.js glue of `src/video-player.ts`) reaches the core's hls.js reader and the Fire TV bridge beneath it,
+  // which only the build can resolve (it replaces Amazon's SDK), so the build checks it, as the
+  // core's own type check leaves its reader to the build.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "useDefineForClassFields": false,
+    "paths": {
+      "@portico/design": ["../../packages/design/src/index.ts"]
+    }
+  },
+  "include": [
+    "../tv-web/types/**/*.d.ts",
+    "types/**/*.d.ts",
+    "src/**/*.ts",
+    "debug/**/*.ts",
+    "scripts/**/*.d.mts",
+    "test/**/*.ts"
+  ],
+  "exclude": ["src/video-fallback.ts"]
+}
