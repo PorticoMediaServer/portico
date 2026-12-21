@@ -101,7 +101,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       const owner = pageOwner.current();
       if (!owner || now.mediaExpanded || tvListeningPresent || !owner.startsWith('route:') && (now.contentVisible === false || now.homeObscured
         || now.destination.kind === 'home' && !now.homeVisible)) return;
-      if (saved && saved.regionId !== ids.rail && registry.config(saved.regionId)?.hold !== true) {
+      if (saved && saved.regionId !== ids.rail && registry.config?.(saved.regionId)?.hold !== true) {
         const pages = pageFocus.current;
         pages.delete(owner); pages.set(owner, saved);
         if (pages.size > 16) pages.delete(pages.keys().next().value!);
@@ -200,10 +200,11 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           overlay: !!snapshot.selectionActive || registry.hasRetainedFocus()});
       }
       const hasLoadingHold = registry.hasLoadingHold?.() ?? false;
-      const focusedConfig = focused ? registry.config(focused.regionId) : undefined;
+      const focusedConfig = focused ? registry.config?.(focused.regionId) : undefined;
       const focusedInContent = !!focused && !inRail && focusedConfig?.loadingHold !== true && focusedConfig?.hold !== true;
-      const railConfig = registry.config(ids.rail);
-      const railEnabled = !!railConfig && railConfig.enabled !== false;
+      const hasRailConfig = typeof registry.config === 'function';
+      const railConfig = hasRailConfig ? registry.config(ids.rail) : undefined;
+      const railEnabled = !hasRailConfig || (!!railConfig && railConfig.enabled !== false);
       if (previous && previous.inRail === inRail
         && previous.homeStart === homeStart && previous.hasLoadingHold === hasLoadingHold
         && previous.focusedInContent === focusedInContent && previous.railEnabled === railEnabled) return previous;
@@ -360,8 +361,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       const inRail = railHasLiveFocus();
       if (!inRail) {
         if (!isLiveTopHome() || homeBackAction(false) !== 'open-rail') return false;
-        const railConfig = registry.config(ids.rail);
-        const railRegionEnabled = !!railConfig && railConfig.enabled !== false;
+        const hasRailConfig = typeof registry.config === 'function';
+        const railConfig = hasRailConfig ? registry.config(ids.rail) : undefined;
+        const railRegionEnabled = !hasRailConfig || (!!railConfig && railConfig.enabled !== false);
         const canFocusRailNow = railVisibleRef.current
           && topLayerRef.current === 'page'
           && !railGuardedRef.current
