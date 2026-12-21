@@ -1,0 +1,25 @@
+{
+  // The Xbox adapter, its controller reader and host bridge, the packaging script and the tests.
+  // Type declarations come from apps/tv-web's install, which builds this app; Playwright too
+  // (test/e2e/playwright.ts).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "typeRoots": ["../tv-web/node_modules/@types"],
+    "types": ["node", "react"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "useDefineForClassFields": false,
+    "paths": {
+      "@portico/design": ["../../packages/design/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "packaging/**/*.mjs", "test/**/*.ts", "test/**/*.mjs"]
+}
