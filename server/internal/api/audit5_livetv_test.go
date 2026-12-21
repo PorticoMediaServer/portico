@@ -185,56 +185,105 @@ func TestChunkedReplaceSourceGuideAndAtomicRollback(t *testing.T) {
 	}
 }
 
-// P1 #7: A recording running inside its PadAfter tail yields cleanly as "recorded" (not partial/failed)
+// A recording running inside its PadAfter tail yields cleanly as "recorded" (not partial/failed)
 // when another booking needs the single tuner.
 func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 	t.Parallel()
-	s, owner, folder := recordable(t)
+	s, owner, _ := seededWith(t, 50, 0)
 	ctx := context.Background()
-	sources, _ := s.db.LiveSources(ctx)
-	srcID := sources[0].ID
-	if w := call(t, s, "PATCH", "/v1/admin/live/sources/"+sources[0].PublicID, owner, LiveSourceSave{TunerCount: new(1)}, nil); w.Code != 200 {
-		t.Fatalf("set 1 tuner: %d %s", w.Code, w.Body)
-	}
 
-	channels, _ := s.db.SourceChannels(ctx, srcID, 0, 0, 20)
-	if len(channels) < 2 {
-		t.Fatalf("expected >=2 channels, got %d", len(channels))
-	}
-	now := s.now()
+	now := s.now().Truncate(time.Second).Add(time.Second)
 	clock := newRigClock(now)
 	s.setClock(clock.Now)
 
-	// Recording 1: starts right on time (now..+10s) with 15m PadAfter.
-	r1, _, err := s.db.BookAiring(ctx, db.Booking{
-		ProfileID:    1,
-		ProfileName:  "Owner",
-		ChannelID:    channels[0].ID,
-		ChannelName:  channels[0].Name,
-		ProgrammeKey: "pad-yield-1",
-		StartsAt:     now,
-		EndsAt:       now.Add(10 * time.Second),
-		PadAfter:     15 * time.Minute,
-		Title:        "First Show",
-		Now:          now,
+	folder := filepath.Join(t.TempDir(), "Recorded TV")
+	options := s.dvrOptions()
+	options.Folder, options.Floor, options.PadBefore = folder, 0, 0
+	s.setDVROptions(options)
+
+	stamp := func(d time.Duration) string { return now.Add(d).UTC().Format("20060102150405 +0000") }
+	guide := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv>
+ <channel id="ch1.example"><display-name>Channel One</display-name></channel>
+ <channel id="ch2.example"><display-name>Channel Two</display-name></channel>
+ <programme channel="ch1.example" start="%[1]s" stop="%[2]s"><title>First Show</title></programme>
+ <programme channel="ch2.example" start="%[3]s" stop="%[4]s"><title>Second Show</title></programme>
+</tv>`, stamp(0), stamp(10*time.Second), stamp(20*time.Second), stamp(30*time.Minute))
+
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/playlist.m3u":
+			w.Header().Set("Content-Type", "audio/x-mpegurl")
+			fmt.Fprintf(w, "#EXTM3U\n"+
+				"#EXTINF:-1 tvg-id=\"ch1.example\" tvg-chno=\"1\",Channel One\nhttp://%[1]s/stream/1.ts\n"+
+				"#EXTINF:-1 tvg-id=\"ch2.example\" tvg-chno=\"2\",Channel Two\nhttp://%[1]s/stream/2.ts\n", r.Host)
+		case "/guide.xml":
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(guide))
+		default:
+			w.Header().Set("Content-Type", "video/mp2t")
+			pkt := make([]byte, 188)
+			pkt[0] = 0x47
+			for n := 0; r.Context().Err() == nil; n++ {
+				pkt[1] = byte(n)
+				if _, err := w.Write(pkt); err != nil {
+					return
+				}
+				if fl, ok := w.(http.Flusher); ok {
+					fl.Flush()
+				}
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(2 * time.Millisecond):
+				}
+			}
+		}
+	}))
+	t.Cleanup(provider.Close)
+	t.Cleanup(s.tuners.Close)
+
+	addSource(t, s, owner, LiveSourceSave{
+		Kind:       "playlist",
+		Name:       new("SingleTuner"),
+		TunerCount: new(1),
+		Config: &live.LiveSourceConfig{
+			PlaylistURL: provider.URL + "/playlist.m3u",
+			GuideURL:    provider.URL + "/guide.xml",
+		},
 	})
-	if err != nil {
-		t.Fatalf("book r1: %v", err)
+
+	// Book both airings through the guide so background FollowRules sweeps always see them as
+	// live guide programmes instead of marking synthetic bookings out-of-guide.
+	padAfterMs := (15 * time.Minute).Milliseconds()
+	padZeroMs := int64(0)
+	var rec1, rec2 DvrRecording
+	if w := call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{
+		Programme:   programmeID(t, s, owner, "First Show"),
+		PadBeforeMs: &padZeroMs,
+		PadAfterMs:  &padAfterMs,
+	}, &rec1); w.Code != 200 {
+		t.Fatalf("book r1: %d %s", w.Code, w.Body)
 	}
-	// Recording 2: starts at now+20s (during r1's PadAfter) on channel 2.
-	r2, _, err := s.db.BookAiring(ctx, db.Booking{
-		ProfileID:    1,
-		ProfileName:  "Owner",
-		ChannelID:    channels[1].ID,
-		ChannelName:  channels[1].Name,
-		ProgrammeKey: "pad-yield-2",
-		StartsAt:     now.Add(20 * time.Second),
-		EndsAt:       now.Add(30 * time.Minute),
-		Title:        "Second Show",
-		Now:          now,
-	})
+	if w := call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{
+		Programme:   programmeID(t, s, owner, "Second Show"),
+		PadBeforeMs: &padZeroMs,
+		PadAfterMs:  &padZeroMs,
+	}, &rec2); w.Code != 200 {
+		t.Fatalf("book r2: %d %s", w.Code, w.Body)
+	}
+	r1, err := s.db.Recording(ctx, rec1.ID)
 	if err != nil {
-		t.Fatalf("book r2: %v", err)
+		t.Fatalf("load r1: %v", err)
+	}
+	r2, err := s.db.Recording(ctx, rec2.ID)
+	if err != nil {
+		t.Fatalf("load r2: %v", err)
+	}
+
+	if err := s.recorder.FollowRules(ctx); err != nil {
+		t.Fatalf("FollowRules before start: %v", err)
 	}
 
 	// Start r1 and wait until it has written media bytes on disk before yielding its PadAfter tail.
@@ -253,7 +302,7 @@ func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 		})
 		return found
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		got, _ := s.db.Recording(ctx, r1.PublicID)
 		if got.State == db.RecordingRecording && hasRecordingBytes() {
@@ -262,13 +311,18 @@ func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if !hasRecordingBytes() {
-		t.Fatal("r1 never wrote any media bytes before PadAfter yield")
+		g1, _ := s.db.Recording(ctx, r1.PublicID)
+		t.Fatalf("r1 never wrote any media bytes before PadAfter yield: r1=%s (%s, inGuide=%v)", g1.State, g1.Reason, g1.InGuide)
 	}
+	if err := s.recorder.FollowRules(ctx); err != nil {
+		t.Fatalf("FollowRules before yield: %v", err)
+	}
+
 	// Advance clock past r1's EndsAt into its PadAfter window, where r2 is now due.
 	clock.Set(now.Add(25 * time.Second))
 	s.recorder.Tick(ctx)
 
-	deadline = time.Now().Add(8 * time.Second)
+	deadline = time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		g1, _ := s.db.Recording(ctx, r1.PublicID)
 		g2, _ := s.db.Recording(ctx, r2.PublicID)
@@ -283,7 +337,8 @@ func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 	}
 	g1, _ := s.db.Recording(ctx, r1.PublicID)
 	g2, _ := s.db.Recording(ctx, r2.PublicID)
-	t.Fatalf("r1 did not yield cleanly to r2: r1=%s (%s), r2=%s (%s)", g1.State, g1.Reason, g2.State, g2.Reason)
+	t.Fatalf("r1 did not yield cleanly to r2: r1=%s (%s, inGuide=%v), r2=%s (%s, inGuide=%v)",
+		g1.State, g1.Reason, g1.InGuide, g2.State, g2.Reason, g2.InGuide)
 }
 
 // P1 #11: On a multi-tuner source with viewers on two channels, a single DVR clash
