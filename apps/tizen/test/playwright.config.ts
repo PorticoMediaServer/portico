@@ -1,9 +1,10 @@
 /**
- * The Samsung app end to end: the packaged app (what the `.wgt` holds, `build/wgt`) in headless
- * Chromium at 1920×1080, with the set's `tizen` and `webapis` objects stood in for, driven by
- * Samsung's key codes against a real seeded Portico server (`e2e/global-setup.ts`).
+ * The Samsung app end to end: the packaged debugging build (what its `.wgt` holds,
+ * `build/debug/wgt`) in headless Chromium at 1920×1080, with the set's `tizen` and `webapis`
+ * objects stood in for, driven by Samsung's key codes against a real seeded Portico server
+ * (`e2e/global-setup.ts`).
  *
- *   npm run build && npm run package && npm run test:browser
+ *   npm run build:debug && npm run package:debug && npm run test:browser
  *
  * `CHROME_PATH` picks the browser (default: Google Chrome when installed, else Playwright's own
  * Chromium); `TIZEN_SCREENSHOTS` where the screenshots go (default `/tmp/tizen-screenshots`).

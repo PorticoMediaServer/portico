@@ -57,6 +57,8 @@ export class FakeAvPlay implements AvPlay {
   readonly calls: string[] = [];
   /** Calls made while a seek was under way (each also threw). */
   readonly busyViolations: string[] = [];
+  /** Calls the set refuses (with `InvalidStateError`) when made, as a test chooses. */
+  readonly refuse = new Set<string>();
   readonly pending: Pending[] = [];
   readonly options: Required<Omit<FakeAvPlayOptions, 'prepareError'>> & Pick<FakeAvPlayOptions, 'prepareError'>;
 
@@ -71,6 +73,7 @@ export class FakeAvPlay implements AvPlay {
       throw new AvPlayFailure('InvalidAccessError', `${name} during a seek`);
     }
     if (!states.includes(this.state)) throw new AvPlayFailure('InvalidStateError', `${name} in ${this.state}`);
+    if (this.refuse.has(name)) throw new AvPlayFailure('InvalidStateError', `${name} refused`);
   }
 
   private later(pending: Pending): void {
@@ -100,6 +103,8 @@ export class FakeAvPlay implements AvPlay {
     if (!/^https?:\/\//.test(url)) throw new AvPlayFailure('InvalidValuesError', 'not a media address');
     this.url = url;
     this.position = 0;
+    this.selected = {AUDIO: 1, TEXT: -1};
+    this.silentSubtitle = true;
     this.state = 'IDLE';
   }
 

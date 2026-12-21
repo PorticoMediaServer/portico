@@ -13,16 +13,20 @@
  *   the set's decoder while hidden and takes it back where it was.
  *
  * Outside a Samsung set (desktop Chromium) every platform call is skipped, so the same build runs
- * in the browser tests.
+ * in the browser tests. The release build exposes nothing for debugging: the debugging build
+ * (`debug/src/platform.ts`) adds that, and the packaging step refuses it in a release package.
  */
 import {defineTvWebPlatform, type TvWebLifecycleState} from '../../tv-web/src/platform/adapter';
 import genericAdapter from '../../tv-web/src/platform/default-adapter';
-import {activeAvPlayPlayer, createTizenPlayer, showSubtitles} from './avplay';
+import {activeAvPlayPlayer} from './avplay';
 import {readDeviceInfo, tizenCapabilityProfile} from './device';
 import {installPlatformKeys, registerRemoteKeys, tizenRemoteKeymap} from './keys';
 import {ask, tizenApi} from './tizen-api';
 
-/** Follows the page's visibility; the AVPlay session, if any, is suspended first and restored first. */
+/**
+ * Follows the page's visibility; the AVPlay session, if any, is suspended first and restored first.
+ * The player itself keeps a quick hidden, shown, hidden from playing while hidden (`AvPlayPlayer`).
+ */
 export function subscribeVisibility(listener: (state: TvWebLifecycleState) => void, page: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> = document): () => void {
   const changed = () => {
     const player = activeAvPlayPlayer();
@@ -65,11 +69,6 @@ export default defineTvWebPlatform({
   start(): void {
     registerRemoteKeys(tizenApi()?.tvinputdevice);
     installPlatformKeys(window, exitTizenApp);
-    // `?debugplayer` lets a debugging session (the set's web inspector, or the browser tests)
-    // open a title in AVPlay directly and show its subtitles over the page.
-    if (new URLSearchParams(globalThis.location?.search ?? '').has('debugplayer')) {
-      (globalThis as {porticoPlayer?: unknown}).porticoPlayer = {create: createTizenPlayer, active: activeAvPlayPlayer, device: readDeviceInfo, subtitles: showSubtitles};
-    }
   },
   exitApp: exitTizenApp,
   getDeviceInfo: () => Promise.resolve(readDeviceInfo()),

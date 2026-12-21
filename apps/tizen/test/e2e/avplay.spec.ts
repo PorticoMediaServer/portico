@@ -1,11 +1,12 @@
 /**
  * The Tizen player on a set with AVPlay: the packaged app, with `webapis.avplay` stood in for by a
  * small AVPlay that keeps Samsung's states and refuses a call made in the wrong one
- * (`tizen-set.ts`). Through the app's debugging hook (`?debugplayer`), a title is opened, played,
- * sought, switched to other tracks, trick-played and shown with subtitles; the app is hidden and
- * shown again, as the set does when another app comes in front; and Samsung's Exit key closes
- * AVPlay and the app. Each step checks the AVPlay calls the app made, in order. AVPlay draws
- * nothing here, so the screenshots show the page over where the picture would be.
+ * (`tizen-set.ts`). Through the debugging build's hook (`globalThis.porticoPlayer`), a title is
+ * opened, played, sought, switched to other tracks, trick-played and shown with subtitles; the app
+ * is hidden and shown again, as the set does when another app comes in front, once slowly and once
+ * in quick succession; and Samsung's Exit key closes AVPlay and the app. Each step checks the AVPlay
+ * calls the app made, in order. AVPlay draws nothing here, so the screenshots show the page over
+ * where the picture would be.
  *
  * The core's own Watch screen still plays through hls.js and `<video>` (README, "AVPlay"); these
  * steps hold the Samsung player to AVPlay's contract until the core can use it.
@@ -61,6 +62,13 @@ async function expectCalls(expected: Call[]): Promise<void> {
 
 const playerState = () => page.evaluate(() => (window as unknown as {__avplayTest: Session}).__avplayTest.player.state());
 
+/** Samsung's `<object type="application/avplayer">` in the page: how many, and where the first is. */
+const surface = () => page.evaluate(() => {
+  const found = Array.from(document.querySelectorAll('object[type="application/avplayer"]')) as HTMLElement[];
+  const style = found[0] ? getComputedStyle(found[0]) : undefined;
+  return {count: found.length, ...(style ? {first: document.body.firstElementChild === found[0], pointerEvents: style.pointerEvents, left: style.left, top: style.top, width: style.width, height: style.height} : {})};
+});
+
 test.describe.configure({mode: 'serial'});
 
 test.beforeAll(async ({browser}) => {
@@ -95,7 +103,7 @@ test.afterEach(() => {
 });
 
 test('opens a title in AVPlay in Samsung\'s order: listener and picture area while idle, then prepare, seek and play', async () => {
-  await page.goto(origin + '/?debugplayer');
+  await page.goto(origin + '/');
   await expect.poll(async () => (await focus(page)).id, {timeout: 30_000}).toMatch(/^portico\.focus\.tv\.auth\./);
   const opened = await page.evaluate(async url => {
     const tools = (globalThis as unknown as {porticoPlayer: Tools}).porticoPlayer;
@@ -110,6 +118,8 @@ test('opens a title in AVPlay in Samsung\'s order: listener and picture area whi
     return ready;
   }, title());
   expect(opened).toEqual({engine: 'avplay', state: 'ready', ms: 4_000, durationMs: 60_000, active: true});
+  // The hole in the page AVPlay's picture shows through, beneath everything and out of focus's way.
+  expect(await surface()).toEqual({count: 1, first: true, pointerEvents: 'none', left: '960px', top: '540px', width: '960px', height: '540px'});
   await expectCalls([
     ['open', title()],
     ['setListener', 'IDLE'],
@@ -167,6 +177,8 @@ test('seeks, switches audio and subtitle tracks, trick-plays and shows the set\'
     {type: 'state', state: 'opening'},
     {type: 'state', state: 'ready'},
     {type: 'state', state: 'playing'},
+    // The seek clears whatever line was on screen.
+    {type: 'subtitle', text: '', durationMs: 0},
     {type: 'subtitle', text: 'Where the picture would be.', durationMs: 4_000},
   ]);
 });
@@ -185,6 +197,26 @@ test('hiding the app suspends AVPlay; showing it restores at the same place, sti
   await expect.poll(() => page.evaluate(() => (window as unknown as {__avplayTest: Session}).__avplayTest.player.currentTimeMs())).toBeGreaterThan(kept);
 });
 
+test('hidden, shown and hidden again in quick succession: AVPlay stays suspended until shown for good', async () => {
+  await page.evaluate(() => {
+    const flip = (shown: boolean) => {
+      Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => (shown ? 'visible' : 'hidden')});
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => !shown});
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    flip(false);
+    flip(true);
+    flip(false);
+  });
+  await page.waitForTimeout(500);
+  expect(await playerState()).toBe('suspended');
+  await expectCalls([['suspend']]);
+
+  await setVisible(page, true);
+  await expect.poll(playerState).toBe('playing');
+  await expectCalls([['restore', title(), expect.any(Number), false], ['setDisplayRect', 960, 540, 960, 540]]);
+});
+
 test('Samsung\'s Exit key lets AVPlay go and closes the app through Tizen', async () => {
   await screenshot(page, 'tizen-avplay-02-before-exit');
   await pressCode(cdp, KEY.exit);
@@ -197,5 +229,6 @@ test('Samsung\'s Exit key lets AVPlay go and closes the app through Tizen', asyn
   expect(closedFirst, 'AVPlay is closed before the app').toBe(true);
   expect(await playerState()).toBe('closed');
   expect(await page.evaluate(() => (globalThis as unknown as {porticoPlayer: Tools}).porticoPlayer.active() === undefined)).toBe(true);
+  expect((await surface()).count, 'the hole in the page goes with the session').toBe(0);
   expect(await page.evaluate(() => document.documentElement.dataset.tvExitRequests ?? '0'), 'Tizen closed the app, not the desktop fallback').toBe('0');
 });

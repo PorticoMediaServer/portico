@@ -10,10 +10,11 @@ stream readers are the core's; this folder holds only what is Samsung's.
 | `src/platform.ts` | The platform adapter (`apps/tv-web/src/platform/adapter.ts`): Samsung's keys, closing through Tizen, the set's facts and capability document, and background/foreground with AVPlay suspended and restored. |
 | `src/keys.ts` | Samsung's key codes (Back 10009, Exit 10182, the media keys, colours, Tools), their registration with `tizen.tvinputdevice`, Exit, and the on-screen keyboard's Done (65376) and Cancel (65385). |
 | `src/device.ts` | The set's facts from `webapis.productinfo`, `webapis.avinfo` and `tizen.systeminfo` (model, Tizen version, panel size, HDR, memory), and the declared AVPlay capability table (`tizenDeclaredProfile`) held to them. |
-| `src/avplay.ts` | The Tizen player: `webapis.avplay` in Samsung's states, with one command queue, coalesced seeks, track choice, trick play, subtitles, suspend and restore. Falls back to the core's hls.js and `<video>` reader (`src/video-fallback.ts`) on a page without AVPlay. |
+| `src/avplay.ts` | The Tizen player: `webapis.avplay` in Samsung's states, with one command queue, coalesced seeks, track choice, trick play, subtitles, suspend and restore, drawn through an `<object type="application/avplayer">`. Falls back to the core's hls.js and `<video>` reader (`src/video-fallback.ts` on `src/video-player.ts`) on a page without AVPlay. |
 | `src/tizen-api.ts` | Types for the parts of `tizen` and `webapis` the app uses, and safe accessors (every call is skipped outside a Samsung set). |
 | `config.xml`, `icon.png` | The widget's configuration and launcher icon. |
-| `scripts/package-wgt.mjs`, `scripts/wgt.mjs` | Builds the unsigned `.wgt` from `dist/`, and validates a package (configuration, start page, referenced files, signatures). |
+| `debug/src/platform.ts` | The debugging build: the release adapter plus `globalThis.porticoPlayer`, for driving the player by hand on a set and for the browser tests. Release builds never include it. |
+| `scripts/package-wgt.mjs`, `scripts/wgt.mjs` | Builds the unsigned `.wgt` from `dist/` (or `debug/dist/`), and validates a package (configuration, start page, referenced files, signatures, and that only a debugging package carries the debugging hook). |
 | `test/unit/` | Node tests: the adapter, keymap and key registration, the AVPlay player against a fake AVPlay that keeps Samsung's states, `config.xml` and the package. |
 | `test/e2e/` | Playwright: the packaged app at 1920×1080 with the set's `tizen` and `webapis` stood in for, driven by Samsung's key codes against a real seeded Portico server. |
 
@@ -24,13 +25,20 @@ stream readers are the core's; this folder holds only what is Samsung's.
 npm ci
 npm run build              # the core with this adapter, into dist/
 npm run package            # build/Portico.wgt (unsigned) and build/wgt/ (the same files, unpacked)
+
+npm run build:debug        # the debugging build, into debug/dist/
+npm run package:debug      # build/debug/Portico.wgt and build/debug/wgt/
 ```
 
 `npm run package` takes `dist/` without its source maps, adds `config.xml` and `icon.png`, and puts
 Samsung's product API script (`<script src="$WEBAPIS/webapis/webapis.js">`) first in the start page:
 the set serves that script, and `webapis.productinfo`, `webapis.avinfo` and `webapis.avplay` exist
 only once it has run. The package is checked before it is written; `node scripts/package-wgt.mjs
---check <file.wgt>` checks any package, signed or not.
+--check <file.wgt>` checks any package, signed or not (`--check <file.wgt> --debug` for a debugging
+package).
+
+The debugging build adds `globalThis.porticoPlayer` (below). A release package that carries it is
+refused, as is a debugging package without it, so a debugging build cannot be shipped by mistake.
 
 The widget's version in `config.xml` must match `package.json`. `PorticoTV1` is a development
 package ID: Samsung Seller Office assigns the store's package ID, which replaces it in
@@ -84,7 +92,8 @@ npm run typecheck         # tsc over the adapter, the scripts and the tests
 npm run test:browser      # Playwright (needs Go and ffmpeg; see test/e2e/global-setup.ts)
 ```
 
-`test:browser` builds and packages the app when `build/wgt/` is missing, starts a seeded Portico server
+`test:browser` runs the debugging package, building and packaging it when `build/debug/wgt/` is
+missing (`npm run build:debug && npm run package:debug` after a change). It starts a seeded Portico server
 (`PORTICO_SERVER_BIN` and `PORTICO_SEED_BIN` use built binaries instead of building them), serves
 the package, and runs two suites:
 
@@ -94,8 +103,10 @@ the package, and runs two suites:
   stream), then Back (10009) from the player out through Home and the rail until Tizen closes the
   app.
 - `avplay.spec.ts`: the Tizen player on a page with AVPlay: the calls it makes, in order, to open,
-  prepare, seek, play, switch audio and subtitle tracks, trick-play and show subtitles; suspend
-  and restore as the app is hidden and shown; and Exit (10182) closing AVPlay and then the app.
+  prepare, seek, play, switch audio and subtitle tracks, trick-play and show subtitles; the
+  `<object>` it draws through; suspend and restore as the app is hidden and shown, including
+  hidden, shown and hidden again at once; and Exit (10182) closing AVPlay, removing the `<object>`
+  and closing the app.
 
 Both fail on any page or console error, and refuse every request to another address. Screenshots
 go to `TIZEN_SCREENSHOTS` (default `/tmp/tizen-screenshots`).
@@ -110,20 +121,32 @@ instead of being remuxed into HLS. `src/avplay.ts` drives it as Samsung document
   (to READY), then `play`, `pause`, `seekTo`, `setSpeed` and `setSelectTrack` in the states that
   accept them. Every command waits for the one before it, as AVPlay refuses calls while a prepare
   or a seek is under way; seeks asked for meanwhile are merged into the newest.
-- **Display area.** `setDisplayRect` is always in 1920×1080 coordinates, whatever the page's size;
-  the player maps the page's pixels onto them.
+- **Display area.** AVPlay draws on the video plane beneath the page, seen through one
+  `<object type="application/avplayer">` that the player puts behind everything else (it takes no
+  pointer events) when it opens and removes when it closes. `setDisplayRect` is always in
+  1920×1080 coordinates, whatever the page's size; the player maps the page's pixels onto them and
+  moves the `<object>` to match.
+- **Network media only.** `open` plays `http:` and `https:` addresses and refuses any other
+  (`file:`, `data:`, an app's own scheme) before AVPlay is touched.
 - **Background.** Hidden, the player calls `suspend()` at once (the page stops running soon after);
   shown again, `restore(url, position, false)` reopens at the kept place and resumes as it was.
-  Firmware without `restore` is reopened, prepared and sought by hand.
-- **Errors.** A failure that ends playback (`onerror`, a failed prepare, a timeout) is reported once
-  and the player must be closed; a refused command (a seek, a track) is reported and playback goes
+  Hidden during a prepare or a seek, when AVPlay takes no other call, or when `suspend` is
+  refused, the player closes the decoder instead and reopens it by hand when shown; firmware
+  without `restore` is reopened, prepared and sought the same way. While the app is hidden nothing
+  starts playing: a title opened then is prepared and kept suspended, `play` is remembered for the
+  showing, and hiding again before a restore has run leaves it suspended. After a restore the
+  player reads AVPlay's state back rather than assuming it.
+- **Errors.** A failure that ends playback (`onerror`, a failed prepare, a prepare or a seek that
+  never answers, a restore that cannot reopen) is reported once, settles every waiting call and
+  the player must be closed; a refused command (a seek, a track) is reported and playback goes
   on.
 
 **The core's Watch screen does not use AVPlay yet.** The adapter contract's `playback` chooses only
 between the core's stream readers (hls.js and the Fire TV reader), both feeding `<video>`. Until
 the core lets an adapter supply the player (below), titles on a set play through hls.js, and AVPlay
-is reachable only through `createTizenPlayer`. For checking it on a set, the address switch
-`?debugplayer` (in the inspector: `location.search = '?debugplayer'`) exposes:
+is reachable only through `createTizenPlayer`. For checking it on a set, the debugging package
+(`npm run build:debug && npm run package:debug`, sideloaded like any `.wgt`) exposes, in the
+inspector:
 
 ```js
 const player = await porticoPlayer.create();   // AVPlay on a set, <video> elsewhere
@@ -156,12 +179,16 @@ sets (at least one Tizen 6.x and one 8 or 9, one 4K HDR panel), check:
       Long-pressing Back or Exit stays the set's.
 - [ ] **Closing.** Back on Home's rail closes through `tizen.application.getCurrentApplication().exit()`.
       Samsung's certification asks for a confirmation before closing from Home (below).
-- [ ] **Facts.** `porticoPlayer.device()` gives the model, Tizen version, panel size, HDR and
-      memory; the server's capability document for the set lists AVPlay's containers and codecs.
-- [ ] **AVPlay Direct Play** through `porticoPlayer`: MKV with HEVC Main 10 (HDR10 and HLG) and
-      AC-3/E-AC-3 audio; MP4 with H.264 and AAC; seeking, track switching, trick play at 2 to 8×,
-      SRT subtitles; `setDisplayRect` in the right place on a 1280×720 page and on a 4K panel;
-      `SET_MODE_4K` for 2160p streams.
+- [ ] **Facts.** In the debugging package, `porticoPlayer.device()` gives the model, Tizen
+      version, panel size, HDR and memory; the server's capability document for the set lists
+      AVPlay's containers and codecs.
+- [ ] **AVPlay Direct Play** through the debugging package's `porticoPlayer`: MKV with HEVC Main 10
+      (HDR10 and HLG) and AC-3/E-AC-3 audio; MP4 with H.264 and AAC; seeking, track switching,
+      trick play at 2 to 8×, SRT subtitles; `setDisplayRect` and the `<object>` in the right place
+      on a 1280×720 page and on a 4K panel; `SET_MODE_4K` for 2160p streams.
+- [ ] **Background edges.** Pressing Home while a title is still opening, during a seek, and twice
+      quickly (Home, back, Home): nothing plays while hidden, and the title resumes once at the
+      right place.
 - [ ] **Background.** Pressing Home during AVPlay playback and coming back resumes at the same
       place (`suspend` and `restore`); the same with the core's `<video>` playback.
 - [ ] **Pre-launch.** With `prelaunch.support`, the app starts hidden at power-on; the first
@@ -178,8 +205,9 @@ Found while building this app; each is in `apps/tv-web`, which this app does not
    stream readers. AVPlay needs a seam where an adapter gives Watch its own player (open, play,
    pause, seek, tracks, speed, display area, events: `TizenPlayer` in `src/avplay.ts` is one
    shape for it), with the capability document then declaring AVPlay's direct-play containers.
-   AVPlay draws on the video plane beneath the page, so Watch's background must also be
-   transparent while it plays.
+   AVPlay draws on the video plane beneath the page, seen through the player's `<object>`, so
+   Watch's background (and anything else above the `<object>`) must also be transparent while it
+   plays.
 2. **Engine floor.** The core builds for Chromium 79 with polyfills for 79. Tizen 5.5 (Chromium 69)
    needs a build target of 69 with `globalThis`, `Object.fromEntries`, `String.prototype.matchAll`
    and `Promise.allSettled` polyfilled; until then `config.xml` requires Tizen 6.0.
