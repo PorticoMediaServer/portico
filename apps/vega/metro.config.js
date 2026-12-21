@@ -76,6 +76,7 @@ function alias(moduleName) {
 }
 
 module.exports = mergeConfig(getDefaultConfig(app), {
+  cacheVersion: process.env.PORTICO_BUILD_ID || '1.0',
   watchFolders: [repoRoot],
   transformer: {
     getTransformOptions: async () => ({

@@ -163,3 +163,41 @@ test('Back on a failed TV playback closes any open panel first, then exits the f
   assert.equal(controls.back(current), 'player', 'with no panel open, Back exits the failed player instead of hiding only the bottom bar');
   controls.dispose();
 });
+
+test('TV Playback options sibling accordion switches do not stack dismissed sub-panels on Back', () => {
+  const controls = new NativeWatchControls(true), current = fence();
+  controls.source(current, expanded);
+  const transportOpener = {regionId: 'watch-transport', childId: 'watch-options'};
+  const speedRow = {regionId: 'watch-panel', childId: 'watch-option-speed'};
+  const audioRow = {regionId: 'watch-panel', childId: 'watch-option-audio'};
+  const qualityRow = {regionId: 'watch-panel', childId: 'watch-option-quality'};
+
+  controls.open('options', current, transportOpener);
+  controls.rememberPanel(current, 180);
+  controls.open('speed', current, speedRow);
+  controls.open('audio', current, audioRow);
+  controls.open('quality', current, qualityRow);
+
+  // First Back collapses the active accordion section back to root options on that row,
+  // never re-expanding previously visited sibling sections (Audio or Speed).
+  assert.equal(controls.back(current), 'panel');
+  assert.equal(controls.getSnapshot().panel, 'options');
+  assert.equal(controls.getSnapshot().panelFocus, 'quality');
+  assert.equal(controls.getSnapshot().panelOffset, 180);
+  assert.deepEqual(controls.getSnapshot().returnTarget, qualityRow);
+
+  // Second Back closes Playback options cleanly back to the transport opener.
+  assert.equal(controls.back(current), 'panel');
+  assert.equal(controls.getSnapshot().panel, undefined);
+  assert.deepEqual(controls.getSnapshot().returnTarget, transportOpener);
+  controls.panelExited(current, controls.getSnapshot().panelExitRevision!);
+
+  // Direct transport panel open followed by an inline sibling switch closes in one Back.
+  const audioButton = {regionId: 'watch-transport', childId: 'watch-option-audio'};
+  controls.open('audio', current, audioButton);
+  controls.open('subtitles', current, {regionId: 'watch-panel', childId: 'watch-option-subtitles'});
+  assert.equal(controls.back(current), 'panel');
+  assert.equal(controls.getSnapshot().panel, undefined);
+  assert.deepEqual(controls.getSnapshot().returnTarget, audioButton);
+  controls.dispose();
+});

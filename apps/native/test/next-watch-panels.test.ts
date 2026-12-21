@@ -192,3 +192,34 @@ for (const tv of [true, false]) test(`${tv ? 'TV' : 'phone'} unavailable choice 
     }
   } finally {await host.unmount();}
 });
+
+test('Playback options hides the Speed row when playback supports only Normal speed (or no rates)', async () => {
+  for (const tv of [true, false]) {
+    isTV = tv;
+    let supportedRates: number[] = [1];
+    const makeSource = () => ({queue: {}, retired: false, fence, dock: {local: {fence, expanded: true}}, options, playback: {positionSeconds: 2},
+      supportedRates, effectiveRate: 1,
+      session: {id: 'session', itemId: 'item', versionId: 'v2', queue: {entryId: 'entry'}, presentation: {generation: 3, audioTrackId: 'first', quality: {mode: 'original'}}}});
+    let source: any = makeSource();
+    const context: any = {source, fence, state: {fence, panel: 'options', panelOffset: 0}, panelCurrent: () => true,
+      runtime: {text: {locale: 'en-US'}, getSnapshot: () => ({serverName: 'Test server'})}, layout: {mode: 'full-window'}, renderer: {width: tv ? 1920 : 390, height: tv ? 1080 : 844, scale: 1},
+      closePanel() {}, backPanel() {}, openPanel() {}, rememberPanel() {}};
+    const snapshot = {phase: 'ready', fence, options};
+    const controller = {getSnapshot: () => snapshot, subscribe: () => () => {}, load: async () => {}, clear() {}};
+    const playback = {getSnapshot: () => source, change: assert.fail};
+    const names = {audio: (track: any) => ({primary: track.id}), subtitle: (track: any) => ({primary: track.id}), quality: (choice: any) => ({primary: choice.mode}), audioFooter: () => [], qualityFooter: () => []};
+    let tree: any;
+    const host = createFabricHookHost(() => {tree = NativeWatchPanels({context: {...context, source}, options: controller, playback, names,
+      copy: {sessionLead: '', sessionDefaults: '', audioContinues: ''}, reportError: assert.fail, renderError: assert.fail});});
+    await host.mount();
+    try {
+      assert.equal(descendants(tree).some(node => node.props.testID === 'watch-option-speed'), false, 'single-rate [1] hides Speed row');
+      supportedRates = []; source = makeSource();
+      await host.rerender();
+      assert.equal(descendants(tree).some(node => node.props.testID === 'watch-option-speed'), false, 'empty supportedRates hides Speed row');
+      supportedRates = [0.75, 1, 1.25, 1.5]; source = makeSource();
+      await host.rerender();
+      assert.equal(descendants(tree).some(node => node.props.testID === 'watch-option-speed'), true, 'multiple supportedRates shows Speed row');
+    } finally {await host.unmount();}
+  }
+});

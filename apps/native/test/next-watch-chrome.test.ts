@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as React from 'react';
 import {loadWatchChrome} from './helpers/load-watch-chrome.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
-import {createFabricHookHost} from './helpers/fabric-hooks.mjs';
+import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
 import {playbackFence} from '../../../packages/player-core/src/index.ts';
 import {defaultI18n} from '../../../packages/i18n/src/index.ts';
 import * as registryModule from '../src-next/kit/focus/registry.ts';
@@ -470,4 +470,108 @@ test('Wave 4 Android P1-3: TV chrome disables watch-surface guide while visible,
     event!({eventType: 'up', eventKeyAction: 0});
     assert.ok(toggleFocusRequests.length > beforeKey, 'D-pad key with lost focus while chrome is visible reclaims focus onto watch-toggle');
   } finally {await host.unmount(); controls.dispose(); isTV = previousTV;}
+});
+
+test('TV seek bar focus extends the auto-hide idle window beyond 4s so Left/Right seeks do not race auto-hide', async t => {
+  const previousTV = isTV; isTV = true;
+  let now = 10_000, timerId = 0;
+  const pending = new Map<number, {callback: () => void; at: number}>();
+  const manualClock = {
+    now: () => now,
+    set: (callback: () => void, delay: number) => {const key = ++timerId; pending.set(key, {callback, at: now + delay}); return key;},
+    clear: (key: unknown) => {pending.delete(key as number);},
+  };
+  const advance = (ms: number) => {
+    now += ms;
+    t.mock.timers.tick(ms);
+    for (const [key, job] of [...pending]) if (job.at <= now && pending.delete(key)) job.callback();
+  };
+  t.mock.timers.enable({apis: ['Date'], now});
+  const controls = new NativeWatchControls(true, manualClock);
+  const source = {fence, retired: false, dock: {local: {expanded: true}}, queue: {}, capabilities: {play: true, pause: true, seek: true}, playback: {intent: 'playing', positionSeconds: 45, duration: 200}};
+  const playback = {getSnapshot: () => source};
+  controls.source(fence, {expanded: true, autoHide: true, hiddenByPanel: false, paused: false, scrubbing: false, focusHeld: false});
+  controls.reveal(fence);
+  const host = createFabricHookHost(() => {NativeWatchChrome({source, controls, playback, text: {t: defaultI18n.t}, quality: 'Original', width: 1920, height: 1080, compact: false,
+    skipBackSeconds: 10, skipForwardSeconds: 30, onMinimize() {}, reportError: assert.fail});});
+  await host.mount();
+  try {
+    focusRegistry.didFocus({regionId: 'watch-seek-region', childId: 'watch-seek'});
+    await host.flush();
+    // 4.5s after focusing the seek bar, controls remain visible instead of auto-hiding at 4s.
+    advance(4500);
+    await host.flush();
+    assert.equal(controls.getSnapshot().visible, true, 'seek bar focus keeps controls awake past the 4s transport idle window');
+
+    // Pressing Right refreshes the extended seek idle window.
+    event!({eventType: 'right', eventKeyAction: 0});
+    event!({eventType: 'right', eventKeyAction: 1});
+    advance(4500);
+    await host.flush();
+    assert.equal(controls.getSnapshot().visible, true, 'directional press on the seek bar refreshes the extended idle window');
+
+    // Leaving the seek bar idle past the full 8s window still auto-hides cleanly.
+    advance(3600);
+    await host.flush();
+    assert.equal(controls.getSnapshot().visible, false, 'controls still auto-hide after extended seek idle window elapses');
+  } finally {await host.unmount(); controls.dispose(); isTV = previousTV;}
+});
+
+test('TV loss notice shows once per playback session and does not reappear after Playback options closes', async t => {
+  const previousTV = isTV; isTV = true;
+  t.mock.timers.enable({apis: ['Date'], now: 50_000});
+  const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+  const captured = new Map<number, () => void>();
+  let nextCapturedId = 1_000_000;
+  (globalThis as any).setTimeout = (fn: () => void, ms?: number, ...rest: unknown[]) => {
+    if (typeof ms === 'number' && ms >= 1000) {
+      const id = ++nextCapturedId;
+      captured.set(id, fn);
+      return id;
+    }
+    return realSetTimeout(fn, ms, ...rest);
+  };
+  (globalThis as any).clearTimeout = (id: unknown) => {
+    if (typeof id === 'number' && captured.delete(id)) return;
+    realClearTimeout(id as ReturnType<typeof setTimeout>);
+  };
+  const controls = new NativeWatchControls(true);
+  const source = {fence, retired: false, dock: {local: {expanded: true}}, queue: {}, capabilities: {play: true, pause: true, seek: true}, playback: {intent: 'playing', positionSeconds: 45, duration: 200}};
+  const playback = {getSnapshot: () => source};
+  controls.source(fence, {expanded: true, autoHide: true, hiddenByPanel: false, paused: false, scrubbing: false, focusHeld: false});
+  const noticeValue = {message: 'HDR isn’t available on this screen. Playing SDR.', lead: 'HDR isn’t available on this screen.', detail: 'Playing SDR.', icon: 'picture' as const};
+  let notice = {key: JSON.stringify(fence), value: noticeValue, shownAt: 0};
+  let tree: any;
+  const host = createFabricHookHost(() => {tree = NativeWatchChrome({source, controls, playback, text: {t: defaultI18n.t}, quality: 'Original', width: 1920, height: 1080, compact: false,
+    skipBackSeconds: 10, skipForwardSeconds: 30, onMinimize() {}, notice, reportError: assert.fail});});
+  await host.mount();
+  try {
+    const findLossNotice = () => descendants(tree).find(node => typeof node.type === 'function' && node.type.name === 'LossNotice');
+    assert.ok(findLossNotice(), 'loss notice shows initially for the playback session');
+
+    await act(() => {
+      t.mock.timers.tick(6000);
+      for (const [id, fn] of [...captured]) {captured.delete(id); fn();}
+    });
+    await host.flush();
+    assert.equal(findLossNotice(), undefined, 'loss notice expires after 6 seconds');
+
+    // Opening and closing Playback options must not replay the already-expired session notice.
+    await act(() => {controls.open('options', fence);});
+    await host.flush();
+    assert.equal(findLossNotice(), undefined);
+    await act(() => {controls.closePanel(fence);});
+    await host.flush();
+    assert.equal(findLossNotice(), undefined, 'closing Playback options never replays the expired loss notice');
+
+    // A new playback fence gets its own one-time loss notice.
+    const nextFence = {...fence, generation: fence.generation + 1};
+    notice = {key: JSON.stringify(nextFence), value: noticeValue, shownAt: 0};
+    await host.rerender();
+    assert.equal(findLossNotice()?.props?.notice?.key, JSON.stringify(nextFence), 'a new playback session shows its own loss notice once');
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    await host.unmount(); controls.dispose(); isTV = previousTV;
+  }
 });

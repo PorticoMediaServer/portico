@@ -28,25 +28,22 @@ import {nowNext} from '../../../../../packages/client-core/src/guide/now-next';
 import {playbackUserMessage} from '../../../../../packages/client-core/src/playback-messages';
 import {NativeMiniGuide} from '../live/TVMiniGuide';
 import {PlayerLiveActions as TVLiveActions} from './PlayerLiveActions';
-import type {NativeWatchChromeProps, useWatchChrome} from '../../pages/shared/player/useWatchChrome';
+import {WATCH_LOSS_NOTICE_SECONDS, type NativeWatchChromeProps, type useWatchChrome} from '../../pages/shared/player/useWatchChrome';
 
 export type WatchChromeViewProps = ReturnType<typeof useWatchChrome>;
 
-const NOTICE_SECONDS = 6;
-/** tv-player/phone-player 5 and 13: one quiet line, once per playback, that never
- * takes focus and clears the top row. The plan's own words, not a code. */
-function LossNotice({notice, top, gutter, available}: {notice: NonNullable<NativeWatchChromeProps['notice']>; top: number; gutter: number; available: number}) {
+/** One quiet line, once per playback, that never takes focus and clears the top row.
+ * Session-scoped expiry is owned by `useWatchChrome` so opening and closing side panels never
+ * resets the timer or replays the notice for the same playback fence. */
+function LossNotice({notice, durationMs, top, gutter, available}: {notice: NonNullable<NativeWatchChromeProps['notice']>; durationMs: number; top: number; gutter: number; available: number}) {
   const theme = useTheme(), reduced = useReducedMotion(), line = useSharedValue(1);
-  const [expired, setExpired] = useState<string | undefined>(undefined);
   useEffect(() => {
-    setExpired(undefined);
-    line.value = 1;
-    line.value = withTiming(0, {duration: reduced ? 0 : NOTICE_SECONDS * 1000, easing: Easing.linear});
-    const timer = setTimeout(() => setExpired(notice.key), NOTICE_SECONDS * 1000);
-    return () => {clearTimeout(timer); cancelAnimation(line);};
-  }, [notice.key, line, reduced]);
+    const startFraction = Math.max(0, Math.min(1, durationMs / (WATCH_LOSS_NOTICE_SECONDS * 1000)));
+    line.value = startFraction;
+    line.value = withTiming(0, {duration: reduced ? 0 : Math.max(0, durationMs), easing: Easing.linear});
+    return () => {cancelAnimation(line);};
+  }, [notice.key, durationMs, line, reduced]);
   const drain = useAnimatedStyle(() => ({transform: [{scaleX: Math.max(0, Math.min(1, line.value))}]}));
-  if (expired === notice.key) return null;
   const phone = !theme.isTV;
   const icon = notice.value.icon === 'picture' ? 'i-film' : 'i-audio';
   // playback-info 13: the phone's note is one 44 pt line inside a 28 pt glass
@@ -89,7 +86,7 @@ function SkipIcon({seconds, forward, size, color}: {seconds: number; forward?: b
 }
 
 /** Portico controls over the shell's one retained surface, from what `useWatchChrome` returns. This component owns no video view. */
-export function WatchChromeView({props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, onControlsFocus, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade}: WatchChromeViewProps) {
+export function WatchChromeView({props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, onControlsFocus, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, activeLossNotice, lossNoticeDurationMs, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade}: WatchChromeViewProps) {
   const linear = fence?.kind === 'channel' ? source.playback.linear : undefined;
   const rawLiveEdge = linear ? channelSeconds(linear.media.liveEdgeUs) : undefined;
   const liveTimeSubscribe = playback.subscribeTime ?? playback.subscribe;
@@ -350,7 +347,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           enabled={controlsEnabled} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds}
           skipForwardSeconds={props.skipForwardSeconds}/>}
         prompts={skipOfferNode ? undefined : skipNodes} card={skipOfferNode} onControlsLayout={props.onPictureControlsLayout}/>
-      {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={64} gutter={theme.gutter} available={width}/>}
+      {activeLossNotice && state.panel === undefined && <LossNotice notice={activeLossNotice} durationMs={lossNoticeDurationMs} top={64} gutter={theme.gutter} available={width}/>}
       {stillWatchingNode}
     </Animated.View></GestureDetector>;
   }
@@ -437,7 +434,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     {skipNodes && <View pointerEvents="box-none" style={{position: 'absolute', right: 32, bottom: 180}}>
       <View testID="watch-skip-prompt" style={{flexDirection: 'row', alignItems: 'center', gap: 22}}>{skipNodes}</View>
     </View>}
-    {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={115} gutter={32} available={width}/>}
+    {activeLossNotice && state.panel === undefined && <LossNotice notice={activeLossNotice} durationMs={lossNoticeDurationMs} top={115} gutter={32} available={width}/>}
   </Animated.View></GestureDetector>;
   if (tabletop) return <GestureDetector key="watch-chrome-tabletop" gesture={minimizeSwipe}><Animated.View testID="watch-chrome" collapsable={false} pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted} importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
     <Animated.View collapsable={false} pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
@@ -480,7 +477,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     {skipNodes && <View pointerEvents="box-none" style={{position: 'absolute', left: 22, right: 22, bottom: 52}}>
       <View testID="watch-skip-prompt" style={{flexDirection: 'row', alignItems: 'center', gap: 22}}>{skipNodes}</View>
     </View>}
-    {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={4} gutter={22} available={width}/>}
+    {activeLossNotice && state.panel === undefined && <LossNotice notice={activeLossNotice} durationMs={lossNoticeDurationMs} top={4} gutter={22} available={width}/>}
   </Animated.View></GestureDetector>;
   if (theme.isTV) {
     const group = <FocusRegion id="watch-group" entry="player-group-pill" orientation="horizontal" enabled={controlsEnabled && groupPillPresent}
@@ -585,7 +582,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           {icon('options', 'i-sliders', t('player.opt.menu'), () => panel('options'))}
           {pipOffered && icon('pip', 'i-pip', t('player.pictureInPicture'), () => props.onPictureInPicture!(fence))}
         </>}/>
-      {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={168} gutter={96} available={width}/>}
+      {activeLossNotice && state.panel === undefined && <LossNotice notice={activeLossNotice} durationMs={lossNoticeDurationMs} top={168} gutter={96} available={width}/>}
       {stillWatchingNode}
       {visible && actionsCurrent && liveActions.confirmed && liveConfirmation && !liveOverlayOpen && <View testID="watch-live-confirmation" pointerEvents="none"
         accessibilityRole="alert" accessibilityLiveRegion="polite" style={{position: 'absolute', right: 96, top: 168, maxWidth: width - 192, flexDirection: 'row', alignItems: 'center', gap: 14,
@@ -629,7 +626,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           pill('quality', 'i-quality', t('player.opt.quality'), props.quality),
         ]} onPill={id => {if (controlsCurrent()) panel(id as NativeWatchPanel);}}
         prompts={skipOfferNode ? undefined : skipNodes} card={skipOfferNode} onControlsLayout={props.onPictureControlsLayout}/>
-      {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={64} gutter={54} available={width}/>}
+      {activeLossNotice && state.panel === undefined && <LossNotice notice={activeLossNotice} durationMs={lossNoticeDurationMs} top={64} gutter={54} available={width}/>}
       {stillWatchingNode}
     </Animated.View></GestureDetector>;
   }
@@ -713,7 +710,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
         </View>
       </FocusRegion>
     </Animated.View>
-    {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={64} gutter={54} available={width}/>}
+    {activeLossNotice && state.panel === undefined && <LossNotice notice={activeLossNotice} durationMs={lossNoticeDurationMs} top={64} gutter={54} available={width}/>}
     {stillWatchingNode}
     {skipNodes && <Animated.View pointerEvents="box-none" style={[{position: 'absolute', right: 60,
       bottom: skipNodes === skipPromptNode && !motion.reduce ? 20 : visible ? 110 : 20}, skipNodes === skipPromptNode ? promptMotion.positionStyle : undefined]}>

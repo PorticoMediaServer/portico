@@ -484,7 +484,12 @@ def validate_licences(source_dir: pathlib.Path, repo_root: pathlib.Path) -> dict
     return {'components': len(components), 'texts': len(texts), 'inputs': len(inputs)}
 
 
-def run_metro_bundle_check(source_dir: pathlib.Path, *, max_workers: int = 1) -> dict[str, object]:
+def run_metro_bundle_check(
+    source_dir: pathlib.Path,
+    *,
+    max_workers: int = 1,
+    build: int | None = None,
+) -> dict[str, object]:
     """Verify the production `kepler` JS bundle compiles cleanly via Metro without requiring the Vega SDK."""
     if not (source_dir / 'node_modules' / 'metro').is_dir():
         fail(
@@ -523,6 +528,7 @@ const {createRequire} = require('node:module');
         proc = subprocess.run(
             ['node', '-e', script, str(source_dir.resolve()), str(out_bundle), str(max_workers)],
             cwd=str(source_dir),
+            env=sdk_env(build),
             capture_output=True,
             text=True,
             check=False,
@@ -585,14 +591,16 @@ def verify_source(
         'licences': licence_info,
     }
     if bundle_check:
-        result['bundle'] = run_metro_bundle_check(source_dir, max_workers=max_workers)
+        result['bundle'] = run_metro_bundle_check(source_dir, max_workers=max_workers, build=build)
     return result
 
 
-def sdk_env() -> dict[str, str]:
+def sdk_env(build: int | None = None) -> dict[str, str]:
     env = dict(os.environ)
     if sys.platform == 'darwin':
         env['PATH'] = f"/bin:/usr/bin:{env.get('PATH', '')}"
+    if build is not None and not env.get('PORTICO_BUILD_ID'):
+        env['PORTICO_BUILD_ID'] = str(build)
     return env
 
 
@@ -751,7 +759,7 @@ def build_vpkg(
     pkg_path = source_dir / 'package.json'
     orig_manifest = manifest_path.read_bytes()
     orig_pkg = pkg_path.read_bytes()
-    env = sdk_env()
+    env = sdk_env(build)
 
     try:
         manifest_path.write_text(stamp_manifest_text(orig_manifest.decode('utf-8'), version), encoding='utf-8')

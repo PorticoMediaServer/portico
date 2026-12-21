@@ -210,11 +210,16 @@ function safeError(
   }
 }
 
+declare const __DEV__: boolean | undefined;
+const defaultDiagnosticSink = (line: string): void => {
+  if (typeof __DEV__ === 'undefined' || __DEV__) console.warn(line);
+};
+
 /** Passive, bounded receipts through the console path already installed by
  * index/error-capture (ErrorJournal + the original production native console).
  * A test-only factory argument controls the sink; there is no global/native hook. */
 export function createHomeActionDiagnostics(
-  sink: (line: string) => void = line => console.warn(line),
+  sink: (line: string) => void = defaultDiagnosticSink,
 ) {
   let sequence = 0,
     requestSequence = 0;

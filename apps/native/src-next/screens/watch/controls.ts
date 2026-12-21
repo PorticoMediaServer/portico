@@ -34,6 +34,13 @@ export type NativeWatchControlClock = Readonly<{
   set: (callback: () => void, delay: number) => unknown;
   clear: (handle: unknown) => void;
 }>;
+/** TV Playback options sub-lists that expand inline as sibling accordion sections inside the
+ * same options sheet. Switching directly between two of them replaces the active section instead
+ * of stacking the collapsed sibling onto `panelParents`, so Back never re-opens a dismissed
+ * sibling. Full-pane child panels (`style`, `playback-info`) still push their parent. */
+const TV_ACCORDION_PANELS: ReadonlySet<NativeWatchPanel> = new Set([
+  'subtitles', 'audio', 'quality', 'speed', 'sleep', 'up-next', 'chapters',
+]);
 const clock: NativeWatchControlClock = {now: Date.now, set: (f, ms) => setTimeout(f, ms), clear: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)};
 
 /** Chrome only; the actual playback owner retains its engine, source, queue and lease. */
@@ -227,8 +234,14 @@ export class NativeWatchControls {
     if (!this.current(fence) || !this.context.expanded) return false;
     this.cancel(); this.deadline = 0;
     if (this.isTV) {
-      if (this.state.panel && this.state.panel !== panel) this.panelParents.push({panel: this.state.panel, offset: this.offsets.get(this.state.panel) ?? this.state.panelOffset, target: opener && {...opener}});
-      else if (!this.state.panel) {this.panelParents = []; this.panelOpener = opener && {...opener};}
+      if (this.state.panel && this.state.panel !== panel) {
+        if (TV_ACCORDION_PANELS.has(this.state.panel) && TV_ACCORDION_PANELS.has(panel)) {
+          const top = this.panelParents[this.panelParents.length - 1];
+          if (top?.panel === 'options') top.target = opener && {...opener};
+        } else {
+          this.panelParents.push({panel: this.state.panel, offset: this.offsets.get(this.state.panel) ?? this.state.panelOffset, target: opener && {...opener}});
+        }
+      } else if (!this.state.panel) {this.panelParents = []; this.panelOpener = opener && {...opener};}
     }
     this.publish({panel, panelFocus: undefined, panelReturning: false, panelExitRevision: undefined, returnTarget: undefined, panelOffset: this.offsets.get(panel) ?? 0, visible: this.isTV ? false : !this.context.hiddenByPanel, focus: 'panel'}); return true;
   }
