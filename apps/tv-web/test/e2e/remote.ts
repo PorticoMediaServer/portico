@@ -69,7 +69,26 @@ export function ringShown(page: Page): Promise<boolean> {
   });
 }
 
+/** Whether `text` is drawn fully faded in (effective opacity above 0.9) somewhere inside the focused control. */
+export function focusedTextShown(page: Page, text: string): Promise<boolean> {
+  return page.evaluate(wanted => {
+    const active = document.activeElement;
+    if (!active || active === document.body) return false;
+    const opacity = (element: Element) => {
+      let value = 1;
+      for (let node: Element | null = element; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
+      return value;
+    };
+    return [active, ...Array.from(active.querySelectorAll('*'))].some(element => element.childElementCount === 0 && element.textContent?.trim() === wanted && opacity(element) > 0.9);
+  }, text);
+}
+
+/** The longest fade a key press starts (the design's slow motion, 320 ms, plus its stagger), with room to spare. */
+const SETTLE_MS = 600;
+
+/** Saves the screen once the motion a key press started has settled, so a capture never shows a half-finished fade. */
 export async function screenshot(page: Page, name: string): Promise<string> {
+  await page.waitForTimeout(SETTLE_MS);
   mkdirSync(screenshots, {recursive: true});
   const file = path.join(screenshots, `${name}.png`);
   await page.screenshot({path: file});

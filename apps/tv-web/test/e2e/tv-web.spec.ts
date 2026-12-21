@@ -6,7 +6,7 @@
  * leaves this machine (the hosted sign-in service, artwork sites).
  */
 import {expect, test, type BrowserContext, type CDPSession, type Page} from '@playwright/test';
-import {focus, press, pressCode, ringShown, screenshot} from './remote';
+import {focus, focusedTextShown, press, pressCode, ringShown, screenshot} from './remote';
 
 const origin = process.env.TV_WEB_ORIGIN ?? '';
 const username = process.env.TV_WEB_USERNAME ?? '';
@@ -120,6 +120,8 @@ test('Left opens the rail and Right goes back to the same card', async () => {
   const card = await focus(page);
   await press(page, 'ArrowLeft', /\.?rail\.home$/);
   await expect.poll(() => ringShown(page)).toBe(true);
+  // The open rail fades its labels in after the panel widens: wait for the focused entry's label.
+  await expect.poll(() => focusedTextShown(page, 'Home')).toBe(true);
   await screenshot(page, 'e2e-05-rail');
   expect((await press(page, 'ArrowRight', HOME_CARD)).id).toBe(card.id);
 });
