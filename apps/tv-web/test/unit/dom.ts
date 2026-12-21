@@ -9,7 +9,7 @@ export type Box = Readonly<{left: number; top: number; width: number; height: nu
 
 const GLOBALS = [
   'document', 'Node', 'Element', 'HTMLElement', 'SVGElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLVideoElement',
-  'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'FocusEvent', 'MutationObserver', 'getComputedStyle',
+  'ShadowRoot', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'FocusEvent', 'MutationObserver', 'getComputedStyle',
 ] as const;
 
 /** Installs a fresh document. Answers the window, whose `close` ends it. */

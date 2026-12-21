@@ -12,10 +12,11 @@
  */
 import React, {forwardRef, useCallback, useLayoutEffect, useReducer, useRef, useState} from 'react';
 import {FlatList, Image, ScrollView, Text, View} from 'react-native';
+import StyleSheet from 'react-native-web/dist/exports/StyleSheet';
 import createReactDOMStyle from 'react-native-web/dist/exports/StyleSheet/compiler/createReactDOMStyle';
 import preprocess from 'react-native-web/dist/exports/StyleSheet/preprocess';
 import {animatedStyleState, SCROLL_HANDLER} from './hooks';
-import {AnimatedStyleFollower} from './style-follower';
+import {AnimatedStyleFollower, type StyleSheetResolver} from './style-follower';
 
 type Style = Record<string, unknown>;
 type State = NonNullable<ReturnType<typeof animatedStyleState>>;
@@ -53,11 +54,11 @@ export function createAnimatedComponent<P extends object>(Component: React.Compo
     sharedTransitionTag: _tag, ...props}, ref) {
     const node = useRef<unknown>(null);
     const [, rerender] = useReducer((count: number) => count + 1, 0);
-    const [follower] = useState(() => new AnimatedStyleFollower(() => node.current, toCss, rerender));
+    const [follower] = useState(() => new AnimatedStyleFollower(() => node.current, toCss, rerender, StyleSheet as unknown as StyleSheetResolver));
     const states = collect(style);
     // Every commit: the animated styles in the prop (not the prop's identity, often a new array each
     // render) are followed, and the element is brought back to their present values.
-    useLayoutEffect(() => follower.commit(states, () => flatten(resolve(style))));
+    useLayoutEffect(() => follower.commit(states, () => resolve(style)));
     useLayoutEffect(() => () => follower.stop(), [follower]);
     const attach = useCallback((value: unknown) => {
       node.current = value;

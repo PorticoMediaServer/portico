@@ -6,11 +6,17 @@
  * differs from the value it rendered last time, so after a commit the element can still show a value
  * written since (a fade that ran, then a render whose style is the same as React's previous one).
  * The follower therefore writes every animated style again after each commit. When an animated
- * style leaves the style prop, the properties it wrote are put back to what the rest of the style
- * sets, or cleared, so nothing it wrote outlives it.
+ * style leaves the style prop, the properties it wrote are put back to what react-native-web renders
+ * inline for the rest of the style, or cleared, so nothing it wrote outlives it. A property the rest
+ * of the style sets through `StyleSheet.create` is a class rule, never an inline value: it is
+ * cleared, so the class applies, and goes on applying when the component changes class.
  */
 type Style = Readonly<Record<string, unknown>>;
 type Css = Readonly<Record<string, string | number>>;
+
+/** react-native-web's `StyleSheet` called on a style prop: its class names and its inline style. A
+ * `StyleSheet.create` style is a class rule; only plain style objects are inline. */
+export type StyleSheetResolver = (style: unknown) => readonly [unknown, Css | null | undefined];
 
 /** An animated style (`hooks.ts`): its present value, and a way to hear it change. */
 export type AnimatedState = Readonly<{current: Style; listen(listener: () => void): () => void}>;
@@ -29,17 +35,22 @@ export class AnimatedStyleFollower {
 
   /**
    * `element` is the component's host now; `toCss` turns a React Native style into inline CSS;
-   * `rerender` redraws a component whose host is not an element, which can only follow by rendering.
+   * `rerender` redraws a component whose host is not an element, which can only follow by rendering;
+   * `sheet` is react-native-web's `StyleSheet`, which says what of a style prop is drawn inline.
    */
-  constructor(private readonly element: () => unknown, private readonly toCss: (style: Style) => Css, private readonly rerender: () => void) {}
+  constructor(private readonly element: () => unknown, private readonly toCss: (style: Style) => Css, private readonly rerender: () => void,
+    private readonly sheet: StyleSheetResolver) {}
 
-  /** After a commit: follows `states`, the animated styles now in the style prop, in order. `whole` is the whole style as rendered. */
-  commit(states: readonly AnimatedState[], whole: () => Style): void {
+  /**
+   * After a commit: follows `states`, the animated styles now in the style prop, in order. `style` is
+   * the style prop as rendered, each animated style at its present value.
+   */
+  commit(states: readonly AnimatedState[], style: () => unknown): void {
     const element = this.styled();
     if (!sameStates(states, this.states)) {
       for (const off of this.offs) off();
       const dropped = this.states.filter(state => !states.includes(state));
-      if (element && dropped.length) this.drop(element, dropped, whole());
+      if (element && dropped.length) this.drop(element, dropped, this.sheet(style())[1] ?? {});
       this.states = states;
       this.offs = states.map(state => state.listen(() => {
         const now = this.styled();
@@ -78,9 +89,9 @@ export class AnimatedStyleFollower {
     byState.set(state, now);
   }
 
-  /** Takes back what `dropped` wrote: each property as the rest of the style (`whole`) sets it, else unset. */
-  private drop(element: Styled, dropped: readonly AnimatedState[], whole: Style): void {
-    const byState = this.byState(element), intended = this.toCss(whole);
+  /** Takes back what `dropped` wrote: each property as the rendered inline style (`intended`) sets it, else unset. */
+  private drop(element: Styled, dropped: readonly AnimatedState[], intended: Css): void {
+    const byState = this.byState(element);
     const inline = element.style as unknown as Record<string, string>;
     for (const state of dropped) {
       for (const name of byState.get(state) ?? []) inline[name] = name in intended ? String(intended[name]) : '';
