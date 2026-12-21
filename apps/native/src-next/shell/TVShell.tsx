@@ -89,12 +89,11 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       if (saved) {
         if (saved.regionId === ids.rail) {
           openRailAfterSettleRef.current = false;
-        } else if (openRailAfterSettleRef.current) {
-          const claimed = claimedHomeStartRef.current;
-          const matchesClaim = !!claimed && layersRef.current?.isSettling?.() === true
-            && saved.regionId === claimed.regionId && saved.childId === claimed.childId;
-          if (matchesClaim) claimedHomeStartRef.current = undefined;
-          const isLayerRestore = matchesClaim || layersRef.current?.isSettlingTarget?.(saved) === true;
+        } else if (openRailAfterSettleRef.current && layersRef.current?.isSettling?.() !== true) {
+          // Only cancel once layer focus settlement has finished: during Android TV's 1-frame
+          // deferred restore delay, the platform's own recovery focus can briefly land on the
+          // layer's first control before the owed opener arrives, which must not cancel Back.
+          const isLayerRestore = layersRef.current?.isSettlingTarget?.(saved) === true;
           if (!isLayerRestore) openRailAfterSettleRef.current = false;
         }
       }
@@ -126,7 +125,6 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const railRegion = useRef(ids.rail); railRegion.current = ids.rail;
   const layers = useMemo(() => createTVLayerStack(registry, undefined, undefined, focus => focus.regionId === railRegion.current), [registry]);
   const layersRef = useRef(layers); layersRef.current = layers;
-  const claimedHomeStartRef = useRef<Readonly<{regionId: string; childId: string}> | undefined>(undefined);
   useEffect(() => () => layers.dispose(), [layers]);
   const navigationPort = runtime.navigation;
   const routeLayerKeys = useSyncExternalStore(navigationPort?.subscribe ?? noNavigation, () => tvRouteLayerKeys(navigationPort), () => '[]');
@@ -148,9 +146,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     if (!routes.length && snapshot.contentVisible === false) routes.push('route:current');
     const homeClaim = destination.kind === 'home' ? () => {
       const start = homeStartNowRef.current();
-      if (start.kind !== 'ready') return false;
-      claimedHomeStartRef.current = start.address;
-      return registry.focus(start.address);
+      return start.kind === 'ready' && registry.focus(start.address);
     } : undefined;
     return tvLayerSpecs(routes, snapshot.mediaExpanded === true, tvListeningPresent, () => pageInRouteLayer.current ? routeLayer.current : baseLayer.current, () => routeLayer.current, homeClaim);
   }, [destination.kind, registry, routeLayerKeys, snapshot.contentVisible, snapshot.mediaExpanded, tvListeningPresent]);
@@ -187,9 +183,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     for (const listener of [...homeScrolledListeners.current]) listener();
   }, []);
   const getFocusSnapshot = useMemo(() => {
-    let previous: Readonly<{inRail: boolean; homeStart: boolean; hasLoadingHold: boolean; focusedInContent: boolean}> | undefined;
+    let previous: Readonly<{inRail: boolean; homeStart: boolean; hasLoadingHold: boolean; focusedInContent: boolean; railEnabled: boolean}> | undefined;
     return () => {
-      if (runtime.retirementSignal?.aborted) return previous ??= {inRail: false, homeStart: false, hasLoadingHold: false, focusedInContent: false};
+      if (runtime.retirementSignal?.aborted) return previous ??= {inRail: false, homeStart: false, hasLoadingHold: false, focusedInContent: false, railEnabled: false};
       const focused = registry.capture();
       const inRail = focused?.regionId === ids.rail;
       let homeStart = false;
@@ -206,10 +202,12 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       const hasLoadingHold = registry.hasLoadingHold?.() ?? false;
       const focusedConfig = focused ? registry.config(focused.regionId) : undefined;
       const focusedInContent = !!focused && !inRail && focusedConfig?.loadingHold !== true && focusedConfig?.hold !== true;
+      const railConfig = registry.config(ids.rail);
+      const railEnabled = !!railConfig && railConfig.enabled !== false;
       if (previous && previous.inRail === inRail
         && previous.homeStart === homeStart && previous.hasLoadingHold === hasLoadingHold
-        && previous.focusedInContent === focusedInContent) return previous;
-      return previous = {inRail, homeStart, hasLoadingHold, focusedInContent};
+        && previous.focusedInContent === focusedInContent && previous.railEnabled === railEnabled) return previous;
+      return previous = {inRail, homeStart, hasLoadingHold, focusedInContent, railEnabled};
     };
   }, [accountOpen, chromeHidden, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
   // A page that changed while a TV page `Modal` covered it (a profile switch, a route, or
@@ -243,7 +241,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   }, [getFocusSnapshot, registry]);
   // Exact page focus still updates the rail opener; unrelated host/config changes do not render
   // the entire shell. Menu yield remains reactive to actual start readiness and retained overlays.
-  const {homeStart, hasLoadingHold, focusedInContent} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
+  const {homeStart, hasLoadingHold, focusedInContent, railEnabled} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
   // Guard the left rail synchronously during any TV layer transition (route push or Back restore) and
   // while a pushed route is still loading its primary CTA so UIKit cannot fall back to Search and pop the rail open.
   const onPushedRoute = !!topLayer?.startsWith('route:');
@@ -314,7 +312,6 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       && !nativeScreenChromeHidden();
   }, [runtime]);
   useEffect(() => {
-    if (!layerSettling) claimedHomeStartRef.current = undefined;
     if (openRailAfterSettleRef.current && (!isLiveTopHome() || railExpanded || registry.capture()?.regionId === ids.rail)) {
       openRailAfterSettleRef.current = false;
     }
@@ -327,10 +324,10 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       setSettledLayer(topLayer);
       return;
     }
-    if (!openRailAfterSettleRef.current || railGuarded || layerSettling || topLayer !== 'page' || !railVisible) return;
+    if (!openRailAfterSettleRef.current || railGuarded || layerSettling || topLayer !== 'page' || !railVisible || !railEnabled) return;
     openRailAfterSettleRef.current = false;
     if (registry.focusRegion(ids.rail)) expanded(true);
-  }, [accountOpen, destinationKey, expanded, focusedInContent, ids.rail, isLiveTopHome, layerSettling, onPushedRoute, pageModalOpen, railExpanded, railGuarded, railRouteLoading, railVisible, registry, settledLayer, snapshot.homeObscured, snapshot.mediaExpanded, snapshot.selectionActive, topLayer, tvListeningPresent]);
+  }, [accountOpen, destinationKey, expanded, focusedInContent, ids.rail, isLiveTopHome, layerSettling, onPushedRoute, pageModalOpen, railEnabled, railExpanded, railGuarded, railRouteLoading, railVisible, registry, settledLayer, snapshot.homeObscured, snapshot.mediaExpanded, snapshot.selectionActive, topLayer, tvListeningPresent]);
   useEffect(() => {
     if (!navigationPort) return;
     const original = runtime.retirementSignal;
@@ -363,10 +360,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       const inRail = railHasLiveFocus();
       if (!inRail) {
         if (!isLiveTopHome() || homeBackAction(false) !== 'open-rail') return false;
+        const railConfig = registry.config(ids.rail);
+        const railRegionEnabled = !!railConfig && railConfig.enabled !== false;
         const canFocusRailNow = railVisibleRef.current
           && topLayerRef.current === 'page'
           && !railGuardedRef.current
-          && !(layers.isSettling?.() ?? false);
+          && !(layers.isSettling?.() ?? false)
+          && railRegionEnabled;
         if (canFocusRailNow) {
           openRailAfterSettleRef.current = false;
           if (registry.focusRegion(ids.rail)) {
@@ -375,8 +375,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           }
           return false;
         }
-        // Never allow a first Home Back to fall through to OS exit while the layer stack is settling
-        // or before TVShell commits the return to Home; open the rail once the guard clears.
+        // Never allow a first Home Back to fall through to OS exit while the layer stack is settling,
+        // before TVShell commits the return to Home, or before TVRail's effect re-enables the rail
+        // region; open the rail once the guard clears.
         openRailAfterSettleRef.current = true;
         return true;
       }

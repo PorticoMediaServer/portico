@@ -1071,7 +1071,7 @@ test('TV Home Back ladder invariant across android, kepler, and tvOS including p
             const moved = saved?.regionId !== lastSeenFocus?.regionId || saved?.childId !== lastSeenFocus?.childId;
             lastSeenFocus = saved;
             if (!moved || !saved) return;
-            if (saved.regionId === railAddr.regionId || (model.openRailAfterSettle && !stack.isSettlingTarget(saved))) {
+            if (saved.regionId === railAddr.regionId || (model.openRailAfterSettle && !stack.isSettling() && !stack.isSettlingTarget(saved))) {
               model.openRailAfterSettle = false;
             }
           }),
@@ -1094,7 +1094,9 @@ test('TV Home Back ladder invariant across android, kepler, and tvOS including p
             const inRail = railHasLiveFocus();
             if (!inRail) {
               if (!isLiveTopHome(model) || resolveTVHomeBackAction(os, false) !== 'open-rail') return false;
-              const canFocusRailNow = model.railVisible && model.committedTopLayer === 'page' && !model.railGuarded && !stack.isSettling();
+              const railConfig = registry.config(railAddr.regionId);
+              const railRegionEnabled = !!railConfig && railConfig.enabled !== false;
+              const canFocusRailNow = model.railVisible && model.committedTopLayer === 'page' && !model.railGuarded && !stack.isSettling() && railRegionEnabled;
               if (canFocusRailNow) {
                 model.openRailAfterSettle = false;
                 if (registry.focusRegion(railAddr.regionId)) {
