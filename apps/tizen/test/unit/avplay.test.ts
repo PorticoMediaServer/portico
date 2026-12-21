@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
-import {activeAvPlayPlayer, AvPlayPlayer, avplayRect, createTizenPlayer, showSubtitles, TizenPlayerError, tracksFrom, type TizenPlayer, type TizenPlayerEvent} from '../../src/avplay.ts';
+import {activeAvPlayPlayer, AvPlayPlayer, avplayRect, createTizenPlayer, mediaAddressProblem, showSubtitles, TizenPlayerError, tracksFrom, type AvPlayPage, type TizenPlayer, type TizenPlayerEvent} from '../../src/avplay.ts';
 import {FakeAvPlay, manualTimers, settle} from './fake-avplay.ts';
 
 const URL = 'http://192.168.1.20:32400/v1/streams/abc/master.m3u8';
@@ -274,17 +274,27 @@ test('firmware without restore opens the media again at the kept position', asyn
   assert.deepEqual(errors(), []);
 });
 
-test('nothing is suspended before the media is prepared', async () => {
+test('hidden while opening: prepared, then suspended at once, and it plays only once shown', async () => {
   const fake = new FakeAvPlay({answers: 'manual'});
-  const {player: avplay} = player(fake);
+  const {player: avplay, events, errors} = player(fake);
   const opened = avplay.open(URL);
   await settle();
   avplay.suspend();
-  assert.equal(fake.calls.includes('suspend'), false);
+  assert.equal(fake.calls.includes('suspend'), false, 'AVPlay takes no call while it prepares');
   assert.equal(avplay.state(), 'opening');
+  avplay.play();
   fake.answer();
   await opened;
-  assert.equal(avplay.state(), 'ready');
+  await settle();
+  assert.equal(avplay.state(), 'suspended');
+  assert.ok(fake.calls.includes('suspend'));
+  assert.equal(fake.calls.includes('play'), false, 'nothing plays while hidden');
+  await avplay.restore();
+  assert.equal(fake.state, 'PLAYING');
+  assert.equal(avplay.state(), 'playing');
+  assert.deepEqual(events.filter(event => event.type === 'state').map(event => event.type === 'state' && event.state), ['opening', 'ready', 'suspended', 'playing']);
+  assert.deepEqual(fake.busyViolations, []);
+  assert.deepEqual(errors(), []);
 });
 
 test('a stream the set cannot open fails the open, releases the decoder and says why once', async () => {
@@ -295,8 +305,26 @@ test('a stream the set cannot open fails the open, releases the decoder and says
   assert.equal(fake.state, 'NONE');
   assert.deepEqual(errors(), [{type: 'error', code: 'PLAYER_ERROR_NOT_SUPPORTED_FILE', fatal: true}]);
 
-  const bad = new AvPlayPlayer(new FakeAvPlay(), {viewport: fullHd});
-  await assert.rejects(bad.open('file:///etc/passwd'), (error: unknown) => error instanceof TizenPlayerError && error.code === 'InvalidValuesError');
+});
+
+test('only http and https media are opened: nothing else reaches AVPlay, and the session playing goes on', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  for (const url of ['file:///opt/usr/home/owner/content/film.mkv', 'javascript:alert(1)', 'ftp://192.168.1.20/film.mkv', 'master.m3u8', 'http://', 'data:video/mp4;base64,AAAA']) {
+    await assert.rejects(avplay.open(url), (error: unknown) => error instanceof TizenPlayerError && error.code === 'PLAYER_ERROR_INVALID_URI', url);
+  }
+  assert.deepEqual(fake.calls, []);
+  assert.equal(avplay.state(), 'closed');
+  assert.equal(mediaAddressProblem('https://203.0.113.7:32400/v1/media/grant/film.mkv'), undefined);
+  assert.equal(mediaAddressProblem('file:///etc/hosts'), 'file: addresses are not played');
+
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  await assert.rejects(avplay.open('file:///etc/hosts'));
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.url, URL);
+  assert.deepEqual(errors(), []);
 });
 
 test('an error during playback ends it, reported once', async () => {
@@ -420,4 +448,396 @@ test('the player for the page: AVPlay when the set has it, else the <video> play
   const elsewhere = await createTizenPlayer({avplay: null, container, fallback: inside => { given = inside; return stand; }});
   assert.equal(elsewhere, stand);
   assert.equal(given, container);
+});
+
+/** A page with a body, enough for AVPlay's `<object>`: what is in the body, in order. */
+function fakePage(visibilityState: 'visible' | 'hidden' = 'visible') {
+  class Element {
+    readonly attributes: Record<string, string> = {};
+    readonly style: Record<string, string> = {};
+    constructor(readonly tag: string) {}
+    get isConnected(): boolean { return children.includes(this); }
+    setAttribute(name: string, value: string): void { this.attributes[name] = value; }
+    remove(): void { const at = children.indexOf(this); if (at >= 0) children.splice(at, 1); }
+  }
+  const children: Element[] = [new Element('div')];
+  const body = {
+    get firstChild() { return children[0] ?? null; },
+    insertBefore(node: Element, before: Element | null) {
+      const at = before ? children.indexOf(before) : -1;
+      children.splice(at < 0 ? children.length : at, 0, node);
+      return node;
+    },
+  };
+  const page = {createElement: (tag: string) => new Element(tag), body, visibilityState} as unknown as AvPlayPage;
+  return {page, children};
+}
+
+test('AVPlay\'s picture shows through one <object type="application/avplayer"> beneath the page, there while a session is open', async () => {
+  const {page, children} = fakePage();
+  const fake = new FakeAvPlay();
+  const first = new AvPlayPlayer(fake, {viewport: fullHd, page: () => page});
+  await first.open(URL, {rect: {x: 960, y: 540, width: 960, height: 540}});
+  assert.equal(children.length, 2);
+  const object = children[0]!;
+  assert.equal(object.tag, 'object', 'first in the body, so the page draws over it');
+  assert.equal(object.attributes.type, 'application/avplayer');
+  assert.match(object.style.cssText!, /pointer-events:none/);
+  assert.match(object.style.cssText!, /z-index:-1/);
+  assert.deepEqual([object.style.left, object.style.top, object.style.width, object.style.height], ['960px', '540px', '960px', '540px'], 'where the picture is');
+  first.setDisplayRect({x: 0, y: 0, width: 1920, height: 1080});
+  await settle();
+  assert.deepEqual([object.style.left, object.style.width], ['0px', '1920px']);
+
+  const second = new AvPlayPlayer(fake, {viewport: fullHd, page: () => page});
+  await second.open(URL);
+  assert.equal(children.filter(child => child.tag === 'object').length, 1, 'one per page');
+  assert.deepEqual([children[0]!.style.left, children[0]!.style.width, children[0]!.style.height], ['0', '100%', '100%'], 'the whole page with no area given');
+  second.close();
+  assert.deepEqual(children.map(child => child.tag), ['div'], 'gone with the session');
+});
+
+test('hidden while a seek is under way: the seek is given up, the decoder closed without a call AVPlay would refuse, and it comes back at the target', async () => {
+  const fake = new FakeAvPlay({answers: 'manual'});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  avplay.play();
+  await settle();
+  const seek = avplay.seekTo(40_000);
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.target), [40_000]);
+
+  avplay.suspend();
+  assert.equal(await seek, true, 'the target is kept for when the app is shown');
+  assert.equal(avplay.state(), 'suspended');
+  assert.equal(avplay.currentTimeMs(), 40_000);
+  assert.equal(fake.calls.includes('suspend'), false, 'no suspend while AVPlay is seeking');
+  assert.equal(fake.state, 'NONE', 'the decoder was let go by closing');
+
+  const back = avplay.restore();
+  await settle();
+  fake.answer();
+  await settle();
+  fake.answer();
+  await back;
+  assert.equal(fake.position, 40_000);
+  assert.equal(fake.state, 'PLAYING');
+  assert.equal(avplay.state(), 'playing');
+  assert.deepEqual(fake.busyViolations, []);
+  assert.deepEqual(errors(), []);
+});
+
+test('AVPlay refusing suspend: the decoder is closed instead, and the media opened again when shown', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  fake.advance(12_000);
+  fake.refuse.add('suspend');
+  avplay.suspend();
+  assert.equal(avplay.state(), 'suspended');
+  assert.equal(fake.state, 'NONE');
+  fake.calls.splice(0);
+  await avplay.restore();
+  assert.deepEqual(fake.calls, ['stop', 'close', 'open', 'setListener', 'setDisplayMethod', 'setDisplayRect', 'prepareAsync', 'seekTo', 'play']);
+  assert.equal(fake.position, 12_000);
+  assert.equal(avplay.state(), 'playing');
+  assert.deepEqual(errors(), []);
+});
+
+test('a seek the set never answers is given up after its timeout, and later commands go on', async () => {
+  const fake = new FakeAvPlay({answers: 'manual'});
+  const timers = manualTimers();
+  const {player: avplay, errors} = player(fake, {timers, seekTimeoutMs: 20_000});
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  avplay.play();
+  await settle();
+  const seek = avplay.seekTo(30_000);
+  await settle();
+  timers.advance(19_999);
+  await settle();
+  assert.equal(avplay.currentTimeMs(), 30_000);
+  timers.advance(1);
+  assert.equal(await seek, false);
+  await settle();
+  assert.deepEqual(errors(), [{type: 'error', code: 'PLAYER_ERROR_SEEK_TIMEOUT', fatal: false}]);
+  assert.equal(avplay.currentTimeMs(), 0, 'the picture is where AVPlay says, not at the target given up');
+  fake.pending.splice(0);
+  avplay.pause();
+  await settle();
+  assert.equal(fake.state, 'PAUSED');
+  assert.equal(avplay.state(), 'paused');
+});
+
+test('a playback error during a seek settles it, and nothing queued waits on the failed session', async () => {
+  const fake = new FakeAvPlay({answers: 'manual'});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  avplay.play();
+  await settle();
+  const seek = avplay.seekTo(30_000);
+  const queued = avplay.restore();
+  await settle();
+  fake.failWith('PLAYER_ERROR_CONNECTION_FAILED');
+  assert.equal(await seek, false);
+  await queued;
+  assert.equal(avplay.state(), 'error');
+  assert.deepEqual(errors(), [{type: 'error', code: 'PLAYER_ERROR_CONNECTION_FAILED', fatal: true}]);
+
+  const failing = new FakeAvPlay({answers: 'manual'});
+  const {player: again} = player(failing);
+  const opening = again.open(URL);
+  await settle();
+  failing.failWith('PLAYER_ERROR_NOT_SUPPORTED_FILE');
+  await assert.rejects(opening, (error: unknown) => error instanceof TizenPlayerError && error.code === 'PLAYER_ERROR_NOT_SUPPORTED_FILE', 'an error while preparing ends the open with its own code');
+});
+
+test('hidden, shown and hidden again before the restore ran: it stays suspended, and plays once shown for good', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  avplay.suspend();
+  const first = avplay.restore();
+  avplay.suspend();
+  await first;
+  assert.equal(avplay.state(), 'suspended');
+  assert.equal(fake.calls.includes('restore'), false);
+  assert.equal(fake.calls.filter(call => call === 'suspend').length, 1);
+  await avplay.restore();
+  assert.equal(fake.state, 'PLAYING');
+  assert.equal(avplay.state(), 'playing');
+  assert.deepEqual(errors(), []);
+});
+
+test('hidden again while the media is opened again: the open is given up, the decoder let go, and it stays suspended', async () => {
+  const fake = new FakeAvPlay({answers: 'manual', restoreSupported: false});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  avplay.play();
+  await settle();
+  fake.advance(8_000);
+  avplay.suspend();
+  const back = avplay.restore();
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.kind), ['prepare']);
+  avplay.suspend();
+  await back;
+  assert.equal(avplay.state(), 'suspended');
+  assert.equal(fake.state, 'NONE');
+  assert.equal(fake.calls.filter(call => call === 'play').length, 1, 'nothing played while hidden');
+
+  const shown = avplay.restore();
+  await settle();
+  fake.answer();
+  await settle();
+  fake.answer();
+  await shown;
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.position, 8_000);
+  assert.deepEqual(fake.busyViolations, []);
+  assert.deepEqual(errors(), []);
+});
+
+test('a session only prepared comes back ready, where tracks wait for play, not paused', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.suspend();
+  avplay.selectTrack('text', 3);
+  await avplay.restore();
+  assert.equal(fake.state, 'READY');
+  assert.equal(avplay.state(), 'ready');
+  avplay.selectTrack('audio', 2);
+  await settle();
+  assert.deepEqual(fake.selected, {AUDIO: 1, TEXT: -1}, 'no switch AVPlay would refuse in READY');
+  avplay.play();
+  await settle();
+  assert.deepEqual(fake.selected, {AUDIO: 2, TEXT: 3});
+  assert.deepEqual(errors(), []);
+});
+
+test('coming back, the state is AVPlay\'s: a refused pause stays playing, and nothing to play fails the session', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  avplay.suspend();
+  avplay.pause();
+  fake.refuse.add('pause');
+  await avplay.restore();
+  assert.equal(fake.state, 'PLAYING');
+  assert.equal(avplay.state(), 'playing', 'AVPlay is still playing, so the player says so');
+  assert.deepEqual(errors(), [{type: 'error', code: 'InvalidStateError', fatal: false}]);
+  fake.refuse.clear();
+
+  avplay.suspend();
+  fake.suspended!.state = 'IDLE';
+  await avplay.restore();
+  assert.equal(avplay.state(), 'error');
+  assert.equal(fake.state, 'NONE');
+  assert.deepEqual(errors().slice(1), [
+    {type: 'error', code: 'InvalidStateError', fatal: false},
+    {type: 'error', code: 'PLAYER_ERROR_RESTORE_FAILED', fatal: true},
+  ]);
+});
+
+test('stopped while hidden: the decoder is let go, showing the app brings nothing back, and play opens it again', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  fake.advance(20_000);
+  avplay.suspend();
+  avplay.stop();
+  assert.equal(avplay.state(), 'stopped');
+  assert.equal(fake.state, 'NONE');
+  await avplay.restore();
+  assert.equal(avplay.state(), 'stopped');
+  assert.equal(fake.calls.includes('restore'), false);
+  avplay.play();
+  await settle();
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.state, 'PLAYING');
+  assert.equal(fake.position, 0);
+  assert.deepEqual(errors(), []);
+});
+
+test('play asked for while hidden after a stop prepares nothing until the app is shown', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  avplay.stop();
+  await settle();
+  avplay.suspend();
+  assert.equal(avplay.state(), 'stopped');
+  avplay.play();
+  await settle();
+  assert.equal(avplay.state(), 'suspended');
+  assert.equal(fake.calls.filter(call => call === 'prepareAsync').length, 1);
+  await avplay.restore();
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.state, 'PLAYING');
+  assert.deepEqual(errors(), []);
+});
+
+test('opened while the page is hidden: prepared, then suspended', async () => {
+  const {page} = fakePage('hidden');
+  const fake = new FakeAvPlay();
+  const avplay = new AvPlayPlayer(fake, {viewport: fullHd, page: () => page});
+  await avplay.open(URL);
+  assert.equal(avplay.state(), 'suspended');
+  assert.ok(fake.calls.includes('suspend'));
+  avplay.play();
+  await avplay.restore();
+  assert.equal(avplay.state(), 'playing');
+});
+
+test('subtitles turned off before playback stay off when a subtitle track is chosen', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.setSubtitlesVisible(false);
+  avplay.selectTrack('text', 3);
+  avplay.play();
+  await settle();
+  assert.equal(fake.selected.TEXT, 3);
+  assert.equal(fake.silentSubtitle, true, 'still off');
+  avplay.setSubtitlesVisible(true);
+  await settle();
+  assert.equal(fake.silentSubtitle, false);
+  assert.deepEqual(errors(), []);
+});
+
+test('the subtitle line is cleared on a seek, when hidden, at the end and on an error', async () => {
+  const fake = new FakeAvPlay({durationMs: 60_000});
+  const timers = manualTimers();
+  const {player: avplay} = player(fake);
+  const line = {textContent: ''} as HTMLElement;
+  const stop = showSubtitles(avplay, line, timers);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  fake.subtitle('One.', 5_000);
+  assert.equal(line.textContent, 'One.');
+  await avplay.seekTo(10_000);
+  assert.equal(line.textContent, '');
+  fake.subtitle('Two.', 5_000);
+  avplay.suspend();
+  assert.equal(line.textContent, '');
+  await avplay.restore();
+  fake.subtitle('Three.', 5_000);
+  fake.advance(60_000);
+  assert.equal(avplay.state(), 'ended');
+  assert.equal(line.textContent, '');
+  await avplay.seekTo(1_000);
+  avplay.play();
+  await settle();
+  fake.subtitle('Four.', 5_000);
+  fake.failWith('PLAYER_ERROR_CONNECTION_FAILED');
+  assert.equal(line.textContent, '');
+  assert.equal(timers.pending, 0);
+  stop();
+});
+
+test('a session closed mid-seek leaves the next session\'s seek target alone', async () => {
+  const fake = new FakeAvPlay({answers: 'manual'});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  const old = avplay.seekTo(10_000);
+  await settle();
+  avplay.close();
+  assert.equal(await old, false);
+
+  const reopened = avplay.open(URL, {startMs: 20_000});
+  const next = avplay.seekTo(30_000);
+  await settle();
+  assert.equal(avplay.currentTimeMs(), 30_000);
+  fake.answer();
+  await reopened;
+  assert.equal(avplay.currentTimeMs(), 30_000, 'the newest target, not the start position');
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.target), [30_000], 'the start position is not sought: a newer target replaced it');
+  fake.answer();
+  assert.equal(await next, true);
+  assert.equal(fake.position, 30_000);
+  assert.equal(avplay.currentTimeMs(), 30_000);
+  assert.deepEqual(fake.calls.filter(call => call === 'seekTo').length, 2);
+  assert.deepEqual(errors(), []);
+});
+
+test('tracks chosen in a session are chosen again when the media is opened again after hiding', async () => {
+  const fake = new FakeAvPlay({restoreSupported: false});
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  avplay.selectTrack('audio', 2);
+  await settle();
+  avplay.suspend();
+  await avplay.restore();
+  assert.equal(fake.calls.filter(call => call === 'open').length, 2, 'opened again by hand');
+  assert.equal(fake.calls.filter(call => call === 'setSelectTrack').length, 2);
+  assert.equal(fake.selected.AUDIO, 2);
+  assert.deepEqual(errors(), []);
 });

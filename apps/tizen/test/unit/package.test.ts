@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {configProblems, crc32, entryNameProblem, packageProblems, pageReferences, parseXml, PRELAUNCH_KEY, readZip, REQUIRED_PRIVILEGES, WEBAPIS_SCRIPT, withWebapis, writeZip} from '../../scripts/wgt.mjs';
+import {configProblems, crc32, DEBUG_HOOK, entryNameProblem, packageProblems, pageReferences, parseXml, PRELAUNCH_KEY, readZip, REQUIRED_PRIVILEGES, WEBAPIS_SCRIPT, withWebapis, writeZip} from '../../scripts/wgt.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const config = readFileSync(path.join(app, 'config.xml'), 'utf8');
@@ -151,6 +151,32 @@ test('a package is checked whole: configuration, start page, its files, source m
   assert.deepEqual(packageProblems(Buffer.from('nope')).problems, ['Not a ZIP archive: no end of central directory.']);
 });
 
+test('a release package never carries the debugging hook, and a debugging package always does', () => {
+  const hooked = {'assets/index-abc.js': `globalThis.${DEBUG_HOOK}=Object.freeze({create:a});`};
+  assert.deepEqual(packageProblems(writeZip(files()), {version}).problems, []);
+  assert.deepEqual(packageProblems(writeZip(files(hooked)), {version}).problems,
+    [`a script carries the debugging hook (${DEBUG_HOOK}): package a release build (npm run build), or a debugging package with --debug`]);
+  assert.deepEqual(packageProblems(writeZip(files(hooked)), {version, debug: true}).problems, []);
+  assert.deepEqual(packageProblems(writeZip(files()), {version, debug: true}).problems,
+    [`no script carries the debugging hook (${DEBUG_HOOK}): this is not a debugging build (npm run build:debug)`]);
+  assert.deepEqual(packageProblems(writeZip(files({'assets/notes.txt': DEBUG_HOOK})), {version}).problems, [], 'only scripts count');
+});
+
+const packageScript = (...args: string[]) => spawnSync(process.execPath, [path.join(app, 'scripts/package-wgt.mjs'), ...args], {encoding: 'utf8'});
+
+test('the packaging script refuses a command line it cannot follow, before doing anything', () => {
+  for (const args of [['--check'], ['--out'], ['--dist'], ['--check', '--debug'], ['--bogus'], ['Portico.wgt']]) {
+    const run = packageScript(...args);
+    assert.equal(run.status, 2, args.join(' '));
+    assert.match(run.stderr, /usage: package-wgt\.mjs/, args.join(' '));
+    assert.equal(run.stdout, '');
+  }
+  assert.match(packageScript('--check').stderr, /--check needs a path/);
+  const unreadable = packageScript('--check', path.join(tmpdir(), 'portico-no-such-package.wgt'));
+  assert.equal(unreadable.status, 2);
+  assert.match(unreadable.stderr, /cannot read/);
+});
+
 test('npm run package turns a build into a checked .wgt and its unpacked files', () => {
   const scratch = mkdtempSync(path.join(tmpdir(), 'portico-package-'));
   try {
@@ -161,7 +187,7 @@ test('npm run package turns a build into a checked .wgt and its unpacked files',
     writeFileSync(path.join(dist, 'assets/index-abc.js.map'), '{}');
     writeFileSync(path.join(dist, 'assets/index-abc.css'), 'body{}');
     const out = path.join(scratch, 'out/Portico.wgt');
-    const run = (...args: string[]) => spawnSync(process.execPath, [path.join(app, 'scripts/package-wgt.mjs'), ...args], {encoding: 'utf8'});
+    const run = packageScript;
 
     const made = run('--dist', dist, '--out', out);
     assert.equal(made.status, 0, made.stderr);
@@ -181,6 +207,19 @@ test('npm run package turns a build into a checked .wgt and its unpacked files',
     const missing = run('--dist', path.join(scratch, 'nothing'), '--out', out);
     assert.equal(missing.status, 2);
     assert.match(missing.stderr, /run `npm run build` first/);
+
+    // The debugging build packages only as one, and a release build never as one.
+    writeFileSync(path.join(dist, 'assets/index-abc.js'), `globalThis.${DEBUG_HOOK}={};`);
+    const release = run('--dist', dist, '--out', out);
+    assert.equal(release.status, 1);
+    assert.match(release.stderr, /carries the debugging hook/);
+    const debugOut = path.join(scratch, 'debug/Portico.wgt');
+    const debug = run('--debug', '--dist', dist, '--out', debugOut);
+    assert.equal(debug.status, 0, debug.stderr);
+    assert.match(debug.stdout, /debugging build/);
+    assert.equal(run('--check', debugOut, '--debug').status, 0);
+    assert.equal(run('--check', debugOut).status, 1, 'a debugging package is not a release one');
+    assert.ok(readFileSync(path.join(scratch, 'debug/wgt/assets/index-abc.js'), 'utf8').includes(DEBUG_HOOK));
   } finally {
     rmSync(scratch, {recursive: true, force: true});
   }

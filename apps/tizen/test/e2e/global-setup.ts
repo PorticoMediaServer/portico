@@ -1,7 +1,8 @@
 /**
- * What the browser tests run against: the packaged app's files (`build/wgt`, packaged first when
- * absent), a real Portico server on a seeded data folder, and one local address that serves both,
- * as a television app sees its server. The shared core's helpers start the server and the address
+ * What the browser tests run against: the packaged debugging build's files (`build/debug/wgt`,
+ * built and packaged first when absent), whose `globalThis.porticoPlayer` lets the tests drive the
+ * Tizen player directly (the release build has no such hook); a real Portico server on a seeded
+ * data folder; and one local address that serves both, as a television app sees its server. The shared core's helpers start the server and the address
  * (`apps/tv-web/test/e2e`); the address and the owner's sign-in reach the tests through the
  * environment, and the returned function stops everything and removes its files.
  *
@@ -29,10 +30,10 @@ function serverTools(scratch: string): {serverBin: string; seedBin: string} {
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
-  const packaged = path.join(app, 'build/wgt');
+  const packaged = path.join(app, 'build/debug/wgt');
   if (!existsSync(path.join(packaged, 'index.html'))) {
-    if (!existsSync(path.join(app, 'dist/index.html'))) execFileSync('npm', ['run', 'build'], {cwd: app, stdio: 'inherit'});
-    execFileSync('npm', ['run', 'package'], {cwd: app, stdio: 'inherit'});
+    if (!existsSync(path.join(app, 'debug/dist/index.html'))) execFileSync('npm', ['run', 'build:debug'], {cwd: app, stdio: 'inherit'});
+    execFileSync('npm', ['run', 'package:debug'], {cwd: app, stdio: 'inherit'});
   }
   const scratch = path.resolve(process.env.TIZEN_SCRATCH ?? path.join(app, 'test/.scratch'));
   const portico = await startPorticoServer({...serverTools(scratch), scratch, log: console.log});

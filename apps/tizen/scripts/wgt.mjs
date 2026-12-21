@@ -347,7 +347,19 @@ export function withWebapis(html) {
  * What is wrong with a `.wgt` package (an empty list when nothing is), and what it holds. Signed
  * packages (Samsung's tools add the signature files) and unsigned ones are both accepted.
  */
-export function packageProblems(archive, {version} = {}) {
+/**
+ * What only the debugging build carries (`debug/src/platform.ts`): the global that opens titles in
+ * AVPlay directly. A release package must not have it; a debugging package must.
+ */
+export const DEBUG_HOOK = 'porticoPlayer';
+
+/** Whether any script in the package carries the debugging hook. */
+export function hasDebugHook(files) {
+  for (const [name, data] of files) if (/\.m?js$/.test(name) && data.includes(DEBUG_HOOK)) return true;
+  return false;
+}
+
+export function packageProblems(archive, {version, debug = false} = {}) {
   let entries;
   try { entries = readZip(archive); } catch (error) { return {problems: [error.message], files: new Map(), signed: false}; }
   const problems = [];
@@ -373,6 +385,9 @@ export function packageProblems(archive, {version} = {}) {
     }
   }
   for (const name of files.keys()) if (name.endsWith('.map')) problems.push(`${name}: source maps stay out of the package`);
+  const hooked = hasDebugHook(files);
+  if (hooked && !debug) problems.push(`a script carries the debugging hook (${DEBUG_HOOK}): package a release build (npm run build), or a debugging package with --debug`);
+  if (!hooked && debug) problems.push(`no script carries the debugging hook (${DEBUG_HOOK}): this is not a debugging build (npm run build:debug)`);
   const signatures = SIGNATURES.filter(name => files.has(name));
   if (signatures.length === 1) problems.push(`only ${signatures[0]} is present: a signed package has both signatures`);
   return {problems, files, signed: signatures.length === SIGNATURES.length};

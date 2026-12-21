@@ -63,7 +63,7 @@ test.afterEach(() => {
 });
 
 test('starts on sign-in: keys registered with the set, its facts read, a visible focus ring', async () => {
-  await page.goto(origin + '/?debugplayer');
+  await page.goto(origin + '/');
   await expect.poll(async () => (await focus(page)).id, {timeout: 30_000}).toMatch(/^portico\.focus\.tv\.auth\./);
   await expect.poll(() => ringShown(page)).toBe(true);
   const calls = await setCalls(page);

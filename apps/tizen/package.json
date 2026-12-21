@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "node ../tv-web/scripts/build-platform.mjs .",
+    "build:debug": "node ../tv-web/scripts/build-platform.mjs debug",
     "package": "node scripts/package-wgt.mjs",
+    "package:debug": "node scripts/package-wgt.mjs --debug",
     "test": "node --experimental-transform-types --import ../tv-web/test/register.mjs --test test/unit/*.test.ts",
     "typecheck": "tsc --noEmit",
     "test:browser": "playwright test --config test/playwright.config.ts"

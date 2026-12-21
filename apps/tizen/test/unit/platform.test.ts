@@ -7,6 +7,7 @@ import {tvWebCapabilityDocument} from '../../../tv-web/src/media/capability.ts';
 import {capabilityDocumentProblem} from '../../../../packages/client-core/src/client-profile.ts';
 import {enUS} from '../../../../packages/i18n/src/catalog/en-US.ts';
 import tizen, {exitTizenApp, subscribeVisibility} from '../../src/platform.ts';
+import debugBuild, {debugPlayer} from '../../debug/src/platform.ts';
 import {IME_CANCEL, IME_DONE, installPlatformKeys, REGISTERED_KEYS, registerRemoteKeys, TIZEN_KEY_CODES} from '../../src/keys.ts';
 import {readDeviceInfo, tizenCapabilityProfile, tizenVersion} from '../../src/device.ts';
 import {activeAvPlayPlayer, AvPlayPlayer} from '../../src/avplay.ts';
@@ -105,6 +106,30 @@ test('start registers the keys with the set and never fails without it', () => {
   assert.deepEqual(device.asked, [[...REGISTERED_KEYS]]);
   stub('tizen', undefined);
   assert.doesNotThrow(() => tizen.start?.());
+});
+
+test('the release adapter exposes nothing for debugging, whatever the address says', () => {
+  stub('tizen', {tvinputdevice: keyDevice().device});
+  stub('window', new EventTarget());
+  stub('location', {search: '?debugplayer'});
+  stub('porticoPlayer', undefined);
+  tizen.start?.();
+  assert.equal(host.porticoPlayer, undefined);
+});
+
+test('the debugging build is the release adapter plus the player hook', () => {
+  assert.equal(adapterProblem(debugBuild), undefined);
+  assert.equal(debugBuild.platformId, 'tizen');
+  assert.equal(debugBuild.keymap, tizen.keymap);
+  assert.equal(debugBuild.exitApp, tizen.exitApp);
+  const device = keyDevice();
+  stub('tizen', {tvinputdevice: device.device});
+  stub('window', new EventTarget());
+  stub('porticoPlayer', undefined);
+  debugBuild.start?.();
+  assert.equal(host.porticoPlayer, debugPlayer);
+  assert.deepEqual(Object.keys(debugPlayer).sort(), ['active', 'create', 'device', 'subtitles']);
+  assert.deepEqual(device.asked, [[...REGISTERED_KEYS]], 'the release start still runs');
 });
 
 test('Exit closes the app; the keyboard\'s Done and Cancel end typing and are let through', () => {
@@ -247,6 +272,7 @@ test('the declared document is Samsung\'s AVPlay table, held to the panel and it
   assert.equal(hevc?.maxWidth, 3840);
   assert.deepEqual(hevc?.dynamicRanges, ['sdr', 'hdr10', 'hdr10plus', 'hlg']);
   assert.deepEqual(uhdHdr.engines.native.video?.find(codec => codec.codec === 'h264')?.dynamicRanges, ['sdr'], '8-bit H.264 stays SDR');
+  assert.deepEqual(uhdHdr.engines.native.video?.find(codec => codec.codec === 'vp9')?.dynamicRanges, ['sdr', 'hdr10', 'hlg'], 'VP9 carries no HDR10+ metadata');
   assert.deepEqual(uhdHdr.display, {width: 3840, height: 2160, dynamicRanges: ['sdr', 'hdr10', 'hdr10plus', 'hlg']});
   assert.ok(uhdHdr.engines.native.audioPassthrough?.some(format => format.codec === 'eac3'));
 

@@ -65,10 +65,13 @@ export function readDeviceInfo(sources: DeviceSources = pageSources()): TvWebDev
   };
 }
 
+/** The codecs that carry HDR10+ metadata (as SEI or OBU messages); VP9 has no place for it. */
+const HDR10_PLUS_CODECS: ReadonlySet<string> = new Set(['hevc', 'av1']);
+
 /**
  * The declared document for this set: Samsung's AVPlay table (`tizenDeclaredProfile`), held to the
  * panel's size and given the panel's HDR modes. HDR10+ is Samsung's own HDR format, shown by every
- * Samsung HDR set this app runs on.
+ * Samsung HDR set this app runs on, for the codecs that can carry it.
  */
 export function tizenCapabilityProfile(info: TvWebDeviceInfo): CapabilityDocument {
   const document = tizenDeclaredProfile({
@@ -84,7 +87,7 @@ export function tizenCapabilityProfile(info: TvWebDeviceInfo): CapabilityDocumen
       if (codec.maxWidth && codec.maxWidth > width) codec.maxWidth = width;
       if (codec.maxHeight && codec.maxHeight > height) codec.maxHeight = height;
     }
-    if (ranges.length > 1 && codec.bitDepths?.includes(10)) codec.dynamicRanges = [...ranges];
+    if (ranges.length > 1 && codec.bitDepths?.includes(10)) codec.dynamicRanges = ranges.filter(range => range !== 'hdr10plus' || HDR10_PLUS_CODECS.has(codec.codec));
   }
   document.display = {...(width ? {width} : {}), ...(height ? {height} : {}), dynamicRanges: hdr ? ranges : ['sdr']};
   return document;
