@@ -1,0 +1,15 @@
+{
+  "id": "tv.getportico.webos",
+  "version": "0.1.0",
+  "vendor": "Portico",
+  "type": "web",
+  "main": "index.html",
+  "title": "Portico",
+  "icon": "icons/icon.png",
+  "largeIcon": "icons/largeIcon.png",
+  "splashBackground": "icons/splash.png",
+  "iconColor": "#0b1620",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true
+}
