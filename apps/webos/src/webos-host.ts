@@ -35,7 +35,7 @@ export type WebOsFacts = Readonly<{
   modelName?: string;
   /** The webOS TV platform version, "6.3.0". */
   sdkVersion?: string;
-  /** The firmware version. */
+  /** The webOS version as `webOSTV.js` names it, used when `sdkVersion` is absent. */
   version?: string;
   /** The video plane's size in pixels. */
   screenWidth?: number;
@@ -127,7 +127,14 @@ export function runtimeFacts(host: WebOsHost): WebOsFacts {
   try {
     const raw: unknown = JSON.parse(host.PalmSystem?.deviceInfo ?? '');
     if (!isRecord(raw)) return {};
-    return {modelName: text(raw.modelName), sdkVersion: text(raw.platformVersion), screenWidth: count(raw.screenWidth), screenHeight: count(raw.screenHeight)};
+    return {
+      modelName: text(raw.modelName),
+      // The runtime names the platform version `platformVersion`; the library's own names are read too when given.
+      sdkVersion: text(raw.sdkVersion) ?? text(raw.platformVersion),
+      version: text(raw.version),
+      screenWidth: count(raw.screenWidth),
+      screenHeight: count(raw.screenHeight),
+    };
   } catch {
     return {};
   }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {createManualScheduler} from '../../../../packages/client-core/src/timer.ts';
 import {HEAP_CHECK_MS, heapWatch, subscribeLifecycle, subscribeMemoryPressure, type HeapReading, type LifecycleDocument} from '../../src/lifecycle.ts';
 
 function fakeDocument() {
@@ -55,38 +56,55 @@ test('an unreadable heap never warns', () => {
   assert.equal(watch({usedJSHeapSize: Number.NaN, jsHeapSizeLimit: 1000}), false);
 });
 
-test('the heap is checked on a timer while the app is in front', () => {
-  let tick: (() => void) | undefined;
-  let interval = 0;
-  let cleared = false;
+test('the heap is checked on the shared timer, a full interval apart, while the app is in front', async () => {
+  const scheduler = createManualScheduler();
   let share = 0.9;
   let visible = false;
+  let reads = 0;
   let warnings = 0;
   const stop = subscribeMemoryPressure(() => { warnings++; }, {
-    read: () => reading(share),
+    read: () => { reads++; return reading(share); },
     visible: () => visible,
-    setInterval: (run, ms) => { tick = run; interval = ms; return 7; },
-    clearInterval: handle => { cleared = handle === 7; },
+    scheduler,
   });
-  assert.equal(interval, HEAP_CHECK_MS);
-  tick!();
+  assert.equal(reads, 1, 'one read to see whether the heap can be read at all');
+  assert.equal(scheduler.pending(), 1);
+  await scheduler.advance(HEAP_CHECK_MS - 1);
+  assert.equal(reads, 1, 'no check before the first interval has passed');
+  await scheduler.advance(1);
   assert.equal(warnings, 0, 'not while in the background');
   visible = true;
-  tick!();
-  tick!();
+  await scheduler.advance(HEAP_CHECK_MS);
+  await scheduler.advance(HEAP_CHECK_MS);
   assert.equal(warnings, 1);
   share = 0.5;
-  tick!();
+  await scheduler.advance(HEAP_CHECK_MS);
   share = 0.9;
-  tick!();
+  await scheduler.advance(HEAP_CHECK_MS);
   assert.equal(warnings, 2);
   stop();
-  assert.ok(cleared);
+  assert.equal(scheduler.pending(), 0, 'stopping cancels the next check');
+  await scheduler.advance(HEAP_CHECK_MS * 3);
+  assert.equal(warnings, 2);
+});
+
+test('a listener that throws does not stop the checks', async () => {
+  const scheduler = createManualScheduler();
+  let share = 0.9;
+  let calls = 0;
+  const stop = subscribeMemoryPressure(() => { calls++; throw new Error('listener failed'); }, {read: () => reading(share), visible: () => true, scheduler});
+  await scheduler.advance(HEAP_CHECK_MS);
+  share = 0.5;
+  await scheduler.advance(HEAP_CHECK_MS);
+  share = 0.9;
+  await scheduler.advance(HEAP_CHECK_MS);
+  assert.equal(calls, 2);
+  stop();
 });
 
 test('a browser that cannot say how full its heap is gets no timer', () => {
-  let started = false;
-  const stop = subscribeMemoryPressure(() => {}, {read: () => undefined, setInterval: () => { started = true; return 0; }});
+  const scheduler = createManualScheduler();
+  const stop = subscribeMemoryPressure(() => {}, {read: () => undefined, scheduler});
+  assert.equal(scheduler.pending(), 0);
   stop();
-  assert.equal(started, false);
 });

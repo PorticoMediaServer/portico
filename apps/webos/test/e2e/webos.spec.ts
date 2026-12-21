@@ -12,6 +12,7 @@
 import {expect, test, type BrowserContext, type CDPSession, type Page} from '@playwright/test';
 import {focus, press, pressCode, screenshot, type Focus} from './remote';
 import {installWebOsMock, MOCK_SET, WEBOS_6_USER_AGENT} from './webos-mock';
+import {CLOSED_ATTRIBUTE, GUIDE_ATTRIBUTE} from '../../../tv-web/src/focus/engine';
 
 const origin = process.env.WEBOS_ORIGIN ?? '';
 const username = process.env.WEBOS_USERNAME ?? '';
@@ -83,7 +84,31 @@ test('opens on sign-in, and reads the set through webOS\'s own services', async 
   await expect.poll(async () => (await focus(page)).id, {timeout: 30_000}).toMatch(/^portico\.focus\.tv\.auth\./);
   await expect.poll(webosCalls).toContainEqual(expect.stringContaining('luna://com.webos.service.config/getConfigs'));
   expect(await pointer(), 'the Magic Remote starts in 5-way mode').toBe('off');
+  // The page drew under the hidden cursor before it ever moved: Chromium reports what is beneath it.
+  // That must not switch to pointer mode, or OK (Enter, which signs in next) would be held back.
+  await page.evaluate(() => document.elementFromPoint(960, 540)?.dispatchEvent(new MouseEvent('mouseover', {bubbles: true, clientX: 960, clientY: 540})));
+  expect(await pointer(), 'a hover never shows the cursor').toBe('off');
   await screenshot(page, 'webos-01-sign-in');
+});
+
+test('the pointer passes through open focus guides to what they hold, and never into a closed one', async () => {
+  const reach = await page.evaluate(({guide, closed}) => {
+    const fixture = document.createElement('div');
+    // `held-off` stands for a view's own pointerEvents="none", which react-native-web writes as an !important rule.
+    fixture.innerHTML = `<style>.held-off{pointer-events:none!important}</style>
+      <div ${guide} id="open"><div id="open-child"><span id="open-grandchild"></span></div><div class="held-off" id="held-off"></div></div>
+      <div ${guide} ${closed} id="closed"><div id="closed-child"><span id="closed-grandchild"></span></div>
+        <div ${guide} id="nested"><div id="nested-child"></div></div></div>`;
+    document.body.append(fixture);
+    const ids = ['open', 'open-child', 'open-grandchild', 'held-off', 'closed', 'closed-child', 'closed-grandchild', 'nested', 'nested-child'];
+    const styles = Object.fromEntries(ids.map(id => [id, getComputedStyle(document.getElementById(id)!).pointerEvents]));
+    fixture.remove();
+    return styles;
+  }, {guide: GUIDE_ATTRIBUTE, closed: CLOSED_ATTRIBUTE});
+  expect(reach).toEqual({
+    open: 'none', 'open-child': 'auto', 'open-grandchild': 'auto', 'held-off': 'none',
+    closed: 'none', 'closed-child': 'none', 'closed-grandchild': 'none', nested: 'none', 'nested-child': 'none',
+  });
 });
 
 test('signs in to a local server with the remote', async () => {
@@ -145,14 +170,14 @@ test('Magic Remote: the pointer moves focus, the arrows take it back, and a hidd
   // A Continue Watching card clear of the closed rail's area (see the README's known gaps).
   const target = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid]'))
     .map(element => ({raw: decodeURIComponent(element.getAttribute('data-testid') ?? ''), box: element.getBoundingClientRect()}))
-    .map(({raw, box}) => { const opened = raw.indexOf('"opened"]'); return {id: opened >= 0 ? raw.slice(opened + 10) : raw, x: box.left + box.width / 2, y: box.top + box.height / 2}; })
+    .map(({raw, box}) => { const opened = raw.indexOf('"opened"]'); return {id: opened >= 0 ? raw.slice(opened + 10) : raw, left: box.left, x: box.left + box.width / 2, y: box.top + box.height / 2}; })
     .find(card => /^home\.row\."continue"\./.test(card.id) && card.x > 600 && card.x < 1500));
   expect(target, 'a Continue Watching card in the middle of the screen').toBeTruthy();
 
-  // The viewer lifts the remote: webOS shows the cursor, and it moves onto a card.
+  // The viewer lifts the remote: webOS shows the cursor where it rests (beside the card), and it moves onto the card.
   await showCursor(true);
   expect(await pointer()).toBe('on');
-  await page.mouse.move(target!.x - 60, target!.y);
+  await page.mouse.move(target!.left - 8, target!.y);
   await page.mouse.move(target!.x, target!.y, {steps: 4});
   await expect.poll(async () => (await focus(page)).id).toBe(target!.id);
   // The row may scroll to place the card; the resting pointer does not then take focus elsewhere.

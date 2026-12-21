@@ -160,18 +160,23 @@ export function arArchive(members, mtime) {
   return Buffer.concat(parts);
 }
 
-/** The members of an `ar` archive, in order; throws when it is not one. */
+/** The members of an `ar` archive, in order; throws when it is not one, or is cut short. */
 export function readAr(archive) {
   if (archive.toString('latin1', 0, 8) !== AR_MAGIC) throw new Error('not an ar archive');
   const members = [];
-  for (let at = 8; at + 60 <= archive.length;) {
+  let at = 8;
+  while (at + 60 <= archive.length) {
     const header = archive.toString('latin1', at, at + 60);
     if (header.slice(58, 60) !== '`\n') throw new Error(`bad ar member header at byte ${at}`);
     const name = header.slice(0, 16).trim().replace(/\/$/, '');
-    const size = Number(header.slice(48, 58).trim());
+    const sizeField = header.slice(48, 58).trim();
+    const size = /^\d+$/.test(sizeField) ? Number(sizeField) : Number.NaN;
+    if (!Number.isSafeInteger(size) || size < 0 || at + 60 + size > archive.length) throw new Error(`bad ar member size at byte ${at}: ${JSON.stringify(sizeField)}`);
     members.push({name, data: archive.subarray(at + 60, at + 60 + size)});
     at += 60 + size + (size % 2);
   }
+  // Only the last member's padding byte may be missing; anything else left over is a cut-off header.
+  if (at < archive.length) throw new Error(`truncated ar member header at byte ${at}`);
   return members;
 }
 
@@ -258,6 +263,7 @@ export function ipkProblems(archive) {
     const record = /^usr\/palm\/packages\/([^/]+)\/(.*)$/.exec(name);
     if (app) {
       ids.add(app[1]);
+      if (entry.type === 'file' && app[2].endsWith('.map')) problems.push(`${entry.name}: a source map; the set has no use for it`);
       if (entry.type === 'file') files.set(app[2], entry.data);
     } else if (record) {
       ids.add(record[1]);
@@ -285,9 +291,11 @@ export function ipkProblems(archive) {
 
 // --- the folder on disk -------------------------------------------------------------------------
 
+/** Every file under `folder`, skipping hidden ones (`.DS_Store` and the like) that are no part of the app. */
 function filesUnder(folder, prefix = '') {
   const found = [];
   for (const entry of readdirSync(path.join(folder, prefix), {withFileTypes: true})) {
+    if (entry.name.startsWith('.')) continue;
     const name = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) found.push(...filesUnder(folder, name));
     else if (entry.isFile()) found.push(name);
@@ -314,8 +322,24 @@ export function collectApp(folder = APP_FOLDER) {
   return {appinfo, files};
 }
 
+/** The latest date a tar header can carry: eleven octal digits of seconds. */
+const MAX_MTIME = 0o77777777777;
+
+/**
+ * The packaged files' date, in seconds: `SOURCE_DATE_EPOCH` when set (0, the epoch, included), so
+ * a rebuild is byte for byte the same; otherwise now. A set value that is not a whole number of
+ * seconds a tar header can carry is refused rather than quietly replaced by now.
+ */
+export function buildTime(env = process.env, nowMs = Date.now()) {
+  const given = env.SOURCE_DATE_EPOCH;
+  if (given === undefined) return Math.floor(nowMs / 1000);
+  const seconds = /^\d+$/.test(given) ? Number(given) : Number.NaN;
+  if (!Number.isSafeInteger(seconds) || seconds > MAX_MTIME) throw new Error(`SOURCE_DATE_EPOCH must be a whole number of seconds from 0 to ${MAX_MTIME}, not ${JSON.stringify(given)}`);
+  return seconds;
+}
+
 /** Writes the staged app (`build/app/`, for `ares-package`) and the package; answers the package's path. */
-export function packageApp(folder = APP_FOLDER, {mtime = Number(process.env.SOURCE_DATE_EPOCH) || Math.floor(Date.now() / 1000)} = {}) {
+export function packageApp(folder = APP_FOLDER, {mtime = buildTime()} = {}) {
   const {appinfo, files} = collectApp(folder);
   const ipk = buildIpk(appinfo, files, {mtime});
   const problems = ipkProblems(ipk);

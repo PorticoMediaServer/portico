@@ -10,11 +10,15 @@
  *   kept from fighting the arrows (`magic-remote.ts`).
  * - **Leaving.** Back on Home's rail asks webOS to leave (`platformBack()`: on webOS 6 and later the
  *   system's own exit prompt), because the app receives Back itself (`disableBackHistoryAPI`).
- * - **What it plays.** LG's declared table (`webosDeclaredProfile`) names the set and the sound
- *   formats it hands on; the core then asks the browser's media source extensions and
- *   `canPlayType` what they decode, with the set's own HDR10 and Dolby Vision answer
- *   (`webos-host.ts`) standing in for the display query Chromium 79-94 cannot answer. Titles play
- *   through hls.js and live channels through the Fire TV reader, the core's defaults.
+ * - **What it plays.** LG's declared table (`webosDeclaredProfile`) names the set; the core then
+ *   asks the browser's media source extensions and `canPlayType` what they decode, with the set's
+ *   own HDR10 and Dolby Vision answer (`webos-host.ts`) standing in for the display query Chromium
+ *   79-94 cannot answer. The table also lists the sound formats an LG set can hand on to a receiver
+ *   (Dolby Digital, Dolby Digital Plus), but the core keeps only those the device facts say the
+ *   set's sound output takes (`info.audio.passthrough`), and this adapter does not read the sound
+ *   output yet: until it does, the document claims no passthrough and the server sends sound the
+ *   set decodes itself. Titles play through hls.js and live channels through the Fire TV reader,
+ *   the core's defaults.
  * - **Records.** The browser's `localStorage`, which webOS keeps per app across restarts and
  *   updates and removes with the app; memory only, and said so, when the set refuses it.
  * - **Signals.** Relaunch and visibility (`lifecycle.ts`), and a heap watch in place of the

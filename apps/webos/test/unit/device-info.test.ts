@@ -32,7 +32,12 @@ function bridgeAnswering(reply: (uri: string) => string | undefined, calls: Call
 }
 
 test('the runtime document gives the model, platform version and video plane', () => {
-  assert.deepEqual(runtimeFacts({PalmSystem: {deviceInfo: RUNTIME}}), {modelName: 'OLED55C1PUB', sdkVersion: '6.3.0', screenWidth: 1920, screenHeight: 1080});
+  const facts = (deviceInfo: string) => Object.fromEntries(Object.entries(runtimeFacts({PalmSystem: {deviceInfo}})).filter(([, value]) => value !== undefined));
+  assert.deepEqual(facts(RUNTIME), {modelName: 'OLED55C1PUB', sdkVersion: '6.3.0', screenWidth: 1920, screenHeight: 1080});
+  // The library's own names, when the runtime gives them: the SDK version first, then the OS version.
+  assert.deepEqual(facts(JSON.stringify({sdkVersion: '6.4.0', platformVersion: '6.3.0', version: '6.3.0'})), {sdkVersion: '6.4.0', version: '6.3.0'});
+  assert.deepEqual(facts(JSON.stringify({version: '6.3.0'})), {version: '6.3.0'});
+  assert.equal(deviceInfoFrom(runtimeFacts({PalmSystem: {deviceInfo: JSON.stringify({version: '6.3.0'})}})).osVersion, '6.3.0', 'the OS version stands in for a missing SDK version');
   assert.deepEqual(runtimeFacts({PalmSystem: {deviceInfo: 'not json'}}), {});
   assert.deepEqual(runtimeFacts({}), {});
 });

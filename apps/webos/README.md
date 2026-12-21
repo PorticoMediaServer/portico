@@ -25,7 +25,7 @@ core is built this way, see [ADR 0002](../../docs/decisions/0002-tv-browser-core
 | `keymap` | The standard keys with LG's over them: Back 461, Play 415, Pause 19, Stop 413, Fast-forward 417, Rewind 412, and the colour keys 403 to 406. LG documents no Next or Previous code, so none is mapped. |
 | `pointer: true`, `start()` | The core moves focus to whatever the pointer is over. `start()` installs `magic-remote.ts` before the core's input starts, so its rules run first (see below). |
 | `exitApp()` | `webOS.platformBack()`, then `PalmSystem.platformBack()`, then `window.close()`. On webOS 6 and later, `platformBack()` shows the system's exit prompt. `disableBackHistoryAPI` hands Back to the app, so Back on Home's rail is what leaves. |
-| `getDeviceInfo()` | Model, webOS version, panel size (UD is 3840×2160 and 8K is 7680×4320), HDR10 (HLG alongside it) and Dolby Vision, memory, and the Chromium version from the user agent. Each answer is optional: a silent or refusing service leaves the fact out, never a guess. |
+| `getDeviceInfo()` | Model, webOS version, panel size (UD is 3840×2160 and 8K is 7680×4320), HDR10 (HLG alongside it) and Dolby Vision, memory, and the Chromium version from the user agent. Each answer is optional: a silent or refusing service leaves the fact out, never a guess. The sound output is not read yet, so no passthrough is reported (see Known gaps). |
 | `capabilityProfile(info)` | `webosDeclaredProfile` from `packages/client-core`, with the set's model and version. The core narrows it to HLS through media source extensions and asks `canPlayType` and `MediaSource.isTypeSupported` for codecs. It answers the display's HDR from the set's own HDR10 and Dolby Vision facts, because Chromium 79 to 94 cannot answer `(dynamic-range: high)`. |
 | `playback` | Titles through hls.js and live channels through the Fire TV reader (the core's defaults). |
 | `storage` | `localStorage` (kept per app across restarts and updates, and removed with the app), with the core's memory fallback when the set refuses it. |
@@ -40,13 +40,16 @@ reports this with `cursorStateChange`, and with key codes 1536 and 1537 on the o
 `magic-remote.ts` keeps the two modes from fighting:
 
 - **Focus follows the pointer's movement, never the page's.** Moving focus scrolls rows. Chromium
-  then reports whatever now lies under the resting cursor, so hover moves focus only when the
-  pointer itself has moved.
+  then reports whatever now lies under the resting cursor, so hover moves focus only while the
+  cursor is shown and only at a new position. A hover never shows the cursor: only webOS saying
+  so, or a move to a new position, does. The first position seen is a starting point, not a move.
 - **OK presses once.** In pointer mode, OK is a click on the control under the cursor. The Enter
-  key event sent with it is dropped, except in a text field.
+  key event sent with it is dropped, except in a text field. A dropped press whose release never
+  arrives (the app lost focus) is forgotten, so it can't hold back a later release.
 - **The pointer reaches the controls.** Focus guides (`TVFocusGuideView`) are regions focus moves
-  through, not something to point at. A small style sheet lets the pointer through them to what
-  they hold.
+  through, not something to point at. A small style sheet lets the pointer through open guides to
+  what they hold. Everything in a closed guide (a page covered by another) stays out of the
+  pointer's reach, and a view's own `pointerEvents` always wins.
 
 The document's `data-webos-pointer` attribute is `on` while the cursor is shown.
 
@@ -76,19 +79,20 @@ maps left out), `appinfo.json` and `icons/`, and writes:
 
 - `build/app/`, the app folder as LG's `ares-package` expects it (`ares-package build/app` makes
   the same app with LG's tools);
-- `build/<id>_<version>_all.ipk`, the installable package:
+- `build/<id>_<version>_all.ipk`, the installable package (hidden files such as `.DS_Store` are
+  left out):
   - an `ar` archive of `debian-binary`, `control.tar.gz` and `data.tar.gz`;
   - the app under `usr/palm/applications/<id>/` and its `packageinfo.json` under
     `usr/palm/packages/<id>/`;
   - root-owned files with fixed modes.
 
-  It checks the package it wrote before it finishes. Set `SOURCE_DATE_EPOCH` for a byte-identical
-  rebuild.
+  It checks the package it wrote before it finishes. Set `SOURCE_DATE_EPOCH` (whole seconds, 0
+  included) for a byte-identical rebuild; a malformed value is refused.
 
-`--check` reads any `.ipk` and names every problem: member order, paths outside the app's
-folders, a manifest that breaks LG's rules, icons of the wrong size, or a control file,
-`appinfo.json` and `packageinfo.json` that disagree. Keep `version` in `appinfo.json` and
-`package.json` the same (the unit tests check this).
+`--check` reads any `.ipk` and names every problem: member order, member sizes that run past the
+end, paths outside the app's folders, source maps, a manifest that breaks LG's rules, icons of
+the wrong size, or a control file, `appinfo.json` and `packageinfo.json` that disagree. Keep
+`version` in `appinfo.json` and `package.json` the same (the unit tests check this).
 
 ## Installing on a set (Developer Mode)
 
@@ -159,7 +163,8 @@ hardware, starting with the oldest set supported (webOS 6, Chromium 79):
 - [ ] **HDR10 and Dolby Vision.** The capability document the set uploads matches the panel:
       `dynamicRanges`, the display size, and the codecs `canPlayType` and media source extensions
       admit. HDR10 and Dolby Vision titles play with the TV's HDR badge.
-- [ ] **Sound.** Dolby Digital and Dolby Digital Plus pass through to a soundbar or receiver.
+- [ ] **Sound.** Titles with Dolby Digital and Dolby Digital Plus play with sound (decoded by the
+      set until passthrough is reported; see Known gaps).
 - [ ] **Relaunch.** Opening Portico from the launcher while it runs brings it to the front.
 - [ ] **Records.** Sign-in survives a restart of the app and of the TV, and is gone after the app
       is removed.
@@ -191,6 +196,10 @@ here rather than changed:
 - **Player settings.** The adapter chooses the stream reader but cannot tune hls.js or map its
   errors. The core's `hls-js-source.ts` sorts errors into network and unsupported media. Any
   webOS-specific hls.js settings would need a hook in the adapter contract.
+- **Sound passthrough.** `webosDeclaredProfile` lists Dolby Digital and Dolby Digital Plus
+  passthrough, but the core keeps only the formats `getDeviceInfo()` reports in
+  `audio.passthrough`. This adapter does not yet read the set's sound output (TV speakers, HDMI
+  ARC or optical), so the uploaded document claims no passthrough.
 - **Launch parameters.** `webOSRelaunch` brings the app forward but ignores its launch parameters
   (deep links from the launcher or search).
 - **Continuous integration.** `ci/plan.py` and `ci/run.py` do not yet build or test this folder.

@@ -15,4 +15,5 @@ export function buildIpk(appinfo: AppInfo, files: ReadonlyMap<string, Buffer>, o
 export function controlFields(text: string): Record<string, string>;
 export function ipkProblems(archive: Buffer): string[];
 export function collectApp(folder?: string): {appinfo: AppInfo; files: Map<string, Buffer>};
+export function buildTime(env?: Readonly<Record<string, string | undefined>>, nowMs?: number): number;
 export function packageApp(folder?: string, options?: Readonly<{mtime?: number}>): string;

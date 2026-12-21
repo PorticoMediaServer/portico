@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {APP_FOLDER, appFilesProblems, appinfoProblems, arArchive, buildIpk, collectApp, controlFields, ipkProblems, packageApp, pngSize, readAr, readTarGz, tarGz, type AppInfo} from '../../scripts/package-ipk.mjs';
+import {APP_FOLDER, appFilesProblems, appinfoProblems, arArchive, buildIpk, buildTime, collectApp, controlFields, ipkProblems, packageApp, pngSize, readAr, readTarGz, tarGz, type AppInfo} from '../../scripts/package-ipk.mjs';
 import adapter from '../../src/platform.ts';
 
 const appinfo = JSON.parse(readFileSync(path.join(APP_FOLDER, 'appinfo.json'), 'utf8')) as AppInfo & Record<string, unknown>;
@@ -114,9 +114,37 @@ test('the check reports packages webOS would refuse or that reach outside the ap
   assert.match(withData(data.filter(entry => !entry.name.endsWith('icons/icon.png'))).join(), /icon: icons\/icon.png is not in the app/);
   const control = tarGz([{name: './'}, {name: './control', data: Buffer.from('Package: tv.getportico.webos\nVersion: 9.9.9\nArchitecture: all\n')}], mtime);
   assert.match(repack([good[0]!, {name: 'control.tar.gz', data: control}, good[2]!]).join(), /control Version 9.9.9/);
+  const withMap = smallApp();
+  withMap.set('assets/index.js.map', Buffer.from('{}'));
+  assert.match(ipkProblems(buildIpk(appinfo, withMap)).join(), /index\.js\.map: a source map/);
 });
 
-test('the build folder is packaged without source maps, and a build file may not replace the app\'s own', () => {
+test('an ar member whose size is garbled or runs past the end is refused, as is a cut-off header', () => {
+  const ipk = buildIpk(appinfo, smallApp());
+  const sizeAt = 8 + 48;
+  const withSize = (size: string) => {
+    const copy = Buffer.from(ipk);
+    copy.write(size.padEnd(10), sizeAt, 'latin1');
+    return copy;
+  };
+  assert.throws(() => readAr(withSize(String(ipk.length))), /bad ar member size at byte 8/);
+  assert.throws(() => readAr(withSize('-4')), /bad ar member size/);
+  assert.throws(() => readAr(withSize('0x4')), /bad ar member size/);
+  assert.match(ipkProblems(withSize('99999999')).join(), /bad ar member size/);
+  assert.throws(() => readAr(Buffer.concat([ipk, Buffer.from('!<arch')])), /truncated ar member header/);
+  assert.equal(readAr(ipk).length, 3);
+});
+
+test('SOURCE_DATE_EPOCH dates the package, the epoch itself included; a malformed one is refused', () => {
+  assert.equal(buildTime({}, 1_700_000_000_999), 1_700_000_000, 'unset: now, in whole seconds');
+  assert.equal(buildTime({SOURCE_DATE_EPOCH: '0'}, 1_700_000_000_000), 0);
+  assert.equal(buildTime({SOURCE_DATE_EPOCH: '1700000000'}), 1_700_000_000);
+  for (const bad of ['', '-1', '1.5', '1e9', 'soon', ' 5', '99999999999']) {
+    assert.throws(() => buildTime({SOURCE_DATE_EPOCH: bad}), /SOURCE_DATE_EPOCH must be a whole number/, bad);
+  }
+});
+
+test('the build folder is packaged without source maps or hidden files, and a build file may not replace the app\'s own', () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'portico-webos-'));
   try {
     mkdirSync(path.join(folder, 'dist/assets'), {recursive: true});
@@ -124,8 +152,13 @@ test('the build folder is packaged without source maps, and a build file may not
     writeFileSync(path.join(folder, 'dist/index.html'), '<!doctype html>');
     writeFileSync(path.join(folder, 'dist/assets/index.js'), 'void 0;');
     writeFileSync(path.join(folder, 'dist/assets/index.js.map'), '{}');
+    // Hidden files a desktop leaves behind are no part of the app.
+    writeFileSync(path.join(folder, 'dist/.DS_Store'), 'x');
+    mkdirSync(path.join(folder, 'dist/.cache'));
+    writeFileSync(path.join(folder, 'dist/.cache/state'), 'x');
     writeFileSync(path.join(folder, 'appinfo.json'), JSON.stringify(appinfo));
     for (const name of ['icon.png', 'largeIcon.png', 'splash.png']) writeFileSync(path.join(folder, 'icons', name), icon(name));
+    writeFileSync(path.join(folder, 'icons/.DS_Store'), 'x');
     const {files} = collectApp(folder);
     assert.deepEqual([...files.keys()].sort(), ['appinfo.json', 'assets/index.js', 'icons/icon.png', 'icons/largeIcon.png', 'icons/splash.png', 'index.html']);
     const file = packageApp(folder, {mtime: 0});

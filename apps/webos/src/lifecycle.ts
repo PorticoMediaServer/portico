@@ -10,6 +10,7 @@
  *   when the heap nears its limit and the shared shell drops what it can rebuild (artwork caches)
  *   before the set has to close it.
  */
+import {repeat, type Scheduler} from '../../../packages/client-core/src/timer';
 import type {TvWebLifecycleState} from '../../tv-web/src/platform/adapter';
 import {currentHost, type WebOsHost} from './webos-host';
 
@@ -59,8 +60,8 @@ export type MemoryOptions = Readonly<{
   read?: () => HeapReading | undefined;
   visible?: () => boolean;
   intervalMs?: number;
-  setInterval?: (run: () => void, ms: number) => unknown;
-  clearInterval?: (handle: unknown) => void;
+  /** The clock the checks run on; tests move it by hand (`createManualScheduler`). */
+  scheduler?: Scheduler;
 }>;
 
 function chromiumHeap(): HeapReading | undefined {
@@ -74,10 +75,10 @@ export function subscribeMemoryPressure(listener: () => void, options: MemoryOpt
   if (!read()) return () => {};
   const visible = options.visible ?? (() => globalThis.document?.visibilityState !== 'hidden');
   const watch = heapWatch();
-  const every = options.setInterval ?? ((run, ms) => setInterval(run, ms));
-  const stop = options.clearInterval ?? (handle => clearInterval(handle as ReturnType<typeof setInterval>));
-  const handle = every(() => {
+  const everyMs = options.intervalMs ?? HEAP_CHECK_MS;
+  // The first check waits a full interval: the app has only just started.
+  const checks = repeat(async () => {
     if (visible() && watch(read())) listener();
-  }, options.intervalMs ?? HEAP_CHECK_MS);
-  return () => stop(handle);
+  }, {everyMs, backoff: {baseMs: everyMs, maxMs: everyMs, jitter: 'none'}, immediate: false, ...(options.scheduler ? {scheduler: options.scheduler} : {})});
+  return () => checks.stop();
 }
