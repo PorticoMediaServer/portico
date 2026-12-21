@@ -63,8 +63,9 @@ npm run build                       # the core with this adapter, into dist/
 
 `npm run build` runs `node ../tv-web/scripts/build-platform.mjs .`, which is the same as
 `node apps/tv-web/scripts/build-platform.mjs apps/webos` from the repository root. `dist/` holds
-`index.html` and one classic deferred script (about 9.9 MB, with its source map beside it), so the
-set can open it from `file://`.
+`index.html` and one classic deferred script (about 9.9 MB), so the set can open it from
+`file://`. Set `TV_WEB_SOURCEMAP=1` for a source map when debugging a build; the package leaves
+source maps out either way.
 
 ## Packaging the `.ipk`
 
@@ -134,7 +135,8 @@ failed request.
 They walk sign-in, Home and the rail, a row's end, the Magic Remote, a show's details, seasons,
 episodes and cast & crew, and a film's details. They then play the film, show and hide its
 controls, and press Back from playback to details, to Home, to the rail, and out of the app
-through `platformBack()`. They also check the uploaded capability document and relaunch.
+through `platformBack()`. They also check that sign-in records the device under `webos`, the
+uploaded capability document, and relaunch.
 
 | Variable | Default |
 | --- | --- |
@@ -173,15 +175,9 @@ hardware, starting with the oldest set supported (webOS 6, Chromium 79):
 
 ## Known gaps
 
-These are seams in the TV-web core or the shared TV shell, outside this folder, so they are listed
-here rather than changed:
+Most of these are seams in the TV-web core or the shared TV shell, outside this folder, so they
+are listed here rather than changed:
 
-- **Sign-in names the device "vega".** `apps/tv-web/src/overrides/` replaces
-  `native-next/platform/device-platform.ts`, but not `native-next/platform/installation.ts`. That
-  file therefore resolves to Fire TV's override (`apps/vega/src/overrides/`), which sends Vega's
-  platform word and device name with sign-in and device codes. A core override of
-  `installation.ts` that reads `platformId` and `deviceKindName` from the active adapter would fix
-  it for every family. The capability document already names `webos` correctly.
 - **Focus guides take the pointer.** The core's `TVFocusGuideView` (`src/focus/guide.tsx`)
   defaults to `pointer-events: auto`. The shared shell's full-screen route layer then catches
   every hover and click. `magic-remote.ts` works around this with a style sheet; a core default

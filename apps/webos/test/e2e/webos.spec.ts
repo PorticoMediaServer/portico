@@ -33,6 +33,8 @@ const refused = new Set<string>();
 const capabilityUploads: string[] = [];
 /** The bodies of title state writes (`PUT /v1/items/{id}/state`): My List, progress. */
 const stateWrites: string[] = [];
+/** The device each sign-in request describes (`POST /v1/auth/...`). */
+const signInDevices: unknown[] = [];
 
 /** What the app has asked of webOS, in order (`webos-mock.ts`). */
 const webosCalls = (): Promise<string[]> => page.evaluate(() => [...(window as unknown as {__webosCalls: string[]}).__webosCalls]);
@@ -64,8 +66,12 @@ test.beforeAll(async ({browser}) => {
     if (answer.status() >= 400) problems.push(`HTTP ${answer.status()} ${answer.url()}`);
   });
   page.on('request', request => {
-    if (request.method() !== 'PUT') return;
     const route = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && route.startsWith('/v1/auth/')) {
+      const body = JSON.parse(request.postData() || '{}') as {device?: unknown};
+      if (body.device) signInDevices.push(body.device);
+    }
+    if (request.method() !== 'PUT') return;
     if (route === '/v1/devices/current/capabilities') capabilityUploads.push(request.postData() ?? '');
     if (/^\/v1\/items\/[^/]+\/state$/.test(route)) stateWrites.push(request.postData() ?? '{}');
   });
@@ -129,6 +135,9 @@ test('signs in to a local server with the remote', async () => {
   await press(page, 'Enter', /\.credentials\.submit$/);
   await screenshot(page, 'webos-02-sign-in-filled');
   await press(page, 'Enter', CONTINUE_CARD);
+  // The server records this device as an LG TV, under webOS's platform word.
+  expect(signInDevices.length, 'sign-in described the device').toBeGreaterThan(0);
+  for (const device of signInDevices) expect(device).toMatchObject({platform: 'webos'});
 });
 
 test('the server is told what this LG set plays: LG\'s family, the model, the 4K panel and its HDR', async () => {
