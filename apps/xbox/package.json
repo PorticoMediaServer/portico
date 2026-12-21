@@ -1,0 +1,18 @@
+{
+  "name": "portico-xbox",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "//": "No dependencies of its own: the build, the type check and the browser tests run on apps/tv-web's install (npm ci there first).",
+  "scripts": {
+    "build": "node ../tv-web/scripts/build-platform.mjs .",
+    "stage": "node packaging/stage-web.mjs",
+    "test": "node --experimental-transform-types --import ../tv-web/test/register.mjs --test test/unit/*.test.ts",
+    "typecheck": "node ../tv-web/node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "test:browser": "node ../tv-web/node_modules/@playwright/test/cli.js test --config test/playwright.config.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

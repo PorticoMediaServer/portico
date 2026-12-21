@@ -1,0 +1,9 @@
+<Page
+    x:Class="PorticoXbox.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+    Background="#071018">
+    <!-- The whole app: the shared TV screens, served from the package (see MainPage.xaml.cs). -->
+    <controls:WebView2 x:Name="View" />
+</Page>
