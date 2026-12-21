@@ -766,6 +766,167 @@ test('TV Home Back opens left rail before exiting on Android TV / Vega OS and pr
   await runScenario('ios');
 });
 
+test('TVShell never exits on fast double Back after returning to Home before commit or during settle, and opens the rail once settled', async () => {
+  const focusModel = await import('../src-next/shell/tv-focus.ts');
+  const shellModel = await import('../src-next/shell/model.ts');
+  const homeStartMod = await import('../src-next/screens/home/home-start.ts');
+  const layerStack = await import('../src-next/kit/focus/layer-stack.ts');
+  const pageModal = await import('../src-next/kit/focus/tv-page-modal.ts');
+  const authority = {serverId: 'srv', accountId: 'acc', profileId: 'prof', epoch: 'ep', viewerFence: 'vf'};
+  const ids = focusModel.tvFocusIds(authority);
+  const rowId = ids.row('recent');
+  const card0 = {regionId: rowId, childId: 'c0'};
+  const railHome = {regionId: ids.rail, childId: 'home'};
+  const routePlay = {regionId: 'route.title.actions', childId: 'play'};
+
+  for (const os of ['android', 'kepler'] as const) {
+    const registry = registryModule.createFocusRegistry();
+    const back = await screenModule(new URL('../src-next/kit/navigation/back.ts', import.meta.url), {
+      react: {...React, default: React},
+      'react-native': {BackHandler: {addEventListener: () => ({remove() {}})}},
+    });
+    let latestRailProps: any;
+    const {TVShell} = await screenModule(new URL('../src-next/shell/TVShell.tsx', import.meta.url), {
+      react: {...React, default: React},
+      'react-native': {Platform: {OS: os, isTV: true}, View: 'View', useWindowDimensions: () => ({width: 1920, height: 1080})},
+      'react-native-reanimated': {default: {View: 'AnimatedView'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (v: number) => React.useRef({value: v}).current, withTiming: (v: number) => v},
+      '@portico/design': {layout: {gutter: {tv: 200}}},
+      '../kit/theme': {useTheme: () => createTheme({isTV: true, width: 1920})},
+      '../kit/useMotion': {useMotion: () => ({transforms: false, timing: () => ({duration: 0})})},
+      '../kit/navigation/back': back,
+      '../platform/menu-key': {registerTVMenuFallback: () => () => {}},
+      '../platform/tv-menu': {useTVMenuCapture: () => {}},
+      '../kit/focus': {...registryModule, ...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, useFocusRegistry: () => registry, requestNativeFocus: () => false},
+      './tv-focus': focusModel,
+      './HomeScreen': {HomeScreen: 'HomeScreen'},
+      '../screens/home/home-start': homeStartMod,
+      './model': shellModel,
+      './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
+      './TVRail': {TVRail: 'TVRail'},
+      './TVProfileMenu': {TVProfileMenu: () => null},
+      './NativePlaybackLayer': {NativePlaybackLayer: () => null},
+      './UnreachableLine': {ShellUnreachableLine: () => null},
+      './tv-backdrop': {createTVBackdropStore: () => ({subscribe: () => () => {}, hasLayer: () => false}), TVBackdropStageContext: React.createContext(null), TVRouteBackdropTransparentContext: React.createContext(false)},
+      './TVBackdropStage': {KeplerRailScrim: 'KeplerRailScrim', TVBackdropStage: 'TVBackdropStage'},
+    });
+
+    registry.configure({id: ids.rail, orientation: 'vertical', entry: 'home', order: ['home', 'settings'], enabled: true});
+    registry.attach(railHome, {
+      requestTVFocus() {
+        if (registry.config(ids.rail)?.enabled === false) return;
+        registry.didFocus(railHome);
+      },
+    });
+    registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0'], edges: {left: ids.rail}, enabled: true});
+    registry.attach(card0, {
+      requestTVFocus() {
+        if (registry.config(rowId)?.enabled === false) return;
+        registry.didFocus(card0);
+      },
+    });
+    registry.configure({id: routePlay.regionId, orientation: 'horizontal', entry: 'play', order: ['play'], enabled: true});
+    registry.attach(routePlay, {requestTVFocus() {registry.didFocus(routePlay);}});
+
+    let navStack: Array<{occurrence: string; route: any}> = [{occurrence: '1', route: {kind: 'shell', destination: {kind: 'home'}}}];
+    let revision = 1;
+    let mediaExpanded = false;
+    const navListeners = new Set<() => void>();
+    const notifyNav = () => {revision++; for (const l of [...navListeners]) l();};
+    const doc = {
+      rows: [{id: 'recent', title: 'Recently Added', kind: 'recent', artworkShape: 'poster', entries: [{id: 'c0', libraryId: 'm', kind: 'movie', title: 'C0'}], start: 0, endpoint: '', privacySensitivity: '', policyState: '', priority: 0, required: false, hideable: true, reorderable: true, critical: false, cursorCapable: false, total: 1, limit: 20, hasMore: false, nextCursor: ''}],
+      spotlight: [],
+      layout: {revision: 1, rowOrder: ['recent'], hiddenRowIds: []},
+    };
+    const snapshot = () => ({
+      authority,
+      destination: {kind: 'home' as const},
+      libraries: [],
+      hasLiveTV: false,
+      profile: {id: 'prof', name: 'Owner'},
+      account: {actions: []},
+      selectionActive: false,
+      contentVisible: navStack.at(-1)!.route.kind === 'shell',
+      homeVisible: navStack.at(-1)!.route.kind === 'shell',
+      homeObscured: false,
+      mediaExpanded,
+    });
+    const runtime: any = {
+      home: {subscribe: () => () => {}, getSnapshot: () => ({document: doc, phase: 'ready'})},
+      navigation: {
+        subscribe: (listener: () => void) => {navListeners.add(listener); return () => navListeners.delete(listener);},
+        getSnapshot: () => ({route: navStack.at(-1)!.route, revision, authority}),
+        presentationStack: () => navStack,
+      },
+      getSnapshot: snapshot,
+      onDestination() {},
+      scrollToTop() {},
+      registerScrollToTop: () => () => {},
+      renderRoutes: (opts: any) => {
+        const railNode = descendants(opts?.rail).find(node => node.type === 'TVRail');
+        latestRailProps = railNode?.props;
+        registry.configure({
+          id: ids.rail,
+          orientation: 'vertical',
+          entry: 'home',
+          order: ['home', 'settings'],
+          enabled: !!railNode && railNode.props.enabled !== false,
+        });
+        return opts?.rail ?? null;
+      },
+      renderSelection: () => null,
+      renderDestination: () => null,
+    };
+
+    const shellHost = createFabricHookHost(() => TVShell({runtime, snapshot: snapshot()}));
+    await act(async () => {await shellHost.mount();});
+    try {
+      // 1. Fast double Back after returning from a pushed Title route BEFORE TVShell commits.
+      await act(() => {registry.didFocus(card0);});
+      navStack = [...navStack, {occurrence: '2', route: {kind: 'title', id: 'm1'}}];
+      await act(async () => {notifyNav(); await shellHost.rerender();});
+      await act(() => {registry.didFocus(routePlay);});
+      // Route pops synchronously in navigation, BEFORE TVShell re-renders (topLayerRef is still route:2).
+      navStack = navStack.slice(0, -1);
+      revision++;
+      assert.equal(back.dispatchBack(), true, `${os}: Back before TVShell commit is handled and does not exit`);
+      assert.notEqual(registry.capture()?.regionId, ids.rail, `${os}: rail wait defers until layer transition settles`);
+
+      // TVShell commits the route pop while Home row is still disabled (simulating settle wait / railGuarded=true).
+      registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0'], edges: {left: ids.rail}, enabled: false});
+      await act(async () => {notifyNav(); await shellHost.rerender();});
+      assert.equal(latestRailProps.enabled, false, `${os}: rail stays guarded during Home restore settle`);
+      // Another Back during settle must still be handled (never fall through to OS exit).
+      assert.equal(back.dispatchBack(), true, `${os}: Back during railGuarded settle does not exit`);
+
+      // Once Home row re-enables and layer settles, rail automatically focuses and expands.
+      await act(async () => {
+        registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0'], edges: {left: ids.rail}, enabled: true});
+      });
+      await act(async () => {await shellHost.flush();});
+      assert.equal(latestRailProps.expanded, true, `${os}: deferred Back opens rail once settle clears`);
+      assert.equal(registry.capture()?.regionId, ids.rail, `${os}: focus lands in rail once settle clears`);
+      // Second Back now from inside the rail yields cleanly to exit.
+      assert.equal(back.dispatchBack(), false, `${os}: Back from inside rail yields cleanly to OS exit`);
+
+      // 2. Pending rail open is cancelled if Watch opens before settle finishes.
+      await act(() => {registry.didFocus(card0); latestRailProps.onExpandedChange(false);});
+      mediaExpanded = true;
+      await act(async () => {await shellHost.rerender();});
+      // Watch closes synchronously, fast Back fires before TVShell commits.
+      mediaExpanded = false;
+      assert.equal(back.dispatchBack(), true, `${os}: Back right after Watch close before commit is handled`);
+      // User re-opens Watch before settle completes -> pending rail open must be cancelled.
+      mediaExpanded = true;
+      await act(async () => {await shellHost.rerender();});
+      mediaExpanded = false;
+      await act(async () => {await shellHost.rerender(); await shellHost.flush();});
+      assert.equal(latestRailProps.expanded, false, `${os}: cancelled pending rail open does not fire after Watch re-opened and closed`);
+    } finally {
+      await shellHost.unmount();
+    }
+  }
+});
+
 test('LiteFocusable forwards preferredFocus cleanly without emitting disallowed hasTVPreferredFocus', async () => {
   const {focusSpec} = await import('../../../packages/design/src/index.ts');
   const controlModel = await import('../src-next/kit/controls/control-model.ts');

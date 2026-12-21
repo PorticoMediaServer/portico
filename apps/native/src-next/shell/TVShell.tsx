@@ -86,6 +86,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       if (!moved) return;
       const handoff = railHandoffRef.current;
       if (handoff && (saved?.regionId !== ids.rail || saved.childId !== handoff.railChildId)) clearRailHandoff();
+      if (saved?.regionId === ids.rail) openRailAfterSettleRef.current = false;
       // A pushed page that keeps the rail is the rail's page: its element is the one to return to.
       const owner = pageOwner.current();
       if (!owner || now.mediaExpanded || tvListeningPresent || !owner.startsWith('route:') && (now.contentVisible === false || now.homeObscured
@@ -155,6 +156,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   useEffect(() => () => {railRelease.current?.();}, []);
   const [accountOpen, setAccountOpen] = useState(false), [railExpanded, setRailExpanded] = useState(false);
   const railExpandedRef = useRef(false);
+  const openRailAfterSettleRef = useRef(false);
   const [settledLayer, setSettledLayer] = useState<string | undefined>(topLayer);
   const layerSettling = useSyncExternalStore(layers.subscribe, () => layers.isSettling?.() ?? false, () => false);
   // A mounted page state may dim the rail while its own copy is the only thing to read. The
@@ -233,15 +235,15 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const railRouteLoading = onPushedRoute && hasLoadingHold;
   const layerTransitioning = topLayer !== settledLayer;
   const railGuarded = !railExpanded && !railHandoff && (layerTransitioning || layerSettling || railRouteLoading);
-  useEffect(() => {
-    if (topLayer === settledLayer) return;
-    if (layerSettling || railRouteLoading) return;
-    if (onPushedRoute && !focusedInContent) {
-      const timer = setTimeout(() => setSettledLayer(topLayer), 450);
-      return () => clearTimeout(timer);
-    }
-    setSettledLayer(topLayer);
-  }, [focusedInContent, layerSettling, onPushedRoute, railRouteLoading, settledLayer, topLayer]);
+  const railGuardedRef = useRef(railGuarded); railGuardedRef.current = railGuarded;
+  /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail
+   * page (Search is kept alive there) or a pushed page that keeps the rail. */
+  const railShown = topLayer === 'page' ? snapshot.contentVisible !== false : routeRail;
+  const railVisible = railShown && !snapshot.selectionActive && !chromeHidden;
+  const railVisibleRef = useRef(railVisible); railVisibleRef.current = railVisible;
+  const topLayerRef = useRef(topLayer); topLayerRef.current = topLayer;
+  const accountOpenRef = useRef(accountOpen); accountOpenRef.current = accountOpen;
+  const pageModalOpenRef = useRef(pageModalOpen); pageModalOpenRef.current = pageModalOpen;
   useTVMenuCapture(!homeStart);
   const avatarRef = useRef<View>(null), alive = useRef<{runtime: NativeShellRuntime} | undefined>(undefined);
   const shift = useSharedValue(0), opened = useSharedValue(0);
@@ -261,8 +263,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const navigate = (next: ShellDestination) => {
     if (!current()) return;
     setAccountOpen(false);
-    // H14: the chrome and the page stay painted; only the route's content changes, and its own
-    // motion owns that (as web's page rule). The page area is never reset to 0, which blanked a frame.
+    // Keep the chrome and page painted while switching destinations so the frame does not blank.
     runtime.onDestination(next);
   };
   const openLibrary = (id: string) => {
@@ -270,38 +271,66 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     navigate({kind: 'library', libraryId: id});
   };
   const expanded = useCallback((value: boolean) => {
+    if (value) openRailAfterSettleRef.current = false;
     if (railExpandedRef.current === value) return;
     railExpandedRef.current = value;
     setRailExpanded(value);
     const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
     if (value && !railRelease.current && saved) railRelease.current = registry.retain(saved);
     if (!value) {railRelease.current?.(); railRelease.current = undefined;}
-    // tv.html f2 moves the copy's left edge from200 to470. The frame wins the stale220 token.
+    // Slide page content right when the rail expands and cross-fade the scrim in lockstep.
     shift.value = motion.transforms ? withTiming(value ? 270 : 0, motion.timing('standard')) : value ? 270 : 0;
-    // The scrim's darkness follows the same timing as the slide, so closed and open cross-fade.
     opened.value = withTiming(value ? 1 : 0, motion.timing('standard'));
   }, [motion, opened, registry, shift]);
-  const railVisibleRef = useRef(false);
-  const topLayerRef = useRef(topLayer); topLayerRef.current = topLayer;
-  const accountOpenRef = useRef(accountOpen); accountOpenRef.current = accountOpen;
-  const pageModalOpenRef = useRef(pageModalOpen); pageModalOpenRef.current = pageModalOpen;
+  const isLiveTopHome = useCallback(() => {
+    if (runtime.retirementSignal?.aborted) return false;
+    const now = runtime.getSnapshot();
+    const nav = runtime.navigation?.getSnapshot();
+    const onShellRoute = nav ? nav.route.kind === 'shell' : now.contentVisible !== false;
+    return onShellRoute
+      && now.destination.kind === 'home'
+      && now.contentVisible !== false
+      && !now.mediaExpanded
+      && !tvListeningPresentRef.current
+      && !now.selectionActive
+      && !now.homeObscured
+      && !accountOpenRef.current
+      && !pageModalOpenRef.current
+      && !nativeScreenChromeHidden();
+  }, [runtime]);
+  useEffect(() => {
+    if (openRailAfterSettleRef.current && (!isLiveTopHome() || railExpanded || registry.capture()?.regionId === ids.rail)) {
+      openRailAfterSettleRef.current = false;
+    }
+    if (topLayer !== settledLayer) {
+      if (layerSettling || railRouteLoading) return;
+      if (onPushedRoute && !focusedInContent) {
+        const timer = setTimeout(() => setSettledLayer(topLayer), 450);
+        return () => clearTimeout(timer);
+      }
+      setSettledLayer(topLayer);
+      return;
+    }
+    if (!openRailAfterSettleRef.current || railGuarded || layerSettling || topLayer !== 'page' || !railVisible) return;
+    openRailAfterSettleRef.current = false;
+    if (registry.focusRegion(ids.rail)) expanded(true);
+  }, [accountOpen, destinationKey, expanded, focusedInContent, ids.rail, isLiveTopHome, layerSettling, onPushedRoute, pageModalOpen, railExpanded, railGuarded, railRouteLoading, railVisible, registry, settledLayer, snapshot.homeObscured, snapshot.mediaExpanded, snapshot.selectionActive, topLayer, tvListeningPresent]);
+  useEffect(() => {
+    if (!navigationPort) return;
+    const original = runtime.retirementSignal;
+    if (original?.aborted) return;
+    const off = navigationPort.subscribe(() => {
+      if (original?.aborted) return;
+      if (openRailAfterSettleRef.current && !isLiveTopHome()) openRailAfterSettleRef.current = false;
+    });
+    original?.addEventListener('abort', off, {once: true});
+    if (original?.aborted) off();
+    return () => {original?.removeEventListener('abort', off); off();};
+  }, [isLiveTopHome, navigationPort, runtime]);
   useEffect(() => {
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
     const railHasLiveFocus = () => railVisibleRef.current && registry.capture()?.regionId === ids.rail;
-    const isTopHome = () => {
-      const now = runtime.getSnapshot();
-      return railVisibleRef.current
-        && topLayerRef.current === 'page'
-        && now.destination.kind === 'home'
-        && now.contentVisible !== false
-        && !now.mediaExpanded
-        && !tvListeningPresentRef.current
-        && !now.selectionActive
-        && !now.homeObscured
-        && !accountOpenRef.current
-        && !pageModalOpenRef.current;
-    };
     const homeBackAction = (inRail: boolean) => {
       const os = (Platform as {OS?: string} | undefined)?.OS;
       return typeof resolveTVHomeBackAction === 'function'
@@ -317,11 +346,22 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       if (original?.aborted) return false;
       const inRail = railHasLiveFocus();
       if (!inRail) {
-        if (!isTopHome() || homeBackAction(false) !== 'open-rail') return false;
-        if (registry.focusRegion(ids.rail)) {expanded(true); return true;}
-        return false;
+        if (!isLiveTopHome() || homeBackAction(false) !== 'open-rail') return false;
+        const canFocusRailNow = railVisibleRef.current
+          && topLayerRef.current === 'page'
+          && !railGuardedRef.current
+          && !(layers.isSettling?.() ?? false);
+        if (canFocusRailNow && registry.focusRegion(ids.rail)) {
+          openRailAfterSettleRef.current = false;
+          expanded(true);
+          return true;
+        }
+        // Never allow a first Home Back to fall through to OS exit while the layer stack is settling
+        // or before TVShell commits the return to Home; open the rail once the guard clears.
+        openRailAfterSettleRef.current = true;
+        return true;
       }
-      if (isTopHome() && homeBackAction(true) === 'yield') return false;
+      if (isLiveTopHome() && homeBackAction(true) === 'yield') return false;
       clearRailHandoff();
       railRelease.current?.(); railRelease.current = undefined;
       const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
@@ -358,13 +398,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         const now = runtime.getSnapshot();
         if (now.mediaExpanded || tvListeningPresentRef.current || now.selectionActive || now.homeObscured || accountOpenRef.current || pageModalOpenRef.current) return false;
         if (railHasLiveFocus()) return true;
-        return isTopHome() && homeBackAction(false) === 'open-rail';
+        return isLiveTopHome() && homeBackAction(false) === 'open-rail';
       },
     });
     original?.addEventListener('abort', off, {once: true});
     if (original?.aborted) off();
     return () => {original?.removeEventListener('abort', off); off();};
-  }, [clearRailHandoff, expanded, homeStartNow, ids, registry, runtime]);
+  }, [clearRailHandoff, expanded, homeStartNow, ids, isLiveTopHome, layers, registry, runtime]);
   useEffect(() => {
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
@@ -392,11 +432,6 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const routePageStyle = useAnimatedStyle(() => ({transform: [{translateX: routeShifts.value ? shift.value : 0}]}));
   const openScrim = useAnimatedStyle(() => ({opacity: opened.value}));
   const closedScrim = useAnimatedStyle(() => ({opacity: 1 - opened.value}));
-  /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail
-   * page (Search is kept alive there) or a pushed page that keeps the rail. */
-  const railShown = topLayer === 'page' ? snapshot.contentVisible !== false : routeRail;
-  const railVisible = railShown && !snapshot.selectionActive && !chromeHidden;
-  railVisibleRef.current = railVisible;
   useLayoutEffect(() => {
     if (railVisible) return;
     clearRailHandoff();
