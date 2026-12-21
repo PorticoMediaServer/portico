@@ -14,4 +14,4 @@ export function createNativeLicencesRenderer(context: NativeShellBootstrapContex
   };
 }
 
-nativeShellRoutes.registerRoute('licenses', createNativeLicencesRenderer);
+if (!nativeShellRoutes.hasRoute?.('licenses')) nativeShellRoutes.registerRoute('licenses', createNativeLicencesRenderer);

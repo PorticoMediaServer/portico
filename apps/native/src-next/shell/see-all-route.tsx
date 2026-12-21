@@ -160,7 +160,7 @@ export function createNativeHomeRows(context: NativeShellBootstrapContext, repor
   };
 }
 
-nativeShellRoutes.registerRoute('home-see-all', createNativeHomeSeeAllRenderer);
+if (!nativeShellRoutes.hasRoute?.('home-see-all')) nativeShellRoutes.registerRoute('home-see-all', createNativeHomeSeeAllRenderer);
 
 function RetainedHomeRow({source, runtime, active, onBack, onPlay, onOpen, onPlayEntry, onNotInterested, kindLabel}: {
   source: RowLifetime; runtime: NativeShellRuntime; active: boolean;

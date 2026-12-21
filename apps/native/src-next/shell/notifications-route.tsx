@@ -106,4 +106,4 @@ export function createNativeNotificationsRenderer(context: NativeShellBootstrapC
 }
 
 // Touch/tablet only. The television's own settings menu is not changed by this route.
-if (!Platform.isTV) nativeShellRoutes.registerRoute('notifications', createNativeNotificationsRenderer);
+if (!Platform.isTV && !nativeShellRoutes.hasRoute?.('notifications')) nativeShellRoutes.registerRoute('notifications', createNativeNotificationsRenderer);

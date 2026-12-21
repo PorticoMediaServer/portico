@@ -744,7 +744,8 @@ export class NativePlaybackRuntime {
   }
   private local(fence: PlaybackFence): DockPlayback {
     const state = this.playback.getSnapshot(), queue = this.queue.getSnapshot().view?.queue;
-    const positionSeconds = Number.isFinite(state.positionSeconds) ? Math.min(1e9, Math.max(0, state.positionSeconds)) : 0;
+    const livePos = this.playback.getPositionSeconds();
+    const positionSeconds = Number.isFinite(livePos) ? Math.min(1e9, Math.max(0, livePos)) : 0;
     const base = {positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended'};
     if (fence.kind === 'channel') return {...base, expanded: this.isTV ? true : this.expanded, fence, kind: 'live', queue: null};
     if (fence.kind === 'local') {
@@ -1359,6 +1360,12 @@ export class NativePlaybackRuntime {
   }
   goLive = async (fence: PlaybackFence): Promise<void> => {if (this.matches(fence) && fence.kind === 'channel') this.channels.goLive();};
 
+  /** Sync the dock's local position from live time ticks before building transitions that park or restore playback. */
+  private refreshDockPosition(): void {
+    const fence = this.fence(), local = this.dock.getSnapshot().local;
+    if (fence && local && sameFence(local.fence, fence)) this.dock.update(this.local(fence));
+  }
+
   /** The remote dock's own transitions: this app's player is not the source of any of them. */
   beginRemote = async (value: RemoteDock): Promise<void> => {
     if (!this.active()) return;
@@ -1366,6 +1373,7 @@ export class NativePlaybackRuntime {
     // from; a replacement dock playback is never stopped by a late handoff.
     const local = this.dock.getSnapshot().local;
     if (local && !sameFence(local.fence, value.playback.fence)) return;
+    this.refreshDockPosition();
     await this.onTransition(this.dock.beginRemote(value, Date.now()));
   };
   updateRemote = async (value: RemoteDock): Promise<void> => {if (this.active()) await this.onTransition(this.dock.remote(value, Date.now()));};
@@ -1390,16 +1398,18 @@ export class NativePlaybackRuntime {
     const choice = this.queue.listening.getSnapshot().timer?.choice;
     return choice === 'item' || choice === 'chapter' || choice === 'book' ? choice : undefined;
   };
-  stop = async (fence: PlaybackFence): Promise<void> => {if (this.matches(fence)) await this.onTransition(this.dock.close(fence));};
+  stop = async (fence: PlaybackFence): Promise<void> => {if (this.matches(fence)) {this.refreshDockPosition(); await this.onTransition(this.dock.close(fence));}};
   open = (fence: PlaybackFence): void => {
     if (!this.matches(fence)) return;
     if (this.expanded && this.dock.getSnapshot().local?.expanded === true) return;
+    this.refreshDockPosition();
     this.expanded = true; this.dock.expand(fence); this.applyOptions(); this.publish();
   };
   collapse = (fence: PlaybackFence): void => {
     if (!this.matches(fence)) return;
     const local = this.dock.getSnapshot().local;
     if (this.isTV && local && (local.kind === 'video' || local.kind === 'live')) return;
+    this.refreshDockPosition();
     this.expanded = false; this.dock.collapse(fence); this.applyOptions(); this.publish();
   };
   setSubtitleDisplay(visible: boolean): void {if (this.displaySubtitles !== visible) {this.displaySubtitles = visible; this.applyOptions();}}
@@ -1455,6 +1465,7 @@ export class NativePlaybackRuntime {
   /** Resume actions name the offered bookmark. They never toggle whatever became current. */
   restoreBookmark = async (expected: PlaybackFence, playExplicitly: boolean): Promise<PlaybackFence | undefined> => {
     if (!this.active()) return;
+    this.refreshDockPosition();
     const state = this.dock.getSnapshot();
     const offered = [state.parkedAudio, state.resumeVideo, state.local].find(value => value && sameFence(value.fence, expected));
     const saved = this.bookmarks.get(expected.sessionId);
@@ -1498,13 +1509,16 @@ export class NativePlaybackRuntime {
             throw new Error('Playback bookmark is unavailable.');
           }
           this.entry = saved.entry; this.subject = saved.subject; this.expanded = false;
+          const restorePosition = sameFence(saved.playback.fence, effect.playback.fence)
+            ? saved.playback.positionSeconds
+            : effect.playback.positionSeconds;
           if (effect.playback.fence.kind === 'channel') {
             if (!saved.channel) throw new Error('Playback bookmark is unavailable.');
             const valid = () => this.currentAuthority() && epoch === this.startEpoch && !controller.signal.aborted;
             await this.channels.open(saved.channel, epoch, controller.signal, valid, 'paused');
             if (!valid()) return;
             const current = this.fence(), linear = this.playback.getSnapshot().linear;
-            const position = effect.playback.positionSeconds;
+            const position = restorePosition;
             if (!current || current.kind !== 'channel' || !linear || position < channelSeconds(linear.media.windowStartUs) || position > channelSeconds(linear.media.windowEndUs)) {
               this.playback.leave(); throw new Error('channel_position_unavailable');
             }
@@ -1516,7 +1530,7 @@ export class NativePlaybackRuntime {
               throw error;
             }
           } else if (effect.playback.fence.kind === 'local') {
-            await reopenOfflineBookmark(this.offlineHost(), saved.offline, effect.playback.positionSeconds, epoch, controller.signal);
+            await reopenOfflineBookmark(this.offlineHost(), saved.offline, restorePosition, epoch, controller.signal);
           } else {
             if (!saved.queueId || !saved.entryId) {
               if (implicitRestore) {this.bookmarks.delete(effect.playback.fence.sessionId); this.dock.close(effect.playback.fence); this.playback.leave(); continue;}
@@ -1524,7 +1538,7 @@ export class NativePlaybackRuntime {
             }
             try {
               // Canonical restore starts the actual queue entry paused, with no transient play.
-              await this.queue.restorePaused(saved.queueId, saved.entryId, effect.playback.positionSeconds);
+              await this.queue.restorePaused(saved.queueId, saved.entryId, restorePosition);
             } catch (error) {
               // Closing a video implicitly restores parked background audio; if that audio queue moved
               // on (409 queue_entry_changed) or expired (404), discard the stale bookmark cleanly

@@ -29,33 +29,47 @@ const WATCH_LIST_BATCH_SIZE = 10;
 
 /**
  * Progressively mounts large track lists (> 10 rows) in animation-frame batches while
- * guaranteeing the preferred entry target is present on frame 0 so TV focus lands immediately.
- * Avoids nested VirtualizedList-in-ScrollView warnings while keeping single-frame commits small.
+ * guaranteeing the preferred entry target and any currently focused row stay mounted.
+ * Keyed by row-id content so identity-only parent re-renders (e.g. pending state or
+ * track selection changes) never collapse mounted rows beneath the focused item.
  */
-function BatchedChoiceList<T>({values, preferredIndex, style, renderRow}: Readonly<{
+function BatchedChoiceList<T>({values, preferredIndex, focusedIndex, style, renderRow}: Readonly<{
   values: readonly NativeWatchChoiceRow<T>[];
   preferredIndex: number;
+  focusedIndex: number;
   style: ViewStyle;
   renderRow: (row: NativeWatchChoiceRow<T>) => React.ReactNode;
 }>) {
   const canBatch = values.length > WATCH_LIST_BATCH_THRESHOLD && typeof requestAnimationFrame === 'function';
-  const initialCount = canBatch
-    ? Math.min(values.length, Math.max(WATCH_LIST_BATCH_THRESHOLD, preferredIndex >= 0 ? preferredIndex + 4 : WATCH_LIST_BATCH_THRESHOLD))
+  const contentKey = values.map(v => v.id).join('\u0001');
+  const anchorIndex = Math.max(preferredIndex, focusedIndex);
+  const minCount = canBatch
+    ? Math.min(values.length, Math.max(WATCH_LIST_BATCH_THRESHOLD, anchorIndex >= 0 ? anchorIndex + 4 : WATCH_LIST_BATCH_THRESHOLD))
     : values.length;
-  const [renderedCount, setRenderedCount] = useState(initialCount);
-  const visibleCount = canBatch ? Math.min(values.length, Math.max(renderedCount, initialCount)) : values.length;
+  const [batchState, setBatchState] = useState(() => ({key: contentKey, count: minCount}));
+  const baseCount = batchState.key === contentKey ? Math.max(batchState.count, minCount) : minCount;
+  const visibleCount = canBatch ? Math.min(values.length, baseCount) : values.length;
 
   useEffect(() => {
-    setRenderedCount(initialCount);
-  }, [initialCount, values]);
+    setBatchState(prev => {
+      const nextCount = prev.key === contentKey ? Math.max(prev.count, minCount) : minCount;
+      if (prev.key === contentKey && prev.count === nextCount) return prev;
+      return {key: contentKey, count: nextCount};
+    });
+  }, [contentKey, minCount]);
 
   useEffect(() => {
     if (!canBatch || visibleCount >= values.length) return;
     const frame = requestAnimationFrame(() => {
-      setRenderedCount(current => Math.min(values.length, current + WATCH_LIST_BATCH_SIZE));
+      setBatchState(prev => {
+        const current = prev.key === contentKey ? Math.max(prev.count, minCount) : minCount;
+        const next = Math.min(values.length, current + WATCH_LIST_BATCH_SIZE);
+        if (prev.key === contentKey && prev.count === next) return prev;
+        return {key: contentKey, count: next};
+      });
     });
     return () => cancelAnimationFrame(frame);
-  }, [canBatch, visibleCount, values.length]);
+  }, [canBatch, contentKey, minCount, visibleCount, values.length]);
 
   const slice = visibleCount < values.length ? values.slice(0, visibleCount) : values;
   return <View style={style}>{slice.map(renderRow)}</View>;
@@ -63,7 +77,7 @@ function BatchedChoiceList<T>({values, preferredIndex, style, renderRow}: Readon
 
 /** The real Options/Audio/Subtitles/Quality/Speed/Chapters renderer. The host positions it inside its accepted pane/canvas.
  * It owns no Surface or engine; its state and commands are `useWatchPanels`'. */
-export function WatchPanelsView({context, options, playback, names, copy, renderError, playbackInfo, episodes, subtitleControls, sleep, style, source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run}: WatchPanelsViewProps) {
+export function WatchPanelsView({context, options, playback, names, copy, renderError, playbackInfo, episodes, subtitleControls, sleep, style, source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, focusedPanelChildId, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run}: WatchPanelsViewProps) {
   if (!state.panel || !sameFence(state.fence, fence)) return null;
   if (state.panel === 'episodes') {
     const episodesRegion = <FocusRegion ref={first} id="watch-panel" hold orientation="vertical" entryRegion="watch-episodes" entryPolicy="entry" enabled={panelInteractive} style={{flex: 1}}>{episodes?.(context)}</FocusRegion>;
@@ -177,7 +191,8 @@ export function WatchPanelsView({context, options, playback, names, copy, render
       return <View style={containerStyle}>{values.map(row => chooseRow(row, action))}</View>;
     }
     const preferredIndex = panelEntry ? values.findIndex(row => `watch-choice-${row.id}` === panelEntry) : -1;
-    return <BatchedChoiceList values={values} preferredIndex={preferredIndex} style={containerStyle} renderRow={row => chooseRow(row, action)}/>;
+    const focusedIndex = focusedPanelChildId ? values.findIndex(row => `watch-choice-${row.id}` === focusedPanelChildId) : -1;
+    return <BatchedChoiceList values={values} preferredIndex={preferredIndex} focusedIndex={focusedIndex} style={containerStyle} renderRow={row => chooseRow(row, action)}/>;
   };
   const actionRow = (id: string, primary: string, secondary: string | undefined, onPress: () => void, disabled = false, readable = false) => <Focusable key={id} {...entryProps(`watch-action-${id}`)} focusId={`watch-action-${id}`} testID={`watch-action-${id}`}
     focusKind="row" focusRadius={theme.isTV ? 12 : 0} accessibilityRole="button" accessibilityLabel={[primary, secondary].filter(Boolean).join(', ')}

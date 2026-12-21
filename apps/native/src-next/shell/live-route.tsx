@@ -35,4 +35,4 @@ export function createNativeLiveRenderer(context: NativeShellBootstrapContext): 
   };
 }
 
-nativeShellRoutes.registerDestination('live', createNativeLiveRenderer);
+if (!nativeShellRoutes.hasDestination?.('live')) nativeShellRoutes.registerDestination('live', createNativeLiveRenderer);

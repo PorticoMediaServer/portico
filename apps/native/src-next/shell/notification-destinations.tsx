@@ -55,6 +55,6 @@ function ServerFeedbackDestination({ports, runtime, onBack}: {ports: ReturnType<
 }
 
 if (!Platform.isTV) {
-  nativeShellRoutes.registerRoute('recordings', createNativeRecordingsRenderer);
-  nativeShellRoutes.registerRoute('server-feedback', createNativeServerFeedbackRenderer);
+  if (!nativeShellRoutes.hasRoute?.('recordings')) nativeShellRoutes.registerRoute('recordings', createNativeRecordingsRenderer);
+  if (!nativeShellRoutes.hasRoute?.('server-feedback')) nativeShellRoutes.registerRoute('server-feedback', createNativeServerFeedbackRenderer);
 }

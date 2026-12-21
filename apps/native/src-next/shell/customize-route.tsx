@@ -172,4 +172,4 @@ function Customization({source, runtime, close}: {source: Source; runtime: Nativ
         renderError: (error, again) => <StateView variant="centered" {...runtime.error(error, again, 'home')} testID="home-customize-views-error"/>}}/>;
 }
 
-nativeShellRoutes.registerRoute('home-customize', createNativeHomeCustomizeRenderer);
+if (!nativeShellRoutes.hasRoute?.('home-customize')) nativeShellRoutes.registerRoute('home-customize', createNativeHomeCustomizeRenderer);
