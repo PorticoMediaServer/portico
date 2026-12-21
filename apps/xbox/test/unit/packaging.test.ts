@@ -123,3 +123,29 @@ test('the host, the page and the server agree on the page\'s origin and on their
   assert.ok(host.includes(`== "${EXIT_MESSAGE}"`), 'the host closes on the page\'s exit request');
   assert.ok(host.includes(`\\"type\\":\\"${MEMORY_WARNING_MESSAGE}\\"`), 'the host warns with the page\'s message');
 });
+
+/** The host's code with comments, strings and characters blanked, for counting its brackets. */
+function codeOnly(source: string): string {
+  return source.replace(/\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, match => ' '.repeat(match.length));
+}
+
+test('the host\'s code keeps its safeguards (it cannot be built here, so they are checked as text)', () => {
+  for (const name of ['App.xaml.cs', 'MainPage.xaml.cs']) {
+    const code = codeOnly(read(path.join(packaging, 'uwp', name)));
+    for (const [open, close] of [['{', '}'], ['(', ')'], ['[', ']']] as const) {
+      assert.equal(code.split(open).length, code.split(close).length, `${name}: every ${open} is closed`);
+    }
+  }
+  const host = read(path.join(packaging, 'uwp/MainPage.xaml.cs'));
+  assert.match(host, /uri == Origin \|\| uri\.StartsWith\(Origin \+ "\/", StringComparison\.Ordinal\)/, 'the bare origin is the app\'s page too');
+  assert.match(host, /value == 14 \|\| value == 15/, 'both network permissions are matched by value (LocalNetwork 14, LoopbackNetwork 15)');
+  assert.match(host, /name == "LocalNetwork" \|\| name == "LoopbackNetwork"/, 'and by name');
+  assert.match(host, /if \(IsOwnPage\(args\.Uri\) && IsNetworkAccess\(args\.PermissionKind\)\)/, 'granted to the app\'s own page only');
+  assert.match(host, /core\.NavigationStarting \+= [^\n]*IsOwnPage/, 'the page never navigates away');
+  assert.match(host, /core\.FrameNavigationStarting \+= [^\n]*IsOwnPage/, 'nor does a frame inside it');
+  assert.doesNotMatch(codeOnly(host), /GetNamedString/, 'no JSON read that throws on a value of the wrong type');
+  const serve = /private async void ServePackagedFile[\s\S]*?\n {8}\}\n/.exec(host)?.[0] ?? '';
+  assert.match(serve, /catch \(Exception error\)/, 'no exception leaves the async void file handler');
+  assert.match(serve, /finally\s*\{\s*deferral\.Complete\(\);/, 'and the request is always answered');
+  assert.equal((codeOnly(host).match(/async void/g) ?? []).length, 1, 'the file handler is the only async void method');
+});

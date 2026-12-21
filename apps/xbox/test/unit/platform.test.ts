@@ -53,6 +53,11 @@ test('the console model is read from the engine\'s user agent', () => {
 test('without a host, the device facts are the browser\'s', () => {
   const info = xboxDeviceInfo({navigator: {userAgent: seriesX}, screen: {width: 960, height: 540}, devicePixelRatio: 2});
   assert.deepEqual(info, {model: 'Xbox Series X', chromium: 131, display: {width: 1920, height: 1080}});
+  const withMemory = xboxDeviceInfo({navigator: {userAgent: seriesX, deviceMemory: 8}, screen: {width: 1920, height: 1080}});
+  assert.equal(withMemory.memoryBytes, 8 * 1024 ** 3, 'the engine\'s memory estimate comes from the scope it is given');
+  for (const deviceMemory of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(xboxDeviceInfo({navigator: {userAgent: seriesX, deviceMemory}}).memoryBytes, undefined, `estimate ${deviceMemory} is no estimate`);
+  }
 });
 
 test('the host\'s facts come first, and its HDR answer is taken as given', () => {
