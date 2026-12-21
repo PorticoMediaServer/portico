@@ -67,12 +67,32 @@ test('a held OK is the control\'s long press, not a press', () => {
   assert.equal(LONG_PRESS_MS, 500);
 });
 
-test('a held OK on a control with no long press still presses it', () => {
+test('a held OK on a control with no long press still presses it, and reports no hold', () => {
   const {remote, calls, elapse} = harness({longPress: false});
   remote.down('select');
   elapse();
   remote.up('select');
   assert.deepEqual(calls.presses, ['pressIn', 'longPress', 'pressOut', 'press']);
+  assert.deepEqual(calls.events, [{eventType: 'select'}], 'no longSelect down without its up');
+});
+
+test('a held OK gives no long press to a control that lost focus while it was held', () => {
+  const {remote, calls, elapse, moveFocus} = harness({longPress: true});
+  remote.down('select');
+  moveFocus();
+  elapse();
+  remote.up('select');
+  assert.deepEqual(calls.presses, ['pressIn', 'pressOut']);
+  assert.deepEqual(calls.events, [{eventType: 'select'}]);
+});
+
+test('forgetting held keys lets a pressed-in control back out', () => {
+  const {remote, calls} = harness();
+  remote.down('select');
+  remote.reset();
+  assert.deepEqual(calls.presses, ['pressIn', 'pressOut']);
+  assert.equal(remote.up('select'), false, 'the release that follows is nobody\'s');
+  assert.deepEqual(calls.presses, ['pressIn', 'pressOut']);
 });
 
 test('OK is not delivered to a control that lost focus while held', () => {

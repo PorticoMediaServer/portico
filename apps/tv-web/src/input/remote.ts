@@ -5,7 +5,9 @@
  * - The arrows move focus (`focus/engine.ts`) and are reported to `useTVEventHandler` listeners
  *   (the seek bar, the guide, rows that glide differently while a key is held).
  * - OK presses the focused control; held for half a second it is the control's long press (Hold OK
- *   opens a card's menu). A control with no long press still gets its press on release.
+ *   opens a card's menu), reported as `longSelect` only when the control took it. A control with no
+ *   long press, or one that lost focus while OK was held, gets no long press; the first still gets
+ *   its press on release.
  * - Back runs React Native's `hardwareBackPress` handlers (`kit/navigation/back.ts` walks the app's
  *   Back ladder: overlays, the player, pages, the rail, Home). When nothing takes it, the platform
  *   adapter closes the app.
@@ -83,10 +85,11 @@ export function createRemote(host: RemoteHost, longPressMs = LONG_PRESS_MS): Rem
     const name = eventName[key];
     const entry: Held = {key, long: false, timer: undefined};
     entry.timer = host.setTimeout(() => {
+      // A control with no long press keeps an ordinary press for the release, and reports no hold:
+      // listeners hear a `long…` pair or nothing.
+      if (onLong && !onLong()) return;
       entry.long = true;
       if (name) host.emit({eventType: longName(name), eventKeyAction: 0});
-      // A control with no long press keeps an ordinary press for the release.
-      if (onLong && !onLong()) entry.long = false;
     }, longPressMs);
     held.set(key, entry);
     return entry;
@@ -125,7 +128,8 @@ export function createRemote(host: RemoteHost, longPressMs = LONG_PRESS_MS): Rem
       if (key === 'select') {
         const focused = host.focused();
         focused?.handlers?.pressIn();
-        const entry = hold(key, () => focused?.handlers?.longPress() === true);
+        // The long press belongs to the control OK went down on, and only while it keeps focus.
+        const entry = hold(key, () => !!focused && host.stillFocused(focused.element) && focused.handlers?.longPress() === true);
         entry.element = focused?.element;
         entry.handlers = focused?.handlers;
         return true;
@@ -157,7 +161,11 @@ export function createRemote(host: RemoteHost, longPressMs = LONG_PRESS_MS): Rem
       return true;
     },
     reset() {
-      for (const entry of held.values()) host.clearTimeout(entry.timer);
+      for (const entry of held.values()) {
+        host.clearTimeout(entry.timer);
+        // A control pressed in when the keys were lost comes back out.
+        entry.handlers?.pressOut();
+      }
       held.clear();
       taken.clear();
       scrubbing.clear();
