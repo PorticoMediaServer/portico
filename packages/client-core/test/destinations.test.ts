@@ -26,6 +26,7 @@ test('nothing found says so; televisions offer nothing', () => {
   assert.equal(playOnDestinations('androidtv').offered, false);
   assert.equal(playOnDestinations('firetv').offered, false);
   assert.equal(playOnDestinations('vega').offered, false);
+  for (const platform of ['webos', 'tizen', 'xbox', 'tv-web'] as const) assert.equal(playOnDestinations(platform).offered, false);
 });
 
 test('web: Cast only on Chromium with the SDK, AirPlay only in Safari', () => {

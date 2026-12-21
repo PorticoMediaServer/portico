@@ -370,7 +370,9 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // On tvOS, UIKit prefers a directly-focusable subview aligned with the beam (e.g. Owner across from
   // Customize Home) over the enclosing UIFocusGuide. Keeping non-entry items unfocusable while the rail
   // is closed lets the outer TVFocusGuideView redirect Left straight to the active destination in 1 frame.
-  const restrictClosedToEntry = enabled && !open && !!activeEntryNode && Platform.OS === 'ios';
+  // The TV browser builds (React Native Web reports `web`) search by geometry the same way, so a closed
+  // rail's lower items would otherwise take Down from the bottom of a page.
+  const restrictClosedToEntry = enabled && !open && !!activeEntryNode && (Platform.OS === 'ios' || Platform.OS === 'web');
   const item = (entry: RailEntry, section: 'core' | 'libraries' | 'bottom') => {
     const selected = sameDestination(entry.destination, destination);
     const focusable = !enabled || (restrictClosedToEntry && entry.key !== entryKey) ? false : undefined;
@@ -396,8 +398,8 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     <View collapsable={false} style={{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}}>
       {/* Closed, the column ends at the page's 200 gutter: anything wider (the 512-wide entry list) lies over the page's first
           column, and tvOS refuses focus to what it covers. Open, it takes the panel's width. */}
-      {/* Its clip starts left of the items by the current mark's room, so the current page's accent bar (tv.html: 3 px, left
-          of the icon) shows on every page with the rail closed, not only open (r7 S6).
+      {/* Its clip starts left of the items by the current mark's room, so the current page's accent bar (3 px, left of the
+          icon) shows on every page with the rail closed, not only open.
           Keep collapsable={false} so Android Fabric never flattens/destroys this wrapper when `overflow: 'hidden'`
           toggles off on open, which would detach the ScrollView and blur the newly focused rail item. */}
       <View collapsable={false} style={[{flex: 1}, open ? null : {width: tvRailClosedColumn + spec.markRoom, marginLeft: -spec.markRoom, paddingLeft: spec.markRoom, overflow: 'hidden'}, dimmed && !open ? {opacity: .5} : null]}>

@@ -17,11 +17,15 @@ export const isTablet: boolean = !Platform.isTV && (android
   : (Platform as {isPad?: boolean}).isPad === true);
 
 /** The kind of device this is, as the server keeps settings for each kind: a tablet keeps its own,
- * apart from a phone (10-reading rule 36). */
+ * apart from a phone, because reading layouts and text sizes differ between the two. */
 export const nativeDeviceClass: 'mobile' | 'tablet' | 'television' = Platform.isTV ? 'television' : isTablet ? 'tablet' : 'mobile';
 
-/** `vega` is a Fire TV on Vega OS: only the Vega app announces it (its own `device-platform.ts`). */
-export type DevicePlatform = 'tvos' | 'ios' | 'androidtv' | 'firetv' | 'android' | 'vega';
+/**
+ * `vega` is a Fire TV on Vega OS: only the Vega app announces it (its own `device-platform.ts`).
+ * `webos`, `tizen`, `xbox` and `tv-web` are the TV-web family (`apps/tv-web`): LG, Samsung, Xbox and
+ * the generic TV browser build, each announced by its platform adapter.
+ */
+export type DevicePlatform = 'tvos' | 'ios' | 'androidtv' | 'firetv' | 'android' | 'vega' | 'webos' | 'tizen' | 'xbox' | 'tv-web';
 
 /** The platform a device announces itself as. Fire TV is Android TV on Amazon hardware. */
 export const devicePlatform: DevicePlatform = Platform.isTV ? (amazon ? 'firetv' : android ? 'androidtv' : 'tvos') : android ? 'android' : 'ios';

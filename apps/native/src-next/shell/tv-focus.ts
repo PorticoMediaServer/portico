@@ -50,10 +50,12 @@ export function sameDestination(a: ShellDestination, b: ShellDestination): boole
 }
 
 /** Whether pressing Back from TV Home content opens the left navigation rail before exiting the app.
- * Android TV and Fire TV / Vega OS open the rail first and exit on a second Back from the rail;
- * Apple tvOS keeps Apple's Menu-to-root-then-exit convention so Menu is never trapped at Home start. */
+ * Android TV, Fire TV / Vega OS and the TV browser builds (`apps/tv-web`: LG webOS, Samsung Tizen,
+ * Xbox, where React Native Web reports `web`) open the rail first and exit on a second Back from the
+ * rail; Apple tvOS keeps Apple's Menu-to-root-then-exit convention so Menu is never trapped at Home
+ * start. */
 export function tvHomeBackOpensRail(platformOS: string | undefined): boolean {
-  return platformOS === 'android' || platformOS === 'kepler';
+  return platformOS === 'android' || platformOS === 'kepler' || platformOS === 'web';
 }
 
 export type TVHomeBackAction = 'open-rail' | 'close-rail' | 'yield';
@@ -64,11 +66,11 @@ export function resolveTVHomeBackAction(platformOS: string | undefined, inRail: 
   return inRail ? 'close-rail' : 'yield';
 }
 
-/** tv-detail.html, collections.html 16-21 and 43: a page pushed over a rail page keeps the closed rail at its left
- * (focus map Choice 16), an audiobook's page (collections 43) too. Album and artist pages (drawn by music navigation,
- * outside the route layer) and the reading pages (old screens that name no start focus, so focus would
- * land in the rail) are not wired to it yet, though collections 44-45 and tv-more.html 6-8 draw it there too; full-screen
- * pages (the reader, players) keep the whole screen. */
+/** A page pushed over a rail page (a title's details, a person, a collection, an audiobook) keeps the closed rail at its
+ * left, so Left still reaches the app's sections and the viewer keeps their place. Album and artist pages (drawn by music
+ * navigation, outside the route layer) and the reading pages (old screens that name no start focus, so focus would land
+ * in the rail) are not wired to it yet, though their designs show the rail too; full-screen pages (the reader, players)
+ * keep the whole screen. */
 export const tvRouteKeepsRail = (route: Readonly<{kind: string}>): boolean => ['title', 'person', 'collection',
   'home-see-all', 'search-genre', 'search-genres', 'saved-view', 'saved-destination',
   'book', 'audiobook'].includes(route.kind);

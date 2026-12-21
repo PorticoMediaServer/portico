@@ -50,14 +50,15 @@ test('focused and retained rows defer reranking, preserve actual updated objects
   assert.deepEqual(tvHomeRows(before, [row('recent', [d])], () => true, true).map(value => value.id), ['recent']);
 });
 
-test('TV Home Back policy opens left rail first on Android TV and Vega OS while preserving tvOS Menu yield', () => {
+test('TV Home Back policy opens left rail first on Android TV, Vega OS and TV browsers while preserving tvOS Menu yield', () => {
   assert.equal(tvHomeBackOpensRail('android'), true);
   assert.equal(tvHomeBackOpensRail('kepler'), true);
+  assert.equal(tvHomeBackOpensRail('web'), true);
   assert.equal(tvHomeBackOpensRail('ios'), false);
   assert.equal(tvHomeBackOpensRail(undefined), false);
 
-  // Android TV & Vega OS: Back from Home content opens the left rail; second Back from rail yields to exit.
-  for (const os of ['android', 'kepler']) {
+  // Android TV, Vega OS and TV browsers: Back from Home content opens the left rail; second Back from rail yields to exit.
+  for (const os of ['android', 'kepler', 'web']) {
     assert.equal(resolveTVHomeBackAction(os, false), 'open-rail');
     assert.equal(resolveTVHomeBackAction(os, true), 'yield');
   }
