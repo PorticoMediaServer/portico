@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {androidDeclaredProfile,androidProfile,appleDeclaredProfile,appleProfile,castDeclaredProfile,capabilityDocumentProblem,engineRendersSubtitle,fireTvDeclaredProfile,mpvEngine,probeWebProfile,rokuDeclaredProfile,tizenDeclaredProfile,vegaDeclaredProfile,webDeclaredProfile,webosDeclaredProfile,withMpvEngine,withViewerSettings,type WebProbeEnvironment} from '../src/client-profile.ts';
+import {androidDeclaredProfile,androidProfile,appleDeclaredProfile,appleProfile,castDeclaredProfile,capabilityDocumentProblem,engineRendersSubtitle,fireTvDeclaredProfile,mpvEngine,probeWebProfile,rokuDeclaredProfile,tizenDeclaredProfile,vegaDeclaredProfile,webDeclaredProfile,webosDeclaredProfile,withMpvEngine,withViewerSettings,xboxDeclaredProfile,type WebProbeEnvironment} from '../src/client-profile.ts';
 
 test('every declared table is a document the server accepts',()=>{
- const tables=[webDeclaredProfile(),appleDeclaredProfile({television:true}),appleDeclaredProfile({television:false}),androidDeclaredProfile(),androidDeclaredProfile({television:true}),fireTvDeclaredProfile(),vegaDeclaredProfile(),webosDeclaredProfile(),tizenDeclaredProfile(),rokuDeclaredProfile(),rokuDeclaredProfile({uhd:false}),castDeclaredProfile('chromecast'),castDeclaredProfile('google_tv_4k'),castDeclaredProfile('nest_hub')];
+ const tables=[webDeclaredProfile(),appleDeclaredProfile({television:true}),appleDeclaredProfile({television:false}),androidDeclaredProfile(),androidDeclaredProfile({television:true}),fireTvDeclaredProfile(),vegaDeclaredProfile(),webosDeclaredProfile(),tizenDeclaredProfile(),xboxDeclaredProfile(),rokuDeclaredProfile(),rokuDeclaredProfile({uhd:false}),castDeclaredProfile('chromecast'),castDeclaredProfile('google_tv_4k'),castDeclaredProfile('nest_hub')];
  for(const d of tables){
   const native=d.engines.native;
   assert.equal(capabilityDocumentProblem(d),null,d.client.family+' '+(d.client.model??''));
@@ -64,6 +64,21 @@ test('the Roku document declares what its models take, per VIDEO.md VC-5b',()=>{
  assert.deepEqual(dts.variants,['dts_core']);assert.equal(dts.maxChannels,8);
  assert.deepEqual(native.audioPassthrough!.find(a=>a.codec==='eac3')!.objectAudio,['atmos']);
  assert.equal(h264.dolbyVisionProfiles!.length,0,'an SDR H.264 model claims no Dolby Vision');
+});
+
+test('the Xbox document is the family floor: 1080p H.264 and VP9, Chromium sound, nothing passed through',()=>{
+ const d=xboxDeclaredProfile({model:'Xbox Series X',osVersion:'10.0.26100.6584'});
+ const native=d.engines.native;
+ assert.equal(capabilityDocumentProblem(d),null);
+ assert.deepEqual(d.client,{family:'xbox',form:'tv',platform:'xbox',os:'xbox',osVersion:'10.0.26100.6584',model:'Xbox Series X',app:'portico-xbox'});
+ assert.deepEqual(xboxDeclaredProfile().client,{family:'xbox',form:'tv',platform:'xbox',os:'xbox',app:'portico-xbox'},'unknown facts are left out, never empty');
+ assert.deepEqual(native.video!.map(v=>[v.codec,v.maxWidth,v.maxHeight]),[['h264',1920,1080],['vp9',1920,1080]],'4K, HEVC and AV1 are the probe\'s to add');
+ assert.ok(native.video!.every(v=>v.dynamicRanges!.length===1&&v.dynamicRanges![0]==='sdr'),'HDR is the probe\'s to add');
+ assert.deepEqual(native.audioPassthrough,undefined,'the console mixes all sound itself');
+ assert.equal(native.audio!.some(a=>a.codec==='ac3'||a.codec==='eac3'),false,'Dolby decoding is the probe\'s to add');
+ const direct=native.transports!.filter(t=>t.transport==='direct'&&t.video!.length>0).map(t=>[t.containers,t.video,t.audio]);
+ assert.deepEqual(direct,[[['mp4','m4v','mov'],['h264'],['aac','mp3','flac','opus']],[['webm'],['vp9'],['opus','vorbis']]],'each container lists only the codecs it carries');
+ assert.deepEqual(native.transports!.filter(t=>t.transport.startsWith('hls_')).map(t=>[t.transport,t.video]),[['hls_ts',['h264']],['hls_fmp4',['h264']]],'VP9 plays from WebM files, not HLS segments');
 });
 
 test('the validator mirrors the server',()=>{

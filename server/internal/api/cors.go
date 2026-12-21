@@ -61,7 +61,7 @@ func (s *Server) crossOrigin(w http.ResponseWriter, r *http.Request) bool {
 	// The answer depends on who asks, so nothing that keeps answers may hand one origin's to another.
 	w.Header().Add("Vary", "Origin")
 	origin := r.Header.Get("Origin")
-	allowed := s.originAllowed(origin) || tvAppOrigin(origin, r.UserAgent()) || slices.Contains(desktopAppOrigins, origin)
+	allowed := s.originAllowed(origin) || tvAppOrigin(origin, r.UserAgent()) || slices.Contains(desktopAppOrigins, origin) || origin == xboxAppOrigin
 	if origin == receiver.Origin {
 		_, err := s.castApplication(r.Context())
 		allowed = err == nil
@@ -99,6 +99,15 @@ func wantsPrivateNetwork(r *http.Request) bool {
 // program on the person's own computer could claim one, but such a program can send any origin
 // it likes already, since only a browser is held by these headers.
 var desktopAppOrigins = []string{"tauri://localhost", "http://tauri.localhost"}
+
+// xboxAppOrigin is Portico's Xbox app: the TV browser app inside a WebView2 host that serves the
+// app's own files at this address (apps/xbox/packaging/uwp). It is plain http because most
+// servers on a home network are plain http, and a browser blocks a page at an https address from
+// calling them (mixed content); Chromium still treats a .localhost name as a secure context. No
+// website's page can have this origin, since browsers keep every .localhost name on the device
+// itself. A program on the console or computer could claim it, but such a program can send any
+// origin it likes already, as with the desktop app's origins above.
+const xboxAppOrigin = "http://xbox.portico.localhost"
 
 // tvAppOrigin is whether a request comes from Portico's app on an LG or Samsung television.
 // Those sets run an installed app as a page loaded from the set's own files, so it has no web
