@@ -1476,7 +1476,8 @@ export class NativePlaybackRuntime {
     else if (state.resumeVideo && sameFence(state.resumeVideo.fence, expected)) transition = this.dock.restoreVideo();
     else {
       transition = {state, effects: [{kind: 'restore', playback: offered, playing: false}]};
-      preferSavedPosition = false;
+      const activeFence = this.fence();
+      preferSavedPosition = !(this.matches(expected) && !!activeFence && sameFence(activeFence, expected));
     }
     const result = await this.applyTransition(transition, {implicitRestore: false, preferSavedPosition});
     if (!result || result.epoch !== this.startEpoch || !this.matches(result.fence)) return;

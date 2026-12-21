@@ -922,7 +922,7 @@ test('TVShell never exits on fast double Back after returning to Home before com
       await act(async () => {await shellHost.rerender(); await shellHost.flush();});
       assert.equal(latestRailProps.expanded, false, `${os}: cancelled pending rail open does not fire after Watch re-opened and closed`);
 
-      // 3. Pending rail open is cancelled if the user moves focus in Home content before settle completes.
+      // 3. Android TV first-control recovery focus arrival during settle does NOT cancel a pending rail open.
       const card1 = {regionId: rowId, childId: 'c1'};
       registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1'], edges: {left: ids.rail}, enabled: true});
       registry.attach(card1, {
@@ -931,7 +931,7 @@ test('TVShell never exits on fast double Back after returning to Home before com
           registry.didFocus(card1);
         },
       });
-      await act(() => {registry.didFocus(card0);});
+      await act(() => {registry.didFocus(card1);});
       navStack = [...navStack, {occurrence: '3', route: {kind: 'title', id: 'm2'}}];
       await act(async () => {notifyNav(); await shellHost.rerender();});
       await act(() => {registry.didFocus(routePlay);});
@@ -941,17 +941,18 @@ test('TVShell never exits on fast double Back after returning to Home before com
       assert.equal(back.dispatchBack(), true, `${os}: Back before commit arms deferred rail open`);
       registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1'], edges: {left: ids.rail}, enabled: false});
       await act(async () => {notifyNav(); await shellHost.rerender();});
-      // User moves focus to a different Home card (card1, not the layer restore target card0) before settle finishes.
-      await act(() => {registry.didFocus(card1);});
-      // Now settle finishes (Home row re-enables) -> pending rail open MUST stay cancelled (rail stays closed).
+      // Simulate Android TV's own first-control recovery landing on card0 while layers is still settling toward owed card1.
+      await act(() => {registry.didFocus(card0);});
+      // Once Home row re-enables and layers restores owed card1, the deferred rail open STILL fires!
       await act(async () => {
         registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0', 'c1'], edges: {left: ids.rail}, enabled: true});
       });
       await act(async () => {await shellHost.flush();});
-      assert.equal(latestRailProps.expanded, false, `${os}: user focus move in Home content cancels deferred rail open`);
-      assert.equal(registry.capture()?.regionId, rowId, `${os}: focus stays in Home content instead of rail`);
+      assert.equal(latestRailProps.expanded, true, `${os}: Android TV first-control recovery during settle does not cancel deferred rail open`);
+      assert.equal(registry.capture()?.regionId, ids.rail, `${os}: focus lands in rail after owed restore completes`);
 
-      // Also verify when Home is already enabled and user moves from restored card0 to card1 before commit settles.
+      // 3b. Moving focus in Home content while not settling (e.g. pre-commit) cancels the pending rail open.
+      await act(() => {registry.didFocus(card0); latestRailProps.onExpandedChange(false);});
       navStack = [...navStack, {occurrence: '4', route: {kind: 'title', id: 'm3'}}];
       await act(async () => {notifyNav(); await shellHost.rerender();});
       await act(() => {registry.didFocus(routePlay);});
@@ -964,9 +965,24 @@ test('TVShell never exits on fast double Back after returning to Home before com
       assert.equal(latestRailProps.expanded, false, `${os}: pre-commit Home focus move cancels deferred rail open`);
       assert.notEqual(registry.capture()?.regionId, ids.rail, `${os}: focus does not jump to rail after pre-commit move`);
 
-      // 4. Unguarded Home Back yields (returns false) instead of swallowing Back forever if focusRegion(rail) fails.
+      // 4. Render-vs-effect gap: if TVShell rendered railGuarded=false before TVRail's effect re-enabled
+      // the rail region in the registry, Back must arm and open the rail once enabled (never exit!).
+      await act(() => {registry.didFocus(card0);});
+      registry.configure({id: ids.rail, orientation: 'vertical', entry: 'home', order: ['home', 'settings'], enabled: false});
+      assert.equal(back.dispatchBack(), true, `${os}: Back in render-vs-effect gap while rail region is still disabled must not exit`);
+      assert.equal(latestRailProps.expanded, false, `${os}: rail stays collapsed until TVRail effect enables it`);
+      await act(() => {
+        registry.configure({id: ids.rail, orientation: 'vertical', entry: 'home', order: ['home', 'settings'], enabled: true});
+      });
+      await act(async () => {await shellHost.flush();});
+      assert.equal(latestRailProps.expanded, true, `${os}: deferred Back opens rail as soon as TVRail enables the rail region`);
+      assert.equal(registry.capture()?.regionId, ids.rail, `${os}: focus moves into rail once enabled`);
+
+      // 5. Unguarded Home Back yields (returns false) instead of swallowing Back forever ONLY when
+      // the rail region IS configured & enabled yet focusRegion(rail) still returns false.
+      await act(() => {registry.didFocus(card0); latestRailProps.onExpandedChange(false);});
       registry.attach(railHome, null);
-      assert.equal(back.dispatchBack(), false, `${os}: unguarded Home Back yields when focusRegion(rail) fails`);
+      assert.equal(back.dispatchBack(), false, `${os}: unguarded Home Back yields when enabled rail region refuses focus`);
       assert.equal(latestRailProps.expanded, false, `${os}: failed unguarded focusRegion does not expand rail`);
       // Re-attaching the rail later must not spuriously open a stale deferred rail open.
       registry.attach(railHome, {
