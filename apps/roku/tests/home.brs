@@ -51,7 +51,8 @@ sub main()
     m.top = {
         library: "lib_movies", ready: false, art: "",
         loadingRow: {visible: false},
-        findNode: function(id as string) as object : return m.loadingRow : end function
+        findNode: function(id as string) as object : return m.loadingRow : end function,
+        isInFocusChain: function() as boolean : return true : end function
     }
     m.hero = {item: invalid, folded: false}
     m.global = {origin: "http://home.example", looks: {reduceMotion: true}, homeDirty: 0}
@@ -130,6 +131,34 @@ sub main()
     m.global.homeDirty = 1
     onActive()
     check("Back to Home after playback/mutation triggers refresh()", m.apiCalls.count() = 1 and m.apiCalls[0] = "/v1/home")
+
+    ' Moving Down while a refresh() GET is in flight keeps focus on the moved-to row when onHome lands
+    m.tries = 0
+    m.retry = {control: "stop"}
+    m.customize = {active: false}
+    m.focus = 0
+    makeNear(0)
+    m.apiCalls = []
+    refresh()
+    check("refresh() queues a GET for /v1/home while focus starts on row 0", m.apiCalls.count() = 1 and m.focus = 0)
+    pressKey("down")
+    pressKey("down")
+    check("pressing Down twice during in-flight refresh moves focus to row 2", m.focus = 2 and m.rows[2].row.id = "row_2")
+    m.rows[2].shelf.focusedIndex = 2
+    freshRows = []
+    for idx = 0 to 4
+        freshItems = []
+        for j = 0 to 5
+            freshItems.push({id: "it_" + idx.toStr() + "_" + j.toStr(), kind: "movie", title: "Movie", images: {}})
+        end for
+        freshRows.push({id: "row_" + idx.toStr(), title: "Row " + idx.toStr(), shape: "poster", items: freshItems})
+    end for
+    onHome({
+        getData: function() as object : return {ok: true, status: 200, data: {rows: m._rows}} : end function,
+        getRoSGNode: function() as object : return {ctx: {path: "/v1/home", dirtyAt: 1}} : end function,
+        _rows: freshRows
+    })
+    check("refresh response keeps focus on row 2 and its card instead of snapping back to row 0", m.focus = 2 and m.rows[2].row.id = "row_2" and m.rows[2].shelf <> invalid and m.rows[2].shelf.jumpTo = 2)
 
     ' Option A hero parity: Continue Watching episode puts S1 E2 in meta (no eyebrow) and strips show's "1 season" pill
     epItem = {

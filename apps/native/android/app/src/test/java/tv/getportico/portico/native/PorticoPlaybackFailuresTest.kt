@@ -17,10 +17,9 @@ class PorticoPlaybackFailuresTest {
     localSource: Boolean = false,
     passthroughExhausted: Boolean = false,
     reclaimExhausted: Boolean = false,
-    transientDecoderTimeout: Boolean = false,
   ) {
     assertEquals(
-        "error $code / HTTP $status / local=$localSource / ptExhausted=$passthroughExhausted / reclaimExhausted=$reclaimExhausted / transient=$transientDecoderTimeout",
+        "error $code / HTTP $status / local=$localSource / ptExhausted=$passthroughExhausted / reclaimExhausted=$reclaimExhausted",
         mapOf(
             "networkError" to network,
             "deliveryError" to delivery,
@@ -28,7 +27,7 @@ class PorticoPlaybackFailuresTest {
             "engineCode" to engine,
             "uncertain" to uncertain,
         ),
-        PorticoPlaybackFailures.classify(code, status, localSource, passthroughExhausted, reclaimExhausted, transientDecoderTimeout),
+        PorticoPlaybackFailures.classify(code, status, localSource, passthroughExhausted, reclaimExhausted),
     )
   }
 
@@ -230,20 +229,17 @@ class PorticoPlaybackFailuresTest {
     // server fallback while the [transient_decoder_timeout] detail marker prevents a 7-day strike.
     expect(
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        transientDecoderTimeout = true,
         engine = "decode_error",
         uncertain = false,
     )
     expect(
         PlaybackException.ERROR_CODE_DECODING_FAILED,
-        transientDecoderTimeout = true,
         engine = "decode_error",
         uncertain = false,
     )
     // Permanent unsupported format remains decode_error.
     expect(
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        transientDecoderTimeout = true,
         engine = "decode_error",
         uncertain = false,
     )

@@ -127,6 +127,11 @@ sub renderHome(home as object)
     end if
     ' a late answer never takes focus from the rail or a sheet: only a Home that had it keeps it
     own = m.top.isInFocusChain()
+    ' Refresh snapshots the focused row when the response is applied, not when the request started,
+    ' so moving between rows while the refresh is in flight does not snap focus back.
+    if m.keep <> invalid and m.focus >= 0 and m.focus < m.rows.count()
+        m.keep = captureKeep()
+    end if
     for each entry in m.rows
         recycleShelf(entry)
     end for
@@ -706,23 +711,29 @@ sub onMenuSaved(event as object)
     if event.getData().ok then refresh()
 end sub
 
-' Read Home again and keep focus where it was: the same row, and the same place along it (the
-' next card, or the last one, when the card in focus has gone).
-sub refresh()
-    if m.focus < 0 then return
-    m.keep = {row: m.rows[m.focus].row.id, after: [], order: []}
+' Snapshot the focused row, item order, card positions, and rows below so a Home refresh
+' keeps focus on the viewer's current row (or falls back to the row below if that row disappeared).
+function captureKeep() as dynamic
+    if m.focus < 0 or m.focus >= m.rows.count() then return invalid
+    keep = {row: m.rows[m.focus].row.id, after: [], order: []}
     for each item in m.rows[m.focus].row.items
-        m.keep.order.push(item.id)
+        keep.order.push(item.id)
     end for
-    ' every row's card, and the rows after the one in focus: if that row has gone (its last
-    ' card went), focus moves to the row below it at the card it remembers (tv-focus frame 49)
     if m.memory = invalid then m.memory = {}
     for i = 0 to m.rows.count() - 1
         entry = m.rows[i]
         if entry.shelf <> invalid then m.memory[entry.row.id] = entry.shelf.focusedIndex
-        if i > m.focus then m.keep.after.push(entry.row.id)
+        if i > m.focus then keep.after.push(entry.row.id)
     end for
-    m.keep.customize = m.onCustomize     ' back on the Customize Home button after a save
+    keep.customize = m.onCustomize     ' back on the Customize Home button after a save
+    return keep
+end function
+
+' Read Home again and keep focus where it was: the same row, and the same place along it (the
+' next card, or the last one, when the card in focus has gone).
+sub refresh()
+    if m.focus < 0 then return
+    m.keep = captureKeep()
     m.details = {}     ' progress and played may have changed
     api("GET", homePath(), invalid, "onHome", {path: homePath(), dirtyAt: homeDirtyVersion()})
 end sub

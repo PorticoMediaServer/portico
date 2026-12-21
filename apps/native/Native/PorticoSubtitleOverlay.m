@@ -100,11 +100,12 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
 @implementation PorticoSubtitleOverlay {
  dispatch_queue_t _queue;PSRenderer *_renderer;NSMutableArray<PSSubtitleBuffer *> *_bufferPool;NSDictionary *_command;NSString *_source,*_loadedKey;NSUInteger _epoch;
  NSMutableArray<PSFetch *> *_fetches;BOOL _active,_busy,_loading,_loaded;NSUInteger _imageRevision;NSTimer *_retryTimer;
+ BOOL _hasPendingRender;double _pendingSeconds;CGSize _pendingSize;
 }
 - (instancetype)init {if((self=[super init])){_queue=dispatch_queue_create("tv.getportico.subtitles.render",DISPATCH_QUEUE_SERIAL);_bufferPool=[NSMutableArray new];_fetches=[NSMutableArray new];}return self;}
 - (BOOL)active {return _active;}
 - (void)clearRenderer {
- _imageRevision++;_loaded=NO;_loadedKey=nil;
+ _imageRevision++;_loaded=NO;_loadedKey=nil;_hasPendingRender=NO;
  dispatch_async(_queue,^{ps_close(self->_renderer);self->_renderer=NULL;[self->_bufferPool removeAllObjects];});if(self.onImage)self.onImage(nil);
 }
 - (void)invalidate {
@@ -250,9 +251,12 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  return fresh;
 }
 - (void)renderAtSourceTime:(double)seconds size:(CGSize)pixels {
- if(!_active||!_loaded||!isfinite(seconds)||seconds<0)return;
- if(_busy)return;int width=(int)llround(pixels.width),height=(int)llround(pixels.height);
+ if(!_active||!_loaded||!isfinite(seconds)||seconds<0||!isfinite(pixels.width)||!isfinite(pixels.height))return;
+ int width=(int)llround(pixels.width),height=(int)llround(pixels.height);
  if(width<1||height<1)return;
+ // Coalesce the latest render request while a render is in flight so paused/scrubbing redraws are not dropped.
+ if(_busy){_hasPendingRender=YES;_pendingSeconds=seconds;_pendingSize=pixels;return;}
+ _hasPendingRender=NO;
  // Cap subtitle raster surface to min(screenBounds, 1920x1080) (max ~8.3 MB RGBA instead of 37.7 MB at 4K).
 #if !TARGET_OS_TV
  CGSize screenBounds=UIScreen.mainScreen.nativeBounds.size;
@@ -292,7 +296,10 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
     }
    }
   }
-  dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *s=weakSelf;if(!s)return;s->_busy=NO;if(s->_active&&s->_loaded&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&changed&&s.onImage)s.onImage(image);});
+  dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *s=weakSelf;if(!s)return;s->_busy=NO;
+   if(s->_active&&s->_loaded&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&changed&&s.onImage)s.onImage(image);
+   if(s->_hasPendingRender){double pendingSeconds=s->_pendingSeconds;CGSize pendingSize=s->_pendingSize;s->_hasPendingRender=NO;[s renderAtSourceTime:pendingSeconds size:pendingSize];}
+  });
  });
 }
 - (void)dealloc {[_retryTimer invalidate];for(PSFetch *f in _fetches)[f cancel];PSRenderer *r=_renderer;NSMutableArray *pool=_bufferPool;dispatch_async(_queue,^{ps_close(r);[pool removeAllObjects];});}

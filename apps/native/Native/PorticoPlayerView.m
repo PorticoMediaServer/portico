@@ -52,16 +52,19 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
 - (BOOL)subtitleOverlayDisplayActive {
  return _lease.length&&[_lease isEqual:_controller.lease]&&self.window!=nil&&!self.hidden&&_controller.subtitleOverlay.active&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
 }
+- (BOOL)needsPresentationRecovery {
+ return _presentationMissing&&!self.hidden&&!CGRectIsEmpty(self.bounds)&&self.window!=nil&&_lease.length&&[_lease isEqual:_controller.lease]&&_layer.player!=nil&&_layer.player==_controller.player&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
+}
 - (void)syncSubtitleClock {
  if(!_subtitleClock)return;
  BOOL overlayActive=[self subtitleOverlayDisplayActive];
  BOOL playing=_controller.player.rate>0;
- _subtitleClock.paused=!((overlayActive&&playing)||_presentationMissing);
+ _subtitleClock.paused=!((overlayActive&&playing)||[self needsPresentationRecovery]);
  if(!overlayActive)_richSubtitle.image=nil;
 }
 - (void)subtitleFrame {
- if(_presentationMissing&&[self recoverPresentation])_presentationMissing=NO;
- if(![self subtitleOverlayDisplayActive]){_richSubtitle.image=nil;if(!_presentationMissing)_subtitleClock.paused=YES;return;}
+ if(_presentationMissing&&[self recoverPresentation]){_presentationMissing=NO;[self syncSubtitleClock];}
+ if(![self subtitleOverlayDisplayActive]){_richSubtitle.image=nil;if(![self needsPresentationRecovery])_subtitleClock.paused=YES;return;}
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))return;CGFloat scale=self.window.screen.scale;
  if(!CGRectEqualToRect(_richSubtitle.frame,video))_richSubtitle.frame=video;
  [_controller.subtitleOverlay renderAtSourceTime:_controller.currentSubtitlePosition size:CGSizeMake(video.size.width*scale,video.size.height*scale)];
@@ -246,6 +249,7 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))video=self.bounds;
  _richSubtitle.frame=video;
  if(!_subtitle.hidden)[self layoutSubtitleLabel];
+ [self syncSubtitleClock];
 }
 // The display is matched to the title by the controller before the title is announced ready
 // (it used to be asked for here, at the first frame, when the title was already playing).

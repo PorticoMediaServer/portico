@@ -137,7 +137,7 @@ sub init()
     m.at.translation = [f.left, f.timeY]
     m.left.translation = [f.right - 500, f.timeY]
     m.buttons.translation = [0, f.buttonsY]
-    m.hints.translation = [f.left, f.buttonsY + 26]
+    m.hintsNode.translation = [f.left, f.buttonsY + 26]
     m.top.findNode("flabPlate").blendColor = c.labelPlate
     m.top.findNode("spinner").translation = [960 - 32, f.waitY]
     m.top.findNode("spinner").blendColor = c.focus

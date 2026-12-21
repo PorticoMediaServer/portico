@@ -264,6 +264,7 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 	docRevision := sess.docRevision
 	caller := sess.startCaller
 	position := sess.PositionMs
+	sessionTransient := append([]db.RouteFailure(nil), sess.transientFailures...)
 	s.mu.Unlock()
 
 	now := s.now()
@@ -273,7 +274,7 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 		sess.op.Unlock()
 		return Session{}, false, readyErr
 	}
-	a := Ask{VersionID: before.VersionID, Network: before.Network}
+	a := Ask{VersionID: before.VersionID, Network: before.Network, ephemeralFailures: sessionTransient}
 	if before.Channel != nil {
 		a.MaxKbps = before.Channel.MaxKbps
 	}
