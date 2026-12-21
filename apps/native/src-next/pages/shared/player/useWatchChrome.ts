@@ -72,6 +72,9 @@ export type NativeWatchChromeProps = Readonly<{
   notice?: Readonly<{key: string; value: NativeWatchNotice; shownAt: number}>;
 }>;
 
+export const WATCH_LOSS_NOTICE_SECONDS = 6;
+export const WATCH_SEEK_IDLE_MS = 8000;
+
 /** The player's controls over the shell's one retained surface: the live guide and actions, the prompts (skip, undo,
  * Up next, Still watching), the focus and remote keys, and the morph. Moved from screens/watch/WatchChrome as it was;
  * `WatchChromeView` draws what this returns. */
@@ -171,13 +174,16 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
       if (!next || (next === last && nextEpoch === lastEpoch)) return;
       last = next;
       lastEpoch = nextEpoch;
-      if (controlsCurrent()) controls.reveal(fence);
+      if (controlsCurrent()) controls.reveal(fence, next === 'watch-seek-region\nwatch-seek' ? Date.now() + WATCH_SEEK_IDLE_MS : undefined);
     });
   }, [theme.isTV, fence, visible, registry, controls, controlsCurrent]);
   const onControlsFocus = useCallback((focused: boolean) => {
     if (!focused || !theme.isTV || !fence) return;
-    if (controlsCurrent() && controls.getSnapshot().visible) controls.reveal(fence);
-  }, [theme.isTV, fence, controlsCurrent, controls]);
+    if (controlsCurrent() && controls.getSnapshot().visible) {
+      const active = registry.capture();
+      controls.reveal(fence, active?.regionId === 'watch-seek-region' ? Date.now() + WATCH_SEEK_IDLE_MS : undefined);
+    }
+  }, [theme.isTV, fence, controlsCurrent, controls, registry]);
   useLayoutEffect(() => {
     if (!liveOverlayOpen || !fence) return;
     miniReturn.current = {fence, current: miniOpen ? miniRestoreProof : actionsRestoreProof, target: miniOpen ? 'guide' : 'more'};
@@ -415,14 +421,40 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     }
     if (['up', 'down', 'left', 'right', 'select'].includes(event.key)) {
       if (onPrompt && !visible) promptRevealToToggle.current = true;
-      controls.key(fence);
-      if (controls.getSnapshot().visible) controls.reveal(fence);
+      const woke = controls.key(fence);
+      const active = registry.capture();
+      if (!woke && controls.getSnapshot().visible) {
+        controls.reveal(fence, active?.regionId === 'watch-seek-region' ? Date.now() + WATCH_SEEK_IDLE_MS : undefined);
+      }
       if (tvChromeVisible && !state.panel && !state.panelReturning && !promptEntry) {
-        const active = registry.capture();
         if (!active || active.regionId === 'watch-surface') toggle.current?.requestTVFocus?.();
       }
     }
   });
+  // Track loss-notice expiry in the persistent chrome hook rather than inside `<LossNotice>`,
+  // which unmounts while a side panel is open so closing Playback options never replays the
+  // same session's HDR or audio fallback banner.
+  const [expiredLossNoticeKey, setExpiredLossNoticeKey] = useState<string | undefined>(undefined);
+  const lossNoticeDeadline = useRef<Readonly<{key: string; expiresAt: number}> | undefined>(undefined);
+  const incomingNoticeKey = props.notice?.key;
+  useEffect(() => {
+    if (!incomingNoticeKey || expiredLossNoticeKey === incomingNoticeKey) return;
+    const nowMs = Date.now();
+    if (lossNoticeDeadline.current?.key !== incomingNoticeKey) {
+      lossNoticeDeadline.current = {key: incomingNoticeKey, expiresAt: nowMs + WATCH_LOSS_NOTICE_SECONDS * 1000};
+    }
+    const remainingMs = lossNoticeDeadline.current.expiresAt - nowMs;
+    if (remainingMs <= 0) {
+      setExpiredLossNoticeKey(incomingNoticeKey);
+      return;
+    }
+    const timer = setTimeout(() => setExpiredLossNoticeKey(incomingNoticeKey), remainingMs);
+    return () => clearTimeout(timer);
+  }, [incomingNoticeKey, expiredLossNoticeKey]);
+  const activeLossNotice = props.notice && expiredLossNoticeKey !== props.notice.key ? props.notice : undefined;
+  const lossNoticeDurationMs = activeLossNotice && lossNoticeDeadline.current?.key === activeLossNotice.key
+    ? Math.max(0, lossNoticeDeadline.current.expiresAt - Date.now())
+    : WATCH_LOSS_NOTICE_SECONDS * 1000;
   const dismissUndo = () => {if (undoKey) setDismissedUndo(undoKey); setHeldUndo(undefined);};
-  return {props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, onControlsFocus, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade};
+  return {props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, onControlsFocus, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, activeLossNotice, lossNoticeDurationMs, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade};
 }

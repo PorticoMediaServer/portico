@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import runpy
 import shutil
@@ -163,6 +164,37 @@ class SourceValidationTests(unittest.TestCase):
         with self.assertRaises(PACKAGER['PackageError']) as ctx:
             PACKAGER['validate_overrides'](dst, ROOT / 'apps' / 'native', ROOT / 'packages')
         self.assertIn('orphaned Vega override', str(ctx.exception))
+
+    def test_sdk_env_stamps_portico_build_id_without_overriding_explicit_env(self):
+        original = os.environ.get('PORTICO_BUILD_ID')
+        try:
+            os.environ.pop('PORTICO_BUILD_ID', None)
+            stamped = PACKAGER['sdk_env'](6001)
+            self.assertEqual(stamped['PORTICO_BUILD_ID'], '6001')
+
+            os.environ['PORTICO_BUILD_ID'] = 'custom-9999'
+            preserved = PACKAGER['sdk_env'](6001)
+            self.assertEqual(preserved['PORTICO_BUILD_ID'], 'custom-9999')
+        finally:
+            if original is None:
+                os.environ.pop('PORTICO_BUILD_ID', None)
+            else:
+                os.environ['PORTICO_BUILD_ID'] = original
+
+    def test_vega_babel_config_stamps_portico_build_id(self):
+        script = (
+            "const cfg = require('./apps/vega/babel.config.js');"
+            "const plugin = cfg.plugins.find(p => typeof p === 'function');"
+            "if (!plugin) process.exit(2);"
+            "let replaced = null;"
+            "const visitor = plugin({types: {stringLiteral: v => ({type: 'StringLiteral', value: v})}}).visitor;"
+            "visitor.Identifier({node: {name: '__PORTICO_BUILD_ID__'}, isReferencedIdentifier: () => true, replaceWith: n => { replaced = n.value; }});"
+            "process.stdout.write(String(replaced));"
+        )
+        env = dict(os.environ, PORTICO_BUILD_ID='6001')
+        proc = subprocess.run(['node', '-e', script], cwd=str(ROOT), env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(proc.stdout, '6001')
 
     def test_rejects_drifted_licence_inventory(self):
         dst = self.copy_vega_fixture()

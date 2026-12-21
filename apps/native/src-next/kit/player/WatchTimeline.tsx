@@ -46,6 +46,7 @@ type Props = Readonly<{
 }>;
 
 const noTimelineSubscribe = () => () => {};
+const WATCH_SEEK_IDLE_MS = 8000;
 
 /** Actual time/window only. Scrub commits on lift; absent trickplay never becomes invented imagery. */
 export function NativeWatchTimeline({source, playback, controls, compact, enabled, reportError, skipBackSeconds, skipForwardSeconds, tv = false, focused = false, onPreview, liveEdge, artwork}: Props) {
@@ -116,7 +117,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const remoteCurrent = () => tv && focused && enabled && !!fence && current() && playback.getSnapshot().capabilities.seek && span > 0;
   repeatStep.current = (direction, seconds) => {
     if (!remoteCurrent() || !fence) return false;
-    controls.reveal(fence);
+    controls.reveal(fence, Date.now() + WATCH_SEEK_IDLE_MS);
     const position = previewRef.current ?? livePos();
     const next = Math.max(start, Math.min(end, position + direction * seconds));
     previewRef.current = next; setPreview(next); onPreview?.(next); controls.scrub(fence, true);
@@ -132,7 +133,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
     const left = event.key === 'left';
     const right = event.key === 'right';
     if (!left && !right) return;
-    controls.reveal(fence);
+    controls.reveal(fence, Date.now() + WATCH_SEEK_IDLE_MS);
     if (event.phase === 'long-begin' || event.repeat) {repeat.handle(event); return;}
     repeat.stop();
     const live = playback.getSnapshot();
@@ -223,6 +224,9 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const upright = useAnimatedStyle(() => ({transform: [{scaleY: tv ? 12 / (8 + 4 * grow.value) : 1}]}));
   const knobScale = useAnimatedStyle(() => {const k = (22 + 8 * grow.value) / 30, s = (8 + 4 * grow.value) / 12; return {transform: [{scaleX: tv ? k : 1}, {scaleY: tv ? k / s : 1}]};});
   const hasLiveEdge = liveEdge !== undefined && liveEdge > start && span > 0;
+  // Self-clamp horizontally on Android TV where Fabric omits TVFocusGuideView `trapFocus*` from
+  // diff props; on Kepler/Vega, FocusRegion `trapFocusLeft`/`trapFocusRight` clamps horizontally
+  // because Volta treats self-edges as an unfocusable cycle.
   const androidSeekHandle = tv && Platform?.OS === 'android' && seekRef.current ? findNodeHandle(seekRef.current) : null;
   const seek = (size: number) => <Focusable ref={seekRef} accessibilityRole="adjustable" accessibilityLabel={defaultI18n.t('player.position')} accessibilityValue={{min: start, max: Math.max(start, end), now: Math.max(start, Math.min(end, position))}}
     focusId="watch-seek" testID="watch-seek" focusTreatment={tv ? 'none' : undefined} focusable={enabled} disabled={!enabled || !source.capabilities.seek}
@@ -237,13 +241,13 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
       // and drops focus onto watch-picture. When a scrub preview is active, commit that seek and
       // resume if paused.
       if (tv && pendingPreview === undefined) {
-        controls.reveal(fence);
+        controls.reveal(fence, Date.now() + WATCH_SEEK_IDLE_MS);
         void playback.toggle(fence).catch(reportError);
         return;
       }
       const landing = pendingPreview ?? position;
       clearRemotePreview();
-      controls.reveal(fence);
+      controls.reveal(fence, Date.now() + WATCH_SEEK_IDLE_MS);
       void playback.seek(fence, landing).then(() => {if (current() && playback.getSnapshot().playback.intent !== 'playing') return playback.toggle(fence);}).catch(reportError);
     }}
     style={{height: size, justifyContent: 'center'}}>

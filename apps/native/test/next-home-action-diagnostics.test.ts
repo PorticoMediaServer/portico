@@ -298,3 +298,28 @@ test('a swallowed cancellation leaves a line naming the top component, even afte
   for (let i = 0; i < HOME_DIAGNOSTIC_ORIGIN_LIMIT; i++) f.logger.cancellationRemount(error, '');
   assert.equal(f.read().filter(record => record.origin === 'boundary-cancelled').length, HOME_DIAGNOSTIC_ORIGIN_LIMIT, 'its own cap still holds');
 });
+
+test('default diagnostic sink suppresses release console.warn spam when __DEV__ is false', () => {
+  const originalWarn = console.warn;
+  const g = globalThis as Record<string, unknown>;
+  const hadDev = '__DEV__' in g;
+  const originalDev = g.__DEV__;
+  const calls: string[] = [];
+  console.warn = (...args: unknown[]) => {calls.push(String(args[0]));};
+  try {
+    g.__DEV__ = false;
+    const releaseLogger = createHomeActionDiagnostics();
+    releaseLogger.action('home-card', 'primary-play', 'enter');
+    assert.equal(calls.length, 0, 'release builds (__DEV__ === false) do not emit [home-play-r25] console.warn lines');
+
+    g.__DEV__ = true;
+    const devLogger = createHomeActionDiagnostics();
+    devLogger.action('home-card', 'primary-play', 'enter');
+    assert.equal(calls.length, 1, 'dev builds (__DEV__ === true) retain diagnostic warnings');
+    assert.ok(calls[0]!.startsWith(HOME_DIAGNOSTIC_PREFIX));
+  } finally {
+    console.warn = originalWarn;
+    if (hadDev) g.__DEV__ = originalDev;
+    else delete g.__DEV__;
+  }
+});

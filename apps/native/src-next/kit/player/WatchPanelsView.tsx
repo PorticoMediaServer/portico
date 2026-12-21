@@ -125,7 +125,8 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   const labels: Record<Exclude<NativeWatchPanel, 'episodes'>, string> = {options: t('player.opt.menu'), audio: t('title.audio'), subtitles: t('player.opt.subtitles'),
     quality: t('player.opt.quality'), speed: t('player.opt.speed'), sleep: t('player.opt.sleepTimer'), style: t('player.opt.subtitleStyle'),
     chapters: t('player.opt.chapters'), 'up-next': t('player.post.upNext'), 'playback-info': t('player.opt.info')};
-  const renderedOptions: NativeWatchPanel[] = ['subtitles', ...(style?.fields.length && theme.isTV ? ['style' as const] : []), 'audio', ...(fence.kind !== 'local' ? ['quality' as const] : []), 'speed',
+  const canChangeSpeed = (source.supportedRates?.length ?? 0) > 1;
+  const renderedOptions: NativeWatchPanel[] = ['subtitles', ...(style?.fields.length && theme.isTV ? ['style' as const] : []), 'audio', ...(fence.kind !== 'local' ? ['quality' as const] : []), ...(canChangeSpeed ? ['speed' as const] : []),
     ...(sleep ? ['sleep' as const] : []), ...(following.length ? ['up-next' as const] : []), ...(ready?.chapters.length ? ['chapters' as const] : []), ...(playbackInfo ? ['playback-info' as const] : [])];
   const initialOption = state.panelFocus && renderedOptions.includes(state.panelFocus) ? state.panelFocus : renderedOptions[0];
   const preferredChoice = <T,>(values: readonly NativeWatchChoiceRow<T>[]) =>
@@ -398,8 +399,8 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     {state.panel === 'audio' && well('audio', expandedBody)}
     {fence.kind !== 'local' && option('quality', 'i-quality', rows?.qualities.find(row => row.selected)?.primary)}
     {state.panel === 'quality' && well('quality', expandedBody)}
-    {option('speed', 'i-gauge', rateLabel(source.effectiveRate))}
-    {state.panel === 'speed' && well('speed', expandedBody)}
+    {canChangeSpeed && option('speed', 'i-gauge', rateLabel(source.effectiveRate))}
+    {canChangeSpeed && state.panel === 'speed' && well('speed', expandedBody)}
     {sleep && option('sleep', 'i-moon', sleep.minutes == null ? t('player.opt.off') : t('player.opt.minutes', {count: sleep.minutes}))}
     {state.panel === 'sleep' && well('sleep', expandedBody)}
     {(!!ready?.chapters.length || playbackInfo || following.length > 0 || state.panel === 'options' && !!reportOpening) && <Text style={[shellType(theme.isTV ? 20 : 12, 700, 'normal', 0, theme.textScale), {marginTop: theme.isTV ? 22 : 10, marginBottom: theme.isTV ? 8 : 4, marginLeft: theme.isTV ? 20 : 18, color: theme.colors.textTertiary}]}>{t('next.player.thisTitle')}</Text>}
