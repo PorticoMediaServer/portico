@@ -527,3 +527,77 @@ test('#598 r2: a phone drag gives the scrub card the session\'s preview set, cla
   }
 });
 
+test('usePostPlay switches titles while mounted without disposing its DetailService and disposes once on unmount', async () => {
+  const h = watchHooks();
+  const selects: {libraryId: string; itemId: string}[] = [];
+  let cancels = 0;
+  let disposes = 0;
+  let instances = 0;
+  class StrictDetailService {
+    disposed = false;
+    constructor() {instances++;}
+    getSnapshot = () => ({phase: 'ready', data: null});
+    subscribe = () => () => {};
+    select(target: {libraryId: string; itemId: string}) {
+      if (this.disposed) throw new Error('Detail service is disposed.');
+      selects.push(target);
+      return Promise.resolve();
+    }
+    cancel() {
+      if (this.disposed) throw new Error('Detail service is disposed.');
+      cancels++;
+    }
+    dispose() {this.disposed = true; disposes++;}
+  }
+  const {usePostPlay} = await screenModule(new URL('../src-next/pages/shared/player/usePostPlay.ts', import.meta.url), {
+    react: h.react, '../../../../../../packages/i18n/src': i18n,
+    '../../../../../../packages/client-core/src/detail': {DetailService: StrictDetailService},
+    '../../../shell/freshness': {viewerQueriesFor: () => ({})},
+  });
+  const api: any = {};
+  const scope: any = {serverId: 'srv-1', viewerId: 'viewer-1'};
+  const requestId = async () => 'req-1';
+  const entryA: any = {id: 'ep-1', libraryId: 'lib-tv', title: 'Episode 1'};
+  const entryB: any = {id: 'ep-2', libraryId: 'lib-tv', title: 'Episode 2'};
+  const entryNoLib: any = {id: 'ep-3', title: 'Episode 3'};
+  let currentEntry = entryA;
+  let renderTick = 0;
+  const draw = () => {
+    renderTick++;
+    h.render(() => usePostPlay({
+      entry: currentEntry, api, scope, requestId,
+      artwork: () => undefined,
+      current: () => renderTick > 0,
+      reportError: assert.fail,
+    }));
+  };
+  try {
+    draw();
+    assert.equal(instances, 1);
+    assert.equal(disposes, 0);
+    assert.deepEqual(selects, [{libraryId: 'lib-tv', itemId: 'ep-1'}]);
+
+    // Callback identity churn alone must not dispose or re-select.
+    draw();
+    assert.equal(disposes, 0);
+    assert.deepEqual(selects, [{libraryId: 'lib-tv', itemId: 'ep-1'}]);
+
+    // Deep-linking to another title while Finished/PostPlay is mounted must not throw "Detail service is disposed."
+    currentEntry = entryB;
+    draw();
+    assert.equal(instances, 1);
+    assert.equal(disposes, 0);
+    assert.deepEqual(selects, [{libraryId: 'lib-tv', itemId: 'ep-1'}, {libraryId: 'lib-tv', itemId: 'ep-2'}]);
+
+    // An entry without a libraryId cancels in-flight detail reads without disposing the service.
+    currentEntry = entryNoLib;
+    draw();
+    assert.equal(disposes, 0);
+    assert.equal(cancels, 1);
+  } finally {
+    h.unmount();
+  }
+  assert.equal(disposes, 1, 'unmounting disposes the DetailService exactly once');
+});
+
+

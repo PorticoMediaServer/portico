@@ -299,11 +299,19 @@ internal class PorticoPlaybackController(private val context: Context) {
     val retiring = player
     player = null
     playerIsDeck = false
-    if (retiring != null) audioGains.remove(retiring)
     // Views detach while the player is still valid. Media3 release waits for its playback
     // thread to close the renderer and audio sink before the module resolves this release.
     attachmentListeners.toList().forEach { it() }
-    retiring?.let { it.removeListener(listener); it.release() }
+    retiring?.let { retirePlayer(it) }
+  }
+
+  private fun retirePlayer(old: ExoPlayer) {
+    old.removeListener(listener)
+    old.removeAnalyticsListener(bandwidth)
+    audioSources.remove(old)
+    audioGains.remove(old)
+    audioPolicies.remove(old)
+    old.release()
   }
 
   fun invalidate() {
@@ -312,7 +320,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     PorticoAppVisibility.listeners.remove(visibility)
     release(lease)
     libass.release()
-    player?.release()
+    player?.let { retirePlayer(it) }
     player = null
   }
 
@@ -664,7 +672,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     // A player that came out of a music crossfade was built for music (its sound is announced to
     // the system as music). A title with a picture gets the app's own player again.
     if (playerIsDeck && listeningOwner == null) {
-      player?.let { it.removeListener(listener); it.release() }
+      player?.let { retirePlayer(it) }
       player = null
       playerIsDeck = false
       attachmentListeners.toList().forEach { it() }
@@ -672,11 +680,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     // The accepted ordinary replacement may cross between file rendering and a plain stream.
     // unload() has already stopped/cleared the original; do not reuse its incompatible sink.
     player?.takeIf { audioGains.containsKey(it) != listeningUsesPCM() || (!audioGains.containsKey(it) && audioPolicies[it] != effectivePassthroughPolicy()) }?.let { old ->
-      old.removeListener(listener)
-      audioSources.remove(old)
-      audioGains.remove(old)
-      audioPolicies.remove(old)
-      old.release()
+      retirePlayer(old)
       player = null
       playerIsDeck = false
     }
@@ -1807,7 +1811,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       player?.playWhenReady = false; incoming?.playWhenReady = false
       // A prior video player's sink cannot apply the listening PCM gain.
       player?.takeIf { !audioGains.containsKey(it) }?.let { old ->
-        unload(); old.removeListener(listener); old.release(); player = null; source = null
+        unload(); retirePlayer(old); player = null; source = null
       }
     }
     listeningOwner = owner
@@ -1833,7 +1837,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     // Retire the transport too: a command kept from before the pause must not restart the player.
     lease?.let { release(it) }
     // A listening/crossfade sink must not become the next video's sink or buffer policy.
-    player?.let { old -> old.removeListener(listener); old.release(); audioGains.remove(old) }
+    player?.let { old -> retirePlayer(old) }
     player = null
     playerIsDeck = false
     attachmentListeners.toList().forEach { it() }

@@ -80,7 +80,13 @@ export function videoTrackName(track: VideoAudioNameFacts | VideoSubtitleNameFac
   }
   const format = SUBTITLES[track.format.toLowerCase()] ?? technical(track.format);
   const rest = format && track.source === 'sidecar' ? words.besideFile(format) : format;
-  const flags = [track.hearingImpaired === true || track.sdh === true ? words.subtitleFlags?.sdh : undefined, track.forced === true ? words.subtitleFlags?.forced : undefined].filter(Boolean);
+  const hasWord = (text: string, word: string | undefined) => !!word && text.toLowerCase().includes(word.toLowerCase());
+  const sdhAlreadyNamed = /\b(sdh|cc|hearing)\b/i.test(first) || hasWord(first, words.subtitleFlags?.sdh);
+  const forcedAlreadyNamed = /\bforced\b/i.test(first) || hasWord(first, words.subtitleFlags?.forced);
+  const flags = [
+    (track.hearingImpaired === true || track.sdh === true) && !sdhAlreadyNamed ? words.subtitleFlags?.sdh : undefined,
+    track.forced === true && !forcedAlreadyNamed ? words.subtitleFlags?.forced : undefined,
+  ].filter(Boolean);
   const named = flags.length ? [first, `(${flags.join(', ')})`].filter(Boolean).join(' ') : first;
   return {first: named, rest, label: [named, rest].filter(Boolean).join(', '), title, language, format: format || undefined, subtitleOrigin: track.source};
 }

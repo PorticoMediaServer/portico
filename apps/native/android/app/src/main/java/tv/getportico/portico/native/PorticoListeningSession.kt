@@ -204,7 +204,9 @@ class PorticoListeningService : MediaSessionService() {
     super.onCreate()
     // After the process was killed there is no owner and nothing to resume: the service ends.
     if (PorticoListeningOwner.shared == null) return
-    val builder = MediaSession.Builder(this, PorticoListeningSession.player()).setId("portico.listening")
+    val builder = MediaSession.Builder(this, PorticoListeningSession.player())
+        .setId("portico.listening")
+        .setPeriodicPositionUpdateEnabled(false)
     packageManager.getLaunchIntentForPackage(packageName)?.let { open ->
       builder.setSessionActivity(PendingIntent.getActivity(this, 0, open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }

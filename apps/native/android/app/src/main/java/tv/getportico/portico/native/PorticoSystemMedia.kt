@@ -7,10 +7,12 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -50,12 +52,24 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   private var noisy: BroadcastReceiver? = null
   internal var playerProvider: () -> Player? = { defaultActivePlayer() }
   internal var sessionFactory: (Context, Player, String) -> SessionHandle = { ctx, player, id ->
-    val built = MediaSession.Builder(ctx, player).setId(id).build()
+    val built = buildMediaSession(ctx, player, id)
     object : SessionHandle {
       override val player: Player get() = built.player
       override fun release() = built.release()
     }
   }
+
+  /**
+   * Disables Media3's periodic position-update broadcasts on the legacy MediaSession bridge.
+   * System controllers extrapolate elapsed time from `(state, position, speed, updateTime)`, and
+   * real state changes (play/pause/seek/buffering/rate/metadata) still notify immediately.
+   */
+  @OptIn(UnstableApi::class)
+  internal fun buildMediaSession(ctx: Context, player: Player, id: String): MediaSession =
+      MediaSession.Builder(ctx, player)
+          .setId(id)
+          .setPeriodicPositionUpdateEnabled(false)
+          .build()
   /** The player that has the video changed (a lease taken or given up). */
   internal val reattach: () -> Unit = { main.post { if (!invalidated && info != null && activePlayer() !== wrapped) publish() } }
 
@@ -286,9 +300,20 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     override fun getMediaMetadata(): MediaMetadata = described
 
     override fun getAvailableCommands(): Player.Commands {
+      // Omit COMMAND_GET_TIMELINE so MediaSessionLegacyStub does not publish a synthetic single-item
+      // legacy queue whose raw ExoPlayer media item lacks the proxy's MediaMetadata (which caused
+      // Bluetooth AVRCP to time out waiting for current metadata to match QueueItem(0)).
+      // Duration, position, metadata, and transport controls rely on COMMAND_GET_CURRENT_MEDIA_ITEM
+      // and COMMAND_GET_METADATA, which remain enabled.
       val builder = super.getAvailableCommands().buildUpon()
           .add(Player.COMMAND_PLAY_PAUSE)
-          .removeAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+          .removeAll(
+              Player.COMMAND_GET_TIMELINE,
+              Player.COMMAND_SEEK_TO_NEXT,
+              Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+              Player.COMMAND_SEEK_TO_PREVIOUS,
+              Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+          )
       if (flag("canNext")) builder.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
       if (flag("canPrevious")) builder.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
       if (flag("live")) builder.removeAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)

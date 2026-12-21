@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useSyncExternalStore} from 'react';
+import {useEffect, useMemo, useRef, useSyncExternalStore} from 'react';
 import {DetailService, type DetailApi, type DetailScope, type PersonalIntent} from '../../../../../../packages/client-core/src/detail';
 import {realArtworkUrl} from '../../../../../../packages/client-core/src/image-meta';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
@@ -6,10 +6,8 @@ import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {ArtworkSource} from '../../../kit/artwork';
 import {viewerQueriesFor} from '../../../shell/freshness';
 
-/** tv-player 7: a film with nothing queued ends on its own backdrop, with Replay
- * focused, a rating and the server's related titles. The episode cards stay as
- * they are; this screen is the end of a title the queue has nothing after. It reads
- * the title and its related rows; the kit's `PlayerEndCard` draws them. */
+/** Post-play end card for a finished title with nothing queued after it: reads the title's
+ * details, rating, and related rows for `PlayerEndCard`. */
 export type NativeWatchPostPlayProps = Readonly<{
   entry: ContentEntry;
   api: DetailApi;
@@ -21,7 +19,7 @@ export type NativeWatchPostPlayProps = Readonly<{
   onClose: () => void;
   onOpen: (entry: ContentEntry) => void;
   reportError: (error: unknown) => void;
-  /** Phone geometry (phone-player 6): facts left, 85-wide cards right. */
+  /** Compact phone layout: facts on the left, narrower related cards on the right. */
   compact?: boolean;
   /** Respects Settings -> Appearance -> Show backdrops (defaults true). */
   showBackdrops?: boolean;
@@ -31,10 +29,20 @@ export function usePostPlay({entry, api, scope, requestId, current, artwork, onR
   const t = defaultI18n.t;
   const service = useMemo(() => new DetailService({queries: viewerQueriesFor(api, scope), api, scope, requestId}), [api, scope, requestId]);
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
+  const callbacks = useRef({current, reportError});
+  callbacks.current = {current, reportError};
+  // Dispose DetailService only when the service identity changes or PostPlay unmounts; disposing
+  // inside the entry-selection effect leaves the still-memoized service disposed on deep-link swaps.
+  useEffect(() => () => service.dispose(), [service]);
   useEffect(() => {
-    if (entry.libraryId) void service.select({libraryId: entry.libraryId, itemId: entry.id}).catch(error => {if (current()) reportError(error);});
-    return () => service.dispose();
-  }, [service, entry.libraryId, entry.id, current, reportError]);
+    if (entry.libraryId) {
+      void service.select({libraryId: entry.libraryId, itemId: entry.id}).catch(error => {
+        if (callbacks.current.current()) callbacks.current.reportError(error);
+      });
+    } else {
+      service.cancel?.();
+    }
+  }, [service, entry.libraryId, entry.id]);
   const detail = snapshot.data && snapshot.data.item.id === entry.id ? snapshot.data : undefined;
   const rating = detail?.personal.rating ?? null;
   const stars = rating === null ? 0 : Math.round(rating / 2);

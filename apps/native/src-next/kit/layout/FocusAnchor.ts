@@ -5,6 +5,13 @@ import {useTheme} from '../theme';
 import {useMotion} from '../useMotion';
 import {anchoredOffset} from './model';
 
+/** Guards Reanimated `scrollTo` against uninitialized animated refs during initial route mount. */
+function dispatchScrollTo(ref: ReturnType<typeof useAnimatedRef<Animated.ScrollView>>, x: number, y: number, animated: boolean) {
+  'worklet';
+  if (typeof ref === 'function' && !ref()) return;
+  scrollTo(ref, x, y, animated);
+}
+
 /** Native focus search chooses the target. This hook animates only its containing scroll. */
 export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment: 'visible' | 'start' = 'visible') {
   const {isTV} = useTheme(), motion = useMotion();
@@ -36,7 +43,7 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   // jump to the offset the JS side believes it holds (a stale 0 while native sits lower) never reached scrollTo.
   // Return null when idle to avoid per-frame object allocations on the UI thread.
   useAnimatedReaction(() => driving.value ? {value: target.value, requests: requests.value} : null, next => {
-    if (next) scrollTo(scrollRef, horizontal ? next.value : 0, horizontal ? 0 : next.value, false);
+    if (next) dispatchScrollTo(scrollRef, horizontal ? next.value : 0, horizontal ? 0 : next.value, false);
   }, [horizontal]);
   // Reconcile any unexpected native OS focus-scroll drift (Android requestChildRectangleOnScreen,
   // Kepler Volta focus-reveal, UIScrollView focus scroll) back to the exact anchored vertical target.
@@ -47,7 +54,7 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
     next => {
       if (next && Math.abs(next.actual - next.expected) > 1 && next.actual !== lastCorrectedOffset.value) {
         lastCorrectedOffset.value = next.actual;
-        scrollTo(scrollRef, 0, next.expected, false);
+        dispatchScrollTo(scrollRef, 0, next.expected, false);
       }
     },
     [alignment, horizontal, isTV],
@@ -75,7 +82,7 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
       ? withTiming(next, motion.timing('slow', repeatStroke.current ? 'linear' : 'inOut'), finished => {
         'worklet';
         if (finished !== false && driving.value) {
-          scrollTo(scrollRef, horizontal ? next : 0, horizontal ? 0 : next, false);
+          dispatchScrollTo(scrollRef, horizontal ? next : 0, horizontal ? 0 : next, false);
           animating.value = false;
           driving.value = false;
         } else if (finished !== false) {

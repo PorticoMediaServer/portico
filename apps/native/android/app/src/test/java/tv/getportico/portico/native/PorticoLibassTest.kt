@@ -257,14 +257,29 @@ class PorticoLibassTest {
     assertTrue(view.awaitRenderIdleForTest())
     assertEquals(3, backend.renderCalls)
 
-    // Clearing hides view and deterministically recycles both backing bitmaps
+    // Clearing hides view, recycles both backing bitmaps, and stops the render thread even while mounted
     view.clear()
     assertTrue(view.awaitRenderIdleForTest())
     assertEquals(View.GONE, view.visibility)
     assertFalse(view.hasBackingBitmapForTest())
     assertFalse(view.isVsyncScheduledForTest())
+    val clearDeadline = System.currentTimeMillis() + 2_000L
+    while (view.hasActiveRenderThreadForTest() && System.currentTimeMillis() < clearDeadline) {
+      Thread.sleep(10)
+    }
+    assertFalse("render thread must exit cleanly on clear()", view.hasActiveRenderThreadForTest())
 
-    // Detaching stops the HandlerThread cleanly without leaking threads or bitmaps
+    // Rebinding after clear() lazily restarts the render thread and renders cleanly
+    backend.nextRenderResult = PorticoLibassNative.RENDER_DRAWN
+    view.bind(controller, active = true, positionMs = { 2_500L }, isPlaying = { false })
+    assertEquals(View.VISIBLE, view.visibility)
+    assertTrue(view.awaitRenderIdleForTest())
+    assertTrue(view.hasBackingBitmapForTest())
+    assertTrue(view.hasActiveRenderThreadForTest())
+    assertEquals(4, backend.renderCalls)
+    view.draw(Canvas(drawTarget))
+
+    // Detaching stops the restarted HandlerThread cleanly without leaking threads or bitmaps
     val detachMethod = View::class.java.getDeclaredMethod("onDetachedFromWindow").apply { isAccessible = true }
     detachMethod.invoke(view)
     val deadline = System.currentTimeMillis() + 2_000L

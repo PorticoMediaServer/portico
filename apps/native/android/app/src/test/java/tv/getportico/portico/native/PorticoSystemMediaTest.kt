@@ -280,4 +280,65 @@ class PorticoSystemMediaTest {
     assertTrue(PorticoListeningSession.shouldPublishState(initial, null, 500L))
     assertFalse(PorticoListeningSession.shouldPublishState(null, null, 500L))
   }
+
+  @Test fun videoProxyOmitsTimelineCommandAndKeepsMetadataAndCurrentMediaItem() {
+    val richPlayer = object : SimpleBasePlayer(Looper.getMainLooper()) {
+      override fun getState(): State = State.Builder()
+          .setAvailableCommands(
+              Player.Commands.Builder()
+                  .addAll(
+                      Player.COMMAND_PLAY_PAUSE,
+                      Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                      Player.COMMAND_GET_TIMELINE,
+                      Player.COMMAND_GET_METADATA,
+                      Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                  )
+                  .build(),
+          )
+          .setPlaybackState(Player.STATE_IDLE)
+          .build()
+    }
+    val captured = AtomicReference<Player?>()
+    val mod = PorticoSystemMedia(app).apply {
+      playerProvider = { richPlayer }
+      sessionFactory = { _: Context, wrapped: Player, id: String ->
+        captured.set(wrapped)
+        registry.create(wrapped, id)
+      }
+    }
+    mod.setVideoMap(video("v1") + mapOf("canNext" to true, "canPrevious" to false))
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    val proxy = captured.get()
+    assertNotNull(proxy)
+    val commands = proxy!!.availableCommands
+    assertFalse(
+        "video proxy must omit COMMAND_GET_TIMELINE to avoid synthetic legacy queue metadata mismatch",
+        commands.contains(Player.COMMAND_GET_TIMELINE),
+    )
+    assertFalse(proxy.isCommandAvailable(Player.COMMAND_GET_TIMELINE))
+    assertTrue(commands.contains(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
+    assertTrue(commands.contains(Player.COMMAND_GET_METADATA))
+    assertTrue(commands.contains(Player.COMMAND_PLAY_PAUSE))
+    assertTrue(commands.contains(Player.COMMAND_SEEK_TO_NEXT))
+    assertFalse(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
+
+    mod.invalidate()
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+  }
+
+  @Test fun videoMediaSessionDisablesPeriodicPositionUpdates() {
+    val mod = newModule()
+    val session = mod.buildMediaSession(app, player, "portico.video.test.periodic")
+    try {
+      val implField = session.javaClass.getDeclaredField("impl").apply { isAccessible = true }
+      val impl = implField.get(session)!!
+      val periodicField = impl.javaClass.getDeclaredField("isPeriodicPositionUpdateEnabled").apply { isAccessible = true }
+      assertEquals(false, periodicField.getBoolean(impl))
+    } finally {
+      session.release()
+      mod.invalidate()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+  }
 }
