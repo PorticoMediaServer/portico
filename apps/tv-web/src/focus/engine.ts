@@ -7,9 +7,10 @@
  *
  * - A region (`TVFocusGuideView`, `guide.tsx`). `focusable={false}` puts everything inside out of
  *   reach (a page that is not the front one, a player's hidden controls). `trapFocusUp/Down/Left/
- *   Right`: focus may not leave it that way. `autoFocus`: focus arriving from outside goes to its
- *   destination (`setDestinations`), else to the control inside that had focus last, else to the
- *   one the key would reach anyway.
+ *   Right`: focus may not leave it that way. Focus arriving from outside goes to its destination
+ *   (`destinations`, `setDestinations`), which may lie outside the region, as a tvOS focus guide's
+ *   may (a one-pixel strip that sends Up to a tab). With `autoFocus` and no destination it goes to
+ *   the control inside that had focus last, else to the one the key would reach anyway.
  * - `nextFocusUp/Down/Left/Right` on a control: where that key goes from it (a control or a
  *   region), before any geometry.
  * - `hasTVPreferredFocus`: where focus starts when nothing has it.
@@ -68,6 +69,19 @@ export function setDestinations(guide: Element, targets: unknown): void {
   else destinations.delete(guide);
 }
 
+/**
+ * `TVFocusGuideView`'s `destinations` prop, applied on each commit. `wasGiven` is whether the last
+ * commit had the prop; the answer is whether this one does. While the prop is absent the
+ * destinations are the kit's own (`setDestinations`, which `kit/focus/FocusRegion.tsx` sends each
+ * time they change), so they are cleared only when the prop is dropped: a region keeps no
+ * destination its screen took back.
+ */
+export function applyDestinationsProp(guide: Element, given: unknown, wasGiven: boolean): boolean {
+  if (given) setDestinations(guide, given);
+  else if (wasGiven) setDestinations(guide, []);
+  return !!given;
+}
+
 export function setPreferred(element: Element, wanted: boolean): void {
   if (wanted) preferred.add(element);
   else preferred.delete(element);
@@ -103,22 +117,35 @@ function controls(scope: ParentNode = document): HTMLElement[] {
   return Array.from(scope.querySelectorAll<HTMLElement>(CONTROLS)).filter(reachable);
 }
 
-/** The control a region hands focus to when focus arrives from outside it. */
-function entry(guide: Element, fallback?: HTMLElement): HTMLElement | undefined {
+/** Whether a region takes over focus that arrives from outside it: it has destinations or `autoFocus`. */
+function redirects(guide: Element): boolean {
+  return guide.hasAttribute(AUTOFOCUS_ATTRIBUTE) || (destinations.get(guide)?.length ?? 0) > 0;
+}
+
+/**
+ * The control a region hands focus to when focus arrives from outside it: its first destination that
+ * can take focus, wherever it lies; with `autoFocus`, the control inside that had focus last; else
+ * `fallback`, else its first control. `seen` holds the regions already asked on this way, so regions
+ * whose destinations lead back to each other end instead of going round.
+ */
+function entry(guide: Element, fallback?: HTMLElement, seen: Set<Element> = new Set()): HTMLElement | undefined {
+  seen.add(guide);
   for (const destination of destinations.get(guide) ?? []) {
-    if (!guide.contains(destination)) continue;
-    const found = resolve(destination);
+    if (seen.has(destination)) continue;
+    const found = resolve(destination, undefined, seen);
     if (found) return found;
   }
-  const last = remembered.get(guide);
-  if (last && guide.contains(last) && reachable(last)) return last;
+  if (guide.hasAttribute(AUTOFOCUS_ATTRIBUTE)) {
+    const last = remembered.get(guide);
+    if (last && guide.contains(last) && reachable(last)) return last;
+  }
   return fallback ?? controls(guide)[0];
 }
 
 /** A target that is a control, or a region's entry. */
-function resolve(target: Target, fallback?: HTMLElement): HTMLElement | undefined {
+function resolve(target: Target, fallback?: HTMLElement, seen: Set<Element> = new Set()): HTMLElement | undefined {
   if (!target || !target.isConnected) return undefined;
-  if (isGuide(target)) return target.hasAttribute(CLOSED_ATTRIBUTE) ? undefined : entry(target, fallback);
+  if (isGuide(target)) return target.closest(`[${CLOSED_ATTRIBUTE}]`) ? undefined : entry(target, fallback, seen);
   if (reachable(target)) return target;
   return controls(target)[0];
 }
@@ -170,7 +197,7 @@ function measure(element: Element, clips: Map<Element, Rect | null>, ownScale: b
  */
 function catchingGuides(scope: ParentNode, from: HTMLElement): HTMLElement[] {
   return Array.from(scope.querySelectorAll<HTMLElement>(`[${GUIDE_ATTRIBUTE}]`)).filter(guide =>
-    !guide.contains(from) && (guide.hasAttribute(AUTOFOCUS_ATTRIBUTE) || (destinations.get(guide)?.length ?? 0) > 0)
+    !guide.contains(from) && redirects(guide)
     && !guide.closest(`[${CLOSED_ATTRIBUTE}]`) && hasArea(guide) && getComputedStyle(guide).visibility !== 'hidden');
 }
 
@@ -232,7 +259,7 @@ export function move(direction: Direction): boolean {
   // Entering regions from outside: the outermost one entered with a destination or a memory decides.
   const entered = guidesAround(found).filter(guide => !guide.contains(from)).reverse();
   for (const guide of entered) {
-    if (!guide.hasAttribute(AUTOFOCUS_ATTRIBUTE)) continue;
+    if (!redirects(guide)) continue;
     const target = entry(guide, found);
     if (target && target !== found) return focusElement(target);
   }
@@ -373,6 +400,6 @@ export function explain(direction: Direction): Record<string, unknown> {
   const found = nearest(from, direction, trap ?? document);
   return {
     from: name(from), regions: guidesAround(from).map(name), explicit: name(nextFocus.get(from)?.[direction]), trap: name(trap), found: name(found),
-    entered: found ? guidesAround(found).filter(guide => !guide.contains(from)).reverse().map(guide => ({guide: name(guide), auto: guide.hasAttribute(AUTOFOCUS_ATTRIBUTE), entry: name(entry(guide, found))})) : [],
+    entered: found ? guidesAround(found).filter(guide => !guide.contains(from)).reverse().map(guide => ({guide: name(guide), redirects: redirects(guide), entry: name(entry(guide, found))})) : [],
   };
 }

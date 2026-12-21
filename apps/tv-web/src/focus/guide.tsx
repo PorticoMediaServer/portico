@@ -1,6 +1,6 @@
 import React, {forwardRef, useCallback, useLayoutEffect, useRef} from 'react';
 import * as Web from 'react-native-web';
-import {markGuide, setDestinations} from './engine';
+import {applyDestinationsProp, markGuide, setDestinations} from './engine';
 
 /**
  * `TVFocusGuideView` as the Apple TV build means it (see the top of `engine.ts`): a region of the
@@ -21,6 +21,8 @@ export const TVFocusGuideView = forwardRef<unknown, TVFocusGuideViewProps>(funct
   autoFocus, focusable = true, destinations: given, trapFocusUp, trapFocusDown, trapFocusLeft, trapFocusRight, ...view
 }, ref) {
   const host = useRef<HTMLElement | null>(null);
+  /** Whether the last commit set destinations through the prop: dropping the prop then clears them. */
+  const fromProp = useRef(false);
   const attach = useCallback((element: HTMLElement | null) => {
     host.current = element;
     if (element) {
@@ -33,7 +35,7 @@ export const TVFocusGuideView = forwardRef<unknown, TVFocusGuideViewProps>(funct
     const element = host.current;
     if (!element) return;
     markGuide(element, {closed: !focusable, autoFocus: autoFocus === true, traps: {up: trapFocusUp, down: trapFocusDown, left: trapFocusLeft, right: trapFocusRight}});
-    if (given) setDestinations(element, given);
+    fromProp.current = applyDestinationsProp(element, given, fromProp.current);
   });
   // `focusable` here is the region's switch, never the view's own tab stop.
   return <Web.View {...view} ref={attach as never}/>;
