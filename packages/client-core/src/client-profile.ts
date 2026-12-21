@@ -340,10 +340,12 @@ export function tizenDeclaredProfile(options:{osVersion?:string;model?:string}={
  * included: H.264 and VP9 at 1080p and the sound formats Chromium decodes itself. 4K, HEVC, AV1,
  * Dolby decoding and HDR depend on the console and the television, so the browser's own answers
  * (`probeWebProfile`) are what add them. The console decodes all sound to PCM for its own mix and
- * encodes that mix for a receiver itself, so no format is declared for passthrough. */
+ * encodes that mix for a receiver itself, so no format is declared for passthrough. Each container
+ * lists only the codecs it carries (as the Chromium table does): H.264 with AAC, MP3, FLAC and Opus
+ * in MP4, VP9 with Opus and Vorbis in WebM, and H.264 alone in HLS segments. */
 export function xboxDeclaredProfile(options:{osVersion?:string;model?:string}={}):CapabilityDocument{
- const video=['h264','vp9'];
  const audio=['aac','mp3','opus','flac','vorbis'];
+ const mp4Audio=['aac','mp3','flac','opus'];
  return {
   version:2,engineSetting:'automatic',
   client:defined({family:'xbox',form:'tv' as const,platform:'xbox',os:'xbox',osVersion:options.osVersion,model:options.model,app:'portico-xbox'}),
@@ -353,10 +355,11 @@ export function xboxDeclaredProfile(options:{osVersion?:string;model?:string}={}
    video:[v('h264',{bitDepths:[8],maxWidth:1920,maxHeight:1080,maxFrameRate:60,dynamicRanges:['sdr']}),v('vp9',{bitDepths:[8,10],maxWidth:1920,maxHeight:1080,maxFrameRate:60,dynamicRanges:['sdr']})],
    audio:[a('aac',6),a('mp3',2),a('opus',2),a('flac',2),a('vorbis',2)],
    transports:[
-    {transport:'direct',containers:['mp4','m4v','mov','webm'],video,audio},
+    {transport:'direct',containers:['mp4','m4v','mov'],video:['h264'],audio:mp4Audio},
+    {transport:'direct',containers:['webm'],video:['vp9'],audio:['opus','vorbis']},
     audioFiles(audio,['mp3','m4a','m4b','aac','flac','ogg','opus']),
     {transport:'hls_ts',containers:['mpegts'],video:['h264'],audio:['aac','mp3']},
-    {transport:'hls_fmp4',containers:['fmp4'],video,audio:['aac','mp3','opus','flac']},
+    {transport:'hls_fmp4',containers:['fmp4'],video:['h264'],audio:mp4Audio},
    ],
    subtitleRendering:[...textOnly],
   }},

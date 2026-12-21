@@ -76,7 +76,9 @@ test('the Xbox document is the family floor: 1080p H.264 and VP9, Chromium sound
  assert.ok(native.video!.every(v=>v.dynamicRanges!.length===1&&v.dynamicRanges![0]==='sdr'),'HDR is the probe\'s to add');
  assert.deepEqual(native.audioPassthrough,undefined,'the console mixes all sound itself');
  assert.equal(native.audio!.some(a=>a.codec==='ac3'||a.codec==='eac3'),false,'Dolby decoding is the probe\'s to add');
- assert.ok(native.transports!.some(t=>t.transport==='hls_fmp4'&&t.video!.includes('h264')&&t.audio!.includes('aac')));
+ const direct=native.transports!.filter(t=>t.transport==='direct'&&t.video!.length>0).map(t=>[t.containers,t.video,t.audio]);
+ assert.deepEqual(direct,[[['mp4','m4v','mov'],['h264'],['aac','mp3','flac','opus']],[['webm'],['vp9'],['opus','vorbis']]],'each container lists only the codecs it carries');
+ assert.deepEqual(native.transports!.filter(t=>t.transport.startsWith('hls_')).map(t=>[t.transport,t.video]),[['hls_ts',['h264']],['hls_fmp4',['h264']]],'VP9 plays from WebM files, not HLS segments');
 });
 
 test('the validator mirrors the server',()=>{
