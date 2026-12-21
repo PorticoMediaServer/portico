@@ -1,0 +1,22 @@
+{
+  "name": "portico-tizen",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../tv-web/scripts/build-platform.mjs .",
+    "package": "node scripts/package-wgt.mjs",
+    "test": "node --experimental-transform-types --import ../tv-web/test/register.mjs --test test/unit/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "playwright test --config test/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.5",
+    "typescript": "5.8.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

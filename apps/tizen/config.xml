@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Portico for Samsung Tizen TVs: the W3C widget configuration the Tizen web runtime installs from.
+  The package ID (ten letters and digits) and the application ID built from it are development
+  values; Samsung Seller Office assigns the store's own when the app is registered, and only these
+  two attributes change then. The version must match package.json (`npm run package` checks it).
+-->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://getportico.tv/apps/tizen" version="0.1.0" viewmodes="maximized">
+  <tizen:application id="PorticoTV1.Portico" package="PorticoTV1" required_version="6.0"/>
+  <tizen:profile name="tv-samsung"/>
+  <name>Portico</name>
+  <icon src="icon.png"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+  <!-- Portico servers live at any address the owner chooses, on the local network or remote. -->
+  <access origin="*" subdomains="true"/>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+  <!-- The set may start the app hidden ahead of time; it then becomes visible when opened. -->
+  <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>
