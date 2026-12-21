@@ -14,7 +14,9 @@ import {
   tvRouteLayerKeys,
   type TVLayerSpec,
 } from '../src-next/kit/focus/layer-stack.ts';
+import {resolveTVHomeBackAction, tvHomeBackOpensRail} from '../src-next/shell/tv-focus.ts';
 import {forAll, runModel, type Rng} from '../../../packages/client-core/test/_property-harness.ts';
+import {screenModule} from './helpers/screen-harness.mjs';
 
 interface ManualClock {
   later(run: () => void, ms: number): number;
@@ -875,4 +877,418 @@ test('tvRouteLayerKeys & tvLayerSpecs structural invariants across randomized na
       }
     },
   });
+});
+
+test('TV Home Back ladder invariant across android, kepler, and tvOS including pre-commit and mid-settle Back (120 sequences)', async () => {
+  const back = await screenModule(new URL('../src-next/kit/navigation/back.ts', import.meta.url), {
+    react: {default: {}},
+    'react-native': {BackHandler: {addEventListener: () => ({remove() {}})}},
+  });
+
+  type HomeBackCmd =
+    | Readonly<{type: 'pushRoute'; keepsRail: boolean}>
+    | Readonly<{type: 'popRoute'; commitShell: boolean; delayRestore: boolean}>
+    | Readonly<{type: 'openPlayer'}>
+    | Readonly<{type: 'closePlayer'; commitShell: boolean; delayRestore: boolean}>
+    | Readonly<{type: 'back'}>
+    | Readonly<{type: 'advanceClock'}>
+    | Readonly<{type: 'commitShell'}>
+    | Readonly<{type: 'moveHomeFocus'; atStart: boolean}>;
+
+  for (const os of ['android', 'kepler', 'ios'] as const) {
+    interface HomeBackModel {
+      readonly registry: FocusRegistry;
+      readonly clock: ManualClock;
+      readonly railAddr: FocusAddress;
+      readonly homeStartAddr: FocusAddress;
+      readonly homeRowAddr: FocusAddress;
+      readonly routeStack: Array<{key: string; keepsRail: boolean; regionId: string}>;
+      mediaExpanded: boolean;
+      committedTopLayer: string;
+      settledLayer: string;
+      railVisible: boolean;
+      railExpanded: boolean;
+      railGuarded: boolean;
+      openRailAfterSettle: boolean;
+      nextRouteId: number;
+      homeEnabled: boolean;
+      cleanups: Array<() => void>;
+    }
+
+    const runCommands = (rng: Rng): readonly HomeBackCmd[] => {
+      const count = rng.int(12, 24);
+      const cmds: HomeBackCmd[] = [];
+      for (let i = 0; i < count; i++) {
+        const pick = rng.weighted([
+          {weight: 16, value: 'pushRoute' as const},
+          {weight: 16, value: 'popRoute' as const},
+          {weight: 12, value: 'openPlayer' as const},
+          {weight: 12, value: 'closePlayer' as const},
+          {weight: 22, value: 'back' as const},
+          {weight: 8, value: 'advanceClock' as const},
+          {weight: 8, value: 'commitShell' as const},
+          {weight: 6, value: 'moveHomeFocus' as const},
+        ]);
+        switch (pick) {
+          case 'pushRoute':
+            cmds.push({type: 'pushRoute', keepsRail: rng.bool(0.6)});
+            break;
+          case 'popRoute':
+            cmds.push({type: 'popRoute', commitShell: rng.bool(0.5), delayRestore: rng.bool(0.5)});
+            break;
+          case 'openPlayer':
+            cmds.push({type: 'openPlayer'});
+            break;
+          case 'closePlayer':
+            cmds.push({type: 'closePlayer', commitShell: rng.bool(0.5), delayRestore: rng.bool(0.5)});
+            break;
+          case 'back':
+            cmds.push({type: 'back'});
+            break;
+          case 'advanceClock':
+            cmds.push({type: 'advanceClock'});
+            break;
+          case 'commitShell':
+            cmds.push({type: 'commitShell'});
+            break;
+          case 'moveHomeFocus':
+            cmds.push({type: 'moveHomeFocus', atStart: rng.bool(0.5)});
+            break;
+        }
+      }
+      return cmds;
+    };
+
+    const isLiveTopHome = (m: HomeBackModel) => m.routeStack.length === 0 && !m.mediaExpanded;
+
+    const commitTVShell = (stack: ReturnType<typeof createTVLayerStack>, m: HomeBackModel) => {
+      const topRoute = m.routeStack.at(-1);
+      const specs: TVLayerSpec[] = [
+        {
+          key: 'page',
+          claim: () => m.registry.focus(m.homeStartAddr),
+        },
+        ...m.routeStack.map(route => ({
+          key: route.key,
+          claim: () => m.registry.focus({regionId: route.regionId, childId: 'primary'}),
+        })),
+        ...(m.mediaExpanded ? [{key: 'player', owns: (snap: FocusSnapshot) => snap.regionId.startsWith('watch-')}] : []),
+      ];
+      const nextTop = specs.at(-1)!.key;
+      m.committedTopLayer = nextTop;
+      m.railVisible = nextTop === 'page' ? true : (nextTop.startsWith('route:') && !!topRoute?.keepsRail);
+      if (!m.railVisible) m.railExpanded = false;
+
+      // Update Home and route enabled states before syncing the stack.
+      m.registry.configure({
+        id: 'home.row',
+        order: ['start', 'row-card'],
+        entry: 'start',
+        enabled: nextTop === 'page' && m.homeEnabled,
+      });
+      for (const route of m.routeStack) {
+        m.registry.configure({
+          id: route.regionId,
+          order: ['primary'],
+          entry: 'primary',
+          enabled: nextTop === route.key,
+        });
+      }
+
+      stack.sync(specs);
+
+      // Model TVShell's railGuarded + settle effect.
+      const layerSettling = stack.isSettling();
+      if (m.openRailAfterSettle && (!isLiveTopHome(m) || m.railExpanded || m.registry.capture()?.regionId === m.railAddr.regionId)) {
+        m.openRailAfterSettle = false;
+      }
+      const layerTransitioning = nextTop !== m.settledLayer;
+      m.railGuarded = !m.railExpanded && (layerTransitioning || layerSettling);
+      m.registry.configure({id: m.railAddr.regionId, order: ['home'], entry: 'home', enabled: m.railVisible && !m.railGuarded});
+
+      if (!layerSettling && nextTop !== m.settledLayer) {
+        m.settledLayer = nextTop;
+        m.railGuarded = false;
+        m.registry.configure({id: m.railAddr.regionId, order: ['home'], entry: 'home', enabled: m.railVisible});
+      }
+      if (m.openRailAfterSettle && !m.railGuarded && !stack.isSettling() && nextTop === 'page' && m.railVisible && isLiveTopHome(m)) {
+        m.openRailAfterSettle = false;
+        if (m.registry.focusRegion(m.railAddr.regionId)) m.railExpanded = true;
+      }
+    };
+
+    runModel<HomeBackCmd, ReturnType<typeof createTVLayerStack>, HomeBackModel>({
+      seed: os === 'android' ? 0x5573a1 : os === 'kepler' ? 0x5573b2 : 0x5573c3,
+      runs: 40,
+      generate: runCommands,
+      setup: () => {
+        const registry = createFocusRegistry();
+        const clock = createManualClock();
+        const railAddr: FocusAddress = {regionId: 'tv.rail', childId: 'home'};
+        const homeStartAddr: FocusAddress = {regionId: 'home.row', childId: 'start'};
+        const homeRowAddr: FocusAddress = {regionId: 'home.row', childId: 'row-card'};
+        const model: HomeBackModel = {
+          registry,
+          clock,
+          railAddr,
+          homeStartAddr,
+          homeRowAddr,
+          routeStack: [],
+          mediaExpanded: false,
+          committedTopLayer: 'page',
+          settledLayer: 'page',
+          railVisible: true,
+          railExpanded: false,
+          railGuarded: false,
+          openRailAfterSettle: false,
+          nextRouteId: 1,
+          homeEnabled: true,
+          cleanups: [],
+        };
+
+        const attach = (addr: FocusAddress) => {
+          registry.attach(addr, {
+            requestTVFocus() {
+              if (registry.config(addr.regionId)?.enabled === false) return;
+              registry.didFocus(addr);
+            },
+          });
+        };
+        registry.configure({id: railAddr.regionId, order: ['home'], entry: 'home', enabled: true});
+        attach(railAddr);
+        registry.configure({id: 'home.row', order: ['start', 'row-card'], entry: 'start', enabled: true});
+        attach(homeStartAddr);
+        attach(homeRowAddr);
+        registry.configure({id: 'watch-controls', order: ['pause'], entry: 'pause', enabled: true});
+        attach({regionId: 'watch-controls', childId: 'pause'});
+        registry.didFocus(homeRowAddr);
+
+        const stack = createTVLayerStack(registry, clock, 1000, snap => snap.regionId === railAddr.regionId);
+        commitTVShell(stack, model);
+
+        // Player surface Back (closes expanded player).
+        model.cleanups.push(
+          back.registerBack(() => {
+            if (!model.mediaExpanded) return false;
+            model.mediaExpanded = false;
+            return true;
+          }, {scope: 'surface', active: () => model.mediaExpanded}),
+        );
+
+        // TVShell rail/Home Back handler (surface scope).
+        const railHasLiveFocus = () => model.railVisible && registry.capture()?.regionId === railAddr.regionId;
+        model.cleanups.push(
+          back.registerBack(() => {
+            const inRail = railHasLiveFocus();
+            if (!inRail) {
+              if (!isLiveTopHome(model) || resolveTVHomeBackAction(os, false) !== 'open-rail') return false;
+              const canFocusRailNow = model.railVisible && model.committedTopLayer === 'page' && !model.railGuarded && !stack.isSettling();
+              if (canFocusRailNow && registry.focusRegion(railAddr.regionId)) {
+                model.openRailAfterSettle = false;
+                model.railExpanded = true;
+                return true;
+              }
+              model.openRailAfterSettle = true;
+              return true;
+            }
+            if (isLiveTopHome(model) && resolveTVHomeBackAction(os, true) === 'yield') return false;
+            model.railExpanded = false;
+            registry.focus(homeStartAddr);
+            return true;
+          }, {
+            scope: 'surface',
+            active: () => {
+              if (model.mediaExpanded) return false;
+              if (railHasLiveFocus()) return true;
+              return isLiveTopHome(model) && resolveTVHomeBackAction(os, false) === 'open-rail';
+            },
+          }),
+        );
+
+        // Home page Back handler (registered only on tvOS where Home Back does not open the rail).
+        if (!tvHomeBackOpensRail(os)) {
+          model.cleanups.push(
+            back.registerBack(() => {
+              const focused = registry.capture();
+              if (focused?.regionId === homeStartAddr.regionId && focused.childId === homeStartAddr.childId) {
+                return false;
+              }
+              registry.focus(homeStartAddr);
+              return true;
+            }, {scope: 'page', active: () => isLiveTopHome(model)}),
+          );
+        }
+
+        // Assembly shell Back handler (pops pushed routes; yields on Home).
+        model.cleanups.push(
+          back.registerBack(() => {
+            if (model.mediaExpanded) return false;
+            if (model.routeStack.length > 0) {
+              model.routeStack.pop();
+              return true;
+            }
+            return false;
+          }, {scope: 'shell'}),
+        );
+
+        return {
+          sut: stack,
+          model,
+          teardown: () => {
+            for (const off of model.cleanups) off();
+            stack.dispose();
+          },
+        };
+      },
+      step: (cmd, stack, model, stepIndex) => {
+        switch (cmd.type) {
+          case 'pushRoute': {
+            if (model.mediaExpanded || model.routeStack.length >= 3) break;
+            const id = model.nextRouteId++;
+            const regionId = `route.region.${id}`;
+            const addr = {regionId, childId: 'primary'};
+            model.registry.configure({id: regionId, order: ['primary'], entry: 'primary', enabled: true});
+            model.registry.attach(addr, {
+              requestTVFocus() {
+                if (model.registry.config(regionId)?.enabled === false) return;
+                model.registry.didFocus(addr);
+              },
+            });
+            model.routeStack.push({key: `route:${id}`, keepsRail: cmd.keepsRail, regionId});
+            model.openRailAfterSettle = false;
+            commitTVShell(stack, model);
+            break;
+          }
+          case 'popRoute': {
+            if (model.mediaExpanded || model.routeStack.length === 0) break;
+            model.routeStack.pop();
+            model.homeEnabled = !cmd.delayRestore;
+            if (cmd.commitShell) commitTVShell(stack, model);
+            break;
+          }
+          case 'openPlayer': {
+            if (model.mediaExpanded) break;
+            model.mediaExpanded = true;
+            model.openRailAfterSettle = false;
+            model.registry.didFocus({regionId: 'watch-controls', childId: 'pause'});
+            commitTVShell(stack, model);
+            break;
+          }
+          case 'closePlayer': {
+            if (!model.mediaExpanded) break;
+            model.mediaExpanded = false;
+            model.homeEnabled = !cmd.delayRestore;
+            if (cmd.commitShell) commitTVShell(stack, model);
+            break;
+          }
+          case 'back': {
+            const wasTopHome = isLiveTopHome(model);
+            const wasInRail = model.railVisible && model.registry.capture()?.regionId === model.railAddr.regionId;
+            const focusedBefore = model.registry.capture();
+            const wasAtHomeStart = focusedBefore?.regionId === model.homeStartAddr.regionId
+              && focusedBefore.childId === model.homeStartAddr.childId;
+
+            const handled = back.dispatchBack();
+
+            if (wasTopHome) {
+              if (tvHomeBackOpensRail(os)) {
+                if (!wasInRail) {
+                  assert.equal(
+                    handled,
+                    true,
+                    `${os} step ${stepIndex}: first Home Back (not in rail, committedTop=${model.committedTopLayer}, guarded=${model.railGuarded}, settling=${stack.isSettling()}) must NEVER exit the app`,
+                  );
+                } else {
+                  assert.equal(handled, false, `${os} step ${stepIndex}: Back from inside rail on Home yields cleanly to exit`);
+                }
+              } else {
+                // tvOS: Back on Home yields only when already on Home start (and not in rail).
+                if (!wasInRail && wasAtHomeStart) {
+                  assert.equal(handled, false, `tvOS step ${stepIndex}: Menu on Home start yields to system`);
+                } else {
+                  assert.equal(handled, true, `tvOS step ${stepIndex}: Menu away from Home start or inside rail is handled`);
+                }
+              }
+            } else {
+              assert.equal(handled, true, `${os} step ${stepIndex}: Back off top-level Home must be handled`);
+            }
+            break;
+          }
+          case 'advanceClock': {
+            model.homeEnabled = true;
+            model.registry.configure({id: 'home.row', order: ['start', 'row-card'], entry: 'start', enabled: model.committedTopLayer === 'page'});
+            model.clock.fireAll();
+            commitTVShell(stack, model);
+            break;
+          }
+          case 'commitShell': {
+            commitTVShell(stack, model);
+            break;
+          }
+          case 'moveHomeFocus': {
+            if (!isLiveTopHome(model) || model.committedTopLayer !== 'page') break;
+            model.homeEnabled = true;
+            model.registry.configure({id: 'home.row', order: ['start', 'row-card'], entry: 'start', enabled: true});
+            model.registry.didFocus(cmd.atStart ? model.homeStartAddr : model.homeRowAddr);
+            break;
+          }
+        }
+      },
+      invariant: (stack, model, stepIndex) => {
+        if (!isLiveTopHome(model) && model.committedTopLayer !== 'page') {
+          assert.equal(model.openRailAfterSettle, false, `${os} step ${stepIndex}: leaving Home clears pending rail open`);
+        }
+        if (tvHomeBackOpensRail(os) && model.openRailAfterSettle && !model.railGuarded && !stack.isSettling() && model.committedTopLayer === 'page' && model.railVisible && isLiveTopHome(model)) {
+          assert.fail(`${os} step ${stepIndex}: pending rail open failed to execute once guard cleared`);
+        }
+      },
+      postCheck: (stack, model) => {
+        // Explicit deterministic regression: pop route without committing TVShell, press Back immediately,
+        // then commit with delayed restore, press Back again during settle, then settle and verify rail opens.
+        if (tvHomeBackOpensRail(os)) {
+          model.mediaExpanded = false;
+          model.routeStack.length = 0;
+          model.homeEnabled = true;
+          model.railExpanded = false;
+          model.openRailAfterSettle = false;
+          commitTVShell(stack, model);
+          model.registry.didFocus(model.homeRowAddr);
+          // Push a route and commit.
+          model.registry.configure({id: 'route.final', order: ['primary'], entry: 'primary', enabled: true});
+          model.registry.attach({regionId: 'route.final', childId: 'primary'}, {
+            requestTVFocus() {
+              if (model.registry.config('route.final')?.enabled === false) return;
+              model.registry.didFocus({regionId: 'route.final', childId: 'primary'});
+            },
+          });
+          model.routeStack.push({key: 'route:final', keepsRail: true, regionId: 'route.final'});
+          commitTVShell(stack, model);
+          // Pop via Back #1 without committing TVShell yet.
+          assert.equal(back.dispatchBack(), true, `${os}: Back #1 pops route`);
+          assert.equal(model.routeStack.length, 0);
+          assert.equal(model.committedTopLayer, 'route:final', 'TVShell has not committed yet');
+          // Fast Back #2 BEFORE TVShell commit must be handled (never OS exit) and defer rail open.
+          assert.equal(back.dispatchBack(), true, `${os}: Back #2 before TVShell commit must not exit`);
+          assert.equal(model.openRailAfterSettle, true);
+          // TVShell commits while Home is still re-enabling (layerSettling=true, railGuarded=true).
+          model.homeEnabled = false;
+          commitTVShell(stack, model);
+          assert.equal(stack.isSettling(), true);
+          assert.equal(model.railGuarded, true);
+          // Back #3 during settle must also be handled (never OS exit).
+          assert.equal(back.dispatchBack(), true, `${os}: Back #3 during settle must not exit`);
+          // Once Home re-enables and layer settles, rail opens automatically.
+          model.homeEnabled = true;
+          model.registry.configure({id: 'home.row', order: ['start', 'row-card'], entry: 'start', enabled: true});
+          model.clock.fireAll();
+          commitTVShell(stack, model);
+          assert.equal(model.openRailAfterSettle, false);
+          assert.equal(model.railExpanded, true, `${os}: deferred rail open completes after settle`);
+          assert.equal(model.registry.capture()?.regionId, model.railAddr.regionId);
+          // Only now, from inside the rail, Back yields to exit.
+          assert.equal(back.dispatchBack(), false, `${os}: Back inside rail yields to exit`);
+        }
+      },
+    });
+  }
 });
