@@ -148,6 +148,12 @@ const sameOptionalFence = (a: PlaybackFence | undefined, b: PlaybackFence | unde
 /** Explicit descriptors and disposal for the genuine assembly; importing never registers a route. */
 export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
   const controllers = new Map<string, NativeTitleController>(), controllerSubscriptions = new Map<string, () => void>(), requests = new Map<AbortController, () => boolean>(), selections = new Map<string, NativeSelection>();
+  // The page last drawn per watch section, with the playback run it belongs to: while Up next hands over
+  // to the queue's next item, the new fence names it a moment before its entry arrives, and the page stays
+  // instead of going blank. Cleared after KEPT_PAGE_MS or as soon as local playback ends.
+  const KEPT_PAGE_MS = 8000;
+  const lastPage = new Map<string, {run: string; title: string; page: React.ReactElement; since?: number}>();
+  const runOf = (fence: NativeWatchHostContext['fence']) => JSON.stringify(fence.playback);
   /** The opening's own selection owner, created once with its title controller and
    * released with it. Only this page's cards can start or join its selection. */
   const selectionFor = (key: string, controller: NativeTitleController): NativeSelection | undefined => {
@@ -159,6 +165,24 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
     return created;
   };
   const releaseSelection = (key: string) => {const held = selections.get(key); if (!held) return; selections.delete(key); held.dispose();};
+  const releaseWatchKey = (key: string) => {
+    controllerSubscriptions.get(key)?.();
+    controllerSubscriptions.delete(key);
+    releaseSelection(key);
+    controllers.get(key)?.dispose();
+    controllers.delete(key);
+  };
+  const releaseWatchBodies = (keepKey?: string) => {
+    let released = false;
+    for (const key of [...controllers.keys()]) {
+      if (!key.startsWith('watch:') || key === keepKey) continue;
+      releaseWatchKey(key);
+      released = true;
+    }
+    if (!keepKey) lastPage.clear();
+    else for (const [section, kept] of lastPage) if (kept.title !== keepKey) lastPage.delete(section);
+    if (released) starts.invalidate();
+  };
   const options = new PlaybackOptionsClient(localV1Http(ports.api)), controls = new NativeWatchControls(ports.isTV, undefined, nativeFullWindowOrientation, ports.title.reportError);
   // A refusal after the request was issued (iOS geometry) clears that exact owner and is
   // reported like any other playback-surface failure; a superseded owner is ignored.
@@ -171,22 +195,33 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
   const alive = () => !disposed && ports.isCurrent?.() !== false && sameAuthority(ports.authority, ports.current());
   const starts = new NativeTitleStarts({current: () => alive() && sameAuthority(ports.navigation.getSnapshot().authority, ports.authority),
     revision: () => ports.navigation.getSnapshot().revision, start: ports.playback.start});
-  let lastPlaybackUpdate: Readonly<{authority: ShellAuthority; retired: boolean; fence: PlaybackFence | undefined; expanded: boolean; paused: boolean; routeRevision: number}> | undefined;
+  let lastPlaybackUpdate: Readonly<{authority: ShellAuthority; retired: boolean; fence: PlaybackFence | undefined; docked: boolean; entryKey: string | undefined; expanded: boolean; paused: boolean; routeRevision: number}> | undefined;
   const update = (fromPlayback = false) => {
     const source = ports.playback.getSnapshot();
     const routeRevision = ports.navigation.getSnapshot().revision;
+    const docked = !!source.dock.local;
+    const entryKey = source.entry ? titleKey(source.entry) : undefined;
     const expanded = source.dock.local?.expanded === true;
     const paused = source.playback.intent === 'paused';
     if (fromPlayback && lastPlaybackUpdate
       && sameAuthority(lastPlaybackUpdate.authority, source.authority)
       && lastPlaybackUpdate.retired === source.retired
       && sameOptionalFence(lastPlaybackUpdate.fence, source.fence)
+      && lastPlaybackUpdate.docked === docked
+      && lastPlaybackUpdate.entryKey === entryKey
       && lastPlaybackUpdate.expanded === expanded
       && lastPlaybackUpdate.paused === paused
       && lastPlaybackUpdate.routeRevision === routeRevision) {
       return;
     }
-    lastPlaybackUpdate = {authority: source.authority, retired: source.retired, fence: source.fence, expanded, paused, routeRevision};
+    lastPlaybackUpdate = {authority: source.authority, retired: source.retired, fence: source.fence, docked, entryKey, expanded, paused, routeRevision};
+    // Dispose watch-scoped title controllers and retained watch pages once local playback ends,
+    // or drop superseded watch controllers after a new queue item's entry has arrived.
+    if (source.retired || (!source.fence && !docked) || source.fence?.kind === 'channel') {
+      releaseWatchBodies();
+    } else if (source.fence?.kind === 'queue' && source.entry && source.entry.id === source.fence.itemId) {
+      releaseWatchBodies(`watch:${titleKey(source.entry)}`);
+    }
     starts.invalidate();
     for (const destination of destinations) if (!destination.isCurrent()) {destination.dispose(); destinations.delete(destination);}
     for (const [request, valid] of requests) if (!valid()) request.abort();
@@ -567,14 +602,8 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
   const offPlayback = ports.playback.subscribe(() => update(true)), offAuthority = ports.subscribeCurrent(() => update(false)), offRoute = ports.navigation.subscribe(() => update(false));
   update(false);
   const setPresentation = (value: typeof context) => {context = value; update(false);};
-  /** Phone-player4's retained watch body, and foldable3g's two book pages: one
-   * controller, one captured session, one section each side of the crease. */
-  // The page last drawn per section, with the playback run it belongs to: while Up next hands over to the queue's next item,
-  // the new fence names it a moment before its entry arrives (2 to 5 s), and the page stays instead of going blank. Only for
-  // KEPT_PAGE_MS: an entry that never arrives (a failed read) must not leave the last title's page over the next one.
-  const KEPT_PAGE_MS = 8000;
-  const lastPage = new Map<string, {run: string; title: string; page: React.ReactElement; since?: number}>();
-  const runOf = (fence: NativeWatchHostContext['fence']) => JSON.stringify(fence.playback);
+  /** Retained watch body and dual-pane book pages: one controller, one captured
+   * session, one section each side of the crease. */
   const watchPage = (host: NativeWatchHostContext, sections: 'all' | 'title' | 'episodes') => {
     const source = host.source, entry = source.entry, pane = sections === 'title' ? host.layout.details : host.layout.content;
     if (!alive() || ports.isTV || (host.layout.mode !== 'watch' && host.layout.mode !== 'book') || !pane || source.retired || host.fence.kind !== 'queue'
@@ -667,7 +696,7 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
     renderPictureSlot: (props: Omit<NativeWatchPictureProps, 'outlet' | 'authority'>) => alive() ? <NativeWatchPicture {...props} authority={ports.authority} outlet={ports.watch}/> : null,
     releaseTitle: (entry: ContentEntry) => {const key = titleKey(entry); controllerSubscriptions.get(key)?.(); controllerSubscriptions.delete(key); releaseSelection(key); controllers.get(key)?.dispose(); controllers.delete(key); starts.invalidate();},
     /** Actual playback lifetime end only; never a dock/fold/full-window change. */
-    releaseWatchBody: (entry: ContentEntry) => {const key = `watch:${titleKey(entry)}`; controllerSubscriptions.get(key)?.(); controllerSubscriptions.delete(key); releaseSelection(key); controllers.get(key)?.dispose(); controllers.delete(key); starts.invalidate();},
+    releaseWatchBody: (entry: ContentEntry) => {releaseWatchKey(`watch:${titleKey(entry)}`); starts.invalidate();},
     dispose: () => {if (disposed) return; disposed = true; for (const destination of destinations) destination.dispose(); destinations.clear(); starts.dispose(); for (const off of controllerSubscriptions.values()) off(); controllerSubscriptions.clear(); offPlayback(); offAuthority(); offRoute(); for (const request of requests.keys()) request.abort(); requests.clear(); for (const key of [...selections.keys()]) releaseSelection(key); for (const controller of controllers.values()) controller.dispose(); controllers.clear(); lastPage.clear(); offFullWindow?.(); controls.dispose();},
   });
   function Watch(props: Omit<NativeWatchChromeProps, 'controls' | 'playback' | 'source'>) {

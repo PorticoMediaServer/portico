@@ -421,6 +421,27 @@ test('PR D: Home & Discover ignore horizontal Left/Right moves for vertical anch
     libView.discoverHero!.scroll!.onContentHeight!(2100);
     assert.equal(discoverAnchors.length, 2, 'Discover contentHeight expansion re-anchors focused shelf');
     assert.equal(discoverAnchors[1]![3], 2100);
+
+    // Empty Collections tab uses collections copy instead of generic empty-library copy.
+    const emptyCollectionsState: any = {
+      library: {id: 'movies-1', name: 'Movies', kind: 'movie'},
+      tab: {id: 'collections', label: 'library.tab.collections', shows: 'titles'},
+      phase: 'ready', predicates: [], queryRevision: 0,
+      unfilteredTotal: {total: 0},
+      discover: {appended: []},
+      memory: {firstVisibleIndex: 0, offset: 0},
+    };
+    const emptyHooks = hooks();
+    const emptyView = emptyHooks.render(() => useTVLibrary({
+      activation: {subscribe: () => () => {}, getSnapshot: () => ({visible: true, intent: 'enter', revision: 1})},
+      destination: {subscribe: () => () => {}, getSnapshot: () => emptyCollectionsState, load: async () => {}, nextDiscover: async () => {}, retry() {}, createFilters: () => ({dispose() {}})},
+      directory: {subscribe: () => () => {}, getSnapshot: () => ({phase: 'ready', libraries: []}), load: async () => {}},
+      runtime: {getSnapshot: () => ({authority}), text: defaultI18n, reportError() {}, onDestination() {}, ambient: () => undefined, libraryMenu: () => ({}), appearanceShowBackdrops: true},
+      libraries: [{id: 'movies-1', name: 'Movies', kind: 'movie'}],
+      actions: {}, labels: {}, owner: false, onSeeAll() {},
+    } as any));
+    assert.equal(emptyView.emptyState?.title, defaultI18n.t('web.saved.empty.collections'));
+    assert.equal(emptyView.emptyState?.body, defaultI18n.t('web.saved.empty.collectionsBody'));
   } finally {
     globalThis.requestAnimationFrame = prevRaf;
   }
@@ -571,6 +592,37 @@ test('PR D: BrowseFrame disables native TV ScrollView scrollEnabled, sets pinned
     assert.deepEqual(scrolledTo, [460], 'anti-loop guard prevents repeated scrollTo spam for identical drifted offset');
   } finally {
     await driver.unmount();
+  }
+
+  // Reanimated 4 callable useAnimatedRef returns null before mount: skip scrollTo until attached.
+  let attachedNode: {nativeTag: number} | null = null;
+  const callableScrolled: number[] = [];
+  const callableStub = {
+    ...animatedStub,
+    useAnimatedRef: () => React.useMemo(() => Object.assign(() => attachedNode, {current: null}), []),
+    scrollTo: (_ref: unknown, _x: number, y: number) => {callableScrolled.push(y);},
+  };
+  const callableAnchorMod = await babelModule(new URL('../src-next/kit/layout/FocusAnchor.ts', import.meta.url), {
+    react: {...React, default: React},
+    '../../platform/tv-keys': {useTVKeyEvent() {}},
+    'react-native-reanimated': callableStub,
+    '../theme': {useTheme: () => ({isTV: true})},
+    '../useMotion': {useMotion: () => ({reduce: false, transforms: true, timing: () => ({duration: 320})})},
+    './model': layoutModel,
+  });
+  let callableHandle: any;
+  const callableDriver = createFabricHookHost(() => {callableHandle = callableAnchorMod.useFocusAnchor(false, true, 'start');});
+  await callableDriver.mount();
+  try {
+    callableHandle.move(0, true);
+    runReactions();
+    assert.deepEqual(callableScrolled, [], 'unattached animatedRef skips scrollTo instead of warning');
+    attachedNode = {nativeTag: 42};
+    callableHandle.move(240, true);
+    runReactions();
+    assert.equal(callableScrolled.at(-1), 240, 'attached animatedRef dispatches scrollTo normally');
+  } finally {
+    await callableDriver.unmount();
   }
 });
 

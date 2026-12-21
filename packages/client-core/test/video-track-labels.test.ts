@@ -104,3 +104,12 @@ test('a track is named by its language even where the runtime has no Intl.Displa
     Object.defineProperty(Intl, 'DisplayNames', {configurable: true, writable: true, value: real});
   }
 });
+
+test('subtitle titles that already carry Forced or SDH markers do not duplicate flag suffixes', () => {
+  assert.equal(videoTrackName({format: 'srt', language: 'it', title: 'Italian [Forced]', source: 'embedded', forced: true, sdh: false}, words).first, 'Italian [Forced]');
+  assert.equal(videoTrackName({format: 'srt', language: 'en', title: 'English (SDH)', source: 'embedded', forced: false, sdh: true}, words).first, 'English (SDH)');
+  assert.equal(videoTrackName({format: 'srt', language: 'en', title: 'English [SDH]', source: 'embedded', forced: true, sdh: true}, words).first, 'English [SDH] (forced)');
+  const localized = videoTrackWords(id => id === 'next.kit.fileInfo.sdh' ? 'SME' : id === 'mediaInfo.forced' ? 'obligatoire' : id, 'en-US');
+  assert.equal(videoTrackName({format: 'srt', language: 'fr', title: 'Français (obligatoire)', source: 'embedded', forced: true, sdh: false}, localized).first, 'Français (obligatoire)');
+  assert.equal(videoTrackName({format: 'srt', language: 'fr', title: 'Français [SME]', source: 'embedded', forced: false, sdh: true}, localized).first, 'Français [SME]');
+});

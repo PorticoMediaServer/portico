@@ -122,6 +122,8 @@ function fixture(hasDestination = true, readSession?: NativePlaybackAdapter['rea
     respond: (value: typeof respond) => {respond = value;},
     failure: (versionId: string) => {source = {...source, playback: {...source.playback, phase: 'error'}, session: {itemId: entry.id, versionId}};},
     source: (next: PlaybackFence) => {source = {...source, fence: next, dock: {local: {...source.dock.local, fence: next}}}; for (const listener of playbackListeners) listener();},
+    setSource: (patch: Record<string, unknown>) => {source = {...source, ...patch} as any; for (const listener of playbackListeners) listener();},
+    getSource: () => source,
     route: () => {revision++; for (const listener of routeListeners) listener();},
     authority: () => {bound = {...bound, epoch: 'next'}; for (const listener of authorityListeners) listener();},
     subscriptions: () => playbackListeners.size + routeListeners.size + authorityListeners.size,
@@ -499,4 +501,46 @@ test('a TV episode menu offers Go to season for the episode\'s own season, and t
       assert.deepEqual(d.navigations, [], 'a retained row from an ended opening goes nowhere');
     } finally {detailProjection = null; d.screens.dispose();}
   }
+});
+
+test('watch-scoped title controllers and kept watch pages are disposed when local playback closes or advances to a new entry', () => {
+  const d = fixture(true, undefined, {isTV: false});
+  const ep1 = {...entry, id: 'ep-1', title: 'Episode 1'};
+  const ep2 = {...entry, id: 'ep-2', title: 'Episode 2'};
+  const fence1 = playbackFence({kind: 'queue', playback: fence.playback, sessionId: 's1', itemId: 'ep-1', sourceId: 'v1', entryId: 'e1', generation: 1});
+  const fence2 = playbackFence({kind: 'queue', playback: fence.playback, sessionId: 's2', itemId: 'ep-2', sourceId: 'v2', entryId: 'e2', generation: 1});
+  const host = (activeFence: PlaybackFence): any => ({
+    source: d.getSource(), fence: activeFence,
+    layout: {mode: 'watch', content: {width: 400, height: 600}, details: {width: 400, height: 600}},
+    runtime: {text: defaultI18n, artwork: () => undefined, ambient: () => undefined},
+  });
+  try {
+    d.setSource({fence: fence1, entry: ep1, dock: {local: {expanded: true, fence: fence1}}});
+    const page1 = d.screens.watch.body(host(fence1)) as any;
+    const ctrl1 = page1.props.controller;
+    assert.equal(ctrl1.getSnapshot().retired, false);
+
+    // Docking/minimizing keeps the active watch controller alive.
+    d.setSource({fence: fence1, entry: ep1, dock: {local: {expanded: false, fence: fence1}}});
+    assert.equal(ctrl1.getSnapshot().retired, false);
+
+    // Expanding again reuses the same controller while playing the same title.
+    d.setSource({fence: fence1, entry: ep1, dock: {local: {expanded: true, fence: fence1}}});
+    assert.equal((d.screens.watch.body(host(fence1)) as any).props.controller, ctrl1);
+
+    // Advancing to a new item's fence before its entry arrives preserves ctrl1 for the brief KeptPage handoff.
+    d.setSource({fence: fence2, entry: undefined, dock: {local: {expanded: true, fence: fence2}}});
+    assert.equal(ctrl1.getSnapshot().retired, false);
+
+    // Once the new entry arrives, the superseded watch controller is disposed.
+    d.setSource({fence: fence2, entry: ep2, dock: {local: {expanded: true, fence: fence2}}});
+    assert.equal(ctrl1.getSnapshot().retired, true, 'superseded watch controller is disposed once the next item arrives');
+    const ctrl2 = (d.screens.watch.body(host(fence2)) as any).props.controller;
+    assert.notEqual(ctrl2, ctrl1);
+    assert.equal(ctrl2.getSnapshot().retired, false);
+
+    // Closing playback completely disposes the active watch controller and clears kept pages.
+    d.setSource({fence: undefined, entry: undefined, dock: {local: undefined}});
+    assert.equal(ctrl2.getSnapshot().retired, true, 'closing playback disposes the active watch controller');
+  } finally {d.screens.dispose();}
 });

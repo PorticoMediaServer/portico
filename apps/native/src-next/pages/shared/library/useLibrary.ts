@@ -110,12 +110,13 @@ export function useLibrary(props: LibraryProps, tv = false) {
       }});
   };
   const empty = state.phase === 'ready' && state.unfilteredTotal?.total === 0;
-  const scanning = useFirstScanning(firstScan, state.library.id, empty && state.tab.shows !== 'genres' && state.tab.shows !== 'playlists');
+  const emptyCollections = state.tab.id === 'collections';
+  const scanning = useFirstScanning(firstScan, state.library.id, empty && !emptyCollections && state.tab.shows !== 'genres' && state.tab.shows !== 'playlists');
   const emptyState: PageStateProps | undefined = empty ? scanning && firstScan ? {
     icon: 'i-library', title: t('next.states.firstScan'), body: t('next.states.firstScanBody', {library: state.library.name}),
     primaryAction: {id: 'view-activity', label: t('next.states.viewActivity'), onPress: firstScan.openActivity},
-  } : {icon: 'i-library', title: t(state.tab.shows === 'genres' ? 'library.genres.empty' : state.tab.shows === 'playlists' ? 'next.selection.native.empty.playlist' : 'library.emptyLibrary'),
-    body: t(state.tab.shows === 'genres' ? 'library.genres.emptyBody' : state.tab.shows === 'playlists' ? 'web.saved.playlistEmptyBody' : 'library.emptyLibraryBody'),
+  } : {icon: 'i-library', title: t(state.tab.shows === 'genres' ? 'library.genres.empty' : state.tab.shows === 'playlists' ? 'next.selection.native.empty.playlist' : emptyCollections ? 'web.saved.empty.collections' : 'library.emptyLibrary'),
+    body: t(state.tab.shows === 'genres' ? 'library.genres.emptyBody' : state.tab.shows === 'playlists' ? 'web.saved.playlistEmptyBody' : emptyCollections ? 'web.saved.empty.collectionsBody' : 'library.emptyLibraryBody'),
     primaryAction: {id: 'browse-home', label: t('saved.browseHome'), onPress: () => runtime.onDestination({kind: 'home'})}} : undefined;
 
   return {t, state, active, ambient: artwork && ['music', 'audiobook'].includes(state.library.kind) ? runtime.ambient(artwork) : undefined,
