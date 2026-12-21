@@ -16,7 +16,9 @@
  *   (`shims/components.tsx` blurs it) and the shared field returns focus to itself.
  *
  * A read-only or disabled field is an ordinary control, except that OK on it is still the field's own.
- * A key that went down to the remote also comes up there, wherever focus has gone in between.
+ * A key that went down to the remote also comes up there, wherever focus has gone in between, and a
+ * key the field took keeps its repeats and its release, even when it ended typing and the field is
+ * gone: a held Back never goes on to leave the screen.
  */
 import {TEXT_EDITING_CODES, type RemoteKey} from './keymap';
 import type {Remote} from './remote';
@@ -58,13 +60,6 @@ function moveCaret(field: Field, key: 'left' | 'right'): void {
   try { field.setSelectionRange(at, at); } catch { /* a field with no caret (email, number) */ }
 }
 
-/** Submits as Enter does: react-native-web's field submits from its key handler. */
-function submit(field: Field): void {
-  const init = {key: 'Enter', code: 'Enter', keyCode: ENTER, which: ENTER, bubbles: true, cancelable: true};
-  field.dispatchEvent(new KeyboardEvent('keydown', init));
-  field.dispatchEvent(new KeyboardEvent('keyup', init));
-}
-
 /** What became of a key: left to the browser's own handling, used here or by the remote, or unused. */
 export type KeyOutcome = 'native' | 'used' | 'unused';
 
@@ -80,17 +75,37 @@ export type FieldGate = Readonly<{
 export function createFieldGate(remote: Remote, focused: () => unknown): FieldGate {
   /** Keys whose press went to the remote: their release does too. */
   const routed = new Set<RemoteKey>();
+  /** Keys whose press the field took: their repeats and release stay the field's, wherever focus went. */
+  const claimed = new Set<RemoteKey>();
+  /** While the gate gives a field its Enter (`submit`): those events are the field's own. */
+  let giving = false;
   const native = (action: FieldAction, event?: KeyFacts) =>
     !!event && (action === 'edit' ? editsNatively(event) : action === 'submit' && submitsNatively(event));
 
+  /** Submits as Enter does: react-native-web's field submits from its key handler. */
+  const submit = (field: Field) => {
+    const init = {key: 'Enter', code: 'Enter', keyCode: ENTER, which: ENTER, bubbles: true, cancelable: true};
+    giving = true;
+    try {
+      field.dispatchEvent(new KeyboardEvent('keydown', init));
+      field.dispatchEvent(new KeyboardEvent('keyup', init));
+    } finally {
+      giving = false;
+    }
+  };
+
   const down = (key: RemoteKey, repeat = false, event?: KeyFacts): KeyOutcome => {
+    if (giving) return 'native';
     const field = focused();
     const action = routed.has(key) ? undefined : fieldAction(field, key, event);
     if (!action) {
+      // The field that took this key has gone (typing ended): the rest of the press is still its.
+      if (claimed.has(key)) return 'used';
       if (!remote.down(key, repeat)) return 'unused';
       routed.add(key);
       return 'used';
     }
+    claimed.add(key);
     if (native(action, event)) return 'native';
     const target = field as Field;
     if (action === 'edit') {
@@ -103,14 +118,17 @@ export function createFieldGate(remote: Remote, focused: () => unknown): FieldGa
   };
 
   const up = (key: RemoteKey, event?: KeyFacts): KeyOutcome => {
+    if (giving) return 'native';
     if (routed.delete(key)) return remote.up(key) ? 'used' : 'unused';
     const action = fieldAction(focused(), key, event);
+    if (claimed.delete(key)) return action && native(action, event) ? 'native' : 'used';
     if (!action) return remote.up(key) ? 'used' : 'unused';
     return native(action, event) ? 'native' : 'used';
   };
 
   const reset = () => {
     routed.clear();
+    claimed.clear();
     remote.reset();
   };
 

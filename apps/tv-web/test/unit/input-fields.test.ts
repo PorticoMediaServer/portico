@@ -34,6 +34,19 @@ const heardBy = (field: Element, type: string) => {
   field.addEventListener(type, event => events.push(event));
   return events;
 };
+/** A control that takes focus, as the shared field's own button does once typing ends. */
+function control(id = 'control'): HTMLElement {
+  const element = document.createElement('div');
+  element.setAttribute('tabindex', '0');
+  element.id = id;
+  document.body.appendChild(element);
+  return element;
+}
+/** Ends typing when `type` reaches the field, as the app does: the field blurs, and its button takes focus. */
+function closesOn(field: HTMLInputElement, type: string, when: (event: Event) => boolean = () => true): void {
+  const button = control('field-button');
+  field.addEventListener(type, event => { if (when(event)) { field.blur(); button.focus(); } });
+}
 
 beforeEach(() => { document.body.innerHTML = ''; });
 
@@ -61,10 +74,33 @@ test('Back, Up and Down from a controller or a platform key end typing instead o
     const {heard, gate} = gated();
     const field = typing();
     const stops = heardBy(field, STOP_TYPING_EVENT);
-    gate.remote.down(key); gate.remote.up(key);
+    closesOn(field, STOP_TYPING_EVENT);
+    gate.remote.down(key); gate.remote.down(key, true); gate.remote.up(key);
     assert.equal(stops.length, 1, key);
-    assert.deepEqual(heard, [], key);
+    assert.notEqual(document.activeElement, field, key);
+    assert.deepEqual(heard, [], `${key}: its repeats and release stay the field's once it closed`);
+    gate.remote.down(key); gate.remote.up(key);
+    assert.deepEqual(heard, [`down ${key}`, `up ${key}`], `${key}: the next press is the remote's`);
   }
+});
+
+test('a field that closes when it submits keeps the rest of OK\'s press', () => {
+  const {heard, gate} = gated();
+  const field = typing();
+  closesOn(field, 'keydown', event => (event as KeyboardEvent).key === 'Enter');
+  gate.remote.down('select'); gate.remote.down('select', true); gate.remote.up('select');
+  assert.notEqual(document.activeElement, field);
+  assert.deepEqual(heard, [], 'the button that took focus is not pressed by the same OK');
+});
+
+test('forgetting held keys forgets the field\'s too', () => {
+  const {heard, gate} = gated();
+  const field = typing();
+  closesOn(field, STOP_TYPING_EVENT);
+  gate.remote.down('back');
+  gate.reset();
+  gate.remote.down('back'); gate.remote.up('back');
+  assert.deepEqual(heard, ['reset', 'down back', 'up back']);
 });
 
 test('a read-only field is an ordinary control: Left goes to the remote', () => {
@@ -77,10 +113,7 @@ test('a read-only field is an ordinary control: Left goes to the remote', () => 
 
 test('a key pressed on a control is released to the remote even if a field took focus meanwhile', () => {
   const {heard, gate} = gated();
-  const button = document.createElement('div');
-  button.setAttribute('tabindex', '0');
-  document.body.appendChild(button);
-  button.focus();
+  control().focus();
   gate.remote.down('select');
   typing();
   gate.remote.up('select');
@@ -132,17 +165,28 @@ test('the Xbox controller\'s A (195) submits a field; Enter is left to it', () =
   stop();
 });
 
+test('Enter left to a field that closes on it: its release is not the remote\'s', () => {
+  const {heard, stop} = keyboard();
+  const field = typing();
+  closesOn(field, 'keydown', event => (event as KeyboardEvent).key === 'Enter');
+  const init = {key: 'Enter', keyCode: 13, bubbles: true, cancelable: true};
+  const down = new KeyboardEvent('keydown', init);
+  field.dispatchEvent(down);
+  assert.equal(down.defaultPrevented, false, 'the field submits on Enter itself');
+  const button = document.activeElement!;
+  const repeat = new KeyboardEvent('keydown', {...init, repeat: true}), release = new KeyboardEvent('keyup', init);
+  button.dispatchEvent(repeat);
+  button.dispatchEvent(release);
+  assert.equal(repeat.defaultPrevented && release.defaultPrevented, true, 'the button never hears the rest of the press');
+  assert.deepEqual(heard, []);
+  stop();
+});
+
 test('the pointer focuses a control again once the buttons moved focus off it', () => {
   const focused: Element[] = [];
   let works = false;
   const stop = installPointerFocus(element => { if (!works) return false; element.focus(); focused.push(element); return true; });
-  const [first, second] = ['first', 'second'].map(id => {
-    const element = document.createElement('div');
-    element.setAttribute('tabindex', '0');
-    element.id = id;
-    document.body.appendChild(element);
-    return element;
-  }) as [HTMLElement, HTMLElement];
+  const first = control('first'), second = control('second');
   const hover = (element: Element) => element.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
 
   hover(first);
