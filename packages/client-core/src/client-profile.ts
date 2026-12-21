@@ -334,6 +334,35 @@ export function tizenDeclaredProfile(options:{osVersion?:string;model?:string}={
  return d;
 }
 
+/** Xbox One and Xbox Series: the TV browser app (`apps/xbox`) in a WebView2 host, which is
+ * Microsoft Edge's Chromium engine on the console, playing through `<video>` and media source
+ * extensions as Chromium does. The table is the floor of the whole family, the first Xbox One
+ * included: H.264 and VP9 at 1080p and the sound formats Chromium decodes itself. 4K, HEVC, AV1,
+ * Dolby decoding and HDR depend on the console and the television, so the browser's own answers
+ * (`probeWebProfile`) are what add them. The console decodes all sound to PCM for its own mix and
+ * encodes that mix for a receiver itself, so no format is declared for passthrough. */
+export function xboxDeclaredProfile(options:{osVersion?:string;model?:string}={}):CapabilityDocument{
+ const video=['h264','vp9'];
+ const audio=['aac','mp3','opus','flac','vorbis'];
+ return {
+  version:2,engineSetting:'automatic',
+  client:defined({family:'xbox',form:'tv' as const,platform:'xbox',os:'xbox',osVersion:options.osVersion,model:options.model,app:'portico-xbox'}),
+  display:{dynamicRanges:['sdr']},audioOutput:{maxChannels:2},
+  engines:{native:{
+   name:'edge-webview2',evidence:'declared',
+   video:[v('h264',{bitDepths:[8],maxWidth:1920,maxHeight:1080,maxFrameRate:60,dynamicRanges:['sdr']}),v('vp9',{bitDepths:[8,10],maxWidth:1920,maxHeight:1080,maxFrameRate:60,dynamicRanges:['sdr']})],
+   audio:[a('aac',6),a('mp3',2),a('opus',2),a('flac',2),a('vorbis',2)],
+   transports:[
+    {transport:'direct',containers:['mp4','m4v','mov','webm'],video,audio},
+    audioFiles(audio,['mp3','m4a','m4b','aac','flac','ogg','opus']),
+    {transport:'hls_ts',containers:['mpegts'],video:['h264'],audio:['aac','mp3']},
+    {transport:'hls_fmp4',containers:['fmp4'],video,audio:['aac','mp3','opus','flac']},
+   ],
+   subtitleRendering:[...textOnly],
+  }},
+ };
+}
+
 /** Roku: the SceneGraph Video node. Every current model decodes H.264 at 1080p60;
  * the 4K models add HEVC 10-bit, VP9, HDR10/HLG and, on the models that report
  * it, Dolby Vision 5 (`dvhe.05`) and 9 (`dvav.09`). AV1 models carry HDR10+ on
