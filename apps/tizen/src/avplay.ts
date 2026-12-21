@@ -299,11 +299,17 @@ export class AvPlayPlayer implements TizenPlayer {
   /** The seek AVPlay is carrying out. */
   private activeSeek: PendingSeek | undefined;
   private suspension: Suspension | undefined;
-  /** The app is hidden, from `suspend()` until `restore()`: nothing starts playing meanwhile. */
+  /**
+   * The app is hidden, from `suspend()` until `restore()`: nothing starts playing meanwhile. A closed
+   * player no longer hears either, so it forgets this, and `open()` reads it from the page.
+   */
   private hidden = false;
   /** Why playback failed, once it has. */
   private failure: string | undefined;
-  /** Subtitles turned off (true) or on (false) by `setSubtitlesVisible`; undefined until then. */
+  /**
+   * Subtitles turned off (true) or on (false) by `setSubtitlesVisible`; undefined until then. Kept for
+   * one title: closing forgets it, and a choice made while closed is for the next title opened.
+   */
   private subtitlesHidden: boolean | undefined;
   /** Tracks chosen that AVPlay has not switched to yet: it switches only while playing or paused. */
   private readonly chosenTracks = new Map<'audio' | 'text', number>();
@@ -489,7 +495,7 @@ export class AvPlayPlayer implements TizenPlayer {
     holder = this;
     const page = this.page();
     mountSurface(page);
-    if (page?.visibilityState === 'hidden') this.hidden = true;
+    this.hidden = page?.visibilityState === 'hidden';
     this.session++;
     this.url = url;
     this.uhd = options.uhd === true;
@@ -511,12 +517,14 @@ export class AvPlayPlayer implements TizenPlayer {
         this.fail(failure.code);
         throw failure;
       }
+      // Closed (or opened again) as the prepare answered: nothing more is asked of AVPlay for it.
+      if (session !== this.session) throw new TizenPlayerError('closed');
       // A seek asked for while opening replaces the start position: it runs next, and alone.
       if (start > 0 && !this.pendingSeek) {
         this.seeking = start;
         try {
           await this.seekNow(start);
-          this.lastTimeMs = start;
+          if (session === this.session) this.lastTimeMs = start;
         } catch (error) {
           if (this.reportable(error, session)) this.refused(error, 'PLAYER_ERROR_SEEK_FAILED');
         }
@@ -621,6 +629,8 @@ export class AvPlayPlayer implements TizenPlayer {
     this.session++;
     this.queue = Promise.resolve();
     this.suspension = undefined;
+    this.hidden = false;
+    this.subtitlesHidden = undefined;
     this.chosenTracks.clear();
     this.interrupt('closed');
     this.settleSeeks(false);
@@ -808,13 +818,19 @@ export class AvPlayPlayer implements TizenPlayer {
           this.release();
           await this.load(this.url, session);
           for (const [kind, index] of this.appliedTracks) if (!this.chosenTracks.has(kind)) this.chosenTracks.set(kind, index);
-          if (kept.positionMs > 0) {
+          // Freshly opened media starts at 0. A seek asked for meanwhile (`seekTo` moves the kept
+          // position while suspended) is sought after the one under way, back to 0 included.
+          let at = 0;
+          while (kept.positionMs !== at) {
+            const target = kept.positionMs;
             try {
-              await this.seekNow(kept.positionMs);
+              await this.seekNow(target);
             } catch (error) {
               if (isInterruption(error) || this.failure !== undefined) throw error;
               this.refused(error, 'PLAYER_ERROR_SEEK_FAILED');
+              break;
             }
+            at = target;
           }
         } else {
           this.applyRect();

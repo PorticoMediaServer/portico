@@ -841,3 +841,121 @@ test('tracks chosen in a session are chosen again when the media is opened again
   assert.equal(fake.selected.AUDIO, 2);
   assert.deepEqual(errors(), []);
 });
+
+test('closed while hidden and opened again: it follows the page, never waiting on a restore that cannot come', async () => {
+  const {page} = fakePage('visible');
+  // The page as the set changes it when the app is hidden and shown.
+  const shown = page as {visibilityState: string};
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake, {page: () => page});
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  shown.visibilityState = 'hidden';
+  avplay.suspend();
+  avplay.close();
+  assert.equal(activeAvPlayPlayer(), undefined, 'showing the app restores nothing: no player is open');
+  shown.visibilityState = 'visible';
+  await avplay.open(URL);
+  assert.equal(avplay.state(), 'ready', 'opened while shown: not suspended');
+  avplay.play();
+  await settle();
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.state, 'PLAYING');
+
+  // Closed while hidden and opened again while still hidden: suspended until the app is shown.
+  shown.visibilityState = 'hidden';
+  avplay.suspend();
+  avplay.close();
+  await avplay.open(URL);
+  assert.equal(avplay.state(), 'suspended');
+  avplay.play();
+  shown.visibilityState = 'visible';
+  await activeAvPlayPlayer()?.restore();
+  assert.equal(avplay.state(), 'playing');
+  assert.deepEqual(errors(), []);
+
+  // With no page to ask, a player hidden before it opened is not taken for hidden by the next title.
+  const bare = player(new FakeAvPlay(), {page: () => undefined}).player;
+  bare.suspend();
+  await bare.open(URL);
+  assert.equal(bare.state(), 'ready');
+});
+
+test('subtitles turned off are off for that title only; turned off before a title opens, they hold for it', async () => {
+  const fake = new FakeAvPlay();
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.setSubtitlesVisible(false);
+  avplay.selectTrack('text', 3);
+  avplay.play();
+  await settle();
+  assert.equal(fake.silentSubtitle, true);
+
+  avplay.close();
+  await avplay.open(URL);
+  avplay.selectTrack('text', 3);
+  avplay.play();
+  await settle();
+  assert.equal(fake.selected.TEXT, 3);
+  assert.equal(fake.silentSubtitle, false, 'the next title shows the subtitle track chosen for it');
+
+  avplay.close();
+  avplay.setSubtitlesVisible(false);
+  await avplay.open(URL);
+  avplay.selectTrack('text', 3);
+  avplay.play();
+  await settle();
+  assert.equal(fake.selected.TEXT, 3);
+  assert.equal(fake.silentSubtitle, true, 'turned off before this title opened');
+  assert.deepEqual(errors(), []);
+});
+
+test('closed just as its prepare answers: nothing more is asked of AVPlay for that session', async () => {
+  const fake = new FakeAvPlay({answers: 'manual'});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL, {startMs: 50_000});
+  await settle();
+  fake.answer();
+  avplay.close();
+  await assert.rejects(opened, (error: unknown) => error instanceof TizenPlayerError && error.code === 'closed');
+  await settle();
+  assert.deepEqual(fake.calls.slice(fake.calls.lastIndexOf('close') + 1), [], 'no start-position seek for the closed session');
+  assert.deepEqual(fake.pending, []);
+  assert.equal(avplay.currentTimeMs(), 0);
+  assert.deepEqual(errors(), []);
+});
+
+test('places asked for while the media is opened again by hand are all sought, back to 0 included', async () => {
+  const fake = new FakeAvPlay({restoreSupported: false, answers: 'manual'});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  avplay.play();
+  await settle();
+  fake.advance(12_000);
+  avplay.suspend();
+  const restored = avplay.restore();
+  await settle();
+  fake.answer();
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.target), [12_000], 'the kept place, once prepared again');
+
+  assert.equal(await avplay.seekTo(40_000), true);
+  fake.answer();
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.target), [40_000], 'a place asked for meanwhile is sought next');
+  assert.equal(await avplay.seekTo(0), true);
+  fake.answer();
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.target), [0], 'back to the start is sought too');
+  fake.answer();
+  await restored;
+  assert.equal(fake.position, 0);
+  assert.equal(avplay.currentTimeMs(), 0);
+  assert.equal(avplay.state(), 'playing');
+  assert.deepEqual(fake.busyViolations, []);
+  assert.deepEqual(errors(), []);
+});
