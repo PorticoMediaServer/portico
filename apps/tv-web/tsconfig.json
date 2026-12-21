@@ -17,9 +17,13 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "useDefineForClassFields": false,
+    // As in the build (`vite/config.ts`): every bare import resolves to this app's install, including
+    // those of the Fire TV bridge files the core reuses, which a repository root install would
+    // otherwise answer with other versions.
     "paths": {
       "@portico/tv-platform": ["./src/platform/default-adapter.ts"],
-      "@portico/design": ["../../packages/design/src/index.ts"]
+      "@portico/design": ["../../packages/design/src/index.ts"],
+      "@noble/hashes/*": ["./node_modules/@noble/hashes/*"]
     }
   },
   "include": [

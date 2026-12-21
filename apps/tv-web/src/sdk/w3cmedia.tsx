@@ -164,10 +164,11 @@ export class VideoPlayer {
       this.objectUrl = URL.createObjectURL(value);
       this.element.src = this.objectUrl;
     } else if (value) {
-      (this.element as HTMLVideoElement & {srcObject: unknown}).srcObject = value;
+      // Whatever the Fire TV reader hands over (a stream, a source); the element refuses what it cannot play.
+      (this.element as unknown as {srcObject: unknown}).srcObject = value;
     } else {
       this.element.removeAttribute('src');
-      (this.element as HTMLVideoElement & {srcObject: unknown}).srcObject = null;
+      this.element.srcObject = null;
       try { this.element.load(); } catch { /* nothing was loaded */ }
     }
   }
