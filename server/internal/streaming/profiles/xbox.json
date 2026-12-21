@@ -84,18 +84,28 @@
       "containers": [
        "mp4",
        "m4v",
-       "mov",
-       "webm"
+       "mov"
       ],
       "video": [
-       "h264",
-       "vp9"
+       "h264"
       ],
       "audio": [
        "aac",
        "mp3",
-       "opus",
        "flac",
+       "opus"
+      ]
+     },
+     {
+      "transport": "direct",
+      "containers": [
+       "webm"
+      ],
+      "video": [
+       "vp9"
+      ],
+      "audio": [
+       "opus",
        "vorbis"
       ]
      },
@@ -138,14 +148,13 @@
        "fmp4"
       ],
       "video": [
-       "h264",
-       "vp9"
+       "h264"
       ],
       "audio": [
        "aac",
        "mp3",
-       "opus",
-       "flac"
+       "flac",
+       "opus"
       ]
      }
     ],
