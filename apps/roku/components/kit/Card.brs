@@ -689,5 +689,9 @@ sub onShownAgain()
     if not m.clip.visible then return
     if not (m.top.rowListHasFocus or m.top.gridHasFocus or m.top.itemHasFocus or m.top.focusPercent > 0) then return
     if m.redraw = 0.01 then m.redraw = 0 else m.redraw = 0.01
-    m.clip.maskSize = [m.w, m.h + m.redraw]
+    w = m.w
+    h = m.h
+    if m.lastMaskW <> invalid and m.lastMaskW > 0 then w = m.lastMaskW
+    if m.lastMaskH <> invalid and m.lastMaskH > 0 then h = m.lastMaskH
+    m.clip.maskSize = [w, h + m.redraw]
 end sub

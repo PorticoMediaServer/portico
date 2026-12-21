@@ -1471,16 +1471,20 @@ export class NativePlaybackRuntime {
     const saved = this.bookmarks.get(expected.sessionId);
     if (!offered || !saved || !sameFence(saved.playback.fence, expected)) return;
     let transition: DockTransition;
+    let preferSavedPosition = true;
     if (state.parkedAudio && sameFence(state.parkedAudio.fence, expected)) transition = this.dock.restoreAudio();
     else if (state.resumeVideo && sameFence(state.resumeVideo.fence, expected)) transition = this.dock.restoreVideo();
-    else transition = {state, effects: [{kind: 'restore', playback: offered, playing: false}]};
-    const result = await this.applyTransition(transition, {implicitRestore: false});
+    else {
+      transition = {state, effects: [{kind: 'restore', playback: offered, playing: false}]};
+      preferSavedPosition = false;
+    }
+    const result = await this.applyTransition(transition, {implicitRestore: false, preferSavedPosition});
     if (!result || result.epoch !== this.startEpoch || !this.matches(result.fence)) return;
     if (playExplicitly) this.playback.resume();
     return result.fence;
   };
 
-  private applyTransition = async (transition: DockTransition, options?: {implicitRestore?: boolean}): Promise<{fence: PlaybackFence; epoch: number} | undefined> => {
+  private applyTransition = async (transition: DockTransition, options?: {implicitRestore?: boolean; preferSavedPosition?: boolean}): Promise<{fence: PlaybackFence; epoch: number} | undefined> => {
     if (!this.active() || transition.state !== this.dock.getSnapshot()) return;
     if (!transition.effects.length) {
       this.expanded = transition.state.local?.expanded ?? false;
@@ -1509,7 +1513,8 @@ export class NativePlaybackRuntime {
             throw new Error('Playback bookmark is unavailable.');
           }
           this.entry = saved.entry; this.subject = saved.subject; this.expanded = false;
-          const restorePosition = sameFence(saved.playback.fence, effect.playback.fence)
+          const preferSavedPosition = options?.preferSavedPosition !== false;
+          const restorePosition = preferSavedPosition && sameFence(saved.playback.fence, effect.playback.fence)
             ? saved.playback.positionSeconds
             : effect.playback.positionSeconds;
           if (effect.playback.fence.kind === 'channel') {

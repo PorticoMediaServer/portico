@@ -1287,10 +1287,10 @@ sub main()
         "undoStop", "video", "controls", "notice", "buttons", "ring", "knob", "knobRing",
         "played", "ahead", "was", "track", "at", "left", "clock", "ends", "hints", "flab",
         "pillRing", "hide", "report", "tick", "settle", "again", "title", "code", "sub",
-        "flabText", "retry", "wait", "spinner", "waitTitle", "waitText", "prompt", "upNext",
+        "flabText", "retry", "stall", "wait", "spinner", "spin", "waitTitle", "waitText", "prompt", "upNext",
         "unRow", "finished", "finRow", "unLabel", "unTitle", "unSub", "unWhen", "unWhenTime",
         "unTrack", "unBar", "finLabel", "finTitle", "finMeta", "undo", "undoRow", "undoRun",
-        "undoText", "count", "sleep", "times", "edge", "liveDot", "flabPlate", "undoPlate",
+        "undoText", "count", "sleep", "follow", "times", "edge", "liveDot", "flabPlate", "undoPlate",
         "undoTick", "undoTrack", "undoLeft", "unPlate", "unBack", "unStill", "finStars",
         "finRelated", "pillPlate", "pillName", "pillState", "tools", "miniGuide", "confirm",
         "scrubBox", "scrubPlate", "scrubBack", "scrubClip", "scrubSheet", "scrubTime", "scrubBorder"
@@ -1307,6 +1307,45 @@ sub main()
     init()
     fPlayer = frames().player
     check("PlayerScreen init() positions m.hintsNode and builds 4 scrub hints without crashing", m.hintsNode <> invalid and m.hintsNode.id = "hints" and m.hintsNode.translation[0] = fPlayer.left and m.hintsNode.translation[1] = fPlayer.buttonsY + 26 and m.hints <> invalid and m.hints.count() = 4 and m.hintsNode.getChildCount() = 12)
+
+    ' Buffering stall watchdog: arms on buffering, stops on playing/paused, surfaces Playback failed on timeout
+    m.sent = []
+    m.ended = false
+    m.failed = false
+    m.live = false
+    m.loading = false
+    m.hasPlayed = true
+    m.last = 42.0
+    m.duration = 600.0
+    m.session = {id: "ses_stall"}
+    m.presentation = {url: "/s/transcode.m3u8", mode: "transcode", generation: 1}
+    m.top.item = {id: "mv_stall", kind: "movie", title: "Stalled Film"}
+    m.top.menu = invalid
+    m.top.ready = false
+    m.controls.visible = false
+    m.notice.visible = false
+    m.notice.active = false
+    m.video.state = "buffering"
+    m.video.position = 42.0
+    m.video.duration = 600.0
+    m.video.errorCode = 0
+    m.video.control = "play"
+    m.stall.control = "stop"
+    m.stallArmed = false
+    onVideoState()
+    check("entering buffering arms stall watchdog and shows Catching up spinner", m.stall.control = "start" and m.stallArmed = true and m.wait.visible = true and initNodes["waitText"].text = "Catching up…")
+    m.video.state = "playing"
+    onVideoState()
+    check("transitioning to playing disarms stall watchdog and clears spinner", m.stall.control = "stop" and m.stallArmed = false and m.wait.visible = false)
+    ' Stale timer fire after resuming playback is a safe no-op
+    onBufferStall()
+    check("onBufferStall is ignored once video left buffering state", m.failed = false and m.notice.visible = false)
+    ' Continuous buffering until stall deadline fails cleanly with saved position and zero engine_error PATCH
+    m.video.state = "buffering"
+    onVideoState()
+    check("re-entering buffering re-arms stall watchdog", m.stall.control = "start" and m.stallArmed = true)
+    onBufferStall()
+    check("onBufferStall surfaces Playback failed notice with saved place, stops video, and never sends error PATCH", m.failed = true and m.notice.visible = true and m.notice.active = true and m.notice.title = "Playback failed" and instr(1, m.notice.body, "0:42") > 0 and m.wait.visible = false and m.video.control = "stop" and m.stall.control = "stop" and m.sent.count() = 0)
 
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub

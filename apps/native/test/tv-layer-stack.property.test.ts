@@ -1064,6 +1064,18 @@ test('TV Home Back ladder invariant across android, kepler, and tvOS including p
         registry.didFocus(homeRowAddr);
 
         const stack = createTVLayerStack(registry, clock, 1000, snap => snap.regionId === railAddr.regionId);
+        let lastSeenFocus = registry.capture();
+        model.cleanups.push(
+          registry.subscribe(() => {
+            const saved = registry.capture();
+            const moved = saved?.regionId !== lastSeenFocus?.regionId || saved?.childId !== lastSeenFocus?.childId;
+            lastSeenFocus = saved;
+            if (!moved || !saved) return;
+            if (saved.regionId === railAddr.regionId || (model.openRailAfterSettle && !stack.isSettlingTarget(saved))) {
+              model.openRailAfterSettle = false;
+            }
+          }),
+        );
         commitTVShell(stack, model);
 
         // Player surface Back (closes expanded player).
@@ -1083,10 +1095,13 @@ test('TV Home Back ladder invariant across android, kepler, and tvOS including p
             if (!inRail) {
               if (!isLiveTopHome(model) || resolveTVHomeBackAction(os, false) !== 'open-rail') return false;
               const canFocusRailNow = model.railVisible && model.committedTopLayer === 'page' && !model.railGuarded && !stack.isSettling();
-              if (canFocusRailNow && registry.focusRegion(railAddr.regionId)) {
+              if (canFocusRailNow) {
                 model.openRailAfterSettle = false;
-                model.railExpanded = true;
-                return true;
+                if (registry.focusRegion(railAddr.regionId)) {
+                  model.railExpanded = true;
+                  return true;
+                }
+                return false;
               }
               model.openRailAfterSettle = true;
               return true;

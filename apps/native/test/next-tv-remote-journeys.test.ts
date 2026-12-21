@@ -1035,8 +1035,26 @@ test('parked audio and video restore at live position after time-only progress t
     emitFact({type: 'ready', position: 1800, duration: 3600, paused: true});
     const movieRestorePending2 = runtime.getSnapshot().playback.pendingSeek;
     if (movieRestorePending2) emitFact({type: 'seekApplied', seekRevision: movieRestorePending2.revision, position: movieRestorePending2.positionSeconds, paused: true});
+
+    // Snapshot the active local movie into bookmarks at 1800s (as happens before an aborted/failed handoff),
+    // then advance live playback via time-only ticks to 2400s while the bookmark stays stale at 1800s.
+    // Restoring the current local fence must use the refreshed live dock position (2400s), not the stale bookmark (1800s).
+    (runtime as any).rememberCurrent();
+    tickPositionOnly(2400);
+    assert.equal(runtime.getPositionSeconds(), 2400);
+    const activeLocalFence = runtime.dock.getSnapshot().local!.fence;
+    const startsBeforeLocalRestore = sessionStarts.length;
+    const restoredLocalFence = await runtime.restoreBookmark(activeLocalFence, false);
+    assert.ok(restoredLocalFence, 'current local playback restored from live dock position');
+    const localRestore = sessionStarts.at(-1);
+    assert.ok(sessionStarts.length > startsBeforeLocalRestore && localRestore, 'local restore session created');
+    assert.equal(localRestore.body.startPositionMs, 2_400_000, 'restoring active local playback uses fresh live 2400s dock position, not stale 1800s bookmark');
+
+    emitFact({type: 'ready', position: 2400, duration: 3600, paused: true});
+    const localRestorePending = runtime.getSnapshot().playback.pendingSeek;
+    if (localRestorePending) emitFact({type: 'seekApplied', seekRevision: localRestorePending.revision, position: localRestorePending.positionSeconds, paused: true});
     const startsBeforeStop = sessionStarts.length;
-    await runtime.stop(restoredMovieFence2);
+    await runtime.stop(restoredLocalFence);
     const implicitAudioRestore = sessionStarts.at(-1);
     assert.ok(sessionStarts.length > startsBeforeStop && implicitAudioRestore, 'closing video implicitly restores parked audiobook');
     assert.equal(implicitAudioRestore.body.startPositionMs, 1_500_000, 'implicit restore after stop uses live 1500s position');
