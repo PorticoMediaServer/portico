@@ -959,3 +959,72 @@ test('places asked for while the media is opened again by hand are all sought, b
   assert.deepEqual(fake.busyViolations, []);
   assert.deepEqual(errors(), []);
 });
+
+test('a seek to no number is refused: it never reaches AVPlay or the kept place, and a restore after it ends', async () => {
+  const fake = new FakeAvPlay({restoreSupported: false});
+  const {player: avplay, errors} = player(fake);
+  await avplay.open(URL);
+  avplay.play();
+  await settle();
+  fake.advance(12_000);
+  for (const ms of [NaN, Infinity, -Infinity]) assert.equal(await avplay.seekTo(ms), false, `${ms} while playing`);
+  assert.equal(fake.calls.filter(call => call === 'seekTo').length, 0);
+  assert.equal(avplay.currentTimeMs(), 12_000);
+
+  avplay.suspend();
+  for (const ms of [NaN, Infinity]) assert.equal(await avplay.seekTo(ms), false, `${ms} while suspended`);
+  assert.equal(avplay.currentTimeMs(), 12_000, 'the kept place is untouched');
+  await avplay.restore();
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.position, 12_000);
+  assert.equal(fake.calls.filter(call => call === 'seekTo').length, 1, 'one seek, to the kept place');
+  assert.deepEqual(errors(), []);
+});
+
+test('reopened by hand and prepared just as it is hidden again or stopped: nothing more is asked of AVPlay', async () => {
+  const fake = new FakeAvPlay({restoreSupported: false, answers: 'manual'});
+  const {player: avplay, errors} = player(fake);
+  const opened = avplay.open(URL);
+  await settle();
+  fake.answer();
+  await opened;
+  avplay.play();
+  await settle();
+  fake.advance(12_000);
+  avplay.suspend();
+
+  // Prepared, then hidden again before the restore goes on: no seek or play while hidden.
+  const restored = avplay.restore();
+  await settle();
+  fake.answer();
+  avplay.suspend();
+  await settle();
+  assert.equal(fake.pending.length, 0, 'no seek is sent while hidden');
+  await restored;
+  assert.equal(avplay.state(), 'suspended');
+  assert.deepEqual(fake.calls.slice(fake.calls.lastIndexOf('prepareAsync') + 1), ['close'], 'the decoder let go, nothing else');
+
+  // Shown for good: it comes back at the kept place.
+  const shown = avplay.restore();
+  await settle();
+  fake.answer();
+  await settle();
+  assert.deepEqual(fake.pending.map(pending => pending.target), [12_000]);
+  fake.answer();
+  await shown;
+  assert.equal(avplay.state(), 'playing');
+  assert.equal(fake.position, 12_000);
+
+  // Prepared, then stopped before the restore goes on: it stays stopped and asks for nothing.
+  avplay.suspend();
+  const stopping = avplay.restore();
+  await settle();
+  fake.answer();
+  avplay.stop();
+  await stopping;
+  await settle();
+  assert.equal(avplay.state(), 'stopped');
+  assert.deepEqual(fake.pending, []);
+  assert.deepEqual(fake.calls.slice(fake.calls.lastIndexOf('prepareAsync') + 1), ['stop', 'close']);
+  assert.deepEqual(errors(), []);
+});

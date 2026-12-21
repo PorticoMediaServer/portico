@@ -643,6 +643,8 @@ export class AvPlayPlayer implements TizenPlayer {
   }
 
   seekTo(ms: number): Promise<boolean> {
+    // No place to go: a NaN or infinite target is refused before it reaches AVPlay or a kept position.
+    if (!Number.isFinite(ms)) return Promise.resolve(false);
     const duration = this.durationMs();
     const target = Math.max(0, Math.round(duration > 0 ? Math.min(ms, duration - END_MARGIN_MS) : ms));
     if (this.suspension) {
@@ -815,19 +817,23 @@ export class AvPlayPlayer implements TizenPlayer {
           }
         }
         if (kept.released) {
+          // Still this restore's to finish: not closed, stopped, failed or hidden again since it began.
+          const ours = () => session === this.session && this.suspension === kept && this.failure === undefined && !this.hidden;
           this.release();
           await this.load(this.url, session);
+          // Prepared just as something else happened: it is handled below, and nothing more is asked of AVPlay.
+          if (!ours()) throw new TizenPlayerError('suspended');
           for (const [kind, index] of this.appliedTracks) if (!this.chosenTracks.has(kind)) this.chosenTracks.set(kind, index);
           // Freshly opened media starts at 0. A seek asked for meanwhile (`seekTo` moves the kept
           // position while suspended) is sought after the one under way, back to 0 included.
           let at = 0;
-          while (kept.positionMs !== at) {
+          while (ours() && !Object.is(kept.positionMs, at)) {
             const target = kept.positionMs;
             try {
               await this.seekNow(target);
             } catch (error) {
               if (isInterruption(error) || this.failure !== undefined) throw error;
-              this.refused(error, 'PLAYER_ERROR_SEEK_FAILED');
+              if (this.reportable(error, session)) this.refused(error, 'PLAYER_ERROR_SEEK_FAILED');
               break;
             }
             at = target;
