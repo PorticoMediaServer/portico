@@ -91,6 +91,12 @@ Development switches in the address: `?debugfocus` exposes `porticoFocus.explain
 - **Server.** An Xbox web app's origin is not yet one the server's CORS rules allow (LG's `null`
   and Samsung's `file://` are, for their engines' user agents), and the download rules do not yet
   list `xbox` as a television.
+- **Pointer over layers.** A focus region takes the Magic Remote's clicks on its own empty area,
+  as a React Native view does, so a click there does not reach what is drawn beneath it (an
+  overlay panel's clear margin over the screen behind it). Letting regions pass those clicks
+  through needs covered layers to refuse the pointer first: a covered layer only closes its region
+  to the buttons, and react-native-web's `pointerEvents` reaches one level of children, so a view
+  deeper in a covered layer could take a click.
 - **Hardware.** Everything here has been run in desktop Chromium only. Key codes, HDR and
   passthrough answers, memory limits and media source behaviour need checking on each family's
   sets (see ADR 0002).
