@@ -59,7 +59,7 @@ func (s *Service) Owner() prepare.Settings { return prepare.Document.Get(s.Setti
 
 // tvPlatforms are the platforms apps send for a TV. A TV has no Download button; this is the
 // server saying so too.
-var tvPlatforms = []string{"tv", "tvos", "androidtv", "android-tv", "firetv", "fire-tv", "roku", "tizen", "webos"}
+var tvPlatforms = []string{"tv", "tvos", "androidtv", "android-tv", "firetv", "fire-tv", "roku", "tizen", "webos", "xbox"}
 
 // May says whether the viewer may download on this device now.
 func (s *Service) May(ctx context.Context, v db.Viewer, platform string) error {

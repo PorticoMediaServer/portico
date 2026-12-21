@@ -167,6 +167,33 @@ func TestTheDesktopAppMayReadAnswers(t *testing.T) {
 	}
 }
 
+// Portico's Xbox app is served by its WebView2 host at http://xbox.portico.localhost. It may read
+// answers and have its preflights answered, from any user agent (the same package runs on a
+// Windows computer during development); look-alikes may not.
+func TestTheXboxAppMayReadAnswers(t *testing.T) {
+	t.Parallel()
+	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
+	owner := onMainProfile(t, s)
+	const xbox = "http://xbox.portico.localhost"
+	read := asked(s, xbox, "GET", "/v1/libraries", owner.AccessToken)
+	if read.Code != 200 || !readable(read, xbox) || read.Header().Get("Access-Control-Allow-Credentials") != "" {
+		t.Errorf("a read answered %d with headers %v", read.Code, read.Header())
+	}
+	pre := asked(s, xbox, "OPTIONS", "/v1/libraries", "", "Access-Control-Request-Method", "GET", "Access-Control-Request-Headers", "authorization")
+	if pre.Code != http.StatusNoContent || !readable(pre, xbox) {
+		t.Errorf("a preflight answered %d with headers %v", pre.Code, pre.Header())
+	}
+	if w := asked(s, xbox, "GET", "/v1/libraries", ""); w.Code != 401 {
+		t.Errorf("being the Xbox app stood in for a sign-in: %d", w.Code)
+	}
+	for _, origin := range []string{"https://xbox.portico.localhost", "http://xbox.portico.localhost:8080", "http://xbox.portico.localhost.evil.example",
+		"http://evil.xbox.portico.localhost", "http://portico.localhost", "http://XBOX.portico.localhost", "ms-appx-web://portico"} {
+		if w := asked(s, origin, "GET", "/v1/system", ""); w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%q could read an answer: %v", origin, w.Header())
+		}
+	}
+}
+
 // Before a request that carries a token or a JSON body, a browser asks whether the page may
 // send it. An allowed origin is told yes without any sign-in, since that question never
 // carries one, and told which methods and headers it may use.
@@ -215,6 +242,7 @@ func TestPrivateNetworkAccessPreflight(t *testing.T) {
 		{"hosted without request-method", hosted, "Access-Control-Request-Private-Network", "true", ""},
 		{"owner-added origin", custom, "Access-Control-Request-Private-Network", "true", "GET"},
 		{"desktop app origin", "tauri://localhost", "Access-Control-Request-Private-Network", "true", "GET"},
+		{"Xbox app origin", "http://xbox.portico.localhost", "Access-Control-Request-Private-Network", "true", "GET"},
 	} {
 		headers := []string{tc.header, tc.value}
 		if tc.method != "" {

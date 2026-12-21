@@ -200,16 +200,19 @@ func TestAnOriginalDownloadIsFetchedByRangeAndOnlyByWhoMaySeeIt(t *testing.T) {
 	if code, _ := rig.ask(rig.kid, DownloadAsk{ItemID: rig.film, Quality: "original"}); code != 404 {
 		t.Fatalf("the kid asking for a film above their limit answered %d", code)
 	}
-	var tv SignInResponse
-	tvDevice := device(7)
-	tvDevice.Platform = "tvos"
-	call(t, rig.s, "POST", "/v1/auth/sign-in", "", SignInRequest{Username: "justin", Password: testPassword, Device: tvDevice}, &tv)
-	onTV := onMain(t, rig.s, tv).AccessToken
-	if code, _ := rig.ask(onTV, DownloadAsk{ItemID: rig.film, Quality: "original"}); code != 403 {
-		t.Fatalf("a TV asking to download answered %d", code)
-	}
-	if w := call(t, rig.s, "GET", "/v1/downloads?scope=profile", onTV, nil, nil); w.Code != 403 {
-		t.Fatalf("a TV listing downloads answered %d", w.Code)
+	// Television apps, the Xbox's included, have no Download button, and the server refuses too.
+	for n, platform := range []string{"tvos", "xbox"} {
+		var tv SignInResponse
+		tvDevice := device(7 + n)
+		tvDevice.Platform = platform
+		call(t, rig.s, "POST", "/v1/auth/sign-in", "", SignInRequest{Username: "justin", Password: testPassword, Device: tvDevice}, &tv)
+		onTV := onMain(t, rig.s, tv).AccessToken
+		if code, _ := rig.ask(onTV, DownloadAsk{ItemID: rig.film, Quality: "original"}); code != 403 {
+			t.Fatalf("a %s TV asking to download answered %d", platform, code)
+		}
+		if w := call(t, rig.s, "GET", "/v1/downloads?scope=profile", onTV, nil, nil); w.Code != 403 {
+			t.Fatalf("a %s TV listing downloads answered %d", platform, w.Code)
+		}
 	}
 
 	if w := call(t, rig.s, "DELETE", "/v1/downloads/"+first.ID, rig.owner, nil, nil); w.Code != 204 {
