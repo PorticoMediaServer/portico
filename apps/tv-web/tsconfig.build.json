@@ -1,0 +1,10 @@
+{
+  "//": "The one TypeScript configuration the build compiles every source with (shared ones included), so no source's own tsconfig, and the packages it extends, are needed to build. Fields are assigned as TypeScript always has (after parameter properties), as the native apps' compiler does.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "jsx": "react-jsx",
+    "useDefineForClassFields": false,
+    "isolatedModules": true,
+    "experimentalDecorators": false
+  }
+}

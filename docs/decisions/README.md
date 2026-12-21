@@ -14,3 +14,4 @@ Each ADR is a short numbered Markdown file (`NNNN-short-kebab-title.md`) with fo
 ## Index
 
 - [0001 — Hardware-first, display-capped live transcoding](0001-hardware-first-transcoding.md)
+- [0002 — One react-native-web core for the TV browser platforms](0002-tv-browser-core.md)

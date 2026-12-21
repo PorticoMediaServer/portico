@@ -1,0 +1,43 @@
+{
+  // The core this app adds: the focus engine, input, platform contract, media capability, the
+  // React Native views it extends, the build and the tests. The shared screens are type-checked
+  // by the apps that own them (apps/native, apps/vega); the production build checks that the
+  // files this app replaces still export what the screens import (`npm run build`).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "react"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "useDefineForClassFields": false,
+    "paths": {
+      "@portico/tv-platform": ["./src/platform/default-adapter.ts"],
+      "@portico/design": ["../../packages/design/src/index.ts"]
+    }
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "src/focus/**/*",
+    "src/input/**/*",
+    "src/platform/**/*",
+    "src/media/capability.ts",
+    "src/media/probe-environment.ts",
+    "src/shims/app-state.ts",
+    "src/shims/canvas.tsx",
+    "src/shims/components.tsx",
+    "src/shims/reanimated/animations.ts",
+    "src/shims/reanimated/values.ts",
+    "src/boot/effects.ts",
+    "vite/**/*.ts",
+    "vite.config.ts",
+    "scripts/**/*.ts",
+    "test/**/*.ts"
+  ]
+}

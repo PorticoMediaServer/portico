@@ -1,0 +1,7 @@
+/* The shared theme names one family per weight (packages/design `typography`), as the native apps
+   bundle one file per weight (apps/native/assets). Each family is that weight's file. */
+@font-face { font-family: 'Manrope-Regular'; src: url('../../../native/assets/manrope-400.ttf') format('truetype'); font-weight: 400; font-display: block; }
+@font-face { font-family: 'Manrope-Medium'; src: url('../../../native/assets/manrope-500.ttf') format('truetype'); font-weight: 500; font-display: block; }
+@font-face { font-family: 'Manrope-SemiBold'; src: url('../../../native/assets/manrope-600.ttf') format('truetype'); font-weight: 600; font-display: block; }
+@font-face { font-family: 'Manrope-Bold'; src: url('../../../native/assets/manrope-700.ttf') format('truetype'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'Manrope-ExtraBold'; src: url('../../../native/assets/manrope-800.ttf') format('truetype'); font-weight: 800; font-display: block; }
