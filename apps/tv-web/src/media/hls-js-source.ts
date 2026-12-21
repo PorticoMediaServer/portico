@@ -10,10 +10,16 @@
  * Every request passes the credential boundary as the Fire TV reader's do: it must stay on the
  * stream's origin, its grant is recorded before it is sent, and no response is accepted from an
  * address other than the one asked (a redirect elsewhere would carry the grant away).
+ *
+ * Failures are reported as the Fire TV reader reports them, with the server's error code from the
+ * response body (`stream_replaced` on a 410 makes the engine reopen the stream without a word to the
+ * viewer). An audio rendition that fails to load while a switch to it is unconfirmed (its request
+ * still waiting, cancelled or superseded) does not end playback: the switch is refused and the
+ * rendition that was playing comes back.
  */
 import Hls, {type ErrorData, type FragBufferedData, type FragLoadedData, type HlsConfig, type LoaderCallbacks, type LoaderConfiguration, type LoaderContext, type MediaPlaylist} from 'hls.js';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from '../../../vega/src/bridge/credential-boundary';
-import {AudioRenditionUnavailable, SourceError, type AudioSelection, type AudioSelectionOwner, type Rendition} from '../../../vega/src/bridge/hls';
+import {AudioRenditionUnavailable, parseHttpErrorCode, SourceError, type AudioSelection, type AudioSelectionOwner, type Rendition} from '../../../vega/src/bridge/hls';
 import type {VideoPlayer} from '../sdk/w3cmedia';
 
 const FRESH_MS = 15000, MEASURED_BYTES = 65536;
@@ -57,9 +63,52 @@ function boundedLoader(origin: string, refuse: (error: SourceError) => void): De
 }
 
 type Sample = {bytes: number; ms: number; at: number};
+
+/** The server's error code in a failed request's body (`{"error": {"code": "stream_replaced"}}`), or ''. */
+export function httpCodeOf(data: Pick<ErrorData, 'response' | 'networkDetails'>): string {
+  const bodies: unknown[] = [data.response?.data];
+  const request = data.networkDetails as {responseType?: string; response?: unknown; responseText?: unknown} | null | undefined;
+  if (request && typeof request === 'object') {
+    // A text request's body is `responseText`; reading that on a binary request throws.
+    try { bodies.push(request.responseType === '' || request.responseType === 'text' ? request.responseText : request.response); } catch { /* no body */ }
+  }
+  for (const body of bodies) {
+    try {
+      const code = parseHttpErrorCode(body);
+      if (code) return code;
+    } catch { /* not a server error body */ }
+  }
+  return '';
+}
+
+/** The error a fatal hls.js failure is reported as: retried or not, its status and server code. */
+export function sourceErrorOf(data: ErrorData): SourceError {
+  const status = data.response?.code ?? 0;
+  if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+    const code = httpCodeOf(data);
+    const httpStatus = status >= 400 && status <= 599 ? status : 0;
+    // As the Fire TV reader: no answer, a timeout, too many requests and a server fault are worth another try.
+    return new SourceError(status === 0 || status === 408 || status === 429 || status >= 500, code ? `${data.details} ${code}` : data.details, httpStatus, '', false, code);
+  }
+  if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+    const unsupported = data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR || data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR || data.details === Hls.ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR;
+    return new SourceError(false, data.details, 0, unsupported ? 'unsupported' : 'decode');
+  }
+  return new SourceError(false, data.details);
+}
+
+/** Whether `data` is an audio rendition failing to load: its playlist, or one of its segments. */
+export function isAudioFailure(data: Pick<ErrorData, 'details' | 'frag'>): boolean {
+  const details = data.details;
+  if (details === Hls.ErrorDetails.AUDIO_TRACK_LOAD_ERROR || details === Hls.ErrorDetails.AUDIO_TRACK_LOAD_TIMEOUT) return true;
+  return (details === Hls.ErrorDetails.FRAG_LOAD_ERROR || details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) && data.frag?.type === 'audio';
+}
 type AudioRequest = {index: number; owner: AudioSelectionOwner; settle(error?: Error): void; switched: boolean};
 
 export class HlsJsSource {
+  /** Makes the hls.js instance a source plays through; unit tests put a stand-in here. */
+  static createEngine = (config: Partial<HlsConfig>): Hls => new Hls(config);
+
   private readonly hls: Hls;
   private readonly element: HTMLVideoElement;
   private closed = false;
@@ -67,12 +116,16 @@ export class HlsJsSource {
   private begin = NaN;
   private samples: Sample[] = [];
   private audioRequest?: AudioRequest;
+  /** The rendition playing before a switch not yet confirmed by its first buffered media. */
+  private audioFallback?: number;
+  /** The rendition hls.js last switched to. */
+  private audioSwitchedTo = -1;
   private readonly stopExposure: () => void;
 
   constructor(player: VideoPlayer, private readonly url: string, private readonly failed: (error: SourceError) => void, private readonly originMs?: number, private readonly now: () => number = Date.now) {
     this.element = player.element;
     const refuse = (error: SourceError) => { if (!this.closed) { this.close(); this.failed(error); } };
-    this.hls = new Hls({
+    this.hls = HlsJsSource.createEngine({
       debug: false,
       enableWorker: true,
       lowLatencyMode: false,
@@ -91,7 +144,10 @@ export class HlsJsSource {
     this.hls.on(Hls.Events.BUFFER_CODECS, (_event, data) => { if (data.video) this.picture = true; });
     this.hls.on(Hls.Events.FRAG_LOADED, (_event, data) => this.measure(data));
     this.hls.on(Hls.Events.FRAG_BUFFERED, (_event, data) => this.buffered(data));
-    this.hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, data) => { if (this.audioRequest?.index === data.id) this.audioRequest.switched = true; });
+    this.hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, data) => {
+      this.audioSwitchedTo = data.id;
+      if (this.audioRequest?.index === data.id) this.audioRequest.switched = true;
+    });
     this.hls.on(Hls.Events.ERROR, (_event, data) => this.error(data, refuse));
   }
 
@@ -175,6 +231,8 @@ export class HlsJsSource {
     if (this.hls.audioTrack === index) { request.settle(); return Object.freeze({done, cancel: () => {}}); }
     this.audioRequest = request;
     owner.willMutate();
+    // A switch made while another is unconfirmed falls back to what was playing before both.
+    if (this.audioFallback === undefined && this.hls.audioTrack >= 0) this.audioFallback = this.hls.audioTrack;
     this.hls.audioTrack = index;
     return Object.freeze({done, cancel: () => { if (this.audioRequest === request) request.settle(new SourceError(false, 'superseded')); }});
   }
@@ -213,6 +271,8 @@ export class HlsJsSource {
   }
 
   private buffered(data: FragBufferedData): void {
+    // The rendition switched to has media in the buffer: the switch is confirmed.
+    if ((data.frag.type === 'audio' || data.frag.type === 'main') && this.audioSwitchedTo === this.hls.audioTrack) this.audioFallback = undefined;
     const request = this.audioRequest;
     if (!request?.switched || (data.frag.type !== 'audio' && data.frag.type !== 'main')) return;
     if (!request.owner.current()) { request.settle(new SourceError(false, 'superseded')); return; }
@@ -220,19 +280,22 @@ export class HlsJsSource {
   }
 
   private error(data: ErrorData, refuse: (error: SourceError) => void): void {
-    const status = data.response?.code ?? 0;
-    if (this.audioRequest && (data.details === Hls.ErrorDetails.AUDIO_TRACK_LOAD_ERROR || data.details === Hls.ErrorDetails.AUDIO_TRACK_LOAD_TIMEOUT)) {
-      this.audioRequest.settle(status === 422 ? new AudioRenditionUnavailable(false, 'audio rendition unavailable', status) : new SourceError(true, data.details, status));
+    if (this.closed) return;
+    if (isAudioFailure(data) && (this.audioRequest || this.audioFallback !== undefined)) {
+      const status = data.response?.code ?? 0;
+      this.audioRequest?.settle(status === 422 ? new AudioRenditionUnavailable(false, 'audio rendition unavailable', status) : new SourceError(true, data.details, status));
+      this.restoreAudio(data.fatal);
       return;
     }
-    if (!data.fatal || this.closed) return;
-    if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-      refuse(new SourceError(!(status >= 400 && status < 500), data.details, status >= 400 && status < 600 ? status : 0));
-    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-      const unsupported = data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR || data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR || data.details === Hls.ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR;
-      refuse(new SourceError(false, data.details, 0, unsupported ? 'unsupported' : 'decode'));
-    } else {
-      refuse(new SourceError(false, data.details));
-    }
+    if (data.fatal) refuse(sourceErrorOf(data));
+  }
+
+  /** Goes back to the rendition that played before an unconfirmed switch, loading again if hls.js stopped. */
+  private restoreAudio(stopped: boolean): void {
+    const fallback = this.audioFallback;
+    this.audioFallback = undefined;
+    if (fallback !== undefined && this.hls.audioTrack !== fallback) this.hls.audioTrack = fallback;
+    // A fatal error stops hls.js loading; playback carries on from where it is.
+    if (stopped) this.hls.startLoad(this.live ? -1 : Math.max(0, Number(this.element.currentTime) || 0));
   }
 }
