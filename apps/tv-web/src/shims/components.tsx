@@ -13,14 +13,14 @@
  * `TextInput` is react-native-web's, with the two things a TV needs: a field whose `focusable` is
  * false is never reached by the remote, and a field mounted with `autoFocus` (the shared TV field's
  * keyboard input, `kit/controls/TVTextField.tsx`) takes focus without scrolling anything. Back, Up
- * and Down while typing end typing (`input/keyboard.ts` sends `STOP_TYPING_EVENT`), which blurs the
+ * and Down while typing end typing (`input/fields.ts` sends `STOP_TYPING_EVENT`), which blurs the
  * field; the shared field then returns focus to itself.
  */
 import React, {forwardRef, useCallback, useEffect, useLayoutEffect, useRef} from 'react';
 import * as Web from 'react-native-web';
 import {requestFocus, setNextFocus, setPreferred} from '../focus/engine';
 import {setPressHandlers} from '../focus/press-registry';
-import {STOP_TYPING_EVENT} from '../input/keyboard';
+import {STOP_TYPING_EVENT} from '../input/fields';
 
 type TVProps = {
   nextFocusUp?: unknown; nextFocusDown?: unknown; nextFocusLeft?: unknown; nextFocusRight?: unknown; nextFocusForward?: unknown;

@@ -32,7 +32,7 @@ export type TvKeymap = Readonly<{
 export const DIRECTIONS: readonly Direction[] = ['up', 'down', 'left', 'right'];
 export const isDirection = (key: RemoteKey): key is Direction => key === 'up' || key === 'down' || key === 'left' || key === 'right';
 
-/** Keys a text field keeps for itself while someone types (`keyboard.ts`). */
+/** Key codes a text field edits with itself while someone types (`fields.ts`). */
 export const TEXT_EDITING_CODES: ReadonlySet<number> = new Set([8, 32, 37, 39, 46]);
 
 /** Any browser with a keyboard: arrows, Enter (OK), Escape or Backspace (Back), media keys. */
