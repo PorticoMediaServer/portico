@@ -8,7 +8,7 @@ func TestHLSArtifactMembershipMatchesPublishedRenditions(t *testing.T) {
 	for _, packaging := range []string{"mpegts_hls", "fmp4_hls"} {
 		plan := &DeliveryPlan{Duration: 100, OutputContainer: packaging, Renditions: []AudioRenditionPlan{{Ordinal: 0, Packaging: packaging}}, TextRenditions: []TextRenditionPlan{{}, {Selected: true}}}
 		dir := t.TempDir()
-		if err := publishRenditionManifests(dir, plan, hlsTimelineManifest(plan.Duration)); err != nil {
+		if err := publishRenditionManifests(dir, plan, hlsTimelineManifest(plan.Duration), 0, plan.Duration); err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range []string{"master.m3u8", "video.m3u8", "audio-0.m3u8", "text-0.m3u8", "text-1.m3u8", renditionSegmentFile(plan.Renditions[0], 0)} {

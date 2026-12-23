@@ -49,7 +49,8 @@ type stream struct {
 	// request is what the plan was made from, kept so the producer can plan
 	// again when the picture cannot be copied after all. Nil refuses that.
 	request *PlanRequest
-	// initialPosition keeps readiness on the requested clock even after its first window ends.
+	// initialPosition keeps readiness on the requested clock even after its first window ends,
+	// and is the start position the stream's playlists name.
 	initialPosition float64
 	duration        float64
 	text            []TextRenditionPlan
@@ -152,6 +153,16 @@ func (h *HLS) signalLocked(s *stream) {
 	}
 	close(s.changed)
 	s.changed = make(chan struct{})
+}
+
+// initialPosition is where a stream's viewer starts, in seconds. Caller must not hold h.mu.
+func (h *HLS) initialPosition(id string) float64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.streams[id]; s != nil {
+		return s.initialPosition
+	}
+	return 0
 }
 
 // planCopy is the plan a producer run works from. Caller must not hold h.mu.

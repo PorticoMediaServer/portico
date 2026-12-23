@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -112,8 +113,13 @@ func (g *guardedReader) Read(p []byte) (int, error) {
 const maxHLSManifestBytes = 1 << 20
 const hlsStartAtSourceOrigin = "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES"
 
-// Portico converts on-demand files from source time zero. EVENT describes how
-// the playlist grows; it does not tell a player to start at the source origin.
+// hlsStartLine is the only start preference this server writes: an exact position from
+// the source's own zero, never one counted back from the end.
+var hlsStartLine = regexp.MustCompile(`^#EXT-X-START:TIME-OFFSET=[0-9]+(?:\.[0-9]+)?,PRECISE=YES$`)
+
+// A grid playlist already names its stream's start position (manifestStartingAt). A
+// playlist without one was converted from source time zero. EVENT describes how it
+// grows; it does not tell a player to start at the source origin.
 // Keep this preference in the root playlist, including after finalization, so
 // AVFoundation does not interpret an unfinished conversion as a live-edge start.
 // Resume and subsequent seeks still require the client's actual seek ack.
@@ -128,7 +134,7 @@ func sourceOriginManifest(raw []byte, root bool) ([]byte, error) {
 	for _, line := range strings.Split(string(raw), "\n") {
 		if strings.HasPrefix(line, "#EXT-X-START:") {
 			starts++
-			if line != hlsStartAtSourceOrigin {
+			if !hlsStartLine.MatchString(line) {
 				return nil, errors.New("conflicting generated HLS start preference")
 			}
 		}
@@ -141,7 +147,7 @@ func sourceOriginManifest(raw []byte, root bool) ([]byte, error) {
 		return nil, errors.New("unexpected generated HLS root playlist")
 	}
 	// Multivariant playlists (#EXT-X-STREAM-INF) point to VOD media playlists
-	// that already declare #EXT-X-START:TIME-OFFSET=0,PRECISE=YES. Injecting
+	// that already declare #EXT-X-START with the start position. Injecting
 	// #EXT-X-START into a multivariant master playlist triggers an FFmpeg hls
 	// demuxer bug (libavformat/hls.c creates an empty unfinished playlist 0 for
 	// master.m3u8, logging "Empty segment" and treating the stream as unseekable

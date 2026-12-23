@@ -714,7 +714,7 @@ func (s *Streams) replace(id string, plan *DeliveryPlan, position float64) bool 
 	next := &stream{
 		id: token(), session: old.session, grant: token(), mode: "hls", source: old.source, plan: plan, request: old.request,
 		duration: old.duration, text: old.text, originals: old.originals, burn: old.burn, burnLoad: old.burnLoad, openInput: old.openInput, disc: old.disc,
-		changed: make(chan struct{}), replaced: old.replaced, failedHook: old.failedHook, served: -1,
+		changed: make(chan struct{}), replaced: old.replaced, failedHook: old.failedHook, served: -1, initialPosition: position,
 	}
 	old.state = streamStopped
 	delete(s.byGrant, old.grant)
