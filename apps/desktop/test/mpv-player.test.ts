@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {capabilityDocumentProblem} from '../../../packages/client-core/src/client-profile.ts';
+import {capabilityDocumentProblem, webDeclaredProfile} from '../../../packages/client-core/src/client-profile.ts';
 import {MpvPlayer, withDesktopMpv} from '../src/mpv-player.ts';
 import type {WebPlayerNotice} from '../../../web/src/platform/playback/web-media-player.ts';
 
@@ -361,4 +361,110 @@ test('a seek asked for while mpv is opening the file is made once it is open', a
   await poll(player);
   assert.deepEqual(sent(mpv.calls, 'seek'), [55_000]);
   player.dispose();
+});
+
+const master = `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subtitles",NAME="English",LANGUAGE="en",DEFAULT=NO,URI="text-0.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Director, talking",LANGUAGE="en",DEFAULT=NO,CHANNELS="2",URI="audio-0.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",LANGUAGE="en",DEFAULT=YES,CHANNELS="2",URI="audio-1.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO="audio"
+video.m3u8
+`;
+const media = (init: string, part: string, extra = '') => `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MAP:URI="${init}"
+#EXT-X-PLAYLIST-TYPE:VOD
+${extra}#EXTINF:8.000000,
+${part}-000000.m4s
+#EXTINF:6.500000,
+${part}-000001.m4s
+#EXT-X-ENDLIST
+`;
+const playlists: Record<string, string> = {
+  'master.m3u8': master,
+  'video.m3u8': media('init.mp4', 'segment'),
+  'audio-0.m3u8': media('audio-0-init.mp4', 'audio-0'),
+  'audio-1.m3u8': media('audio-1-init.mp4', 'audio-1'),
+};
+const at = 'http://server.test/v1/media/g/';
+const part = (init: string, name: string) => ({init: at + init, segments: [[`${at}${name}-000000.m4s`, 8], [`${at}${name}-000001.m4s`, 6.5]]});
+const stream = {...source, mode: 'stream' as const, url: '/v1/media/g/master.m3u8'};
+const reads = (files: Readonly<Record<string, string | undefined>>) => async (url: string) => files[url.slice(at.length)];
+const loads = (calls: readonly [string, Record<string, unknown> | undefined][]) => calls.filter(([command]) => command === 'mpv_load').map(([, args]) => args);
+
+test('a fragmented MP4 stream is opened by its parts wherever it starts, so its picture comes back with its sound', async () => {
+  const mpv = app(), player = new MpvPlayer(mpv.invoke, path => 'http://server.test' + path, undefined, undefined, undefined, reads(playlists));
+  const tracks = [part('init.mp4', 'segment'), part('audio-1-init.mp4', 'audio-1'), part('audio-0-init.mp4', 'audio-0')];
+  player.load(stream);
+  await settle();
+  assert.deepEqual(loads(mpv.calls), [{url: at + 'master.m3u8', startMs: 30_000, autoplay: true, tracks}], 'the picture, then the sound the server chose');
+  mpv.set({positionMs: 45_000});
+  await poll(player);
+
+  mpv.set({state: 'idle', positionMs: 0, closed: true});
+  await poll(player);
+  player.play();
+  await settle();
+  assert.deepEqual(loads(mpv.calls).at(-1), {url: at + 'master.m3u8', startMs: 45_000, autoplay: true, tracks}, 'opened again after mpv went');
+
+  mpv.set({state: 'playing', positionMs: 46_000, closed: false});
+  await poll(player);
+  player.suspend();
+  player.seek(90_000);
+  player.resume();
+  await settle();
+  assert.deepEqual(loads(mpv.calls).at(-1), {url: at + 'master.m3u8', startMs: 90_000, autoplay: true, tracks}, 'opened again at a place chosen meanwhile');
+  player.dispose();
+});
+
+test('mpv opens any other stream by its address', async () => {
+  const live = playlists['video.m3u8'].replace('#EXT-X-ENDLIST\n', '');
+  for (const [what, files] of Object.entries<Readonly<Record<string, string | undefined>>>({
+    'transport stream parts': {'master.m3u8': media('x', 'segment').replace(/#EXT-X-MAP.*\n/, '')},
+    'a playlist still growing': {...playlists, 'video.m3u8': live},
+    'parts joined from several files': {...playlists, 'video.m3u8': media('init.mp4', 'segment', '#EXT-X-DISCONTINUITY\n')},
+    'a playlist that is missing': {...playlists, 'audio-1.m3u8': undefined},
+    'no answer': {},
+  })) {
+    const mpv = app(), player = new MpvPlayer(mpv.invoke, path => 'http://server.test' + path, undefined, undefined, undefined, reads(files));
+    player.load(stream);
+    await settle();
+    assert.deepEqual(loads(mpv.calls), [{url: at + 'master.m3u8', startMs: 30_000, autoplay: true}], what);
+    player.dispose();
+  }
+});
+
+test('a stream left while its parts are being listed is never opened', async () => {
+  const mpv = app(), player = new MpvPlayer(mpv.invoke, path => 'http://server.test' + path, undefined, undefined, undefined, reads(playlists));
+  player.load(stream);
+  player.unload();
+  await settle();
+  assert.deepEqual(loads(mpv.calls), []);
+  player.dispose();
+});
+
+test('a styled subtitle keeps its styling when it is chosen again beside its plain text copy', async () => {
+  const mpv = app(), player = new MpvPlayer(mpv.invoke, path => 'http://server.test' + path);
+  player.load({...source, subtitles: [
+    {trackId: 'sub_en', format: 'vtt', url: '/sub/en.vtt'},
+    {trackId: 'sub_en', format: 'ass', url: '/sub/en.ass'},
+    {trackId: 'sub_fr', format: 'vtt', url: '/sub/fr.vtt'},
+  ]});
+  await settle();
+  for (const track of ['sub_en', null, 'sub_fr', 'sub_en']) player.selectSidecarSubtitle(track);
+  assert.deepEqual(mpv.calls.filter(([command]) => command === 'mpv_subtitle').map(([, args]) => args?.url), [
+    'http://server.test/sub/en.ass', null, 'http://server.test/sub/fr.vtt', 'http://server.test/sub/en.ass',
+  ]);
+  player.dispose();
+});
+
+test('a web view without H.264 is sent none, and mpv keeps it', () => {
+  const base = webDeclaredProfile();
+  const plays = withDesktopMpv(base), cannot = withDesktopMpv(base, {webViewPlaysH264: false});
+  assert.ok(plays.engines.native.video?.some(video => video.codec === 'h264'));
+  assert.equal(capabilityDocumentProblem(cannot), null);
+  assert.deepEqual(cannot.engines.native.video, []);
+  assert.deepEqual(cannot.engines.native.transports?.map(way => [way.transport, way.video]), [['direct', []]], 'music files still play in the web view');
+  assert.deepEqual(cannot.engines.mpv, plays.engines.mpv);
 });

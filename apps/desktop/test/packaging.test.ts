@@ -43,6 +43,12 @@ test('desktop package metadata, Cargo.toml, tauri.conf.json, and entitlements ar
   assert.equal(conf.bundle.macOS.entitlements, 'entitlements.plist');
   assert.ok(conf.bundle.linux.deb.depends.includes('mpv'));
   assert.ok(conf.bundle.linux.deb.depends.includes('zenity | kdialog'));
+  // WebKitGTK decodes H.264 and AAC only through these GStreamer plugins, which it merely suggests.
+  for (const plugins of ['good', 'bad']) assert.ok(conf.bundle.linux.deb.depends.includes(`gstreamer1.0-plugins-${plugins}`));
+  assert.ok(conf.bundle.linux.deb.depends.includes('gstreamer1.0-libav'));
+  assert.ok(conf.bundle.linux.deb.depends.includes('gstreamer1.0-gl'));
+  // Fedora and openSUSE name the packages differently but provide the same plugin libraries.
+  assert.deepEqual(conf.bundle.linux.rpm.depends, ['mpv', 'libgstisomp4.so()(64bit)', 'libgstvideoparsersbad.so()(64bit)', 'libgstlibav.so()(64bit)']);
 
   for (const relIcon of conf.bundle.icon as string[]) {
     assert.ok(existsSync(join(TAURI_ROOT, relIcon)), `configured icon exists: ${relIcon}`);

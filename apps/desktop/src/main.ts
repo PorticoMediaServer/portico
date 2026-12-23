@@ -2,7 +2,7 @@
 // and offline downloads before booting the shared web app.
 import {invoke} from '@tauri-apps/api/core';
 import {installPlaybackEnvironment} from '../../../web/src/platform/playback/environment.ts';
-import {browserClientProfile} from '../../../web/src/platform/playback/client-profile.ts';
+import {browserClientProfile, browserPlaysH264} from '../../../web/src/platform/playback/client-profile.ts';
 import {installPlatformInstallationProvider} from '../../../web/src/platform/installation-provider.ts';
 import {installSettingsPlatform} from '../../../web/src/platform/settings-platform.ts';
 import {MpvPlayer, withDesktopMpv, type DesktopMpvOptions} from './mpv-player.ts';
@@ -39,7 +39,8 @@ installPlaybackEnvironment({
   capabilities: async () => {
     const [document, mpv] = await Promise.all([browserClientProfile(true), invoke<boolean>('mpv_available').catch(() => false)]);
     const desktopDoc = withDesktopIdentity(document, desktop.os, appVersion);
-    return mpv ? withDesktopMpv(desktopDoc, mpvAudioOptions) : desktopDoc;
+    // On Linux the web view decodes with whatever GStreamer plugins are installed, which can be none for H.264.
+    return mpv ? withDesktopMpv(desktopDoc, {...mpvAudioOptions, webViewPlaysH264: browserPlaysH264()}) : desktopDoc;
   },
   secondEngine: ({resolveUrl, currentTitle}) => new MpvPlayer(invoke, resolveUrl, currentTitle, mpvAudioOptions),
 });
