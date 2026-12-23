@@ -2,6 +2,7 @@ import type {AudioStream, SubtitleStream, VideoStream} from './playback-v1/types
 import type {SubtitleResource} from './subtitles.ts';
 import type {MessageId, MessageValues} from '../../i18n/src/index.ts';
 import {languageKey, trackName} from './presentation/language.ts';
+import {fillsFrameWidth} from './presentation/kit-model/technical.ts';
 
 /** Technical naming accepts facts without requiring an invented track identity. */
 export type VideoAudioFormatFacts = Pick<AudioStream, 'codec' | 'profile' | 'variant' | 'objectAudio' | 'channels' | 'layout'> & Partial<Pick<AudioStream, 'atmos' | 'dtsx'>>;
@@ -65,7 +66,7 @@ export function videoAudioFormatName(track: VideoAudioFormatFacts, words: VideoT
 /** Picture facts only; unknown scan never becomes a p/i suffix. */
 export function videoPictureName(video: VideoPictureNameFacts, words: Pick<VideoTrackWords, 'fourK'>): string {
   const width = video.width ?? 0, height = video.height ?? 0;
-  const resolution = width >= 3840 || height >= 2160 ? words.fourK : height > 0 && Number.isSafeInteger(height) && typeof video.interlaced === 'boolean' ? `${height}${video.interlaced ? 'i' : 'p'}` : '';
+  const resolution = fillsFrameWidth(width, 3840) || height >= 2160 ? words.fourK : height > 0 && Number.isSafeInteger(height) && typeof video.interlaced === 'boolean' ? `${height}${video.interlaced ? 'i' : 'p'}` : '';
   const ranges: Readonly<Record<string, string>> = {dolbyvision: 'Dolby Vision', dolby_vision: 'Dolby Vision', hdr10plus: 'HDR10+', hdr10_plus: 'HDR10+', hdr10: video.hdr10Plus === true ? 'HDR10+' : 'HDR10', hlg: 'HLG'};
   return [resolution, ranges[video.hdr ?? '']].filter(Boolean).join(' ');
 }

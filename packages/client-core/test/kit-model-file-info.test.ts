@@ -24,7 +24,8 @@ test('cropped cinema keeps actual dimensions and gets a distinct horizontal sour
   assert.deepEqual(result.files.map(f => f.version), versionModels(facts, env));
 });
 
-for (const [width, expected] of [[1279, '536p'], [1280, '720p'], [1919, '720p'], [1920, '1080p'], [2559, '1080p'], [2560, '1440p'], [3839, '1440p'], [3840, '4K'], [4096, '4K'], [7679, '4K'], [7680, '8K']] as const) {
+for (const [width, expected] of [[1215, '536p'], [1216, '720p'], [1280, '720p'], [1823, '720p'], [1824, '1080p'], [1920, '1080p'], [2431, '1080p'], [2432, '1440p'], [2560, '1440p'],
+  [3647, '1440p'], [3648, '4K'], [3824, '4K'], [3840, '4K'], [4096, '4K'], [7295, '4K'], [7296, '8K'], [7680, '8K']] as const) {
   test(`source width class boundary ${width}`, () => {
     const result = model({width, height: 536});
     assert.deepEqual(texts(result.display.summary), [expected]);
