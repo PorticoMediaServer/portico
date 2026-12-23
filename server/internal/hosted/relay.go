@@ -10,9 +10,8 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/relayproto"
 )
 
-// ErrRelayDormant reports that Portico Services has not enabled relay for this server
-// or the relay control plane is currently unavailable (404 / 503). Callers stay dormant
-// without treating this as an error condition.
+// ErrRelayDormant reports that Portico Services answered that there is no relay for this
+// server. Callers stay dormant without treating this as an error condition.
 var ErrRelayDormant = errors.New("portico relay is dormant or unavailable")
 
 // ErrRelayQuotaExceeded reports that this server exhausted its monthly relay transfer quota (403).
@@ -26,8 +25,9 @@ type RelayGrantResult struct {
 }
 
 // RelayGrant requests a short-lived Ed25519-signed relay tunnel grant from Portico Services.
-// A 404, 409 name_space_missing, or 503 relay_unavailable response returns ErrRelayDormant
-// cleanly without logging noise; a 403 quota_exceeded response returns ErrRelayQuotaExceeded
+// A 404 or 409 name_space_missing response returns ErrRelayDormant. A 429 or 503 says nothing
+// about whether this server has a relay, so it returns a *BusyError with how long to wait, and a
+// tunnel that is already open stays good until its grant runs out. A 403 quota_exceeded response returns ErrRelayQuotaExceeded
 // (with Relay.QuotaResetsAt populated when present in the response body).
 func (c *Client) RelayGrant(ctx context.Context, serverID string) (RelayGrantResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -68,10 +68,6 @@ func (c *Client) RelayGrant(ctx context.Context, serverID string) (RelayGrantRes
 				}
 				return out, ErrRelayQuotaExceeded
 			}
-		}
-		var busy *BusyError
-		if errors.As(err, &busy) {
-			return RelayGrantResult{RetryAfterMs: busy.Wait.Milliseconds()}, ErrRelayDormant
 		}
 		return RelayGrantResult{}, err
 	}

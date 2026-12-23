@@ -129,7 +129,8 @@ func TestBlindTLSEndToEnd(t *testing.T) {
 
 	const relayHost = "relay.ptc-abcdefghijklmnopqrst.portico.direct"
 	const maxBitrateBps int64 = 1_600_000 // 200 KB/s (burst 100 KB)
-	const maxStreams = 2
+	const maxStreams = 1 // playback, which the server counts: it never limits connections
+	const maxConnections = 2
 
 	now := time.Now().UTC()
 	claims := relayproto.GrantClaims{
@@ -141,6 +142,7 @@ func TestBlindTLSEndToEnd(t *testing.T) {
 		PublicOrigin:         "https://" + relayHost,
 		MaxStreamBitrateBps:  maxBitrateBps,
 		MaxConcurrentStreams: maxStreams,
+		MaxConnections:       maxConnections,
 		MonthlyBytesQuota:    10 << 20, // 10 MiB
 		MonthlyBytesUsed:     0,
 		IssuedAt:             now,
@@ -275,7 +277,7 @@ func TestBlindTLSEndToEnd(t *testing.T) {
 		t.Fatalf("expected bitrate pacing >= 180ms for 160KB @ 1.6Mbps, got %v", elapsed)
 	}
 
-	// 3. Prove MaxConcurrentStreams (2) rejects a 3rd simultaneous public connection at the edge.
+	// 3. Prove MaxConnections (2) rejects a 3rd simultaneous public connection at the edge.
 	// Close step 1-2's idle keep-alive connection and wait for the edge to release its slot first.
 	client.CloseIdleConnections()
 	drainDeadline := time.Now().Add(2 * time.Second)
@@ -305,7 +307,7 @@ func TestBlindTLSEndToEnd(t *testing.T) {
 	c3.Timeout = 1500 * time.Millisecond
 	if resp3, err := c3.Get("https://" + relayHost + "/whoami"); err == nil {
 		resp3.Body.Close()
-		t.Fatalf("expected 3rd concurrent stream to be rejected by edge MaxConcurrentStreams=%d", maxStreams)
+		t.Fatalf("expected 3rd concurrent stream to be rejected by edge MaxConnections=%d", maxConnections)
 	}
 	close(holdCh)
 	r1.Body.Close()

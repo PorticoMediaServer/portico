@@ -9,6 +9,43 @@ import (
 type BufferBudget struct {
 	limit int64
 	used  atomic.Int64
+
+	mu       sync.Mutex
+	attached map[*Session]struct{} // open sessions drawing on this budget
+}
+
+func (b *BufferBudget) attach(s *Session) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.attached == nil {
+		b.attached = make(map[*Session]struct{})
+	}
+	b.attached[s] = struct{}{}
+}
+
+func (b *BufferBudget) detach(s *Session) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.attached, s)
+}
+
+func (b *BufferBudget) sessions() []*Session {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]*Session, 0, len(b.attached))
+	for s := range b.attached {
+		out = append(out, s)
+	}
+	return out
 }
 
 // NewBufferBudget returns a BufferBudget enforcing limitBytes across all attached sessions.

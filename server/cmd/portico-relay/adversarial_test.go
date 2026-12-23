@@ -383,7 +383,7 @@ func TestEdgeAdversarialSNIAndConcurrentLoadLimits(t *testing.T) {
 	const sni = "relay.ptc-load1234567890123456.portico.direct"
 	serverCert, serverPool := selfSignedCert(t, sni)
 
-	const maxStreams = 3
+	const maxConnections = 3
 	const quotaBytes = 120_000
 	now := time.Now().UTC()
 	claims := relayproto.GrantClaims{
@@ -394,7 +394,8 @@ func TestEdgeAdversarialSNIAndConcurrentLoadLimits(t *testing.T) {
 		TunnelAddress:        tunnelLn.Addr().String(),
 		PublicOrigin:         "https://" + sni,
 		MaxStreamBitrateBps:  4_000_000, // 500 KB/s
-		MaxConcurrentStreams: maxStreams,
+		MaxConcurrentStreams: 1,         // the server's to apply, never the edge's
+		MaxConnections:       maxConnections,
 		MonthlyBytesQuota:    quotaBytes,
 		IssuedAt:             now.Add(-time.Minute),
 		ExpiresAt:            now.Add(time.Hour),
@@ -468,7 +469,7 @@ func TestEdgeAdversarialSNIAndConcurrentLoadLimits(t *testing.T) {
 		tc.Close()
 	}
 
-	// 2. Concurrent flood of 12 valid public clients against MaxConcurrentStreams=3 & 120 KB quota.
+	// 2. Concurrent flood of 12 valid public clients against MaxConnections=3 & 120 KB quota.
 	var wg sync.WaitGroup
 	var succeeded, failed atomic.Int64
 	for range 12 {
@@ -502,8 +503,8 @@ func TestEdgeAdversarialSNIAndConcurrentLoadLimits(t *testing.T) {
 	}
 	wg.Wait()
 
-	if peak := peakInFlight.Load(); peak > maxStreams {
-		t.Fatalf("peak concurrent streams = %d, exceeded MaxConcurrentStreams=%d", peak, maxStreams)
+	if peak := peakInFlight.Load(); peak > maxConnections {
+		t.Fatalf("peak concurrent connections = %d, exceeded MaxConnections=%d", peak, maxConnections)
 	}
 	// With 120 KB quota and 40 KB responses (+ TLS/HTTP overhead), at most 3 full responses can succeed.
 	if got := succeeded.Load(); got == 0 || got > 3 {
