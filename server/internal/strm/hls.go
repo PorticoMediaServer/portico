@@ -73,7 +73,7 @@ func (p *Playlist) fetch(address string) (string, *url.URL, error) {
 	if err != nil {
 		return "", nil, ErrPointer
 	}
-	resp, err := p.client.do(req)
+	resp, err := p.client.do(p.client.http, req)
 	if err != nil {
 		return "", nil, err
 	}
@@ -165,7 +165,7 @@ func (p *Playlist) ServeHLS(w http.ResponseWriter, r *http.Request, token, piece
 	if byteRange := r.Header.Get("Range"); byteRange != "" {
 		req.Header.Set("Range", byteRange)
 	}
-	resp, err := p.client.do(req)
+	resp, err := p.client.do(p.client.http, req)
 	if err != nil {
 		http.Error(w, "piece unavailable", http.StatusBadGateway)
 		return
