@@ -253,3 +253,70 @@ test('BUG-067: completed seek immediately reports updated position without waiti
     controller.dispose();
   }
 });
+
+/** A server that never answers, as on a network that has gone without the device noticing. */
+function unanswered(t: {mock: typeof test.mock}) {
+  let now = 2_000_000, online = false;
+  t.mock.method(Date, 'now', () => now);
+  const due = new Map<number, {at: number; run: () => void}>();
+  let timer = 0;
+  const timers = {now: () => now, setTimer: (run: () => void, ms: number) => {due.set(++timer, {at: now + ms, run}); return timer;}, clearTimer: (id: unknown) => {due.delete(id as number);}};
+  const pass = async (ms: number) => {
+    now += ms;
+    for (const [id, each] of [...due]) if (each.at <= now) {due.delete(id); each.run();}
+    await settle();
+  };
+  const kept = new Map<string, OutboxEntry>(), stops: unknown[] = [];
+  const store = {list: async () => [...kept.values()], put: async (entry: OutboxEntry) => {kept.set(entry.id, structuredClone(entry));}, delete: async (id: string) => {kept.delete(id);}};
+  const api = new HttpLocalApi('https://server.test', 'token', async (_input, init) => {
+    if (init?.method === 'POST') return Response.json(session, {status: 201});
+    if (init?.method === 'DELETE' && online) {stops.push(JSON.parse(init.body as string)); return new Response(null, {status: 204});}
+    return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), {once: true}));
+  });
+  api.setOutboxSession(viewer);
+  return {api, timers, pass, kept, stops, connect: () => {let outbox = api.configureOutbox(store); return {restart() {outbox.dispose(); online = true; outbox = api.configureOutbox(store);}, dispose() {outbox.dispose();}};}};
+}
+
+test('a player closed while the network gives no answer still keeps its last position for the reconnect', async t => {
+  const net = unanswered(t), outbox = net.connect();
+  let emit!: (e: PlayerEvent) => void;
+  const player: MediaPlayer = {load() {}, play() {}, pause() {}, seek() {}, setRate() {}, selectSidecarSubtitle() {}, dispose() {},
+    observe: () => ({generation: 1, state: 'playing', positionMs: 754_000, rate: 1}), onEvent(fn) {emit = fn; return () => {};}};
+  const controller = new PlaybackSessionController({http: localV1Http(net.api), player, timers: net.timers});
+  const closing = new AbortController();
+  try {
+    await controller.start({itemId: 'itm_film'});
+    emit({type: 'time', observation: player.observe()});
+    const captured = controller.detachForStop()!;
+    const stopping = captured.finalFlush.then(() => new SessionsClient(localV1Http(net.api)).stop(captured.sessionId, captured.finalPayload(), closing.signal));
+    stopping.catch(() => {});
+    await settle();
+    assert.equal(net.kept.size, 0, 'the last progress report goes first');
+    await net.pass(1000);
+    assert.equal(net.kept.size, 1, 'and holds the stop up for a second at most');
+    const final = {progressToken: session.progressToken, positionMs: 754_000, madeAgoMs: 1000, playClockMs: 0};
+    assert.deepEqual([...net.kept.values()][0]!.body, final);
+    // The page or the app goes away: whoever waited for the stop gives up on it.
+    closing.abort();
+    await assert.rejects(stopping, {name: 'AbortError'});
+    assert.equal(net.kept.size, 1, 'giving up the wait does not take the stop back');
+    await net.pass(60_000);
+    outbox.restart();
+    await settle();
+    assert.deepEqual(net.stops, [{...final, madeAgoMs: 61_000}]);
+    assert.equal(net.kept.size, 0);
+  } finally {controller.dispose(); outbox.dispose();}
+});
+
+test('a stop whose caller has already given up is still kept, and one without a receipt still ends with its caller', async t => {
+  const net = unanswered(t), outbox = net.connect();
+  try {
+    const client = new SessionsClient(localV1Http(net.api)), gone = AbortSignal.abort();
+    await assert.rejects(client.stop('pbs_play', {progressToken: 'receipt-for-this-play', positionMs: 9_000, madeAgoMs: 0, playClockMs: 0}, gone), {name: 'AbortError'});
+    await settle();
+    assert.equal(net.kept.size, 1);
+    await assert.rejects(client.stop('pbs_live', undefined, gone));
+    await settle();
+    assert.equal(net.kept.size, 1);
+  } finally {outbox.dispose();}
+});
