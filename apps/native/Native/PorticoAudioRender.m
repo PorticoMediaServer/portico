@@ -9,6 +9,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/time.h>
@@ -21,7 +22,7 @@ static BOOL APInteger(id v,double min,double max){return APNumber(v,min,max)&&fl
 static BOOL APID(id v){return [v isKindOfClass:NSString.class]&&[v length]>0&&[v length]<=128&&[v rangeOfString:@"^[A-Za-z0-9_-]+$" options:NSRegularExpressionSearch].location!=NSNotFound;}
 static BOOL APSameOrigin(NSURL *a,NSURL *b){NSNumber *ap=a.port?:@([a.scheme isEqual:@"https"]?443:80),*bp=b.port?:@([b.scheme isEqual:@"https"]?443:80);return [a.scheme.lowercaseString isEqual:b.scheme.lowercaseString]&&[a.host.lowercaseString isEqual:b.host.lowercaseString]&&[ap isEqual:bp]&&!a.user&&!a.password&&!a.fragment;}
 
-#pragma mark - Version 2: the device decodes the file (spec §18.1, plan §9.6)
+#pragma mark - Version 2: the device decodes the file
 
 /*
  * Plexamp's model. The server says where the file is (the original, with Range, or a FLAC
@@ -58,8 +59,12 @@ static NSURL *ARCacheDirectory(void){
 }
 /** The cache never pressures the device: at most 1 GB and 5% of the free space (tvOS, whose
  * storage is small and purgeable: 256 MB and 2%), never less than a playable window. It lives in
- * Caches, excluded from backup, so the system may evict it at any time. */
-static long long ARCacheBudget(void){
+ * Caches, excluded from backup, so the system may evict it at any time.
+ *
+ * Asking the volume for its free space can take long enough to drop frames, so it is measured off
+ * the main thread and the last answer is what everyone else reads (0 until there is one). */
+static _Atomic(long long) ARKnownBudget;
+static long long ARMeasureCacheBudget(void){
 #if TARGET_OS_TV
  NSNumber *free=nil;[ARCacheDirectory() getResourceValue:&free forKey:NSURLVolumeAvailableCapacityKey error:nil];
  long long cap=256LL*1024*1024;double share=.02;
@@ -68,23 +73,30 @@ static long long ARCacheBudget(void){
  long long cap=1024LL*1024*1024;double share=.05;
 #endif
  if(free.longLongValue>0)cap=MIN(cap,(long long)(free.doubleValue*share));
- return MAX(cap,48LL*1024*1024);
+ cap=MAX(cap,48LL*1024*1024);atomic_store(&ARKnownBudget,cap);return cap;
 }
 // Counted: two decks of one file (repeat one, a prepared copy of the playing track) share a key,
-// and closing one must not let eviction take the file from the other (INT T6).
+// and closing one must not let eviction take the file from the other.
 static NSCountedSet<NSString *> *ARActiveKeys(void){static NSCountedSet *keys;static dispatch_once_t once;dispatch_once(&once,^{keys=[NSCountedSet new];});return keys;}
-/** Least recently used files go first once the cache passes its budget; files in use stay. */
+/** Least recently used files go first once the cache passes its budget; files in use stay.
+ * It lists and deletes files, so it runs only on `ARCacheQueue`. */
 static void AREvict(void){
- NSURL *dir=ARCacheDirectory();NSArray *keys=@[NSURLContentModificationDateKey,NSURLTotalFileAllocatedSizeKey];long long budget=ARCacheBudget();
+ NSURL *dir=ARCacheDirectory();NSArray *keys=@[NSURLContentModificationDateKey,NSURLTotalFileAllocatedSizeKey];long long budget=ARMeasureCacheBudget();
  NSArray<NSURL *> *files=[NSFileManager.defaultManager contentsOfDirectoryAtURL:dir includingPropertiesForKeys:keys options:0 error:nil];
  long long total=0;NSMutableArray *bins=[NSMutableArray new];
  for(NSURL *f in files){if(![f.pathExtension isEqual:@"bin"])continue;NSDictionary *v=[f resourceValuesForKeys:keys error:nil];total+=[v[NSURLTotalFileAllocatedSizeKey] longLongValue];[bins addObject:@{@"url":f,@"date":v[NSURLContentModificationDateKey]?:NSDate.distantPast,@"size":v[NSURLTotalFileAllocatedSizeKey]?:@0}];}
  if(total<=budget)return;
  [bins sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"date"] compare:b[@"date"]];}];
- NSSet *active;@synchronized(ARActiveKeys()){active=[ARActiveKeys() copy];}
- for(NSDictionary *b in bins){if(total<=budget*3/4)break;NSURL *f=b[@"url"];NSString *key=[f.URLByDeletingPathExtension.lastPathComponent componentsSeparatedByString:@"~"].firstObject;if([active containsObject:key])continue;
-  [NSFileManager.defaultManager removeItemAtURL:f error:nil];[NSFileManager.defaultManager removeItemAtURL:[[f URLByDeletingPathExtension] URLByAppendingPathExtension:@"done"] error:nil];total-=[b[@"size"] longLongValue];}
+ for(NSDictionary *b in bins){if(total<=budget*3/4)break;NSURL *f=b[@"url"];NSString *key=[f.URLByDeletingPathExtension.lastPathComponent componentsSeparatedByString:@"~"].firstObject;
+  // A track can open while this runs. Its key is claimed before its file is opened, so asking and
+  // deleting under the one lock means either it is seen in use here or it opens a new file.
+  @synchronized(ARActiveKeys()){
+   if([ARActiveKeys() containsObject:key])continue;
+   [NSFileManager.defaultManager removeItemAtURL:f error:nil];[NSFileManager.defaultManager removeItemAtURL:[[f URLByDeletingPathExtension] URLByAppendingPathExtension:@"done"] error:nil];
+  }
+  total-=[b[@"size"] longLongValue];}
 }
+static dispatch_queue_t ARCacheQueue(void){static dispatch_queue_t queue;static dispatch_once_t once;dispatch_once(&once,^{queue=dispatch_queue_create("tv.getportico.audio.cache",dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_UTILITY,0));});return queue;}
 
 /** The file's bytes: a local file (the conformance harness), or a sparse cache filled by Range
  * requests. Reads block (on a deck's decode queue) until their bytes arrive, the fetch fails,
@@ -98,23 +110,30 @@ static void AREvict(void){
 - (instancetype)initWithURL:(NSURL *)url key:(NSString *)key size:(long long)size limit:(long long)limit;
 - (BOOL)read:(void *)buffer offset:(long long)offset length:(UInt32)length actual:(UInt32 *)actual;
 - (long long)waitForSize;
+/** Who may read: a decoder keeps the number it was made with. */
+@property(atomic,readonly) NSUInteger reader;
+- (BOOL)read:(void *)buffer offset:(long long)offset length:(UInt32)length actual:(UInt32 *)actual reader:(NSUInteger)reader;
+/** The next decoder of this same file takes over the open source: the previous one's reads end now. */
+- (void)handOver;
+/** Whether another decoder can go on reading here. */
+@property(atomic,readonly) BOOL usable;
 /** Read ahead to the end (a committed successor is cached whole before its boundary). */
 - (void)readAll;
 - (void)unlimit;
 - (void)close;
 @end
 @implementation ARBytes {
- NSURL *_url;NSString *_key,*_fileKey;NSCondition *_lock;NSMutableIndexSet *_have;int _fd;BOOL _file,_closed,_limited,_limitHit,_whole,_private,_unknownLength;
+ NSURL *_url;NSString *_key,*_fileKey;NSCondition *_lock;NSMutableIndexSet *_have;int _fd;BOOL _file,_closed,_limited,_limitHit,_whole,_private,_unknownLength,_moved;
  long long _limit,_fetched,_want,_ahead,_expected,_budget;NSURLSession *_session;NSURLSessionDataTask *_task;long long _taskAt,_taskNext;NSOperationQueue *_queue;
 }
-@synthesize size=_size,trimStartFrames=_trimStartFrames,trimEndFrames=_trimEndFrames,streamTruncated=_streamTruncated,failure=_failure;
+@synthesize size=_size,trimStartFrames=_trimStartFrames,trimEndFrames=_trimEndFrames,streamTruncated=_streamTruncated,failure=_failure,reader=_reader;
 - (instancetype)initWithURL:(NSURL *)url key:(NSString *)key size:(long long)size limit:(long long)limit {
  if((self=[super init])){
-  _url=url;_key=key;_lock=[NSCondition new];_have=[NSMutableIndexSet new];_size=size>0?size:-1;_unknownLength=size<=0;_trimStartFrames=-1;_trimEndFrames=-1;_limit=limit>0?limit:0;_limited=limit>0;_ahead=16*1024*1024;_fd=-1;_budget=ARCacheBudget();
+  _url=url;_key=key;_lock=[NSCondition new];_have=[NSMutableIndexSet new];_size=size>0?size:-1;_unknownLength=size<=0;_trimStartFrames=-1;_trimEndFrames=-1;_limit=limit>0?limit:0;_limited=limit>0;_ahead=16*1024*1024;_fd=-1;_budget=atomic_load(&ARKnownBudget);if(_budget<=0)_budget=48LL*1024*1024;
   if(url.isFileURL){_file=YES;_fd=open(url.fileSystemRepresentation,O_RDONLY);if(_fd<0){_failure=@"audio_file_open_failed";return self;}struct stat st;fstat(_fd,&st);_size=st.st_size;[_have addIndexesInRange:NSMakeRange(0,(NSUInteger)_size)];return self;}
   BOOL shared;@synchronized(ARActiveKeys()){shared=[ARActiveKeys() countForObject:key]>0;[ARActiveKeys() addObject:key];}
-  AREvict();
-  // INT T6: a second deck of one file (repeat one; the committed deck opening a track that is still
+  dispatch_async(ARCacheQueue(),^{AREvict();});
+  // A second deck of one file (repeat one; the committed deck opening a track that is still
   // playing) must never truncate or punch the file the first deck is reading, because the first
   // deck counts those bytes as present. It shares the file only when it's whole and small enough
   // never to be released behind the reader; otherwise it fills a private copy, deleted on close.
@@ -135,7 +154,9 @@ static void AREvict(void){
   NSURLSessionConfiguration *configuration=NSURLSessionConfiguration.ephemeralSessionConfiguration;configuration.URLCache=nil;configuration.HTTPCookieStorage=nil;configuration.URLCredentialStorage=nil;configuration.HTTPShouldSetCookies=NO;configuration.timeoutIntervalForRequest=25;
   _queue=[NSOperationQueue new];_queue.maxConcurrentOperationCount=1;
   _session=[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:_queue];
-  [_queue addOperationWithBlock:^{[self pump];}];
+  [_queue addOperationWithBlock:^{
+   long long budget=atomic_load(&ARKnownBudget);if(budget<=0)budget=ARMeasureCacheBudget();
+   [self->_lock lock];self->_budget=budget;[self->_lock unlock];[self pump];}];
  }
  return self;
 }
@@ -170,10 +191,10 @@ static void AREvict(void){
 - (void)releaseBehind:(long long)offset {
  long long end=offset&~4095LL;if(end<=0)return;
  NSUInteger first=_have.firstIndex;if(first==NSNotFound||(long long)first>=end)return;
- // Another deck may be reading this very file (INT T6): the shared file is released only once it's ours alone.
+ // Another deck may be reading this very file: the shared file is released only once it's ours alone.
  if(!_private){NSUInteger readers;@synchronized(ARActiveKeys()){readers=[ARActiveKeys() countForObject:_key];}if(readers>1)return;}
  long long start=(long long)first&~4095LL;
- // The file stops being whole: its done-marker goes first, so a later open never trusts holes (INT T6).
+ // The file stops being whole: its done-marker goes first, so a later open never trusts holes.
  if(_fileKey.length)[NSFileManager.defaultManager removeItemAtURL:[ARCacheDirectory() URLByAppendingPathComponent:[_fileKey stringByAppendingPathExtension:@"done"]] error:nil];
  _whole=NO;
  struct fpunchhole hole={0,0,start,end-start};
@@ -195,6 +216,8 @@ static long long ARHeaderFrames(NSHTTPURLResponse *r,NSString *name){
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)raw completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
  NSHTTPURLResponse *r=(NSHTTPURLResponse *)raw;[_lock lock];
+ // A request given up for a nearer one says nothing about the one that replaced it.
+ if(_closed||task!=_task){[_lock unlock];done(NSURLSessionResponseCancel);return;}
  BOOL ok=NO;
  if(r.statusCode==206){NSString *range=[r valueForHTTPHeaderField:@"Content-Range"];long long start=-1,total=-1;
   NSScanner *s=[NSScanner scannerWithString:range?:@""];if([s scanString:@"bytes" intoString:nil]&&[s scanLongLong:&start]){[s scanUpToString:@"/" intoString:nil];[s scanString:@"/" intoString:nil];[s scanLongLong:&total];}
@@ -233,17 +256,23 @@ static long long ARHeaderFrames(NSHTTPURLResponse *r,NSString *name){
  [_lock broadcast];[_lock unlock];
  if(!_failure)[self pump];
 }
-- (BOOL)read:(void *)buffer offset:(long long)offset length:(UInt32)length actual:(UInt32 *)actual {
+- (BOOL)usable {[_lock lock];BOOL usable=!_closed&&!_failure&&!_limited&&_size>0;[_lock unlock];return usable;}
+- (void)handOver {[_lock lock];_reader++;_moved=YES;[_lock broadcast];[_lock unlock];}
+- (BOOL)read:(void *)buffer offset:(long long)offset length:(UInt32)length actual:(UInt32 *)actual {return [self read:buffer offset:offset length:length actual:actual reader:self.reader];}
+- (BOOL)read:(void *)buffer offset:(long long)offset length:(UInt32)length actual:(UInt32 *)actual reader:(NSUInteger)reader {
  *actual=0;[_lock lock];
  NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:ARReadTimeout];
  for(;;){
-  if(_closed||(_failure&&!_file)){[_lock unlock];return NO;}
+  if(_closed||reader!=_reader||(_failure&&!_file)){[_lock unlock];return NO;}
   long long end=_size>0?MIN(_size,offset+length):offset+length;
   if(_size>0&&offset>=_size){[_lock unlock];return YES;}
   if(end>offset&&[_have containsIndexesInRange:NSMakeRange((NSUInteger)offset,(NSUInteger)(end-offset))]){
    ssize_t n=pread(_fd,buffer,(size_t)(end-offset),offset);[_lock unlock];if(n<0)return NO;*actual=(UInt32)n;return YES;
   }
   if(_limitHit&&_limited){[_lock unlock];return NO;}
+  // The first missing bytes after a seek: a request still filling somewhere else would hold them up
+  // for the rest of its chunk, so it is given up (what it brought stays).
+  if(_moved){_moved=NO;if(_task&&_size>0&&(offset<_taskNext||offset>_taskNext+512LL*1024)){[_task cancel];_task=nil;_want=-1;}}
   if(_want!=offset){_want=offset;[_queue addOperationWithBlock:^{[self pump];}];}
   if(![_lock waitUntilDate:deadline]){[_lock unlock];return NO;}
  }
@@ -289,7 +318,7 @@ static long long ARHeaderFrames(NSHTTPURLResponse *r,NSString *name){
 - (void)close;
 @end
 @implementation ARDecoder {
- ARBytes *_bytes;NSDictionary *_plan;long long _fromFrame;PSAudio *_opus;long long _opusBytePosition;AudioFileID _file;ExtAudioFileRef _ext;long long _first,_next;
+ ARBytes *_bytes;NSUInteger _reader;NSDictionary *_plan;long long _fromFrame;PSAudio *_opus;long long _opusBytePosition;AudioFileID _file;ExtAudioFileRef _ext;long long _first,_next;
  AudioConverterRef _aac;SInt64 _packet;long long _packetFrames,_aacSkip;
  void *_packetBuffer;AudioStreamPacketDescription *_packetDescriptions;UInt32 _packetCapacity,_aacInputChannels;
  // The server's seek index (MP3, ADTS): a second AudioFile over the bytes from an entry on, decoded
@@ -297,9 +326,9 @@ static long long ARHeaderFrames(NSHTTPURLResponse *r,NSString *name){
  NSArray<NSNumber *> *_offsets,*_frames;BOOL _indexTried;AudioFileID _shifted;AudioConverterRef _ix;long long _base,_ixSkip;SInt64 _ixPacket;
  void *_ixBuffer;AudioStreamPacketDescription *_ixDescriptions;UInt32 _ixCapacity,_ixChannels;
 }
-static int AROpusRead(void *opaque,uint8_t *buffer,int count){ARDecoder *d=(__bridge ARDecoder *)opaque;UInt32 actual=0;if(![d->_bytes read:buffer offset:d->_opusBytePosition length:(UInt32)count actual:&actual])return -5;d->_opusBytePosition+=actual;return actual?(int)actual:-541478725;}
+static int AROpusRead(void *opaque,uint8_t *buffer,int count){ARDecoder *d=(__bridge ARDecoder *)opaque;UInt32 actual=0;if(![d->_bytes read:buffer offset:d->_opusBytePosition length:(UInt32)count actual:&actual reader:d->_reader])return -5;d->_opusBytePosition+=actual;return actual?(int)actual:-541478725;}
 static int64_t AROpusSeek(void *opaque,int64_t offset,int whence){ARDecoder *d=(__bridge ARDecoder *)opaque;long long size=d->_bytes.size;if(whence&0x10000)return size;whence&=~0x20000;long long base=whence==SEEK_SET?0:whence==SEEK_CUR?d->_opusBytePosition:whence==SEEK_END?size:-1;if(base<0||offset < -base||(size>0&&offset>size-base))return -22;return d->_opusBytePosition=base+offset;}
-static OSStatus ARRead(void *client,SInt64 position,UInt32 count,void *buffer,UInt32 *actual){ARDecoder *d=(__bridge ARDecoder *)client;return [d->_bytes read:buffer offset:position length:count actual:actual]?noErr:kAudioFileUnspecifiedError;}
+static OSStatus ARRead(void *client,SInt64 position,UInt32 count,void *buffer,UInt32 *actual){ARDecoder *d=(__bridge ARDecoder *)client;return [d->_bytes read:buffer offset:position length:count actual:actual reader:d->_reader]?noErr:kAudioFileUnspecifiedError;}
 // A converted stream of unknown length reads as very long; its real end reads as end of file.
 static SInt64 ARSize(void *client){ARDecoder *d=(__bridge ARDecoder *)client;long long size=d->_bytes.size;return size>0?size:(1LL<<40);}
 /** AAC packets are decoded without the file wrapper's inferred priming. The server's raw
@@ -316,7 +345,7 @@ static OSStatus ARAACInput(AudioConverterRef converter,UInt32 *count,AudioBuffer
 }
 
 // The bytes from an index entry on, as a file of their own (a packet boundary starts a valid stream).
-static OSStatus ARShiftedRead(void *client,SInt64 position,UInt32 count,void *buffer,UInt32 *actual){ARDecoder *d=(__bridge ARDecoder *)client;return [d->_bytes read:buffer offset:d->_base+position length:count actual:actual]?noErr:kAudioFileUnspecifiedError;}
+static OSStatus ARShiftedRead(void *client,SInt64 position,UInt32 count,void *buffer,UInt32 *actual){ARDecoder *d=(__bridge ARDecoder *)client;return [d->_bytes read:buffer offset:d->_base+position length:count actual:actual reader:d->_reader]?noErr:kAudioFileUnspecifiedError;}
 static SInt64 ARShiftedSize(void *client){ARDecoder *d=(__bridge ARDecoder *)client;long long size=d->_bytes.size;return size>d->_base?size-d->_base:0;}
 /** Priming-method control usually belongs to a sample-rate converter. A same-rate AAC
  * decoder can omit that property: accept only its actual zero-prime, no-resampling case.
@@ -343,7 +372,7 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
  return noErr;
 }
 - (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan {return [self initWithBytes:bytes plan:plan fromFrame:0];}
-- (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan fromFrame:(long long)fromFrame {if((self=[super init])){_bytes=bytes;_plan=plan;_fromFrame=MAX(0,fromFrame);}return self;}
+- (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan fromFrame:(long long)fromFrame {if((self=[super init])){_bytes=bytes;_reader=bytes.reader;_plan=plan;_fromFrame=MAX(0,fromFrame);}return self;}
 - (long long)effectiveTrimStart {
  long long header=_bytes.trimStartFrames;
  if(header>=0)return header;
@@ -430,7 +459,7 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
   return [self seek:0];
  }
  // `trim` counts raw decoder output. Core Audio already drops a packet table's priming (AAC and
- // ALAC in MP4), so only the rest is skipped here, never twice (spec §18.1; the §18.8 fixtures).
+ // ALAC in MP4), so only the rest is skipped here, never twice (the conformance fixtures check it).
  AudioFilePacketTableInfo table={0};UInt32 tableSize=sizeof(table);long long primed=0;
  if(AudioFileGetProperty(_file,kAudioFilePropertyPacketTableInfo,&tableSize,&table)==noErr){primed=MAX(0,table.mPrimingFrames);_remainder=table.mRemainderFrames;}
  _primed=primed;SInt64 length=0;UInt32 lengthSize=sizeof(length);if(ExtAudioFileGetProperty(_ext,kExtAudioFileProperty_FileLengthFrames,&lengthSize,&length)==noErr)_fileFrames=length;
@@ -663,7 +692,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
  for(NSString *k in @[@"trackPeak",@"albumPeak"])if(p[@"gain"][k]&&!APNumber(p[@"gain"][k],.000001,64))return NO;
  return YES;
 }
-/** The (container, codec) pairs this engine decodes; `audioDecode` declares only what passes the §18.8 fixtures. */
+/** The (container, codec) pairs this engine decodes; `audioDecode` declares only what passes the conformance fixtures. */
 + (BOOL)decodes:(NSDictionary *)plan {
  NSString *c=plan[@"container"],*k=plan[@"codec"];
  if(![c isKindOfClass:NSString.class]||![k isKindOfClass:NSString.class])return NO;
@@ -693,7 +722,9 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 
 #pragma mark Decks
 
-- (ARDeck *)deck:(NSDictionary *)plan at:(long long)frame candidate:(BOOL)candidate {
+- (ARDeck *)deck:(NSDictionary *)plan at:(long long)frame candidate:(BOOL)candidate {return [self deck:plan at:frame candidate:candidate bytes:nil];}
+/** `bytes`: the same file's source, already open, taken over from the deck this one replaces. */
+- (ARDeck *)deck:(NSDictionary *)plan at:(long long)frame candidate:(BOOL)candidate bytes:(ARBytes *)bytes {
  ARDeck *d=[ARDeck new];d.plan=plan;d.identity=plan[@"id"];d.origin=frame;d.streamFromFrame=frame;d.total=[plan[@"durationFrames"] longLongValue];d.planFrames=d.total;d.sampleRate=[plan[@"sampleRate"] doubleValue];d.seek=-1;d.candidate=candidate;d.holding=[NSMutableArray new];
  d.gain=(double)(float)[PorticoFileRender gainFor:plan settings:_command[@"audioRender"][@"settings"]];
  d.levelingSelected=[PorticoFileRender hasLevelingGain:plan settings:_command[@"audioRender"][@"settings"]];
@@ -701,7 +732,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
  if(converted&&frame>0)url=[url stringByAppendingFormat:@"%@fromFrame=%lld",[url containsString:@"?"]?@"&":@"?",frame];
  long long size=converted?-1:[plan[@"bytes"] longLongValue];
  long long limit=candidate?MAX(0,[plan[@"prefetchBytes"] longLongValue]):0;
- d.bytes=[[ARBytes alloc] initWithURL:[NSURL URLWithString:url] key:ARHex([NSString stringWithFormat:@"%@|%@|%lld",plan[@"id"],converted?url:@"",size]) size:size limit:limit];
+ d.bytes=bytes?:[[ARBytes alloc] initWithURL:[NSURL URLWithString:url] key:ARHex([NSString stringWithFormat:@"%@|%@|%lld",plan[@"id"],converted?url:@"",size]) size:size limit:limit];
  d.queue=dispatch_queue_create("tv.getportico.audio.deck",DISPATCH_QUEUE_SERIAL);
  return d;
 }
@@ -712,6 +743,13 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
  else [_engine connect:d.node to:d.equalizer format:format];
  [_engine connect:d.equalizer to:_engine.mainMixerNode format:format];
  [PorticoAudioProcessing.shared applyEqualizer:d.equalizer];
+}
+/** The primary's open source, when the deck that replaces it plays the same file: a seek, a gain or
+ * a new route then reads on from what has arrived instead of connecting and fetching again. A
+ * converted stream starts at its own frame, so it is always asked for anew. */
+- (ARBytes *)takeBytesFor:(NSDictionary *)plan {
+ ARDeck *d=_primary;if(!d||d.closed||d.failed||![plan[@"mode"] isEqual:@"direct"]||![d.plan[@"mode"] isEqual:@"direct"]||![d.identity isEqual:plan[@"id"]]||![d.plan[@"url"] isEqual:plan[@"url"]]||[d.plan[@"bytes"] longLongValue]!=[plan[@"bytes"] longLongValue]||!d.bytes.usable)return nil;
+ ARBytes *bytes=d.bytes;[bytes handOver];d.bytes=nil;return bytes;
 }
 - (void)close:(ARDeck *)d {
  if(!d||d.closed)return;d.closed=YES;d.serial++;[d.bytes close];
@@ -872,7 +910,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
  double remaining=player.isSampleTimeValid?(_primary.nodeOffset+_primary.scheduled-(double)player.sampleTime)/_primary.sampleRate/MAX(.25,_rate):0;
  // Scheduled on host time (the wall clock both nodes share). A node's sample time runs at its
  // own playback rate behind the time-pitch unit, so at 1.25x a sample-time start came early
- // (the harness measured −575 ms; INT T15).
+ // (the harness measured −575 ms).
  double delay=MAX(0,remaining-fade);next.node.volume=fade>0?0:1;
  _incomingStartIsHost=NO;
  if(nodeTime.isHostTimeValid){uint64_t host=nodeTime.hostTime+[AVAudioTime hostTimeForSeconds:delay];_incomingOutputStart=(long long)host;_incomingStartIsHost=YES;[next.node playAtTime:[AVAudioTime timeWithHostTime:host]];}
@@ -926,11 +964,12 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
   // A route or format change mid-edge: the committed successor comes back as a buffered candidate
   // under the same token, scheduled again when the rebuilt primary reaches its end.
   NSDictionary *keep=_configChanged&&!changed&&!seek?APDictionary(render[@"committed"]):nil;
+  ARBytes *bytes=changed?nil:[self takeBytesFor:plan];
   _configChanged=NO;[self close:_primary];[self close:_incoming];[self close:_retiring];_incoming=_retiring=nil;_endedSent=NO;
   if(keep&&!_candidate){_candidate=[self deck:keep[@"plan"] at:0 candidate:YES];[_candidate.bytes unlimit];[_candidate.bytes readAll];_token=[keep[@"token"] copy];_committing=[keep[@"token"] copy];[self pump:_candidate];}
   if(changed&&_candidate&&![_candidate.identity isEqual:APDictionary(render[@"prepared"])[@"plan"][@"id"]]){[self close:_candidate];_candidate=nil;_token=nil;}
   long long frame=(long long)llround(MAX(0,position)*[plan[@"sampleRate"] doubleValue]);
-  _primary=[self deck:plan at:MIN(frame,[plan[@"durationFrames"] longLongValue]) candidate:NO];_heard=MAX(0,position);
+  _primary=[self deck:plan at:MIN(frame,[plan[@"durationFrames"] longLongValue]) candidate:NO bytes:bytes];_heard=MAX(0,position);
   _primary.seek=seek?[pending[@"revision"] integerValue]:-1;if(seek)_seekRevision=_primary.seek;
   [self pump:_primary];
  }
@@ -943,7 +982,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
   if(wasPaused){if(_retiring&&!_retiring.ended)[_retiring.node play];if(_incoming&&!_incoming.sharedNode&&_incoming.started)[_incoming.node play];}
   if(committed&&[_token isEqual:committed[@"token"]]&&!_incoming)[self scheduleIncoming];
  }
- if(!_timer&&!_paused){__weak PorticoFileRender *weakSelf=self;_timer=[NSTimer timerWithTimeInterval:.01 repeats:YES block:^(NSTimer *t){[weakSelf tick];}];[NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];}
+ [self keepPace];
  [self emit:@"rateStatus" extra:@{}];
 }
 - (void)processingChanged:(NSNotification *)note {
@@ -955,14 +994,15 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 - (void)debugConfigurationChange {[_engine stop];[NSNotificationCenter.defaultCenter postNotificationName:AVAudioEngineConfigurationChangeNotification object:_engine];}
 #endif
 /** The media services restarted: every node and the engine itself are gone. A new engine, the
- * decks rebuilt where the listener was (INT T7). */
+ * decks rebuilt where the listener was. */
 - (void)mediaServicesReset:(NSNotification *)note {
  dispatch_async(dispatch_get_main_queue(),^{
   double position=[self position];
   [NSNotificationCenter.defaultCenter removeObserver:self name:AVAudioEngineConfigurationChangeNotification object:self->_engine];
   [self reset];self->_engine=nil;self->_heard=position;
   if(!self->_active||!self->_command)return;
-  NSMutableDictionary *again=[self->_command mutableCopy];self->_configChanged=YES;[self applyCommand:again];});
+  // With no deck left this reads as a new track, which starts at `startSeconds`.
+  NSMutableDictionary *again=[self->_command mutableCopy],*render=[again[@"audioRender"] mutableCopy];render[@"startSeconds"]=@(position);again[@"audioRender"]=render;self->_configChanged=YES;[self applyCommand:again];});
 }
 - (void)configurationChanged:(NSNotification *)note {
  dispatch_async(dispatch_get_main_queue(),^{if(!self->_active||!self->_command)return;
@@ -971,7 +1011,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 }
 - (void)pauseOutput {
  _paused=YES;[_primary.node pause];if(_incoming&&!_incoming.sharedNode)[_incoming.node pause];[_retiring.node pause];
- // Nothing moves while paused: no 100 Hz loop (INT T13). The next command starts it again.
+ // Nothing moves while paused: no loop. The next command starts it again.
  [_timer invalidate];_timer=nil;
 }
 - (void)invalidate {
@@ -982,6 +1022,23 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 
 #pragma mark The loop
 
+/** How often the loop must look. Only an edge needs 100 Hz: a fade's volumes, and the last moments
+ * before a successor takes over. The rest of a track is progress four times a second and topping up
+ * a 20 second buffer, which the decoder's and the player's own callbacks also drive. */
+- (NSTimeInterval)pace {
+ if(_retiring)return .01;
+ if(!_primary.started||_primary.seek>=0)return .05;
+ if(_primary.ended&&!_incoming)return _endedSent?.25:.05;
+ double remaining=(_primary.total/MAX(1.0,_primary.sampleRate)-[self position])/MAX(.25,_rate);
+ return remaining<=(_incoming?_fadeSeconds:0)+.5?.01:.25;
+}
+- (void)keepPace {
+ if(!_active||_paused||!_primary){[_timer invalidate];_timer=nil;return;}
+ NSTimeInterval pace=[self pace];if(_timer.valid&&fabs(_timer.timeInterval-pace)<.001)return;
+ [_timer invalidate];__weak PorticoFileRender *weakSelf=self;
+ _timer=[NSTimer timerWithTimeInterval:pace repeats:YES block:^(NSTimer *t){[weakSelf tick];}];_timer.tolerance=pace>=.25?.025:0;
+ [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
 - (void)tick {
  if(!_active||!_primary||_primary.closed)return;
  [self pump:_primary];[self pump:_candidate];[self pump:_incoming];
@@ -1005,13 +1062,15 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
   if(_primary.eof&&_candidate.started&&_token&&!_committing&&!APDictionary(_command[@"audioRender"][@"committed"])&&remaining<=fade+2){_committing=[_token copy];[self emit:@"audioCommit" extra:@{@"token":_token}];}
   NSDictionary *committed=APDictionary(_command[@"audioRender"][@"committed"]);
   if(committed&&[_token isEqual:committed[@"token"]]&&!_incoming)[self scheduleIncoming];
-  NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;if(now-_lastFact>=.25){_lastFact=now;
+  NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;if(now-_lastFact>=.22){_lastFact=now; // four a second, allowing for the timer's tolerance
+ 
    BOOL strict=[PorticoAudioProcessing.shared.sampleRateMatching isEqual:@"strict"];
    BOOL sameFormat=_candidate&&fabs(_primary.sampleRate-_candidate.sampleRate)<0.01&&[_primary.plan[@"channels"] unsignedIntegerValue]==[_candidate.plan[@"channels"] unsignedIntegerValue];
    BOOL holding=(!strict||sameFormat)&&APDictionary(_command[@"audioRender"][@"prepared"])&&_committing;
    if(_primary.ended&&!_incoming&&!holding){if(!_endedSent){_endedSent=YES;[self emit:@"ended" extra:@{}];}}
    else if(_primary.started)[self emit:@"progress" extra:@{}];}
  }
+ [self keepPace];
 }
 - (void)emit:(NSString *)type extra:(NSDictionary *)extra {
  if(!_active||!self.onFact)return;
@@ -1061,9 +1120,9 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 }
 - (void)dealloc {[_timer invalidate];[self reset];[NSNotificationCenter.defaultCenter removeObserver:self];}
 
-#pragma mark Conformance (§18.8; Debug only)
+#pragma mark Conformance (Debug only)
 #if DEBUG
-/** Decodes every §18.8 fixture in `directory` exactly as a direct plan would, and checks frame
+/** Decodes every fixture in `directory` exactly as a direct plan would, and checks frame
  * counts, first and last samples, and the album's joins, to the frame. */
 + (NSDictionary *)conformance:(NSString *)directory {
  NSMutableArray *results=[NSMutableArray new];NSMutableDictionary *album=[NSMutableDictionary new];
@@ -1089,7 +1148,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
   r[@"primed"]=@(decoder.primed);r[@"remainder"]=@(decoder.remainder);r[@"fileFrames"]=@(decoder.fileFrames);r[@"frames"]=@(frames);r[@"first"]=isnan(first)?(id)NSNull.null:@(first);r[@"last"]=isnan(last)?(id)NSNull.null:@(last);r[@"maxError"]=@(worst);r[@"maxErrorAt"]=@(worstAt);r[@"maxInnerError"]=@(inner);
   // Alignment, independent of a lossy codec's edges: the lag (in frames) that best fits the signal.
   int lag=0;for(int k=-3;k<=3;k++)if(lagError[k+3]<lagError[lag+3])lag=k;r[@"bestLag"]=@(lag);r[@"tolerance"]=side[@"tolerance"];
-  // §18.8: exact frames, best-fit lag 0, and the error within `tolerance` except the first and last
+  // A pass: exact frames, best-fit lag 0, and the error within `tolerance` except the first and last
   // `edgeFrames` of a lossy file, which a codec's cut-edge transients may take to `edgeTolerance`.
   double tolerance=[side[@"tolerance"] doubleValue],edgeTolerance=side[@"edgeTolerance"]?[side[@"edgeTolerance"] doubleValue]:(tolerance>=.001?.1:tolerance);
   r[@"edgeTolerance"]=@(edgeTolerance);
@@ -1111,7 +1170,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 #pragma mark - The render facade
 
 /** The controller's one render engine: a version 2 plan decodes on the device (PorticoFileRender).
- * The version 1 PCM-window plan is gone (FCORE-2): anything else is refused. */
+ * The version 1 PCM-window plan is gone: anything else is refused. */
 @implementation PorticoAudioRender {
  PorticoFileRender *_file;
 }
