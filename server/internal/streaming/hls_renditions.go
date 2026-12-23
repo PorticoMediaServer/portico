@@ -388,6 +388,21 @@ func manifestTextRenditions(p *DeliveryPlan) []TextRenditionPlan {
 	return selected
 }
 
+// chosenAudioFirst lists the track being played before the others. A player that does not read
+// DEFAULT plays the first one listed; a rendition's address carries its own ordinal, so the order
+// here changes nothing else.
+func chosenAudioFirst(renditions []AudioRenditionPlan) []AudioRenditionPlan {
+	out := make([]AudioRenditionPlan, 0, len(renditions))
+	for _, chosen := range []bool{true, false} {
+		for _, r := range renditions {
+			if r.Default == chosen {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
 func hlsMasterManifest(p *DeliveryPlan) []byte {
 	var b strings.Builder
 	version := 4
@@ -426,12 +441,13 @@ func hlsMasterManifest(p *DeliveryPlan) []byte {
 		codecs = append(codecs, videoCodec)
 	}
 	audioRate := p.AudioBitrateBPS
-	for _, r := range p.Renditions {
+	for _, r := range chosenAudioFirst(p.Renditions) {
 		def, auto := "NO", "YES"
 		if r.Default {
 			def = "YES"
-		}
-		if r.Commentary {
+		} else if r.Commentary {
+			// Never picked by itself. The chosen track has to be: DEFAULT=YES with AUTOSELECT=NO is
+			// invalid (RFC 8216, 4.3.4.1), and a player may then play another track.
 			auto = "NO"
 		}
 		fmt.Fprintf(
