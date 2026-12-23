@@ -6,8 +6,9 @@ import type {SignInKind} from './app-sessions.ts';
 import {serverNow} from './server-clock.ts';
 
 /** `GET /v1/system`'s optional `porticoOrigin`: the server's own published Portico HTTPS origin, sent
- * while remote access is on and its certificate is ready (never taken from the request's Host). Not
- * in the generated contract until its next regeneration, so read here as an optional extra. */
+ * while remote access is on and its certificate is ready (never taken from the request's Host). A
+ * caller at home is given the name of the server's home address, since many routers do not send a
+ * connection to their own public address back inside. */
 export const SECURE_ADDRESS_FIELD = 'porticoOrigin';
 export type ServerSignIn = Readonly<SystemInfo & {signIn: SignInKind; secureAddress?: string}>;
 /** An HTTPS origin and nothing more, else undefined. */

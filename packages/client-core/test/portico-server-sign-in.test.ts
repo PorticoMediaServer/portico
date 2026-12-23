@@ -98,6 +98,15 @@ test('a waiting member moves to the Portico Account with the owner\'s move code:
   await assert.rejects(checkPorticoMove(noTicket.api, {username: 'ada', password: 'old password'}), {code: 'invalid_response'});
 });
 
+test('the secure address offered at sign-in is the origin the server names, at home or away', async () => {
+  const {parseServerSignIn} = await import('../src/sign-in.ts');
+  const system = (porticoOrigin: string) => ({id: 'srv', name: 'Den', apiMajor: 1, capabilities: [], setupRequired: false, signInMethods: ['portico'], porticoOrigin});
+  const home = 'https://192-168-1-20.abc123.portico.direct:32500', away = 'https://198-51-100-7.abc123.portico.direct';
+  assert.equal(parseServerSignIn(system(home)).secureAddress, home, 'a home address keeps the port the server listens on');
+  assert.equal(parseServerSignIn(system(away)).secureAddress, away);
+  assert.equal(parseServerSignIn(system('http://192.168.1.20:32500')).secureAddress, undefined);
+});
+
 test('a server says when a switch still has people to move, and only in the way it now signs in', async () => {
   const {parseServerSignIn} = await import('../src/sign-in.ts');
   const system = (signIn: string, move?: string) => ({id: 'srv', name: 'Den', apiMajor: 1, capabilities: [], setupRequired: false, signInMethods: [signIn], ...(move ? {move} : {})});

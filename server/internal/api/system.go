@@ -24,8 +24,9 @@ type SystemLimits struct {
 type System struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// PorticoOrigin is the published public HTTPS origin while remote access is on
-	// and the server can serve its Portico certificate. It contains no path.
+	// PorticoOrigin is the published HTTPS origin while remote access is on and the server
+	// can serve its Portico certificate: on its home address for a caller at home, and its
+	// public address for anyone else. It contains no path.
 	PorticoOrigin string `json:"porticoOrigin,omitempty"`
 	// Version is told only to a signed-in caller: a stranger has no use for it but to look
 	// up what is wrong with that release.
@@ -114,7 +115,7 @@ func (s *Server) systemRoutes() {
 		out := System{ID: s.id, Name: s.serverName(), APIMajor: APIMajor, Capabilities: caps,
 			Limits:        SystemLimits{MaxPageSize: db.MaxPageSize, KeyRequestsPerMinute: keyRate},
 			SetupRequired: !hasUsers, SignInMethods: methods, SignIn: kind, AtHome: s.fromHome(r)}
-		out.PorticoOrigin = s.publicPorticoOrigin()
+		out.PorticoOrigin = s.porticoOrigin(r, out.AtHome)
 		if move, moving, err := s.db.CurrentMove(r.Context()); err != nil {
 			return System{}, err
 		} else if moving {
