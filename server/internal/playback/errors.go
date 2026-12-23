@@ -33,6 +33,7 @@ const (
 	CodeAccountUnavailable              = "account_unavailable"
 	CodeConversionUnavailable           = "conversion_unavailable"
 	CodeUnsupportedMedia                = "unsupported_media"
+	CodeDurationUnsupported             = "hls_duration_unsupported"
 )
 
 // Sentinel errors for classified playback failures beyond the original set in engine.go.
@@ -52,7 +53,10 @@ type ProblemError struct {
 	Status    int
 	Message   string
 	Retryable bool
-	Cause     error
+	// Reroute says another way of playing may still work: the session tries one, and nothing
+	// is remembered against the device.
+	Reroute bool
+	Cause   error
 }
 
 func (e *ProblemError) Error() string {
@@ -153,6 +157,27 @@ func NewProblem(code string, cause error) *ProblemError {
 			Retryable: false,
 			Cause:     cause,
 		}
+	case CodeDurationUnsupported:
+		return &ProblemError{
+			Code:    code,
+			APICode: CodeUnsupportedMedia,
+			Owner:   OwnerMedia,
+			Status:  http.StatusUnprocessableEntity,
+			Message: "This title is too long for this server to convert.",
+			Cause:   cause,
+		}
+	case CodeConverterFailed:
+		if cause == nil {
+			cause = ErrUnsupported
+		}
+		return &ProblemError{
+			Code:    code,
+			APICode: CodeUnsupportedMedia,
+			Owner:   OwnerDevice,
+			Status:  http.StatusUnprocessableEntity,
+			Message: "This title can't be played on this device.",
+			Cause:   cause,
+		}
 	case CodeAccountUnavailable:
 		if cause == nil {
 			cause = ErrAccountUnavailable
@@ -169,16 +194,20 @@ func NewProblem(code string, cause error) *ProblemError {
 			Cause:     cause,
 		}
 	default:
+		// A fault nobody classified is the server's: blamed on the device, it would take a
+		// working route away from it for hours.
 		if cause == nil {
-			cause = ErrUnsupported
+			cause = ErrConversionBroken
+		} else if !errors.Is(cause, ErrConversionBroken) {
+			cause = errors.Join(ErrConversionBroken, cause)
 		}
 		return &ProblemError{
 			Code:      code,
-			APICode:   CodeUnsupportedMedia,
-			Owner:     OwnerDevice,
-			Status:    http.StatusUnprocessableEntity,
-			Message:   "This title can't be played on this device.",
-			Retryable: false,
+			APICode:   CodeConversionUnavailable,
+			Owner:     OwnerServer,
+			Status:    http.StatusServiceUnavailable,
+			Message:   "This server had trouble converting this title. Try again in a moment.",
+			Retryable: true,
 			Cause:     cause,
 		}
 	}

@@ -15,12 +15,12 @@ func TestSubtitleExtractionTimeoutScalesWithFileSize(t *testing.T) {
 		t.Fatalf("small file timeout = %v, want 2m", got)
 	}
 	remux := &stream{source: libraryFile{path: "/lib/4k.mkv", size: 40 << 30}}
-	if got := subtitleExtractionTimeout(remux); got != 12*time.Minute {
-		t.Fatalf("40 GiB remux timeout = %v, want 12m", got)
+	if got := subtitleExtractionTimeout(remux); got != 22*time.Minute {
+		t.Fatalf("40 GiB remux timeout = %v, want 22m", got)
 	}
 	huge := &stream{source: libraryFile{path: "/lib/huge.mkv", size: 120 << 30}}
-	if got := subtitleExtractionTimeout(huge); got != 15*time.Minute {
-		t.Fatalf("120 GiB file timeout = %v, want 15m cap", got)
+	if got := subtitleExtractionTimeout(huge); got != time.Hour {
+		t.Fatalf("120 GiB file timeout = %v, want 1h cap", got)
 	}
 }
 

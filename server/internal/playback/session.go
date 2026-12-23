@@ -205,9 +205,12 @@ type session struct {
 	endedReported   bool
 	endedReportedAt time.Time
 	// transientFailures holds in-memory route exclusions from transient hardware decoder
-	// timeouts during this session so the active session can fall back immediately without
-	// persisting a codec strike to playback_route_failures.
+	// timeouts and the server's own faults during this session, so the active session can fall
+	// back immediately without persisting a strike to playback_route_failures.
 	transientFailures []db.RouteFailure
+	// earlyFailure is a failure reported for a stream this session does not play, or not yet:
+	// a new stream can fail before it is stored here. See takeEarlyFailureLocked.
+	earlyFailure *Stream
 	// pendingReplace counts concurrent same-device starts that have not yet admitted their
 	// stream and will end this session once they do.
 	pendingReplace int
@@ -246,8 +249,11 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
-	starts   map[startKey]*startRecord
-	started  int64
+	// grants finds a session by the grant in its media addresses: one is looked up for every
+	// piece of a film that is sent, however many people are playing something.
+	grants  map[string]*session
+	starts  map[startKey]*startRecord
+	started int64
 	// accessChecked is when running sessions were last checked against what may be seen.
 	accessChecked time.Time
 	// changed is told, under the lock, when a session starts, ends, is paused or played, or
@@ -321,7 +327,7 @@ func (s *Service) SendCommand(id string, userID int64, cmd Command, key string) 
 // now is the server's clock.
 func New(d *db.DB, planner Planner, streams Streams, log *slog.Logger, now func() time.Time) *Service {
 	s := &Service{db: d, now: now,
-		sessions: map[string]*session{}, starts: map[startKey]*startRecord{}}
+		sessions: map[string]*session{}, grants: map[string]*session{}, starts: map[startKey]*startRecord{}}
 	s.SetLog(log)
 	s.SetEngine(planner, streams)
 	d.WatchSessions(s.signInsChanged)
@@ -384,6 +390,39 @@ func (s *Service) Get(id string, v db.Viewer, signInID int64) (Session, error) {
 		return Session{}, err
 	}
 	return s.snapshot(sess), nil
+}
+
+// ByGrant returns the running session a media address belongs to.
+func (s *Service) ByGrant(grant string) (Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.playingLocked(grant)
+	if sess == nil {
+		return Session{}, false
+	}
+	return sess.Session, true
+}
+
+// playingLocked is ByGrant for a caller that holds the lock.
+func (s *Service) playingLocked(grant string) *session {
+	if sess := s.grants[grant]; sess != nil && sess.State != StateEnded {
+		return sess
+	}
+	return nil
+}
+
+// setStreamLocked gives a session its stream. The addresses of the one before stop being its.
+func (s *Service) setStreamLocked(sess *session, stream Stream) {
+	delete(s.grants, sess.Stream.Grant)
+	sess.Stream = stream
+	if stream.Grant != "" {
+		s.grants[stream.Grant] = sess
+	}
+}
+
+func (s *Service) forgetLocked(sess *session) {
+	delete(s.sessions, sess.ID)
+	delete(s.grants, sess.Stream.Grant)
 }
 
 // AccountSessions lists what an account is playing now, on every device and profile,
@@ -759,11 +798,11 @@ func (s *Service) Sweep(ctx context.Context) {
 	s.mu.Lock()
 	var over []*session
 	anyPausedVideo := false
-	for id, sess := range s.sessions {
+	for _, sess := range s.sessions {
 		switch {
 		case sess.State == StateEnded:
 			if now.Sub(sess.endedAt) > endedKept {
-				delete(s.sessions, id)
+				s.forgetLocked(sess)
 			}
 		case now.After(sess.LeaseUntil):
 			s.endLocked(sess, EndLeaseExpired, "")

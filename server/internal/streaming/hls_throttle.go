@@ -59,7 +59,7 @@ func (h *HLS) watchWindow(
 			for _, guard := range guards {
 				if guard != nil {
 					if err := guard(ownedIO); err != nil {
-						h.publicationFailed(id, owned, err)
+						h.publicationFailed(id, owned, asSourceFault(err))
 						cancel()
 						return false
 					}

@@ -98,7 +98,7 @@ func applySafeFallbackPlan(
 	p.QualityHeight = in.Target.MaxVideoHeight
 	outHeight := height
 	if p.TargetHeight > 0 {
-		outHeight = min(outHeight, p.TargetHeight)
+		outHeight = min(outHeight, pictureLines(p.TargetWidth, p.TargetHeight))
 	}
 	if outHeight == 0 || outHeight > 1080 {
 		outHeight = 1080
@@ -148,7 +148,7 @@ func finishVideoConversionPlan(
 	}
 	outHeight := height
 	if p.TargetHeight > 0 {
-		outHeight = min(outHeight, p.TargetHeight)
+		outHeight = min(outHeight, pictureLines(p.TargetWidth, p.TargetHeight))
 	}
 	p.VideoBitrateBPS = decoder.CodecVideoBitrate("h264", outHeight)
 	if ceiling > 0 {

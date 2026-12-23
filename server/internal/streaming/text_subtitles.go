@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -95,8 +98,21 @@ func (s *Streams) serveText(w http.ResponseWriter, r *http.Request, file string)
 		ctx, cancel := s.subtitleContext(st)
 		defer cancel()
 		cues.document, cues.err = s.readText(ctx, st, *track)
+		if cues.err != nil && temporarySubtitleError(st, cues.err) {
+			// A slow disk or a source out of reach for a moment is not a track that does not
+			// exist: whoever asks next reads it again.
+			s.hls.mu.Lock()
+			if st.cues[track.Resource] == cues {
+				delete(st.cues, track.Resource)
+			}
+			s.hls.mu.Unlock()
+		}
 	})
 	if cues.err != nil {
+		if temporarySubtitleError(st, cues.err) {
+			mediaError(w, ErrSegmentPreparing)
+			return
+		}
 		mediaError(w, ErrHLSArtifactNotFound)
 		return
 	}
@@ -108,6 +124,22 @@ func (s *Streams) serveText(w http.ResponseWriter, r *http.Request, file string)
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
 	_, _ = w.Write(body)
+}
+
+// temporarySubtitleError says reading a subtitle failed for a reason that may pass. A track
+// in a form that cannot be read, or larger than is read, fails the same way every time.
+func temporarySubtitleError(st *stream, err error) bool {
+	var refused *exec.ExitError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrSourceUnavailable):
+		return true
+	case errors.As(err, &refused):
+		// A tool reading a remote file fails like this when the file stops arriving.
+		_, remote := st.source.(windowSource)
+		return remote || converterStoppedOutside(err)
+	}
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // readText reads one text subtitle into cues.

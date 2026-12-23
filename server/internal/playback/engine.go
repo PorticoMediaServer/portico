@@ -286,6 +286,9 @@ type Stream struct {
 	ProblemCode    string
 	ProblemMessage string
 	ProblemOwner   FailureOwner
+	// ProblemReroute, with a Problem, says another way of playing may still work: one is
+	// tried for this session, and nothing is remembered against the device.
+	ProblemReroute bool
 }
 
 // NoEngine is the media engine of a server that has none yet: nothing can be played, and it

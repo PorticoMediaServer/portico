@@ -10,6 +10,7 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server/internal/db"
 	"github.com/PorticoMediaServer/portico/server/internal/settings"
+	"github.com/PorticoMediaServer/portico/server/internal/supervise"
 )
 
 // StartInput is a request to play a title.
@@ -362,6 +363,7 @@ func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*ses
 	s.started++
 	sess.order = s.started
 	s.sessions[sess.ID] = sess
+	s.setStreamLocked(sess, sess.Stream)
 	sess.op.Lock()
 	s.mu.Unlock()
 	defer sess.op.Unlock()
@@ -374,7 +376,7 @@ func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*ses
 	}
 	s.mu.Lock()
 	if err != nil {
-		delete(s.sessions, sess.ID)
+		s.forgetLocked(sess)
 		for _, other := range replaced {
 			if other.pendingReplace > 0 {
 				other.pendingReplace--
@@ -383,7 +385,8 @@ func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*ses
 		s.mu.Unlock()
 		return nil, err
 	}
-	sess.Stream = stream
+	s.setStreamLocked(sess, stream)
+	early := sess.takeEarlyFailureLocked()
 	ended := sess.State == StateEnded
 	var toFinish []*session
 	for _, other := range replaced {
@@ -408,6 +411,8 @@ func (s *Service) create(ctx context.Context, in StartInput, key startKey) (*ses
 	if ended {
 		// Stopped or signed out while the stream was starting.
 		s.Streams().Stop(sess.ID)
+	} else {
+		s.replayEarlyFailure(sess, early)
 	}
 	var replacedStops []<-chan struct{}
 	for _, other := range toFinish {
@@ -471,7 +476,8 @@ func (s *Service) replaced(sess *session) func(Stream) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if sess.State != StateEnded {
-			sess.Stream, sess.StartPositionMs = stream, sess.PositionMs
+			s.setStreamLocked(sess, stream)
+			sess.StartPositionMs = sess.PositionMs
 			sess.Generation++
 			sess.generationAt = s.now()
 			sess.generationBytes = 0
@@ -498,8 +504,15 @@ func (s *Service) failed(sess *session) func(Stream) {
 		s.mu.Lock()
 		ready := sess.ready
 		caller := Caller{Viewer: sess.Viewer(), SignInID: sess.SignInID}
+		if failed.Grant != "" && sess.Stream.Grant != failed.Grant && sess.State != StateEnded {
+			// Either an old stream's failure, or one that came before the new stream was
+			// stored: storing it tells the two apart.
+			sess.earlyFailure = &failed
+			s.mu.Unlock()
+			return
+		}
 		s.mu.Unlock()
-		if failed.Problem != "" || IsNonDeviceOwner(failed.ProblemOwner) {
+		if (failed.Problem != "" || IsNonDeviceOwner(failed.ProblemOwner)) && !failed.ProblemReroute {
 			// Server, storage, source, media, or policy fault: no other route for this
 			// device would fare better, and nothing is recorded in device failure memory.
 			code := failed.ProblemCode
@@ -541,7 +554,31 @@ func (s *Service) failed(sess *session) func(Stream) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		_, _ = s.change(ctx, sess.ID, caller, Change{Failure: &Failure{Code: FailureConversion}}, failed.Grant)
+		change := Change{Failure: &Failure{Code: FailureConversion}}
+		if failed.ProblemReroute {
+			change.serverFault = NewProblem(failed.ProblemCode, nil)
+		}
+		_, _ = s.change(ctx, sess.ID, caller, change, failed.Grant)
+	}
+}
+
+// takeEarlyFailureLocked is the failure reported for the stream just stored, before it was
+// stored. A failure kept for any other stream is an old one's, and is dropped.
+func (sess *session) takeEarlyFailureLocked() *Stream {
+	early := sess.earlyFailure
+	sess.earlyFailure = nil
+	if early == nil || early.Grant != sess.Stream.Grant {
+		return nil
+	}
+	return early
+}
+
+// replayEarlyFailure handles a failure that arrived before its stream was stored. The engine
+// reports a failure once, so one that was only ignored would leave the app with a dead
+// address. It runs by itself because the caller holds the session's change lock.
+func (s *Service) replayEarlyFailure(sess *session, early *Stream) {
+	if early != nil {
+		supervise.Go("playback.early-failure", func() { s.failed(sess)(*early) })
 	}
 }
 
@@ -559,6 +596,9 @@ type Change struct {
 	PositionMs *int64
 	// Failure says the player could not play the current stream.
 	Failure *Failure
+	// serverFault, with a Failure the engine reported, says the server is to blame: the
+	// failure is kept for this session only, and is its end when nothing else can play.
+	serverFault *ProblemError
 }
 
 // Failure is a player's report that it could not play what it was given.
@@ -624,6 +664,9 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	// way of playing. change holds the session's lock, which end and finish take, so it is
 	// ended here.
 	failed := func(err error) (Session, error) {
+		if ch.serverFault != nil {
+			err = ch.serverFault
+		}
 		code, msg := endCodeMessage(err)
 		s.mu.Lock()
 		if sess.State != StateEnded {
@@ -663,7 +706,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	nextRoute := ""
 	a := ch.Ask
 	stallSteppedQuality := false
-	transientDecoderTimeout := false
+	transientDecoderTimeout, serverFault := false, false
 	failureRecorded := false
 	var failureUntil time.Time
 	recordFailure := func() error {
@@ -685,7 +728,12 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		// Transient hardware decoder startup timeouts (e.g. MediaCodec.start() timeout under
 		// memory pressure) must escalate the current session immediately without recording a
 		// persistent strike in playback_route_failures that would ban HEVC Direct Play later.
-		if failedGrant == "" && isTransientDecoderTimeout(*ch.Failure) {
+		if ch.serverFault != nil {
+			serverFault = true
+			ephemeral, _ := failureRecordFor(before, version,
+				s.currentDocRevision(ctx, c.Viewer.UserID, before.Device.PublicID, beforeDocRevision), *ch.Failure, now)
+			sessionTransient = append(sessionTransient, ephemeral)
+		} else if failedGrant == "" && isTransientDecoderTimeout(*ch.Failure) {
 			transientDecoderTimeout = true
 			activeRevision := s.currentDocRevision(ctx, c.Viewer.UserID, before.Device.PublicID, beforeDocRevision)
 			ephemeral, _ := failureRecordFor(before, version, activeRevision, Failure{
@@ -705,7 +753,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 				stallSteppedQuality = true
 			}
 		}
-		if !stallSteppedQuality && !transientDecoderTimeout {
+		if !stallSteppedQuality && !transientDecoderTimeout && !serverFault {
 			if err := recordFailure(); err != nil {
 				if failedGrant != "" {
 					return failed(err)
@@ -799,7 +847,8 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	ended := sess.State == StateEnded
 	if !ended {
 		sess.version, sess.VersionID, sess.fileID = r.version, r.version.PublicID, r.version.FileID
-		sess.Choice, sess.Plan, sess.Stream, sess.awayKbps = r.choice, r.plan, stream, r.awayKbps
+		sess.Choice, sess.Plan, sess.awayKbps = r.choice, r.plan, r.awayKbps
+		s.setStreamLocked(sess, stream)
 		if a.Quality != nil {
 			// Only a quality change is fitted to the upload speed again.
 			sess.uploadHeld = r.held
@@ -810,16 +859,18 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 			sess.generationBytes = 0
 		}
 		sess.docRevision = r.docRevision
-		if transientDecoderTimeout {
+		if transientDecoderTimeout || serverFault {
 			sess.transientFailures = sessionTransient
 		}
 	}
+	early := sess.takeEarlyFailureLocked()
 	out := sess.Session
 	s.mu.Unlock()
 	if ended {
 		s.Streams().Stop(id)
 		return Session{}, ErrEnded
 	}
+	s.replayEarlyFailure(sess, early)
 	if a.Audio != nil || a.Subtitle != nil {
 		s.remember(ctx, c.Viewer, r, a.Audio != nil, a.Subtitle != nil)
 	}

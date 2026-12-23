@@ -26,6 +26,10 @@ const (
 )
 
 // FailureClassification is the structured taxonomy entry for one failure code.
+//
+// Only a failure owned by the device is remembered against it, and so changes how the title
+// is played there for hours. Every code names its owner, and one that is not listed is the
+// server's: a fault nobody classified must not take a working route away from a device.
 type FailureClassification struct {
 	Code      string
 	APICode   string
@@ -33,6 +37,9 @@ type FailureClassification struct {
 	Status    int
 	Message   string
 	Retryable bool
+	// Reroute says another way of playing may still work although the device is not to blame:
+	// the session tries one, and nothing is remembered once it ends.
+	Reroute bool
 }
 
 // ClassifyFailureCode maps an internal failure code to its owner, HTTP status, API code,
@@ -93,10 +100,18 @@ func ClassifyFailureCode(code string) FailureClassification {
 			Message:   "This account is turned off.",
 			Retryable: false,
 		}
-	default:
-		if code == "" {
-			code = FailureConverter
+	case FailureDurationUnsupported:
+		return FailureClassification{
+			Code:      code,
+			APICode:   "unsupported_media",
+			Owner:     OwnerMedia,
+			Status:    http.StatusUnprocessableEntity,
+			Message:   "This title is too long for this server to convert.",
+			Retryable: false,
 		}
+	case FailureConverter:
+		// The converter ran and refused the output this device was planned: the next play on
+		// it is better off starting another way.
 		return FailureClassification{
 			Code:      code,
 			APICode:   "unsupported_media",
@@ -105,6 +120,24 @@ func ClassifyFailureCode(code string) FailureClassification {
 			Message:   "This title can't be played on this device.",
 			Retryable: false,
 		}
+	case FailureOutputFolder, FailureSubtitleInput:
+		// Any other conversion writes to the same folder and burns in the same subtitle.
+		return serverStoppedConverting(code, false)
+	default:
+		// FailureConverterStopped, FailureCopyTimeline and any code this list does not know.
+		return serverStoppedConverting(code, true)
+	}
+}
+
+func serverStoppedConverting(code string, reroute bool) FailureClassification {
+	return FailureClassification{
+		Code:      code,
+		APICode:   "conversion_unavailable",
+		Owner:     OwnerServer,
+		Status:    http.StatusServiceUnavailable,
+		Message:   "This server had trouble converting this title. Try again in a moment.",
+		Retryable: true,
+		Reroute:   reroute,
 	}
 }
 

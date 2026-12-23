@@ -30,6 +30,28 @@ func STRMFile(open func(context.Context) (remote.File, error)) Source {
 	return remoteFile{acquire: open}
 }
 
+// SourceVersion tells one content of an address outside the library from the next, or is
+// empty when the source is not one or the server behind it does not say.
+func SourceVersion(ctx context.Context, source Source) string {
+	remote, ok := source.(remoteFile)
+	if !ok || remote.acquire == nil {
+		return ""
+	}
+	file, err := remote.acquire(ctx)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	return fileVersion(file)
+}
+
+func fileVersion(file remote.File) string {
+	if known, ok := file.(interface{ Version() string }); ok {
+		return known.Version()
+	}
+	return ""
+}
+
 type remoteFile struct {
 	acquire  func(context.Context) (remote.File, error)
 	storage  remote.Storage
@@ -199,23 +221,34 @@ func (r *sequentialReaderAt) ReadAt(p []byte, off int64) (n int, err error) {
 	if off >= size {
 		return 0, io.EOF
 	}
-	if r.body == nil || off != r.pos {
-		if r.body != nil {
-			r.body.Close()
+	want := int(min(int64(len(p)), size-off))
+	for n < want {
+		if at := off + int64(n); r.body == nil || at != r.pos {
+			if r.body != nil {
+				r.body.Close()
+			}
+			body, err := remote.StreamFrom(r.file, at)
+			if err != nil {
+				r.body = nil
+				return n, changed(err)
+			}
+			r.body, r.pos = body, at
 		}
-		body, err := remote.StreamFrom(r.file, off)
-		if err != nil {
-			r.body = nil
-			return 0, changed(err)
+		read, err := io.ReadFull(r.body, p[n:want])
+		n += read
+		r.pos += int64(read)
+		if err == nil {
+			break
 		}
-		r.body, r.pos = body, off
-	}
-	n, err = io.ReadFull(r.body, p[:min(int64(len(p)), size-off)])
-	r.pos += int64(n)
-	if err != nil {
 		r.body.Close()
 		r.body = nil
-		return n, err
+		if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return n, err
+		}
+		if read == 0 {
+			return n, io.ErrUnexpectedEOF
+		}
+		// One answer ended and there is more of the file: a source may send it in pieces.
 	}
 	if n < len(p) {
 		return n, io.EOF
@@ -269,6 +302,23 @@ func (w *bridgeWindow) Run(ctx context.Context, dir string, build func(string) (
 }
 
 func (w *bridgeWindow) Close() error { return w.bridge.Close() }
+
+// indexed is the file a window reads, for reading its keyframe table without a tool.
+func (w *bridgeWindow) indexed() (io.ReaderAt, int64) {
+	if len(w.readers) != 1 {
+		return nil, 0
+	}
+	return w.readers[0], w.readers[0].file.Size()
+}
+
+// version tells one content of an address outside the library from the next, or is empty
+// when the server behind it does not say.
+func (w *bridgeWindow) version() string {
+	if len(w.readers) != 1 {
+		return ""
+	}
+	return fileVersion(w.readers[0].file)
+}
 
 // lostSource says the converter's last read of a remote file failed.
 func (w *bridgeWindow) lostSource() bool {

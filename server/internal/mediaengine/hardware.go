@@ -226,7 +226,18 @@ func (e *Engine) hardwareCandidates(ctx context.Context, t *toolset, refresh boo
 	return append(out, software)
 }
 
+// planWithHardware plans for the first device, in the owner's order, that can do the work.
 func (e *Engine) planWithHardware(ctx context.Context, t *toolset, r *streaming.PlanRequest) (streaming.DeliveryPlan, error) {
+	return e.planOnDevices(ctx, t, r, streaming.Plan)
+}
+
+// planWithHardwareClassified is planWithHardware, keeping why a refused plan was refused.
+func (e *Engine) planWithHardwareClassified(ctx context.Context, t *toolset, r *streaming.PlanRequest) (streaming.DeliveryPlan, error) {
+	return e.planOnDevices(ctx, t, r, streaming.PlanWithTrace)
+}
+
+func (e *Engine) planOnDevices(ctx context.Context, t *toolset, r *streaming.PlanRequest,
+	planFor func(streaming.PlanRequest) (streaming.DeliveryPlan, error)) (streaming.DeliveryPlan, error) {
 	var first streaming.DeliveryPlan
 	var firstErr error
 	var chosen decoder.HardwareProbe
@@ -237,7 +248,7 @@ func (e *Engine) planWithHardware(ctx context.Context, t *toolset, r *streaming.
 		}
 		cand := *r
 		cand.Hardware = probe
-		plan, err := streaming.Plan(cand)
+		plan, err := planFor(cand)
 		if n == 0 || err == nil {
 			first, firstErr, chosen = plan, err, probe
 		}

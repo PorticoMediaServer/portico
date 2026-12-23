@@ -62,13 +62,6 @@ func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, 
 	case plan.Strategy == streaming.DeliveryOriginal:
 		return nil, nil
 	}
-	for _, st := range facts.Streams {
-		if st.Type == "subtitle" && streaming.UsableLiveSubtitleCodec(st.Codec) {
-			plan.LiveSubtitles = append(plan.LiveSubtitles, streaming.LiveSubtitleStream{
-				Index: st.Index, Codec: st.Codec, Language: st.Language,
-			})
-		}
-	}
 	e.mu.Lock()
 	oldPlace, current := e.by[r.SessionID], e.current
 	e.mu.Unlock()

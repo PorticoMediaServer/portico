@@ -67,6 +67,27 @@ func clampStartIndex(index int, duration float64, timeline *copyTimeline) int {
 	return index
 }
 
+// startOnTimeline moves a stream's first run to the segment its start position is really in.
+// The run was numbered on the six-second grid before the source's own keyframes were known,
+// and the two part ways as soon as keyframes are further apart than that: on ten-second ones
+// an hour in is slot 600 of the grid and segment 360 of the title. Nobody has been given a
+// playlist yet, so nothing has asked for a segment by its old number.
+func (h *HLS) startOnTimeline(id string, owned *hlsWindow, from int, timeline *copyTimeline) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.streams[id]
+	if s == nil || h.windows[id] != owned {
+		return from
+	}
+	position := float64(from) * HLSSegmentSeconds
+	if from == clampStartIndex(hlsGridIndex(s.initialPosition, s.duration), s.duration, nil) {
+		position = s.initialPosition
+	}
+	from = clampStartIndex(timeline.indexAt(position), s.duration, timeline)
+	owned.start, owned.produced = from, from-1
+	return from
+}
+
 // finishNearEOFEmptyRun cleanly terminates a near-EOF producer run that produced no
 // segments at or after from (for example, seeking past the final keyframe). Instead of
 // failing the stream with converter_failed (500/410) and poisoning route failure memory

@@ -37,10 +37,8 @@ func split(sess *Session) string { return "." + kindName(sess.Item.Kind) + "." +
 func (s *Service) StreamFacts(grant string) (metricSplit string, away, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, sess := range s.sessions {
-		if sess.Stream.Grant == grant && grant != "" {
-			return split(&sess.Session), sess.Network != NetworkLocal, true
-		}
+	if sess := s.grants[grant]; sess != nil {
+		return split(&sess.Session), sess.Network != NetworkLocal, true
 	}
 	return "", false, false
 }
@@ -54,26 +52,14 @@ func (s *Service) RecordMediaBytes(grant string, n int64) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, sess := range s.sessions {
-		if sess.State != StateEnded && sess.Stream.Grant == grant {
-			sess.generationBytes += n
-			return
-		}
+	if sess := s.playingLocked(grant); sess != nil {
+		sess.generationBytes += n
 	}
 }
 
 // GrantUser returns the account id behind an active playback grant, or 0 when no live
 // session holds it.
 func (s *Service) GrantUser(grant string) int64 {
-	if grant == "" {
-		return 0
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, sess := range s.sessions {
-		if sess.State != StateEnded && sess.Stream.Grant == grant {
-			return sess.UserID
-		}
-	}
-	return 0
+	sess, _ := s.ByGrant(grant)
+	return sess.UserID
 }

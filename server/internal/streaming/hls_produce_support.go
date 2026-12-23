@@ -3,6 +3,7 @@ package streaming
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
 	"os/exec"
 	"path/filepath"
@@ -106,7 +107,7 @@ func isConverterErrorLine(line string) bool {
 		"decoding for stream", "could not find codec parameters",
 		"dolby_vision_reshaping_unavailable",
 		"invalid data found", "no such file", "input/output error", "permission denied",
-		"conversion failed", "error initializing output stream", "error opening input",
+		"conversion failed", "error initializing output stream", "error opening input", "error during demuxing",
 	} {
 		if strings.Contains(d, needle) {
 			return true
@@ -225,7 +226,7 @@ func classifyConverterFailure(diagnostic string) string {
 		strings.Contains(d, "decoding for stream") && strings.Contains(d, "failed"),
 		strings.Contains(d, "could not find codec parameters"):
 		return FailureDecoderMissing
-	case strings.Contains(d, "invalid data found when processing input"), strings.Contains(d, "no such file"), strings.Contains(d, "input/output error"), strings.Contains(d, "permission denied"):
+	case namesUnreadableSource(diagnostic):
 		return FailureSourceUnreadable
 	}
 	return FailureConverter
@@ -472,22 +473,21 @@ func (h *HLS) copyTimelineFor(
 		return h.joinedVideoTimeline(ctx, s.parts, local.roots)
 	}
 	key := timelineKey{}
-	if s := h.streams[id]; s != nil && s.plan != nil && window == nil && input.InputAt == nil {
-		key = timelineKey{s.plan.SourceID, s.plan.SourceSize, s.plan.SourceModifiedNS}
+	if s := h.streams[id]; s != nil && s.plan != nil && input.InputAt == nil {
+		key = timelineKey{source: s.plan.SourceID, size: s.plan.SourceSize, modified: s.plan.SourceModifiedNS}
+		if remote, ok := s.source.(remoteFile); ok && remote.acquire != nil {
+			// The library holds only the address: what is behind it can change on its own.
+			if key.version = windowVersion(window); key.version == "" {
+				key = timelineKey{}
+			}
+		}
 	}
 	cached := h.fileTimelines[key]
 	h.mu.Unlock()
-	if window != nil {
-		probe := func(ctx context.Context, args ...string) ([]byte, error) { return window.Probe(ctx, args) }
-		return probeCopyTimeline(ctx, probe, nil, duration)
-	}
 	if key.source != "" && cached != nil {
 		return cached, nil
 	}
-	if h.ffprobe == "" {
-		return nil, errCopyTimeline
-	}
-	t, err := probeCopyTimeline(ctx, localTimelineProbe(h.ffprobe, input), localPacketTimelineProbe(h.ffprobe, input), duration)
+	t, err := h.indexTimeline(ctx, input, window, duration)
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +507,41 @@ func (h *HLS) copyTimelineFor(
 type timelineKey struct {
 	source         string
 	size, modified int64
+	version        string
+}
+
+func windowVersion(window subtitles.WindowInput) string {
+	if known, ok := window.(interface{ version() string }); ok {
+		return known.version()
+	}
+	return ""
+}
+
+// indexTimeline makes the cut list of one file: from the table in the file itself where it
+// has one, and by asking ffprobe about each grid line where it has not.
+func (h *HLS) indexTimeline(ctx context.Context, input *PlaybackInput, window subtitles.WindowInput, duration float64) (*copyTimeline, error) {
+	probe, packets := localTimelineProbe(h.ffprobe, input), localPacketTimelineProbe(h.ffprobe, input)
+	var file io.ReaderAt
+	var size int64
+	if window != nil {
+		probe = func(ctx context.Context, args ...string) ([]byte, error) { return window.Probe(ctx, args) }
+		packets = nil
+		if known, ok := window.(interface{ indexed() (io.ReaderAt, int64) }); ok {
+			file, size = known.indexed()
+		}
+	} else if h.ffprobe == "" {
+		return nil, errCopyTimeline
+	} else if input.File != nil && len(input.Extra) == 0 && input.InputAt == nil {
+		if info, err := input.File.Stat(); err == nil && info.Mode().IsRegular() {
+			file, size = input.File, info.Size()
+		}
+	}
+	if file != nil {
+		if t, err := tableTimeline(ctx, file, size, probe, duration); err == nil || ctx.Err() != nil {
+			return t, err
+		}
+	}
+	return probeCopyTimeline(ctx, probe, packets, duration)
 }
 
 // fileTimelineLimit bounds the per-file cut lists kept in memory. They are
@@ -545,4 +580,28 @@ func (h *HLS) ConfigureProbe(path string) {
 	if resolved, err := exec.LookPath(path); err == nil {
 		h.ffprobe = resolved
 	}
+}
+
+// recordStages keeps what the conversion graph actually did, so the owner's
+// playback details can say where each operation ran without working it out again.
+func (h *HLS) recordStages(ctx context.Context, id string, plan *DeliveryPlan, stages []decoder.HardwareStage) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.streams[id]; s != nil {
+		s.stages = append([]decoder.HardwareStage{}, stages...)
+	}
+}
+
+// gridSlotName names a converted stream's slots on the fixed grid.
+func gridSlotName(plan *DeliveryPlan) func(int) string {
+	if plan != nil && plan.OutputContainer == "fmp4_hls" {
+		return func(i int) string { return strings.TrimSuffix(hlsSegmentFile(i), ".ts") + ".m4s" }
+	}
+	return hlsSegmentFile
+}
+
+// softwareVideoEncode says a plan's picture is encoded by the processor: the encodes that share
+// the machine's threads (decoder.ReservePlaybackEncode).
+func softwareVideoEncode(plan *DeliveryPlan) bool {
+	return plan != nil && plan.VideoAction == "convert" && (plan.HardwareBackend == "" || plan.HardwareBackend == string(decoder.BackendSoftware))
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PorticoMediaServer/portico/server/internal/childprocess"
 	"github.com/PorticoMediaServer/portico/server/internal/mediaexec"
 )
 
@@ -103,14 +104,16 @@ func localPacketTimelineProbe(ffprobe string, input *PlaybackInput) timelinePack
 			_, _ = input.File.Seek(0, io.SeekStart)
 		}
 		args := []string{"-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", mediaexec.LocalInputFormats, "-fflags", "+genpts",
-			"-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", input.Argument}
-		cmd, err := mediaexec.CommandContext(ctx, mediaexec.Job{Executable: ffprobe, Args: args, Files: input.ExtraFiles(), ReadPaths: input.ReadPaths()})
+			"-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"}
+		args = append(append(args, input.Options...), input.Argument)
+		cmd, err := mediaexec.CommandContext(ctx, mediaexec.Job{Executable: ffprobe, Args: args, Files: input.ExtraFiles(),
+			InputFD: input.MountFD, InputMount: input.MountPath, ReadPaths: input.ReadPaths()})
 		if err != nil {
 			return err
 		}
 		cmd.WaitDelay = time.Second
 		cmd.Stdout = writer
-		if err := cmd.Run(); err != nil {
+		if err := childprocess.Run(ctx, cmd); err != nil {
 			return errCopyTimeline
 		}
 		return nil

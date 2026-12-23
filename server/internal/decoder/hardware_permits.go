@@ -1,7 +1,6 @@
 package decoder
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,14 +30,20 @@ func (c PermitCell) Valid() bool {
 // before it launches and releases only once the child has been waited, reaped or
 // cancelled, so a slot is never given away while a converter is still running.
 //
-// A ceiling is only ever a measured, configuration-bound driver maximum for one
-// exact cell. Until one exists, reservations are counted and nothing is refused:
-// this type never turns "N sessions started" or a generic refusal into a limit.
+// A ceiling is only ever how many sessions one exact cell was running when its driver
+// refused another. Until one is measured, reservations are counted and nothing is
+// refused: this type never turns "N sessions started" or a generic refusal into a
+// limit. A measurement is forgotten after permitCeilingKept, because other programs
+// may have held part of the card at that moment.
 type HardwareSessionPermits struct {
 	mu       sync.Mutex
 	ceilings map[PermitCell]int
 	inflight map[PermitCell]int
+	measured map[PermitCell]time.Time
 }
+
+// permitCeilingKept is how long a measured ceiling is held before the driver is asked again.
+const permitCeilingKept = 10 * time.Minute
 
 var hardwareSessionPermits = &HardwareSessionPermits{ceilings: map[PermitCell]int{}, inflight: map[PermitCell]int{}}
 
@@ -55,6 +60,10 @@ func (p *HardwareSessionPermits) RecordCeiling(cell PermitCell, sessions int) bo
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.ceilings[cell] = sessions
+	if p.measured == nil {
+		p.measured = map[PermitCell]time.Time{}
+	}
+	p.measured[cell] = time.Now()
 	return true
 }
 
@@ -68,6 +77,10 @@ func (p *HardwareSessionPermits) Reserve(cell PermitCell) (release func(), ok bo
 		return func() {}, true
 	}
 	p.mu.Lock()
+	if at, ok := p.measured[cell]; ok && time.Since(at) >= permitCeilingKept {
+		delete(p.ceilings, cell)
+		delete(p.measured, cell)
+	}
 	if ceiling := p.ceilings[cell]; ceiling > 0 && p.inflight[cell] >= ceiling {
 		p.mu.Unlock()
 		return func() {}, false
@@ -105,7 +118,20 @@ func (p *HardwareSessionPermits) Retire(identity string, backend HardwareBackend
 			continue
 		}
 		delete(p.ceilings, cell)
+		delete(p.measured, cell)
 	}
+}
+
+// RefusedBusy says a converter holding a reservation on cell was refused by the driver for
+// having no session left, and records the sessions the card was running besides it as its
+// ceiling. That is a full card, not a failing one. With no other session of this server's
+// running, something else holds the card and there is no number to record.
+func (p *HardwareSessionPermits) RefusedBusy(cell PermitCell, diagnostic string) bool {
+	if !busyHardwareProbe(diagnostic) {
+		return false
+	}
+	p.RecordCeiling(cell, p.Inflight(cell)-1)
+	return true
 }
 
 // Inflight answers how many reservations are held for one exact cell.
@@ -169,27 +195,5 @@ func ForgetPermitIdentity(executable string) {
 	delete(permitIdentities.known, absolute)
 	if previous != "" {
 		hardwareSessionPermits.Retire(previous, "", "")
-	}
-}
-
-// WaitForHardwareSlot is a convenience for callers that can tolerate a short
-// wait: it retries Reserve until the context ends, for launch paths whose queue
-// is already established elsewhere.
-func (p *HardwareSessionPermits) WaitForHardwareSlot(ctx context.Context, cell PermitCell) (func(), bool) {
-	release, ok := p.Reserve(cell)
-	if ok || !cell.Valid() {
-		return release, ok
-	}
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return func() {}, false
-		case <-ticker.C:
-			if release, ok = p.Reserve(cell); ok {
-				return release, true
-			}
-		}
 	}
 }
