@@ -94,6 +94,10 @@ export interface MediaPlayer {
   /** The current reading, tagged with the generation now loaded. */
   observe(): PlayerObservation;
   onEvent(listener: (event: PlayerEvent) => void): () => void;
+  /** Let go of the media and ask the server for nothing more, ready for the next `load`. A paused
+   * engine goes on filling its buffer, so a player that can do this does it when a session is over;
+   * one without it is paused. */
+  unload?(): void;
   /** Release decoders and network; the port is not used again. */
   dispose(): void;
 }

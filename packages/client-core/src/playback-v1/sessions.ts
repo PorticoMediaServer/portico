@@ -213,15 +213,27 @@ export class SessionsClient {
 
   /** Stop, with the final position. A session the server no longer knows (it restarted, or already
    * ended it) is stopped. So is one whose stop got no answer: the outbox keeps it, and the final
-   * position is sent when the server is back. */
-  async stop(id: string, position?: number | Readonly<{progressToken: string; positionMs: number; madeAgoMs: number; playClockMs: number}>, signal?: AbortSignal): Promise<void> {
+   * position is sent when the server is back.
+   *
+   * A position with its play's token is still worth saving after the session is gone, so it is not
+   * the caller's to cancel: `signal` ends the caller's wait, never the write on its way to the
+   * outbox. Without the token a late position means nothing, and `signal` ends the request. */
+  async stop(id: string, position?: StopPosition, signal?: AbortSignal): Promise<void> {
     const body = typeof position === 'number' ? {positionMs: position} : position;
     const wireBody: ApiPlaybackStop | undefined = body ? {...body, positionMs: Math.max(0, Math.round(body.positionMs))} satisfies ApiPlaybackStop : undefined;
-    const request = {method: 'DELETE', path: playbackPath('DELETE /v1/playback/sessions/{id}', {id}), ...(signal ? {signal} : {}),
+    const outlivesCaller = !!wireBody?.progressToken;
+    const request = {method: 'DELETE', path: playbackPath('DELETE /v1/playback/sessions/{id}', {id}), ...(signal && !outlivesCaller ? {signal} : {}),
       ...(wireBody ? {body: wireBody} : {})} as const;
-    await call(this.http, request, [204, 200]).catch(e => {
+    const sent = call(this.http, request, [204, 200]).then(() => {}, e => {
       const gone = e instanceof PlaybackApiError && (e.status === 404 || e.status === 410);
       if (!gone && (e as {code?: unknown} | null)?.code !== 'sync_pending') throw e;
+    });
+    if (!signal || !outlivesCaller) return sent;
+    await new Promise<void>((resolve, reject) => {
+      const aborted = () => reject(abortError('Playback stop wait ended'));
+      signal.addEventListener('abort', aborted, {once: true});
+      void sent.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
+      if (signal.aborted) aborted();
     });
   }
 
@@ -299,6 +311,18 @@ export function seekNeedsServer(session: Session): boolean {
 
 const LOST_SESSION_RESTART_MS = 5000;
 
+/** How many times in a row one title starts again by itself after its session lapsed. It counts
+ * anew once a restart has played, or has at least lasted, long enough to show that it worked. Two
+ * players that keep taking a stream from each other, or a server that keeps losing the session,
+ * end in a message with Retry, never in a loop. */
+const MAX_LAPSED_RESTARTS = 3;
+const RESTART_PLAYED_MS = 30_000;
+const RESTART_LASTED_MS = 5 * 60_000;
+
+/** The longest a stop waits for the last progress report. The stop carries the same position, so a
+ * server that is out of reach must not keep it from the outbox while the report times out. */
+const FINAL_REPORT_WAIT_MS = 1000;
+
 /** The original file's own tracks a presentation shows: the server names an in-file track by its
  * place among the file's video, audio and subtitle streams (API.md, playback-options); a subtitle
  * the device draws from the file is one of them, and none at all reads as off. */
@@ -307,6 +331,13 @@ function fileTracks(p: Session['presentation']): Readonly<{audio?: number; subti
   const audio = stream(p.audioTrackId);
   const subtitle = !p.subtitle ? -1 : p.subtitle.delivery === 'device' ? stream(p.subtitle.trackId) : undefined;
   return Object.freeze({...(audio !== undefined ? {audio} : {}), ...(subtitle !== undefined ? {subtitle} : {})});
+}
+
+/** A session's version, audio and subtitles as a start asks for them. The server names the tracks
+ * it chose however the stream is delivered, so they survive a repackaged or converted one too. */
+function tracksInForce({versionId, discTitle, presentation: {audioTrackId, subtitle}}: Session): Pick<StartOptions, 'versionId' | 'audio' | 'subtitles'> {
+  if (discTitle) return {};
+  return {...(versionId !== undefined ? {versionId} : {}), ...(audioTrackId !== undefined ? {audio: {trackId: audioTrackId}} : {}), subtitles: {trackId: subtitle?.trackId ?? null}};
 }
 
 export class PlaybackSessionController {
@@ -334,6 +365,8 @@ export class PlaybackSessionController {
   private leaseAtRisk = false;
   /** When playback was last restarted because the server no longer knew the session. */
   private lostRestartAt = -Infinity;
+  /** One title's automatic restarts in a row, and when the last was. */
+  private restarts: Readonly<{title: string; count: number; at: number}> = {title: '', count: 0, at: 0};
   private lastStart?: {target: StartTarget; options: StartOptions};
   /** Where the player last was while it played, paused or buffered: a failed element reports 0. */
   private heardMs?: number;
@@ -468,7 +501,7 @@ export class PlaybackSessionController {
     const reporter = this.reporter;
     this.reporter = undefined;
     const playClockMs = reporter?.snapshot().playClockMs ?? 0;
-    const finalFlush = reporter ? reporter.flush().catch(() => {}).finally(() => reporter.stop()) : Promise.resolve();
+    const finalFlush = this.finalReport(reporter);
     this.startToken++;
     this.gate.reset();
     this.heardMs = undefined; this.heardAt = undefined;
@@ -546,15 +579,33 @@ export class PlaybackSessionController {
   }
 
   /** Permanent policy/client refusal on progress (e.g. 403 account_unavailable, 403 policy_*):
-   * pause immediately and surface the server's exact reason with zero lease-expiry restart loop. */
+   * stop immediately and surface the server's exact reason with zero lease-expiry restart loop. */
   private serverRefused(session: Session, error: unknown) {
     this.retireReporter();
-    this.player.pause();
+    this.releaseMedia();
     const end: SessionEnd = error instanceof PlaybackApiError
       ? Object.freeze({reason: error.code, code: error.code, ...(error.serverMessage ? {message: error.serverMessage} : {})})
       : Object.freeze({reason: 'refused'});
     this.publish({phase: 'ended', ended: end, error: error instanceof Error ? error : new Error(String(error))});
     this.onServerEnded?.(session, end);
+  }
+
+  /** Sends the last reading and ends the reporter once it is answered, or has had its time. */
+  private finalReport(reporter: ProgressReporter | undefined): Promise<void> {
+    if (!reporter) return Promise.resolve();
+    const setTimer = this.timers.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+    const clearTimer = this.timers.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
+    return new Promise<void>(resolve => {
+      const timer = setTimer(() => done(), FINAL_REPORT_WAIT_MS);
+      const done = () => { clearTimer(timer); reporter.stop(); resolve(); };
+      void reporter.flush().then(done, done);
+    });
+  }
+
+  /** The session is over and its media addresses with it. An engine left holding one asks for it
+   * again and again, each time refused, for as long as the player stays open. */
+  private releaseMedia() {
+    if (this.player.unload) this.player.unload(); else this.player.pause();
   }
 
   private retireReporter() {
@@ -587,6 +638,7 @@ export class PlaybackSessionController {
   private async serverEnded(end?: SessionEnd) {
     const session = this.state.session;
     const token = this.startToken;
+    const playedMs = this.reporter?.snapshot().playClockMs ?? 0;
     this.retireReporter();
     let lost = false;
     if (!end && session) {
@@ -611,19 +663,28 @@ export class PlaybackSessionController {
     const now = this.timers.now?.() ?? Date.now();
     if (lost && now - this.lostRestartAt < LOST_SESSION_RESTART_MS) lost = false;
     else if (lost) this.lostRestartAt = now;
-    const lapsed = end ? end.reason === 'lease_expired' : this.leaseAtRisk || lost;
+    let lapsed = end ? end.reason === 'lease_expired' : this.leaseAtRisk || lost;
+    if (lapsed && session) {
+      const title = session.itemId ?? session.id;
+      const again = this.restarts.title === title && playedMs < RESTART_PLAYED_MS && now - this.restarts.at < RESTART_LASTED_MS;
+      const count = again ? this.restarts.count + 1 : 1;
+      this.restarts = {title, count, at: now};
+      if (count > MAX_LAPSED_RESTARTS) { lapsed = false; end = {reason: 'lease_expired'}; }
+    }
     if (lapsed && session) {
       const at = this.heardMs ?? session.presentation.startPositionMs;
       this.leaseAtRisk = false;
       if (this.onLeaseExpired) { this.onLeaseExpired(session, at); return; }
       if (this.lastStart && 'itemId' in this.lastStart.target) {
-        // Start again where we were.
-        await this.start(this.lastStart.target, {...this.lastStart.options, startPositionMs: at, startFrom: undefined}).catch(() => {});
+        // Start again where we were, with the version and tracks in force now and not the ones
+        // the title was opened with.
+        await this.start(this.lastStart.target, {...this.lastStart.options, ...tracksInForce(session), startPositionMs: at, startFrom: undefined}).catch(() => {});
         return;
       }
     }
-    this.player.pause();
     const reason = end ?? {reason: 'stopped'};
+    // A title that played out keeps its last frame; anything else has no media left to ask for.
+    if (reason.reason === 'completed' || reason.reason === 'ended') this.player.pause(); else this.releaseMedia();
     this.publish({phase: 'ended', ended: reason});
     if (session) this.onServerEnded?.(session, reason);
   }
@@ -821,7 +882,7 @@ export class PlaybackSessionController {
     const reporter = this.reporter;
     this.reporter = undefined;
     const playClockMs = reporter?.snapshot().playClockMs ?? 0;
-    const finalReport = reporter ? reporter.flush().catch(() => {}).finally(() => reporter.stop()) : undefined;
+    const finalReport = this.finalReport(reporter);
     this.player.pause();
     this.publish({phase: 'ended', changing: false});
     await finalReport;

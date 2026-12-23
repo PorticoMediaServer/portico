@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PlaybackService,
-  classifyEngineFailure,
+  classifyEngineFailure, isPlaybackTakeover,
   isPrematureEnded,
   type PlaybackApi,
   type PlaybackSession,
@@ -83,30 +83,15 @@ function makeStubPlayer() {
 // ── 1. Unified Failure Classifier & Premature-Ended Guard ────────────────
 
 test('classifyEngineFailure maps all canonical codes, audio/manifest flags, HTTP precedence, and 410 stream_replaced', () => {
-  assert.deepEqual(classifyEngineFailure({httpStatus: 410, httpCode: 'stream_replaced', engineCode: 'decode_error'}), {
-    network: false, streamReplaced: true, engine: null,
-  });
-  assert.deepEqual(classifyEngineFailure({httpStatus: 410, detail: 'HTTP 410 stream_replaced'}), {
-    network: false, streamReplaced: true, engine: null,
-  });
-  assert.deepEqual(classifyEngineFailure({httpStatus: 410, detail: 'HTTP 410'}), {
-    network: false, streamReplaced: false, engine: null,
-  });
-  assert.deepEqual(classifyEngineFailure({httpStatus: 410, httpCode: 'session_ended'}), {
-    network: false, streamReplaced: false, engine: null,
-  });
-  assert.deepEqual(classifyEngineFailure({httpStatus: 503, engineCode: 'decode_error'}), {
-    network: true, streamReplaced: false, engine: null,
-  });
-  assert.deepEqual(classifyEngineFailure({httpStatus: 404, engineCode: 'decode_error'}), {
-    network: false, streamReplaced: false, engine: null,
-  });
-  assert.deepEqual(classifyEngineFailure({audioOnlyFailure: true}), {
-    network: false, streamReplaced: false, engine: 'audio_decode_error',
-  });
-  assert.deepEqual(classifyEngineFailure({manifestError: true}), {
-    network: false, streamReplaced: false, engine: 'manifest_incompatible',
-  });
+  const none = {network: false, streamReplaced: false, takenOver: false, gone: false, engine: null};
+  assert.deepEqual(classifyEngineFailure({httpStatus: 410, httpCode: 'stream_replaced', engineCode: 'decode_error'}), {...none, streamReplaced: true});
+  assert.deepEqual(classifyEngineFailure({httpStatus: 410, detail: 'HTTP 410 stream_replaced'}), {...none, streamReplaced: true});
+  assert.deepEqual(classifyEngineFailure({httpStatus: 410, detail: 'HTTP 410'}), {...none, gone: true});
+  assert.deepEqual(classifyEngineFailure({httpStatus: 410, httpCode: 'session_ended'}), {...none, gone: true});
+  assert.deepEqual(classifyEngineFailure({httpStatus: 503, engineCode: 'decode_error'}), {...none, network: true});
+  assert.deepEqual(classifyEngineFailure({httpStatus: 404, engineCode: 'decode_error'}), {...none, gone: true});
+  assert.deepEqual(classifyEngineFailure({audioOnlyFailure: true}), {...none, engine: 'audio_decode_error'});
+  assert.deepEqual(classifyEngineFailure({manifestError: true}), {...none, engine: 'manifest_incompatible'});
   for (const code of ['decode_error', 'audio_decode_error', 'source_not_supported', 'manifest_incompatible', 'stalled_without_data', 'engine_error'] as const) {
     assert.equal(classifyEngineFailure({engineCode: code}).engine, code);
   }
@@ -114,6 +99,17 @@ test('classifyEngineFailure maps all canonical codes, audio/manifest flags, HTTP
   assert.equal(classifyEngineFailure({hasPlayed: false, uncertain: false}).engine, 'source_not_supported');
   assert.equal(classifyEngineFailure({hasPlayed: false, uncertain: false, startupFallbackCode: 'engine_error'}).engine, 'engine_error');
   assert.equal(classifyEngineFailure({hasPlayed: false, uncertain: true}).engine, null);
+});
+
+test('a session other playback took over is final, whatever its player reported while the media went away', () => {
+  for (const endReason of ['replaced', 'stopped_elsewhere', 'transferred']) {
+    assert.ok(isPlaybackTakeover(endReason));
+    for (const seen of [{}, {httpStatus: 404}, {httpStatus: 503}, {networkError: true}, {engineCode: 'decode_error'}, {hasPlayed: false, uncertain: false}])
+      assert.deepEqual(classifyEngineFailure({...seen, endReason}), {network: false, streamReplaced: false, takenOver: true, gone: true, engine: null}, 'never retried, and never held against the device');
+  }
+  for (const endReason of ['lease_expired', 'completed', 'terminated', undefined]) assert.equal(isPlaybackTakeover(endReason), false);
+  for (const [httpStatus, gone] of [[401, true], [403, true], [404, true], [410, true], [408, false], [416, false], [429, false], [500, false], [503, false]] as const)
+    assert.equal(classifyEngineFailure({httpStatus}).gone, gone, String(httpStatus));
 });
 
 test('isPrematureEnded catches 0s/near-0s EOF on items > 15s with no meaningful playback, sparing short clips and real finishes', () => {
