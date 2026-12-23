@@ -36,6 +36,20 @@ export function serialized<T>(lock: string, task: () => Promise<T>): Promise<T> 
   return run;
 }
 
+/**
+ * The text last found whole in each file. Hashing in JavaScript costs a television some 60 ms for a
+ * 3 KB record, and one launch reads the same records over and over; a file that still holds exactly
+ * the text already checked needs no second hash. The file itself is read every time.
+ */
+const checked = new Map<string, Readonly<{text: string; version: Version}>>();
+const CHECKED_LIMIT = 32, CHECKED_LENGTH = 65536;
+function remember(file: string, text: string, version: Version): void {
+  checked.delete(file);
+  if (version.body === null || text.length > CHECKED_LENGTH) return;
+  checked.set(file, {text, version});
+  if (checked.size > CHECKED_LIMIT) checked.delete(checked.keys().next().value!);
+}
+
 function parse(slot: Slot, text: string): Version | null {
   const end = text.indexOf('\n');
   if (end < 0) return null;
@@ -58,7 +72,9 @@ async function current(path: string, strict = false): Promise<{version: Version 
     present.push(slot);
     let raw: string;
     try { raw = await files.readFileAsString(`${path}.${slot}`, ENCODING); } catch { continue; }
-    const found = parse(slot, raw);
+    const file = `${path}.${slot}`, known = checked.get(file);
+    const found = known?.text === raw ? known.version : parse(slot, raw);
+    if (found) remember(file, raw, found); else checked.delete(file);
     if (found && (!version || found.sequence > version.sequence)) version = found;
   }
   // One damaged slot alone is a first write that never completed: there is no record. Two slots
@@ -87,8 +103,9 @@ export function writeRecord(service: Service, account: string, value: string | n
     const text = encode((version?.sequence ?? 0) + 1, value);
     await files.writeStringToFile(`${path}.${slot}`, text, ENCODING);
     if ((await files.readFileAsString(`${path}.${slot}`, ENCODING)) !== text) throw new Error('The record could not be confirmed in storage.');
+    remember(`${path}.${slot}`, text, {slot, sequence: (version?.sequence ?? 0) + 1, body: value});
     // The new version is durable: the older one (and, for a removal, the marker itself) can go.
-    for (const other of SLOTS) if (other !== slot && present.includes(other)) await files.removeFile(`${path}.${other}`);
+    for (const other of SLOTS) if (other !== slot && present.includes(other)) { checked.delete(`${path}.${other}`); await files.removeFile(`${path}.${other}`); }
     if (value === null) await files.removeFile(`${path}.${slot}`);
   });
 }
