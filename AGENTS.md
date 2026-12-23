@@ -27,7 +27,7 @@ Portico aims to compete directly with Plex and Jellyfin on playback quality, com
 
 - **Zero unnecessary transcoding.** Always prefer Direct Play and Copy Remux when the client supports the stream. Never force a transcode or cap dimensions on Direct Play or Copy Remux.
 - **Hardware-first, display-capped live transcoding.** When live transcoding is required, qualified hardware encoders always outrank software encoders (with software AV1 as a last resort), and transcoded output is capped to the client's orientation-matched display geometry. See [ADR 0001](docs/decisions/0001-hardware-first-transcoding.md).
-- **Accurate HDR handling.** Preserve 10-bit HDR where the selected encoder tier and display support it, and tone-map cleanly to 8-bit SDR when an 8-bit hardware encoder is selected on an HDR source (never outputting unmapped, washed-out PQ/HLG when tone mapping is disabled or unavailable).
+- **Accurate HDR handling.** Preserve 10-bit HDR where the selected encoder tier and display support it, and tone-map cleanly to 8-bit SDR when an 8-bit hardware encoder is selected on an HDR source (or an HDR-preserving encoder of any tier when tone mapping is disabled or unavailable and the display shows HDR). Unmapped, washed-out PQ/HLG is never output while an HDR-capable route exists; with tone mapping turned off and only SDR output possible, the picture is delivered unmapped. See [ADR 0001](docs/decisions/0001-hardware-first-transcoding.md).
 
 ## Commit, PR, and environment hygiene
 
