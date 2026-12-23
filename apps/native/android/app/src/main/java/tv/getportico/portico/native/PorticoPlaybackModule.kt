@@ -173,8 +173,10 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
   fun adoptListeningSession(context: ReadableMap?, promise: Promise) {
     val value = context?.toHashMap()
     main.post {
-      val error = if (invalidated) "Listening owner is closed." else listening.adopt(value)
-      if (error == null) promise.resolve(Arguments.makeNativeMap(listening.snapshot(value?.get("owner") as? String))) else promise.reject("listening_authority", error)
+      if (invalidated) { promise.reject("listening_authority", "Listening owner is closed."); return@post }
+      listening.adopt(value) { error ->
+        if (error == null) promise.resolve(Arguments.makeNativeMap(listening.snapshot(value?.get("owner") as? String))) else promise.reject("listening_authority", error)
+      }
     }
   }
 
@@ -241,8 +243,10 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
   fun listeningPolicy(owner: String?, policy: ReadableMap?, promise: Promise) {
     val value = policy?.toHashMap()
     main.post {
-      if (!invalidated && v1(owner) && listening.policy(value, owner!!)) promise.resolve(true)
-      else promise.reject("listening_policy", "Listening policy could not be validated or saved.")
+      val answer = { accepted: Boolean ->
+        if (accepted) promise.resolve(true) else promise.reject("listening_policy", "Listening policy could not be validated or saved.")
+      }
+      if (!invalidated && v1(owner)) listening.policy(value, owner!!, answer) else answer(false)
     }
   }
 
@@ -259,8 +263,10 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
   fun listeningDeadlines(owner: String?, deadlines: ReadableMap?, promise: Promise) {
     val value = deadlines?.toHashMap()
     main.post {
-      if (!invalidated && v1(owner) && listening.deadlines(value, owner!!)) promise.resolve(true)
-      else promise.reject("listening_deadline", "Listening deadlines could not be saved.")
+      val answer = { saved: Boolean ->
+        if (saved) promise.resolve(true) else promise.reject("listening_deadline", "Listening deadlines could not be saved.")
+      }
+      if (!invalidated && v1(owner)) listening.deadlines(value, owner!!, answer) else answer(false)
     }
   }
 
@@ -275,17 +281,17 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
   @ReactMethod
   fun consumeListeningStop(key: String, promise: Promise) {
     main.post {
-      try { promise.resolve(listening.consumeStop(key)) }
-      catch(e: Exception) { promise.reject("mutation_store_unavailable","User changes could not be saved.",e) }
+      listening.consumeStop(key) { result ->
+        result.fold({ promise.resolve(it) }, { promise.reject("mutation_store_unavailable","User changes could not be saved.",it) })
+      }
     }
   }
 
   @ReactMethod
   fun retireListening(owner: String?, stop: Boolean, promise: Promise) {
     main.post {
-      if (!invalidated) listening.retire(owner, stop)
-      val status = listening.stopDisposition
-      promise.resolve(status?.let { Arguments.makeNativeMap(it) } ?: true)
+      val answer = { promise.resolve(listening.stopDisposition?.let { Arguments.makeNativeMap(it) } ?: true) }
+      if (invalidated) answer() else listening.retire(owner, stop, answer)
     }
   }
 
