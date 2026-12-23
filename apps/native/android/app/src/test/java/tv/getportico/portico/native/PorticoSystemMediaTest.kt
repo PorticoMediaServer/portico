@@ -341,4 +341,91 @@ class PorticoSystemMediaTest {
       Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
   }
+
+  /** A player whose audio can be taken away and given back. It pauses when told to, as the app's does. */
+  private class InterruptiblePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+    var playing = true
+    var reason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+    var suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE
+    override fun getState(): State = State.Builder()
+        .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+        .setPlaylist(listOf(MediaItemData.Builder("film").setIsSeekable(true).setDurationUs(60_000_000L).build()))
+        .setPlaybackState(Player.STATE_READY)
+        .setPlayWhenReady(playing, reason)
+        .setPlaybackSuppressionReason(suppression)
+        .build()
+    fun change(block: InterruptiblePlayer.() -> Unit) {
+      block()
+      invalidateState()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+  }
+
+  private class Watched(val module: PorticoSystemMedia, val player: InterruptiblePlayer, val proxy: Player, val sent: List<Map<String, Any?>>) {
+    fun commands() = sent.map { "${it["command"]}:${it["reason"]}" }
+  }
+
+  private fun watched(details: Map<String, Any?> = emptyMap()): Watched {
+    val film = InterruptiblePlayer()
+    val proxy = AtomicReference<Player>()
+    val sent = ArrayList<Map<String, Any?>>()
+    val module = PorticoSystemMedia(app).apply {
+      playerProvider = { film }
+      sendCommand = { command ->
+        sent.add(command)
+        // JavaScript answers a pause by pausing the player.
+        if (command["command"] == "pause") film.playing = false
+      }
+      sessionFactory = { _: Context, wrapped: Player, id: String -> proxy.set(wrapped); registry.create(wrapped, id) }
+    }
+    module.setVideoMap(video("v1") + details)
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    return Watched(module, film, proxy.get(), sent)
+  }
+
+  private val focusLost = Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+
+  @Test fun aVideoStoppedByACallPlaysOnWhenTheAudioComesBack() {
+    val film = watched()
+    film.player.change { suppression = focusLost }
+    film.player.change {}
+    assertFalse(film.player.playWhenReady)
+    film.player.change { suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE }
+    assertEquals(listOf("pause:interruption", "play:interruption"), film.commands())
+    // The audio came back once: a later pause is not undone by it.
+    film.player.change { suppression = focusLost }
+    film.player.change { suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE }
+    assertEquals(3, film.sent.size)
+  }
+
+  @Test fun aVideoPausedByTheViewerOrStoppedForGoodStaysPausedAfterACall() {
+    val paused = watched()
+    paused.player.change { suppression = focusLost }
+    paused.proxy.pause()
+    paused.player.change { suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE }
+    assertEquals(listOf("pause:interruption", "pause:remote"), paused.commands())
+
+    val taken = watched()
+    taken.player.change { suppression = focusLost }
+    taken.player.change { playing = true }
+    taken.player.change { playing = false; reason = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS }
+    taken.player.change { suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE }
+    assertFalse("play:interruption" in taken.commands())
+
+    val replaced = watched()
+    replaced.player.change { suppression = focusLost }
+    replaced.module.setVideoMap(video("v2"))
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    replaced.player.change { suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE }
+    assertFalse("play:interruption" in replaced.commands())
+  }
+
+  @Test fun theVideoSessionOffersOnlyWhatItsProxyAnswers() {
+    fun offered(player: Player) = player.availableCommands.let { all -> (0 until all.size()).map { all.get(it) }.toSet() }
+    val always = setOf(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES)
+    val seeking = setOf(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
+    val next = setOf(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+    assertEquals(always + seeking + next, offered(watched(mapOf("canNext" to true)).proxy))
+    assertEquals(always, offered(watched(mapOf("live" to true)).proxy))
+  }
 }
