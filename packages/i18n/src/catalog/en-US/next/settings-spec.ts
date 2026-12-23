@@ -1,4 +1,8 @@
-export const settingsSpecMessages = {
+import {lazyTable, once} from '../../lazy-table.ts';
+
+/** Settings' own copy, about a quarter of the catalogue. Only Settings reads it, so the table is a
+ * function: an app that starts without opening Settings neither compiles nor builds it. */
+export const settingsSpecTable = once(() => ({
   "next.settings.streaming.toneMappingOff": "Off",
   "next.settings.general.serverNoticesTo": "Server notices go to",
   "next.settings.general.noticesOwner": "The owner",
@@ -3221,4 +3225,6 @@ export const settingsSpecMessages = {
   "next.settingsSpec.server.troubleshooting.advanced.groups.3.rows.0.control.items.2.label": "Library scans",
   "next.settingsSpec.server.troubleshooting.advanced.groups.3.rows.0.control.items.3.label": "Network",
   "next.settingsSpec.server.troubleshooting.advanced.groups.3.rows.0.control.items.4.label": "Apps"
-} as const;
+} as const));
+
+export const settingsSpecMessages: ReturnType<typeof settingsSpecTable> = lazyTable(settingsSpecTable);

@@ -1,15 +1,16 @@
 import {integrationMessages} from './en-US/integrations.ts';
 /**
- * Portico Product Language catalogue — en-US, the source locale (decision
- * D-I18N: US English is the source; English (Canada) is the trial locale).
+ * Portico Product Language catalogue — en-US, the source locale. The other
+ * English catalogues are derived from it.
  *
- * Rules (Consistency findings §5): sentence case except named features
+ * Rules: sentence case except named features
  * (Continue Watching, Up Next, My List, Favorites, Watch Together, Live TV,
  * Library Channels, Customize Home, Portico Account); "…" only on menu items
  * that open a further step; no full stop on buttons, menu items and titles.
  * Messages are ICU MessageFormat. IDs are stable: change a message's meaning
- * by adding a new ID, not by editing the old one (A11Y-12.10).
+ * by adding a new ID, not by editing the old one.
  */
+import {lazyTable, once} from './lazy-table.ts';
 import {syncMessages} from './en-US/sync.ts';
 import {nextCoreMessages, getSettingsSpecMessages} from './en-US/next/index.ts';
 import {musicMixMessages} from './en-US/music-mixes.ts';
@@ -795,7 +796,7 @@ const enUSCore = {
   'security.twoStep.turnOff': 'Turn off two-step verification',
   'profile.forgotPin': 'Forgot PIN…',
 
-  // ── Settings hub (Apple; APL-SET-02, CON-27) ─────────────────────
+  // ── Settings hub (Apple) ─────────────────────
   'settings.title': 'Settings',
   'settings.signedInAs': 'Signed in to {server} as {username}',
   'settings.signedInWithAccount': 'Signed in to {server} with your Portico Account',
@@ -958,7 +959,7 @@ const enUSCore = {
   'device.signOutOtherAction': 'Sign this device out',
   'device.remove': 'Remove device…',
 
-  // ── Preferences (APL-SET-03, X-01) ───────────────────────────────
+  // ── Preferences ───────────────────────────────
   'preferences.title': 'Preferences',
   'preferences.savedToProfile': 'Saved to your profile',
   'preferences.thisDevice': 'This device',
@@ -1244,7 +1245,7 @@ const enUSCore = {
   'activation.preparingCode': 'Preparing your code',
   'activation.termsNote': 'By continuing, you agree to Portico’s terms and privacy policy.\nTerms: getportico.tv/terms  •  Privacy: getportico.tv/privacy',
 
-  // ── Confirmations (CON-06) ───────────────────────────────────────
+  // ── Confirmations ───────────────────────────────────────
   'confirm.removeDownload.title': 'Remove from this device?',
   'confirm.removeDownload.body': '{title} will need to download again to watch offline.',
   'confirm.removeDownload.bodyUntitled': 'This title will need to download again to watch offline.',
@@ -1953,10 +1954,6 @@ const enUSCore = {
 } as const satisfies Record<string, string>;
 
 type FullEnUS = typeof enUSCore & typeof webMessages & ReturnType<typeof getSettingsSpecMessages>;
-let mergedEnUS: FullEnUS | undefined;
-const materializeEnUS = (): FullEnUS =>
-  mergedEnUS ??= {...webMessages, ...enUSCore, ...getSettingsSpecMessages()};
-
 function lookupEnUS(prop: string): string | undefined {
   if (Object.prototype.hasOwnProperty.call(enUSCore, prop)) {
     return (enUSCore as Record<string, string>)[prop];
@@ -1970,22 +1967,8 @@ function lookupEnUS(prop: string): string | undefined {
   return undefined;
 }
 
-/** Lazy catalog proxy: core messages resolve in O(1) while large web and settings-spec tables
- * stay deferred under Metro inlineRequires until first accessed or enumerated. */
-export const enUS: FullEnUS = new Proxy({} as FullEnUS, {
-  get(_target, prop) {
-    return typeof prop === 'string' ? lookupEnUS(prop) : undefined;
-  },
-  has(_target, prop) {
-    return typeof prop === 'string' && lookupEnUS(prop) !== undefined;
-  },
-  ownKeys() {
-    return Reflect.ownKeys(materializeEnUS());
-  },
-  getOwnPropertyDescriptor(_target, prop) {
-    const value = typeof prop === 'string' ? lookupEnUS(prop) : undefined;
-    return value !== undefined ? {configurable: true, enumerable: true, writable: false, value} : undefined;
-  },
-});
+/** The whole catalogue. A core message is one lookup; the web and Settings tables are read only when a
+ * message is not in the core, and everything is put together only when something lists it. */
+export const enUS: FullEnUS = lazyTable<FullEnUS>(once(() => ({...webMessages, ...enUSCore, ...getSettingsSpecMessages()})), lookupEnUS);
 
 export type MessageId = keyof FullEnUS;
