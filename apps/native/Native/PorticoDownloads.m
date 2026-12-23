@@ -35,10 +35,16 @@
 // `intent` is `hold` once the person has paused it, and `run` otherwise: an entry that is paused
 // or failed with `run` stopped by itself and is started again by the app when it can be.
 //
+// A title in several parts asks for all of them at once. A transfer started while the app is in the
+// background is discretionary: the system may hold it until the device is charging, so a part asked
+// for only when the one before it arrives overnight may not move until morning. The current part
+// (`fileIndex`) is the one the entry's state describes; a later part keeps its own task, and what
+// has arrived of it, in its own record until its turn comes.
+//
 // This module knows nothing about accounts, receipts or what may be played; that is decided in
 // JavaScript from the server's signed receipt. It moves, stores and verifies files, and hands a finished one to Portico's own player.
 //
-// BETA06: the session, the manifest and the filing of finished files belong to the app, not to
+// The session, the manifest and the filing of finished files belong to the app, not to
 // React Native. When the system ends a suspended Portico and later relaunches it only to deliver
 // download events, no window scene connects and React Native never starts, so the owner below is
 // started natively: by the background-session callback, after it has stored the system's
@@ -145,6 +151,12 @@ static NSString *const PorticoDownloadChanged = @"PorticoDownloadChanged";
   // Work waiting for the manifest, in arrival order: each is @[work, refused or NSNull].
   NSMutableArray<NSArray *> *_pending;
   id _protectedDataObserver;
+  // Checking a file reads all of it, minutes of work for a large one, so it has a queue of its own:
+  // this owner's queue also answers the Downloads screen. `_verifying` is the arrived file each
+  // download is having checked; `_verifications` is every check that has not been settled yet.
+  dispatch_queue_t _verifier;
+  NSMutableDictionary<NSString *, NSURL *> *_verifying;
+  dispatch_group_t _verifications;
 }
 
 + (instancetype)shared {
@@ -167,6 +179,9 @@ static NSString *const PorticoDownloadChanged = @"PorticoDownloadChanged";
     _lastEmit = [NSMutableDictionary new];
     _activeTasks = [NSMutableDictionary new];
     _pending = [NSMutableArray new];
+    _verifier = dispatch_queue_create("tv.getportico.downloads.verify", DISPATCH_QUEUE_SERIAL);
+    _verifying = [NSMutableDictionary new];
+    _verifications = dispatch_group_create();
     _cellular = [[NSUserDefaults standardUserDefaults] boolForKey:@"PorticoDownloadsCellular"];
     // The manifest is read on the downloads queue, ahead of every delegate callback (which all
     // queue behind it), and the session is created now, while the system is waiting for it.
@@ -229,6 +244,13 @@ static NSString *const PorticoDownloadChanged = @"PorticoDownloadChanged";
     if ([file.lastPathComponent hasPrefix:@"incoming-"] && [file.pathExtension isEqualToString:@"part"]) [found addObject:file];
   return found;
 }
+// A later part that arrived before its turn, and what a stopped one had received.
+- (NSURL *)queuedURLFor:(NSString *)identifier task:(NSUInteger)task {
+  return [[self directoryFor:identifier] URLByAppendingPathComponent:[NSString stringWithFormat:@"queued-%lu.part", (unsigned long)task]];
+}
+- (NSURL *)resumeURLFor:(NSString *)identifier part:(NSUInteger)part {
+  return [[self directoryFor:identifier] URLByAppendingPathComponent:[NSString stringWithFormat:@"resume-%lu.data", (unsigned long)part]];
+}
 - (NSURL *)extrasFor:(NSString *)identifier { return [[self directoryFor:identifier] URLByAppendingPathComponent:@"extras" isDirectory:YES]; }
 
 // The most one extra (a poster, a subtitle track, the description) may weigh.
@@ -247,7 +269,7 @@ static BOOL PorticoDownloadMissingFile(NSError *error) {
   return [error.domain isEqual:NSCocoaErrorDomain] && error.code == NSFileReadNoSuchFileError;
 }
 
-// SEC-22: Files moved out of nsurlsessiond inherit NSFileProtectionNone; explicitly enforce
+// Files moved out of nsurlsessiond inherit NSFileProtectionNone; explicitly enforce
 // CompleteUntilFirstUserAuthentication and backup exclusion on every landed file.
 static void PorticoProtectDownloadFile(NSURL *url) {
   if (!url) return;
@@ -322,16 +344,37 @@ static NSString *PorticoSafeFileName(NSString *value) {
   [[self session] getTasksWithCompletionHandler:^(NSArray *data, NSArray *uploads, NSArray<NSURLSessionDownloadTask *> *downloads) {
     dispatch_async(self->_queue, ^{
       NSMutableSet<NSString *> *live = [NSMutableSet new];
+      NSMutableSet<NSNumber *> *queued = [NSMutableSet new];
       for (NSURLSessionDownloadTask *task in downloads) {
         NSDictionary *entry = self->_entries[task.taskDescription ?: @""];
         // A task the session still lists, in any state, will report for itself.
         if (PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) [live addObject:task.taskDescription];
+        else if ([self partOf:entry queuedAs:task.taskIdentifier]) [queued addObject:@(task.taskIdentifier)];
         else [task cancel];
       }
       BOOL changed = NO;
       for (NSString *identifier in self->_entries.allKeys) {
         NSMutableDictionary *entry = self->_entries[identifier];
+        // A later part whose task went with the app: it either arrived unseen or is asked for again.
+        for (NSMutableDictionary *part in entry[@"files"]) {
+          NSNumber *task = part[@"queuedTask"];
+          if (!task || [queued containsObject:task]) continue;
+          [self park:part of:identifier from:[self incomingURLFor:identifier task:task.unsignedIntegerValue]];
+          changed = YES;
+        }
+        // Being checked now: it settles itself.
+        if (self->_verifying[identifier]) continue;
         NSArray<NSURL *> *arrived = [self incomingFilesFor:identifier];
+        // Which part a file is can only be told from the task that brought it.
+        if (entry[@"files"] && arrived.count) {
+          NSURL *current = [entry[@"taskIdentifier"] isKindOfClass:NSNumber.class] ? [self incomingURLFor:identifier task:[entry[@"taskIdentifier"] unsignedIntegerValue]] : nil;
+          NSMutableArray<NSURL *> *mine = [NSMutableArray new];
+          for (NSURL *file in arrived) {
+            if ([file.lastPathComponent isEqual:current.lastPathComponent]) [mine addObject:file];
+            else [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
+          }
+          arrived = mine;
+        }
         if ([entry[@"state"] isEqual:@"ready"] || [live containsObject:identifier]) {
           // Nothing is waiting to be verified for a finished download, and a download with a
           // task behind it will deliver its own file.
@@ -379,11 +422,12 @@ static NSString *PorticoSafeFileName(NSString *value) {
   [entry removeObjectForKey:@"grantUrl"];
   if (entry[@"files"]) {
     NSMutableArray *files=[NSMutableArray new];
-    for (NSDictionary *part in entry[@"files"]) { NSMutableDictionary *copy=[part mutableCopy]; [copy removeObjectForKey:@"url"]; [files addObject:copy]; }
+    for (NSDictionary *part in entry[@"files"]) { NSMutableDictionary *copy=[part mutableCopy]; [copy removeObjectsForKeys:@[@"url", @"queuedTask", @"queuedArrived", @"queuedBytes", @"queuedWaiting"]]; [files addObject:copy]; }
     entry[@"files"]=files;
   }
   [entry removeObjectForKey:@"retargeted"];
   [entry removeObjectForKey:@"resumed"];
+  [entry removeObjectForKey:@"partBytes"];
   return entry;
 }
 - (NSMutableDictionary *)currentFile:(NSMutableDictionary *)entry {
@@ -395,11 +439,18 @@ static NSString *PorticoSafeFileName(NSString *value) {
   for (NSUInteger i=0;i<MIN(files.count,[entry[@"fileIndex"] unsignedIntegerValue]);i++) bytes+=[files[i][@"bytes"] doubleValue];
   return bytes;
 }
+// What is here of the whole title: the parts already filed, the current one (`partBytes`) and
+// whatever the later ones have received.
+- (void)tally:(NSMutableDictionary *)entry {
+  NSArray<NSDictionary *> *files=entry[@"files"]; double bytes=[self bytesBefore:entry]+[entry[@"partBytes"] doubleValue];
+  for (NSUInteger i=[entry[@"fileIndex"] unsignedIntegerValue]+1;i<files.count;i++) bytes+=files[i][@"queuedArrived"] ? [files[i][@"bytes"] doubleValue] : [files[i][@"queuedBytes"] doubleValue];
+  entry[@"bytesDone"]=@(bytes);
+}
 - (BOOL)saveManifest {
   // An unread manifest is never replaced by what little this launch knows.
   if (!_loaded) return NO;
   NSData *raw = [NSJSONSerialization dataWithJSONObject:_entries options:0 error:nil];
-  // SEC-22: the manifest names titles and, while a transfer runs, its grant address; it is only
+  // The manifest names titles and, while a transfer runs, its grant address; it is only
   // readable once the device has been unlocked after boot (background sessions still work).
   return raw && [raw writeToURL:[self manifestURL] options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
 }
@@ -447,8 +498,13 @@ static NSString *PorticoSafeFileName(NSString *value) {
   if (!PorticoSafeIdentifier(identifier)) return;
   dispatch_async(_queue, ^{ [self ifLoaded:^{
     NSMutableDictionary *entry = self->_entries[identifier];
-    if (!PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) return;
-    entry[@"bytesDone"] = @([self bytesBefore:entry]+total);
+    if (!PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) {
+      NSMutableDictionary *later = [self partOf:entry queuedAs:task.taskIdentifier];
+      if (later) { later[@"queuedBytes"] = @(total); [later removeObjectForKey:@"queuedWaiting"]; }
+      return;
+    }
+    entry[@"partBytes"] = @(total);
+    [self tally:entry];
     if (!entry[@"files"] && expected > 0) entry[@"bytes"] = @(expected);
     entry[@"state"] = @"downloading";
     BOOL waited = [entry[@"waiting"] length] > 0;
@@ -464,7 +520,12 @@ static NSString *PorticoSafeFileName(NSString *value) {
   if (!PorticoSafeIdentifier(identifier)) return;
   dispatch_async(_queue, ^{ [self ifLoaded:^{
     NSMutableDictionary *entry = self->_entries[identifier];
-    if (!PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) return;
+    if (!PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) {
+      // Said once per task, so it is kept for when this part becomes the current one.
+      NSMutableDictionary *later = [self partOf:entry queuedAs:task.taskIdentifier];
+      later[@"queuedWaiting"] = self->_cellular ? @"network" : @"wifi";
+      return;
+    }
     entry[@"waiting"] = self->_cellular ? @"network" : @"wifi";
     [self changed:identifier force:YES];
   }]; });
@@ -488,6 +549,13 @@ static NSString *PorticoSafeFileName(NSString *value) {
   }
   dispatch_async(_queue, ^{ [self whenLoaded:^{
     NSMutableDictionary *entry = self->_entries[identifier];
+    NSMutableDictionary *later = [self partOf:entry queuedAs:task.taskIdentifier];
+    if (later) {
+      // Not its turn yet. One the server would not hand over is asked for again when it is.
+      [self park:later of:identifier from:holding];
+      [self saveManifest];
+      return;
+    }
     // An attempt that was replaced, or a download that was removed, has nothing to file.
     if (!PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) {
       if (moved) [[NSFileManager defaultManager] removeItemAtURL:holding error:nil];
@@ -512,30 +580,53 @@ static NSString *PorticoSafeFileName(NSString *value) {
   }]; });
 }
 
-// Verifies the bytes waiting in a download's folder and files them. On the downloads queue.
+// Verifies the bytes waiting in a download's folder and files them. Called on the downloads queue,
+// where the filing also happens; only the reading in between is done elsewhere. Anything may happen
+// to the download meanwhile, so what was checked is filed only if it is still what this download is
+// waiting for.
 //
 // Checking a large file takes a while, and a background relaunch only lasts as long as the
 // system allows, so the work asks for time of its own. If that runs out the app is suspended with
 // the bytes still in the download's folder, and the work carries on when it resumes, or the next
 // launch's reconcile finishes it.
 - (void)finish:(NSString *)identifier from:(NSURL *)holding {
+  NSMutableDictionary *entry = _entries[identifier];
+  if (!entry || [entry[@"state"] isEqual:@"ready"]) { [[NSFileManager defaultManager] removeItemAtURL:holding error:nil]; return; }
+  NSNumber *attempt = entry[@"taskIdentifier"];
+  NSUInteger index = [entry[@"fileIndex"] unsignedIntegerValue];
+  _verifying[identifier] = holding;
+  dispatch_group_enter(_verifications);
   UIApplication *app = UIApplication.sharedApplication;
   __block UIBackgroundTaskIdentifier time = UIBackgroundTaskInvalid;
   time = [app beginBackgroundTaskWithName:@"PorticoDownloadFiling" expirationHandler:^{
     if (time != UIBackgroundTaskInvalid) { [app endBackgroundTask:time]; time = UIBackgroundTaskInvalid; }
   }];
-  [self file:identifier from:holding];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if (time != UIBackgroundTaskInvalid) { [app endBackgroundTask:time]; time = UIBackgroundTaskInvalid; }
+  dispatch_async(_verifier, ^{
+    NSString *digest = [self digestOf:holding];
+    // The slow part of making it durable, too: filing asks again, with nothing left to write.
+    NSFileHandle *written = [NSFileHandle fileHandleForWritingToURL:holding error:nil];
+    [written synchronizeAndReturnError:nil];
+    [written closeAndReturnError:nil];
+    dispatch_async(self->_queue, ^{
+      BOOL current = self->_verifying[identifier] == holding;
+      if (current) [self->_verifying removeObjectForKey:identifier];
+      NSNumber *now = entry[@"taskIdentifier"];
+      if (current && self->_entries[identifier] == entry && (now == attempt || [now isEqual:attempt]) && [entry[@"fileIndex"] unsignedIntegerValue] == index)
+        [self file:identifier from:holding digest:digest];
+      else [[NSFileManager defaultManager] removeItemAtURL:holding error:nil];
+      dispatch_group_leave(self->_verifications);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (time != UIBackgroundTaskInvalid) { [app endBackgroundTask:time]; time = UIBackgroundTaskInvalid; }
+      });
+    });
   });
 }
-- (void)file:(NSString *)identifier from:(NSURL *)holding {
+- (void)file:(NSString *)identifier from:(NSURL *)holding digest:(NSString *)actual {
   NSMutableDictionary *entry = self->_entries[identifier];
   if (!entry || [entry[@"state"] isEqual:@"ready"]) { [[NSFileManager defaultManager] removeItemAtURL:holding error:nil]; return; }
   [self retirePublicationGeneration:identifier];
   NSMutableDictionary *part=[self currentFile:entry];
   NSString *expected = [part[@"sha256"] isKindOfClass:NSString.class] ? part[@"sha256"] : @"";
-  NSString *actual = [self digestOf:holding];
   NSNumber *length = nil; [holding getResourceValue:&length forKey:NSURLFileSizeKey error:nil];
   if (actual.length != 64 || ![length isEqualToNumber:part[@"bytes"]] || (expected.length && ![actual isEqualToString:expected.lowercaseString])) {
     [[NSFileManager defaultManager] removeItemAtURL:holding error:nil];
@@ -572,10 +663,15 @@ static NSString *PorticoSafeFileName(NSString *value) {
     part[@"actualSha256"]=actual; part[@"file"]=final.lastPathComponent;
     NSUInteger next=[entry[@"fileIndex"] unsignedIntegerValue]+1;
     if (next<files.count) {
-      entry[@"fileIndex"]=@(next); entry[@"bytesDone"]=@([self bytesBefore:entry]);
+      entry[@"fileIndex"]=@(next); [entry removeObjectForKey:@"partBytes"]; [self tally:entry];
+      // Paused while this part was being checked: the next one waits for the person.
+      if ([entry[@"intent"] isEqual:@"hold"]) { entry[@"state"]=@"paused"; entry[@"waiting"]=@""; [self saveManifest]; [self changed:identifier force:YES]; return; }
       if ([self saveManifest]) { [self beginTransfer:entry identifier:identifier url:[NSURL URLWithString:files[next][@"url"]] resolve:^(id value) {}]; return; }
       entry[@"state"]=@"failed"; entry[@"error"]=@"transfer_failed"; [self changed:identifier force:YES]; return;
     }
+    // A stop at the wrong moment can leave a part that was parked and never recorded.
+    for (NSURL *file in [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[self directoryFor:identifier] includingPropertiesForKeys:nil options:0 error:nil])
+      if ([file.lastPathComponent hasPrefix:@"queued-"] && [file.pathExtension isEqualToString:@"part"]) [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
     NSMutableArray *rows=[NSMutableArray new];
     for (NSMutableDictionary *file in files) { [rows addObject:[NSString stringWithFormat:@"%@:%@",file[@"bytes"],file[@"actualSha256"]]]; [file removeObjectForKey:@"url"]; }
     NSData *record=[[rows componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
@@ -585,7 +681,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
   } else entry[@"file"]=final.lastPathComponent;
   entry[@"state"] = @"ready"; entry[@"error"] = @""; entry[@"waiting"] = @""; entry[@"bytes"] = size ?: @0; entry[@"bytesDone"] = size ?: @0;
    entry[@"completedAt"] = @((long long)(NSDate.date.timeIntervalSince1970 * 1000));
-  // SEC-22: the address has done its job; a finished download keeps no token.
+  // The address has done its job; a finished download keeps no token.
   [entry removeObjectForKey:@"grantUrl"];
   if (![self saveManifest]) {
     // The verified file stays on disk, but an uncommitted local record is not
@@ -602,15 +698,17 @@ static NSString *PorticoSafeFileName(NSString *value) {
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {
   NSString *identifier = session.configuration.identifier ?: @"";
   dispatch_async(_queue, ^{
-    // Verification, filing and manifest writes queued by the delegate calls above finish first
-    // (same serial queue), and this wake is one more chance to read a manifest that could not be
+    // What the delegate calls above queued comes first (same serial queue), and the checks they
+    // began, with the filing and manifest writes that follow, are waited for below. This wake is one more chance to read a manifest that could not be
     // read yet, which settles what waited for it. If it still cannot be read, the bytes are
     // already in the download's own folder, where a later load settles them, so the system is
     // still told now: holding its completion handler would not make the manifest readable.
     if (!self->_loaded) [self loadManifest];
-    Class events = NSClassFromString(@"PorticoBackgroundEvents");
-    SEL finish = NSSelectorFromString(@"finish:");
-    if ([events respondsToSelector:finish]) { ((void (*)(id, SEL, NSString *))[events methodForSelector:finish])(events, finish, identifier); }
+    dispatch_group_notify(self->_verifications, self->_queue, ^{
+      Class events = NSClassFromString(@"PorticoBackgroundEvents");
+      SEL finish = NSSelectorFromString(@"finish:");
+      if ([events respondsToSelector:finish]) { ((void (*)(id, SEL, NSString *))[events methodForSelector:finish])(events, finish, identifier); }
+    });
   });
 }
 
@@ -621,6 +719,13 @@ static NSString *PorticoSafeFileName(NSString *value) {
   NSData *resume = error.userInfo[NSURLSessionDownloadTaskResumeData];
   dispatch_async(_queue, ^{ [self whenLoaded:^{
     NSMutableDictionary *entry = self->_entries[identifier];
+    NSMutableDictionary *later = [self partOf:entry queuedAs:task.taskIdentifier];
+    if (later) {
+      [self park:later of:identifier from:nil];
+      if (resume.length) [resume writeToURL:[self resumeURLFor:identifier part:[entry[@"files"] indexOfObjectIdenticalTo:later]] options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
+      [self saveManifest];
+      return;
+    }
     if (!PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) return;
     [self->_activeTasks removeObjectForKey:identifier];
     if (resume.length) {
@@ -657,6 +762,124 @@ static NSString *PorticoSafeFileName(NSString *value) {
   NSMutableString *hex = [NSMutableString stringWithCapacity:64];
   for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
   return hex;
+}
+
+#pragma mark - Later parts
+
+// The part of this download that `task` is bringing ahead of its turn.
+- (NSMutableDictionary *)partOf:(NSDictionary *)entry queuedAs:(NSUInteger)task {
+  if (!entry || [entry[@"state"] isEqual:@"ready"]) return nil;
+  for (NSMutableDictionary *part in entry[@"files"]) {
+    NSNumber *queued = part[@"queuedTask"];
+    if ([queued isKindOfClass:NSNumber.class] && queued.unsignedIntegerValue == task) return part;
+  }
+  return nil;
+}
+// Its task is over: keep the file it brought until its turn, or, with none, only forget the task.
+- (void)park:(NSMutableDictionary *)part of:(NSString *)identifier from:(NSURL *)file {
+  NSNumber *task = part[@"queuedTask"];
+  [part removeObjectsForKeys:@[@"queuedTask", @"queuedBytes", @"queuedWaiting"]];
+  if (!task || !file || ![[NSFileManager defaultManager] fileExistsAtPath:file.path]) return;
+  NSURL *parked = [self queuedURLFor:identifier task:task.unsignedIntegerValue];
+  [[NSFileManager defaultManager] removeItemAtURL:parked error:nil];
+  if ([[NSFileManager defaultManager] moveItemAtURL:file toURL:parked error:nil]) part[@"queuedArrived"] = task;
+  else [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
+}
+// One place builds every background download task from a validated grant URL.
+- (NSURLSessionDownloadTask *)downloadTaskForURL:(NSURL *)url {
+  return [[self session] downloadTaskWithRequest:[self requestFor:url]];
+}
+// Asks for every part after the current one that is neither here nor on its way.
+- (void)queueLaterParts:(NSString *)identifier entry:(NSMutableDictionary *)entry {
+  NSArray<NSMutableDictionary *> *files = entry[@"files"];
+  if (!files.count || ![entry[@"state"] isEqual:@"downloading"] || [entry[@"intent"] isEqual:@"hold"]) return;
+  for (NSUInteger n = [entry[@"fileIndex"] unsignedIntegerValue] + 1; n < files.count; n++) {
+    NSMutableDictionary *part = files[n];
+    if (part[@"queuedTask"] || part[@"queuedArrived"]) continue;
+    NSURL *url = [part[@"url"] isKindOfClass:NSString.class] ? [NSURL URLWithString:part[@"url"]] : nil;
+    if (!url || !([url.scheme isEqual:@"https"] || [url.scheme isEqual:@"http"])) continue;
+    NSURL *kept = [self resumeURLFor:identifier part:n];
+    NSData *resume = PorticoDownloadRetargetResume([NSData dataWithContentsOfURL:kept], url, _cellular);
+    [[NSFileManager defaultManager] removeItemAtURL:kept error:nil];
+    NSURLSessionDownloadTask *task = (resume.length ? [[self session] downloadTaskWithResumeData:resume] : nil) ?: [self downloadTaskForURL:url];
+    task.taskDescription = identifier;
+    task.priority = NSURLSessionTaskPriorityLow;
+    if ([part[@"bytes"] isKindOfClass:NSNumber.class]) task.countOfBytesClientExpectsToReceive = [part[@"bytes"] longLongValue];
+    part[@"queuedTask"] = @(task.taskIdentifier);
+    [task resume];
+  }
+}
+// Stops what is on its way for later parts. `keep` saves the bytes received so far for the next
+// time; parts that have already arrived stay. `then` runs on the downloads queue once that is done.
+- (void)stopLaterParts:(NSString *)identifier entry:(NSMutableDictionary *)entry keep:(BOOL)keep then:(dispatch_block_t)then {
+  NSArray<NSMutableDictionary *> *files = entry[@"files"];
+  NSMutableDictionary<NSNumber *, NSNumber *> *stopping = [NSMutableDictionary new];
+  for (NSUInteger n = 0; n < files.count; n++) {
+    NSNumber *task = files[n][@"queuedTask"];
+    if (!task) continue;
+    stopping[task] = @(n);
+    // Forgotten here and now, so nothing it still reports is taken for this download's.
+    [files[n] removeObjectsForKeys:@[@"queuedTask", @"queuedBytes", @"queuedWaiting"]];
+  }
+  if (!stopping.count) { if (then) then(); return; }
+  [[self session] getTasksWithCompletionHandler:^(NSArray *data, NSArray *uploads, NSArray<NSURLSessionDownloadTask *> *downloads) {
+    dispatch_group_t stopped = dispatch_group_create();
+    for (NSURLSessionDownloadTask *task in downloads) {
+      NSNumber *index = stopping[@(task.taskIdentifier)];
+      if (!index || ![task.taskDescription isEqual:identifier]) continue;
+      if (!keep) { [task cancel]; continue; }
+      dispatch_group_enter(stopped);
+      [task cancelByProducingResumeData:^(NSData *bytes) {
+        dispatch_async(self->_queue, ^{
+          NSUInteger n = index.unsignedIntegerValue, current = [entry[@"fileIndex"] unsignedIntegerValue];
+          NSArray<NSDictionary *> *now = entry[@"files"];
+          // Only while the part is still wanted and nothing newer is fetching it.
+          if (bytes.length && self->_entries[identifier] == entry && ![entry[@"state"] isEqual:@"ready"] && n < now.count
+              && [now[n][@"sourceId"] isEqual:files[n][@"sourceId"]] && !now[n][@"queuedTask"] && !now[n][@"queuedArrived"]
+              && (n > current || (n == current && ![entry[@"state"] isEqual:@"downloading"])))
+            [bytes writeToURL:[self resumeURLFor:identifier part:n] options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
+          dispatch_group_leave(stopped);
+        });
+      }];
+    }
+    if (then) dispatch_group_notify(stopped, self->_queue, then);
+  }];
+}
+// The title's parts changed: nothing kept for the old ones belongs to the new.
+- (void)discardLaterParts:(NSString *)identifier entry:(NSMutableDictionary *)entry {
+  [self stopLaterParts:identifier entry:entry keep:NO then:nil];
+  NSArray<NSMutableDictionary *> *files = entry[@"files"];
+  for (NSUInteger n = 0; n < files.count; n++) {
+    [[NSFileManager defaultManager] removeItemAtURL:[self resumeURLFor:identifier part:n] error:nil];
+    if (files[n][@"queuedArrived"]) [[NSFileManager defaultManager] removeItemAtURL:[self queuedURLFor:identifier task:[files[n][@"queuedArrived"] unsignedIntegerValue]] error:nil];
+    [files[n] removeObjectForKey:@"queuedArrived"];
+  }
+}
+// The current part was asked for ahead of its turn: take over its file or its running task.
+- (BOOL)adoptQueuedPart:(NSString *)identifier entry:(NSMutableDictionary *)entry {
+  if (!entry[@"files"]) return NO;
+  NSMutableDictionary *part = [self currentFile:entry];
+  NSNumber *arrived = part[@"queuedArrived"], *task = part[@"queuedTask"], *bytes = part[@"queuedBytes"];
+  NSString *waiting = part[@"queuedWaiting"];
+  [part removeObjectsForKeys:@[@"queuedTask", @"queuedArrived", @"queuedBytes", @"queuedWaiting"]];
+  NSURL *incoming = nil;
+  if (arrived) {
+    incoming = [self incomingURLFor:identifier task:arrived.unsignedIntegerValue];
+    if (![[NSFileManager defaultManager] moveItemAtURL:[self queuedURLFor:identifier task:arrived.unsignedIntegerValue] toURL:incoming error:nil]) return NO;
+  } else if (!task) return NO;
+  [_activeTasks[identifier] cancel];
+  [_activeTasks removeObjectForKey:identifier];
+  entry[@"taskIdentifier"] = arrived ?: task;
+  entry[@"grantUrl"] = part[@"url"];
+  entry[@"cellularAllowed"] = @(_cellular);
+  entry[@"resumed"] = @NO;
+  entry[@"waiting"] = waiting ?: @"";
+  entry[@"partBytes"] = arrived ? part[@"bytes"] : (bytes ?: @0);
+  [self tally:entry];
+  [self queueLaterParts:identifier entry:entry];
+  [self saveManifest]; [self changed:identifier force:YES];
+  if (incoming) [self finish:identifier from:incoming];
+  return YES;
 }
 
 #pragma mark - JavaScript interface
@@ -705,21 +928,46 @@ static NSString *PorticoSafeFileName(NSString *value) {
   }];
 }
 
+static BOOL PorticoSameParts(NSArray<NSDictionary *> *old, NSArray<NSDictionary *> *incoming) {
+  if (old.count != incoming.count) return NO;
+  for (NSUInteger n = 0; n < incoming.count; n++) for (NSString *key in @[@"sourceId", @"bytes", @"sha256", @"fileName"]) if (![old[n][key] isEqual:incoming[n][key]]) return NO;
+  return YES;
+}
+// Whether a request is for exactly what this entry is already fetching.
+static BOOL PorticoSameDownload(NSDictionary *request, NSDictionary *entry) {
+  if (request[@"files"] || entry[@"files"]) return PorticoSameParts(entry[@"files"], request[@"files"]);
+  NSString *wanted = [request[@"sha256"] isKindOfClass:NSString.class] ? [request[@"sha256"] lowercaseString] : @"";
+  if (wanted.length) return [entry[@"sha256"] isKindOfClass:NSString.class] && [[entry[@"sha256"] lowercaseString] isEqual:wanted];
+  return [request[@"sourceId"] isKindOfClass:NSString.class] && [request[@"sourceId"] length] > 0 && [entry[@"sourceId"] isEqual:request[@"sourceId"]] && [entry[@"bytes"] isEqual:request[@"bytes"]];
+}
+
 // On the owner queue, without another dispatch between a generation check and mutation.
 - (void)beginTransfer:(NSDictionary *)request identifier:(NSString *)identifier url:(NSURL *)url resolve:(RCTPromiseResolveBlock)resolve {
   NSMutableDictionary *entry = self->_entries[identifier] ?: [NSMutableDictionary new];
   if ([entry[@"state"] isEqual:@"ready"]) { self->_entries[identifier] = entry; resolve([self published:identifier]); return; }
+  if (_verifying[identifier]) {
+    // All of the file is here and is being checked. Asked to go on with the same one, there is
+    // nothing to fetch: only that the person wants it, and any newer addresses, are taken.
+    if (PorticoSameDownload(request, entry)) {
+      NSArray<NSDictionary *> *asked = request[@"files"]; NSArray<NSMutableDictionary *> *files = entry[@"files"];
+      for (NSUInteger n = 0; n < asked.count; n++) if (asked[n][@"url"]) files[n][@"url"] = asked[n][@"url"];
+      entry[@"state"] = @"downloading"; entry[@"error"] = @""; entry[@"waiting"] = @""; entry[@"intent"] = @"run";
+      [self queueLaterParts:identifier entry:entry];
+      [self saveManifest]; [self changed:identifier force:YES];
+      resolve([self published:identifier]); return;
+    }
+    [_verifying removeObjectForKey:identifier];
+  }
   [self retirePublicationGeneration:identifier];
   NSDictionary *previousFile=[[self currentFile:entry] copy];
   if (request[@"files"]) {
     NSArray *incoming=request[@"files"], *old=entry[@"files"];
-    BOOL same=old.count==incoming.count;
-    for (NSUInteger n=0;same && n<incoming.count;n++) for (NSString *key in @[@"sourceId",@"bytes",@"sha256",@"fileName"]) if (![old[n][key] isEqual:incoming[n][key]]) same=NO;
-    if (!same) { for (NSDictionary *file in old) [[NSFileManager defaultManager] removeItemAtURL:[[self directoryFor:identifier] URLByAppendingPathComponent:PorticoSafeFileName(file[@"fileName"])] error:nil];
+    BOOL same=PorticoSameParts(old,incoming);
+    if (!same) { [self discardLaterParts:identifier entry:entry]; for (NSDictionary *file in old) [[NSFileManager defaultManager] removeItemAtURL:[[self directoryFor:identifier] URLByAppendingPathComponent:PorticoSafeFileName(file[@"fileName"])] error:nil];
       [[NSFileManager defaultManager] removeItemAtURL:[self resumeURLFor:identifier] error:nil]; entry[@"fileIndex"]=@0; }
     NSMutableArray *files=[NSMutableArray new];
     for (NSUInteger n=0;n<incoming.count;n++) { NSMutableDictionary *file=[incoming[n] mutableCopy];
-      if (same) for (NSString *key in @[@"actualSha256",@"file"]) if (old[n][key]) file[key]=old[n][key]; [files addObject:file]; }
+      if (same) for (NSString *key in @[@"actualSha256",@"file",@"queuedTask",@"queuedArrived",@"queuedBytes",@"queuedWaiting"]) if (old[n][key]) file[key]=old[n][key]; [files addObject:file]; }
     entry[@"files"]=files;
     for (NSUInteger n=0;n<[entry[@"fileIndex"] unsignedIntegerValue];n++) {
       NSDictionary *part=files[n]; NSURL *path=[[self directoryFor:identifier] URLByAppendingPathComponent:PorticoSafeFileName(part[@"file"])];
@@ -727,6 +975,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
       if (![size isEqual:part[@"bytes"]]) { entry[@"fileIndex"]=@(n); [[NSFileManager defaultManager] removeItemAtURL:[self resumeURLFor:identifier] error:nil]; break; }
     }
   } else if (entry[@"files"]) {
+    [self discardLaterParts:identifier entry:entry];
     for (NSDictionary *part in entry[@"files"]) [[NSFileManager defaultManager] removeItemAtURL:[[self directoryFor:identifier] URLByAppendingPathComponent:PorticoSafeFileName(part[@"fileName"])] error:nil];
     [entry removeObjectForKey:@"files"]; [entry removeObjectForKey:@"fileIndex"];
     [[NSFileManager defaultManager] removeItemAtURL:[self resumeURLFor:identifier] error:nil];
@@ -743,7 +992,14 @@ static NSString *PorticoSafeFileName(NSString *value) {
   entry[@"state"] = @"downloading"; entry[@"error"] = @""; entry[@"waiting"] = @""; entry[@"intent"] = @"run";
   if (!entry[@"addedAt"]) entry[@"addedAt"] = @((long long)(NSDate.date.timeIntervalSince1970 * 1000));
   self->_entries[identifier] = entry;
+  if ([self adoptQueuedPart:identifier entry:entry]) { resolve([self published:identifier]); return; }
   NSURL *resumeURL = [self resumeURLFor:identifier];
+  if (entry[@"files"]) {
+    // What this part received before its turn, if it was stopped.
+    NSURL *kept = [self resumeURLFor:identifier part:[entry[@"fileIndex"] unsignedIntegerValue]];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:resumeURL.path]) [[NSFileManager defaultManager] moveItemAtURL:kept toURL:resumeURL error:nil];
+    else [[NSFileManager defaultManager] removeItemAtURL:kept error:nil];
+  }
   NSData *resume = [NSData dataWithContentsOfURL:resumeURL];
   NSString *address = url.absoluteString;
   // Resume data carries its original request: address and mobile-data policy. Either change is
@@ -772,14 +1028,14 @@ static NSString *PorticoSafeFileName(NSString *value) {
       resume = nil;
     }
   }
-  if (!resume.length) entry[@"bytesDone"] = @([self bytesBefore:entry]);
+  if (!resume.length) { entry[@"partBytes"] = @0; [self tally:entry]; }
   entry[@"grantUrl"] = address;
   NSURLSessionDownloadTask *task = resume.length ? [[self session] downloadTaskWithResumeData:resume] : nil;
   BOOL resumed = task != nil;
   // Resume data the system will not take (a moved one included) is let go: the transfer begins again.
   if (!task) {
-    if (resume.length) { [[NSFileManager defaultManager] removeItemAtURL:resumeURL error:nil]; entry[@"bytesDone"] = @([self bytesBefore:entry]); [entry removeObjectForKey:@"retargeted"]; }
-    task = [[self session] downloadTaskWithRequest:[self requestFor:url]];
+    if (resume.length) { [[NSFileManager defaultManager] removeItemAtURL:resumeURL error:nil]; entry[@"partBytes"] = @0; [self tally:entry]; [entry removeObjectForKey:@"retargeted"]; }
+    task = [self downloadTaskForURL:url];
     entry[@"cellularAllowed"] = @(self->_cellular);
   }
   entry[@"resumed"] = @(resumed);
@@ -791,6 +1047,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
   task.taskDescription = identifier;
   if ([file[@"bytes"] isKindOfClass:NSNumber.class]) task.countOfBytesClientExpectsToReceive = [file[@"bytes"] longLongValue];
   [task resume];
+  [self queueLaterParts:identifier entry:entry];
   [self saveManifest]; [self changed:identifier force:YES];
   resolve([self published:identifier]);
 }
@@ -824,6 +1081,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
     if (entry && ![entry[@"state"] isEqual:@"ready"]) {
       entry[@"intent"] = @"hold";
       if (!task && ![entry[@"state"] isEqual:@"failed"]) { entry[@"state"] = @"paused"; entry[@"waiting"] = @""; }
+      [self stopLaterParts:identifier entry:entry keep:YES then:nil];
       [self saveManifest]; [self changed:identifier force:YES];
     }
     // The resume data arrives through didCompleteWithError, which records the paused state.
@@ -838,6 +1096,8 @@ static NSString *PorticoSafeFileName(NSString *value) {
   NSNumber *expectedTask = [entry[@"taskIdentifier"] isKindOfClass:NSNumber.class] ? entry[@"taskIdentifier"] : nil;
   NSURLSessionDownloadTask *active = self->_activeTasks[identifier];
   [active cancel];
+  [self stopLaterParts:identifier entry:entry keep:NO then:nil];
+  [self->_verifying removeObjectForKey:identifier];
   [self->_activeTasks removeObjectForKey:identifier];
   [self retirePublicationGeneration:identifier];
   [self->_entries removeObjectForKey:identifier];
@@ -877,6 +1137,8 @@ static NSString *PorticoSafeFileName(NSString *value) {
       if (![self isGeneration:generation currentFor:identifier]) { reject(@"generation_changed", @"This download changed before it could be removed.", nil); return; }
       [task cancel];
       [self->_activeTasks[identifier] cancel];
+      [self stopLaterParts:identifier entry:self->_entries[identifier] keep:NO then:nil];
+      [self->_verifying removeObjectForKey:identifier];
       [self->_activeTasks removeObjectForKey:identifier];
       [self retirePublicationGeneration:identifier];
       [self->_entries removeObjectForKey:identifier];
@@ -1135,6 +1397,12 @@ static BOOL PorticoPublicationStateName(NSString *name) {
       for (NSString *identifier in self->_entries.allKeys) {
         NSMutableDictionary *incarnation = self->_entries[identifier];
         if ([incarnation[@"state"] isEqual:@"ready"] || [incarnation[@"state"] isEqual:@"removed"]) continue;
+        // A later part's request has the rule it was made with. It is stopped and, if the current
+        // part goes on, asked for again under this one, from the bytes it had.
+        [self stopLaterParts:identifier entry:incarnation keep:YES then:^{
+          if (self->_entries[identifier] != incarnation) return;
+          [self queueLaterParts:identifier entry:incarnation]; [self saveManifest];
+        }];
         // Tightening stops existing work promptly. Loosening only restarts a Wi-Fi wait
         // still meant to run, never a person's hold or an unrelated network failure.
         if (self->_cellular && (![incarnation[@"waiting"] isEqual:@"wifi"] || [incarnation[@"intent"] isEqual:@"hold"])) continue;
@@ -1206,7 +1474,7 @@ static BOOL PorticoPublicationStateName(NSString *name) {
 
 #pragma mark - Offline playback
 
-// OS-07: the file of a finished download, for Portico's own player (PorticoPlaybackController
+// The file of a finished download, for Portico's own player (PorticoPlaybackController
 // accepts a file source only inside this module's root).
 - (void)publicationOpen:(NSString *)handle identifier:(NSString *)identifier owner:(NSString *)owner digest:(NSString *)digest reads:(PorticoPublicationReads *)reads resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
  dispatch_async(_queue,^{
@@ -1442,7 +1710,7 @@ RCT_EXPORT_METHOD(publicationCancel:(NSString *)handle operation:(double)operati
 RCT_EXPORT_METHOD(publicationClose:(NSString *)handle) {[_publicationReads close:handle];}
 
 // One bounded image-only private temp file, staged in chunks so the app never
-// holds the whole image as one string (IM01). The caller sends bytes only; the
+// holds the whole image as one string. The caller sends bytes only; the
 // filename, directory and opaque handle are generated here. A stage that loses
 // its module generation never finishes and is deleted. Calls run in order on
 // the module's queue.
