@@ -1,3 +1,4 @@
+import {parseWebVtt} from '../../../../packages/client-core/src/playback-v1/webvtt.ts';
 import {defaultI18n} from '../../../../packages/i18n/src/index.ts';
 /**
  * The subtitle command and the server's cue document, read strictly (ENGINE-CONTRACT.md §7).
@@ -34,7 +35,7 @@ export const NOTHING: SubtitleDisplay = Object.freeze({text: '', italic: false, 
 
 export const BYTE_LIMIT = 8 * 1024 * 1024;
 const CUE_LIMIT = 20000, TEXT_LIMIT = 4194304, DAY_US = 86400000000, OFFSET_LIMIT_US = 600000000;
-const route = /^\/v1\/media\/subtitles\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}\/[1-9][0-9]*$/;
+const route = /^\/v1\/media\/subtitles\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}\/[1-9][0-9]*(?:\.vtt)?$/;
 
 const positiveInteger = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 9007199254740991 && Math.floor(value) === value;
 
@@ -78,6 +79,8 @@ export const FOREIGN_ADDRESS = defaultI18n.t('playback.engine.foreignSubtitleAdd
  * The track a command names, or why it is refused. The cue document must be this playback
  * session's own: on the media's scheme, host and port, under the grant the media address carries,
  * at exactly the resource and revision the command names, with no credentials, query or fragment.
+ * The server publishes the document as WebVTT, at an address that ends in `.vtt`; the same address
+ * without the ending is the JSON cue document.
  * (This device has no downloads, so a `file:` address is never accepted.)
  */
 export function selectionOf(command: SubtitleCommand, source: string): Selection | {error: string} {
@@ -89,7 +92,7 @@ export function selectionOf(command: SubtitleCommand, source: string): Selection
   const expected = `/v1/media/subtitles/${grant}/${command.resourceId}/${command.resourceRevision}`;
   const own = ['http:', 'https:'].includes(target.protocol) && target.protocol === media.protocol && target.host.toLowerCase() === media.host.toLowerCase() &&
     !target.username && !target.password && !target.search && !target.hash && !command.documentUrl.includes('#') && !command.documentUrl.includes('?') &&
-    media.pathname.startsWith('/v1/media/') && target.pathname === expected && route.test(expected);
+    media.pathname.startsWith('/v1/media/') && (target.pathname === expected || target.pathname === `${expected}.vtt`) && route.test(target.pathname);
   if (!own) return {error: FOREIGN_ADDRESS};
   return {url: command.documentUrl, revision: command.revision, offsetUs: offset, refreshRevision: command.refreshRevision, binding: JSON.stringify(command.binding ?? null), style: captionStyleOf(command.style)};
 }
@@ -102,10 +105,24 @@ const plain = (text: string): boolean => {
 /** A cue time: a canonical decimal string of microseconds, or the same as a whole number. */
 const time = (value: unknown): number | null => (typeof value === 'number' ? (Number.isInteger(value) && value >= 0 && value <= DAY_US ? value : null) : decimalUs(value, DAY_US, false));
 
-/** The cue document. Strict about the envelope, forgiving about cues: one bad cue costs only itself. */
+/**
+ * The cue document as WebVTT, or null when the text is not a WebVTT file. The shared reader drops
+ * the markup and decodes the entities; the cues then pass the same checks as the JSON document's.
+ */
+export function parseWebVttDocument(text: string): CueList | null {
+  if (!/^\uFEFF?WEBVTT(?:[ \t\r\n]|$)/.test(text)) return null;
+  const document = parseWebVtt(text);
+  // Every cue unreadable is a damaged document; no cues at all is a track with nothing to say.
+  return document.cues.length || !document.skippedCues ? cueList(document) : null;
+}
+
+/** The JSON cue document. */
 export function parseCueDocument(text: string): CueList | null {
-  let document: {version?: unknown; timeDomain?: unknown; cues?: unknown};
-  try { document = JSON.parse(text); } catch { return null; }
+  try { return cueList(JSON.parse(text)); } catch { return null; }
+}
+
+/** Strict about the envelope, forgiving about cues: one bad cue costs only itself. */
+function cueList(document: {version?: unknown; timeDomain?: unknown; cues?: unknown} | null): CueList | null {
   if (!document || typeof document !== 'object' || document.version !== 1 || document.timeDomain !== 'source-relative' || !Array.isArray(document.cues) || document.cues.length > CUE_LIMIT) return null;
   const cues: Cue[] = [], ends: number[] = [];
   let previous = -1, held = 0, latest = 0;

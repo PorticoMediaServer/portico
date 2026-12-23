@@ -300,6 +300,23 @@ test('subtitles: the session\'s own cue document is drawn in the profile\'s capt
   assert.equal(subtitleDisplay.current().display.text, '');
 });
 
+test('subtitles: the server\'s WebVTT document is asked for and drawn', async () => {
+  film();
+  const document = base.replace('/v1/media/GRANT/', '/v1/media/subtitles/GRANT/res/3.vtt');
+  let accept = '';
+  server.routes.set(document, ({headers}: {headers: Record<string, string>}) => {
+    accept = headers.Accept ?? headers.accept ?? '';
+    return {status: 200, headers: {'Content-Type': 'text/vtt; charset=utf-8'}, text: 'WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:0\n\n1\n00:00:10.000 --> 00:00:14.000 line:10%\n<i>Hello\nthere</i>\n\n'};
+  });
+  await acquire();
+  await engine.command(command({paused: true, subtitles: {binding: {intentId: 1, sessionId: 'session', generation: 1}, mode: 'track', revision: 1, resourceId: 'res', resourceRevision: 3, refreshRevision: 0, offsetUs: '0', documentUrl: document}}));
+  await until(() => of('subtitleStatus').some(fact => fact.error === ''));
+  assert.match(accept, /text\/vtt/);
+  player().currentTime = 1 + 11;
+  await until(() => subtitleDisplay.current().display.text !== '');
+  assert.deepEqual(subtitleDisplay.current().display, {text: 'Hello\nthere', italic: true, top: true});
+});
+
 test('subtitles: an address that is not the session\'s own is refused', async () => {
   film();
   await acquire();

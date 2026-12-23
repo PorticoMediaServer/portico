@@ -11,7 +11,7 @@ import {trace} from '../debug';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
 import {utf8Exceeds} from './encoding';
 import {detachXhr, safeAbortXhr} from './xhr';
-import {BYTE_LIMIT, NOTHING, defaultCaptionStyle, displayAt, parseCueDocument, selectionOf, type CaptionStyle, type CueList, type Selection, type SubtitleCommand, type SubtitleDisplay} from './subtitle-cues';
+import {BYTE_LIMIT, NOTHING, defaultCaptionStyle, displayAt, parseCueDocument, parseWebVttDocument, selectionOf, type CaptionStyle, type CueList, type Selection, type SubtitleCommand, type SubtitleDisplay} from './subtitle-cues';
 
 export type {CaptionStyle, SubtitleCommand, SubtitleDisplay};
 
@@ -124,7 +124,7 @@ function fetchDocument(): void {
   try { requestCredentials(wanted.url, {}, null); } catch { failed(UNAVAILABLE, false); return; }
   fetching.open('GET', wanted.url);
   fetching.withCredentials = false;
-  fetching.setRequestHeader('Accept', 'application/json');
+  fetching.setRequestHeader('Accept', 'text/vtt, application/json');
   fetching.setRequestHeader('Cache-Control', 'no-store');
   // The validator of the document already held, so "still authorised, unchanged" is one header.
   if (etag && cues) fetching.setRequestHeader('If-None-Match', etag);
@@ -158,11 +158,12 @@ function fetchDocument(): void {
     const status = fetching.status;
     if (status === 304 && etag && cues) { request = undefined; detachXhr(fetching); authorizedUntil = Date.now() + AUTHORIZED_MS; report(''); tickSubtitles(positionUs / 1e6); return; }
     if (status >= 500 && status <= 599) { failed(UNREADABLE, true); return; }
-    const json = String(fetching.getResponseHeader('Content-Type') ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
-    if (status !== 200 || !json) { failed(UNAVAILABLE, false); return; }
+    const type = String(fetching.getResponseHeader('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+    const parse = type === 'text/vtt' ? parseWebVttDocument : type === 'application/json' ? parseCueDocument : null;
+    if (status !== 200 || !parse) { failed(UNAVAILABLE, false); return; }
     const body = String(fetching.responseText ?? '');
     if (utf8Exceeds(body, BYTE_LIMIT)) { failed(TOO_LARGE, false); return; }
-    const parsed = parseCueDocument(body);
+    const parsed = parse(body);
     if (!parsed) { failed(INVALID, false); return; }
     request = undefined;
     detachXhr(fetching);
