@@ -74,6 +74,12 @@ const (
 	// long title is indexed in several bounded invocations.
 	copyTimelineIntervals = 1000
 	copyTimelineTimeout   = 20 * time.Second
+	// A file on remote storage with no table of its own is asked about a few lines first.
+	// How long those take says whether the whole title can be had in remoteTimelineTimeout:
+	// a provider that allows four requests a second cannot answer for a film, and waiting
+	// to find that out would only hold up the conversion that plays it instead.
+	remoteTimelineSample  = 10
+	remoteTimelineTimeout = time.Minute
 	// copyWindowSegments bounds how many cut points one producer run is given, so
 	// the argument list stays well inside the Windows command-line limit. A run
 	// that reaches the end of its list stops and the next request continues.
@@ -161,19 +167,30 @@ func probeCopyTimeline(ctx context.Context, probe timelineProbe, packets timelin
 	if lines > HLSMaxSegments {
 		return nil, errCopyTimeline
 	}
-	ctx, cancel := context.WithTimeout(ctx, copyTimelineTimeout)
+	timeout, size := copyTimelineTimeout, copyTimelineIntervals
+	if packets == nil {
+		timeout, size = remoteTimelineTimeout, remoteTimelineSample
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	began := time.Now()
 	start, err := probeFormatStart(ctx, probe)
 	if err != nil {
 		return nil, err
 	}
+	// What any question costs whatever it asks: opening the file and reading its head.
+	opening := time.Since(began)
 	keyframes := make([]float64, lines)
 	ok := make([]bool, lines)
-	for from := 0; from < lines; from += copyTimelineIntervals {
-		to := from + copyTimelineIntervals
-		if to > lines {
-			to = lines
+	began = time.Now()
+	for from, to := 0, 0; from < lines; from = to {
+		if from > 0 && packets == nil {
+			if spent := time.Since(began) - opening; spent/time.Duration(from)*time.Duration(lines) > timeout {
+				return nil, errCopyTimeline
+			}
+			size = copyTimelineIntervals
 		}
+		to = min(from+size, lines)
 		intervals := make([]string, 0, to-from)
 		for k := from; k < to; k++ {
 			intervals = append(intervals, strconv.FormatFloat(float64(k+1)*HLSSegmentSeconds+start, 'f', 6, 64)+"%+#1")

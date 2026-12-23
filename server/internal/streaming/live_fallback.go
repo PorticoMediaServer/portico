@@ -1,25 +1,21 @@
 package streaming
 
 import (
-	"errors"
-
 	"github.com/PorticoMediaServer/portico/server/internal/decoder"
 	"github.com/PorticoMediaServer/portico/server/internal/mediafacts"
 )
 
 func classifyLiveConverterError(err error, diagnostic string) string {
-	if refused := (*notStarted)(nil); errors.As(err, &refused) {
-		return FailureNotStarted
-	}
-	return classifyConverterFailure(diagnostic)
+	return runFailureCode(err, diagnostic, nil)
 }
 
 func canDowngradeLiveCopy(err error, diagnostic string, cfg DeliveryConfiguration) bool {
 	if err == nil || !cfg.VideoConversionAllowed(true) {
 		return false
 	}
-	code := classifyLiveConverterError(err, diagnostic)
-	return ClassifyFailureCode(code).Owner == OwnerDevice
+	// Only the converter refusing what it was asked to repackage says that converting it
+	// may work: a full disk or a converter that cannot start would fail the same way again.
+	return classifyLiveConverterError(err, diagnostic) == FailureConverter
 }
 
 // safeLiveConversionPlan downgrades a failed live copy-remux plan to safe software

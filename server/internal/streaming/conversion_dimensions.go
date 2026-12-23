@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/PorticoMediaServer/portico/server/internal/qualityladder"
 )
 
 func convertedDimensions(p DeliveryPlan) (int, int) {
@@ -85,10 +87,17 @@ func displayConversionBox(display ClientDisplay, video *SourceVideo) (maxWidth, 
 // conversionBox is the most a conversion to one of a device's codecs may be: the codec's own
 // limits at this bit depth, the attached display's orientation-matched dimensions when
 // reported, and the quality target's box (its height and the width that height names). A
-// conversion makes the source fitted into it (convertedDimensions).
+// conversion makes the source fitted into it (convertedDimensions). The
+// quality's box is written for a picture on its side: an upright one gets it turned upright.
 func conversionBox(codec *ClientVideoCodec, depth int, video *SourceVideo, display ClientDisplay, maxHeight, maxWidth int) (width, height int) {
 	dispW, dispH := displayConversionBox(display, video)
 	sourceW, sourceH := effectiveSourceDimensions(video)
+	if sourceH > sourceW && maxHeight > 0 {
+		if maxWidth <= 0 {
+			maxWidth = qualityladder.BoxWidth(maxHeight)
+		}
+		maxWidth, maxHeight = min(maxWidth, maxHeight), max(maxWidth, maxHeight)
+	}
 	width = narrowCeiling(maxWidth, dispW)
 	height = maxHeight
 	if dispH > 0 && (height == 0 || dispH < height) && sourceH > dispH {

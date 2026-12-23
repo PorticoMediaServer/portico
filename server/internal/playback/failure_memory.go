@@ -39,6 +39,13 @@ func isNonRouteStartError(err error) bool {
 	return IsNonDeviceFailure(err)
 }
 
+// worthRerouting says a start failed for a reason that is not the device's and that another
+// way of playing may avoid.
+func worthRerouting(err error) bool {
+	var problem *ProblemError
+	return errors.As(err, &problem) && problem.Reroute
+}
+
 func endCodeMessage(err error) (code, msg string) {
 	if prob, ok := ProblemOf(err); ok {
 		return prob.APICode, prob.Message
@@ -198,7 +205,7 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 	case ctx.Err() != nil:
 		return Session{}, false, ctx.Err()
 	}
-	if !isNonRouteStartError(err) {
+	if !isNonRouteStartError(err) || worthRerouting(err) {
 		out, okReady, replanErr := s.replanPreReady(ctx, sess, beforeGen, err)
 		if replanErr == nil {
 			return out, okReady, nil
@@ -247,7 +254,7 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 			return snap, false, nil
 		}
 		// If the replanned stream itself failed pre-ready, record its strategy so the next start skips it.
-		if !movedGeneration && !alreadyEnded && startErr == nil {
+		if !movedGeneration && !alreadyEnded && startErr == nil && !worthRerouting(readyErr) {
 			rev := s.currentDocRevision(ctx, caller.Viewer.UserID, snap.Device.PublicID, docRevision)
 			rec, _ := failureRecordFor(snap, version, rev, Failure{Code: FailureConversion}, s.now())
 			_ = s.db.RecordRouteFailure(ctx, snap.Device.ID, snap.fileID, rec)
@@ -270,7 +277,11 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 	now := s.now()
 	activeRevision := s.currentDocRevision(ctx, caller.Viewer.UserID, before.Device.PublicID, docRevision)
 	rec, _ := failureRecordFor(before, version, activeRevision, Failure{Code: FailureConversion}, now)
-	if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, rec); err != nil {
+	serverFault := worthRerouting(readyErr)
+	if serverFault {
+		// The server's own trouble: this session goes another way, the device is not blamed.
+		sessionTransient = append(sessionTransient, rec)
+	} else if err := s.db.RecordRouteFailure(ctx, before.Device.ID, before.fileID, rec); err != nil {
 		sess.op.Unlock()
 		return Session{}, false, readyErr
 	}
@@ -293,6 +304,10 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 	}
 	if err != nil {
 		sess.op.Unlock()
+		if serverFault {
+			// With no other way to play it, what went wrong is still the server's trouble.
+			err = readyErr
+		}
 		return Session{}, false, err
 	}
 	if r.plan.Key == before.Plan.Key && r.version.PublicID == version.PublicID {
@@ -310,19 +325,23 @@ func (s *Service) replanPreReady(ctx context.Context, sess *session, beforeGen i
 	ended := sess.State == StateEnded
 	if !ended {
 		sess.version, sess.VersionID, sess.fileID = r.version, r.version.PublicID, r.version.FileID
-		sess.Choice, sess.Plan, sess.Stream, sess.awayKbps = r.choice, r.plan, stream, r.awayKbps
+		sess.Choice, sess.Plan, sess.awayKbps = r.choice, r.plan, r.awayKbps
+		s.setStreamLocked(sess, stream)
 		sess.Generation++
 		sess.StartPositionMs = position
 		sess.generationAt = now
 		sess.generationBytes = 0
 		sess.docRevision = r.docRevision
+		sess.transientFailures = sessionTransient
 	}
+	early := sess.takeEarlyFailureLocked()
 	s.mu.Unlock()
 	sess.op.Unlock()
 	if ended {
 		s.Streams().Stop(sess.ID)
 		return Session{}, false, ErrEnded
 	}
+	s.replayEarlyFailure(sess, early)
 	wait, cancel := context.WithTimeout(ctx, readyWait)
 	defer cancel()
 	err = s.Streams().Ready(wait, sess.ID)

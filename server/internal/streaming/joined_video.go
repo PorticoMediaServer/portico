@@ -14,7 +14,7 @@ func (h *HLS) joinedVideoTimeline(ctx context.Context, parts []JoinedPart, roots
 	result := &copyTimeline{Boundaries: []float64{0}}
 	offset := 0.0
 	for _, part := range parts {
-		key := timelineKey{part.Path, part.Size, part.Modified.UnixNano()}
+		key := timelineKey{source: part.Path, size: part.Size, modified: part.Modified.UnixNano()}
 		h.mu.Lock()
 		timeline := h.fileTimelines[key]
 		h.mu.Unlock()
@@ -52,14 +52,14 @@ func (h *HLS) partTimeline(ctx context.Context, part JoinedPart, roots func() []
 		}
 		defer input.Close()
 		defer window.Close()
-		return probeCopyTimeline(ctx, func(ctx context.Context, args ...string) ([]byte, error) { return window.Probe(ctx, args) }, nil, duration)
+		return h.indexTimeline(ctx, input, window, duration)
 	}
 	input, err := converterInput(ctx, libraryFile{path: part.Path, size: part.Size, modified: part.Modified, roots: roots})
 	if err != nil {
 		return nil, err
 	}
 	defer input.Close()
-	return probeCopyTimeline(ctx, localTimelineProbe(h.ffprobe, input), localPacketTimelineProbe(h.ffprobe, input), duration)
+	return h.indexTimeline(ctx, input, nil, duration)
 }
 
 // A copied picture's cut can precede its nominal six-second slot. Open the

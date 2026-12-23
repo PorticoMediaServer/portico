@@ -311,7 +311,10 @@ func (s *Streams) Start(ctx context.Context, r StartRequest) (Stream, error) {
 		return Stream{}, err
 	}
 	if old != nil {
-		s.stop(old)
+		// The old stream's address is already dead. Waiting here for its converter to end and
+		// its folder to go would hold up the new one's answer, and with it the moment the
+		// session learns which stream it plays.
+		supervise.Go("streaming.stop-superseded", func() { s.stop(old) })
 	}
 	return st.public(), nil
 }
@@ -572,6 +575,11 @@ func (s *Streams) stop(st *stream) {
 	// stream is forgotten and its folder is left to sweepOrphanDirectories,
 	// which the maintenance loop runs every thirty seconds and which removes any
 	// folder, on disk or in memory, that no stream owns once it is two minutes old.
+	defer func() {
+		h.mu.Lock()
+		delete(s.genByID, st.id)
+		h.mu.Unlock()
+	}()
 	for attempt := 0; attempt < 50; attempt++ {
 		if err := h.remove(st.id); !errors.Is(err, ErrSegmentPreparing) {
 			return
@@ -580,7 +588,6 @@ func (s *Streams) stop(st *stream) {
 	}
 	h.mu.Lock()
 	delete(h.streams, st.id)
-	delete(s.genByID, st.id)
 	h.mu.Unlock()
 }
 

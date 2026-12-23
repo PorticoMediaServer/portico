@@ -556,13 +556,21 @@ func TestPeakRateClosesOriginalAndCopiedVideo(t *testing.T) {
 	if p.Strategy != DeliveryVideoConversion {
 		t.Fatal(p.Strategy)
 	}
-	// Hardware decoder peak ceilings still enforce Video.MaxBitRate.
+	// A decoder's limit is held the same way: short peaks over it play from the buffer, and
+	// an average over it does not.
 	s.BitRate = 8_000_000
-	s.Video.MaxBitRate = 60_000_000
+	s.Video.BitRate, s.Video.MaxBitRate = 8_000_000, 60_000_000
 	client := chromeProfile()
 	client.Video[0].MaxBitrateBPS = 20_000_000
-	p = decide(t, s, client, nil)
-	if p.Strategy != DeliveryVideoConversion {
+	if p = decide(t, s, client, nil); p.Strategy != DeliveryOriginal {
+		t.Fatalf("a short peak closed the original: %s", p.Strategy)
+	}
+	s.Video.BitRate = 21_000_000
+	if p = decide(t, s, client, nil); p.Strategy != DeliveryOriginal {
+		t.Fatalf("an average a hair over the limit closed the original: %s", p.Strategy)
+	}
+	s.Video.BitRate = 30_000_000
+	if p = decide(t, s, client, nil); p.Strategy != DeliveryVideoConversion {
 		t.Fatal(p.Strategy)
 	}
 }

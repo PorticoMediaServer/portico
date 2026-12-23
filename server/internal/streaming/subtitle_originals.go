@@ -180,12 +180,12 @@ func (s *Streams) extractSubtitleOriginal(ctx context.Context, st *stream, track
 
 // subtitleExtractionTimeout scales the extraction budget with source size so
 // multi-GB 4K Blu-ray remuxes can complete full-container subtitle demuxing
-// instead of timing out at a fixed 2-minute ceiling.
+// instead of timing out at a fixed ceiling.
 func subtitleExtractionTimeout(st *stream) time.Duration {
 	const (
 		baseTimeout  = 2 * time.Minute
-		maxTimeout   = 15 * time.Minute
-		bytesPerStep = 4 << 30 // +1 minute per 4 GiB
+		maxTimeout   = time.Hour
+		bytesPerStep = 2 << 30 // +1 minute per 2 GiB, a disk that reads about 35 MB a second
 	)
 	var size int64
 	if st != nil {

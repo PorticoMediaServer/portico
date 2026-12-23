@@ -840,7 +840,7 @@ func (h *HLS) retireIncompleteOutput(id string) {
 // Healthy/unreadable capacity facts do not make that RAM write safe to retry.
 func (h *HLS) outputSetupFailed(ctx context.Context, id string) {
 	if !h.retryMemoryOutput(id) {
-		h.failed(ctx, id)
+		h.fail(ctx, id, FailureOutputFolder, "")
 	}
 }
 

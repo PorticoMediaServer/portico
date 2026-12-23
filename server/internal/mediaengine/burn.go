@@ -3,6 +3,10 @@ package mediaengine
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server/internal/db"
@@ -73,6 +77,9 @@ func burning(r playback.PlanRequest, facts mediafacts.Facts) (*burnTrack, error)
 	return nil, nil
 }
 
+// burnLoads numbers the loaders, for telling one stream's readings from another's.
+var burnLoads atomic.Int64
+
 // burnLoader reads a plan's burned subtitle when the converter first needs it.
 func (e *Engine) burnLoader(p *planned, source streaming.Source) func(context.Context) (*streaming.BurnSubtitle, error) {
 	b := p.burn
@@ -83,6 +90,14 @@ func (e *Engine) burnLoader(p *planned, source streaming.Source) func(context.Co
 	if source == nil {
 		source = e.place("").streams.LibrarySource(p.place.Path, p.place.Size, time.Unix(0, p.place.ModifiedNS))
 	}
+	size := p.request.File.Size
+	if size <= 0 {
+		size = p.place.Size
+	}
+	pointer := strings.EqualFold(filepath.Ext(p.path), ".strm")
+	// Where nothing says which content a pointer's address holds, what is read of it is this
+	// stream's alone.
+	alone := "stream " + strconv.FormatInt(burnLoads.Add(1), 10)
 	return func(ctx context.Context) (*streaming.BurnSubtitle, error) {
 		out := &streaming.BurnSubtitle{Format: b.format, OffsetUS: b.nudgeMs * 1000}
 		var err error
@@ -90,12 +105,17 @@ func (e *Engine) burnLoader(p *planned, source streaming.Source) func(context.Co
 			if b.picture && p.disc == nil {
 				key := burnExtractKey{
 					fileID:     p.strmFileID,
-					size:       p.place.Size,
+					size:       size,
 					modifiedNS: p.place.ModifiedNS,
 					trackIndex: b.index,
 				}
 				if key.fileID == 0 {
 					key.path = p.place.Path
+				}
+				if pointer {
+					if key.version = streaming.SourceVersion(ctx, source); key.version == "" {
+						key.version = alone
+					}
 				}
 				streams := e.place("").streams
 				out.Data, err = e.burnCache.getOrExtract(ctx, e.ctx, key, func(jobCtx context.Context) ([]byte, error) {
@@ -103,14 +123,13 @@ func (e *Engine) burnLoader(p *planned, source streaming.Source) func(context.Co
 				})
 				return out, err
 			}
-			// Taking a track out of a large film reads all of it once. Ten minutes covers a
-			// slow disk; the stream stopping ends it sooner.
-			ctx, cancel := context.WithTimeout(ctx, burnExtractTimeout)
+			// The stream stopping ends it sooner.
+			ctx, cancel := context.WithTimeout(ctx, burnExtractTimeout(size))
 			defer cancel()
 			out.Data, err = e.place("").streams.SubtitleTrack(ctx, source, b.index, !b.picture)
 			return out, err
 		}
-		ctx, cancel := context.WithTimeout(ctx, burnExtractTimeout)
+		ctx, cancel := context.WithTimeout(ctx, burnExtractTimeout(subtitles.MaxInputBytes))
 		defer cancel()
 		if b.track.Downloaded != "" {
 			source = downloadedSubtitle{dir: e.subtitleDir, hash: b.track.DownloadedHash}

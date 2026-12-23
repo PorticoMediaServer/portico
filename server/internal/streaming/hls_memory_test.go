@@ -496,7 +496,7 @@ func TestMemoryFullManifestFailureDefersToDisk(t *testing.T) {
 	h := memoryFixture(t)
 	writeMemoryOutput(t, h, "manifest")
 	h.memoryFacts = func(string) (memoryFacts, error) { return memoryFacts{8 << 30, 16 << 30, 0, 512 << 20}, nil }
-	if h.failed(context.Background(), "manifest") || !h.memoryFull["manifest"] {
+	if h.fail(context.Background(), "manifest", FailureOutputFolder, "") || !h.memoryFull["manifest"] {
 		t.Fatal("full tmpfs manifest failure was not deferred")
 	}
 }

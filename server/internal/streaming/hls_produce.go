@@ -66,7 +66,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	dir, e := h.createStreamingOutput(ctx, id, delivery)
 	if e != nil {
 		if !errors.Is(e, ErrSegmentPreparing) && ctx.Err() == nil {
-			h.failed(ctx, id)
+			h.failedWith(ctx, id, FailureOutputFolder, "")
 		}
 		return
 	}
@@ -95,13 +95,13 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	if delivery != nil {
 		if e = h.loadTextRenditions(ctx, id, delivery); e != nil {
 			if ctx.Err() == nil {
-				h.failed(ctx, id)
+				h.failedWith(ctx, id, FailureSubtitleInput, "")
 			}
 			return
 		}
 	}
 	if duration > 0 && !hlsDurationSupported(duration) {
-		h.failedWith(ctx, id, "hls_duration_unsupported", "")
+		h.failedWith(ctx, id, FailureDurationUnsupported, "")
 		return
 	}
 	grid := hlsSegmentCount(duration) > 0
@@ -109,6 +109,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	// hls_copy_timeline.go. A source that cannot be indexed is converted instead,
 	// and the stored plan is changed to say so.
 	var timeline *copyTimeline
+	unindexed := h.sessionTimeline(ctx, id) == nil
 	if grid && delivery != nil && delivery.VideoAction == "copy" {
 		timeline, e = h.copyTimelineFor(ctx, id, input, remoteInput, duration)
 		if e != nil {
@@ -127,6 +128,8 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			}
 			h.mu.Unlock()
 			h.selectOutputBackend(ctx, id, delivery)
+		} else if unindexed {
+			from = h.startOnTimeline(id, owned, from, timeline)
 		}
 	}
 	bookCopy := grid && input.Positioned && len(input.Joined) == 0 && delivery != nil && delivery.VideoAction == "none" && delivery.AudioAction == "copy"
@@ -221,7 +224,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		if ctx.Err() != nil || h.retryMemoryPathError(id, dir, burnErr) {
 			return
 		}
-		h.failedWith(ctx, id, FailureConverter, "subtitle input unavailable")
+		h.failedWith(ctx, id, FailureSubtitleInput, "")
 		return
 	}
 	defer cleanupBurn()
@@ -492,6 +495,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			// Run returns only once that child is gone, so the reservation is taken
 			// in the command builder and released after Run returns.
 			releaseRemote := func() {}
+			var cell decoder.PermitCell
 			said := &tailWriter{limit: 4096}
 			err := remoteInput.Run(processCtx, dir, func(url string) (subtitles.WindowCommand, error) {
 				path = url
@@ -500,7 +504,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 					h.recordStages(ctx, id, plan, stages)
 				}
 				if err == nil && plan != nil && hardwareEncodeStage(stages) {
-					cell := decoder.PermitCell{Identity: decoder.PermitIdentity(h.binary), Backend: decoder.HardwareBackend(plan.HardwareBackend), Device: plan.HardwareDevice}
+					cell = hardwarePermitCell(h.binary, plan)
 					release, reserved := decoder.HardwarePermits().Reserve(cell)
 					if !reserved {
 						return subtitles.WindowCommand{}, errHardwarePermitUnavailable
@@ -518,11 +522,12 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 					}}, err
 			})
 			finished()
-			releaseRemote()
+			defer releaseRemote()
 			if err == nil {
 				return nil, sanitizeConverterOutput(said.String(), path, h.root, h.memoryRoot)
 			}
-			return err, windowConverterDiagnostic(err, path, h.root, h.memoryRoot)
+			why := windowConverterDiagnostic(err, path, h.root, h.memoryRoot)
+			return hardwareRunError(cell, err, why), why
 		}
 
 		args, stages, err := build(plan)
@@ -556,11 +561,12 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		// this adapter cannot give right now returns to the existing fallback: the
 		// same path a refused hardware encoder already takes.
 		releasePermit := func() {}
+		var cell decoder.PermitCell
 		// Only a hardware ENCODE takes a session slot: a hardware decoder, tone
 		// mapper or filter does not open an encoder session, and counting it would
 		// refuse conversions the card can run.
 		if plan != nil && hardwareEncodeStage(stages) {
-			cell := decoder.PermitCell{Identity: decoder.PermitIdentity(h.binary), Backend: decoder.HardwareBackend(plan.HardwareBackend), Device: plan.HardwareDevice}
+			cell = hardwarePermitCell(h.binary, plan)
 			var reserved bool
 			releasePermit, reserved = decoder.HardwarePermits().Reserve(cell)
 			if !reserved {
@@ -570,7 +576,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		defer releasePermit()
 		if input.Validate != nil {
 			if err := validateOwnedInput(processCtx, input.Validate); err != nil {
-				return err, ""
+				return asSourceFault(err), ""
 			}
 		}
 		job := mediaexec.Job{
@@ -585,7 +591,8 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			Hardware:   conversionJobHardware(plan, stages),
 		}
 		if h.execute != nil {
-			return h.execute(processCtx, job)
+			err, why := h.execute(processCtx, job)
+			return hardwareRunError(cell, err, why), why
 		}
 		cmd, err := mediaexec.CommandContext(processCtx, job)
 		if err != nil {
@@ -636,9 +643,10 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		h.mu.Unlock()
 		finished()
 		if err == nil && input.Validate != nil {
-			err = validateOwnedInput(processCtx, input.Validate)
+			err = asSourceFault(validateOwnedInput(processCtx, input.Validate))
 		}
-		return err, sanitizeConverterOutput(tail.String(), input.Argument, h.root, h.memoryRoot)
+		why := sanitizeConverterOutput(tail.String(), input.Argument, h.root, h.memoryRoot)
+		return hardwareRunError(cell, err, why), why
 	}
 	e, diagnostic := run(delivery)
 	stopWatch()
@@ -664,8 +672,8 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	// wedged, a session limit on a consumer GPU. The viewer is not told about
 	// any of that. The same window is run again in software, and the stored plan
 	// is changed so later windows do not repeat the failure.
-	// A quota refusal is not a failing encoder: the adapter is healthy and busy.
-	// The window still runs in software, but nothing here may record a device
+	// A quota refusal, from the permits or from the driver itself, is not a failing encoder:
+	// the adapter is healthy and busy. The window still runs in software, but nothing here may record a device
 	// failure, trip the adapter's circuit or rewrite the stored plan as if the
 	// hardware had broken.
 	if e != nil && errors.Is(e, errHardwarePermitUnavailable) && !throttled() && ctx.Err() == nil && delivery != nil {
@@ -673,6 +681,11 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		software := *delivery
 		software.HardwareBackend, software.HardwareNative, software.HardwareDevice = string(decoder.BackendSoftware), false, ""
 		delivery = &software
+		if staging != "" {
+			_ = os.RemoveAll(staging)
+			_ = os.MkdirAll(staging, 0700)
+		}
+		fragmentClock = &convertedFragmentClock{until: fragmentClock.until}
 		watchCtx, stopWatch = context.WithCancel(processCtx)
 		watchDone = make(chan struct{})
 		if grid {
@@ -690,13 +703,13 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	}
 	// Neither of these says anything about the hardware encoder: a converter stopped here
 	// for going silent (its source stopped sending), and one stopped from outside (the
-	// kernel when memory ran out, somebody's kill). They are not retried in software, the
-	// stream keeps its hardware plan, and nothing is counted against the device. Only an
-	// error of the encoder's own, or a crash, is.
+	// kernel when memory ran out, somebody's kill). Nor does one that lost its source. They
+	// are not retried in software, the stream keeps its hardware plan, and nothing is counted
+	// against the device. Only an error of the encoder's own, or a crash, is.
 	innocent := func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		return h.windows[id] == owned && owned.stalled || converterStoppedOutside(e)
+		return h.windows[id] == owned && owned.stalled || converterStoppedOutside(e) || isSourceFault(e) || sourceLost(remoteInput)
 	}
 	if e != nil && !throttled() && ctx.Err() == nil && !innocent() && delivery != nil && delivery.VideoAction == "convert" && delivery.HardwareBackend != "" &&
 		delivery.HardwareBackend != string(decoder.BackendSoftware) {
@@ -756,7 +769,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	h.mu.Lock()
 	stalled := h.windows[id] == owned && owned.stalled
 	h.mu.Unlock()
-	if e != nil && !throttled() && ctx.Err() == nil && (stalled || converterKilled(e)) {
+	if e != nil && !throttled() && ctx.Err() == nil && (stalled || converterKilled(e) || sourceLost(remoteInput)) {
 		// Stopped from outside (most often by the kernel when memory ran out),
 		// crashed, or stopped here for going silent. None of that says the film
 		// cannot be converted, so the stream is not failed: this window ends and
@@ -767,14 +780,15 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			log.Printf("Conversion %s: the converter stopped; it starts again on the next request", id)
 			return
 		}
-		h.failedWith(ctx, id, FailureConverterStopped, diagnostic)
+		code := FailureConverterStopped
+		if sourceLost(remoteInput) {
+			code = FailureSourceUnreadable
+		}
+		h.failedWith(ctx, id, code, diagnostic)
 		return
 	}
 	if e != nil && !throttled() && ctx.Err() == nil {
-		code := classifyConverterFailure(diagnostic)
-		if refused := (*notStarted)(nil); errors.As(e, &refused) {
-			code = FailureNotStarted
-		}
+		code := runFailureCode(e, diagnostic, remoteInput)
 		if code == FailureConverter && grid && isNearEOFSlot(duration, from, timeline) && highestProducedSegment(dir, from) < from && strings.TrimSpace(diagnostic) == "" {
 			if h.finishNearEOFEmptyRun(id, dir, owned, delivery, timeline, from) {
 				return
@@ -786,7 +800,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	if input.Validate != nil {
 		if err := validateOwnedInput(ctx, input.Validate); err != nil {
 			if ctx.Err() == nil {
-				h.failedWith(ctx, id, FailureConverter, "")
+				h.failedWith(ctx, id, FailureSourceUnreadable, "")
 			}
 			return
 		}
@@ -916,24 +930,11 @@ func (h *HLS) isCurrentWindow(id string, owned *hlsWindow) bool {
 	return h.windows[id] == owned
 }
 
-// recordStages keeps what the conversion graph actually did, so the owner's
-// playback details can say where each operation ran without working it out again.
-func (h *HLS) recordStages(ctx context.Context, id string, plan *DeliveryPlan, stages []decoder.HardwareStage) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if s := h.streams[id]; s != nil {
-		s.stages = append([]decoder.HardwareStage{}, stages...)
-	}
-}
-
-// failed fails the stream's conversion, and reports whether it did. A window
+// fail fails the stream's conversion, and reports whether it did. A window
 // that was moved, spilled or cancelled fails nothing: its error is its own
 // cancellation, and the stream it belonged to carries on with another window.
-func (h *HLS) failed(ctx context.Context, id string) bool {
-	return h.fail(ctx, id, FailureConverter, "")
-}
-
-// fail is failed with the reason. The reason is kept for the owner's playback details and
+//
+// The reason is kept for the owner's playback details and
 // written to the server log, which is the only history of failed conversions there is: a
 // stream never fails without one line there saying why, with the program and the folder.
 func (h *HLS) fail(ctx context.Context, id, code, diagnostic string) bool {
@@ -971,18 +972,4 @@ func (h *HLS) fail(ctx context.Context, id, code, diagnostic string) bool {
 		supervise.Go("streaming.failed", func() { hook(failed) })
 	}
 	return true
-}
-
-// gridSlotName names a converted stream's slots on the fixed grid.
-func gridSlotName(plan *DeliveryPlan) func(int) string {
-	if plan != nil && plan.OutputContainer == "fmp4_hls" {
-		return func(i int) string { return strings.TrimSuffix(hlsSegmentFile(i), ".ts") + ".m4s" }
-	}
-	return hlsSegmentFile
-}
-
-// softwareVideoEncode says a plan's picture is encoded by the processor: the encodes that share
-// the machine's threads (decoder.ReservePlaybackEncode).
-func softwareVideoEncode(plan *DeliveryPlan) bool {
-	return plan != nil && plan.VideoAction == "convert" && (plan.HardwareBackend == "" || plan.HardwareBackend == string(decoder.BackendSoftware))
 }

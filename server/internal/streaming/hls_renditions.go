@@ -39,7 +39,11 @@ type AudioRenditionPlan struct {
 	Commentary    bool   `json:"commentary,omitempty"`
 }
 
-func planAudioRenditions(p DeliveryPlan, source DeliverySource, client ClientProfile, target QualityTarget, convert bool) []AudioRenditionPlan {
+// planAudioRenditions plans every track a stream offers. The default one is the sound the
+// plan already decided on: it is what the viewer hears, so it is never decided a second time.
+// The others keep to the same failures (failed) and to the outputs those leave (outputs).
+func planAudioRenditions(p DeliveryPlan, source DeliverySource, client ClientProfile, target QualityTarget, convert bool,
+	failed FailureConstraints, outputs ConversionOutputs) []AudioRenditionPlan {
 	// Keep fMP4/CMAF picture and sound in separate streams, even for
 	// one audio track. MPEG-TS keeps its single track muxed with the picture.
 	if p.Mode != "hls" || p.VideoAction == "none" || len(source.Audio) == 0 || (len(source.Audio) == 1 && p.OutputContainer != "fmp4_hls") {
@@ -94,11 +98,15 @@ func planAudioRenditions(p DeliveryPlan, source DeliverySource, client ClientPro
 		if kind == TransportHLSFMP4 {
 			r.Packaging = "fmp4_hls"
 		}
-		if len(audioRejections(&a, client, *transport)) > 0 || !serverCopyAudio(kind, a.Codec) || bitrateOver(a.BitRate, target.MaxAudioBitrateBPS) {
+		if r.Default && p.AudioAction == "convert" {
+			r.Action, r.Codec, r.Channels, r.BitrateBPS, r.SampleRate = "convert", p.OutputAudioCodec, p.AudioChannels, p.AudioBitrateBPS, p.AudioSampleRate
+			r.Downmix = p.Downmix
+		} else if failed.audioCopyForbidden(&a) || len(audioRejections(&a, client, *transport)) > 0 || !serverCopyAudio(kind, a.Codec) ||
+			bitrateOver(a.BitRate, target.MaxAudioBitrateBPS) {
 			if !convert {
 				continue
 			}
-			t := audioOutputFor(&a, client, target, transport, currentConversionOutputs())
+			t := audioOutputFor(&a, client, target, transport, outputs)
 			if t.NoRate {
 				continue
 			}

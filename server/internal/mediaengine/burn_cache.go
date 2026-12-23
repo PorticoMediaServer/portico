@@ -13,7 +13,17 @@ const (
 	burnExtractMaxParallel = 2
 )
 
-var burnExtractTimeout = 10 * time.Minute
+// burnExtractTimeout is how long taking a track out of a file may take. All of the file is
+// read once, since a track is spread through it, so a larger file is given longer: a disk or
+// a provider that sends about 35 MB a second finishes in time. What was read is kept, so a
+// viewer who gave up on the first try finds it ready.
+func burnExtractTimeout(size int64) time.Duration {
+	const longest = time.Hour
+	if size <= 0 {
+		return longest
+	}
+	return min(10*time.Minute+time.Duration(size>>31)*time.Minute, longest)
+}
 
 // burnExtractKey uniquely identifies an embedded picture subtitle track inside one file revision.
 type burnExtractKey struct {
@@ -22,6 +32,9 @@ type burnExtractKey struct {
 	modifiedNS int64
 	trackIndex int
 	path       string // populated only when fileID == 0
+	// version is set for an address outside the library, whose content can change while
+	// everything the library knows of it stays the same.
+	version string
 }
 
 type burnExtractEntry struct {
@@ -95,18 +108,19 @@ func (c *burnExtractCache) runJob(
 	job *burnExtractJob,
 	extract func(context.Context) ([]byte, error),
 ) {
-	jobCtx, cancel := context.WithTimeout(parentCtx, burnExtractTimeout)
-	defer cancel()
 	var (
 		data []byte
 		err  error
 	)
 	select {
 	case c.sem <- struct{}{}:
-		defer func() { <-c.sem }()
+		// Its own time starts here: waiting for the readings ahead of it costs it nothing.
+		jobCtx, cancel := context.WithTimeout(parentCtx, burnExtractTimeout(key.size))
 		data, err = extract(jobCtx)
-	case <-jobCtx.Done():
-		err = jobCtx.Err()
+		cancel()
+		<-c.sem
+	case <-parentCtx.Done():
+		err = parentCtx.Err()
 	}
 
 	c.mu.Lock()

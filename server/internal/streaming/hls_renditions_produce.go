@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,6 +101,13 @@ func (h *HLS) startRenditionWindow(ctx context.Context, id string, r AudioRendit
 			return nil
 		}
 		if w.coversDemand(from) {
+			if w.paused && w.cmd != nil {
+				cmd := w.cmd
+				w.paused = false
+				h.mu.Unlock()
+				resumeProcess(cmd)
+				h.mu.Lock()
+			}
 			return nil
 		}
 		if w.relocating {
@@ -193,7 +201,7 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 		return
 	}
 	if err != nil {
-		failed(FailureOutOfSpace)
+		failed(FailureOutputFolder)
 		return
 	}
 	input, remoteInput, err := h.openWindowInput(ctx, id, plan, float64(from*HLSSegmentSeconds))
@@ -216,7 +224,7 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 		var at int64
 		readerOptions, readerURL, at, err = input.InputAt(ctx, int64(from*HLSSegmentSeconds*1000))
 		if err != nil {
-			failed(FailureConverter)
+			failed(FailureSourceUnreadable)
 			return
 		}
 		residual = int64(from*HLSSegmentSeconds*1000) - at
@@ -260,7 +268,7 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 		outputDir = filepath.Join(dir, fmt.Sprintf("audio-window-%d-%d", r.Ordinal, from))
 		_ = os.RemoveAll(outputDir)
 		if err := os.MkdirAll(outputDir, 0700); err != nil {
-			failed(FailureOutOfSpace)
+			failed(outputFailureCode(err))
 			return
 		}
 		defer os.RemoveAll(outputDir)
@@ -274,6 +282,9 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 		}
 		args = append(args, outputArgs...)
 		args = append(args, "-strict", "-2")
+		if r.Action == "copy" {
+			args = append(args, decoder.FragmentedAudioCopyArgs(r.Codec)...)
+		}
 	}
 	args = append(
 		args,
@@ -315,6 +326,8 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 		tick := time.NewTicker(firstSegmentPoll)
 		defer tick.Stop()
 		starting, startedAt := true, time.Now()
+		// progressed is when the converter last finished a slot, or started.
+		progressed, seen := time.Now(), from-1
 		for {
 			select {
 			case <-run.Done():
@@ -329,7 +342,7 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 				if input.Validate != nil {
 					if err := input.Validate(ownedIO); err != nil {
 						cancel()
-						failed(FailureConverter)
+						failed(FailureSourceUnreadable)
 						return false
 					}
 				}
@@ -343,7 +356,7 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 					for next := produced + 1; next < hlsWrittenSlots(plan.Duration) && segmentReady(filepath.Join(outputDir, renditionSegmentFile(r, next))); next++ {
 						if err := os.Rename(filepath.Join(outputDir, renditionSegmentFile(r, next)), filepath.Join(dir, renditionSegmentFile(r, next))); err != nil {
 							cancel()
-							failed(FailureConverter)
+							failed(outputFailureCode(err))
 							return false
 						}
 						produced = next
@@ -354,13 +367,13 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 					produced, publishErr = promoteConvertedFragments(outputDir, dir, initWindow, from, &r, clock)
 					if publishErr != nil {
 						cancel()
-						failed(FailureConverter)
+						failed(outputFailureCode(publishErr))
 						return false
 					}
 				}
 				if err := carryTail(dir, slotName, plan.Duration, false); err != nil {
 					cancel()
-					failed(FailureConverter)
+					failed(outputFailureCode(err))
 					return false
 				}
 				produced = min(produced, hlsSegmentCount(plan.Duration)-1)
@@ -369,19 +382,42 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 					tick.Reset(250 * time.Millisecond)
 				}
 
+				buffer := h.configuration().ThrottleBufferSeconds
 				h.mu.Lock()
 				if produced > w.produced {
 					w.produced = produced
 					h.signalLocked(h.streams[id])
 				}
-				served := max(w.served, w.start-1)
-				h.mu.Unlock()
-				limit := max(12, h.configuration().ThrottleBufferSeconds)
-				ahead := (produced - served) * HLSSegmentSeconds
+				defer h.mu.Unlock()
+				limit := max(12, buffer)
+				ahead := (produced - max(w.served, w.start-1)) * HLSSegmentSeconds
+				if w.paused {
+					// Paused on purpose: it is not silent, and it carries on where it was once
+					// half of what is ahead has been listened to.
+					progressed = time.Now()
+					if ahead <= limit/2 {
+						w.paused = false
+						resumeProcess(w.cmd)
+					}
+					return true
+				}
+				if produced > seen {
+					progressed, seen = time.Now(), produced
+				} else if s := h.streams[id]; time.Since(progressed) > allowance(s, seen < from) &&
+					(s == nil || s.speed <= 0 || time.Since(s.speedAt) > 10*time.Second) {
+					w.stalled = true
+					cancel()
+					return false
+				}
 				if produced >= from && ahead >= limit {
-					h.mu.Lock()
+					if ctx.Err() != nil || w.retired || w.relocating {
+						return false
+					}
+					if w.cmd != nil && pauseProcess(w.cmd) {
+						w.paused = true
+						return true
+					}
 					w.throttled = true
-					h.mu.Unlock()
 					cancel()
 					return false
 				}
@@ -425,7 +461,7 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 			if err = validateOwnedInput(run, input.Validate); err != nil {
 				cancel()
 				<-watchDone
-				failed(FailureConverter)
+				failed(FailureSourceUnreadable)
 				return
 			}
 		}
@@ -440,14 +476,34 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 			if progress != nil {
 				cmd.Stdout = progress
 			}
-			err = childprocess.Run(run, cmd)
+			launch := childprocess.WithStarted(run, func() {
+				h.mu.Lock()
+				w.cmd = cmd
+				h.mu.Unlock()
+				observe()
+			})
+			// A paused converter cannot act on being asked to stop.
+			stopResume := context.AfterFunc(run, func() {
+				h.mu.Lock()
+				paused := w.paused
+				w.paused = false
+				h.mu.Unlock()
+				if paused {
+					resumeProcess(cmd)
+				}
+			})
+			err = childprocess.Run(launch, cmd)
+			stopResume()
+			h.mu.Lock()
+			w.cmd, w.paused = nil, false
+			h.mu.Unlock()
 		}
 	}
 	cancel()
 	<-watchDone
 	if input.Validate != nil {
 		if err := validateOwnedInput(ctx, input.Validate); err != nil {
-			failed(FailureConverter)
+			failed(FailureSourceUnreadable)
 			return
 		}
 	}
@@ -461,28 +517,31 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 				continue
 			}
 			if err := os.Rename(source, filepath.Join(dir, renditionSegmentFile(r, next))); err != nil {
-				failed(FailureConverter)
+				failed(outputFailureCode(err))
 				return
 			}
 		}
 	}
 	if fragmented {
 		if _, publishErr := promoteConvertedFragments(outputDir, dir, initWindow, from, &r, clock); publishErr != nil {
-			failed(FailureConverter)
+			failed(outputFailureCode(publishErr))
 			return
 		}
 	}
 
 	h.mu.Lock()
-	throttled, relocating, progressed := w.throttled, w.relocating, w.produced >= from
+	throttled, relocating, progressed, stalled := w.throttled, w.relocating, w.produced >= from, w.stalled
 	h.mu.Unlock()
-	if err != nil && !throttled && ctx.Err() == nil {
+	// A converter killed from outside, crashed, gone silent or left without its source says
+	// nothing about the track: the next request starts it again, as it does the picture's.
+	died := err != nil && !throttled && ctx.Err() == nil && (stalled || converterKilled(err) || sourceLost(remoteInput))
+	if err != nil && !throttled && ctx.Err() == nil && !died {
 		count := hlsSegmentCount(plan.Duration)
 		if from > 0 && count > 1 && from >= count-1 && !progressed && strings.TrimSpace(tail.String()) == "" {
 			h.noteRenditionEnd(id, r, dir, from, count)
 			return
 		}
-		failed(classifyConverterFailure(tail.String()))
+		failed(runFailureCode(err, tail.String(), remoteInput))
 	}
 	// What a run did is decided from the run itself, never from what the converter printed
 	// on the way (a damaged frame): it exited cleanly, its remote source (if any) did not
@@ -501,34 +560,43 @@ func (h *HLS) produceRendition(ctx context.Context, id string, r AudioRenditionP
 		reached++
 	}
 	if carryErr := carryTail(dir, slotName, plan.Duration, clean && !cutShort && reached >= count); carryErr != nil && ctx.Err() == nil {
-		failed(FailureConverter)
+		failed(outputFailureCode(carryErr))
 		return
 	}
 	switch {
-	case cutShort && h.renditionCutShort(id, r, progressed) >= converterDeaths:
-		failed(FailureSourceUnreadable)
+	case died || cutShort:
+		if h.renditionMayRestart(id, r, progressed) {
+			log.Printf("Conversion %s: the converter of audio track %d stopped; it starts again on the next request", id, r.Ordinal)
+			return
+		}
+		if sourceLost(remoteInput) {
+			failed(FailureSourceUnreadable)
+		} else {
+			failed(FailureConverterStopped)
+		}
 	case clean && !cutShort && reached == from:
 		h.noteRenditionEnd(id, r, dir, from, count)
 	}
 }
 
-// renditionCutShort counts a track's runs in a row that lost their remote source without a
-// new slot in between, and says how many there have been.
-func (h *HLS) renditionCutShort(id string, r AudioRenditionPlan, progressed bool) int {
+// renditionMayRestart counts a track's runs in a row that ended early without a new slot in
+// between, and says whether another may start: a few times in a row, and within the same
+// budget of restarts the picture has.
+func (h *HLS) renditionMayRestart(id string, r AudioRenditionPlan, progressed bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.streams[id]
 	if s == nil {
-		return 0
+		return false
 	}
-	if s.audioCutShort == nil {
-		s.audioCutShort = map[int]int{}
+	if s.audioDeaths == nil {
+		s.audioDeaths = map[int]int{}
 	}
 	if progressed {
-		s.audioCutShort[r.Ordinal] = 0
+		s.audioDeaths[r.Ordinal] = 0
 	}
-	s.audioCutShort[r.Ordinal]++
-	return s.audioCutShort[r.Ordinal]
+	s.audioDeaths[r.Ordinal]++
+	return s.audioDeaths[r.Ordinal] < converterDeaths && h.restartAllowedLocked(renditionKey(id, r.Ordinal))
 }
 
 // noteRenditionEnd is a converter that ran to its end silently, without being stopped:

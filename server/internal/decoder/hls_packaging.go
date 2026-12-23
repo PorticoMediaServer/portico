@@ -46,6 +46,17 @@ func HLSMuxArgs(fragmented bool, videoCodec, copiedAudioCodec string, dolbyVisio
 	return args
 }
 
+// FragmentedAudioCopyArgs is what copying a codec into fragmented MP4 through the HLS muxer
+// needs besides the copy. AAC in a broadcast carries a header on every packet that MP4 has no
+// place for, and FFmpeg's HLS muxer, unlike its MP4 one, refuses the packet instead of moving
+// the header itself. AAC that has no such headers passes through unchanged.
+func FragmentedAudioCopyArgs(codec string) []string {
+	if codec != "aac" {
+		return nil
+	}
+	return []string{"-bsf:a", "aac_adtstoasc"}
+}
+
 // HLSPackagingArgs selects the container and the per-window init segment. The
 // producer promotes an init only after checking it matches the presentation.
 func HLSPackagingArgs(packaging, initName string) ([]string, string, error) {

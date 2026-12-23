@@ -22,8 +22,12 @@ func (h *HLS) fragmentedFailure(ctx context.Context, id string, plan *DeliveryPl
 	if errors.Is(cause, syscall.ENOSPC) && h.retryMemoryOutput(id) {
 		return
 	}
+	if isSourceFault(cause) {
+		h.failedWith(ctx, id, FailureSourceUnreadable, "")
+		return
+	}
 	if !errors.Is(cause, errMP4InitChanged) || plan == nil {
-		h.failedWith(ctx, id, FailureConverter, "fragmented output could not be published")
+		h.failedWith(ctx, id, outputFailureCode(cause), "converted output could not be published")
 		return
 	}
 	next, e := softwarePlan(plan)

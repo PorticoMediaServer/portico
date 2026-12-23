@@ -122,56 +122,6 @@ func TestPauseAndResumeProcessUnix(t *testing.T) {
 	resumeProcess(cmd)
 }
 
-func TestLiveArgsPreservesUsableSubtitles(t *testing.T) {
-	base := &DeliveryPlan{
-		Profile:          DeliveryProfileLegacy,
-		Mode:             "hls",
-		VideoAction:      "convert",
-		AudioAction:      "convert",
-		OutputVideoCodec: "h264",
-		OutputBitDepth:   8,
-		OutputRange:      "sdr",
-		OutputAudioCodec: "aac",
-		AudioChannels:    2,
-		OutputContainer:  "mpegts_hls",
-	}
-	// No subtitles -> keeps -sn.
-	args, _, err := liveArgs(base, 1, t.TempDir(), 2, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(args, " "), " -sn ") {
-		t.Fatalf("expected -sn when no subtitles are present: %v", args)
-	}
-
-	// MPEG-TS with CEA-608 + DVB subtitle -> preserves both via copy, no -sn.
-	withSubs := *base
-	withSubs.LiveSubtitles = []LiveSubtitleStream{
-		{Index: 2, Codec: "eia_608", Language: "eng"},
-		{Index: 3, Codec: "dvb_subtitle", Language: "fra"},
-	}
-	args, _, err = liveArgs(&withSubs, 1, t.TempDir(), 2, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	joined := strings.Join(args, " ")
-	if strings.Contains(joined, " -sn ") || !strings.Contains(joined, "-map 0:2?") || !strings.Contains(joined, "-c:s:0 copy") || !strings.Contains(joined, "-map 0:3?") {
-		t.Fatalf("expected MPEG-TS live subs to be preserved: %s", joined)
-	}
-
-	// fMP4 with CEA-608 + DVB subtitle -> converts CEA-608 to webvtt, skips DVB.
-	fmp4 := withSubs
-	fmp4.OutputContainer = "fmp4_hls"
-	args, _, err = liveArgs(&fmp4, 1, t.TempDir(), 2, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	joined = strings.Join(args, " ")
-	if strings.Contains(joined, " -sn ") || !strings.Contains(joined, "-map 0:2?") || !strings.Contains(joined, "-c:s:0 webvtt") || strings.Contains(joined, "-map 0:3?") {
-		t.Fatalf("expected fMP4 live subs to convert CEA-608 to webvtt and skip DVB: %s", joined)
-	}
-}
-
 func TestASSFontCapsRaisedForFansubs(t *testing.T) {
 	if maxBurnFonts < 128 || maxBurnFontBytes < 32<<20 {
 		t.Fatalf("expected raised ASS font caps, got maxBurnFonts=%d maxBurnFontBytes=%d", maxBurnFonts, maxBurnFontBytes)

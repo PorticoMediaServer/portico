@@ -484,8 +484,9 @@ func (s *Streams) liveConvert(ctx context.Context, l *liveConversion, run int, f
 	if err != nil {
 		return err, sanitizeConverterOutput(err.Error(), h.root), 0
 	}
+	var cell decoder.PermitCell
 	if hardwareEncodeStage(stages) {
-		cell := decoder.PermitCell{Identity: decoder.PermitIdentity(h.binary), Backend: decoder.HardwareBackend(plan.HardwareBackend), Device: plan.HardwareDevice}
+		cell = hardwarePermitCell(h.binary, plan)
 		release, reserved := decoder.HardwarePermits().Reserve(cell)
 		if !reserved {
 			return errHardwarePermitUnavailable, "", 0
@@ -554,7 +555,7 @@ func (s *Streams) liveConvert(ctx context.Context, l *liveConversion, run int, f
 	stopWatch()
 	<-watchDone
 	made := collect()
-	return err, diagnostic, made
+	return hardwareRunError(cell, err, diagnostic), diagnostic, made
 }
 
 // liveCollector takes up the segments one run has finished, as its own playlist lists them,
@@ -675,61 +676,10 @@ func liveRunSegments(path string) []runSegment {
 	return out
 }
 
-// UsableLiveSubtitleCodec reports whether codec is a broadcast caption or text
-// subtitle stream that live HLS transcoding can preserve or convert.
-func UsableLiveSubtitleCodec(codec string) bool {
-	switch strings.ToLower(strings.TrimSpace(codec)) {
-	case "eia_608", "cea_608", "cea_708", "webvtt", "subrip", "srt", "ass", "ssa", "mov_text", "dvb_teletext", "dvb_subtitle":
-		return true
-	}
-	return false
-}
-
-// liveSubtitleArgs builds mapping and codec arguments for usable live subtitle
-// streams compatible with packaging ("mpegts_hls" or "fmp4_hls"). When no
-// compatible subtitle stream is present, it returns ["-sn"].
-func liveSubtitleArgs(plan *DeliveryPlan, fragmented bool) []string {
-	if plan == nil || plan.VideoAction == "none" || len(plan.LiveSubtitles) == 0 {
-		return []string{"-sn"}
-	}
-	var mapped []string
-	var codecs []string
-	outIdx := 0
-	for _, sub := range plan.LiveSubtitles {
-		codec := strings.ToLower(strings.TrimSpace(sub.Codec))
-		if sub.Index < 0 {
-			continue
-		}
-		targetCodec := ""
-		switch codec {
-		case "webvtt", "subrip", "srt", "ass", "ssa", "mov_text":
-			targetCodec = "webvtt"
-		case "eia_608", "cea_608", "cea_708":
-			if fragmented {
-				targetCodec = "webvtt"
-			} else {
-				targetCodec = "copy"
-			}
-		case "dvb_teletext", "dvb_subtitle":
-			if !fragmented {
-				targetCodec = "copy"
-			}
-		}
-		if targetCodec == "" {
-			continue
-		}
-		mapped = append(mapped, "-map", "0:"+strconv.Itoa(sub.Index)+"?")
-		codecs = append(codecs, "-c:s:"+strconv.Itoa(outIdx), targetCodec)
-		outIdx++
-	}
-	if len(mapped) == 0 {
-		return []string{"-sn"}
-	}
-	return append(mapped, codecs...)
-}
-
 // liveArgs is the converter for one run: the channel's MPEG-TS on descriptor 3, converted or
-// repackaged as the plan says, into HLS segments of the run's own.
+// repackaged as the plan says, into HLS segments of the run's own. Subtitles are always left
+// out: FFmpeg's HLS muxer takes at most one subtitle stream, and only as WebVTT, so one DVB
+// subtitle, teletext page or second text track would stop the channel from playing at all.
 func liveArgs(plan *DeliveryPlan, run int, dir string, threads, listSize int) ([]string, []decoder.HardwareStage, error) {
 	graph, err := plan.conversionGraph(nil, threads)
 	if err != nil {
@@ -748,16 +698,13 @@ func liveArgs(plan *DeliveryPlan, run int, dir string, threads, listSize int) ([
 		audioMap = "0:" + strconv.Itoa(plan.AudioStream)
 	}
 	fragmented := plan.OutputContainer == "fmp4_hls"
-	subArgs := liveSubtitleArgs(plan, fragmented)
 	switch {
 	case plan.VideoAction == "none":
 		args = append(args, "-map", strings.TrimSuffix(audioMap, "?"), "-vn", "-sn", "-dn")
 	case plan.AudioAction == "none":
-		args = append(args, "-map", videoMap, "-an", "-dn")
-		args = append(args, subArgs...)
+		args = append(args, "-map", videoMap, "-an", "-sn", "-dn")
 	default:
-		args = append(args, "-map", videoMap, "-map", audioMap, "-dn")
-		args = append(args, subArgs...)
+		args = append(args, "-map", videoMap, "-map", audioMap, "-sn", "-dn")
 	}
 	args = append(args, graph.Video...)
 	args = append(args, graph.Audio...)
@@ -774,6 +721,9 @@ func liveArgs(plan *DeliveryPlan, run int, dir string, threads, listSize int) ([
 		copiedAudio = plan.OutputAudioCodec
 	}
 	args = append(args, decoder.HLSMuxArgs(fragmented, videoCodec, copiedAudio, 0)...)
+	if fragmented {
+		args = append(args, decoder.FragmentedAudioCopyArgs(copiedAudio)...)
+	}
 	args = append(args, "-max_muxing_queue_size", "1024")
 	name := strconv.Itoa(run)
 	packagingArgs, ext, err := decoder.HLSPackagingArgs(packaging, "init-"+name+".mp4")

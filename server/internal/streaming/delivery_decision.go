@@ -250,11 +250,17 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 	if c.MaxFrameRate > 0 && v.FrameRate > c.MaxFrameRate+0.01 {
 		out = append(out, RouteRejection{RejectFrameRate, fmt.Sprintf("%.3f", v.FrameRate)})
 	}
-	videoRate := max(v.BitRate, v.MaxBitRate)
-	if videoRate == 0 && v.sourceBitRate > 0 {
+	// A device's limit is held against the average rate with the same tolerance as a quality
+	// limit (bitrateOver): a film with short peaks over it plays from the player's buffer. The
+	// file's own rate stands in for an average nobody measured, and a peak only for neither.
+	videoRate := v.BitRate
+	if videoRate == 0 {
 		videoRate = v.sourceBitRate
 	}
-	if c.MaxBitrateBPS > 0 && videoRate > int64(c.MaxBitrateBPS) {
+	if videoRate == 0 {
+		videoRate = v.MaxBitRate
+	}
+	if bitrateOver(videoRate, c.MaxBitrateBPS) {
 		out = append(out, RouteRejection{RejectVideoBitrate, fmt.Sprintf("%d", videoRate)})
 	}
 	if v.ChromaSubsampling != "" && len(c.ChromaSubsampling) > 0 && !containsString(c.ChromaSubsampling, v.ChromaSubsampling) {
@@ -268,6 +274,11 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 	if v.Interlaced && !c.Interlaced {
 		out = append(out, RouteRejection{RejectInterlaced, ""})
 	}
+	// Rotation and pixel shape are carried by the container a file came in. A copy into HLS
+	// loses both in MPEG-TS, and players differ on whether they read them from fragmented MP4
+	// or from the picture itself, so a copy can come out sideways or squeezed with nothing to
+	// say so. Capability documents have no field for it: until a device can declare that it
+	// shows such a copy correctly, the picture is converted. The original file is not refused.
 	if copying && v.Rotation != 0 {
 		out = append(out, RouteRejection{RejectRotation, fmt.Sprintf("%d", v.Rotation)})
 	}
@@ -364,6 +375,15 @@ func h264MaxRefFrames(level, width, height int) int {
 		return 16
 	}
 	return refs
+}
+
+// pictureLines is what a picture counts as against a height limit such as 1080p: its shorter
+// side. An upright phone video of 1080x1920 is a 1080p picture, not a 1920-line one.
+func pictureLines(width, height int) int {
+	if width > 0 && width < height {
+		return width
+	}
+	return height
 }
 
 // dimensionsFit reports whether a coded or display picture fits a decoder's

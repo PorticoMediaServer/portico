@@ -88,14 +88,6 @@ type BurnInSpec struct {
 	Format     string `json:"format"`
 }
 
-// LiveSubtitleStream names one usable caption or subtitle stream observed on a
-// live MPEG-TS broadcast so live HLS transcodes preserve it instead of dropping it.
-type LiveSubtitleStream struct {
-	Index    int
-	Codec    string
-	Language string
-}
-
 type DeliveryPlan struct {
 	AirPlay             bool                      `json:"airPlay,omitempty"`
 	ConversionToolchain *decoder.ToolchainFacts   `json:"-"`
@@ -103,7 +95,6 @@ type DeliveryPlan struct {
 	ConversionProbe     *decoder.HardwareProbe    `json:"-"`
 	BurnIn              *BurnInSpec               `json:"burnIn,omitempty"`
 	TextRenditions      []TextRenditionPlan       `json:"-"`
-	LiveSubtitles       []LiveSubtitleStream      `json:"-"`
 	Renditions          []AudioRenditionPlan      `json:"audioRenditions,omitempty"`
 	Policy              *ResolvedDeliveryPolicy   `json:"policy,omitempty"`
 	Trace               *DecisionTrace            `json:"trace,omitempty"`
@@ -385,6 +376,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	if p.QualityID == "" {
 		p.QualityID = "original"
 	}
+	var constraints FailureConstraints
+	constrainedOutputs := outputs
 	defer func() {
 		if err == nil {
 			if p.Trace != nil && p.Trace.Video != nil && source.Video != nil {
@@ -446,7 +439,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 			// Choosing another track replans it through the ordinary session API.
 			// Safe fallback keeps a single stereo AAC audio stream without extra renditions.
 			if err == nil && !in.Joined && p.Strategy != DeliverySafeFallback {
-				p.Renditions = planAudioRenditions(p, source, client, in.Target, cfg.AudioConversionAllowed(in.TranscodingEnabled) && in.Policy.Transcode != "never")
+				p.Renditions = planAudioRenditions(p, source, client, in.Target, cfg.AudioConversionAllowed(in.TranscodingEnabled) && in.Policy.Transcode != "never",
+					constraints, constrainedOutputs)
 			}
 		}
 	}()
@@ -521,7 +515,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	audioOnly := video == nil
 	height := 0
 	if video != nil {
-		height = video.Height
+		height = pictureLines(video.Width, video.Height)
 	}
 	hdr := video != nil && video.DynamicRange != "" && video.DynamicRange != mediafacts.RangeSDR
 	if video != nil && video.DynamicRange == mediafacts.RangeDolbyVision && dolbyVisionFallback(video) == mediafacts.RangeSDR {
@@ -578,11 +572,11 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		trace.Routes = append(trace.Routes, RouteEvaluation{Route: string(route), Transport: transport, Admissible: len(rejections) == 0, Rejections: rejections})
 		return len(rejections) == 0
 	}
-	constraints := buildFailureConstraints(in.Failures, in.Excluded, video, audio)
+	constraints = buildFailureConstraints(in.Failures, in.Excluded, video, audio)
 	if constraints.DeviceWideDemoted {
 		trace.Notes = append(trace.Notes, NoteCodecDemoted)
 	}
-	constrainedOutputs := constraints.filterOutputs(outputs)
+	constrainedOutputs = constraints.filterOutputs(outputs)
 	allowAudioCopy := !constraints.audioCopyForbidden(audio)
 
 	excluded := func(route DeliveryStrategy) []RouteRejection {

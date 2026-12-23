@@ -1,38 +1,12 @@
 package mediaengine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
-	"github.com/PorticoMediaServer/portico/server/internal/decoder"
 	"github.com/PorticoMediaServer/portico/server/internal/playback"
 	"github.com/PorticoMediaServer/portico/server/internal/streaming"
 )
-
-func (e *Engine) planWithHardwareClassified(ctx context.Context, t *toolset, r *streaming.PlanRequest) (streaming.DeliveryPlan, error) {
-	var first streaming.DeliveryPlan
-	var firstErr error
-	var chosen decoder.HardwareProbe
-	for n, p := range e.hardwareCandidates(ctx, t, true) {
-		probe := p
-		if r.Settings.SoftwareDecode {
-			probe.DecodeCodecs = nil
-		}
-		cand := *r
-		cand.Hardware = probe
-		plan, err := streaming.PlanWithTrace(cand)
-		if n == 0 || err == nil {
-			first, firstErr, chosen = plan, err, probe
-		}
-		if err == nil && (plan.VideoAction != "convert" || plan.HardwareBackend != "" && plan.HardwareBackend != "software") {
-			r.Hardware = probe
-			return plan, nil
-		}
-	}
-	r.Hardware = chosen
-	return first, firstErr
-}
 
 func classifyPlanError(plan streaming.DeliveryPlan, err error) error {
 	switch {
@@ -72,7 +46,9 @@ func mapStreamReadyError(status streaming.StreamStatus, hasStatus bool, err erro
 	if hasStatus && status.Failure != nil {
 		cls := streaming.ClassifyFailureCode(status.Failure.Code)
 		if cls.Owner != streaming.OwnerDevice {
-			return playback.NewProblem(cls.Code, err)
+			problem := playback.NewProblem(cls.Code, err)
+			problem.Reroute = cls.Reroute
+			return problem
 		}
 	}
 	return fmt.Errorf("%w: %v", playback.ErrUnsupported, err)
@@ -88,5 +64,6 @@ func applyStreamFailure(out *playback.Stream, code string) {
 	if cls.Owner != streaming.OwnerDevice {
 		out.ProblemMessage = cls.Message
 		out.Problem = cls.Message
+		out.ProblemReroute = cls.Reroute
 	}
 }
