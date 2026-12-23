@@ -5,10 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -198,5 +201,79 @@ func TestSTRMRedirectsNeverDowngrade(t *testing.T) {
 		if err := client.http.CheckRedirect(&http.Request{URL: target, Header: http.Header{}}, via); err != ErrRefused {
 			t.Fatalf("downgrade accepted: %v", err)
 		}
+	}
+}
+
+// A film is read in thousands of pieces: they share a connection to the target, and closing
+// the file lets go of it.
+func TestReadsOfOneTargetShareAConnection(t *testing.T) {
+	var opened, closed atomic.Int32
+	content := bytes.Repeat([]byte("film"), 1<<10)
+	nas := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"one"`)
+		http.ServeContent(w, r, "film.mkv", time.Time{}, bytes.NewReader(content))
+	}))
+	nas.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			opened.Add(1)
+		case http.StateClosed:
+			closed.Add(1)
+		}
+	}
+	nas.Start()
+	defer nas.Close()
+	c := New()
+	c.AllowLoopbackForTest()
+	target, err := c.Open(context.Background(), nas.URL+"/film.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range int64(20) {
+		if _, err := target.ReadAt(make([]byte, 16), n*100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := opened.Load(); got > 2 {
+		t.Fatalf("20 reads opened %d connections", got)
+	}
+	if got := target.(*File).Version(); got != `4096 "one"` {
+		t.Fatalf("version %q", got)
+	}
+	target.Close()
+	for wait := 0; closed.Load() != opened.Load(); wait++ {
+		if wait > 200 {
+			t.Fatalf("closing the file left %d connections open", opened.Load()-closed.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A connection kept to a home address is not a way back to it from the public internet.
+func TestAKeptConnectionIsNoWayBackInward(t *testing.T) {
+	content := bytes.Repeat([]byte("film"), 64)
+	var home, public *httptest.Server
+	secrets := atomic.Int32{}
+	home = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/secret" {
+			secrets.Add(1)
+			http.ServeContent(w, r, "film.mkv", time.Time{}, bytes.NewReader(content))
+			return
+		}
+		http.Redirect(w, r, public.URL, http.StatusFound)
+	}))
+	defer home.Close()
+	port := home.Listener.Addr().(*net.TCPAddr).Port
+	// By name, so that only opening a connection can say where it leads.
+	inward := fmt.Sprintf("http://localhost:%d", port)
+	public = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, inward+"/secret", http.StatusFound)
+	}))
+	defer public.Close()
+	c := New()
+	c.AllowLoopbackForTest()
+	c.isPublic = func(ap netip.AddrPort) bool { return int(ap.Port()) != port }
+	if _, err := c.Open(context.Background(), inward+"/film.mkv"); err == nil || secrets.Load() != 0 {
+		t.Fatalf("the public server sent the reader back inside: %v, %d reads", err, secrets.Load())
 	}
 }
