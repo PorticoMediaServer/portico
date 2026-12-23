@@ -23,5 +23,5 @@ test('an ended saved sign-in in the chooser opens sign-in for its address instea
   for (const code of ['refresh_refused', 'session_replaced', 'saved_sign_in_damaged']) assert.equal(savedSignInUnusable({code, signOut: true}), 'ended', code);
   assert.equal(savedSignInUnusable({code: 'request_failed', retryable: true}), undefined, 'a server that did not answer is still can\'t reach');
   const source = read('../src/screens/accounts/Servers.route.tsx');
-  assert.match(source, /if \(savedSignInUnusable\(failure\) === 'ended'\) \{\n\s+setAttempt\(undefined\); setError\(undefined\); setOrigin\(saved\.connection\.logicalOrigin\); setMode\('entry'\);\n\s+void entry\.inspect\(saved\.connection\.logicalOrigin\);/);
+  assert.match(source, /if \((?:saved && )?savedSignInUnusable\(failure\) === 'ended'\) \{\n\s+setAttempt\(undefined\); setError\(undefined\); setOrigin\(saved\.connection\.logicalOrigin\); setMode\('entry'\);\n\s+void entry\.inspect\(saved\.connection\.logicalOrigin\);/);
 });

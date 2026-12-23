@@ -17,7 +17,7 @@ registerHooks({load(url, context, next) {
   if (url.endsWith('.tsx')) return {format: 'module', source: transformTsx(url), shortCircuit: true};
   return next(url, context);
 }});
-const {MobileServerChooser, AttemptLock, waitingStep, mobileChooserRows, chooserFailureState, resumeAfterProfiles} = await import('../src/screens/accounts/Servers.route');
+const {MobileServerChooser, AttemptLock, waitingStep, mobileChooserRows, chooserFailureState, resumeAfterProfiles, listedRows} = await import('../src/screens/accounts/Servers.route');
 
 const seenAt = new Date(2026, 9, 12, 12, 0, 0).toISOString();
 const rows: readonly MobileChooserRow[] = [
@@ -231,4 +231,35 @@ test('post-auth identity failures stay generic and never use the pre-credential 
   assert.equal(plan, 'error');
   assert.equal(inspected, 0);
   assert.equal(chooserFailureState({code: 'identity_mismatch'}), 'unreachable');
+});
+
+test('a computer with no saved server starts with the Portico Account sign-in beside the local one', () => {
+  const html = render({rows: [], onAccount: noop});
+  assert.match(html, /data-state="start"/);
+  assert.match(html, /Sign in with a Portico Account/);
+  assert.match(html, /Use a local server/);
+  assert.doesNotMatch(html, /<input|Refresh servers/);
+});
+
+test('an account with no servers can still be changed or left for a local server', () => {
+  const html = render({rows: [], accountEmpty: true});
+  assert.match(html, /Use a different Portico Account/);
+  assert.match(html, /Use a local server/);
+  assert.doesNotMatch(html, /Sign in with a Portico Account/);
+});
+
+test('a computer with only local sign-ins keeps them and offers the Portico Account sign-in', () => {
+  const html = render({rows: [{id: 'local', label: 'Studio', signIn: 'local', selected: false}], onAccount: noop, onDifferentAccount: undefined});
+  assert.match(html, /Studio/);
+  assert.match(html, /Sign in with a Portico Account/);
+});
+
+test('the account’s servers are listed beside the saved ones, each server once and with its own role', () => {
+  const hosted = (id: string, ownedByMe: boolean, role: string) => ({id, name: id, ownedByMe, role}) as never;
+  assert.deepEqual(listedRows([hosted('saved', true, 'owner'), hosted('mine', true, 'owner'), hosted('helped', false, 'admin'), hosted('shared', false, 'member')],
+    [{id: 'saved', label: 'Saved', signIn: 'portico', selected: false}] as never), [
+    {id: 'mine', label: 'mine', signIn: 'portico', selected: false, owner: true},
+    {id: 'helped', label: 'helped', signIn: 'portico', selected: false, administrator: true},
+    {id: 'shared', label: 'shared', signIn: 'portico', selected: false},
+  ]);
 });

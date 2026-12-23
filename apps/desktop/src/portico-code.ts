@@ -1,6 +1,7 @@
 import {porticoAccount, ServicesError, type Device} from '../../../packages/client-core/src/portico-account.ts';
 import {heldFor} from '../../../packages/client-core/src/portico-services-native.ts';
-import {routeBase64} from '../../../packages/client-core/src/route-identity.ts';
+import {openAccountServerList} from '../../../packages/client-core/src/portico-server-list.ts';
+import {routeBase64, webRouteCrypto} from '../../../packages/client-core/src/route-identity.ts';
 import type {PorticoCodeAccess, PorticoCodeChallenge} from '../../../web/src/platform/portico-code-sign-in.ts';
 import type {Invoke} from './mpv-player.ts';
 
@@ -55,6 +56,7 @@ export type SignInWithCodeOptions = Readonly<{
  *
  * The short-lived Services session is ended via `DELETE /v1/sessions/current` once the one-shot
  * server identity note is minted (or on cancellation/error) so 90-day Services sessions are never leaked.
+ * A caller that reads the account's server list keeps the session until it calls `dispose`.
  */
 export async function signInWithCode(
   invoke: Invoke,
@@ -158,16 +160,21 @@ export async function signInWithCode(
         signal.removeEventListener('abort', onAbort);
         await endSession();
       };
+      let listed = false;
       return Object.freeze({
         origin: SERVICES,
         accountId: person.id,
         isCurrent: () => !signal.aborted,
         observe: () => () => {},
+        servers: async (given?: AbortSignal) => {
+          listed = true;
+          return (await openAccountServerList(held, webRouteCrypto, {signal: given})).items;
+        },
         identity: async (serverId: string, challenge: string, given?: AbortSignal) => {
           try {
             return await held.serverIdentity(serverId, challenge, given);
           } finally {
-            await dispose();
+            if (!listed) await dispose();
           }
         },
         dispose,
