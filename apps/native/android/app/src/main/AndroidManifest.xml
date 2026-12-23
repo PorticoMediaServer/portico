@@ -47,12 +47,14 @@
          for the keyboard; adjustResize stays because without it Android before 11 sends no keyboard
          insets to an edge-to-edge window. Forms pad themselves by the keyboard (ui/theme.ts).
          A system text-size change recreates the activity: React Native keeps measured text across
-         a fontScale configuration change, so labels would stay cut until relaunch. -->
+         a fontScale configuration change, so labels would stay cut until relaunch.
+         colorMode is the display's HDR and wide-colour state: a television input or a receiver
+         changes it while a film plays, and a new activity would start again at Home. -->
     <activity
         android:name=".MainActivity"
         android:label="@string/app_name"
         android:theme="@style/Theme.Portico.Starting"
-        android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+        android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode"
         android:launchMode="singleTask"
         android:supportsPictureInPicture="true"
         android:resizeableActivity="true"

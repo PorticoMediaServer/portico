@@ -58,4 +58,25 @@ class PorticoEventStreamCancelTest {
       assertEquals("event_local", after.await().code.get())
     } finally { runCatching { server.shutdown() } }
   }
+
+  @Test fun aLongLivedStreamIsNotEndedByTheTotalItHasCarried() {
+    PorticoEventStream.newMap = { JavaOnlyMap() }
+    val server = MockWebServer()
+    val total = 1_500_000
+    server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setChunkedBody("x".repeat(total), 65_536))
+    server.start()
+    try {
+      val opened = Answer(); PorticoEventStream.open(Any(), "long", server.url("/v1/events").toString(), null, opened)
+      assertNull(opened.await().code.get())
+      var carried = 0
+      while (carried < total) {
+        val read = Answer(); PorticoEventStream.read("long", read)
+        assertNull(read.await().code.get())
+        val answer = read.value.get() as JavaOnlyMap
+        carried += android.util.Base64.decode(answer.getString("data") ?: "", android.util.Base64.DEFAULT).size
+        if (carried < total) assertFalse("ended after $carried bytes", answer.getBoolean("done"))
+      }
+      assertEquals(total, carried)
+    } finally { PorticoEventStream.cancel("long"); runCatching { server.shutdown() } }
+  }
 }

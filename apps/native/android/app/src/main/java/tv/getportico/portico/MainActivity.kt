@@ -12,6 +12,7 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import tv.getportico.portico.native.PorticoAccountAuth
+import tv.getportico.portico.native.PorticoCapabilities
 import tv.getportico.portico.native.PorticoOverlayKeys
 import tv.getportico.portico.native.PhoneUpright
 import tv.getportico.portico.native.PorticoPictureInPicture
@@ -42,10 +43,12 @@ class MainActivity : ReactActivity() {
     PhoneUpright.apply(this)
   }
 
-  /** A fold opening or closing changes whether this is a phone; the activity is not recreated for it (configChanges). */
+  /** A fold opening or closing changes whether this is a phone, and another display, or a receiver
+   * switched on, changes what the screen can show; the activity is not recreated for them (configChanges). */
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     PhoneUpright.apply(this)
+    PorticoCapabilities.configurationChanged()
   }
 
   /** The small window opened, or closed: back at full size when the activity is still on screen, dismissed otherwise. */

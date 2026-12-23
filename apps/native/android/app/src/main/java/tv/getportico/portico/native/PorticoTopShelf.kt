@@ -85,6 +85,7 @@ internal object PorticoHomeShelf {
   private const val PREFERENCES = "portico.topshelf"
   private const val SERVICE = "topshelf"
   private const val ACCOUNT = "feed"
+  private const val CHANNEL = "channel"
   private const val MAX_CONTINUE = 10
   private const val MAX_NEXT = 10
   internal const val JOB = PorticoJobIds.HOME_SHELF
@@ -116,10 +117,12 @@ internal object PorticoHomeShelf {
   }
 
   fun clear(context: Context) {
-    preferences(context).edit().clear().apply()
+    // The rows go first: the stored channel id is how this app finds the channel that shows them,
+    // and it outlives the viewer, so the next one draws in the same channel.
+    val channel = removeRows(context)
+    preferences(context).edit().clear().apply { channel?.let { putLong(CHANNEL, it) } }.apply()
     PorticoRecordStore.get(context).write(SERVICE, ACCOUNT, null)
     artDirectory(context).deleteRecursively()
-    removeRows(context)
     try {
       val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
       val pending = scheduler.getPendingJob(JOB)
@@ -210,20 +213,55 @@ internal object PorticoHomeShelf {
     return if (File(artDirectory(context), name).isFile) Uri.parse("content://$AUTHORITY/art/$name") else null
   }
 
-  private fun removeRows(context: Context) {
-    if (Build.VERSION.SDK_INT < 26) return
+  /**
+   * Takes everything about the viewer off the home screen: Watch Next, the channel's programs and
+   * the channel's name, which is the title of one of their rows. Answers the emptied channel.
+   */
+  private fun removeRows(context: Context): Long? {
+    if (Build.VERSION.SDK_INT < 26) return null
+    val resolver = context.contentResolver
+    try { resolver.delete(TvContract.WatchNextPrograms.CONTENT_URI, null, null) } catch (_: Exception) {}
+    val id = try { channel(context, false) } catch (_: Exception) { null } ?: return null
+    try { resolver.delete(TvContract.buildPreviewProgramsUriForChannel(id), null, null) } catch (_: Exception) {}
     try {
-      context.contentResolver.delete(TvContract.WatchNextPrograms.CONTENT_URI, null, null)
-      channel(context, false)?.let { context.contentResolver.delete(TvContract.buildPreviewProgramsUriForChannel(it), null, null) }
+      resolver.update(TvContract.buildChannelUri(id), ContentValues().apply { put(TvContract.Channels.COLUMN_DISPLAY_NAME, context.getString(R.string.app_name)) }, null, null)
     } catch (_: Exception) {}
+    return id
   }
 
-  /** The app's one channel on the home screen. */
+  private class OwnChannel(val id: Long, val browsable: Boolean)
+
+  /** Every home-screen channel this app has made. The provider only lists the caller's own, and refuses a selection. */
+  private fun ownChannels(context: Context): List<OwnChannel> {
+    val columns = arrayOf(TvContract.Channels._ID, TvContract.Channels.COLUMN_TYPE, TvContract.Channels.COLUMN_PACKAGE_NAME, TvContract.Channels.COLUMN_BROWSABLE)
+    val found = ArrayList<OwnChannel>()
+    context.contentResolver.query(TvContract.Channels.CONTENT_URI, columns, null, null, null)?.use { rows ->
+      while (rows.moveToNext()) {
+        if (rows.getString(1) == TvContract.Channels.TYPE_PREVIEW && rows.getString(2) == context.packageName) found.add(OwnChannel(rows.getLong(0), rows.getInt(3) != 0))
+      }
+    }
+    return found
+  }
+
+  /**
+   * The app's one channel on the home screen. An install can hold more than one, when a channel's
+   * id was forgotten and another was made in its place; a forgotten channel would go on showing
+   * whoever it was drawn for. The one the home screen shows is kept (then the one this app
+   * remembers), and the others are deleted with their programs.
+   */
   private fun channel(context: Context, create: Boolean): Long? {
     val preferences = preferences(context)
-    val known = preferences.getLong("channel", -1)
-    if (known >= 0) {
-      context.contentResolver.query(TvContract.buildChannelUri(known), arrayOf(TvContract.Channels._ID), null, null, null)?.use { if (it.moveToFirst()) return known }
+    val known = preferences.getLong(CHANNEL, -1)
+    val own = ownChannels(context)
+    val kept = own.sortedWith(compareByDescending<OwnChannel> { it.browsable }.thenByDescending { it.id == known }.thenBy { it.id }).firstOrNull()?.id
+    for (other in own) {
+      if (other.id == kept) continue
+      try { context.contentResolver.delete(TvContract.buildPreviewProgramsUriForChannel(other.id), null, null) } catch (_: Exception) {}
+      try { context.contentResolver.delete(TvContract.buildChannelUri(other.id), null, null) } catch (_: Exception) {}
+    }
+    if (kept != null) {
+      if (kept != known) preferences.edit().putLong(CHANNEL, kept).apply()
+      return kept
     }
     if (!create) return null
     val values = ContentValues()
@@ -233,7 +271,7 @@ internal object PorticoHomeShelf {
         ?.let { values.put(TvContract.Channels.COLUMN_APP_LINK_INTENT_URI, it.toUri(Intent.URI_INTENT_SCHEME)) }
     val created = context.contentResolver.insert(TvContract.Channels.CONTENT_URI, values) ?: return null
     val id = ContentUris.parseId(created)
-    preferences.edit().putLong("channel", id).apply()
+    preferences.edit().putLong(CHANNEL, id).apply()
     try {
       BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)?.let { logo ->
         context.contentResolver.openOutputStream(TvContract.buildChannelLogoUri(id))?.use { logo.compress(Bitmap.CompressFormat.PNG, 100, it) }

@@ -22,6 +22,8 @@ internal object PorticoEventStream {
     val startedAt = SystemClock.elapsedRealtime()
     var response: Response? = null
     var reading = false
+    /** Bytes read from the connection that no read has answered with yet. A healthy stream runs for
+     * many minutes, so this bounds what is held at once and not what has ever arrived. */
     var received = 0L
     /** The response is closed once, by whichever of cancel and the reader gets there first. */
     val closed = AtomicBoolean(false)
@@ -101,7 +103,10 @@ internal object PorticoEventStream {
           if (entries[id] !== entry) throw IOException("Event stream cancelled.")
           if (count > 0) entry.received += count
           entry.reading = false
-          count < 0 || entry.received > 1048576
+          val full = entry.received > 1048576
+          // This read carries everything held so far to its caller.
+          entry.received = 0L
+          count < 0 || full
         }
         val result = newMap()
         result.putBoolean("done", ended)

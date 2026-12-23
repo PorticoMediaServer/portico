@@ -50,6 +50,13 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   private var artwork: ByteArray? = null
   private var artworkCall: Call? = null
   private var noisy: BroadcastReceiver? = null
+  /**
+   * The system took the audio for a moment while this video was playing. JavaScript answers the
+   * pause that is sent then by pausing the player, so `playWhenReady` no longer tells a film the
+   * call stopped from one the viewer had paused. Main thread only.
+   */
+  private var interruptedWhilePlaying = false
+  internal var sendCommand: (Map<String, Any?>) -> Unit = { emit("PorticoSystemMediaCommand", Arguments.makeNativeMap(it)) }
   internal var playerProvider: () -> Player? = { defaultActivePlayer() }
   internal var sessionFactory: (Context, Player, String) -> SessionHandle = { ctx, player, id ->
     val built = buildMediaSession(ctx, player, id)
@@ -107,6 +114,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       if (invalidated) return@post
       val previous = info
       info = value
+      if (previous?.get("itemId") != value?.get("itemId") || previous?.get("sourceToken") != value?.get("sourceToken")) interruptedWhilePlaying = false
       if (previous?.get("itemId") != value?.get("itemId") || previous?.get("posterPath") != value?.get("posterPath")) loadArtwork()
       publish()
     }
@@ -133,11 +141,14 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     // plays the same item. JavaScript refuses a token from an older fence/lease.
     (info?.get("sourceToken") as? String)?.let { body["sourceToken"] = it }
     body["reason"] = reason
-    emit("PorticoSystemMediaCommand", Arguments.makeNativeMap(body))
+    sendCommand(body)
   }
 
   /** The Picture in Picture window was closed: the film stops with it. */
-  internal fun dismissed() = command("pause", "route")
+  internal fun dismissed() {
+    interruptedWhilePlaying = false
+    command("pause", "route")
+  }
 
   /** The Media3 player that currently owns the video session. */
   private fun defaultActivePlayer(): Player? = PorticoPlaybackController.shared?.player
@@ -180,7 +191,10 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       activeSessionOwner = this
       val receiver = object : BroadcastReceiver() {
         // Headphones unplugged: never carry on through the speaker.
-        override fun onReceive(context: Context?, intent: Intent?) { if (!invalidated && player.playWhenReady) command("pause", "route") }
+        override fun onReceive(context: Context?, intent: Intent?) {
+          interruptedWhilePlaying = false
+          if (!invalidated && player.playWhenReady) command("pause", "route")
+        }
       }
       noisy = receiver
       reactApplicationContext.registerReceiver(receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
@@ -194,6 +208,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       artworkCall?.cancel()
       artworkCall = null
     }
+    interruptedWhilePlaying = false
     wrapped?.removeListener(interruptions)
     wrapped = null
     session?.release()
@@ -208,14 +223,28 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     // A call or another app took the audio for a moment, then gave it back.
     override fun onPlaybackSuppressionReasonChanged(reason: Int) {
       if (invalidated) return
-      if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) command("pause", "interruption")
-      else if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && wrapped?.playWhenReady == true) command("play", "interruption")
+      if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+        interruptedWhilePlaying = wrapped?.playWhenReady == true
+        command("pause", "interruption")
+      } else if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && interruptedWhilePlaying) {
+        interruptedWhilePlaying = false
+        command("play", "interruption")
+      }
+    }
+
+    // A player that was stopped gives up its claim on the audio, so the end of the suppression no
+    // longer means the audio came back.
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) interruptedWhilePlaying = false
     }
 
     // Another app took the audio for good.
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
       if (invalidated) return
-      if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) command("pause", "interruption")
+      if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+        interruptedWhilePlaying = false
+        command("pause", "interruption")
+      }
     }
   }
 
@@ -300,23 +329,21 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     override fun getMediaMetadata(): MediaMetadata = described
 
     override fun getAvailableCommands(): Player.Commands {
-      // Omit COMMAND_GET_TIMELINE so MediaSessionLegacyStub does not publish a synthetic single-item
+      // Only what this proxy answers is offered. The session hands anything else it is allowed
+      // (replacing the item, preparing, choosing tracks) straight to the player underneath,
+      // where neither JavaScript nor the server's session would know of it.
+      //
+      // COMMAND_GET_TIMELINE stays out so MediaSessionLegacyStub does not publish a synthetic single-item
       // legacy queue whose raw ExoPlayer media item lacks the proxy's MediaMetadata (which caused
       // Bluetooth AVRCP to time out waiting for current metadata to match QueueItem(0)).
       // Duration, position, metadata, and transport controls rely on COMMAND_GET_CURRENT_MEDIA_ITEM
       // and COMMAND_GET_METADATA, which remain enabled.
-      val builder = super.getAvailableCommands().buildUpon()
-          .add(Player.COMMAND_PLAY_PAUSE)
-          .removeAll(
-              Player.COMMAND_GET_TIMELINE,
-              Player.COMMAND_SEEK_TO_NEXT,
-              Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-              Player.COMMAND_SEEK_TO_PREVIOUS,
-              Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-          )
+      val offered = super.getAvailableCommands()
+      val builder = Player.Commands.Builder().add(Player.COMMAND_PLAY_PAUSE)
+      for (command in PLAYER_COMMANDS) builder.addIf(command, offered.contains(command))
+      if (!flag("live")) for (command in SEEK_COMMANDS) builder.addIf(command, offered.contains(command))
       if (flag("canNext")) builder.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
       if (flag("canPrevious")) builder.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-      if (flag("live")) builder.removeAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
       return builder.build()
     }
 
@@ -328,11 +355,15 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
 
     override fun play() = command("play", "remote")
 
-    override fun pause() = command("pause", "remote")
+    override fun pause() {
+      // The viewer's own pause outlasts whatever has the audio now.
+      interruptedWhilePlaying = false
+      command("pause", "remote")
+    }
 
-    override fun setPlayWhenReady(playWhenReady: Boolean) = command(if (playWhenReady) "play" else "pause", "remote")
+    override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) play() else pause()
 
-    override fun stop() = command("pause", "remote")
+    override fun stop() = pause()
 
     override fun seekTo(positionMs: Long) = command("seek", "remote", mapOf("positionSeconds" to positionMs / 1000.0))
 
@@ -358,6 +389,11 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   }
 
   companion object {
+    /** Commands the proxy turns into the viewer's intent, and the readings the system draws from. */
+    private val PLAYER_COMMANDS = intArrayOf(
+        Player.COMMAND_STOP, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES)
+    /** Seeking, which a live channel does not offer. */
+    private val SEEK_COMMANDS = intArrayOf(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
     private const val ARTWORK_LIMIT = 4L * 1024 * 1024
     private val POSTER = Regex("^/v1/items/[A-Za-z0-9_-]{1,128}/art/(poster|backdrop|thumb)$")
     private val artworkClient: OkHttpClient by lazy {

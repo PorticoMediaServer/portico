@@ -69,6 +69,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
       if (watching) return
       watching = true
     }
+    current = this
     audio.registerAudioDeviceCallback(audioChanged, main)
     displays.registerDisplayListener(displayChanged, main)
     try {
@@ -81,6 +82,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
 
   override fun invalidate() {
     val was = synchronized(this) { watching.also { watching = false } }
+    if (current === this) current = null
     if (was) {
       audio.unregisterAudioDeviceCallback(audioChanged)
       displays.unregisterDisplayListener(displayChanged)
@@ -382,6 +384,15 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
   )
 
   companion object {
+    @Volatile private var current: PorticoCapabilities? = null
+
+    /**
+     * The activity was given a new configuration. It keeps running through a change of the
+     * display's HDR or wide-colour state, which reaches it here and not always through the
+     * display listener, so what the screen can show is read again.
+     */
+    internal fun configurationChanged() { current?.changed() }
+
     private val codecCacheLock = Any()
     @Volatile private var cachedCodecs: CachedCodecScan? = null
 
