@@ -822,7 +822,12 @@ export class PlaybackService {
     return this.snapshot.intentId===intentId&&!this.snapshot.channel;
   }
   queueEnded(expectedIntentId:number){if(this.snapshot.intentId===expectedIntentId&&this.snapshot.phase==='ended')this.update({intent:'paused'});}
-  queueFailed(itemId:string,message:string){if(!this.snapshot.channel&&!this.snapshot.session)this.update({phase:'error',itemId,intent:'paused',error:message});}
+  queueFailed(itemId:string,message:string){
+    if(this.snapshot.channel)return;
+    if(!this.snapshot.session)this.update({phase:'error',itemId,intent:'paused',error:message});
+    // A retry that failed too: the screen still shows the session that ended, and now says why this try did not start.
+    else if(this.snapshot.phase==='error')this.update({intent:'paused',error:message});
+  }
   async adoptQueueSession(itemId:string,session:PlaybackSession,expectedIntentId:number):Promise<boolean>{
     if(this.snapshot.intentId!==expectedIntentId)return false;
     // A title the queue started (Next, a container, the next episode) is the one an engine
@@ -1484,7 +1489,7 @@ export class PlaybackService {
       this.clearSeek();
       this.resetGenerationHealth();
       this.update({ audio: this.audioSelection.reset(), phase: "error", intent: "paused", error: message, pendingSeek: undefined, seekError: undefined, failedSeek: undefined, recovering: undefined, ...(!this.hasObserved && savedPosition !== undefined ? { positionSeconds: savedPosition } : {}), ...extra });
-      // Decision D3: release server sessions immediately on terminal error so abandoned error screens
+      // Release server sessions immediately on terminal error, so abandoned error screens
       // free conversion/stream slots without waiting for lease expiry.
       if (!extra.ended) {
         if (wasChannel) {

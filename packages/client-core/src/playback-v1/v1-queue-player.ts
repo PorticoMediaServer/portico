@@ -112,6 +112,7 @@ export interface QueueSessionTransport {
   stopPlayback(id: string, signal?: AbortSignal): Promise<void>;
   /** The server replaced or completed this session: nothing more is reported for it. */
   retire(id: string): void;
+  /** This player lets go of the session. A stop may still follow, and it carries the last place heard. */
   forget(id: string): void;
   /** Bare id captures known absence only; adopted captures that returned object's original registration.
    * Omission or unknown ownership leaves selection cleanup closed. */
@@ -244,6 +245,10 @@ export class V1QueuePlayer implements QueueController {
   private unlistenResync?: () => void;
   private unlistenChanged?: () => void;
   private refreshTimer?: ReturnType<typeof setTimeout>;
+  /** The queue the server answered it no longer has: this device started another, here or in another tab. */
+  private goneQueueId?: string;
+  /** What the last play was built from, so a retry can build it again once its queue is gone. */
+  private played?: Readonly<{queueId: string; input: readonly SegmentInput[]}>;
   /** One read of the native session at a time; a hint during it asks for one more. */
   private nativeRead?: 'reading' | 'again';
   private readonly buildingRetryMs: number;
@@ -387,15 +392,25 @@ export class V1QueuePlayer implements QueueController {
   /** Another device's session moved: read this queue's header once (coalesced), and rebuild the
    * view only when its revision did. */
   private checkQueue() {
-    if (this.disposed || !this.header || this.refreshTimer) return;
+    if (this.queueOver() || !this.header || this.refreshTimer) return;
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = undefined;
       const held = this.header;
-      if (this.disposed || !held) return;
+      if (this.queueOver() || !held) return;
       void this.client.header(held.id).then(header => {
         if (!this.disposed && this.header?.id === header.id && this.header.revision === held.revision && header.revision !== held.revision) return this.refresh();
-      }).catch(() => {});
+      }).catch(error => this.noteGone(held.id, error));
     }, 100);
+  }
+
+  /** Nothing plays from the held queue any more, or the server no longer has it. Whatever replaced this playback
+   * reports often, and each report would otherwise read a queue that can only answer 404. */
+  private queueOver(): boolean {
+    return this.disposed || !!this.playback.getSnapshot().ended || !!this.header && this.header.id === this.goneQueueId;
+  }
+
+  private noteGone(queueId: string, error: unknown): void {
+    if (error instanceof PlaybackApiError && (error.status === 404 || error.status === 410)) this.goneQueueId = queueId;
   }
 
   /** The native owner's session moved. The hint does not say how, so the session is read, and the
@@ -437,8 +452,8 @@ export class V1QueuePlayer implements QueueController {
     const id = this.header?.id, generation = this.generation, sequence = ++this.refreshSequence;
     const current = () => !this.disposed && !signal?.aborted && this.header?.id === id
       && generation === this.generation && sequence === this.refreshSequence;
-    if (!id || !current()) return;
-    const header = await this.client.header(id, signal);
+    if (!id || !current() || this.queueOver()) return;
+    const header = await this.client.header(id, signal).catch(error => { this.noteGone(id, error); throw error; });
     if (!current()) return;
     const window = await this.client.window(id, WINDOW_BEFORE, WINDOW_AFTER, signal);
     if (current()) this.accept(header, window);
@@ -841,7 +856,7 @@ export class V1QueuePlayer implements QueueController {
     return this.play(segments(ids, !!options.shuffle), ids[0]!, options).then(() => {});
   }
 
-  private async play(input: readonly SegmentInput[], first: string, options: {startSeconds?: number; repeat?: 'off' | 'one' | 'all'; signal?: AbortSignal; isCurrent?: () => boolean; propagateError?: boolean; state?: 'playing' | 'paused'}, choices: PlaybackChoices = {}): Promise<QueueHeader | undefined> {
+  private async play(input: readonly SegmentInput[], first: string, options: {startSeconds?: number; repeat?: 'off' | 'one' | 'all'; signal?: AbortSignal; isCurrent?: () => boolean; propagateError?: boolean; state?: 'playing' | 'paused'; expect?: string}, choices: PlaybackChoices = {}): Promise<QueueHeader | undefined> {
     const state = options.state ?? 'playing';if (state !== 'playing' && state !== 'paused') throw new ContractError('queue start state');
     const generation = ++this.generation;
     ++this.epoch;
@@ -861,9 +876,18 @@ export class V1QueuePlayer implements QueueController {
       const retainQueueIds = this.retainQueueIds ? [...this.retainQueueIds()] : undefined;
       if (!await this.playback.prepareQueueIntent(intent) || !current()) return;
       const at = options.startSeconds;
-      const created: CreateResult = await this.client.create(input, {retainQueueIds, ...(options.signal ? {signal: options.signal} : {})});
+      const create = (from: readonly SegmentInput[]) => this.client.create(from, {retainQueueIds, ...(options.signal ? {signal: options.signal} : {})});
+      let created: CreateResult = await create(input);
       if (!current()) return;
+      // The server starts a source without the asked title at its beginning. A title added to the queue later is not in
+      // what the queue was made from, and resuming another film at this one's place would be worse than playing it alone.
+      if (options.expect && created.window.find(entry => entry.entryId === created.queue.current?.entryId)?.itemId !== options.expect) {
+        input = segments([options.expect], false);
+        created = await create(input);
+        if (!current()) return;
+      }
       this.accept(created.queue, created.window);
+      this.played = Object.freeze({queueId: created.queue.id, input});
       let header = created.queue;
       if (options.repeat && options.repeat !== 'off') {
         header = (await this.client.update(header.id, header.revision, {repeat: options.repeat})).queue;
@@ -1641,9 +1665,23 @@ export class V1QueuePlayer implements QueueController {
     const same = !item || !p.itemId || p.itemId === item;
     const at = same ? this.playback.recoveryTarget() : undefined, choices = same ? {...this.playback.playbackChoices(),
       ...(this.session?.discTitle && this.session.itemId === item ? {versionId: this.session.versionId, discTitle: this.session.discTitle} : {})} : undefined;
+    if (item && h.id === this.goneQueueId) return this.playAgain(item, h, at, choices);
     const generation = ++this.generation;
     const intent = this.playback.beginQueueIntent(item);
-    try { await this.startEntry(h.id, h.current.entryId, intent, at, generation, choices); } catch (e) { if (generation === this.generation) this.fail('', e, serviceText('queuePlayer.startFailed')); }
+    try { await this.startEntry(h.id, h.current.entryId, intent, at, generation, choices); } catch (e) {
+      if (generation !== this.generation) return;
+      this.noteGone(h.id, e);
+      if (item && h.id === this.goneQueueId) return this.playAgain(item, h, at, choices);
+      this.fail('', e, serviceText('queuePlayer.startFailed'));
+    }
+  }
+
+  /** The device keeps one video queue, so a film started in another tab retires this tab's. Taking playback back
+   * then builds the queue again from what was played, on the title that stopped. */
+  private async playAgain(itemId: string, gone: QueueHeader, startSeconds: number | undefined, choices: PlaybackChoices | undefined): Promise<void> {
+    const [first, ...rest] = this.played?.queueId === gone.id ? this.played.input : [];
+    const input: readonly SegmentInput[] = first ? [{...first, anchor: {itemId}}, ...rest] : segments([itemId], false);
+    await this.play(input, itemId, {startSeconds, repeat: gone.repeat, expect: itemId}, {...choices, quality: choices?.quality ?? this.qualityOverride});
   }
 
   private clearStartPreparation() {

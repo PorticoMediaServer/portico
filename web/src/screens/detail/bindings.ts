@@ -29,12 +29,11 @@ export function createDetailBindings(context: ScreenContext) {
   const recommendations = createRecommendations(context);
   const view = titleView('related', ['related', 'details', 'extras'], life.assert);
   let viewIdentity = '';
-  let selected: DetailTarget | undefined, intent = 0, disposed = false;
-  let related: 'all' | 'none' = 'all', embeddedFallback: DetailProjection | undefined;
+  let intent = 0, disposed = false;
   let subject: Readonly<{itemId: string; libraryId: string; title: string}> | undefined;
   const offSubject = service.subscribe(() => { const data = service.getSnapshot().data; if (data && service.getSnapshot().phase === 'ready') subject = {itemId: data.item.id, libraryId: data.scope.libraryId, title: data.item.title}; });
   /** Unmount cleanup may follow the route's dispose; it must never revive a retired read. */
-  const cancel = () => { if (!disposed) {intent++; selected = undefined; recommendations.clear(); service.cancel();} };
+  const cancel = () => { if (!disposed) {intent++; recommendations.clear(); service.cancel();} };
   const previews = new WeakMap<VersionDeletion, string>();
   /** Deleting a version is the owner's alone (the server's routes are owner-only): an administrator is never asked. */
   const ownerCommand = (data: DetailProjection, signal?: AbortSignal) => {
@@ -58,7 +57,7 @@ export function createDetailBindings(context: ScreenContext) {
     signal?.throwIfAborted();
     // A title already in the viewer's cache is shown at once by `select`; only an in-flight command is retired.
     if (service.getSnapshot().pending.length) service.cancel();
-    recommendations.clear(); selected = undefined; embeddedFallback = undefined;
+    recommendations.clear();
     // The title's own detail route supplies library identity for a bare /item/$itemId route; it
     // serves Reading titles too, which the timed-media item read does not.
     // A screen that has gone says so first, whatever the shared read answered.
@@ -70,8 +69,7 @@ export function createDetailBindings(context: ScreenContext) {
     signal?.throwIfAborted();
     const identity = JSON.stringify([libraryId, target.itemId]);
     if (identity !== viewIdentity) { viewIdentity = identity; view.reset(); }
-    selected = {libraryId, itemId: target.itemId};
-    related = kind === 'movie' ? 'none' : 'all';
+    const selected: DetailTarget = {libraryId, itemId: target.itemId}, related = kind === 'movie' ? 'none' : 'all';
     const cancel = () => { if (generation === intent) service.cancel(); }; signal?.addEventListener('abort', cancel, {once: true});
     try {
       await service.select(selected, {related, fresh: options.fresh === true}); signal?.throwIfAborted();
@@ -79,32 +77,17 @@ export function createDetailBindings(context: ScreenContext) {
       // A hint is an optimization, never permission to drop a nonmovie's rows
       // when the actual detail disagrees with the caller's captured kind.
       if (generation === intent && data && related === 'none' && data.item.kind !== 'movie') {
-        related = 'all';await service.select(selected, {related});signal?.throwIfAborted();
+        await service.select(selected, {related: 'all'});signal?.throwIfAborted();
       }
     } finally { signal?.removeEventListener('abort', cancel); }
   };
+  /** A film's recommendation rows are their own read, and only their own place shows how it went: whatever it answers,
+   * the page around them stays. Out of reach of the server nothing could replace a page that has been let go. */
   const readRecommendations = async (data: DetailProjection) => {
     const generation = intent;
     const isCurrent = () => !disposed && generation === intent && life.current() && service.getSnapshot().phase === 'ready' && service.getSnapshot().data === data;
-    if (!isCurrent() || data.item.kind !== 'movie' || data === embeddedFallback) return;
+    if (!isCurrent() || data.item.kind !== 'movie') return;
     await recommendations.select(data, isCurrent);
-    const needsFallback = () => isCurrent() && recommendations.getSnapshot().phase === 'error' && related === 'none';
-    if (!needsFallback() || !selected) return;
-    // Reselecting retires the service's command queue. Wait for explicit command
-    // settlement instead; a replacement projection gets its own recommendation read.
-    if (service.getSnapshot().pending.length) await new Promise<void>(resolve => {
-      const signal = life.signal();
-      let off = () => {};
-      const done = () => {off();signal.removeEventListener('abort', done);resolve();};
-      const changed = () => {if (!isCurrent() || !service.getSnapshot().pending.length) done();};
-      off = service.subscribe(changed);signal.addEventListener('abort', done, {once: true});changed();
-    });
-    if (!needsFallback() || !selected) return;
-    // Only the failed full read pays for the embedded computation. Retain its
-    // original target and authority; the fallback projection must not start a loop.
-    related = 'all';
-    await service.select(selected, {related});
-    if (!disposed && generation === intent && life.current()) embeddedFallback = service.getSnapshot().data ?? undefined;
   };
   /** One File info opening, for the title the page shows. A later reading of the same title leaves it open; another
    * title is another opening. Retire it with its panel. */
@@ -213,7 +196,7 @@ export function createDetailBindings(context: ScreenContext) {
       await context.effects.play({...action.playback, startSeconds, libraryId: data.scope.libraryId, ...(versionId ? {versionId} : {})}, life.signal(signal),
         () => life.current() && service.getSnapshot().phase === 'ready' && service.getSnapshot().data === data);
     },
-    dispose() { if (disposed) return; disposed = true; intent++; selected = undefined; subject = undefined; offSubject(); viewIdentity = ''; life.dispose(); view.dispose(); recommendations.dispose(); service.cancel(); service.dispose(); },
+    dispose() { if (disposed) return; disposed = true; intent++; subject = undefined; offSubject(); viewIdentity = ''; life.dispose(); view.dispose(); recommendations.dispose(); service.cancel(); service.dispose(); },
   };
   return {...binding, cancel};
 }

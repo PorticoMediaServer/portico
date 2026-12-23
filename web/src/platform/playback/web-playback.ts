@@ -404,8 +404,9 @@ export class WebPlayback implements PlaybackAdapter {
     this.startRegistration?.dispose();
     for (const off of this.offs.splice(0)) off();
     this.endRender();
+    // The stop of the session closing now is sent after this, so what was last heard outlives the controller.
+    this.detachControllerForStop();
     this.controller.dispose();
-    this.stops.clear();
     this.slot.dispose();
     this.endedListeners.clear();
     this.noticeListeners.clear();
@@ -1046,16 +1047,21 @@ export class WebPlayback implements PlaybackAdapter {
     return session;
   }
 
+  /** The server moved past this session: it is owed no stop and its place is no longer this device's to say. */
   private dropped(id: string) {
+    this.released(id);
+    this.positions.delete(id);
+    this.stops.delete(id);
+  }
+
+  /** The session is no longer this tab's to play, but its stop may still be on the way (the cleanup that sends it waits
+   * for storage first). The final place and its receipt are kept for that stop, which removes them once it is sent. */
+  private released(id: string) {
     this.startRegistration?.forget(id);
     this.registrations.changed(id);
     this.known.delete(id);
-    this.positions.delete(id);
-    this.stops.delete(id);
-    if (this.controller.getSnapshot().session?.id === id) {
-      this.controller.detach();
-      // The element keeps what it shows until the service names the next session.
-    }
+    // The element keeps what it shows until the service names the next session.
+    if (this.controller.getSnapshot().session?.id === id) this.detachControllerForStop();
   }
 
   /** Private receipt for exactly this registration (or known absence). Never
@@ -1124,7 +1130,7 @@ export class WebPlayback implements PlaybackAdapter {
         return self.known.has(id) ? undefined : self.captureSelectionRegistration(id);
       },
       retire(id: string) { self.retired.add(id); if (self.retired.size > 64) self.retired.delete(self.retired.values().next().value!); self.dropped(id); },
-      forget(id: string) { self.dropped(id); },
+      forget(id: string) { self.released(id); },
       handOverObserver: () => undefined,
       session: (id: string) => self.known.get(id),
       async change(id: string, change: SessionChange, durationSeconds: number, context?: SessionChangeContext) {
