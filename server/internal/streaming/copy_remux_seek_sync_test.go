@@ -206,9 +206,9 @@ func TestCopyRemuxMidFileSeekAlignsSparseCueMKV(t *testing.T) {
 				segBytes := rig.fetch(stream.Grant, segName)
 
 				if tc.container == "fmp4_hls" {
-					boxPTS, ok := firstPresentationSeconds(initBytes, segBytes)
+					boxPTS, ok := keyframePresentationSeconds(initBytes, segBytes)
 					if !ok || math.Abs(boxPTS-boundaries[idx]) > 0.01 {
-						t.Fatalf("segment %d box PTS=%.6f (ok=%v), want %.6f", idx, boxPTS, ok, boundaries[idx])
+						t.Fatalf("segment %d keyframe PTS=%.6f (ok=%v), want %.6f", idx, boxPTS, ok, boundaries[idx])
 					}
 				}
 
