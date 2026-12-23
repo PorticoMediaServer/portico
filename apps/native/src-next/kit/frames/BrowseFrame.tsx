@@ -38,7 +38,7 @@ export type BrowseHeaderProps = PageHeaderProps & Readonly<{
    * the kit `Tabs` from the gutter, its rule across the page. */
   tabs?: Pick<TabsProps, 'items' | 'value' | 'onValueChange' | 'disabled' | 'itemProps'> &
     {region?: Pick<FocusRegionProps, 'id' | 'edges' | 'enabled' | 'screenStart'>};
-  /** A pushed list's one line saying why these titles are here (desktop-browse seeall, collections-46). */
+  /** A pushed list's one line saying why these titles are here. */
   intro?: ReactNode;
   introParts?: readonly RowReasonPart[];
   /** Labelled buttons under the intro: Play and Shuffle on See all. */
@@ -103,7 +103,7 @@ export type BrowseFrameProps = Readonly<{
   pinnedHero?: ReactNode;
   /** TV: reports the clipped active-row viewport layout when `pinnedHero` is active. */
   onViewportLayout?: (event: LayoutChangeEvent) => void;
-  /** TV: the `focusId` or `testID` of the control the page starts on (R1): Home's first Continue Watching card, a
+  /** TV: the `focusId` or `testID` of the control the page starts on: Home's first Continue Watching card, a
    * list's first card. Never in the rail. */
   startFocus?: string;
   focus?: Pick<FocusRegionProps, 'id' | 'entry' | 'edges' | 'enabled'>;
@@ -112,7 +112,7 @@ export type BrowseFrameProps = Readonly<{
   /** Home: the hero leads and the shell's wordmark bar sits over it. `null` while Home has nothing to feature. */
   | Readonly<{hero: ReactNode; header?: never}>);
 
-/** Frame 1, Browse: Home, a library, See all, any page of rows of cards or a grid under one header. Its regions are
+/** Browse: Home, a library, See all, any page of rows of cards or a grid under one header. Its regions are
  * `frameRegions.browse` and `.home` (packages/design). The frame owns the header, the safe area, the space between regions
  * and rows and the clearance at the bottom; the shell owns the tab bar, sidebar or rail, and the window owns the backdrop. */
 export function BrowseFrame({startFocus, focus, ...props}: BrowseFrameProps) {
@@ -194,15 +194,15 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
         so UIKit cannot fall back to the left rail; root pages (Home, Library) keep the rail navigable while loading. */}
     {form === 'tv' && loading && !!header?.back && <TVLoadingFocusHold id={`browse.loading.${testID ?? 'page'}`}/>}
     {/* Docked filters take their width from the page, so the page is told (as a sidebar's width is): otherwise the grid sized
-        its cards for the whole room and drew fewer columns, leaving a gap before the letters (iPad, 21 Nov). */}
+        its cards for the whole room and drew fewer columns, leaving a gap before the letters. */}
     <View style={{flex: 1, flexDirection: 'row'}}>{pageInsetElement(docked ? pageInset + frameSpec.browse.filtersWidth.expanded : pageInset, page)}{docked && <FiltersDock onDismiss={filters.onClose} testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>
     {filters && <FiltersSurface filters={filters} testID={testID && `${testID}-filters`}/>}
   </View>;
 }
 
 /** tvOS moves focus by position: Up from the first row of a library's Discover reached the library's ▾ chevron, which sits
- * nearer above the first card than the tab strip does, never the tab (Films › Discover, Apple TV 21 and 22 Nov; the card's
- * own nextFocus guide was not used). A one-point guide across the top of the rows, live only while the first row holds
+ * nearer above the first card than the tab strip does, never the tab (the card's
+ * own nextFocus guide is not used there). A one-point guide across the top of the rows, live only while the first row holds
  * focus, sends Up to the selected tab itself. Android TV follows the cards' nextFocusUp to the tab and needs none. */
 function TVTabsUpGuide({region, value}: {region: FocusRegionProps; value: string}) {
   const registry = useOptionalFocusRegistry(), below = region.edges?.down;
@@ -217,8 +217,7 @@ function TVTabsUpGuide({region, value}: {region: FocusRegionProps; value: string
     && !!registry?.child({regionId: region.id, childId: value}));
   const target = live ? registry?.child({regionId: region.id, childId: value}) : undefined;
   // The tab goes in as the `destinations` prop, never set imperatively: react-native-tvos makes a TVFocusGuideView with
-  // neither that prop nor autoFocus unselectable on tvOS (`isTVSelectable`), so UIKit never saw this guide (lane 13, 22 Nov:
-  // Up from the Continue card still reached the chevron with no guide in the focus log).
+  // neither that prop nor autoFocus unselectable on tvOS (`isTVSelectable`), so UIKit never saw this guide.
   // autoFocus while live keeps a guide on the view even if the tab can't be found natively; without one it would be a
   // plain focusable strip and Up could land on nothing.
   return <TVFocusGuideView destinations={target ? [target as never] : []} autoFocus={live} focusable={live} style={{position: 'absolute', left: 0, right: 0, top: 0, height: 1}}/>;
@@ -232,7 +231,7 @@ function IntroPart({part}: {part: RowReasonPart}) {
 }
 
 /** The header per form (frameRegions.browse `header.*`). A library: the phone's top bar with the title centred and ⋯, the
- * upright tablet's 24 pt name, the landscape tablet's large title, TV's title with its tabs beside it. A plain page: rule 3's header. */
+ * upright tablet's 24 pt name, the landscape tablet's large title, TV's title with its tabs beside it. A plain page: the standard header. */
 function BrowseHeader({title, back, trailing, library, switcher, menu, counts, ambient, tabs: tabItems, intro, introParts, actions}: BrowseHeaderProps) {
   const frame = useFrameMetrics(), form = frame.form;
   // TV sets the tabs beside the title, in the header's own row; elsewhere they run from the gutter under it.
@@ -249,7 +248,7 @@ function BrowseHeader({title, back, trailing, library, switcher, menu, counts, a
     {intro && <Text style={[theme.type.intro, {color: theme.colors.textSecondary, marginHorizontal: frame.gutter, maxWidth: frameSpec.settings.paragraphMax}, form === 'tv' ? {marginTop: frameSpec.browse.listHeadTV.introGap - frame.headerGap} : undefined]}>
       {introParts ? introParts.map((part, index) => <IntroPart key={index} part={part}/>) : intro}
     </Text>}
-    {/* On a phone a pushed list's actions share their row in equal halves (collections 46a: Play and Shuffle). */}
+    {/* On a phone a pushed list's actions share their row in equal halves (Play and Shuffle). */}
     {actions && <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.controlGap, paddingLeft: frame.gutter, paddingRight: frame.rightGutter, marginTop: form === 'tv' ? frameSpec.browse.listHeadTV.actionsGap : frame.headerGap}}>
       {form === 'phone' ? halves(actions) : actions}</View>}
     {tabs}</>;
@@ -300,7 +299,7 @@ function BrowseFoot({action, description}: NonNullable<BrowseFrameProps['foot']>
   </View>;
 }
 
-/** Loading holds the loaded page's boxes (rule 12): two rows, each a heading and a line of cards at their real size. */
+/** Loading holds the loaded page's boxes: two rows, each a heading and a line of cards at their real size. */
 function RowsSkeleton() {
   const theme = useTheme(), frame = useFrameMetrics();
   const card = theme.spec.card, gap = theme.spec.shelf.gap[theme.column];
@@ -315,7 +314,7 @@ function RowsSkeleton() {
 }
 
 /** The poster grid's card width: as many columns of at least `frameSpec.browse.grid.card` as fit between the gutters, stretched
- * to fill them (three across; desktop-browse: seven). Beside a docked Filters pane the grid has that much less room.
+ * to fill them (three across; a desktop: seven). Beside a docked Filters pane the grid has that much less room.
  * `frame` must be read inside the page the grid is drawn in (under the shell's page inset), or the columns are the window's. */
 export function browseGridCard(frame: FrameMetrics, filtersDocked = false, minCard = frameSpec.browse.grid.card[frame.form]) {
   const grid = frameSpec.browse.grid, gap = grid.columnGap[frame.form];

@@ -136,10 +136,10 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     if (watchAction && !onNowProgramme && !theme.isTV) programmeActions.push(watchAction);
   }
   const sheetReason = selected && !selected.channel.tuneAvailable ? channelUnavailableMessage(selected.channel.tuneUnavailableReason ?? '') : undefined;
-  // tablet-play6: at expanded touch widths the title row carries the Guide / Recordings pair and the view switch;
+  // At expanded touch widths the title row carries the Guide / Recordings pair and the view switch;
   // the day, the 2-hour steps with Now between them, and Sort sit under the chips. TV keeps its one controls row.
   const ownerButton = managesServer && <Button testID="live-owner-open" variant="glass" size="small" icon="i-sliders" disabled={theme.isTV && !managementUrl} onPress={() => openManagement()}>{t('settings.server.live')}</Button>;
-  // tablet-play6 draws the view choice in the title row as an icon-only Grid / List pair, and no owner button there.
+  // The view choice sits in the title row as an icon-only Grid / List pair, with no owner button there.
   const controlsRow = <GuideActionRow region={{id: controls, entry: 'live-source', orientation: 'horizontal', edges: {left: ids.rail, up: TV_MINI_PLAYER_REGION, down: filters}, stops: {up: true}}}>
     {sourcePicker}
     {dayPicker}
@@ -167,7 +167,7 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
   const guideView = <GuideViewport viewport={content} onLayout={event => {setMeasuredWidth(event.nativeEvent.layout.width); measureContent();}}
       leading={insetLeft} trailing={twoPane ? Math.max(insetRight, contentWidth - guideEnd) : insetRight}>
       {state.error !== undefined ? <StateView {...runtime.error(state.error, () => {void controller.loadSources();}, 'live')}/> : empty ? <StateView testID="live-no-sources" variant={compact ? 'centered' : 'inline'} stackActions={compact}
-        // states 17c: the owner's state names the server it sets up, with the Owner only tag over the heading.
+        // The owner's state names the server it sets up, with the Owner only tag over the heading.
         kicker={managesServer && !theme.isTV ? <OwnerTag testID="live-no-sources-owner-tag" identity={serverName}/> : undefined} title={t(managesServer ? 'web.live.empty.noSourcesOwnerTitle' : 'web.live.empty.noSourcesTitle')}
         body={t(managesServer ? 'next.states.setupLiveBody' : 'web.live.empty.noSourcesMember')}
         primaryAction={managesServer ? {id: 'add-source', label: t('next.states.addTVSource'), icon: 'i-plus', disabled: theme.isTV && !managementUrl, onPress: () => openManagement('add')}
@@ -228,7 +228,7 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     <ToastHost toast={toast} onDismiss={() => setToast(null)} bottomOffset={phone ? 96 : 0} obstructionTop={dockTop}/>
   </>;
   return {title: t('search.chip.liveTV'), switcher: expandedTouch ? sourcePicker : undefined,
-    // A tablet's Guide / Recordings pair and the view switch sit on the title's line, inside the gutter (tablet-play 6), as on
+    // A tablet's Guide / Recordings pair and the view switch sit on the title's line, inside the gutter, as on
     // the Recordings page; the row under the title is the channel filters.
     actions: theme.isTV ? controlsRow : expandedTouch ? <NativeLiveTabs value="guide" t={t} conflicts={conflicts}
       onRecordings={hasRecordings ? () => setRecordingsOpen(true) : undefined}>{viewSwitch}</NativeLiveTabs> : phoneActions,

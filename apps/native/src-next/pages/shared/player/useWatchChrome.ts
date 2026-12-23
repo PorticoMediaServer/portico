@@ -44,11 +44,11 @@ export type NativeWatchChromeProps = Readonly<{
    * `compact` also covers. A function so a retained chip handler re-checks the host at dispatch
    * instead of trusting this render's snapshot. */
   fullWindowRequest?: () => boolean;
-  /** An expanded-size-class device (iPad): tablet-play3 draws an 84 pt centre button. */
+  /** An expanded-size-class device: it draws an 84 pt centre button. */
   tablet?: boolean;
-  /** foldable4/5: the controls column under a horizontal hinge's top surface. */
+  /** The controls column under a horizontal hinge's top surface. */
   tabletop?: 'column' | 'stacked';
-  /** tablet-play1: an expanded window draws the desktop player's two bars. */
+  /** An expanded window draws the desktop player's two bars. */
   bar?: boolean;
   /** Book-mode edge chrome avoids the padded crease; centre transport does not move. */
   edgeInsets?: Readonly<{left?: number; right?: number; /** The upright player's picture starts at the screen's top edge, under the status bar. */ top?: number}>;
@@ -67,9 +67,9 @@ export type NativeWatchChromeProps = Readonly<{
   reportError: (error: unknown) => void;
   onPictureInPicture?: (fence: PlaybackFence) => void;
   onCast?: (fence: PlaybackFence, anchorRef?: React.RefObject<View | null>) => void;
-  /** states 11: the failure block drew a real action region this render, so Up can reach it. */
+  /** The failure block drew a real action region this render, so Up can reach it. */
   failureAction?: boolean;
-  /** tv-player/phone-player 5 and 13: the committed plan's one loss note, once per playback. */
+  /** The committed plan's one loss note, once per playback. */
   notice?: Readonly<{key: string; value: NativeWatchNotice; shownAt: number}>;
 }>;
 
@@ -142,9 +142,9 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   const miniOpen = liveCurrent && liveGuide.open;
   const actionsCurrent = fence?.kind === 'channel' && sameFence(liveActions.fence, fence);
   const actionsOpen = actionsCurrent && !!liveActions.sheet;
-  // Live is the normal player with a channel in it (tv-player 11, tablet-play 8, desktop-live 7). Where the mini guide is
+  // Live is the normal player with a channel in it. Where the mini guide is
   // drawn over the picture (TV, and the full-window player's side panel) it holds the controls. The upright watch page
-  // draws it below the picture, so the picture keeps its controls, minimise included (W4 F13: no way to minimise).
+  // draws it below the picture, so the picture keeps its controls, minimise included.
   const liveOverlayOpen = (theme.isTV || !compact) && miniOpen || actionsOpen;
   const miniScope = fence ? JSON.stringify(fence) : undefined;
   const [miniPresenceScope, setMiniPresenceScope] = useState<string>();
@@ -357,7 +357,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
         return current() && snap.visible && !snap.panel && !snap.panelReturning;
       }});
     }
-    // F-PLAYER-60: a direction key on a prompt with the controls hidden raises them on Play/Pause.
+    // A direction key on a prompt with the controls hidden raises them on Play/Pause.
     if (visible && promptRevealToToggle.current) {promptRevealToToggle.current = false; toggle.current?.requestTVFocus?.(); return;}
     const active = registry.capture();
     if (props.failureAction && active?.regionId === 'watch-failed') return;
@@ -405,7 +405,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     const onPrompt = registry.capture()?.regionId === 'watch-skip';
     if (onPrompt && event.key === 'select') return;
     if (event.key === 'playPause') {
-      // F-PLAYER-1: with the controls hidden the remote's Play/Pause raises them on
+      // With the controls hidden the remote's Play/Pause raises them on
       // Play/Pause and does nothing else; with them up it is the transport key.
       if (event.phase !== 'press' || !ownsPlayPause() || !admitTVPlayPause('key')) return;
       if (!controls.getSnapshot().visible) {

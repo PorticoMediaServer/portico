@@ -19,7 +19,7 @@ export function nativeTrickplayWindow(set: TrickplaySet | null | undefined, seco
   };
 }
 
-/** phone-player 1b: the scrub card's size. */
+/** The scrub card's size. */
 export const SCRUB_CARD = Object.freeze({width: 178, height: 100});
 /** Where the scrub card's centre sits on a timeline `width` wide: over the knob, kept whole inside
  * the timeline at either end (a 390-wide phone timeline included). */

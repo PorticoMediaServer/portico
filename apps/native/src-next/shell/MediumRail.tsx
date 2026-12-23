@@ -39,11 +39,11 @@ export function mediumRailSections(libraries: readonly Library[], hasLiveTV: boo
   return {core, libraries: libraryEntries};
 }
 
-/** foldable1/tablet: the 84 pt medium rail (and 248 pt expanded sidebar) replaces the phone tab bar.
+/** The 84 pt medium rail (and 248 pt expanded sidebar) replaces the phone tab bar.
  * Below the brand header the destinations and libraries scroll in one list; Notifications, Server, Settings and the profile
  * are pinned under it. */
 export function MediumRail({libraries, hasLiveTV, destination, activeSection, hidden = false, profile, unread, serverAction, onNavigate, onProfile, profileRef, short, expanded = false, onToggle, serverName, notificationAction, activity}: {
-  /** The owner's server activity: the rail's button draws the glyph (tablet-play 6), the sidebar a count. */
+  /** The owner's server activity: the rail's button draws the glyph, the sidebar a count. */
   activity?: NativeOwnerActivity;
   expanded?: boolean; onToggle?: () => void; serverName?: string;
   libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination;
@@ -52,7 +52,7 @@ export function MediumRail({libraries, hasLiveTV, destination, activeSection, hi
   /** True while expanded media covers the shell, hiding the rail from pointer and VoiceOver hit-testing. */
   hidden?: boolean;
   profile: ProfileOption; unread: boolean;
-  /** Owner/administrator-only Server activity, icon-only as tablet 2/3 draw it. */
+  /** Owner/administrator-only Server activity, icon-only. */
   serverAction?: Readonly<{id: string; label: string; onPress: () => void}>;
   /** The real account Notifications action, with the unread badge on the bell. */
   notificationAction?: Readonly<{label: string; onPress: () => void}>;
@@ -72,7 +72,7 @@ export function MediumRail({libraries, hasLiveTV, destination, activeSection, hi
       style={{width: expanded ? 224 : mediumRailMetrics.itemWidth, minHeight: expanded ? 44 : 48, paddingTop: 8, paddingBottom: 6, borderRadius: mediumRailMetrics.itemRadius,
         flexDirection: expanded ? 'row' : 'column', paddingHorizontal: expanded ? 12 : 0, alignItems: 'center', justifyContent: expanded ? 'flex-start' : 'center', gap: expanded ? 12 : 4, backgroundColor: selected ? `${theme.colors.text}1A` : undefined}}>
       <Icon name={entry.icon} size={expanded ? 20 : mediumRailMetrics.iconSize} color={selected ? theme.colors.text : theme.colors.textTertiary}/>
-      {/* A label shows whole: a long library name takes another line, never an ellipsis (owner: no cut text). */}
+      {/* A label shows whole: a long library name takes another line, never an ellipsis. */}
       <Text style={[nativeType({size: expanded ? 15 : 10.5, weight: 600, tracking: expanded ? 0 : -0.005, lineHeight: 'normal'}, theme.textScale), {lineHeight: expanded ? 20 : 13.5, color: selected ? theme.colors.text : theme.colors.textTertiary, maxWidth: expanded ? 168 : mediumRailMetrics.itemWidth, textAlign: expanded ? 'left' : 'center'}]}>{entry.label}</Text>
     </Focusable>;
   };
@@ -81,12 +81,12 @@ export function MediumRail({libraries, hasLiveTV, destination, activeSection, hi
     pointerEvents={hidden ? 'none' : 'auto'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
     style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: expanded ? 248 : mediumRailMetrics.width, zIndex: theme.layers.navigation, overflow: 'hidden',
       borderRightWidth: 1, borderRightColor: theme.colors.line}}>
-    {/* tablet-kit .trail/.tside: one tint, ink at 72 %, over an 18 blur of the backdrop running under the rail. Android's
+    {/* One tint, ink at 72 %, over an 18 blur of the backdrop running under the rail. Android's
         dark blur adds a tint of its own (rgba(16,12,12,.64)), which made the rail near-opaque; the rail's tint is its own. */}
     <BlurView pointerEvents="none" style={{position: 'absolute', inset: 0}} blurType="dark" blurAmount={18} overlayColor="transparent" reducedTransparencyFallbackColor={theme.colors.raised}/>
     <View pointerEvents="none" style={{position: 'absolute', inset: 0, backgroundColor: theme.colors.ink, opacity: .72}}/>
     <View style={{flex: 1, alignItems: 'center', paddingTop: padding.top, paddingBottom: padding.bottom}}>
-      {/* The Portico mark heads the rail on every form, open and collapsed (tablet 11: the wordmark beside the collapse
+      {/* The Portico mark heads the rail on every form, open and collapsed (the wordmark beside the collapse
           glyph; collapsed, the symbol above the expand glyph). The toggle sits with it only where the rail can open. */}
       {!expanded && <View style={{height: 44, alignItems: 'center', justifyContent: 'center'}}><BrandSymbol width={19} height={28}/></View>}
       {(expanded || onToggle) && <View style={{width: '100%', height: expanded ? 48 : 44, paddingHorizontal: expanded ? 24 : 0, flexDirection: 'row', alignItems: 'center', justifyContent: expanded ? 'space-between' : 'center'}}>

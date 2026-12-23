@@ -17,7 +17,7 @@ type Props = {ports: NativeSettingsLivePorts; runtime: NativeShellRuntime; onBac
   initialCreate?: boolean; multipleFolders?: boolean; onDismiss?: () => void; onChooseFolders?: (source: RemoteSource, folders: readonly ChosenSourceFolder[]) => void | Promise<void>};
 type Mode = {kind: 'list'} | {kind: 'add'} | {kind: 'manage'; source: RemoteSource} | {kind: 'folders'; source: RemoteSource};
 
-/** Server › Remote sources on the new server. Only the owner reaches it (rule 7). */
+/** Server › Remote sources on the new server. Only the owner reaches it. */
 export function NativeRemoteSourcesScreen(props: Props) {
   const currentPorts = useRef(props.ports);
   currentPorts.current = props.ports;

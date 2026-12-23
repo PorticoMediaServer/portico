@@ -25,7 +25,7 @@ function Entry({region, visible, child}: {region: string; visible: boolean; chil
   return null;
 }
 
-/** F-MUSIC-1: opening starts on Pause. Track changes never request focus again.
+/** Opening starts on Pause. Track changes never request focus again.
  * Back folds this occupant; its parent retains the original playback fence. */
 export function TVMusicFocus({id, visible, covered = false, interactive = true, entry, onClose, children}: {id: string; visible: boolean; covered?: boolean; interactive?: boolean; entry: string; onClose: () => void; children: React.ReactNode}) {
   const theme = useTheme(), latest = useRef({visible, covered, onClose}); latest.current = {visible, covered, onClose};
@@ -43,7 +43,7 @@ export function TVMusicFocus({id, visible, covered = false, interactive = true, 
   </FocusRegion>;
 }
 
-/** F-MUSIC-15/16: the actual seek window is a D-pad stop between Pause and
+/** The actual seek window is a D-pad stop between Pause and
  * Signal path. The adapter still validates every command's captured fence. */
 export function TVMusicSeek({occupant, progressSource, onAction, enabled, testID}: {occupant: DockOccupant; progressSource?: DockProgressSource; onAction: (command: DockCommand) => void; enabled: boolean; testID: string}) {
   const {position, now} = useLivePosition(occupant, progressSource);

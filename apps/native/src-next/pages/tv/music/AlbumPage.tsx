@@ -15,7 +15,7 @@ export type TVAlbumPageProps = AlbumPageProps & Readonly<{
   /** Add to playlist (the old TV album page's button), when the server has playlists. */
   onPlaylist?: () => void}>;
 
-/** An album's page on a TV (tv-more frame 6): `TitleFrame` with its cover at the left, "Album" over its title, the artist
+/** An album's page on a TV: `TitleFrame` with its cover at the left, "Album" over its title, the artist
  * (a link to their page), the year, genre, songs and length and its format badges, Play, Shuffle, the heart, Add to
  * playlist and ⋯; its songs under the words beside the cover (a multi-disc album's Disc choices over them), paged by the
  * server; then More like this. Focus starts on Play, or back on the album this page opened. */

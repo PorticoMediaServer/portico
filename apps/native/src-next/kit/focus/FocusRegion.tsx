@@ -10,7 +10,7 @@ const platformOS = (): string | undefined => Platform?.OS as string | undefined;
 deferStartFocus(platformOS() === 'android' || platformOS() === 'kepler');
 setStartFocusRetryDelays(platformOS() === 'kepler' ? [60, 180, 350] : []);
 const nativeHandle = createFocusHandleResolver((host: FocusHost) => findNodeHandle(host as View));
-// R1: a declared edge is real on Android TV. Android drops a next-focus aimed at a region's TVFocusGuideView (the guide
+// A declared edge is real on Android TV. Android drops a next-focus aimed at a region's TVFocusGuideView (the guide
 // is often not focusable natively, e.g. after react-native-tvos's focus recovery), and plain geometry decides instead. So
 // there an edge names the region's entry leaf, the same view the guide would hand focus to, with the guide as fallback.
 // The control re-reads the leaf when that region changes or focus moves within it (its remembered child), so Right from
@@ -21,7 +21,7 @@ const RegistryContext = createContext<FocusRegistry | null>(null);
 const RegionContext = createContext<string | undefined>(undefined);
 const ItemContext = createContext<Readonly<{focusId: string; testID?: string; waiting?: boolean; cell?: FocusCell; entityId?: string}> | undefined>(undefined);
 // Created after the other contexts: fixtures address contexts by creation order.
-/** TV-FOCUS-REVIEW step 5: the nearest TVRow counts the focus targets inside it (kit/layout/TVRow). */
+/** The nearest TVRow counts the focus targets inside it (kit/layout/TVRow). */
 const ScrollRowContext = createContext<((change: 1 | -1) => void) | undefined>(undefined);
 export function FocusScrollRowScope({count, children}: {count: (change: 1 | -1) => void; children: React.ReactNode}) {
   return <ScrollRowContext.Provider value={count}>{children}</ScrollRowContext.Provider>;

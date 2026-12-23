@@ -32,9 +32,9 @@ export type AlbumPageProps = Readonly<{
 /** What an album's page shows, from the music controller the old album screen read: data only. */
 export type AlbumView = Readonly<{
   title: string; artistName?: string; cover?: ArtworkSource; glow?: AmbientArtSource;
-  /** "Album" over the title on a tablet (tablet-play 11, the old tablet page); a phone's frame 13 has none. */
+  /** "Album" over the title on a tablet; a phone has none. */
   kicker?: Readonly<{label: string}>;
-  /** The album's artist under the title, a link to their page (the old tablet page's link; frame 13). */
+  /** The album's artist under the title, a link to their page (the old tablet page's link). */
   byline?: Readonly<{text: string; onPress: () => void}>;
   facts: readonly FactPart[]; badges: ContentEntry['badges'];
   play: () => void; shuffle: () => void; download?: () => void; more: (anchor?: RefObject<View | null>) => void;
@@ -43,10 +43,10 @@ export type AlbumView = Readonly<{
   /** The same heart as a page action (`favoriteAction`). */
   favoriteAction: TitleAction;
   playlist?: () => void;
-  /** A tablet's Details beside the songs (tablet-play 11, the old tablet album page): year, release date, label, type,
-   * genres, added. None on a phone (frame 13 has none). */
+  /** A tablet's Details beside the songs: year, release date, label, type,
+   * genres, added. None on a phone. */
   details?: readonly Readonly<{label: string; values: readonly AboutValue[]}>[];
-  /** A multi-disc album's discs, the chosen one's songs listed (the old TV album page's Disc chips, tv-more frame 6). A
+  /** A multi-disc album's discs, the chosen one's songs listed. A
    * single-disc album has none. */
   discs?: readonly Readonly<{id: string; label: string; selected: boolean; onPress: () => void}>[];
   /** The read failed: Try again reads the album again (the old screen's error view). */
@@ -71,7 +71,7 @@ export function useAlbum({controller, entry, runtime, actions, selection, openEn
   // The album's artist, from its details read when the list entry lacks it (the controller links them from either).
   const artistName = snapshot.albumDetails?.artist?.name ?? entry.artist?.name;
   const minutes = snapshot.songDurationSeconds === undefined ? undefined : Math.max(1, Math.round(snapshot.songDurationSeconds / 60));
-  // The year, the first genre, and the songs with their length (frame 13: "2020  R&B/Soul  4 songs, 15 min").
+  // The year, the first genre, and the songs with their length ("2020  R&B/Soul  4 songs, 15 min").
   const facts: FactPart[] = [];
   const released = year(entry.year), genre = entry.genres?.[0];
   if (released) facts.push({id: 'year', text: released, role: 'identity'});

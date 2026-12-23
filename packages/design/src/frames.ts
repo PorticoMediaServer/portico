@@ -1,5 +1,5 @@
 /**
- * The screen frames' measurements: the system rules (design/ui-v1 `system-rules.html`, rules 3 to 14) as data.
+ * The screen frames' measurements: the system rules as data.
  * Gutters are `layout.gutter` and type roles are `typeScale` (index.ts); this file holds what neither has.
  *
  * Written once here; the native frames (`apps/native/src-next/kit/frames`) read it directly and the web frames
@@ -24,16 +24,16 @@ export function frameForm(width: number, isTV = false, height?: number): FrameFo
 export const isTabletForm = (form: FrameForm): boolean => form === 'medium' || form === 'expanded';
 
 export const frame = {
-  /** Rule 4: on a phone a grouped card sits 16 from the edge and its text 14 inside it. On wider forms a card starts at the gutter. */
+  /** On a phone a grouped card sits 16 from the edge and its text 14 inside it. On wider forms a card starts at the gutter. */
   card: {phoneInset: 16, padding: forms(14, 14, 24, 28), radius: forms(14, 14, 14, 20)},
   /* Card art invariant: real art is never cropped. A card slot draws art of another shape whole (contain), centred over
      its own blurred wash; art of the slot's own shape (within 8%) fills it as before (kit PosterCard, both apps). */
-  /** Rule 5 and R5. The frame is the one owner of the space between sections: a kit `Row`, `Shelf`, `Section` or
+  /** The frame is the one owner of the space between sections: a kit `Row`, `Shelf`, `Section` or
    * `SectionCard` adds no margin or padding of its own, and a screen types none.
    * `section` and `headingGap` are for a block that is not a row of cards (a grouped list, a paragraph, a grid): the
    * block's edge to the next heading, and a heading to its block.
    * `rowSection` and `rowHeadingGap` are for a row of cards: the bottom of one row's captions to the next row's
-   * heading, and a heading to the cards' art. They are the mock-ups' drawn distances (kit.css draws rule 5's 28 and 8
+   * heading, and a heading to the cards' art. They are the mock-ups' drawn distances (kit.css draws 28 and 8
    * and then pads its rows by 8 and 10, which is how a phone's rows come to sit 38 apart). */
   rhythm: {
     section: forms(28, 28, 44, 44),
@@ -51,9 +51,9 @@ export const frame = {
     /** A list row with a second line; an in-section state row is this high. */
     rowTwoLine: forms(64, 64, 76, 84),
   },
-  /** Rule 3. */
+  /** The page header. */
   header: {bar: 56, backRow: 44, wordmarkBar: 50},
-  /** Rule 14, the moderate hero, in fixed sizes (never a share of the window). `mobileWeb` is the phone form in a browser. */
+  /** The moderate hero, in fixed sizes (never a share of the window). `mobileWeb` is the phone form in a browser. */
   hero: {
     home: {
       height: {...forms(470, 470, 390, 500), web: 640, mobileWeb: 410},
@@ -92,48 +92,48 @@ export const frame = {
       /** A cover page's cover width per form (a poster is 1.5 times as tall): phone (220 square, 180 poster, 104 circle),
        * tablet, desktop (340), and TV (480 square). */
       cover: {square: {...forms(220, 280, 300, 480), web: 340}, poster: {...forms(180, 220, 260, 340), web: 340}, circle: {...forms(104, 160, 300, 280), web: 340}},
-      /** A cover page's name: smaller than a title's lockup on a phone (phone-detail d3 frame 7's person, 28/800). */
+      /** A cover page's name: smaller than a title's lockup on a phone (a person, 28/800). */
       coverLockup: {...forms(28, 52, 52, 100), web: 72},
-      /** A small row of posters on a phone (phone-detail d3 frame 7's Known for); wider forms keep the poster width. */
+      /** A small row of posters on a phone (a person's Known for); wider forms keep the poster width. */
       smallPoster: 96,
-      /** Between a cover and its words, side by side (desktop-listen 56), and the played line's width under them. R5 interim. */
+      /** Between a cover and its words, side by side, and the played line's width under them. */
       coverGap: 56, coverResumeWidth: 320,
-      /** A cover page's glow (phone-detail d3 frame 7: a person's films behind the circle): drawn this tall from the top. */
+      /** A cover page's glow (a person's films behind the circle): drawn this tall from the top. */
       coverGlow: 560,
-      /** The side column beside the panel (desktop-listen 360). R5 interim. */
+      /** The side column beside the panel. */
       side: 360,
-      /** The same column on a tablet on its side (tablet-play 11's Details, about 260), so the songs keep the room their titles need. */
+      /** The same column on a tablet on its side (an album's Details, about 260), so the songs keep the room their titles need. */
       tabletSide: 260,
-      /** The panel's parts (kit `title-parts`), R5 interim: About's label column (desktop-detail f3 140,
-       * phone 104 on the web); the native phone's About card (phone-detail d1 `.kv`: label 92, gap 12, row padding 8); cast circles (phone-detail 64, tablet and web 96, TV 150); Films in order's number column and still
-       * (desktop-detail f8 56 / 106, phone 56, TV 140); Previous / Next's still (desktop-detail f5, 112 wide, 16:9); a
-       * choice row's label and the narrowest its choices go (desktop-detail f4 120 / 200). */
-      // coverCirclePhone: a native phone's cover circle (phone-detail d3 frame 7's person, 96); the web keeps `cover.circle`.
+      /** The panel's parts (kit `title-parts`): About's label column (140,
+       * phone 104 on the web); the native phone's About card (label 92, gap 12, row padding 8); cast circles (phone 64, tablet and web 96, TV 150); Films in order's number column and still
+       * (56 / 106, phone 56, TV 140); Previous / Next's still (112 wide, 16:9); a
+       * choice row's label and the narrowest its choices go (120 / 200). */
+      // coverCirclePhone: a native phone's cover circle (a person, 96); the web keeps `cover.circle`.
       // coverCircleLargePhone: a native phone's large cover circle.
-      // artistCircleTV: an artist's circle on TV (tv-more frame 8): 360 across, at the right with its edge 280 from the
+      // artistCircleTV: an artist's circle on TV: 360 across, at the right with its edge 280 from the
       // screen's, and room for its outer ring (80) on both sides; its head starts 150 from the top, so the rings (40 and 80 out) show above it.
-      // bylineCircle: the small initials circle before a byline's name (phone-read 7's author, 28).
-      // listRow: a title in a phone's list of titles (phone-detail d3 frame 8's films in a collection): poster 56 wide, the
-      // watched bar 72, the ⋯ target 44; a book's square cover in such a list 66 (collections 41b/41c).
-      parts: {aboutLabel: forms(104, 140, 140, 170), /* TV: detail-tv 4 `.about dl` 170 */ aboutPhone: {label: 92, gap: 12, pad: 8}, coverCirclePhone: 96, coverCircleLargePhone: 164, bylineCircle: 28, /** TV cover page (tv-more 6 `.mrow`): the artist's circle 44 and the row's facts 26 apart. */ bylineRowTV: {circle: 44, gap: 26},
-        // A saved list's cover mosaic on TV (collections 18 to 21): 280 square at the head's top, its name at 72.
-        savedCoverTV: {size: 280, top: 70, lockup: 72}, artistCircleTV: {size: 360, right: 280, ring: 80, top: 150, rings: [40, 80] as readonly number[]}, /** TV list row (collections 18, 20 `.trow`): a 76 picture box (square 76, poster 51 wide), the title 28/700, its line 22, 28 apart; the item's library in a 360 column before it (collections 18), the state at the right in a 240 column; 14 above and below, 20 in at the left and 28 at the right (the focus fill's room; the rule runs 20 in). */ listRowTV: {box: 76, poster: 51, title: 28, gap: 28, library: 360, state: 240, pad: 14, bar: 42, insetLeft: 20, insetRight: 28, radius: 16, focusFill: .1}, listRow: {poster: 56, square: 66, gap: 14, bar: 72, more: 44, moreIcon: 20, check: 16},
-        /** An episode row's still from a tablet up (tablet f7, 210) and the narrowest a Previous / Next card goes before the pair stacks (desktop-detail f5). */
+      // bylineCircle: the small initials circle before a byline's name (a book's author, 28).
+      // listRow: a title in a phone's list of titles (the films in a collection): poster 56 wide, the
+      // watched bar 72, the ⋯ target 44; a book's square cover in such a list 66.
+      parts: {aboutLabel: forms(104, 140, 140, 170), aboutPhone: {label: 92, gap: 12, pad: 8}, coverCirclePhone: 96, coverCircleLargePhone: 164, bylineCircle: 28, /** TV cover page: the artist's circle 44 and the row's facts 26 apart. */ bylineRowTV: {circle: 44, gap: 26},
+        // A saved list's cover mosaic on TV: 280 square at the head's top, its name at 72.
+        savedCoverTV: {size: 280, top: 70, lockup: 72}, artistCircleTV: {size: 360, right: 280, ring: 80, top: 150, rings: [40, 80] as readonly number[]}, /** TV list row: a 76 picture box (square 76, poster 51 wide), the title 28/700, its line 22, 28 apart; the item's library in a 360 column before it, the state at the right in a 240 column; 14 above and below, 20 in at the left and 28 at the right (the focus fill's room; the rule runs 20 in). */ listRowTV: {box: 76, poster: 51, title: 28, gap: 28, library: 360, state: 240, pad: 14, bar: 42, insetLeft: 20, insetRight: 28, radius: 16, focusFill: .1}, listRow: {poster: 56, square: 66, gap: 14, bar: 72, more: 44, moreIcon: 20, check: 16},
+        /** An episode row's still from a tablet up and the narrowest a Previous / Next card goes before the pair stacks. */
         episodeArt: 210, neighbourMin: 220,
-        /** A tablet on its side: the season's episodes are a sideways row of tiles this wide (tablet f7, three and a bit in view), and the
-         * opened episode's plate under the row puts its still this wide at the left, Previous and Next under it (tablet f7, desktop-detail f5). */
+        /** A tablet on its side: the season's episodes are a sideways row of tiles this wide (three and a bit in view), and the
+         * opened episode's plate under the row puts its still this wide at the left, Previous and Next under it. */
         episodeTile: 264, plateStillWide: 280,
-        /** The opened episode's plate (phone-detail d2 frame 4 `.epo`): 12 in from the page's edge, 8 inside (14 at its foot), corners 18 (its still's 12),
+        /** The opened episode's plate: 12 in from the page's edge, 8 inside (14 at its foot), corners 18 (its still's 12),
          * a fill and edge of the text colour at these alphas; its credits' label column; guests shown before Show all; its close
          * on the still (`.epo .close`), a 34 glass circle with an 18 glyph on ink at .55, smaller than the bar's 38. */
         plate: {inset: 12, padding: 8, foot: 14, radius: 18, stillRadius: 12, fill: .045, edge: .06, badge: .65, labelColumn: 86, guests: 6, close: {size: 34, icon: 18, ink: .55}}, castCircle: forms(64, 96, 96, 150), number: 56, numberedArt: forms(56, 106, 106, 140), neighbourArt: 112,
-        /** phone-detail d2 frame 4 `.pn button`: Previous and Next side by side as small raised cards with no still. */
+        /** Previous and Next side by side as small raised cards with no still. */
         neighbour: {height: 50, radius: 12, chevron: 20, gap: 4}, choiceLabel: 120, choiceMin: 200,
-        /** Details beside About from a tablet on its side: Cast & crew takes 1.6 shares to About's 1 (desktop-detail f3). */
+        /** Details beside About from a tablet on its side: Cast & crew takes 1.6 shares to About's 1. */
         detailsCastShare: 1.6,
         /** The narrowest About goes beside Cast & crew (its 140 label column, a 24 gap and about 200 of value); under this the two stack. */
         detailsAboutMin: 360,
-        /** TV Details (detail-tv-4): About's words in a column 860 wide, the facts 88 beside them; Cast & crew is one row under both. */
+        /** TV Details: About's words in a column 860 wide, the facts 88 beside them; Cast & crew is one row under both. */
         tvAboutWidth: 860, tvAboutGap: 88},
     },
     /** A lockup's line box. The mock-ups' one-line lockups are set at .94; at that a title that wraps has its descenders in the next line's capitals, so the frames use 1.04. */
@@ -141,33 +141,33 @@ export const frame = {
     /** The frames' own line box for a lockup (kit.css `.lockup` line-height .94): where its words sit. */
     lockupFrameLine: .94,
   },
-  /** A row of buttons, primary first (kit `ActionRow`): phone-detail `.tact` and tablet `.tact` and `.t-hero .actions` draw
-   * 10 between buttons, TV 18 (tv-detail 2). An upright tablet's primary is 300 wide (tablet `.tact .btn.play`); a phone's
+  /** A row of buttons, primary first (kit `ActionRow`): 10 between
+   * buttons, TV 18. An upright tablet's primary is 300 wide; a phone's
    * takes the room the round buttons leave; elsewhere it is as wide as its label. An action that is on has an accent edge at `activeEdge`. */
   actionRow: {gap: forms(10, 10, 10, 18), primaryWidth: forms<number | undefined>(undefined, 300, undefined, undefined), activeEdge: .55},
-  /** Settings list and page (frames 3 and 4). */
-  /** tvTop: TV Settings starts its list and its page at 56 (tv-more 21-29 `.s-col`, `.s-page` top), 22 under each title
-   * (`.s-col h1`, `.tv .s-page h2`), 18 under the search field (`.s-find`). */
-  /** tvLead: a page's one paragraph (tv-more 22 `.lead`): 8 under the title, 26 over the first section. */
-  /** tvLabelInset: a section's label and its note sit this far in from the card's edge on TV (tv-more 21-29 `.s-page h3`, `.grp-note`). */
+  /** Settings list and page. */
+  /** tvTop: TV Settings starts its list and its page at 56, 22 under each title,
+   * 18 under the search field. */
+  /** tvLead: a page's one paragraph: 8 under the title, 26 over the first section. */
+  /** tvLabelInset: a section's label and its note sit this far in from the card's edge on TV. */
   settings: {tvLabelInset: 24, tvTop: 56, tvTitleGap: 22, tvFindGap: 18, tvLead: {top: 8, bottom: 26}, listWidth: forms(0, 280, 280, 480), webListWidth: 296, gap: forms(0, 28, 32, 80), webGap: 64, pageMax: 952, paragraphMax: 720, tvSearchWidth: 500, languageWidth: 640, managementQR: 200, navigationRow: forms(44, 48, 48, 56)},
-  /** Rule 2: a full-height sheet starts 62 from the top with corners of 16; a sheet's last row clears the home indicator by 34.
+  /** A full-height sheet starts 62 from the top with corners of 16; a sheet's last row clears the home indicator by 34.
    * The bottom sheet's own surface, grab and scrim are the kit sheet's. */
   sheet: {fullTop: 62, fullRadius: 16, footerClear: 34},
-  /** Frame 6: the centred column on a tablet. A phone uses its width; the web's column and inset are the auth stage's. */
+  /** The centred column on a tablet. A phone uses its width; the web's column and inset are the auth stage's. */
   signIn: {column: forms(0, 380, 380, 0), keyboardClearance: 80},
-  /** Frame 1, a library's fixed regions under its header across desktop, phone, tablet, and TV.
+  /** A library's fixed regions under its header across desktop, phone, tablet, and TV.
    * The regions are `frameRegions.browse`. */
   browse: {
     /** The page's foot under its rows: the action centred over
      * one line of description, this far apart. */
     foot: {gap: 12},
     /** The toolbar's last line to the grid's first row. The toolbar's own top padding is the gap under the tabs' rule (kit `BrowseToolbar`). */
-    gridGap: forms(12, 12, 26, 24), // R5: a phone's is the header gap; desktop-browse.pgrid 26
+    gridGap: forms(12, 12, 26, 24), // A phone's is the header gap
     /** The poster grid: the narrowest a column's card may be (the columns stretch to both gutters), and the gaps between
      * columns and rows across desktop, phone, and tablet. Its loading boxes use the same. */
-    grid: {card: forms(100, 130, 160, 200), columnGap: forms(10, 16, 20, 32), rowGap: forms(16, 22, 30, 40)}, // R2 and R5 interim; TV: every TV grid frame (tv.html .lgrid, tv-more .sgrid) is 32 / 40
-    /** TV toolbar (tv.html .sep): the rule between Jump to and the quick chips. */
+    grid: {card: forms(100, 130, 160, 200), columnGap: forms(10, 16, 20, 32), rowGap: forms(16, 22, 30, 40)}, // every TV grid is 32 / 40
+    /** TV toolbar: the rule between Jump to and the quick chips. */
     toolbarRule: {width: 1.5, height: 40, inset: 6},
     libraryTile: forms(108, 108, 108, 140),
     listRow: forms(76, 76, 76, 84),
@@ -175,14 +175,14 @@ export const frame = {
     /** Phone 6: the sheet fills this share of an upright window at each stop. */
     phoneFilterDetents: [.69, .83] as const,
     filtersWidth: {...forms(0, 420, 380, 680), web: 520},
-    /** TV Filters is a `.panel-r` (tv.html frame 4), not a menu `.sheet`: 60 above the title, the count line 8 under it and
+    /** TV Filters is a side panel, not a menu sheet: 60 above the title, the count line 8 under it and
      * 30 from the count line to the first group. */
     filtersPanelTV: {top: 60, countGap: 8, belowCount: 30},
-    /** TV See all (collections 48): the back line's text at 64 from the top and 6 above the title, the reason line 12 under the
+    /** TV See all: the back line's text at 64 from the top and 6 above the title, the reason line 12 under the
      * title and 24 above Play. The back line is a 64 button around 26 of text, so its box starts 19 higher and ends 19 lower. */
     listHeadTV: {top: 64 - 19, backGap: 6 - 19, introGap: 12, actionsGap: 24},
   },
-  /** Frame 8 and rule 12: every region is placed from the frame's edges, so nothing moves when content is missing.
+  /** Every region is placed from the frame's edges, so nothing moves when content is missing.
    * The phone is one column; the wide forms (desktop, tablet, and TV)
    * use a two-column layout: a column of the cover's width (title, scrubber with its times at
    * its ends, a compact transport, volume on the web) beside a raised queue panel. The backdrop is the layer's glow. */
@@ -208,7 +208,7 @@ export const frame = {
     upNextWidth: {...forms(0, 366, 380, 384), web: 452},
     /** Between the artwork column and the queue panel; on TV between the artwork and the title column. */
     gap: {...forms(24, 20, 20, 80), web: 32},
-    /** The wide forms' column (R7): its gaps from the mock-ups. The cover to the title, the title to the scrubber, the
+    /** The wide forms' column: its gaps from the mock-ups. The cover to the title, the title to the scrubber, the
      * scrubber to the transport, the transport to the volume or the pill row. `bookArt` is the audiobook's cover beside its title. */
     wide: {
       titleGap: {...forms(0, 26, 26, 0), web: 30}, scrubberGap: {...forms(0, 18, 18, 0), web: 20}, transportGap: {...forms(0, 16, 16, 0), web: 18}, belowGap: {...forms(0, 18, 18, 0), web: 12},
@@ -220,7 +220,7 @@ export const frame = {
        * their place in a short window. `artMin` is the smallest cover before the column scrolls; `signal` the quality line's room. */
       titleLines: 2, bookTitleLines: 4, bylineLines: 1, artMin: 140, signal: 40,
     },
-    /** R4 interim: the music transport's classes. Play or Pause's disc, Previous and Next (primary, white), shuffle and
+    /** The music transport's classes. Play or Pause's disc, Previous and Next (primary, white), shuffle and
      * repeat (secondary: smaller and dimmer), on each form (76pt primary disc on phone). */
     icons: {
       primary: {...forms(76, 74, 74, 96), web: 74}, primaryIcon: {...forms(32, 30, 30, 44), web: 30},
@@ -229,15 +229,15 @@ export const frame = {
       inlineIcon: forms(24, 22, 22, 28),
     },
     /** TV audio layout: the title is a display line, and queue rows are 88 with 72 artwork. */
-    // titleLine: tv.html 7 `.np-info h1` line-height .98 (the title sits on that line; the native line floor draws a taller box).
+    // titleLine: a line height of .98 (the title sits on that line; the native line floor draws a taller box).
     tv: {fromTop: 124, artTop: 230, titleTop: 50, titleLine: .98, scrubberTop: 360, transportTop: 442, moreTop: 576, scrubberWidth: 500, row: 88, rowArt: 72, rowArtRadius: 10, moreHeight: 64},
   },
-  /** Frame 7, the video player's chrome (desktop-player, tablet-play, phone-player and tv-player mock-ups; R6: the web's
-   * values are its mock-ups', desktop-player 1 and 7). Scrims are stops of the dim colour: alpha, then how far from the edge. */
+  /** The video player's chrome.
+   * Scrims are stops of the dim colour: alpha, then how far from the edge. */
   player: {
     edge: forms(14, 32, 40, 96), top: forms(4, 26, 30, 64), bottom: forms(8, 32, 24, 56),
     /** Where a card over the picture (Up next, Still watching) ends above the bottom edge: the controls' bottom on a phone, a
-     * tablet and the web; on TV it stands clear of the controls, its foot 288 up (player-tv 5, tv-focus 31). */
+     * tablet and the web; on TV it stands clear of the controls, its foot 288 up. */
     cardBottom: forms(8, 32, 24, 288),
     /** Scrubber to the time read-outs, read-outs to the controls row, and between controls at either end. */
     timesGap: forms(8, 8, 8, 10), controlsGap: forms(10, 8, 10, 22), endGap: forms(2, 6, 6, 12), titleGap: forms(6, 16, 18, 24),
@@ -246,34 +246,33 @@ export const frame = {
     volumeWidth: 84,
     /** The glyph in a pill and in a prompt. */
     pillIcon: 16, promptIcon: 20,
-    /** A phone held upright (phone-player 4): the picture is a 16:9 strip under the status bar with the watch page below it. */
+    /** A phone held upright: the picture is a 16:9 strip under the status bar with the watch page below it. */
     portrait: {aspect: 16 / 9, top: 4, edge: 6, bottom: 8, timeInset: 14, scrubber: 3, shade: .44,
       promptHeight: 34, promptPaddingX: 12,
       /** The web places the prompt from the strip's right edge, clear of the quality pill and full screen. */
       promptRight: 168},
-    /** R8: the upright form is a window taller than wide (a phone, a tablet in portrait); an open foldable, wider than
-     * tall, gets the full-window player (foldable 3). On the web a window this short is a phone on its side and takes
-     * the phone's sideways forms, whatever its width (phone-player 1). */
+    /** The upright form is a window taller than wide (a phone, a tablet in portrait); an open foldable, wider than
+     * tall, gets the full-window player. On the web a window this short is a phone on its side and takes
+     * the phone's sideways forms, whatever its width. */
     upright: {maxAspect: 1}, sidewaysMaxHeight: 500,
-    /** R4 interim and R6: the transport's icon classes per form (desktop-player 1, tablet-play 1 and 3, phone-player 1
-     * and 4, tv-player 1). All of it is primary: white. `primary` is Play or Pause's disc and glyph; `control` the other
+    /** The transport's icon classes per form. All of it is primary: white. `primary` is Play or Pause's disc and glyph; `control` the other
      * buttons' box; `skipIcon` the 10 and 30 arrows, drawn larger than `stepIcon` (Previous, Next, the channel steps),
      * and `numeral` the seconds in them; `gap` between transport buttons; `toolIcon` the bar's own glyphs (subtitles,
-     * picture in picture, full screen: secondary). `upright` is the strip's: a phone's, then a tablet's (tablet-play 3). */
+     * picture in picture, full screen: secondary). `upright` is the strip's: a phone's, then a tablet's. */
     transport: {
       primary: forms(76, 76, 62, 88), primaryIcon: forms(32, 32, 28, 38), control: forms(58, 58, 48, 64),
       skipIcon: forms(40, 40, 28, 34), stepIcon: forms(30, 30, 22, 28), numeral: forms(11.5, 11.5, 8.5, 12), gap: forms(72, 72, 14, 22), toolIcon: forms(22, 22, 24, 30),
       upright: {phone: {primary: 58, primaryIcon: 26, control: 46, skipIcon: 34, stepIcon: 24, numeral: 9.5, gap: 26}, tablet: {primary: 84, primaryIcon: 32, control: 62, skipIcon: 40, stepIcon: 30, numeral: 11.5, gap: 44}},
     },
-    /** R6: the scrubber's track (6 on the web and a tablet, 4 on a phone, 8 on TV), one continuous line; a marked stretch is tinted on it. */
+    /** The scrubber's track (6 on the web and a tablet, 4 on a phone, 8 on TV), one continuous line; a marked stretch is tinted on it. */
     track: forms(4, 6, 6, 8),
     /** The scrubber's knob: a small dot. The numeral inside a skip arrow is `typeScale.playerSkip`. */
     knob: {...forms(14, 20, 20, 20), web: 18},
-    /** A tablet's knob under the finger (tablet-play 1 inset) and a TV's while scrubbing (tv-player 2). */
+    /** A tablet's knob under the finger and a TV's while scrubbing. */
     knobHeld: forms(22, 30, 30, 44),
-    /** TV scrubbing (tv-player 2): five pictures over the bar, the middle one large; chapter names under the bar; key hints in the controls row's place. */
+    /** TV scrubbing: five pictures over the bar, the middle one large; chapter names under the bar; key hints in the controls row's place. */
     filmstrip: {small: {width: 256, height: 144}, large: {width: 480, height: 270}, gap: 20, radius: 12, lift: 12, dim: .78, labelGap: 12},
-    /** TV: an options entry is a two-line tile (its name over its value) with the card's corners (tv-player 1). */
+    /** TV: an options entry is a two-line tile (its name over its value) with the card's corners. */
     tile: {radius: 14, paddingX: 16},
     /** With a panel open the TV picture is dimmed by this much of the dim colour. */
     panelDim: .5,
@@ -282,11 +281,11 @@ export const frame = {
     /** The thumbnail over the scrubber while scrubbing, and how far above the bar it sits. */
     preview: {width: forms(178, 256, 256, 400), height: forms(100, 144, 144, 225), radius: forms(9, 10, 10, 14), lift: forms(22, 40, 30, 44)},
     /** The player's own panels (options, Subtitles, Audio, Quality, Speed, Episodes): a column on the picture's right edge from
-     * tablet width (tablet-play 2, tv-player 4), a sheet from the bottom on a phone (phone-player 3). `still` is an episode row's picture. */
+     * tablet width, a sheet from the bottom on a phone. `still` is an episode row's picture. */
     panel: {width: forms(356, 380, 380, 680),
       /** A panel that asks to be wide (Playback info's table, playback-info 3 and 4): TV's is 960; every other form keeps `width`. */
       wideWidth: forms(356, 380, 380, 960), padding: forms(16, 24, 24, 56), row: forms(52, 52, 52, 64), still: forms(112, 132, 132, 200), iconTile: forms(30, 30, 30, 44), grab: {width: 36, height: 5, top: 8}},
-    /** The web's Episodes drawer across the bottom (desktop-player f6), and the paused picture's resume disc above it: a
+    /** The web's Episodes drawer across the bottom, and the paused picture's resume disc above it: a
      * glass disc with a white Play glyph in the middle of what the drawer leaves (`PlayerChromeFrame` `resume`). */
     drawer: 480, resume: {disc: 88, icon: 36},
     /** Skip intro and Up next: the white prompt and the round dismiss beside it, and how far the corner sits above the bottom edge. */
@@ -296,13 +295,13 @@ export const frame = {
    * A phone draws the pane as a sheet. */
   pane: {width: {...forms(0, 380, 420, 640), web: 600}},
   /** TV Search: the keyboard column beside the results and the Top result's 16:9 picture. */
-  /** Watch Together on TV (tv-more 11 to 16): the lobby card's width; the room's two columns (what is on, its controls and the
+  /** Watch Together on TV: the lobby card's width; the room's two columns (what is on, its controls and the
    * queue; the people and the invite) and the gap between them; the card of what is on; faces in the lobby and the people
    * list; a queue row's still; the form's side sheet narrow (Start a group) and wide (with the keyboard beside the fields). */
   together: {tv: {cardPad: {top: 48, x: 56, bottom: 52}, cardGaps: {faces: 26, title: 14, body: 38}, bodyMax: 820, card: 1180, nowWidth: 840, sideWidth: 688, columnsGap: 96, nowHeight: 290, lobbyFace: 56, faceOverlap: 14, memberFace: 64,
     queueStill: {width: 64, height: 36}, queueRow: 80, memberRow: 88, field: 72, formNarrow: 760, formWide: 1240}},
   live: {programmePanel: {tabletMin: 700, tablet: 400, landscape: 376, tv: 640}, recordedGrid: {wideMin: 700, phone: 2, tablet: 3, tv: 4}},
-  /** TV (tv.html 5 `.sfield`, `.kb`, `.voice`): the keyboard 32 under the field; the voice hint 52 under the keyboard, its mic
+  /** TV: the keyboard 32 under the field; the voice hint 52 under the keyboard, its mic
    * a 56 circle with a 28 glyph. */
   search: {tvKeyboardGap: 32, tvVoice: {gap: 52, mic: 56, glyph: 28}, keyboardWidth: 500, topResultArt: 480, tvResultsGap: 80, tvFocusRoom: 52, onNowCardWidth: 244, resultRowArt: {poster: {width: 46, height: 69}, wide: {width: 100, height: 56}, square: {width: 56, height: 56}}},
   /** The Live TV guide grid: minutes to points across phone, tablet, desktop, and TV, the
@@ -316,9 +315,9 @@ export const frame = {
   /** A quick tile's height (its square cover the same) and width across phone, desktop, and TV.
    * A grid of them takes as many columns, two to four, as tiles of about that width fit, `gap` apart. */
   quickTile: {height: forms(58, 76, 76, 112), width: forms(190, 350, 350, 420), gap: forms(12, 12, 12, 16)},
-  /** Rule 9: the in-section state row's tile, and the error tile's tint of the record colour. */
+  /** The in-section state row's tile, and the error tile's tint of the record colour. */
   stateRow: {tile: forms(30, 30, 30, 40), iconShare: .6, errorTint: .16},
-  /** Rule 12: the no-artwork placeholder's icon is a third of the box's short side. */
+  /** The no-artwork placeholder's icon is a third of the box's short side. */
   placeholder: {iconShare: 1 / 3, lineAlpha: .08},
 } as const;
 export type FrameSpec = typeof frame;

@@ -77,7 +77,7 @@ export function TrackNumber({number, digits = String(number).length, playing, wi
   return <View style={{minWidth: Math.max(width, Math.ceil(digits * size * 0.6 * theme.textScale * theme.fontScale)), alignItems: 'center'}}>{playing ? <LevelMeter/> : <Text numberOfLines={1} style={[browseType(theme, size, weight), {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>{number}</Text>}</View>;
 }
 
-/** tv-more6/8: the whole 84 dp row owns focus and its focused Menu action. */
+/** The whole 84 dp row owns focus and its focused Menu action. */
 const TVTrackRow = React.memo(function TVTrackRow({row, onPress, onMenu, selection, selected, selectionMode = false, showArtwork = false, showCaption = false, index = Math.max(0, (row.number ?? 1) - 1), previousFocused = false, ...focus}: TVTrackFocus & {
   row: TrackRowData; onPress: () => void; onMenu?: () => void; selection?: ReactNode; selected: boolean;
   selectionMode?: boolean; showArtwork?: boolean; showCaption?: boolean;
@@ -107,7 +107,7 @@ export function SongRow({row, onPlay, onMore, selection, selected = false, onSel
   const menuAnchorRef = useRef<View>(null);
   const caption = row.text.caption.filter(part => part.id === (ranked ? 'album' : 'artist'));
   if (tv) return <TVTrackRow {...{focusId, testID, onFocus, onBlur, disabled, index, previousFocused}} row={row} selected={selected} selectionMode={onSelectionChange !== undefined} selection={selection} onPress={onSelectionChange ?? (() => onPlay(row.id))} onMenu={onMore ? () => onMore(row.id) : undefined} showArtwork showCaption/>;
-  // Rule 10: the title is a row label, two lines before any ellipsis; the row is at least its drawn height and grows for a second line.
+  // The title is a row label, two lines before any ellipsis; the row is at least its drawn height and grows for a second line.
   return <View style={{minHeight: ranked ? 62 : 58, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: tv ? 20 : 14, paddingLeft: 6, paddingRight: 12, borderRadius: 10, backgroundColor: selected ? alpha(theme.colors.accent, .18) : undefined}}>
     {selection}
     <CardFrame menuAnchorRef={menuAnchorRef} moreExpanded={isMenuOpen?.(row.id)} title={row.text.title} primaryAction="play" onPlay={() => onPlay(row.id)} onMore={onMore ? () => onMore(row.id, menuAnchorRef) : undefined}
@@ -153,7 +153,7 @@ export function fittingTrackColumns(columns: readonly TrackColumn[], variant: Tr
 /** A track row's resting height, at the system text size: a list that windows its rows (`TrackWindow`) steps by it. */
 export function trackRowHeight(theme: Pick<ReturnType<typeof useTheme>, 'platform'>, variant: TrackVariant, current?: boolean): number {
   // The chapter you are in is taller on every form: its own progress and the time left in it sit under its title.
-  // A TV row is at least 84 (`TVTrackRow`, tv-more frames 6 and 8): a window must not stack them closer.
+  // A TV row is at least 84 (`TVTrackRow`): a window must not stack them closer.
   return theme.platform === 'tv' ? 84 : variant === 'chapters' && current ? 76 : theme.platform === 'phone' ? 54 : variant === 'songs' ? 56 : 60;
 }
 
@@ -167,11 +167,11 @@ export function TrackRow({row, variant, columns = trackColumns[variant], selecti
   const duration = row.duration ?? row.text.detail.find(part => part.id === 'duration');
   const progress = boundedProgress(row.progress ?? row.text.progress), remaining = row.text.detail.find(part => part.id === 'remaining');
   if (tv) return <TVTrackRow {...{focusId, testID, onFocus, onBlur, disabled, index, previousFocused}} row={row} selected={selected} selectionMode={selection.active} selection={selection.active ? selection.renderControl(row, selected, () => selection.onToggle(row.id)) : undefined} onPress={() => selection.active ? selection.onToggle(row.id) : onPlay(row.id)} onMenu={onMore ? () => onMore(row.id) : undefined} showArtwork={variant === 'top-songs' || variant === 'songs'} showCaption={variant === 'top-songs' || variant === 'songs'}/>;
-  // A phone's chapter rows have no buttons: the row itself plays the chapter (collections 41a, phone-read 8).
+  // A phone's chapter rows have no buttons: the row itself plays the chapter.
   const actions = phone && variant === 'chapters' ? null : <View style={{width: phone ? 44 : variant === 'chapters' ? 60 : 84, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center'}}>
     {variant === 'chapters' ? <Button variant="icon" size="small" iconOnly icon={opens ? 'i-book' : 'i-play'} accessibilityLabel={t(opens ? 'next.layout.openTitle' : 'next.browse.native.play', {title: row.text.title})} onPress={() => onPlay(row.id)}/> : <>
     {row.favorite !== undefined && onToggleFavorite && !phone && <Button variant="text" size="small" iconOnly icon={row.favorite ? 'i-heart-f' : 'i-heart'} iconColor={row.favorite ? theme.colors.accentStrong : theme.colors.textTertiary} accessibilityLabel={t(row.favorite ? 'next.browse.native.unfavorite' : 'next.browse.native.favorite')} accessibilityState={{checked: row.favorite}} onPress={() => onToggleFavorite(row.id, !row.favorite)}/>}
-    {/* The heart and ⋯ are plain glyphs, as the music frames draw them (tablet-play 11). Touch only: TV
+    {/* The heart and ⋯ are plain glyphs, as the music frames draw them. Touch only: TV
  returned its own row above. */}
     {onMore && <Button variant="text" size="small" iconOnly icon="i-more" iconColor={theme.colors.textTertiary} accessibilityLabel={t('next.browse.native.moreFor', {title: row.text.title})} onPress={() => onMore(row.id, menuAnchorRef)}/>}
     </>}
@@ -186,7 +186,7 @@ export function TrackRow({row, variant, columns = trackColumns[variant], selecti
       <View style={{flex: 1, flexDirection: 'row', alignItems: 'center', gap: phone ? 14 : 16, minWidth: 0}}>
         {(phone ? (['number', 'title', 'duration'] as const) : columns).map(column => {
           if (column === 'number') return <View key={column} style={{width: phone ? 18 : 44, alignItems: 'center'}}>{row.playing ? <LevelMeter/> : row.done ? <Icon name="i-check" size={phone ? 16 : 20} color={theme.colors.textTertiary}/> : row.number !== undefined ? <Text style={[browseType(theme, tv ? 22 : phone ? 14 : 15, row.current ? 800 : 600), {color: row.current ? theme.colors.accentStrong : theme.colors.textTertiary}]}>{row.number}</Text> : null}</View>;
-          // A title wraps to a second line before it is cut; two lines fit the 54-point phone row (the old song row, W4 F7) and the
+          // A title wraps to a second line before it is cut; two lines fit the 54-point phone row (the old song row) and the
           // 56-60 point tablet rows ("Maxwell's Silver Hammer (2019 Mix)" was cut at one line on an iPad).
           if (column === 'title') return <View key={column} style={[columnStyle(column, variant), {flexDirection: 'row', alignItems: 'center', gap: 14}]}>
             {!phone && (variant === 'songs' || variant === 'top-songs') && rowArt(row, variant === 'songs' ? 40 : 42) && <View style={{width: variant === 'songs' ? 40 : 42, height: variant === 'songs' ? 40 : 42, borderRadius: 6, overflow: 'hidden'}}>{rowArt(row, variant === 'songs' ? 40 : 42)}</View>}
@@ -210,7 +210,7 @@ export function TrackHeader({variant, columns = trackColumns[variant], sort, sor
   const grow = theme.fontScale > 1 || theme.textScale > 1;
   if (theme.platform === 'phone' || theme.isTV || variant === 'chapters') return null;
   return <View style={{height: grow ? undefined : 42, minHeight: 42, paddingLeft: 8, paddingRight: 12, flexDirection: 'row', alignItems: 'center', gap: 16, borderBottomWidth: 1, borderBottomColor: theme.colors.line, marginBottom: 6}}>
-    {/* A number column's name sits over its numbers' right edge, as the rows set them (tablet-play 11). */}
+    {/* A number column's name sits over its numbers' right edge, as the rows set them. */}
     {columns.map(column => <View key={column} style={[columnStyle(column, variant), column === 'plays' || column === 'duration' ? {alignItems: 'flex-end'} : undefined]}>{column === 'number' ? <Text accessibilityLabel={t('next.browse.native.number')} style={[browseType(theme, 13), {color: theme.colors.textTertiary, textAlign: 'center'}]}>{t('next.browse.native.numberSign')}</Text> : (onSort && sortable.includes(column) ? <Focusable accessibilityRole="button" focusKind="row" onPress={() => onSort(column)} style={{height: grow ? undefined : 42, minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6}}><Text style={[browseType(theme, 13), {color: sort?.column === column ? theme.colors.text : theme.colors.textTertiary}]}>{t(columnKeys[column])}</Text>{sort?.column === column && <Icon name={sort.direction === 'asc' ? 'i-down' : 'i-up'} size={14} color={theme.colors.accentStrong}/>}</Focusable> : <Text style={[browseType(theme, 13), {color: theme.colors.textTertiary}]}>{t(columnKeys[column])}</Text>)}</View>)}
     <View style={{width: 84}}/>
   </View>;

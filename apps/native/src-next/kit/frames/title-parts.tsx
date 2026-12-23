@@ -29,11 +29,10 @@ export const TitleSectionEdgesContext = typeof createContext === 'function'
   ? createContext<TitleSectionEdges | undefined>(undefined)
   : ({Provider: ({children}: {children?: ReactNode}) => children, value: undefined} as unknown as React.Context<TitleSectionEdges | undefined>);
 
-/** R5 interim: the 12 between a table's rows and a row's padding (desktop-detail f3), until the rules hand names it. */
+/** The 12 between a table's rows and a row's padding, until the rules hand names it. */
 const rowPad = 12;
 
-/** The parts a title page's tab panel and side are built from (desktop-detail f1 to f8, phone-detail d1 to d3,
- * desktop-listen, detail-tv-4 to 7), with the web kit's names (web/src/kit/frames/title-parts.tsx). FRAMES.md lists them. */
+/** The parts a title page's tab panel and side are built from, with the web kit's names (web/src/kit/frames/title-parts.tsx). FRAMES.md lists them. */
 
 /** A block of the panel or the side that is not a row of cards, at the page's gutter. A row of cards is the kit `Row`,
  * which places itself. `inset={false}` inside the side, whose column the frame has already placed. */
@@ -42,10 +41,10 @@ export function PanelBlock({children, inset = true}: Readonly<{children: ReactNo
   return <View style={{marginLeft: inset ? frame.gutter : 0, marginRight: inset ? frame.rightGutter : 0, minWidth: 0}}>{children}</View>;
 }
 
-/** A block's heading (rule 6 row heading), its count and grey note, and its control at the end. */
-/** `trailing` sits at the row's end: controls, or words drawn muted (phone-detail d3 frame 7's "6 titles on this server"). */
+/** A block's heading, its count and grey note, and its control at the end. */
+/** `trailing` sits at the row's end: controls, or words drawn muted ("6 titles on this server"). */
 export function PanelHeading({title, count, note, trailing, quiet = false}: Readonly<{title: string; count?: string; note?: string; trailing?: ReactNode;
-  /** A small, muted heading for a list's own count (phone-detail d3 frame 8's "4 films" beside the sort). */
+  /** A small, muted heading for a list's own count ("4 films" beside the sort). */
   quiet?: boolean}>) {
   const theme = useTheme(), frame = useFrameMetrics();
   return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: theme.space.sm, rowGap: theme.space.controlGap, marginBottom: frame.headingGap}}>
@@ -61,7 +60,7 @@ export function PanelHeading({title, count, note, trailing, quiet = false}: Read
   </View>;
 }
 
-/** One choice of a few, as a row of chips under a heading (a person's All / Cast / Crew, phone-detail d3 frame 7); the
+/** One choice of a few, as a row of chips under a heading (a person's All / Cast / Crew); the
  * selected one is drawn selected. A leading action chip (Select, on a tablet) may come first. */
 export type ChoiceChip = Readonly<{id: string; label: string; selected?: boolean; icon?: IconName; onPress: () => void; testID?: string}>;
 export function ChoiceChips({items}: Readonly<{items: readonly ChoiceChip[]}>) {
@@ -71,26 +70,26 @@ export function ChoiceChips({items}: Readonly<{items: readonly ChoiceChip[]}>) {
   </View>;
 }
 
-/** A value in the About table; one with `onPress` opens its page (a genre, a person): accent words on a phone
- * (phone-detail `.kv dd .lk`), underlined elsewhere (desktop-detail `a.l`). */
+/** A value in the About table; one with `onPress` opens its page (a genre, a person): accent words on a phone,
+ * underlined elsewhere. */
 export type AboutValue = Readonly<{text: string; onPress?: () => void}>;
-/** The About facts (desktop-detail f3, f8; phone-detail d1 frame 2; detail-tv-4; desktop-listen): a label and a value per
+/** The About facts: a label and a value per
  * row. On a phone the table sits on a raised card with hairlines, as drawn. */
 export function AboutTable({rows}: Readonly<{rows: readonly Readonly<{label: string; values: readonly AboutValue[]}>[]}>) {
-  // detail-tv 4 `.about dl`: 22/1.3 (the TV `about` role), the label column 170 and 24 from the value, rows 12 apart.
+  // 22/1.3 (the TV `about` role), the label column 170 and 24 from the value, rows 12 apart.
   const theme = useTheme(), frame = useFrameMetrics(), phone = frame.form === 'phone', text = phone || theme.isTV ? theme.type.about : theme.type.rowHelp;
   // A phone's card sits at the card inset (16), not the page gutter its block starts at, with its text at the card's padding.
   return <View style={phone ? {borderRadius: frame.cardRadius, backgroundColor: theme.colors.raised, marginHorizontal: frame.cardInset - frame.gutter, paddingHorizontal: frame.cardPadding} : {gap: rowPad}}>
     {rows.map((row, index) => <View key={row.label} style={{flexDirection: 'row', gap: phone ? sizes.aboutPhone.gap : theme.isTV ? theme.space.md : theme.space.sm, paddingVertical: phone ? sizes.aboutPhone.pad : 0, borderTopWidth: phone && index > 0 ? 1 : 0, borderTopColor: theme.colors.line}}>
       <Text style={[text, {color: theme.colors.textTertiary, width: phone ? sizes.aboutPhone.label : sizes.aboutLabel[frame.form]}]}>{row.label}</Text>
       <Text style={[text, {flex: 1, color: theme.colors.text}]}>{row.values.map((value, position) => <Text key={position}>{position > 0 ? ', ' : ''}
-        {/* TV: plain words, as detail-tv-4 draws them; a link inside a line of text cannot take the remote's focus. */}
+        {/* TV: plain words; a link inside a line of text cannot take the remote's focus. */}
         {value.onPress && !theme.isTV ? <Text accessibilityRole="link" onPress={value.onPress} style={phone ? {color: theme.colors.accentStrong} : {textDecorationLine: 'underline', textDecorationColor: alpha(theme.colors.text, .4), color: theme.colors.text}}>{value.text}</Text> : value.text}</Text>)}</Text>
     </View>)}
   </View>;
 }
 
-/** One part of a title page's side column (`TitleFrame`'s `aside`): its heading over what it holds (tv-more frame 8's
+/** One part of a title page's side column (`TitleFrame`'s `aside`): its heading over what it holds (an artist's
  * Albums and Details). */
 export function AsideSection({title, children}: Readonly<{title: string; children: ReactNode}>) {
   return <View><PanelHeading title={title}/>{children}</View>;
@@ -113,7 +112,7 @@ export function AboutNote({text, source}: Readonly<{text: string; source?: strin
 }
 
 /** An artist's circle as a title page's cover (`TitleFrame`'s `cover.node`): their albums' covers, or their initials,
- * with the rings tv-more frame 8 draws round it on TV. */
+ * with rings round it on TV. */
 export function ArtistCover({covers, initials, alt, size}: Readonly<{covers: readonly ArtworkSource[]; initials: string; alt: string; size: number}>) {
   const {isTV} = useTheme();
   return <ArtistCircle covers={covers} rings={isTV ? sizes.artistCircleTV.rings : undefined} initials={initials} alt={alt} size={size} visible/>;
@@ -121,8 +120,7 @@ export function ArtistCover({covers, initials, alt, size}: Readonly<{covers: rea
 
 export type CastPerson = Readonly<{id: string; name: string; role?: string; portrait?: ArtworkSource; onPress?: () => void}>;
 const initials = (name: string) => name.split(/\s+/u).filter(Boolean).slice(0, 2).map(word => [...word][0]).join('');
-/** Cast and crew as circles with the name and role under each (desktop-detail f3, phone-detail d1 frame 2, foldable f2,
- * detail-tv-4): initials when there is no photo. A row that scrolls sideways on a phone and TV; the cast, then the crew
+/** Cast and crew as circles with the name and role under each: initials when there is no photo. A row that scrolls sideways on a phone and TV; the cast, then the crew
  * under a rule, wrapping, on a tablet. */
 /** A person with no page of their own: the card is drawn disabled and its navigate does nothing. */
 const noPage = () => {};
@@ -131,28 +129,27 @@ const noPage = () => {};
 export function CastRow({groups, wrap = false, onEnd}: Readonly<{groups: readonly (readonly CastPerson[])[]; wrap?: boolean; onEnd?: () => void}>) {
   const theme = useTheme(), frame = useFrameMetrics(), scroll = !wrap && (frame.form === 'phone' || frame.form === 'tv');
   const size = sizes.castCircle[frame.form], width = size + (frame.form === 'tv' ? 50 : frame.form === 'phone' ? 14 : 24);
-  // The kit's person card: the ring wraps only the circle and the whole person grows on focus (detail-tv-4); the name and
+  // The kit's person card: the ring wraps only the circle and the whole person grows on focus; the name and
   // role take the column's width under the circle.
-  // A phone sets the name and the role small, as drawn (phone-detail d1 frame 2 `.pp`).
+  // A phone sets the name and the role small, as drawn.
   const phone = frame.form === 'phone', names = phone ? {titleTextStyle: theme.type.castName, captionTextStyle: theme.type.castRole} : {};
   const lastId = groups.flat().at(-1)?.id;
   const person = (entry: CastPerson) => <CircleCard key={entry.id} {...names} focusId={`cast-${entry.id}`} onFocus={onEnd && entry.id === lastId ? onEnd : undefined} person width={width} circle={size} title={entry.name} titleLines={2} captionLines={2}
     caption={entry.role !== undefined ? [{id: 'role', text: entry.role, role: 'context'}] : []} art={{initials: initials(entry.name), source: entry.portrait, covers: []}}
     onNavigate={entry.onPress ?? noPage} disabled={!entry.onPress}/>;
   const lists = groups.filter(group => group.length > 0);
-  // R1, TV: the scroller gives a focused person its growth, ring and glow (`tvFocusRoom`) and takes it back, so the row
+  // TV: the scroller gives a focused person its growth, ring and glow (`tvFocusRoom`) and takes it back, so the row
   // does not move. Height: the circle; the glow's room covers the name's share of the growth.
   const room = frame.form === 'tv' ? tvFocusRoom(width, size, 'card') : undefined;
   const leftRoom = room ? Math.min(room.side, tvCollapsedRailInset) : 0;
-  // A phone's row runs to the screen's edges, out of its block's gutter, so the last person shown is cut by the screen (phone-detail d1).
+  // A phone's row runs to the screen's edges, out of its block's gutter, so the last person shown is cut by the screen.
   if (scroll) return <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={[room && {marginTop: -room.top, marginBottom: -room.bottom, marginLeft: -leftRoom, marginRight: -room.side, overflow: 'hidden'}, phone && {marginLeft: -frame.gutter, marginRight: -frame.rightGutter}]}
     contentContainerStyle={[{gap: rowPad, alignItems: 'flex-start'}, room && {paddingTop: room.top, paddingBottom: room.bottom, paddingLeft: leftRoom, paddingRight: room.side}, phone && {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}]}>{lists.flat().map(person)}</ScrollView></TVRow>;
   return <View style={{gap: theme.space.md}}>{lists.map((group, index) => <View key={index} style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: theme.space.md, columnGap: theme.space.sm,
     paddingTop: index > 0 ? theme.space.md : 0, borderTopWidth: index > 0 ? 1 : 0, borderTopColor: theme.colors.line}}>{group.map(person)}</View>)}</View>;
 }
 
-/** The audio and subtitles for the next play, one quiet row under the synopsis on a phone and tablet (phone-detail d1
- * frame 1): "English 7.1 · Automatic", opening one sheet. */
+/** The audio and subtitles for the next play, one quiet row under the synopsis on a phone and tablet: "English 7.1 · Automatic", opening one sheet. */
 export function TrackPicker({audio, subtitles, label, onPress}: Readonly<{audio: string; subtitles: string; label: string; onPress: () => void}>) {
   const theme = useTheme(), frame = useFrameMetrics();
   return <Focusable accessibilityRole="button" accessibilityLabel={`${label}: ${audio}, ${subtitles}`} onPress={onPress} focusRadius={frame.cardRadius}
@@ -163,7 +160,7 @@ export function TrackPicker({audio, subtitles, label, onPress}: Readonly<{audio:
   </Focusable>;
 }
 
-/** One numbered row of a list in order (desktop-detail f8 "Films in order", phone-detail d3 frame 8, detail-tv-7). */
+/** One numbered row of a list in order ("Films in order"). */
 export function NumberedRow({number, artwork, title, facts, synopsis, status, action, progress, onPress}: Readonly<{
   number: number; artwork?: ArtworkSource; title: string; facts?: ReactNode; synopsis?: string;
   status?: Readonly<{label: string; icon?: IconName; accent?: boolean}>; action?: ReactNode; progress?: number; onPress?: () => void;
@@ -191,7 +188,7 @@ export function NumberedRow({number, artwork, title, facts, synopsis, status, ac
   </Focusable>;
 }
 
-/** The owner's card in the side (desktop-detail f8 "This collection", desktop-listen "Files"). */
+/** The owner's card in the side ("This collection", "Files"). */
 export function OwnerCard({title, mark, body, actions = []}: Readonly<{title: string; mark: string; body: string; actions?: readonly Readonly<{icon: IconName; label: string; onPress: () => void}>[]}>) {
   const theme = useTheme(), frame = useFrameMetrics();
   return <View style={{gap: theme.space.controlGap, padding: frame.cardPadding, borderRadius: frame.cardRadius, backgroundColor: theme.colors.raised, borderWidth: 1, borderColor: theme.colors.line}}>
@@ -204,10 +201,10 @@ export function OwnerCard({title, mark, body, actions = []}: Readonly<{title: st
   </View>;
 }
 
-/** Previous or Next episode beside an episode opened in place (desktop-detail f5, phone-detail d2 frame 4). */
+/** Previous or Next episode beside an episode opened in place. */
 export function EpisodeNeighbour({direction, label, title, detail, artwork, onPress}: Readonly<{direction: 'previous' | 'next'; label: string; title: string; detail?: string; artwork?: ArtworkSource; onPress: () => void}>) {
   const theme = useTheme(), next = direction === 'next', card = sizes.neighbour;
-  // Without a still (phone-detail d2 frame 4): a small raised card, its chevron at the outer side, Next set to the right.
+  // Without a still: a small raised card, its chevron at the outer side, Next set to the right.
   // The frame cuts a long title; here it wraps and the card grows, its neighbour growing with it (titles are never cut).
   if (!artwork) return <Focusable focusKind="row" focusRadius={card.radius} accessibilityRole="button" accessibilityLabel={`${label}: ${title}`} onPress={onPress}
     style={{flexGrow: 1, minHeight: card.height, paddingVertical: theme.space.tight, borderRadius: card.radius, backgroundColor: theme.colors.raisedHigh, flexDirection: next ? 'row-reverse' : 'row', alignItems: 'center', gap: card.gap, paddingLeft: next ? theme.space.controlGap : theme.space.tight, paddingRight: next ? theme.space.tight : theme.space.controlGap}}>
@@ -228,9 +225,9 @@ export function EpisodeNeighbour({direction, label, title, detail, artwork, onPr
   </Focusable>;
 }
 
-/** One row of the TV show page's season column (detail-tv-5a, 5b): the season's name, then how much of it is watched
+/** One row of the TV show page's season column: the season's name, then how much of it is watched
  * (a short bar and "2 of 13 watched") or its episode count. The season shown in the band beside it is current: the
- * raised fill and the accent bar at its edge (R1 "current"), kept while focus is elsewhere. The real screen's
+ * raised fill and the accent bar at its edge, kept while focus is elsewhere. The real screen's
  * `TVEpisodeBrowser` draws its seasons and its groups of 100 with it. */
 export function SeasonListRow({label, detail, progress, current, focusId, testID, onFocus, onPress, onLongPress}: Readonly<{
   label: string; detail?: string;
@@ -250,19 +247,19 @@ export function SeasonListRow({label, detail, progress, current, focusId, testID
     </View>}
   </Focusable>;
 }
-/** R5 interim: detail-tv-5a's season rows, 84 high and 6 apart; the column is 330 wide, 70 from the episodes. */
+/** Detail-tv-5a's season rows, 84 high and 6 apart; the column is 330 wide, 70 from the episodes. */
 const rowHeight = 84;
-/** `window`: rows shown before the list scrolls (six and half the seventh, detail-tv-5e); `fade`: its edge fades; `tile`: the
- * episode still's width (detail-tv-5a, 384); the band's words and credits share the row 640 : 516, its bar is 220. */
+/** `window`: rows shown before the list scrolls (six and half the seventh); `fade`: its edge fades; `tile`: the
+ * episode still's width; the band's words and credits share the row 640 : 516, its bar is 220. */
 export const seasonColumn = {width: 330, gap: 70, rowGap: 6, window: 6.5, fade: 70, fadeOpacity: .9, tile: 384, bandWords: 640, bandCredits: 516, bandBar: 220,
-  /** The credits' label column (detail-tv-5b `.bcred dl`, 128) and the season summary's gap between its facts (`.tv .meta`, 26). */
+  /** The credits' label column and the season summary's gap between its facts (`.tv .meta`, 26). */
   bandLabel: 128, bandFactGap: 26,
   /** The Hold OK hint under the credits (`.bcred .hint`, 26 under the last). */
   bandHint: 26,
   /** The episode tile the row has moved past: all but hidden, never to nothing (tvOS will not focus a transparent view). */
   passed: .03} as const;
 
-/** "Play a different version" (detail-phone 9b, desktop-detail 9b, detail-tv-8b): one row of two lines per version, in
+/** "Play a different version": one row of two lines per version, in
  * File info's order: the edition or the picture summary, then the rest. The whole row is the button and plays that
  * version at once. On a phone the rows sit on one raised card with hairlines; on TV each is a full-width row. */
 export function VersionRows({rows, onChoose}: Readonly<{rows: readonly Readonly<{id: string; heading: string; detail: string}>[]; onChoose: (id: string) => void}>) {
@@ -277,9 +274,9 @@ export function VersionRows({rows, onChoose}: Readonly<{rows: readonly Readonly<
   </View>;
 }
 
-/** The owner's Episode display (desktop-detail f4): how a show's episodes are grouped, numbered and ordered, for everyone
+/** The owner's Episode display: how a show's episodes are grouped, numbered and ordered, for everyone
  * on the server. Its heading and the "For everyone" mark, a line on what it does, one choice per row, and how an
- * episode will read. It commits as you choose (R9 `choice`). */
+ * episode will read. It commits as you choose. */
 export function EpisodeDisplay({title, mark, intro, rows, preview}: Readonly<{title: string; mark: string; intro: string;
   rows: readonly Readonly<{label: string; items: readonly Readonly<{value: string; label: string}>[]; value: string; onValueChange: (value: string) => void}>[];
   /** "Reads as" and the episode as it will read ("S1 E3", "Long, Long Time"). */
@@ -307,22 +304,22 @@ export function EpisodeDisplay({title, mark, intro, rows, preview}: Readonly<{ti
   </View>;
 }
 
-/** One credits line under the cast on a phone and an upright tablet: "Directed by" and the names (phone-detail d1 frame 2). */
+/** One credits line under the cast on a phone and an upright tablet: "Directed by" and the names. */
 export type TitleCreditLine = Readonly<{label: string; names: string}>;
 export type TitleDetailsProps = Readonly<{
-  /** `body` and `note`: on TV, About carries the full synopsis and the tagline beside the facts (detail-tv-4). */
+  /** `body` and `note`: on TV, About carries the full synopsis and the tagline beside the facts. */
   about?: Readonly<{title: string; rows: readonly Readonly<{label: string; values: readonly AboutValue[]}>[]; body?: string; note?: string}>;
   people?: Readonly<{title: string; groups: readonly (readonly CastPerson[])[]; seeAll?: Readonly<{label: string; onPress: () => void}>; lines?: readonly TitleCreditLine[];
-    /** The grey note beside the heading ("Cast, then crew", detail-tv-4). */
+    /** The grey note beside the heading ("Cast, then crew"). */
     note?: string;
-    /** TV: the row pages in place of See all (detail-tv-4 draws none); this reads the next page. */
+    /** TV: the row pages in place of See all; this reads the next page. */
     more?: () => void}>;
   /** The collection the title belongs to: the kit `CollectionBanner`, drawn at the panel's width (any width given is replaced). */
   collection?: CollectionCardProps;
 }>;
-/** A title's Details tab (desktop-detail f3, phone-detail d1 frame 2, tablet f6): About and Cast & crew, one above the
+/** A title's Details tab: About and Cast & crew, one above the
  * other on a phone and an upright tablet and side by side from a tablet on its side, then the collection. On TV
- * (detail-tv-4) About is the words beside the facts and Cast & crew one full-width row under it, so Down from a row of
+ * About is the words beside the facts and Cast & crew one full-width row under it, so Down from a row of
  * posters lands on a person on every TV. The frame spaces the blocks; the page passes words and people only. */
 export function TitleDetails({about, people, collection}: TitleDetailsProps) {
   const theme = useTheme(), frame = useFrameMetrics(), columns = frame.width - frame.gutter - frame.rightGutter - frame.sectionGap;
@@ -341,7 +338,7 @@ export function TitleDetails({about, people, collection}: TitleDetailsProps) {
       {about && about.rows.length > 0 && <View style={{flex: stacked ? undefined : 1, minWidth: 0}}><PanelHeading title={about.title}/><AboutTable rows={about.rows}/></View>}
       {cast}
     </View></PanelBlock> : null}
-    {/* A phone draws the collection as its short link card at the card inset (phone-detail d1 `.colc`); wider forms as the banner (desktop-detail f3). */}
+    {/* A phone draws the collection as its short link card at the card inset; wider forms as the banner. */}
     {collection ? frame.form === 'phone'
       ? <View style={{marginHorizontal: frame.cardInset}}><CollectionTile {...collection} layout="link" width={frame.width - 2 * frame.cardInset}/></View>
       : <PanelBlock><CollectionBanner {...collection} width={frame.width - frame.gutter - frame.rightGutter}/></PanelBlock> : null}
@@ -357,7 +354,7 @@ export type PeopleSheetProps = Readonly<{open: boolean; onOpenChange: (open: boo
   more?: Readonly<{label: string; loading: boolean; onPress: () => void}>;
   /** A page that failed to read, in one sentence; `more` offers it again. */
   note?: string}>;
-/** Cast & crew's See all (phone-detail d1 frame 2, notes/detail-phone: "opens the full, paged people list"): everyone
+/** Cast & crew's See all: everyone
  * on a full-height sheet, the cast then the crew under a rule, in wrapping rows of the same circles. */
 export function PeopleSheet({open, onOpenChange, title, back, groups, more, note}: PeopleSheetProps) {
   const theme = useTheme(), frame = useFrameMetrics();
@@ -413,18 +410,18 @@ export function TVSeasonList({items, hint, onEnd, focusKey}: Readonly<{items: re
   </FocusRegion></FocusWithin>;
 }
 
-/** One episode tile on TV (detail-tv-5b): the still (the show's backdrop when it has none), its length, watched mark,
+/** One episode tile on TV: the still (the show's backdrop when it has none), its length, watched mark,
  * Up next and progress, the title and one muted label. OK plays it; Hold OK opens its menu. */
 export type TVEpisodeItem = Readonly<{key: string; title: string; label: EpisodeTileProps['label']; length?: string; status?: string; watched?: boolean; progress?: number;
   artwork?: ArtworkSource; backdropFallback?: boolean; onFocus: () => void; onPlay: () => void; onMore?: (anchor: React.RefObject<View | null>) => void}>;
-/** What the band under the tiles describes: the season in focus, or the episode in focus (detail-tv-5a, 5b). Words only;
+/** What the band under the tiles describes: the season in focus, or the episode in focus. Words only;
  * the band sets them. */
 export type EpisodeBandData =
   | Readonly<{kind: 'season'; title: string; facts: readonly string[]; overview?: string}>
   | Readonly<{kind: 'episode'; title: string; facts: readonly FactPart[]; synopsis?: string; state?: Readonly<{label: string; progress?: number}>;
       guests?: Readonly<{label: string; people: readonly Readonly<{name: string; role?: string}>[]; more?: string}>; lines?: readonly Readonly<{label: string; names: string}>[]; hint?: Readonly<{key: string; label: string}>;
       error?: ReactNode}>;
-/** detail-tv-5a and 5b: the season's episodes as one row of tiles (focus enters on the next-up episode), then the band
+/** The season's episodes as one row of tiles (focus enters on the next-up episode), then the band
  * that describes whatever holds focus. `onEnd` reads the season's next page as the row nears its end. */
 /** `focusKey` names the row's focus region for its title (stable across the page being drawn again, so Back from the player
  * returns to the tile it was played from); without one the region takes a generated id. */
@@ -463,11 +460,11 @@ function EpisodeItem({item, width, ...focus}: Readonly<{item: TVEpisodeItem; wid
     artwork={item.artwork} backdropFallback={item.backdropFallback} primaryAction="play" onPlay={item.onPlay} menuAnchorRef={anchor} onMore={more ? () => more(anchor) : undefined}/>;
 }
 
-/** The band under the episode row (detail-tv-5a: a season's facts over its overview; 5b: an episode's title, facts and
+/** The band under the episode row (a season's facts over its overview; an episode's title, facts and
  * synopsis, its watch state, and beside them its guest stars and credits with the Hold OK hint). Every line wraps. */
 export function EpisodeBand({band}: Readonly<{band: EpisodeBandData}>) {
   const theme = useTheme(), text = theme.type.about, strong = {fontFamily: fontFamilies[600]};
-  // detail-tv-5a `.sov`: the season, bold, then its year and count in the line's colour, 8 over the overview.
+  // The season, bold, then its year and count in the line's colour, 8 over the overview.
   if (band.kind === 'season') return <View testID="tv-episode-band" style={{gap: theme.space.xs}}>
     <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: seasonColumn.bandFactGap, rowGap: theme.space.xs}}>
       <Text accessibilityRole="header" style={[text, {fontFamily: fontFamilies[700], color: theme.colors.text}]}>{band.title}</Text>
@@ -476,7 +473,7 @@ export function EpisodeBand({band}: Readonly<{band: EpisodeBandData}>) {
     {band.overview !== undefined && <Text style={[theme.type.episodeBody, {color: theme.colors.textSecondary}]}>{band.overview}</Text>}
   </View>;
   const track = theme.spec.card.progress.height[theme.column];
-  // detail-tv-5b `.band`: the words 640 and the credits 516, 24 apart. The name (42, 10 over the facts), the facts (14 over
+  // The words 640 and the credits 516, 24 apart. The name (42, 10 over the facts), the facts (14 over
   // the synopsis), the synopsis, then where it was left 18 under; beside them the credits, a 128 label column 16 from the
   // names, 14 between credits, a guest's character 10 after the name, the hint 26 under.
   return <View testID="tv-episode-band" style={{flexDirection: 'row', gap: theme.space.md}}>
@@ -493,7 +490,7 @@ export function EpisodeBand({band}: Readonly<{band: EpisodeBandData}>) {
       {band.error}
     </View>
     <View style={{flex: seasonColumn.bandCredits, minWidth: 0, paddingTop: theme.space.xs}}><View style={{gap: theme.space.rowHeadingGap}}>
-      {/* Each credit is a label and its names in two columns (detail-tv-5b: Guest stars, Directed by, Written by). */}
+      {/* Each credit is a label and its names in two columns (Guest stars, Directed by, Written by). */}
       {band.guests && band.guests.people.length > 0 && <View style={{flexDirection: 'row', gap: theme.space.sm}}>
         <Text style={[text, {color: theme.colors.textTertiary, width: seasonColumn.bandLabel}]}>{band.guests.label}</Text>
         <View style={{flex: 1, minWidth: 0, gap: theme.space.tight}}>

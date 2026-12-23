@@ -25,8 +25,8 @@ export function ProgrammeDetails({programme, now, runtime}: {programme: GuidePro
   const episode = programme.episode?.number !== undefined ? {mode: 'seasonal' as const, season: programme.episode.season, episode: programme.episode.number} : undefined;
   const categories = programme.categories?.filter(value => value.toLowerCase() !== 'live');
   const onNow = programme.start <= now && programme.end > now, fraction = Math.max(0, Math.min(1, (now - programme.start) / (programme.end - programme.start)));
-  // TV keeps its single wrapped fact line; the touch panel follows tablet-play6 and the
-  // phone sheet: one identity line, the frame's meta row, then the bar with what is left.
+  // TV keeps its single wrapped fact line; the touch panel is the phone
+  // sheet's: one identity line, the frame's meta row, then the bar with what is left.
   if (theme.isTV) {
     const facts = programmeFactParts({startMs: programme.start, endMs: programme.end, subtitle: programme.subtitle, episode, year: programme.year, categories, rating: programme.rating}, guideTimeText(runtime.text), now);
     const tags = facts.filter(fact => fact.id === 'content-rating' || fact.id.startsWith('category-')), row = facts.filter(fact => !tags.includes(fact) && fact.id !== 'started');
