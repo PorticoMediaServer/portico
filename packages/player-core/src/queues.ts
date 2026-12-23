@@ -13,6 +13,8 @@ export type QueueEditReceipt = Readonly<{ operationId:string; sequence:string; d
 export type QueueSnapshot = Readonly<{
  id: string; scope: QueueScope; revision: string; highestSeenSequence:string; replayWindow:Readonly<{results:256;bodies:32}>; editReceipt?:QueueEditReceipt; repeat: 'off' | 'one' | 'all'; shuffled: boolean;
  currentEntryId: string | null; currentPlaybackId: string | null; entries: readonly QueueEntry[];
+ /** A radio segment orders itself: the server refuses Shuffle on it, so no client offers it. */
+ radio?: true;
 }>;
 export type QueueMutation = Readonly<{ operationId: string; sequence:string; expectedRevision: string } & (
  { action:'append'|'insert-next';entries:readonly QueueItemInput[] } | { action:'fence';cancelledSequence:string } | { action:'add'|'play-next';entry:QueueItemInput } | { action: 'remove'; entryId: string } | { action: 'reorder'; entryIds: readonly string[] } |

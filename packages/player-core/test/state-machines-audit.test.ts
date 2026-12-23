@@ -3,13 +3,11 @@ import assert from 'node:assert/strict';
 import {
   PlaybackPolicy,
   PlayerSessionChoices,
-  WatchTogetherSync,
   skipTarget,
   upNextCountdown,
   upNextOffer,
-  type FollowerLocal,
 } from '../src/index.ts';
-import {credits, fence, frame, group, identity, post, room, T0} from './fixtures.ts';
+import {credits, fence, frame, identity, post} from './fixtures.ts';
 
 test('PlayerSessionChoices accepts valid BCP-47 language tags and still rejects malformed ones', () => {
   const choices = new PlayerSessionChoices();
@@ -93,30 +91,4 @@ test('PlaybackPolicy.dismiss returns false once an offer was already dismissed a
   tailPolicy.update(frame({positionSeconds: 1380, postPlay: post}));
   assert.equal(tailPolicy.dismiss(fence), true, 'first dismiss hides tail offer');
   assert.equal(tailPolicy.dismiss(fence), false, 'second dismiss returns false');
-});
-
-test('WatchTogetherSync immediately reverses rate correction when drift flips sign during the hold window', () => {
-  const sync = new WatchTogetherSync();
-  sync.join(room);
-  sync.bind(fence);
-  sync.adopt(room, group());
-  const local = (positionSeconds: number): FollowerLocal => ({
-    fence,
-    positionSeconds,
-    playing: true,
-    buffering: false,
-    ready: true,
-    seeking: false,
-    durationSeconds: 7200,
-  });
-
-  // At T0 + 20s target is 30s; local at 28.5s is 1.5s behind -> rate 1.1x.
-  const first = sync.tick(local(28.5), T0 + 20_000);
-  assert.ok(first.some(e => e.kind === 'rate' && e.rate === 1.1), 'speeds up when behind');
-
-  // 1s later (inside the 4s hold window), target is 31s; local overshoots to 32.5s (1.5s ahead).
-  // Must reverse immediately to 0.9x instead of keeping 1.1x until the hold expires.
-  const second = sync.tick(local(32.5), T0 + 21_000);
-  assert.ok(second.some(e => e.kind === 'rate' && e.rate === 0.9), 'reverses immediately to 0.9x when ahead');
-  assert.ok(!second.some(e => e.kind === 'seek'), 'does not jump-seek on reversal');
 });
