@@ -1,5 +1,5 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
-import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   beginRearmWave,
   blurHostIfFocused,
@@ -9,6 +9,8 @@ import {
   focusHostWithRetry,
   getCachedFocusedTag,
   invalidateFocusedTagCache,
+  isBackSettling,
+  isFocusSpokenFor,
   markRawRequestTVFocus,
   noteFocusableTagCommitted,
   noteFocusableTagDetached,
@@ -40,6 +42,7 @@ const MAX_DETACHED_TAGS = 512;
 const detachedPressableTags = new Set<number>();
 const committedPressableTags = new Set<number>();
 const pendingToTagResync = new Map<number, Set<() => void>>();
+const linkedToTag = new Map<number, Set<() => void>>();
 
 /** Records a newly attached Kepler Pressable tag so recycled tags are immediately valid again. */
 export function notePressableTagAttached(tag: number | null): void {
@@ -88,6 +91,16 @@ export function awaitPressableTagCommit(toTag: number, onCommit: () => void): ()
   };
 }
 
+/** Subscribes the source of a directional link to its target having been re-armed (see the re-arm effect below). */
+function awaitPressableTagRearm(toTag: number, onRearmed: () => void): () => void {
+  const linked = linkedToTag.get(toTag) ?? new Set();
+  linkedToTag.set(toTag, linked.add(onRearmed));
+  return () => {
+    linked.delete(onRearmed);
+    if (linked.size === 0 && linkedToTag.get(toTag) === linked) linkedToTag.delete(toTag);
+  };
+}
+
 /** Records a detached/unmounted Kepler Pressable tag so stale `setNextFocus` writes are dropped. */
 export function notePressableTagDetached(tag: number | null): void {
   if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
@@ -108,6 +121,7 @@ export function resetPressableTagTracking(): void {
   detachedPressableTags.clear();
   committedPressableTags.clear();
   pendingToTagResync.clear();
+  linkedToTag.clear();
 }
 
 /** Sanitizes a directional next-focus tag, rejecting non-positive, self, or already-unmounted Pressable tags. */
@@ -169,6 +183,81 @@ export function guardedSyncKeplerNextFocus(
   return true;
 }
 
+/** A long press reported this much after it was due says the app was busy, not that the key is held. */
+const LONG_PRESS_LATE_MS = 100;
+/** How long the release of the key is then waited for: it is already in the queue if there is one. */
+const RELEASE_ARRIVES_MS = 80;
+const LONG_PRESS_MS = 500;
+type PressProps = Pick<SdkProps, 'onPress' | 'onPressIn' | 'onPressOut' | 'onLongPress' | 'delayLongPress'>;
+
+/**
+ * Select, as the control's own press handlers are told of it.
+ *
+ * - One that went down while the screen was still changing after Back is dropped whole, with its
+ *   release and its long press (see `isBackSettling`).
+ * - The SDK tells a long press by a timer it starts as the key goes down. When the app is busy for
+ *   that long (a panel closing, a page being drawn), the timer runs before the release that has been
+ *   waiting behind it, and a short press opens the control's menu. A late timer is therefore only
+ *   believed once the release has had its turn, and the press is a short one if it was there.
+ * - The release goes to the control that has focus by then. One that lost focus with the key down
+ *   never hears of it, and its timer runs out as if the key were held: `left` ends that press.
+ */
+function usePress(props: PressProps): {handlers: PressProps; left(): void} {
+  const latest = useRef(props);
+  latest.current = props;
+  const down = useRef<{at: number; dropped: boolean; left?: boolean; late?: ReturnType<typeof setTimeout>}>({at: 0, dropped: false});
+  useEffect(() => () => clearTimeout(down.current.late), []);
+  const {left, ...handlers} = useMemo(() => {
+    const left = () => {
+      clearTimeout(down.current.late);
+      down.current.late = undefined;
+      down.current.left = true;
+    };
+    const onPressIn: NonNullable<SdkProps['onPressIn']> = event => {
+      clearTimeout(down.current.late);
+      down.current = {at: Date.now(), dropped: isBackSettling()};
+      if (!down.current.dropped) latest.current.onPressIn?.(event);
+    };
+    const onPressOut: NonNullable<SdkProps['onPressOut']> = event => {
+      const {dropped, late} = down.current;
+      if (dropped) {
+        // The SDK calls `onPress` right after this, in the same turn.
+        queueMicrotask(() => { down.current.dropped = false; });
+        return;
+      }
+      latest.current.onPressOut?.(event);
+      if (late === undefined) return;
+      clearTimeout(late);
+      down.current.late = undefined;
+      latest.current.onPress?.(event);
+    };
+    const onPress: NonNullable<SdkProps['onPress']> = event => {
+      if (!down.current.dropped) latest.current.onPress?.(event);
+    };
+    const onLongPress: NonNullable<SdkProps['onLongPress']> = event => {
+      const {at, dropped, left: gone} = down.current;
+      if (dropped || gone) return;
+      const due = at + (latest.current.delayLongPress ?? LONG_PRESS_MS);
+      if (Date.now() - due < LONG_PRESS_LATE_MS) { latest.current.onLongPress?.(event); return; }
+      down.current.late = setTimeout(() => {
+        down.current.late = undefined;
+        latest.current.onLongPress?.(event);
+      }, RELEASE_ARRIVES_MS);
+    };
+    return {left, onPressIn, onPressOut, onPress, onLongPress};
+  }, []);
+  // The SDK reads from the presence of a handler what the control can do.
+  return {
+    handlers: {
+      onPressIn: handlers.onPressIn,
+      onPressOut: handlers.onPressOut,
+      onPress: props.onPress ? handlers.onPress : props.onPress,
+      onLongPress: props.onLongPress ? handlers.onLongPress : props.onLongPress,
+    },
+    left,
+  };
+}
+
 /**
  * `Pressable` with the Apple TV's meaning of `hasTVPreferredFocus`: a preference the focus
  * engine reads when the control appears, or when the preference is first expressed.
@@ -179,7 +268,8 @@ export function guardedSyncKeplerNextFocus(
  * back the moment it lost it; and once anything on the screen animated continuously (a loading
  * ring), the app stopped responding. The native view is therefore never given the prop: the
  * preference is one request for focus when the control appears, and one more each time the
- * preference turns on.
+ * preference turns on. The second kind gives way to a control that was asked for by name (see
+ * `isFocusSpokenFor`).
  *
  * Taking focus also brings the row and page around the control to rest (see `snap.tsx`), and is
  * told to the focus guides around it, which decide where focus returns to (see `focus.tsx`).
@@ -219,6 +309,9 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   const laidOut = useRef<unknown>(null);
   const wasAvailable = useRef(available);
   const latestEdgeState = useRef<{desired: NextFocusMap; active: boolean}>({desired: {}, active: false});
+  /** This control's preference has just turned on while focus is spoken for. */
+  const yielding = useRef(false);
+  const {handlers: press, left: pressLeft} = usePress(props);
   const unwrapFocus = useCallback(() => {
     const previous = wrappedFocus.current;
     if (!previous) return;
@@ -256,6 +349,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       wrappedFocus.current = {node: focusNode, own};
       markRawRequestTVFocus(target, own);
       focusNode.requestTVFocus = () => {
+        if (yielding.current) return;
         focusHostWithRetry(target, own, undefined, undefined, () => node.current === target && member.open);
       };
     }
@@ -311,6 +405,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       // FocusRegistry clears its active entry cleanly.
       if (isFocusedRef.current) {
         isFocusedRef.current = false;
+        pressLeft();
         onBlurRef.current?.({} as never);
       }
     } else {
@@ -320,9 +415,11 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     if (!active) return;
     const unsubs: Array<() => void> = [];
     for (const raw of [desired.up, desired.down, desired.left, desired.right]) {
-      if (raw !== undefined && raw !== fromTag && !committedPressableTags.has(raw)) {
-        unsubs.push(awaitPressableTagCommit(raw, () => syncEdges(true)));
-      }
+      if (raw === undefined || raw === fromTag) continue;
+      if (!committedPressableTags.has(raw)) unsubs.push(awaitPressableTagCommit(raw, () => syncEdges(true)));
+      // Volta drops a link to a view it cannot focus yet without saying so. Taking focus sends the
+      // links again, so only the control that already has focus is left with a dropped one.
+      unsubs.push(awaitPressableTagRearm(raw, () => { if (isFocusedRef.current) syncEdges(true); }));
     }
     let frame: number | undefined;
     if (fromTag !== null && committedPressableTags.has(fromTag) && (becameAvailable || edgesChanged)) {
@@ -334,7 +431,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
       for (const unsub of unsubs) unsub();
     };
-  }, [available, unreachable, member, props.nextFocusUp, props.nextFocusDown, props.nextFocusLeft, props.nextFocusRight, syncEdges]);
+  }, [available, unreachable, member, props.nextFocusUp, props.nextFocusDown, props.nextFocusLeft, props.nextFocusRight, syncEdges, pressLeft]);
   const propOnLayout = props.onLayout;
   const handleLayout = useCallback<NonNullable<SdkProps['onLayout']>>(event => {
     propOnLayout?.(event);
@@ -353,8 +450,19 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   member.prefers = wants;
   member.open = available;
   member.label = props.accessibilityLabel;
+  const appeared = useRef(false);
+  // Decided in the commit that turns the preference on, ahead of the shared control around this
+  // one: it makes the same request for itself, through `requestTVFocus`, on the next frame.
+  useLayoutEffect(() => {
+    yielding.current = appeared.current && wants && available && isFocusSpokenFor(resolveKeplerTag(node.current));
+    appeared.current = true;
+  }, [wants, available]);
   useEffect(() => {
     if (!wants || !available) return;
+    if (yielding.current) {
+      const frame = requestAnimationFrame(() => { yielding.current = false; });
+      return () => { cancelAnimationFrame(frame); yielding.current = false; };
+    }
     // Under the keyboard the request waits (see `typing.ts`).
     if (isTyping()) { preferAfterTyping(member); return; }
     // The next frame lets a control that has just appeared finish layout first.
@@ -403,6 +511,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
         // Defer the re-arm wake-up until the frame after the `focusable=true` commit applies in Volta.
         return scheduleAfterCommit(() => {
           noteFocusableTagRearmed(tag);
+          if (tag !== null) for (const resend of [...linkedToTag.get(tag) ?? []]) resend();
           endRearmWave(token);
         });
       }
@@ -444,9 +553,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   const blurred = useCallback<NonNullable<SdkProps['onBlur']>>(event => {
     invalidateFocusedTagCache();
     isFocusedRef.current = false;
+    pressLeft();
     guides.blurred(member);
     onBlur?.(event);
-  }, [guides, member, onBlur]);
+  }, [guides, member, onBlur, pressLeft]);
   const activeEdges = !unreachable && available;
   const selfTag = appliedFromTag.current;
   const committedEdge = (raw: unknown): number | undefined => {
@@ -468,6 +578,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       onFocus={focused}
       onBlur={blurred}
       {...props}
+      {...press}
       onLayout={handleLayout}
       nextFocusUp={committedEdge(props.nextFocusUp)}
       nextFocusDown={committedEdge(props.nextFocusDown)}

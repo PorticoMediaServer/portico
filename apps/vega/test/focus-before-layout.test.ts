@@ -80,7 +80,7 @@ test('a guide choosing where focus starts waits for the layout of its choice', a
   const h = await createVegaFabricHarness(v.manager, {layout: 'held'});
   try {
     // The harness's own copy of the shim reads its focus manager from the SDK, as the app does.
-    const shim = await h.load('../src/shims/focus.tsx', {'./typing': h.typing}) as {seekFocus: typeof seekFocus; noteFocusableTagLive: typeof noteFocusableTagLive; noteFocusableTagCommitted: typeof noteFocusableTagCommitted};
+    const shim = await h.load('../src/shims/focus.tsx', {'./typing': h.typing, './remote-keys': h.remoteKeys}) as {seekFocus: typeof seekFocus; noteFocusableTagLive: typeof noteFocusableTagLive; noteFocusableTagCommitted: typeof noteFocusableTagCommitted};
     shim.noteFocusableTagLive(46);
     const member = {node: () => ({_nativeTag: 46}), open: true, live: true, prefers: false} as Member;
     const stop = shim.seekFocus(() => member, () => v.held === 46);

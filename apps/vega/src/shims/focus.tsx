@@ -1,6 +1,7 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {afterTyping, keyboardHasBack} from './typing';
+import {lastBackAt, remoteMoves, remotePresses} from './remote-keys';
+import {afterTyping, isTyping, keyboardHasBack} from './typing';
 
 /**
  * `TVFocusGuideView` as the Apple TV build means it, in the three respects where the SDK's differs.
@@ -355,14 +356,29 @@ export function blurHostIfFocused(
   } catch { /* focus manager unavailable or view already gone */ }
 }
 
-const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260, 500, 850];
+/**
+ * When a request that has not landed is made again. The tail is long because of what it outlasts on
+ * a 1 GB stick: a page being uncovered re-arms its controls one guide at a time, which takes seconds
+ * there, and none of them can take focus before its turn. It costs nothing where it is not needed,
+ * as a request ends the moment it lands.
+ */
+const FOCUS_CONFIRM_DELAYS: readonly number[] = [40, 120, 260, 500, 850, 1400, 2200, 3000];
 /** Maximum extra wait beyond the final retry delay when a top-down re-arm wave is still in flight. */
 const REARM_EXTENSION_WAIT_MS = 1500;
+/** How long focus must stay on a control nobody asked for before the request is made again over it. */
+const STRAY_LANDING_MS = 80;
+/** How long an accepted request takes to show, at the least. */
+const LANDING_MS = 60;
 let cancelPendingFocusConfirm: (() => void) | undefined;
+/** The control a request is still under way for. */
+let pendingFocusTag: number | undefined;
+/** The control last asked for by name, and how many keys had been pressed by then. */
+let askedFor: {tag: number; presses: number} | undefined;
 
 function cancelFocusConfirm(): void {
   const cancel = cancelPendingFocusConfirm;
   cancelPendingFocusConfirm = undefined;
+  pendingFocusTag = undefined;
   cancel?.();
 }
 
@@ -420,10 +436,34 @@ export function focusHost(node: unknown, fallbackRequest?: () => void, manager: 
 }
 
 /**
- * Moves native focus to `node` and confirms via `FocusManager.getFocused()` with bounded retries
- * (plus immediate wake-up once Fabric commits `node`'s layout in Volta) when Volta has not yet
- * committed `focusable: false -> true` (e.g., player controls rising or a `CoveredLayer` uncovering
- * after Back). Stops immediately once focus lands or a newer request runs.
+ * Whether a control other than `tag` was asked for by name and still has that claim: the request is
+ * under way, or it landed there, and the viewer has pressed nothing since.
+ *
+ * A preference that turns on now is a consequence of that request and not a new wish. The player's
+ * Play/Pause prefers focus whenever no control is owed it, so it starts to at the very moment focus
+ * lands on the button a panel was opened from.
+ */
+export function isFocusSpokenFor(tag: number | null, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): boolean {
+  if (!askedFor || askedFor.tag === tag || askedFor.presses !== remotePresses() || staleFocusableTags.has(askedFor.tag)) return false;
+  if (pendingFocusTag === askedFor.tag) return true;
+  try { return manager?.getFocused?.() === askedFor.tag; } catch { return false; }
+}
+
+/**
+ * Moves native focus to `node` and confirms via `FocusManager.getFocused()` with bounded retries,
+ * plus one at each moment that makes a refused request possible: the layout commit of `node`, its
+ * own re-arm, and the end of a re-arm wave. Volta says nothing when it drops a request, and it drops
+ * one for a view it has not laid out, for a view whose guide is still being uncovered, and for a
+ * view in a `<Modal>` whose window does not exist yet.
+ *
+ * The request ends when it lands, when a newer one is made, when the control or the wish for it is
+ * gone, when a field is typed into, or when the viewer moves focus elsewhere. Focus being elsewhere
+ * does not say the viewer moved it. Where it already was when the request was made is just where the
+ * request starts from (behind a new `<Modal>`, Volta goes on reporting the control that opened it),
+ * and Volta fills a gap with a control of its own choice.
+ *
+ * `named` is false for a request made only because focus was nowhere: any control that takes focus
+ * meanwhile answers it.
  */
 export function focusHostWithRetry(
   node: unknown,
@@ -431,19 +471,23 @@ export function focusHostWithRetry(
   manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
   delays: readonly number[] = FOCUS_CONFIRM_DELAYS,
   isAlive: () => boolean = () => true,
+  named = true,
 ): () => void {
   cancelFocusConfirm();
-  const initialTag = resolveKeplerTag(node);
   const confirms = typeof manager?.getFocused === 'function' && delays.length > 0;
+  let startedFrom: number | undefined;
+  if (confirms) try { startedFrom = manager.getFocused?.(); } catch { /* no focus to start from */ }
+  const moves = remoteMoves();
   const tag = invokeHostFocus(node, fallbackRequest, manager, !confirms);
+  if (tag !== null && named) askedFor = {tag, presses: remotePresses()};
   if (tag === null || !confirms) return () => {};
-  try { if (manager.getFocused() === tag) return () => {}; } catch { return () => {}; }
-  let stopped = false;
+  try { if (manager.getFocused?.() === tag) return () => {}; } catch { return () => {}; }
+  let stopped = false, askedAt = Date.now();
+  let stray: number | undefined;
   const timers: ReturnType<typeof setTimeout>[] = [];
   let unsubCommit: (() => void) | undefined;
   let unsubRearm: (() => void) | undefined;
   let unsubDrain: (() => void) | undefined;
-  let waitingForDrain = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -454,59 +498,73 @@ export function focusHostWithRetry(
     unsubDrain?.();
     unsubDrain = undefined;
     for (const timer of timers) clearTimeout(timer);
-    if (cancelPendingFocusConfirm === stop) cancelPendingFocusConfirm = undefined;
+    if (cancelPendingFocusConfirm === stop) {
+      cancelPendingFocusConfirm = undefined;
+      pendingFocusTag = undefined;
+    }
+  };
+  const later = (run: () => void, ms: number) => {
+    const timer = setTimeout(run, ms);
+    (timer as {unref?: () => void}).unref?.();
+    timers.push(timer);
   };
   const attempt = (force = false) => {
     if (stopped) return;
-    if (!isAlive() || isDetachedFocusableTag(tag)) { stop(); return; }
+    if (!isAlive() || isDetachedFocusableTag(tag) || isTyping()) { stop(); return; }
     let focusedTag: number | undefined;
     try { focusedTag = manager.getFocused?.(); } catch { stop(); return; }
     if (focusedTag === tag) { stop(); return; }
-    if (focusedTag !== undefined && !isStaleFocusableTag(focusedTag) && holderLive()) {
-      const holderTag = resolveKeplerTag(holder?.node());
-      if (holderTag !== null && holderTag === focusedTag) { stop(); return; }
+    const elsewhere = focusedTag !== undefined && !isStaleFocusableTag(focusedTag)
+      && holderLive() && resolveKeplerTag(holder?.node()) === focusedTag;
+    if (elsewhere && !named) { stop(); return; }
+    if (elsewhere && focusedTag !== startedFrom) {
+      if (remoteMoves() !== moves) { stop(); return; }
+      // The focus event can be here before the key that caused it: wait for the key to show up.
+      if (stray !== focusedTag) { stray = focusedTag; later(() => attempt(), STRAY_LANDING_MS); return; }
     }
+    // Volta keeps one focused view per window. While a `<Modal>` was up, the main window kept the
+    // control that opened it, so when the modal goes, asking for that control changes nothing: no
+    // focus event, and still no focused tag. Letting go of it first makes the request a change.
+    // Not before the last request has had its time, or a landing on its way is undone and redone.
+    if (focusedTag === undefined && Date.now() - askedAt >= LANDING_MS && !awaitsLayout(tag)) {
+      try { manager.blur?.(tag); } catch { /* it was not focused after all */ }
+    }
+    askedAt = Date.now();
     invokeHostFocus(node, fallbackRequest, manager, force);
     try { if (manager.getFocused?.() === tag) stop(); } catch { /* ignore */ }
   };
   cancelPendingFocusConfirm = stop;
-  if (initialTag !== null && !committedFocusableTags.has(initialTag) && !detachedFocusableTags.has(initialTag)) {
-    unsubCommit = awaitFocusableTagCommit(initialTag, () => attempt());
-  }
-  if (initialTag !== null && !detachedFocusableTags.has(initialTag)) {
-    unsubRearm = awaitFocusableTagRearm(initialTag, () => attempt());
-  }
-  const onWaveDrained = () => {
-    unsubDrain = undefined;
+  pendingFocusTag = tag;
+  if (!committedFocusableTags.has(tag)) unsubCommit = awaitFocusableTagCommit(tag, () => attempt());
+  // A control can be re-armed more than once while its page settles, and waves come one after
+  // another: the pause between two of them is not the end.
+  const onRearmed = () => {
+    unsubRearm = awaitFocusableTagRearm(tag, onRearmed);
     attempt();
-    if (waitingForDrain && !hasActiveRearmWave()) stop();
   };
-  if (hasActiveRearmWave()) {
-    unsubDrain = awaitRearmWaveDrain(onWaveDrained);
-  }
+  unsubRearm = awaitFocusableTagRearm(tag, onRearmed);
+  const watchWaves = () => {
+    if (stopped || unsubDrain || !hasActiveRearmWave()) return;
+    unsubDrain = awaitRearmWaveDrain(() => { unsubDrain = undefined; attempt(); });
+  };
+  watchWaves();
+  const expire = () => {
+    if (stopped) return;
+    stop();
+    rescueLostFocus(manager);
+  };
   delays.forEach((delay, index) => {
     const isLast = index === delays.length - 1;
-    const timer = setTimeout(() => {
+    later(() => {
       // A view whose layout was never reported is asked for all the same, once, before giving up.
       attempt(isLast);
+      watchWaves();
       if (!isLast || stopped) return;
       // Keep commit/re-arm listeners alive while a top-down re-arm wave is still flushing so
       // deep guide hierarchies on slow frames never time out before the leaf commits focusable=true.
-      if (hasActiveRearmWave()) {
-        waitingForDrain = true;
-        if (!unsubDrain) unsubDrain = awaitRearmWaveDrain(onWaveDrained);
-        const capTimer = setTimeout(() => {
-          attempt();
-          stop();
-        }, REARM_EXTENSION_WAIT_MS);
-        (capTimer as {unref?: () => void}).unref?.();
-        timers.push(capTimer);
-      } else {
-        stop();
-      }
+      if (hasActiveRearmWave()) later(() => { attempt(); expire(); }, REARM_EXTENSION_WAIT_MS);
+      else expire();
     }, delay);
-    (timer as {unref?: () => void}).unref?.();
-    timers.push(timer);
   });
   return stop;
 }
@@ -559,10 +617,15 @@ const modalWatchers = new Set<() => void>();
 const liveMembers = new Set<Member>();
 const recentMembers: Member[] = [];
 const frontClaimers = new Set<() => boolean>();
+let openModals = 0;
+let landedAt = -Infinity;
+/** How many keys had been pressed when focus was last brought back without one. */
+let rescuedAt = -1;
 
 function hold(member: Member | null): void {
   if (holder === member) return;
   holder = member;
+  if (member) landedAt = Date.now();
   for (const watcher of [...watchers]) watcher();
 }
 
@@ -578,6 +641,24 @@ function isNativeFocusStale(manager: KeplerFocusManagerLike | undefined = kepler
   } catch {
     return false;
   }
+}
+
+/** Select this soon after Back was pressed before the viewer could see what Back did. */
+const BACK_SETTLE_MIN_MS = 300;
+/** Focus that has just arrived was not what the viewer was looking at when they pressed Select. */
+const BACK_LANDED_MS = 200;
+/** Whatever is still going on by then, the remote works again. */
+const BACK_SETTLE_MAX_MS = 1000;
+
+/**
+ * Whether the screen is still changing after Back. The control under focus is then not yet the one
+ * the viewer sees there: as the side rail or a panel closes, focus goes to what was behind it, and
+ * a quick Select would act on that.
+ */
+export function isBackSettling(now = Date.now()): boolean {
+  const since = now - lastBackAt();
+  if (since < 0 || since >= BACK_SETTLE_MAX_MS) return false;
+  return since < BACK_SETTLE_MIN_MS || cancelPendingFocusConfirm !== undefined || now - landedAt < BACK_LANDED_MS;
 }
 
 /** Picks the best currently reachable mounted member when native focus is nowhere. */
@@ -617,6 +698,8 @@ export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = k
     try { manager.blur(focused); } catch { /* dangling view may already be gone */ }
   }
   hold(null);
+  // A control asked for by name is already on its way: what the guides would choose is not better.
+  if (cancelPendingFocusConfirm) return true;
   let claimed = false;
   for (const reclaim of [...frontClaimers]) {
     if (reclaim()) claimed = true;
@@ -624,10 +707,27 @@ export function recoverLostFocus(manager: KeplerFocusManagerLike | undefined = k
   if (!claimed) {
     const fallback = bestLiveMember();
     if (!fallback) return false;
-    focusHostWithRetry(fallback.node(), undefined, manager, FOCUS_CONFIRM_DELAYS, () => fallback.open && fallback.live && !!fallback.node());
+    focusHostWithRetry(fallback.node(), undefined, manager, FOCUS_CONFIRM_DELAYS, () => fallback.open && fallback.live && !!fallback.node(), false);
     return true;
   }
   return true;
+}
+
+/**
+ * Brings focus back to the front screen when a request has run out and focus is nowhere, without
+ * waiting for the viewer to press a key and lose it. Once for each press, so a screen that cannot
+ * take focus at all is not asked forever; and never the last resort of `recoverLostFocus`, any
+ * control there is, which on a page that is still loading would be the side rail.
+ */
+function rescueLostFocus(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): void {
+  // A guide of the main window is not in front while a modal is up.
+  if (openModals > 0 || rescuedAt === remotePresses() || cancelPendingFocusConfirm || keyboardHasBack()) return;
+  let focused: number | undefined;
+  try { focused = manager?.getFocused?.(); } catch { return; }
+  if (focused !== undefined && !isStaleFocusableTag(focused)) return;
+  rescuedAt = remotePresses();
+  hold(null);
+  for (const reclaim of [...frontClaimers]) reclaim();
 }
 
 /**
@@ -746,6 +846,10 @@ export function resetFocusRecoveryState(): void {
   liveMembers.clear();
   recentMembers.length = 0;
   frontClaimers.clear();
+  askedFor = undefined;
+  openModals = 0;
+  landedAt = -Infinity;
+  rescuedAt = -1;
 }
 
 /**
@@ -757,14 +861,22 @@ export function blurKeplerFocus(manager: KeplerFocusManagerLike | undefined = ke
   if (typeof manager?.getFocused === 'function' && typeof manager?.blur === 'function') {
     try {
       const tag = manager.getFocused();
+      // The control behind the modal may have its focus back already: that is not the modal's to drop.
+      if (tag !== undefined && askedFor?.tag === tag && askedFor.presses === remotePresses()) return;
       if (typeof tag === 'number' && Number.isInteger(tag) && tag > 0) manager.blur(tag);
     } catch { /* focus manager unavailable or already blurred */ }
   }
   hold(null);
 }
 
+/** A `<Modal>` is shown: a window of its own, over every guide of the main one. */
+export function notifyModalOpened(): void {
+  openModals++;
+}
+
 /** Notifies front `Remembering` guides that a `<Modal>` closed so they can re-claim lost focus. */
 export function notifyModalClosed(): void {
+  openModals = Math.max(0, openModals - 1);
   for (const watcher of [...modalWatchers]) watcher();
 }
 
@@ -1119,6 +1231,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     seeking.current = seekFocus(chosen, settled, FRONT_FOCUS_TRIES, () => {
       seeking.current = undefined;
       if (keyboardHasBack()) afterTyping(decide); // a field was opened meanwhile
+      else if (state.current.mounted) rescueLostFocus();
     });
   }, [chosen]);
   // Decided once everything that changed together has said so: a screen's controls arrive, and
@@ -1136,7 +1249,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
       seeking.current();
       seeking.current = undefined;
     }
-    focusHostWithRetry(intended.node(), undefined, undefined, FOCUS_CONFIRM_DELAYS, () => intended.open && intended.live && !!intended.node());
+    focusHostWithRetry(intended.node(), undefined, undefined, FOCUS_CONFIRM_DELAYS, () => intended.open && intended.live && !!intended.node(), false);
     claim();
     return true;
   }, [chosen, claim]);
@@ -1248,13 +1361,17 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   );
   // Asked again as the block is about to be drawn, for focus that landed after it was decided.
   const block = rearming && !containsFocusedDescendant();
+  // A guide that sends focus on is told in full that it may: going from `false` back to unset leaves
+  // it blocked in Volta, and every control in it. One that only traps focus is left unset, because
+  // `true` would make the view itself something to stop on.
+  const redirects = props.autoFocus === true || props.destinations !== undefined;
   return (
     <RearmScopeContext.Provider value={rearmScope}>
       <ScopeContext.Provider value={managing ? scope : parent}>
         <Vega.TVFocusGuideView
           ref={setGuideRef}
           {...props}
-          focusable={block ? false : props.focusable}
+          focusable={block ? false : props.focusable ?? (redirects || undefined)}
           destinations={block ? undefined : effectiveDestinations}
         />
       </ScopeContext.Provider>

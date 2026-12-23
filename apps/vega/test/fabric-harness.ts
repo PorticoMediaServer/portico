@@ -93,7 +93,8 @@ export async function createVegaFabricHarness(manager: KeplerFocusManagerLike, {
   };
 
   const typingMod = await load('../src/shims/typing.ts', {});
-  const focusMod = await load('../src/shims/focus.tsx', {'./typing': typingMod});
+  const remoteKeys = await load('../src/shims/remote-keys.ts', {});
+  const focusMod = await load('../src/shims/focus.tsx', {'./typing': typingMod, './remote-keys': remoteKeys});
   const pressableMod = await load('../src/shims/pressable.tsx', {
     './focus': focusMod,
     './canvas': {wrapCanvasMeasure: <T,>(value: T) => value},
@@ -238,6 +239,8 @@ export async function createVegaFabricHarness(manager: KeplerFocusManagerLike, {
     Pressable: pressableMod.Pressable,
     TextInput: textInputMod.TextInput,
     typing: typingMod as typeof import('../src/shims/typing.ts'),
+    focus: focusMod as typeof import('../src/shims/focus.tsx'),
+    remoteKeys: remoteKeys as typeof import('../src/shims/remote-keys.ts'),
     backHandler,
     keyboard,
     load,
