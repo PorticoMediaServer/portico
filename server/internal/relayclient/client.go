@@ -310,7 +310,7 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 
 		started := m.now()
-		outcome := m.runTunnel(ctx, held.res)
+		outcome := m.runTunnel(ctx, link, held.res)
 		if ctx.Err() != nil {
 			return
 		}
@@ -564,7 +564,8 @@ func (m *Manager) clearActive(ms *managedSession) {
 	m.mu.Unlock()
 }
 
-func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tunnelOutcome {
+// runTunnel opens a tunnel on a grant given for link and keeps it until it ends.
+func (m *Manager) runTunnel(ctx context.Context, link int, res hosted.RelayGrantResult) tunnelOutcome {
 	m.setStatus(Status{State: "connecting", PublicOrigin: res.Relay.PublicOrigin})
 	sess, quotaExceeded, err := m.dialAndAuth(ctx, res)
 	if err != nil {
@@ -573,7 +574,8 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tu
 	cur := m.startManagedSession(sess, res)
 
 	m.mu.Lock()
-	if !m.enabled || m.serverID == "" {
+	if !m.enabled || m.links != link {
+		// Turned off, or linked anew, while this was opening: the grant is another link's.
 		m.mu.Unlock()
 		_ = cur.sess.Close()
 		<-cur.acceptDone
@@ -599,7 +601,7 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tu
 			return tunnelOutcome{connected: true, err: ctx.Err()}
 		case <-refreshCh:
 			stopRefresh()
-			next, kind, nextRes, rotErr := m.rotateSession(ctx, cur)
+			next, kind, nextRes, rotErr := m.rotateSession(ctx, link, cur)
 			switch kind {
 			case rotateSuccess:
 				cur = next
@@ -631,7 +633,7 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tu
 // rotateSession performs make-before-break grant rotation: it fetches a fresh grant and
 // opens/authenticates the replacement session while cur remains live, then atomically swaps
 // m.active to the replacement and hands cur off to graceful background draining.
-func (m *Manager) rotateSession(ctx context.Context, cur *managedSession) (*managedSession, rotateResult, hosted.RelayGrantResult, error) {
+func (m *Manager) rotateSession(ctx context.Context, link int, cur *managedSession) (*managedSession, rotateResult, hosted.RelayGrantResult, error) {
 	attempt := 0
 	for {
 		select {
@@ -643,7 +645,7 @@ func (m *Manager) rotateSession(ctx context.Context, cur *managedSession) (*mana
 		}
 
 		serverID, enabled := m.target()
-		if !enabled || serverID == "" || m.opts.FetchGrant == nil {
+		if !enabled || m.linkNumber() != link || m.opts.FetchGrant == nil {
 			return nil, rotateDisabled, hosted.RelayGrantResult{}, nil
 		}
 		if left := m.busyUntil.Sub(m.now()); left > 0 {
@@ -696,7 +698,7 @@ func (m *Manager) rotateSession(ctx context.Context, cur *managedSession) (*mana
 		next := m.startManagedSession(nextSess, newRes)
 
 		m.mu.Lock()
-		if !m.enabled || m.serverID != serverID {
+		if !m.enabled || m.links != link {
 			m.mu.Unlock()
 			_ = next.sess.Close()
 			<-next.acceptDone
