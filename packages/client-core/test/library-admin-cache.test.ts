@@ -1,3 +1,4 @@
+import {serverEventsFrom} from '../src/server-events.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {LibraryManagementService} from '../src/library-management.ts';
@@ -37,7 +38,8 @@ function cache(api: ReturnType<typeof server>['api']) {
 const management = (api: ReturnType<typeof server>['api'], queries?: ViewerQueries) => new LibraryManagementService({scope, api, queries});
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 const libraryReads = (reads: string[]) => reads.filter(p => p === '/v1/admin/libraries/one').length;
-const scanned = (libraryId: string, revision: number) => ({id: 'e' + revision, type: 'library.scan.updated', revision: String(revision), resource: {kind: 'library', id: libraryId}, data: {state: 'progress', found: revision}});
+/** A scan starting, moving on or ending reaches the owner's devices as an activity change, which names no library. */
+const scanned = (n: number) => serverEventsFrom({id: 'e' + n, event: 'change', data: JSON.stringify({topic: 'activity', op: 'updated'})})[0]!;
 
 test('management: a refused owner ends the view', async () => {
   let denied = false;
@@ -74,16 +76,16 @@ test('management: two owners share one read of a library, and a view opened agai
   first.dispose(); second.dispose(); third.dispose();
 });
 
-test('management: a scan hint for that library, or the server\'s settings, makes the next opening read again; another library\'s does not', async () => {
+test('management: a scan, or the server\'s settings, makes the next opening read again; a playlist edited elsewhere does not', async () => {
   const s = server(), {hub, queries} = cache(s.api);
   const a = management(s.api, queries);
   await a.selectLibrary('one');
-  hub.accept(scanned('other', 3) as never);
+  hub.accept({id: 'l1', type: 'list.changed', resource: {kind: 'list', id: 'pls_1'}});
   await a.selectLibrary('one');
-  assert.equal(libraryReads(s.reads), 1, 'a different library\'s scan moves nothing here');
-  hub.accept(scanned('one', 4) as never);
+  assert.equal(libraryReads(s.reads), 1, 'a playlist moves nothing here');
+  hub.accept(scanned(4));
   await a.selectLibrary('one'); await tick();
-  assert.equal(libraryReads(s.reads), 2, 'this library\'s scan: read again');
+  assert.equal(libraryReads(s.reads), 2, 'a scan: read again');
   hub.accept({id: 's1', type: 'settings.changed', revision: '5', resource: {kind: 'settings', id: 'server'}} as never);
   await a.selectLibrary('one'); await tick();
   assert.equal(libraryReads(s.reads), 3, 'the server\'s settings: read again');

@@ -16,8 +16,8 @@ const settle = async () => {for (let i = 0; i < 30; i++) await Promise.resolve()
 function fixture(initial = room()) {
   let current = initial, nextError: {status: number; headers?: Record<string, string>; body?: unknown} | undefined;
   const calls: {path: string; method: string; body?: any; headers?: Readonly<Record<string, string>>; signal?: AbortSignal}[] = [];
-  const listeners = new Map<string, Function>(); let statusListener = () => {};
-  const events = {on(type: string, fn: Function) {listeners.set(type, fn); return () => {listeners.delete(type);};}, onResync(fn: Function) {listeners.set('resync', fn); return () => {listeners.delete('resync');};}, subscribeStatus(fn: () => void) {statusListener = fn; return () => {statusListener = () => {};};}, getStatus: () => ({connected: true})};
+  const listeners = new Map<string, Function>(); let statusListener = () => {}, connected = true;
+  const events = {on(type: string, fn: Function) {listeners.set(type, fn); return () => {listeners.delete(type);};}, onResync(fn: Function) {listeners.set('resync', fn); return () => {listeners.delete('resync');};}, subscribeStatus(fn: () => void) {statusListener = fn; return () => {statusListener = () => {};};}, getStatus: () => ({connected})};
   const api = {async requestRaw(path: string, method: string, options: any = {}) {
     calls.push({path, method, ...options});
     if (nextError) {const result = nextError; nextError = undefined; return {headers: {}, ...result};}
@@ -25,7 +25,7 @@ function fixture(initial = room()) {
     return {status: method === 'DELETE' ? 204 : 200, headers: {}, body: path.startsWith('/v1/groups?') || path === '/v1/groups' && method === 'GET' ? {items: [{id: 'room', name: 'Movie night', members: 1, host: true}]} : current};
   }};
   const service = new GroupSessionService({api, events: events as never, key: () => 'create-key', now: () => T0});
-  return {service, calls, set: (value: typeof initial) => {current = value;}, fail: (value: typeof nextError) => {nextError = value;}, emit: (type: string, value?: any) => listeners.get(type)?.(value), reconnect: () => statusListener()};
+  return {service, calls, set: (value: typeof initial) => {current = value;}, fail: (value: typeof nextError) => {nextError = value;}, emit: (type: string, value?: any) => listeners.get(type)?.(value), status: () => statusListener(), reconnect: () => {connected = false; statusListener(); connected = true; statusListener();}};
 }
 
 test('current directory/Room parse; private members and unavailable duplicate occurrences stay opaque', () => {
@@ -82,6 +82,7 @@ test('group feed change, resync and reconnect re-read; fallback and reports obey
     assert.deepEqual(serverEventsFrom({id: '4', event: 'change', data: JSON.stringify({topic: 'group', id: 'room'})}), [{id: '4', type: 'group.changed', resource: {kind: 'group', id: 'room'}}]);
     f.set(room({name: 'Changed'})); f.emit('group.changed', {resource: {id: 'room'}}); await settle(); assert.equal(f.service.getSnapshot().group?.name, 'Changed');
     f.set(room({name: 'Resynced'})); f.emit('resync'); await settle(); assert.equal(f.service.getSnapshot().group?.name, 'Resynced');
+    f.set(room({name: 'Unread'})); for (let i = 0; i < 100; i++) f.status(); await settle(); assert.equal(f.service.getSnapshot().group?.name, 'Resynced', 'a status that is not a reconnection reads nothing');
     f.set(room({name: 'Reconnected'})); f.reconnect(); await settle(); assert.equal(f.service.getSnapshot().group?.name, 'Reconnected');
     const reads = f.calls.length; f.fail({status: 503, headers: {'retry-after': '60'}}); await f.service.refresh(); assert.equal(f.service.getSnapshot().phase, 'reconnecting');
     await f.service.refresh(); assert.equal(f.calls.length, reads + 1);
@@ -270,4 +271,47 @@ test('A3 P1-7 & A4 #10c: RoomFollower retries failed player.load() with backoff 
   } finally {
     rttService.dispose();
   }
+});
+
+/** A host whose title is over, with one entry after it. `answer` decides each playback command. */
+async function atTheEnd(t: any, answer: (body: any, sent: number) => {status: number; headers?: Record<string, string>; body?: unknown} | undefined) {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let now = T0, current = room({queue: entries.slice(0, 2), clock: {entryId: 'first', positionMs: 100000, at: stamp(), playing: true, ready: 1, waitingFor: 1}});
+  const sent: any[] = [];
+  const service = new GroupSessionService({now: () => now, api: {requestRaw: async (path, method, options) => {
+    if (path.endsWith('/playback') && method === 'POST') {
+      sent.push(options?.body); const refusal = answer(options?.body, sent.length);
+      if (refusal) return {headers: {}, body: undefined, ...refusal};
+      if ((options?.body as any).action === 'pause') current = {...current, clock: {...current.clock, playing: false}};
+    }
+    return {status: 200, headers: {}, body: current};
+  }}});
+  const player: GroupPlayer = {state: () => ({itemId: 'movie', positionSeconds: 100, playing: false, buffering: false, ready: true, seeking: false, durationSeconds: 100}), load() {}, play() {}, pause() {}, seek() {}, setRate() {}};
+  await service.open('room'); const follower = new GroupFollower(service, player, () => now); follower.start(); await settle();
+  return {service, sent, stop: () => {follower.stop(); service.dispose();}, async seconds(n: number) {for (let i = 0; i < n; i++) {now += 1000; t.mock.timers.tick(1000); await settle();}}};
+}
+
+test('a next title the room cannot reach is asked for again a little later each time, never on every tick', async t => {
+  const end = await atTheEnd(t, () => ({status: 503, body: {error: {code: 'unavailable'}}}));
+  try {
+    assert.equal(end.sent.length, 1);
+    await end.seconds(60);
+    assert.ok(end.sent.length >= 5 && end.sent.length <= 7, `${end.sent.length} requests in a minute`);
+    assert.ok(end.sent.every(body => body.action === 'watch' && body.entryId === 'second'));
+  } finally {end.stop();}
+});
+
+test('a wait the server names is kept before the next title is asked for again', async t => {
+  const end = await atTheEnd(t, (_body, n) => n === 1 ? {status: 429, headers: {'retry-after': '20'}, body: {error: {code: 'busy', retryable: true}}} : undefined);
+  try {await end.seconds(19); assert.equal(end.sent.length, 1); await end.seconds(3); assert.equal(end.sent.length, 2);} finally {end.stop();}
+});
+
+test('a next title the server refuses stops the room once and leaves the host the reason', async t => {
+  const end = await atTheEnd(t, body => body.action === 'watch' ? {status: 409, body: {error: {code: 'item_unavailable', retryable: false}}} : undefined);
+  try {
+    await end.seconds(60);
+    assert.deepEqual(end.sent.map(body => body.action), ['watch', 'pause']);
+    assert.equal(end.service.getSnapshot().group?.clock.playing, false);
+    assert.ok(end.service.getSnapshot().error);
+  } finally {end.stop();}
 });

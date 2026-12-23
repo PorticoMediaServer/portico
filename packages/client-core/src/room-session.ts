@@ -24,6 +24,8 @@ type Options = Readonly<{api: RoomApi; events?: Pick<EventsClient, 'on' | 'onRes
 type ActiveRoom = {id: string; life: AbortController; timer?: ReturnType<typeof setTimeout>; reading?: Promise<void>; dirty: boolean; report?: Promise<void>; reportKey?: string; flight?: Promise<unknown>; retryAt: number};
 const status = (e: unknown) => (e as {status?: number})?.status;
 const code = (e: unknown) => (e as {code?: string})?.code;
+/** The server answered, and asking again would get the same answer. An error that does not say is judged by its status. */
+const refused = (e: unknown) => {const s = status(e) ?? 0; return s >= 400 && s < 500 && ![408, 425, 429].includes(s) && (e as {retryable?: boolean}).retryable !== true;};
 const groupPath = (id: string) => serverPath('GET /v1/groups/{id}', {id});
 
 /** One viewer's current Room. The app owns the authenticated change feed; this
@@ -45,7 +47,13 @@ export class RoomSessionService {
     if (events) {
       this.releases.push(events.on('group.changed', event => {void this.refreshDirectory(); if (!event.resource?.id || event.resource.id === this.room?.id) void this.refresh();}));
       this.releases.push(events.onResync(() => {void this.refreshDirectory(); void this.refresh();}));
-      this.releases.push(events.subscribeStatus(() => {if (events.getStatus().connected) {void this.refreshDirectory(); void this.refresh();}}));
+      let connected = events.getStatus().connected;
+      this.releases.push(events.subscribeStatus(() => {
+        const now = events.getStatus().connected, back = now && !connected;
+        connected = now;
+        // Only a connection that came back can have missed something; any other status says nothing about rooms.
+        if (back) {void this.refreshDirectory(); void this.refresh();}
+      }));
     }
   }
   private get i18n() {return this.ownI18n ?? serviceI18n();}
@@ -190,11 +198,33 @@ export class RoomSessionService {
     await room.report;
   }
   private async act(method: string, suffix: string, body: unknown, fallback: MessageId): Promise<Room | undefined> {
-    const room = this.room; if (!room || this.state.busy) return;
+    return (await this.attempt(method, suffix, body, fallback)).group;
+  }
+  /** One change to the room: what it became, or why not (nothing at all when another change is on its way). */
+  private async attempt(method: string, suffix: string, body: unknown, fallback: MessageId): Promise<Readonly<{group?: Room; failure?: unknown}>> {
+    const room = this.room; if (!room || this.state.busy) return {};
     this.publish({busy: true, error: undefined, errorId: undefined});
-    try {const group = await this.readRoom(room, method, suffix, body); return this.room === room || group.ended ? group : undefined;}
-    catch (error) {if (this.room === room && !room.life.signal.aborted) this.publish(this.problem(error, fallback)); return;}
+    try {const group = await this.readRoom(room, method, suffix, body); return this.room === room || group.ended ? {group} : {};}
+    catch (error) {if (this.room !== room || room.life.signal.aborted) return {}; this.publish(this.problem(error, fallback)); return {failure: error};}
     finally {if (this.room === room) this.publish({busy: false});}
+  }
+  /**
+   * The title everyone was watching is over: move the room to `entryId`, or stop its clock when
+   * nothing follows. A next title the server refuses (it was taken away, a limit was reached) stops
+   * the clock too, with the refusal left for the host to read. `false` when it is worth trying
+   * again, after `waitMs` if the server named a wait.
+   */
+  async endOfTitle(entryId?: string): Promise<Readonly<{settled: boolean; waitMs: number}>> {
+    const later = (failure: unknown) => ({settled: false, waitMs: ((failure as {retryAfterSeconds?: number} | undefined)?.retryAfterSeconds ?? 0) * 1000});
+    if (entryId) {
+      const moved = await this.attempt('POST', '/playback', {action: 'watch', entryId}, 'together.error.notReached');
+      if (moved.group) return {settled: true, waitMs: 0};
+      if (!refused(moved.failure)) return later(moved.failure);
+    }
+    const {error, errorId} = this.state;
+    const paused = await this.attempt('POST', '/playback', {action: 'pause'}, 'together.error.notReached');
+    if (entryId && paused.group) this.publish({error, errorId});
+    return paused.group || refused(paused.failure) ? {settled: true, waitMs: 0} : later(paused.failure);
   }
   async transport(action: GroupAction, input: {positionMs?: number; entryId?: string} = {}) {
     if (!this.state.group?.you.mayControl) return false;
@@ -297,11 +327,13 @@ export class RoomFollower{
  private own?:{at:number;clock:string;aim:number};
  /** Seconds this player's seeks have been landing behind a moving group. */
  private lead=0;
- private epoch='';private endReported='';private anchor = 0;
+ private epoch='';private anchor = 0;
+ /** The occurrence that is over here, whether this host has told the room, and when to tell it again after a failure. */
+ private over={key:'',told:false,failures:0,retryAt:0};
  private service:RoomSessionService;private player:RoomPlayer;private now:()=>number;
  constructor(service:RoomSessionService,player:RoomPlayer,now:()=>number=()=>Date.now()){this.service=service;this.player=player;this.now=now;}
  start(){if(this.timer)return;this.running=true;this.timer=repeat(async()=>{this.tick();},{everyMs:1000,backoff:{baseMs:1000,maxMs:1000},immediate:false});this.unsubscribe=this.service.subscribe(()=>this.tick());this.tick();}
- stop(){this.running=false;this.loadSeq++;this.timer?.stop();this.timer=undefined;this.unsubscribe?.();this.unsubscribe=undefined;this.correctingUntil=0;this.correctingRate=1;this.loadedFor='';this.loadRetryKey='';this.loadFailures=0;this.loadRetryAt=0;this.own=undefined;this.lead=0;this.epoch='';this.endReported='';this.anchor=0;this.player.setRate(1);}
+ stop(){this.running=false;this.loadSeq++;this.timer?.stop();this.timer=undefined;this.unsubscribe?.();this.unsubscribe=undefined;this.correctingUntil=0;this.correctingRate=1;this.loadedFor='';this.loadRetryKey='';this.loadFailures=0;this.loadRetryAt=0;this.own=undefined;this.lead=0;this.epoch='';this.over={key:'',told:false,failures:0,retryAt:0};this.anchor=0;this.player.setRate(1);}
  /** Where the group is now, in seconds, or undefined when nothing is loaded. */
  target(): number | undefined {
   const group = this.service.getSnapshot().group;
@@ -357,11 +389,16 @@ export class RoomFollower{
    this.correctingUntil = 0; this.correctingRate = 1;
    this.player.setRate(1); this.report('paused', length);
    // Only the host advances the shared queue, once for this actual occurrence.
-   if (group.you.host && timeline.playing && this.endReported !== key) {
-    this.endReported = key;
+   if (this.over.key !== key || !timeline.playing) this.over = {key, told: false, failures: 0, retryAt: 0};
+   const over = this.over;
+   if (group.you.host && timeline.playing && !over.told && this.now() >= over.retryAt) {
+    over.told = true;
     const next = group.queue[group.queue.findIndex(e => e.entryId === entry.entryId) + 1];
-    const sent = next ? this.service.transport('watch', {entryId: next.entryId}) : this.service.transport('pause');
-    void sent.then(ok => {if (!ok && this.endReported === key) this.endReported = '';});
+    void this.service.endOfTitle(next?.entryId).then(({settled, waitMs}) => {
+     if (settled) return;
+     over.told = false; over.failures++;
+     over.retryAt = this.now() + Math.max(waitMs, Math.min(30_000, 1000 * Math.pow(2, Math.min(over.failures - 1, 5))));
+    });
    }
    return;
   }

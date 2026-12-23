@@ -1,6 +1,7 @@
 import {clonePortableDto} from '../clone-portable-dto.ts';
 import {createJob, getJob, getJobFailures, isJobTerminal, type Job, type JobArgs, type JobCommand, type JobFailure, type JobRequest, type JobSelector} from '../bulk-jobs.ts';
 import type {EventsClient} from '../playback-v1/events.ts';
+import {activityChangedEvent} from '../server-events.ts';
 import type {HomeApi} from '../home.ts';
 import type {SelectionIdentity, SelectionTarget} from '../selection-model/index.ts';
 import {selectionQuerySelector} from '../selection-model/index.ts';
@@ -50,7 +51,7 @@ export async function selectionJobTasks(target: SelectionTarget, command: JobCom
   for (const selector of selectors) out.push({request: {operationId: (await requestId()).replaceAll('-', ''), command, selector, args}, failures: [], observed: false});
   return out;
 }
-export function waitForSelectionJob(signal: AbortSignal, jobId: string, events?: Pick<EventsClient, 'on'> & Partial<Pick<EventsClient, 'onResync' | 'resyncReads'>>): Promise<void> {
+export function waitForSelectionJob(signal: AbortSignal, events?: Pick<EventsClient, 'on'> & Partial<Pick<EventsClient, 'onResync' | 'resyncReads'>>): Promise<void> {
   return new Promise((resolve, reject) => {
     let finished = false;
     let unsubscribe: (() => void) | undefined, offResync: (() => void) | undefined;
@@ -60,10 +61,9 @@ export function waitForSelectionJob(signal: AbortSignal, jobId: string, events?:
     };
     const stop = () => finish(true);
     const timer = setTimeout(() => finish(), 1500);
-    unsubscribe = events?.on('job.updated', event => {
-      const data = event.data as {jobId?: unknown} | undefined;
-      if (event.resource?.id === jobId || data?.jobId === jobId) finish();
-    });
+    // The owner hears that some task moved, not which; the job is read again to find out. Everyone
+    // else has no topic for their jobs and waits for the timer.
+    unsubscribe = events?.on(activityChangedEvent, () => finish());
     if (!finished) offResync = events?.onResync?.(() => finish());
     if (finished) {unsubscribe?.(); offResync?.();}
     if (!finished) {signal.addEventListener('abort', stop, {once: true}); if (signal.aborted) stop();}
@@ -99,7 +99,7 @@ export async function runSelectionJobs(api: HomeApi, tasks: HomeJobTask[], signa
         const answering = resyncDebt;
         task.job = await read(() => getJob(api, task.job!.jobId, signal)); current();
         report();
-        if (!isJobTerminal(task.job.state) && answering === resyncDebt) await waitForSelectionJob(signal, task.job.jobId, events);
+        if (!isJobTerminal(task.job.state) && answering === resyncDebt) await waitForSelectionJob(signal, events);
       }
       // Chosen titles are done one at a time: the job carries what failed, title by title.
       if (!task.observed && task.job.failures) {task.failures = task.job.failures; task.observed = true;}

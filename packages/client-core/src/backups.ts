@@ -1,4 +1,4 @@
-import {throwIfAborted} from './abort-lifetime.ts';
+import {abortError, throwIfAborted} from './abort-lifetime.ts';
 import {routeBody} from "../../contracts/src/routes.ts";
 import type {RouteResponse} from "../../contracts/src/route-paths.ts";
 import {routePath} from "../../contracts/src/route-paths.ts";
@@ -59,7 +59,7 @@ export async function deleteBackup(transport:BackupTransport,serverId:string,bac
  * (`isRestoreRefusalCode`), which the console maps to catalogue copy. */
 export type RestoreObserver = Readonly<{isCurrent?: () => boolean; onAccepted?: (jobId: string) => void; onProgress?: (document: BackupsDocument) => void}>;
 export async function restoreBackup(transport:BackupTransport,serverId:string,operationId:string,source:RestoreSource,signal?:AbortSignal,passphrase?:string,observer:RestoreObserver={}):Promise<RestoreStaged>{
- const requireCurrent=()=>{throwIfAborted(signal);if(observer.isCurrent&&!observer.isCurrent())throw new DOMException('The restore scope ended.','AbortError');};
+ const requireCurrent=()=>{throwIfAborted(signal);if(observer.isCurrent&&!observer.isCurrent())throw abortError('The restore scope ended.');};
  requireCurrent();
  const receipt=parseEnvelope(await transport.request<unknown>(RESTORE_PATH,'POST',{operationId,source,...(passphrase!==undefined?{passphrase}:{})},signal),serverId,v=>{
   if(typeof v!=='object'||v===null||typeof (v as {jobId?:unknown}).jobId!=='string'||!(v as {jobId:string}).jobId||(v as {jobId:string}).jobId.length>128)throw new Error('Invalid restore receipt.');

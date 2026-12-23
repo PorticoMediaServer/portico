@@ -24,6 +24,7 @@
 import {serverDidNotAnswer} from './no-answer.ts';
 import type {EventsClient} from './playback-v1/events.ts';
 import type {ServerEvent} from './playback-v1/types.ts';
+import {listChangedEvent} from './server-events.ts';
 import {parseFreshnessChange} from './freshness.ts';
 import {FreshnessHistory} from './freshness-memory.ts';
 import {Interest, type FreshnessInterest, type FreshnessInterestOptions} from './freshness-interest.ts';
@@ -35,6 +36,8 @@ export {isSharedReadSuperseded} from './freshness-shared.ts';
 export type FreshnessDependency = string;
 
 const ALL = '*';
+/** The names made from one title's or one resource's id, which are as many as the ids the feed sends. */
+const ONE_RESOURCE = /^(?:personal|progress):title:|^event:[^:]+:/;
 /** The dependencies the server reports. A library id narrows one to that library; none means every library. */
 export const dependsOn = Object.freeze({
   /** The list of libraries this viewer may see (added, removed, renamed). */
@@ -48,8 +51,9 @@ export const dependsOn = Object.freeze({
   /** This profile's playback position (a resume bar moving on another device). */
   progress: (libraryId: string = ALL): FreshnessDependency => `progress:${libraryId}`,
   /**
-   * This profile's state of one title (or anything under it), for a page about that title: it
-   * moves when a hint names the title, or when a hint for its library names none.
+   * This profile's state of one title, for a page about that title: it moves when a hint names the
+   * title, or when a hint for its library names none. A hint about an episode names the episode
+   * only, so a page about a show or an album depends on `personal(libraryId)` instead.
    */
   personalTitle: (libraryId: string, titleId: string): readonly FreshnessDependency[] => [`personal:title:${titleId}`, `personal:any:${libraryId}`],
   /** The same for a playback position. */
@@ -64,31 +68,35 @@ export const dependsOn = Object.freeze({
   clock: (name: string): FreshnessDependency => `clock:${name}`,
   /** Any other event type on the feed (`notification.changed`, `library.scan.updated`), optionally for one resource. */
   event: (type: string, resourceId?: string): FreshnessDependency => (resourceId ? `event:${type}:${resourceId}` : `event:${type}`),
-  /** One of the lists the server sends a `list.changed` hint for (keys, members, sources...). */
-  list: (name: ServerList): FreshnessDependency => `event:list.changed:${name}`,
+  /** The playlists and collections this profile can read (one made, edited or deleted, on any device). */
+  lists: `event:${listChangedEvent}` as FreshnessDependency,
+  /**
+   * One of the console's and the guide's lists (keys, members, sources...). The feed has no topic
+   * for them: one moves when this device writes to it, and when the feed says everything may have.
+   */
+  list: (name: ServerList): FreshnessDependency => `list:${name}`,
 });
 
-/**
- * The lists the server hints about. The owner and administrators hear every one but
- * `accessTokens` and `togetherGroups`, which are a profile's own and heard by that profile.
- */
+/** The lists `dependsOn.list` names. */
 export type ServerList =
   | 'apiKeys' | 'accessTokens' | 'webhooks' | 'members' | 'invitations' | 'devices'
   | 'clientReports' | 'feedback' | 'downloads' | 'remoteSources' | 'liveSources' | 'tuners'
   | 'recordingGroups' | 'recordingStorage' | 'libraryChannels'
-  /** The Watch Together rooms this profile is in (heard by the profile). */
+  /** The Watch Together rooms this profile is in. */
   | 'togetherGroups'
-  /** This profile's own recordings and rules, and its own downloads (heard by the profile). */
+  /** This profile's own recordings and rules, and its own downloads. */
   | 'myRecordings' | 'myDownloads'
-  /** The TV guide was brought in again, or a source turned on or off (heard by everyone). */
+  /** The TV guide: brought in again, or a source turned on or off. */
   | 'guide'
-  /** Home's Trending and Popular rows may have moved (heard by everyone). */
+  /** Home's Trending and Popular rows. */
   | 'recommendations';
 
 /**
- * Everything a page about one title depends on: its library's content, and this profile's state of
- * that title. `titleIds` are the ids the page shows (the title, and the show of an episode when
- * known); a personal hint about another title of the library does not move it.
+ * Everything a page about one playable title (a film, an episode, a song) depends on: its library's
+ * content, and this profile's state of that title. `titleIds` are the ids the page shows (the title,
+ * and the show of an episode when known); a personal hint about another title of the library does
+ * not move it. A page about a show, an album or another container shows the state of the titles
+ * under it, which a hint names without naming the container: that page uses `titlesWithPersonalState`.
  */
 export function titleWithPersonalState(libraryId: string, titleIds: readonly string[]): readonly FreshnessDependency[] {
   const out: FreshnessDependency[] = [dependsOn.content(libraryId)];
@@ -107,22 +115,36 @@ export function readsPersonalState(fields: readonly (string | undefined)[]): boo
 }
 
 /**
+ * Stands in `titleIds` for a container the list holds (a show, a season, an album): its marks are
+ * those of the titles under it, and a hint names only the title, never what it is part of.
+ */
+const CONTAINER = '*';
+/** The kinds of entry with nothing under them. Any other kind is taken to be a container. */
+const SINGLE_TITLES: ReadonlySet<string> = new Set(['movie', 'episode', 'song', 'ebook', 'comic', 'audiobook_file', 'chapter', 'extra', 'radio']);
+/** Whether titles may be under an entry of this kind, so that its marks move with theirs. */
+export const mayHoldTitles = (kind: string | undefined): boolean => !kind || !SINGLE_TITLES.has(kind);
+
+/**
  * A list of titles (a library tab, a container's titles, a person's titles): it moves when its
  * library's titles or their order change, and for this profile's state only when a hint names one
- * of the titles it holds now (`titleIds`, read each time a hint arrives), or names none. A list
- * whose query reads personal state (`readsPersonal`) moves for every personal change, as before.
+ * of the titles it holds now (`titleIds`, from `titleIdsOf`, read each time a hint arrives), names
+ * none, or names any title of the library while the list holds a container. A list whose query
+ * reads personal state (`readsPersonal`) moves for every personal change.
  */
 export function listedTitlesWithPersonalState(libraryId: string | undefined, titleIds: Iterable<string>, readsPersonal: boolean): readonly FreshnessDependency[] {
   if (readsPersonal) return titlesWithPersonalState(libraryId);
   const library = libraryId ?? ALL;
   const out: FreshnessDependency[] = [dependsOn.content(libraryId), dependsOn.order(libraryId), `personal:any:${library}`, `progress:any:${library}`];
-  for (const id of titleIds) if (id) out.push(`personal:title:${id}`, `progress:title:${id}`);
+  let container = false;
+  for (const id of titleIds) if (id === CONTAINER) container = true; else if (id) out.push(`personal:title:${id}`, `progress:title:${id}`);
+  if (container) out.push(`personal:under:${library}`, `progress:under:${library}`);
   return out;
 }
 
-/** The ids a personal hint may name for these entries: the entry's own, the title its page is about, and what it plays. */
-export function titleIdsOf(entries: readonly Readonly<{id: string; navigation?: Readonly<{entityId?: string}>; playback?: Readonly<{itemId?: string}>}>[]): string[] {
+/** The ids a personal hint may name for these entries: the entry's own, the title its page is about, and what it plays; and once, for any container among them, a stand-in for the titles under it. */
+export function titleIdsOf(entries: readonly Readonly<{id: string; kind?: string; navigation?: Readonly<{entityId?: string}>; playback?: Readonly<{itemId?: string}>}>[]): string[] {
   const out: string[] = [];
+  if (entries.some(e => mayHoldTitles(e.kind))) out.push(CONTAINER);
   for (const e of entries) {
     out.push(e.id);
     if (e.navigation?.entityId && e.navigation.entityId !== e.id) out.push(e.navigation.entityId);
@@ -407,6 +429,8 @@ export class FreshnessHub {
   private history = new FreshnessHistory();
   private versionFloor = 0;
   private highestVersion = 0;
+  /** The version of every one-resource name nothing on this device was built from (see `bump`). */
+  private unheldVersion = 0;
   /** @internal Fixed guide/preferences cohorts for the opt-in interest scheduler. */
   readonly sharedReads = new FreshnessSharedReads(() => this.timers.now(), () => this.tuning.gatherMs);
   private interests = new Set<Interest>();
@@ -477,6 +501,8 @@ export class FreshnessHub {
   /** One event from the feed. Public so a platform that receives events elsewhere can hand them over, and for tests. */
   accept(event: ServerEvent): void {
     if (this.disposed) return;
+    // An event is an answer: the server can be reached, whatever failed before it.
+    this.report(this.feedSource, true);
     const moved: FreshnessDependency[] = [];
     const change = parseFreshnessChange(event);
     const differs = (name: string, value: string | undefined) => {
@@ -502,10 +528,14 @@ export class FreshnessHub {
         const progress = change.counters.observation === undefined ? change.type === 'progress.changed' : differs(`progress:${id}`, change.counters.observation);
         if (personal) moved.push(dependsOn.personal(id), dependsOn.personal());
         if (progress) moved.push(dependsOn.progress(id), dependsOn.progress());
-        // A hint that names its title moves only the pages about that title (or a title above it);
-        // one that names none moves every title page of the library.
-        if (personal) moved.push(...(change.titles ? change.titles.map(t => `personal:title:${t}`) : [`personal:any:${id}`, `personal:any:${ALL}`]));
-        if (progress) moved.push(...(change.titles ? change.titles.map(t => `progress:title:${t}`) : [`progress:any:${id}`, `progress:any:${ALL}`]));
+        // A hint that names its title moves the pages about that title, and whatever shows a
+        // container it may be part of (the hint does not say which); one that names none moves
+        // every title page of the library.
+        const scope = (kind: 'personal' | 'progress') => change.titles
+          ? [...change.titles.map(t => `${kind}:title:${t}`), `${kind}:under:${id}`, `${kind}:under:${ALL}`]
+          : [`${kind}:any:${id}`, `${kind}:any:${ALL}`];
+        if (personal) moved.push(...scope('personal'));
+        if (progress) moved.push(...scope('progress'));
       } else if (change.type === 'settings.changed') {
         // Each preference scope/device address has its own revision counter.
         // Unknown addresses still invalidate; they cannot safely be deduped.
@@ -541,24 +571,30 @@ export class FreshnessHub {
   }
 
   private bump(moved: readonly FreshnessDependency[]): void {
-    const set = new Set(moved);
+    const set = new Set(moved), held = new Set<FreshnessDependency>();
+    // Every owner's dependencies are asked for once, however many moved.
+    const hits = (dependencies: Iterable<FreshnessDependency>): FreshnessDependency[] => {
+      const found: FreshnessDependency[] = [];
+      for (const dependency of dependencies) if (set.has(dependency)) { found.push(dependency); held.add(dependency); }
+      return found;
+    };
+    const documents = [...this.documents].map(document => ({document, found: hits(document.dependencies())})).filter(({found}) => found.length);
+    const interests = [...this.interests].filter(interest => hits(interest.dependencies()).length);
+    const watchers = [...this.watchers].filter(watcher => hits(watcher.dependencies).length);
+    let evicted = false;
     for (const dependency of set) {
-      const next = this.version(dependency) + 1;
+      const key = `v:${dependency}`, next = this.version(dependency) + 1;
       this.highestVersion = Math.max(this.highestVersion, next);
-      this.remember(`v:${dependency}`, next);
+      // A name for one title or resource that nothing here was built from is not worth an entry of
+      // its own: a season marked watched would fill the history. They share one version instead.
+      if (ONE_RESOURCE.test(dependency) && !held.has(dependency) && !this.history.has(key)) this.unheldVersion = Math.max(this.unheldVersion, next);
+      else if (this.history.set(key, next)) evicted = true;
     }
+    if (evicted) { this.invalidateHistory(); return; }
     this.sharedReads.move([...set]);
-    for (const document of [...this.documents]) {
-      let any = false, progressOnly = true;
-      for (const dependency of document.dependencies()) {
-        if (!set.has(dependency)) continue;
-        any = true;
-        if (!dependency.startsWith('progress:')) { progressOnly = false; break; }
-      }
-      if (any) document.moved(progressOnly);
-    }
-    for (const interest of [...this.interests]) if (interest.dependencies().some(dependency => set.has(dependency))) interest.moved();
-    for (const watcher of [...this.watchers]) for (const dependency of set) if (watcher.dependencies.has(dependency)) { watcher.listener(); break; }
+    for (const {document, found} of documents) document.moved(found.every(dependency => dependency.startsWith('progress:')));
+    for (const interest of interests) interest.moved();
+    for (const watcher of watchers) watcher.listener();
   }
 
   /**
@@ -567,13 +603,18 @@ export class FreshnessHub {
    * in front, gathered, after a pause in input, quietly retried.
    */
   note(dependency: FreshnessDependency): void {
-    if (!this.disposed) this.bump([dependency]);
+    this.noteAll([dependency]);
+  }
+
+  /** The same for several that moved together (a bulk write): each document is asked once and read once. */
+  noteAll(dependencies: readonly FreshnessDependency[]): void {
+    if (!this.disposed && dependencies.length) this.bump(dependencies);
   }
 
   /** Monotonic dependency witness; eviction/resync may advance its conservative floor. */
   version(dependency: FreshnessDependency): number {
     const stored = this.history.get(`v:${dependency}`);
-    return Math.max(typeof stored === 'number' ? stored : 0, this.versionFloor);
+    return Math.max(typeof stored === 'number' ? stored : ONE_RESOURCE.test(dependency) ? this.unheldVersion : 0, this.versionFloor);
   }
 
   /** Hear when any of these dependencies moves (for a store that is not a document: a scan tracker, a badge). */

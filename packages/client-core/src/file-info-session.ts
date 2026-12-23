@@ -1,3 +1,4 @@
+import {abortError} from './abort-lifetime.ts';
 import type {Item, ItemFiles, PlaybackOptions, Stream} from '../../contracts/src/next/api.ts';
 import {callServer, type ServerRequester} from './query/server-api.ts';
 import {unreadableServerResponse} from './server-messages.ts';
@@ -71,18 +72,18 @@ export class FileInfoSession {
     return this.versions ??= this.read().catch(error => {this.versions = undefined; throw error;});
   }
   private async read(): Promise<readonly Version[]> {
-    if (!this.live()) throw new DOMException('File info retired', 'AbortError');
+    if (!this.live()) throw abortError('File info retired');
     const {api, itemId, role} = this.options, signal = this.controller.signal, manage = role === 'owner' || role === 'admin';
     const [item, locations] = await Promise.all([
       callServer(api, 'GET /v1/items/{id}', {id: itemId, signal}),
       manage ? callServer(api, 'GET /v1/items/{id}/files', {id: itemId, signal}) : undefined,
     ]);
-    if (!this.live()) throw new DOMException('File info retired', 'AbortError');
+    if (!this.live()) throw abortError('File info retired');
     if (item.id !== itemId || !Array.isArray(item.versions ?? []) || locations && !Array.isArray(locations.versions)) invalid();
     const versions = this.mapVersions(item, locations);
     const fileCount = versions.reduce((sum, v) => sum + v.files.length, 0);
-    // Deleting a version is the owner's alone (03-scanning rule 64; the server's GET/DELETE /v1/admin/versions/{id}
-    // are owner-only), with the exact version preview first. Administrators see paths, split and merge (rule 25).
+    // Deleting a version is the owner's alone (the server's GET/DELETE /v1/admin/versions/{id}
+    // are owner-only), with the exact version preview first. Administrators see paths, split and merge.
     this.publish({surface: Object.freeze({fileCount, eligibleFileCount: fileCount, groupCount: versions.length, canSplit: versions.length > 1,
       hasDiscColumns: false, ...(manage ? {manage: {delete: role === 'owner', split: versions.length > 1, merge: true}} : {})})});
     return versions;

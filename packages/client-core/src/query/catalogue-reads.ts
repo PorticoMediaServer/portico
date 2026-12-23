@@ -2,7 +2,7 @@ import {encodedRoutePath, routePath, routePattern} from '../../../contracts/src/
 import type {RouteResponse} from '../../../contracts/src/routes.ts';
 import type {ItemResponse} from '../media-item.ts';
 import {parseLibraryList} from '../library-list.ts';
-import {linkAbortSignals} from '../abort-lifetime.ts';
+import {abortError, linkAbortSignals} from '../abort-lifetime.ts';
 
 export interface CatalogueReadApi {
   request(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<unknown>;
@@ -52,7 +52,7 @@ export async function readPlaybackCatalogueItem(api: CatalogueReadApi, itemId: s
       if (attempt >= 2 || !passing || failure?.name === 'AbortError' && !timedOut || signal.aborted || !lifetime.isCurrent()) throw error;
       await new Promise<void>((resolve, reject) => {
         const timer = lifetime.setTimer(() => {signal.removeEventListener('abort', stop); resolve();}, attempt ? 3000 : 1000);
-        const stop = () => {lifetime.clearTimer(timer); reject(new DOMException('Playback metadata read stopped', 'AbortError'));};
+        const stop = () => {lifetime.clearTimer(timer); reject(abortError('Playback metadata read stopped'));};
         signal.addEventListener('abort', stop, {once: true});
       });
     } finally { link.dispose(); lifetime.clearTimer(expiry); }

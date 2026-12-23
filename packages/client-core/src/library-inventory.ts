@@ -4,6 +4,7 @@ import {ownerLibrary,libraryFolders} from './server-admin/library-document.ts';
 import type {ContentScope, LibraryContentApi} from './library-content.ts';
 import {wireDurations} from './wire-units.ts';
 import {dependsOn,type FreshnessDependency} from './freshness-hub.ts';
+import {activityChangedEvent} from './server-events.ts';
 
 export type ScanTier='file_list_only'|'basic'|'complete'|'custom';
 /** The server's public scan operations this client knows by name (catalog BasicScanOperations + DeepScanOperations). */
@@ -21,8 +22,9 @@ const id=(v:unknown):v is string=>text(v,256)&&!!v;
 const integer=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 function assert(condition:unknown):asserts condition {if(!condition)throw new Error('Invalid inventory response.');}
 export function parseInventorySource(wire:unknown,libraryId:string):InventorySource{const v:unknown=wireDurations(wire,{intervalSeconds:'intervalMs'});assert(record(v)&&id(v.id)&&v.libraryId===libraryId&&text(v.kind,64)&&text(v.name,512)&&text(v.path)&&text(v.resolvedPath)&&['local','network'].includes(String(v.classification))&&integer(v.generation)&&text(v.health,128)&&typeof v.enabled==='boolean'&&typeof v.followSymlinks==='boolean'&&typeof v.identityConfirmed==='boolean'&&integer(v.intervalSeconds)&&text(v.nextScanAt,128)&&text(v.lastCompleteAt,128)&&text(v.lastProgressAt,128));return Object.freeze({...v}) as InventorySource;}
-/** What an owner's documents about one library are built from: its scans, the server's settings, and the list of libraries (a rename or removal). */
-export function libraryAdminDependencies(libraryId:string):readonly FreshnessDependency[]{return [dependsOn.event('library.scan.updated',libraryId),dependsOn.settings('server'),dependsOn.libraries];}
+/** What an owner's documents about one library are built from: its scans (heard as the owner's activity, which names no
+ * library), the server's settings, and the list of libraries (a rename or removal). */
+export function libraryAdminDependencies(_libraryId:string):readonly FreshnessDependency[]{return [dependsOn.event(activityChangedEvent),dependsOn.settings('server'),dependsOn.libraries];}
 /** The native owner page reads folder members from the rebuilt library. */
 export async function readOwnerLibraryInventoryConfig(api:LibraryContentApi,bound:ContentScope,libraryId:string,signal?:AbortSignal):Promise<InventoryConfig>{
  assert(id(libraryId));

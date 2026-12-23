@@ -78,6 +78,8 @@ export type BrowseSessionOptions<T> = Readonly<{
 }>;
 
 let readings = 0;
+/** The entry each collection item was made from, so a session can own an item kept from the reading it replaced. */
+const entryOf = new WeakMap<object, ContentEntry>();
 
 /** One applied query's page source, shared by web Browse and the native library.
  * Each query gets its own session: a new filter, sort or opening retires the old one,
@@ -193,11 +195,18 @@ export class BrowseSession<T> {
     this.ended = true; this.life.abort(); this.entries = new WeakSet(); this.answerWaiters(undefined);
     this.options.onStale?.(error);
   }
-  fetchPage: FetchPage<T> = (start, count, signal) => {
+  fetchPage: FetchPage<T> = Object.assign((start: number, count: number, signal: AbortSignal) => {
     const run = this.queue.then(() => this.read(start, count, signal));
     this.queue = run.catch(() => undefined);
     return run;
-  };
+  }, {
+    // This session answered the same title; the list goes on showing the object it already had, and
+    // `owns` answers for the object shown.
+    kept: (item: T) => {
+      const entry = typeof item === 'object' && item !== null ? entryOf.get(item) : undefined;
+      if (entry && this.live()) this.entries.add(entry);
+    },
+  });
   private async read(start: number, count: number, signal: AbortSignal) {
     if (this.retired || !this.options.current()) throw browseSessionClosed();
     if (this.ended) throw browseListMoved();
@@ -287,6 +296,11 @@ export class BrowseSession<T> {
     if (counted !== undefined) {this.total = counted;this.publishWhole();}
     this.options.onPage?.(result);
     if (!this.live() || signal.aborted) throw browseSessionClosed();
-    return {items: entries.map((entry, index) => this.options.item(entry, result, index)), total, ...(counted === undefined ? {totalIsLowerBound: true} : {}), positionIndex: this.letters ?? {}};
+    const items = entries.map((entry, index) => {
+      const item = this.options.item(entry, result, index);
+      if (typeof item === 'object' && item !== null) entryOf.set(item, entry);
+      return item;
+    });
+    return {items, total, ...(counted === undefined ? {totalIsLowerBound: true} : {}), positionIndex: this.letters ?? {}};
   }
 }

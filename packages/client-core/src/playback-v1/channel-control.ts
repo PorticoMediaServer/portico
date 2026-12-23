@@ -192,11 +192,13 @@ type Active = {wake?: () => void; serial: number; channel: ChannelReference; sta
   /** This start places the viewer at the start of the programme now on (they finished, or were away past, the one before). */
   placeAtStart?: boolean;
   /** A new tune of this channel is under way: no second one. */
-  retuning?: boolean};
+  retuning?: boolean;
+  /** This start is the channel moving on to its next programme, not one the viewer asked for: how many tries before it failed. */
+  followed?: number};
 
 const message = (e: unknown): string => {
   if (e instanceof PlaybackApiError) {
-    // The server names what is using every tuner (rule 25): its words, as it says them.
+    // The server names what is using every tuner: its words, as it says them.
     if (e.code === 'no_tuner') return e.serverMessage ?? channelMessage('tuner_busy');
     if (e.code === 'channel_slate') return e.serverMessage ?? 'Nothing is playing on this channel right now.';
     if (e.code === 'not_found') return 'This channel isn’t available.';
@@ -241,6 +243,8 @@ export class V1ChannelControl implements ChannelPlayback {
   private wanted: 'playing' | 'paused' = 'playing';
   /** The next start places the viewer at the start of the programme now on. */
   private placeNextAtStart = false;
+  /** The next start follows the channel to its next programme; how many tries of that have failed. */
+  private followNext?: number;
   /** Attachments count across starts: a channel tuned again is a new stream the engine must join, never the old one. */
   private attachments = 0;
   private stopping: Promise<unknown> = Promise.resolve();
@@ -283,8 +287,9 @@ export class V1ChannelControl implements ChannelPlayback {
     this.sink = sink;
     this.wanted = state;
     const placeAtStart = this.placeNextAtStart;this.placeNextAtStart = false;
+    const followed = this.followNext;this.followNext = undefined;
     const a: Active = {serial: ++this.serial, channel: originalChannel, startAbort: new AbortController(), at: {generation: 0, key: '', seekId: '', targetMs: 0}, joined: false, tail: Promise.resolve(), closed: false,
-      ...(placeAtStart ? {placeAtStart} : {})};
+      ...(placeAtStart ? {placeAtStart} : {}), ...(followed !== undefined ? {followed} : {})};
     this.active = a;
     const currentStart = () => this.current(a) && starting() && this.current(a);
     let admitted = currentStart, finish: ChannelStartReceipt['finish'] | undefined;
@@ -382,16 +387,14 @@ export class V1ChannelControl implements ChannelPlayback {
           // A Library Channel showing its slate with retry: true is recoverable: show a non-fatal
           // slate notice and automatically retune when the next programme begins (capped at 60s).
           if (e instanceof PlaybackApiError && e.status === 409 && e.code === 'channel_slate' && e.retry !== 'never') {
-            if (a.id) void this.stop(a.id).catch(() => {});
-            a.id = undefined;
-            sink.error(message(e), false);
-            const delay = Math.min(Math.max(e.retryAfterMs ?? 5_000, 1_000), SLATE_RETRY_MAX_MS);
-            this.clearRetune(a);
-            a.retune = setTimeout(() => {
-              a.retune = undefined;
-              if (this.current(a)) this.retune(a, false);
-            }, delay);
-            (a.retune as {unref?: () => void}).unref?.();
+            this.tuneLater(a, e, Math.min(Math.max(e.retryAfterMs ?? 5_000, 1_000), SLATE_RETRY_MAX_MS), false);
+            return;
+          }
+          // The channel was playing and only moved on to its next programme: a server or network that
+          // is away for a moment is not the end of it. Each try waits longer, or as long as the server asked.
+          if (a.followed !== undefined && !terminal(e) && isTransientFailurePatchError(e)) {
+            const asked = e instanceof PlaybackApiError ? e.retryAfterMs ?? 0 : 0;
+            this.tuneLater(a, e, Math.min(Math.max(asked, 1_000 * 2 ** Math.min(a.followed, 5)), SLATE_RETRY_MAX_MS), a.placeAtStart === true, a.followed + 1);
             return;
           }
           this.active = undefined; a.closed = true; a.startAbort.abort();
@@ -428,7 +431,7 @@ export class V1ChannelControl implements ChannelPlayback {
       const targetMs = s.kind === 'title' ? (fromStart ? 0 : s.presentation.startPositionMs) : engineMode(s) === 'hls' ? null : 0;
       a.at = Object.freeze({generation: ++this.attachments, key, seekId: this.key(), targetMs});
       a.joined = true;
-      // At the start of the programme now on (11 rule 109's oldest point): the server is told where the viewer is.
+      // At the start of the programme now on: the server is told where the viewer is.
       if (fromStart) void this.patch(a, {state: this.wanted, seek: {id: a.at.seekId, positionMs: 0}});
       this.scheduleRetune(a, s);
     }
@@ -441,7 +444,7 @@ export class V1ChannelControl implements ChannelPlayback {
 
   /**
    * A Library Channel's programme ends on the clock. A viewer at live changes programme with it. A viewer behind live
-   * (paused or rewound) keeps the programme they are in until they reach its end (11 rules 27 and 109).
+   * (paused or rewound) keeps the programme they are in until they reach its end.
    */
   private scheduleRetune(a: Active, s: Session) {
     this.clearRetune(a);
@@ -480,12 +483,25 @@ export class V1ChannelControl implements ChannelPlayback {
     return c?.startsAtMs !== undefined && c.endsAtMs !== undefined ? c.endsAtMs - c.startsAtMs : undefined;
   }
   /** Tune the channel again: at live with the clock, or at the start of the programme now on for a viewer who finished one. */
-  private retune(a: Active, atStart: boolean) {
+  private retune(a: Active, atStart: boolean, followed = 0) {
     const sink = this.sink;
     if (!this.current(a) || !sink || a.retuning) return;
     a.retuning = true;
     this.placeNextAtStart = atStart;
+    this.followNext = followed;
     void this.open(a.channel, sink, {state: this.wanted}).catch(() => {});
+  }
+  /** This start failed for now: say so without ending the channel, and tune again after `delay`. */
+  private tuneLater(a: Active, error: unknown, delay: number, atStart: boolean, followed = a.followed ?? 0) {
+    if (a.id) void this.stop(a.id).catch(() => {});
+    a.id = undefined;
+    this.sink?.error(message(error), false);
+    this.clearRetune(a);
+    a.retune = setTimeout(() => {
+      a.retune = undefined;
+      if (this.current(a)) this.retune(a, atStart, followed);
+    }, delay);
+    (a.retune as {unref?: () => void}).unref?.();
   }
   private clearRetune(a: Active) { if (a.retune !== undefined) {clearTimeout(a.retune); a.retune = undefined;} }
 
@@ -495,13 +511,27 @@ export class V1ChannelControl implements ChannelPlayback {
     if (!signal?.aborted) this.accept(a, parseChannelSession(r.body), observational);
   }
 
+  /** The stream was replaced: read which one is in force. A refusal ends the channel; a read that got
+   * no answer is said, and made again with the next report (or ended by the player's own deadline). */
+  private rereadReplaced(a: Active) {
+    void this.read(a).catch(e => {
+      if (!this.current(a)) return;
+      const ended = terminal(e);
+      if (ended) {
+        a.reporter?.stop(); this.offResync?.(); this.offResync = undefined;
+        this.clearRetune(a); this.active = undefined;
+      }
+      this.sink?.error(message(e), ended);
+    });
+  }
+
   /** Progress keeps the session alive; a later presentation named in its answer is read again.
    * A failed report is replaced by the next one. */
   private reporterFor(a: Active, id: string): ProgressReporter {
     return new ProgressReporter({
       send: report => this.sessions.progress(id, report),
       onNewer: () => { if (this.current(a)) void this.read(a).catch(() => {}); },
-      onStreamReplaced: () => { if (this.current(a)) void this.read(a).catch(() => {}); },
+      onStreamReplaced: () => { if (this.current(a)) this.rereadReplaced(a); },
       onEnded: () => { if (this.current(a)) void this.read(a).catch(e => { if (this.current(a)) { this.sink?.error(message(e), true); this.active = undefined; } }); },
       onRefused: error => {
         if (!this.current(a)) return;
@@ -576,6 +606,8 @@ export class V1ChannelControl implements ChannelPlayback {
   retry() {
     const a = this.active;
     if (!a) return;
+    // Waiting to tune again: do it now.
+    if (!a.id && a.retune !== undefined) {this.clearRetune(a); this.retune(a, a.placeAtStart === true); return;}
     if (a.session?.kind === 'live') this.reload(a);
     void this.patch(a, {state: 'playing'});
   }
@@ -621,7 +653,7 @@ export class V1ChannelControl implements ChannelPlayback {
         if (e instanceof PlaybackApiError) {
           if (e.code === 'unsupported_media') return {escalates: false};
           if (e.status === 410 && e.code === 'stream_replaced') {
-            void this.read(a).catch(() => {});
+            this.rereadReplaced(a);
             return {escalates: false, handled: true};
           }
           if (e.status === 404 || e.status === 410) {

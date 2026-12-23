@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BrowseSession} from '../src/browse-session.ts';
+import {createWindowedCollection} from '../src/collections/index.ts';
 import {createJob} from '../src/bulk-jobs.ts';
 
 const predicate = {variant: 'predicate' as const, field: 'genre', operator: 'equals', value: 'Drama'};
@@ -50,4 +51,17 @@ test('whole-view metadata jobs carry the complete filter and only edited fields'
   await createJob(api, {operationId: 'refresh', command: 'refresh', selector, args: {}});
   assert.deepEqual(sent, [{kind: 'edit_items', target: {filter: 'library=lib&kind=movie&genre=Drama'}, params: {year: 1984, add: {labels: ['Noir']}, remove: {labels: ['Old']}, lock: true}},
     {kind: 'refresh_items', target: {filter: 'library=lib&kind=movie&genre=Drama'}}]);
+});
+
+test('a list read again in place keeps its rows, and the session that replaced the first owns them', async () => {
+  const open = () => new BrowseSession({query, current: () => true, item: entry => ({entry}),
+    request: async path => new URL(path, 'http://test').searchParams.has('total') ? {items: [], total: 1} : {items: [{id: 'one', kind: 'movie', title: 'One'}]}});
+  const first = open(), list = createWindowedCollection({fetchPage: first.fetchPage, pageSize: 60, maxResidentPages: 2, keyOf: (row: {entry: {id: string}}) => row.entry.id});
+  list.ensureRange(0, 0);
+  while (!list.itemAt(0)) await new Promise(setImmediate);
+  const row = list.itemAt(0) as {entry: never}, second = open();
+  await list.revalidate({fetchPage: second.fetchPage});
+  first.retire();
+  assert.equal(list.itemAt(0), row);
+  assert.equal(second.owns(row.entry), true); assert.equal(first.owns(row.entry), false);
 });

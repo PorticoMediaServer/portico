@@ -21,6 +21,7 @@ import type {HomeMenuOutcome, HomeSelectionActionState, HomeSelectionMember, Hom
 import {serverNow} from '../server-clock.ts';
 import {defaultI18n} from '../../../i18n/src/index.ts';
 import {setContinueDismissed} from '../continue-watching.ts';
+import {activityChangedEvent} from '../server-events.ts';
 
 /** Removing a window is cleanup and must never throw: a cleanup that throws reaches the app's error boundary
  * (an unmount during a Live expiry re-read). An already removed or stale window is a no-op. */
@@ -93,7 +94,7 @@ export class HomeSelectionController {
       // The durable job read remains authoritative; the shared feed never creates a second job.
       if (!this.options.isCurrent(this.state.context)) this.invalidate();
     };
-    this.cleanups.push(options.events.on('job.updated', revalidateJobs));
+    this.cleanups.push(options.events.on(activityChangedEvent, revalidateJobs));
     const offResync = options.events.onResync?.(revalidateJobs);
     if (offResync) this.cleanups.push(offResync);
     this.visibleLibraries = JSON.stringify(options.visibleLibraries?.() ?? null);

@@ -2,6 +2,7 @@ import type {Dashboard} from '../../../contracts/src/next/api.ts';
 import {callServer} from '../query/server-api.ts';
 import type {PlayHistoryApi} from '../play-history.ts';
 import {dependsOn} from '../freshness-hub.ts';
+import {activityChangedEvent} from '../server-events.ts';
 import {queryKeys} from '../query/keys.ts';
 import type {ViewerQueryOptions} from '../query/react.ts';
 
@@ -51,8 +52,8 @@ export class DashboardDataClient {
  }
 }
 
-/** What the Dashboard's status is built from: the sessions, jobs, scans and server changes the server hints about. */
-const statusMoved=['admin.sessions','job.updated','library.scan.updated','operation.updated','server.updated'].map(type=>dependsOn.event(type));
+/** What the Dashboard's status is built from: the streams, scans and tasks the server hints about as the owner's activity. */
+const statusMoved=[dependsOn.event(activityChangedEvent)];
 /** The Dashboard's status (alerts and tasks) in the viewer's cache. */
 export function dashboardStatusQuery(client:Pick<DashboardDataClient,'status'>):ViewerQueryOptions<DashboardStatus>{
  return {queryKey:queryKeys.adminDashboardStatus(),queryFn:({signal})=>client.status(signal),meta:{dependencies:statusMoved}};

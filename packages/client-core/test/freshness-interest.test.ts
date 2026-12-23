@@ -183,8 +183,8 @@ test('relevant explicit invalidation after dispatch supersedes old cohorts for e
   assert.ok(!a.getState().owed && !b.getState().owed); hub.dispose();
 });
 
-test('resync and relevant server events reject stale common results without treating them as HTTP failures', async () => {
-  for (const move of [(hub: FreshnessHub) => hub.resync(), (hub: FreshnessHub) => hub.accept({id: 'hint', type: 'list.changed', resource: {kind: 'list', id: 'liveSources'}})]) {
+test('resync and a move this device made reject stale common results without treating them as HTTP failures', async () => {
+  for (const move of [(hub: FreshnessHub) => hub.resync(), (hub: FreshnessHub) => hub.note(dependsOn.list('liveSources'))]) {
     const c = clock(), hub = new FreshnessHub(c.env), result = gate<string>(); let reads = 0, published = 0;
     const a = hub.interest({name: 'guide', dependencies: [dependsOn.list('liveSources')], read: async ctx => {
       await ctx.shared('guide', async () => ++reads === 1 ? result.promise : 'new'); published++; return answered;
@@ -268,7 +268,9 @@ test('two completed shared keys obey one aggregate byte cap and evict oldest res
 test('combined dependency/counter history enforces entry AND byte limits with oldest-first eviction', () => {
   const history = new FreshnessHistory();
   for (let i = 0; i < FRESHNESS_HISTORY_ENTRIES; i++) assert.equal(history.set(`v:${i}`, i), false);
-  assert.equal(history.set('counter', 'new'), true); assert.equal(history.get('v:0'), undefined); assert.equal(history.get('v:1'), 1);
+  assert.equal(history.set('counter', 'new'), true); assert.equal(history.get('v:0'), undefined);
+  assert.equal(history.usage().entries, FRESHNESS_HISTORY_ENTRIES * 0.75, 'the oldest quarter goes at once'); assert.equal(history.get(`v:${FRESHNESS_HISTORY_ENTRIES - 1}`), FRESHNESS_HISTORY_ENTRIES - 1);
+  assert.equal(history.set('next', 1), false, 'the next new key drops nothing');
   history.clear();
   for (let i = 0; i < 10; i++) history.set(`counter:${i}`, 'x'.repeat(50000));
   assert.ok(history.usage().entries < 10); assert.ok(history.usage().bytes <= FRESHNESS_HISTORY_BYTES);

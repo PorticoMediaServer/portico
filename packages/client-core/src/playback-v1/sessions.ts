@@ -1,3 +1,4 @@
+import {abortError} from '../abort-lifetime.ts';
 import {appLog} from '../app-log.ts';
 import type {
   PlaybackChange as ApiPlaybackChange,
@@ -320,6 +321,8 @@ export class PlaybackSessionController {
   private readonly serverSeek: (session: Session) => boolean;
   private readonly wantsPlaying?: () => boolean;
   private reporter?: ProgressReporter;
+  /** The session `reporter` reports for. */
+  private reporterSession?: string;
   private state: ControllerSnapshot = Object.freeze({phase: 'idle', changing: false});
   private listeners = new Set<() => void>();
   private offPlayer: () => void;
@@ -501,10 +504,14 @@ export class PlaybackSessionController {
     if (this.disposed || (this.gate.value !== undefined && session.presentation.generation < this.gate.value)) return;
     if (session.state === 'ended') { this.publish({session}); void this.serverEnded(session.end ?? {reason: 'stopped'}); return; }
     const fresh = this.gate.advance(session.presentation.generation);
-    if (!this.reporter || this.reporter.snapshot().stopped) this.reporter = this.newReporter(session);
+    const held = this.reporter?.snapshot();
+    if (!held || held.stopped) {
+      this.reporter = this.newReporter(session, this.reporterSession === session.id ? held?.playClockMs : undefined);
+      this.reporterSession = session.id;
+    }
     this.publish({session, phase: 'active', ended: undefined, error: undefined});
     if (!fresh) return;
-    this.reporter.setGeneration(session.presentation.generation);
+    this.reporter?.setGeneration(session.presentation.generation);
     this.loadMedia(session, autoplay ?? this.autoplay(session), startPositionMs);
   }
 
@@ -519,10 +526,11 @@ export class PlaybackSessionController {
     });
   }
 
-  private newReporter(session: Session): ProgressReporter {
+  private newReporter(session: Session, playClockMs?: number): ProgressReporter {
     const sessionId = session.id;
     const reporter = new ProgressReporter({
       ...this.reporterOptions,
+      ...(playClockMs !== undefined ? {playClockMs} : {}),
       everyMs: session.lease.reportEveryMs,
       now: this.timers.now, setTimer: this.timers.setTimer, clearTimer: this.timers.clearTimer,
       send: report => this.client.progress(sessionId, report),
@@ -681,7 +689,7 @@ export class PlaybackSessionController {
     const token = this.startToken, sessionId = this.state.session?.id;
     const holds = () => !this.disposed && token === this.startToken && sessionId === this.state.session?.id && this.state.phase === 'active';
     const owns = () => holds() && (!context || serial === this.changeSerial && sessionChangeCurrent(context));
-    const check = () => {if (!owns()) throw new DOMException('Playback change retired', 'AbortError');};
+    const check = () => {if (!owns()) throw abortError('Playback change retired');};
     // A change that re-plans carries where the player is, so the new presentation starts there
     // and not at the last report (which can be a report interval old).
     const at = this.heardMs ?? this.state.session?.presentation.startPositionMs;

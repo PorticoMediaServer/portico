@@ -13,15 +13,18 @@ export class FreshnessHistory {
   get(key: string): string | number | undefined { return this.entries.get(key)?.value; }
   has(key: string): boolean { return this.entries.has(key); }
   usage(): Readonly<{entries: number; bytes: number}> { return {entries: this.entries.size, bytes: this.bytes}; }
-  /** Returns whether information was evicted, including an unretainable new value. */
+  /** Returns whether information was evicted, including an unretainable new value. A full history
+   * drops its oldest quarter at once: every eviction makes all that was read out of date, so one per
+   * new key would do that on every event from then on. */
   set(key: string, value: string | number): boolean {
     const previous = this.entries.get(key);
     if (previous) { this.entries.delete(key); this.bytes -= previous.bytes; }
     const bytes = historyBytes(key, value);
     let evicted = bytes > FRESHNESS_HISTORY_BYTES;
     if (!evicted) { this.entries.set(key, {value, bytes}); this.bytes += bytes; }
-    while (this.entries.size > FRESHNESS_HISTORY_ENTRIES || this.bytes > FRESHNESS_HISTORY_BYTES) {
-      const [oldest, entry] = this.entries.entries().next().value!;
+    if (this.entries.size <= FRESHNESS_HISTORY_ENTRIES && this.bytes <= FRESHNESS_HISTORY_BYTES) return evicted;
+    for (const [oldest, entry] of this.entries) {
+      if (oldest === key || this.entries.size <= FRESHNESS_HISTORY_ENTRIES * 0.75 && this.bytes <= FRESHNESS_HISTORY_BYTES * 0.75) break;
       this.entries.delete(oldest); this.bytes -= entry.bytes; evicted = true;
     }
     return evicted;

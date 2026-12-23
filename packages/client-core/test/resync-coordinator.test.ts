@@ -33,7 +33,7 @@ test('barriers install debt before cursor acknowledgement; repeated concurrent r
     active--;
   }));
   let installed = false;
-  const off = events.subscribeStatus(() => {installed = registrations.every(r => r.getState().owed);});
+  const off = events.onResync(() => {installed ||= registrations.every(r => r.getState().owed) && events.getStatus().cursor === undefined;});
   events.deliver({id: 'barrier-1', type: 'stream.resync'});
   assert.equal(installed, true); await tick(); assert.equal(active, 4);
   for (let i = 0; i < 30; i++) events.deliver({id: `barrier-${i + 2}`, type: 'stream.resync'});

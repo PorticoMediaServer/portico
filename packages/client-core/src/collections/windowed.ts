@@ -24,6 +24,8 @@
  *   coarse subscription for total, status and generation.
  * - Unloaded indices read as placeholders with stable keys `placeholder:<i>`.
  */
+import {sameValue} from '../same-value.ts';
+
 export type PageResult<T> = Readonly<{
   items: readonly T[];
   /** Total items in the collection (all pages). */
@@ -35,7 +37,12 @@ export type PageResult<T> = Readonly<{
   positionIndex?: Readonly<Record<string, number>>;
 }>;
 
-export type FetchPage<T> = (start: number, count: number, signal: AbortSignal) => Promise<PageResult<T>>;
+export type FetchPage<T> = {
+  (start: number, count: number, signal: AbortSignal): Promise<PageResult<T>>;
+  /** A quiet reading through this source found `item`, held from the reading before, unchanged: the
+   * list goes on holding that object rather than the equal one this source answered. */
+  kept?(item: T): void;
+};
 
 export type WindowedCollectionOptions<T> = Readonly<{
   fetchPage: FetchPage<T>;
@@ -277,11 +284,18 @@ export function createWindowedCollection<T>(options: WindowedCollectionOptions<T
     pending = undefined;
   }
 
-  /** A quiet reading replaces the list only when every page in view has arrived; one failure drops it. */
+  /** The pages a quiet reading must hold before it may replace the list: those in view, and the
+   * pinned item's, which would otherwise turn into a placeholder under the focus that pinned it. */
+  function neededBeforeSwap(g: Generation<T>): number[] {
+    const {visible} = interest(g), held = pinnedPage(g);
+    return held === undefined || visible.includes(held) ? visible : [...visible, held];
+  }
+
+  /** A quiet reading replaces the list only when every page it needs has arrived; one failure drops it. */
   function quietSettled(g: Generation<T>) {
     const quiet = g.quiet!;
-    const {visible} = interest(g);
-    const pages = exactEmpty(g) ? [] : visible.length ? visible : [g.gate];
+    const needed = neededBeforeSwap(g);
+    const pages = exactEmpty(g) ? [] : needed.length ? needed : [g.gate];
     const failed = pages.find(p => g.pages.get(p)?.status === 'error');
     if (failed !== undefined) {
       const error = (g.pages.get(failed) as {error: unknown}).error;
@@ -292,9 +306,8 @@ export function createWindowedCollection<T>(options: WindowedCollectionOptions<T
     if (pages.some(p => g.pages.get(p)?.status !== 'ready') || quiet.holding) return;
     const finish = () => {
       if (disposed || pending !== g) return;
-      // The view may have moved while waiting: only swap once what is in view now is in hand.
-      const now = interest(g).visible;
-      if (now.some(p => g.pages.get(p)?.status !== 'ready')) { quiet.holding = false; pump(); return; }
+      // The view or the pin may have moved while waiting: only swap once what is needed now is in hand.
+      if (neededBeforeSwap(g).some(p => g.pages.get(p)?.status !== 'ready')) { quiet.holding = false; pump(); return; }
       swap();
       publish();
       quiet.resolve();
@@ -304,11 +317,25 @@ export function createWindowedCollection<T>(options: WindowedCollectionOptions<T
     void quiet.hold().then(finish, finish);
   }
 
+  /** The same list read again is mostly the same titles: each unchanged one keeps the object already
+   * on screen, so a card that compares its item draws nothing. */
+  function reuseUnchanged(old: Generation<T>, next: Generation<T>) {
+    const held = new Map<string, T>();
+    for (const p of old.pages.values()) if (p.status === 'ready') for (const item of p.items) held.set(keyOf(item), item);
+    for (const p of next.pages.values()) if (p.status === 'ready') p.items = p.items.map(item => {
+      const before = held.get(keyOf(item));
+      if (before === undefined || !sameValue(before, item)) return item;
+      if (before !== item) next.fetchPage.kept?.(before);
+      return before;
+    });
+  }
+
   function swap() {
     const old = current;
     for (const p of old.pages.values()) if (p.status === 'loading') p.controller.abort();
     current = pending!;
     pending = undefined;
+    if (current.quiet) reuseUnchanged(old, current);
     shownGeneration++;
     notifyAllPages();
     pump();

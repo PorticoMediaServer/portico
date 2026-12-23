@@ -429,7 +429,7 @@ export function contentPageQuery(queries: ViewerQueries, r: ContentRoute, cursor
       catch (error) { if (deadline.signal.aborted && !signal.aborted) throw new ContentFailure('timeout', 'The server took too long to respond. Try again.', true); throw error; }
       finally { deadline.dispose(); }
     },
-    meta: {dependencies: [dependsOn.libraries, ...titlesWithPersonalState(r.libraryId), dependsOn.event('stream.resync')]},
+    meta: {dependencies: [dependsOn.libraries, ...titlesWithPersonalState(r.libraryId), ...(r.view === 'collections' || r.view === 'collection' || r.view === 'discover' ? [dependsOn.lists] : []), dependsOn.event('stream.resync')]},
   };
 }
 

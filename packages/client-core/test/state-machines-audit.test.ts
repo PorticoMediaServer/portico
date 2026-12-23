@@ -774,7 +774,9 @@ test('RoomFollower reverses rate correction on drift flip, retries failed host a
     assert.equal(transports.length, 1);
     assert.deepEqual(transports[0], {action: 'watch', entryId: 'e2'});
 
-    t.mock.timers.tick(1000);
+    await settle(); t.mock.timers.tick(1000); await settle();
+    assert.equal(transports.length, 1, 'not before its wait is over');
+    now += 1000; t.mock.timers.tick(1000);
     await settle();
     assert.equal(transports.length, 2, 'host retries advancing shared queue after failed transport');
     assert.deepEqual(transports[1], {action: 'watch', entryId: 'e2'});

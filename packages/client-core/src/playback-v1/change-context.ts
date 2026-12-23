@@ -1,3 +1,5 @@
+import {abortError} from '../abort-lifetime.ts';
+
 /** The caller owns its host/navigation lifetime, not the output generation this
  * change intentionally replaces. Strict changes may never restart an ended session. */
 export type SessionChangeContext = Readonly<{
@@ -12,5 +14,5 @@ export function sessionChangeCurrent(context?: SessionChangeContext): boolean {
 }
 
 export function requireSessionChangeCurrent(context?: SessionChangeContext): void {
-  if (!sessionChangeCurrent(context)) throw new DOMException('Playback change retired', 'AbortError');
+  if (!sessionChangeCurrent(context)) throw abortError('Playback change retired');
 }

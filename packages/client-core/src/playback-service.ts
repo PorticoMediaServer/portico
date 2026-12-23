@@ -7,6 +7,7 @@ import {ListeningDeadlineClock, noListeningDeadlines, type NativeListeningStatus
 import {audioEffectsEnabled, defaultAudioEffects, parseAudioEffects, type AudioEffectsSnapshot, type AudioEffectsSettings, type PreparedAudio, type ListeningNoticeCode, type AudioProcessingBinding, type AudioProcessingApplied} from './audio-effects.ts';
 import {sessionEndMessage} from './session-end.ts';
 import {serviceText} from './presentation/service-text.ts';
+import {sameValue} from './same-value.ts';
 import {TUNER_RESERVED, tunerHandedOver} from './live-handover.ts';
 import type {PlayerFailureCode} from './client-profile.ts';
 import {isPrematureEnded} from './failure-classifier.ts';
@@ -85,6 +86,7 @@ export type PlaybackSnapshot = {
   /** Genuine server-directed start preparation; carries no session or media authority. */
   preparation?: StartPreparation;
   audioTracks?: AudioTracksSnapshot;
+  /** The native owner's last status that said something new. Its `sequence` and `positionSeconds` are from then: the position is this snapshot's own. */
   nativeListening?: NativeListeningStatus;
   listeningDeadlines?: ListeningDeadlines;
   audioEffects: AudioEffectsSnapshot;
@@ -130,6 +132,19 @@ export interface PlaybackAdapter {
 }
 /** Actual current-song applied leveling gain: only when the report says leveling was applied and
  * its dB amount is finite and inside the renderer's admitted range. */
+/**
+ * Where playback is, as the viewer means it: the place a seek under way is going to, else where the
+ * player is. A skip, a saved place and a shown position count from here. The player's own reading
+ * stays at the old place until the seek lands, so counting from that loses the seek.
+ */
+export function effectivePosition(snapshot: Pick<PlaybackSnapshot, 'positionSeconds' | 'pendingSeek'>): number {
+  return snapshot.pendingSeek?.positionSeconds ?? snapshot.positionSeconds;
+}
+/** Whether two reports of the native owner say the same, apart from the count and the clock that move with every one. */
+function sameNativeStatus(held:NativeListeningStatus,next:NativeListeningStatus):boolean{
+  const still=(status:NativeListeningStatus)=>({...status,sequence:0,positionSeconds:0,lastSeq:0});
+  return sameValue(still(held),still(next));
+}
 function appliedLevelingGain(facts:Pick<NativeListeningStatus,'levelingApplied'|'levelingGainDb'>|undefined):number|undefined{
  return facts?.levelingApplied===true&&typeof facts.levelingGainDb==='number'&&Number.isFinite(facts.levelingGainDb)&&facts.levelingGainDb>=-60&&facts.levelingGainDb<=30?facts.levelingGainDb:undefined;
 }
@@ -175,6 +190,8 @@ export class PlaybackService {
   private listeners = new Set<() => void>();
   private structuralListeners = new Set<() => void>();
   private timeListeners = new Set<() => void>();
+  /** The last event taken from the native owner in `snapshot.nativeListening`. */
+  private nativeSequence = 0;
   private adapter?: PlaybackAdapter;
   private sequence = 0;
   private endedSeekPosition?: number;
@@ -294,6 +311,8 @@ export class PlaybackService {
       if (this.adapter === adapter) this.adapter = undefined;
     };
   }
+  /** `effectivePosition` of what is playing now. */
+  effectivePosition(): number { return effectivePosition(this.snapshot); }
   /** Fast path for pure position ticks during steady playback without waking structural subscribers. */
   private updatePosition(positionSeconds: number) {
     if (this.snapshot.positionSeconds === positionSeconds) return;
@@ -464,7 +483,7 @@ export class PlaybackService {
     if(rate===this.snapshot.audioEffects.rate)return;
     // Where the listener is, or is about to be: a start or seek still on its way (a resume
     // part-way into a book) keeps its target rather than going back to the last reported position.
-    const at=this.snapshot.pendingSeek?.positionSeconds??this.snapshot.positionSeconds;
+    const at=this.effectivePosition();
     this.queue?.seekRetiringAudio?.(at);this.queue?.invalidateAudioPreparation?.();
     this.update({audioEffects:{...this.snapshot.audioEffects,rate}});
     if(this.snapshot.audioEffects.rendering&&this.snapshot.session)this.requestSeek(at);
@@ -494,7 +513,7 @@ export class PlaybackService {
   selectAudioTrack(streamIndex:number):Promise<void>{
     const tracks=this.snapshot.audioTracks,itemId=this.snapshot.itemId,last=this.lastPlay;
     if(!tracks||!itemId||last?.local||tracks.pending!==undefined||tracks.selected===streamIndex||!tracks.tracks.some(t=>t.streamIndex===streamIndex))return Promise.resolve();
-    const position=this.snapshot.pendingSeek?.positionSeconds??this.snapshot.positionSeconds;
+    const position=this.effectivePosition();
     this.update({audioTracks:Object.freeze({...tracks,pending:streamIndex})});
     // The live session is re-planned with that track (same session, same queue entry).
     if(this.queue?.changePlayback&&this.snapshot.session&&['starting','ready'].includes(this.snapshot.phase)){
@@ -538,9 +557,9 @@ export class PlaybackService {
   audioRenditionUnavailable(binding:AudioBinding,epoch:number,id:string){return this.audioSelection.renditionUnavailable(binding,epoch,id);}
   audioFailed(binding:AudioBinding,epoch:number,revision:number,reason:string,unavailable=false){return this.audioSelection.failed(binding,epoch,revision,reason,unavailable);}
   /** The device's cached effects (the queue journal): used only until the server's music
-   * preferences have been adopted, and offline (X-02). */
+   * preferences have been adopted, and offline. */
   restoreAudioEffects(settings:AudioEffectsSettings){if(this.effectsFromServer)return;this.update({audioEffects:{...this.snapshot.audioEffects,settings:parseAudioEffects(settings)}});this.syncListeningPolicy();}
-  /** X-02: the viewer's music preferences from the server (`musicAudioEffects`), applied on
+  /** The viewer's music preferences from the server (`musicAudioEffects`), applied on
    * sign-in, profile selection and every preference change. They win over the device's cached
    * copy, which they also refresh. The same settings again change nothing. */
   adoptAudioEffectsPreference(settings:AudioEffectsSettings){
@@ -578,7 +597,7 @@ export class PlaybackService {
     if(rendering===effects.rendering)return;
     this.queue?.invalidateAudioPreparation?.();
     const audioEffects={...effects,rendering,prepared:undefined,committed:undefined};
-    if(current.session)this.requestSeek(current.pendingSeek?.positionSeconds??current.positionSeconds,{audioEffects});
+    if(current.session)this.requestSeek(effectivePosition(current),{audioEffects});
     else this.update({audioEffects});
   }
   audioRenderStatus(effectiveRate:number,waiting:boolean){
@@ -628,7 +647,7 @@ export class PlaybackService {
     const current=this.snapshot;
     if(!current.session||!current.audioEffects.rendering||!current.session.streamUrl||this.nativeV1)return false;
     this.queue?.invalidateAudioPreparation?.();this.bookmarkProtected=true;
-    this.requestSeek(current.pendingSeek?.positionSeconds??current.positionSeconds,{audioEffects:{...current.audioEffects,rendering:false,eqApplied:false,levelingApplied:false,levelingGainDb:undefined,prepared:undefined,committed:undefined}});
+    this.requestSeek(effectivePosition(current),{audioEffects:{...current.audioEffects,rendering:false,eqApplied:false,levelingApplied:false,levelingGainDb:undefined,prepared:undefined,committed:undefined}});
     return true;
   }
   async commitAudioAuthority(token:string,itemId:string,session:PlaybackSession,expectedIntent:number):Promise<boolean>{
@@ -683,10 +702,14 @@ export class PlaybackService {
     arm();
     return {clear, rearm};
   }
-  /** The start and its foreground deadline retire together on readiness or replacement. */
-  private armStartup(expire: () => void) {
+  /**
+   * The start and its foreground deadline retire together on readiness or replacement. A start waits
+   * as long as the server is still converting it. A recovery does not: the session it can see is the
+   * one that failed, so its converting says nothing about the stream being waited for.
+   */
+  private armStartup(expire: () => void, wait: 'start' | 'recovery' = 'start') {
     this.clearStartup();
-    const deadline = this.visibleDeadline(this.options.startupTimeoutMs ?? 20000, expire, () => this.snapshot.session?.converting === true);
+    const deadline = this.visibleDeadline(this.options.startupTimeoutMs ?? 20000, expire, wait === 'start' ? () => this.snapshot.session?.converting === true : undefined);
     this.startupWait = deadline.clear;
     this.startupRearm = deadline.rearm;
   }
@@ -842,18 +865,23 @@ export class PlaybackService {
   applyNativeQueueEvent(event:NativeListeningV1Event,session:PlaybackSession){
     if(!this.nativeV1)return;
     const before=this.snapshot;
-    if(before.nativeListening?.owner===event.owner&&event.sequence<=before.nativeListening.sequence)return;
+    if(before.nativeListening?.owner===event.owner&&event.sequence<=this.nativeSequence)return;
+    this.nativeSequence=event.sequence;
     const changed=before.session?.id!==session.id||before.session?.generation!==session.generation;
     if(event.ready)this.clearStartup();
     if(event.observed&&!event.seeking){this.clearSeek();this.bookmarkProtected=false;this.hasObserved=true;this.lastProgress=event.positionSeconds;}
-    this.update({nativeListening:event,session,itemId:event.session.itemId??before.itemId,
+    // The owner reports about once a second and mostly repeats itself. What did not change keeps its
+    // object, so a screen that compares by reference draws only for what did.
+    const kept=<T>(held:T|undefined,next:T):T=>held!==undefined&&sameValue(held,next)?held:next;
+    const nativeListening=before.nativeListening&&sameNativeStatus(before.nativeListening,event)?before.nativeListening:event;
+    this.update({nativeListening,session:kept(before.session,session),itemId:event.session.itemId??before.itemId,
       intentId:event.binding?.intentId??before.intentId,intent:event.intent,
       duration:session.duration,positionSeconds:event.observed?event.positionSeconds:(changed?session.resumeSeconds:before.positionSeconds),
       phase:event.terminal?'error':event.ended?'ended':event.ready?'ready':'starting',
       ...(changed?{audio:this.audioSelection.reset()}:{}),
       ...(event.observed&&!event.seeking?{pendingSeek:undefined,failedSeek:undefined,seekError:undefined}:{}),
-      audioEffects:{...this.snapshot.audioEffects,rendering:event.rendering??false,eqApplied:event.eqApplied===true,levelingApplied:event.levelingApplied===true,levelingGainDb:appliedLevelingGain(event),rate:event.rate,effectiveRate:event.effectiveRate,waiting:event.rateWaiting,prepared:undefined,committed:undefined},
-      error:event.error??undefined,listeningDeadlines:event.deadlines});
+      audioEffects:kept(before.audioEffects,{...this.snapshot.audioEffects,rendering:event.rendering??false,eqApplied:event.eqApplied===true,levelingApplied:event.levelingApplied===true,levelingGainDb:appliedLevelingGain(event),rate:event.rate,effectiveRate:event.effectiveRate,waiting:event.rateWaiting,prepared:undefined,committed:undefined}),
+      error:event.error??undefined,listeningDeadlines:kept(before.listeningDeadlines,event.deadlines)});
     // The server ended it (an administrator, a transfer, the lease): its reason, never an advance.
     if(event.terminal&&event.end)this.serverEnded(session.id,event.end);
     // A terminal owner acts on nothing more: let go of it, so Retry starts afresh (a new session,
@@ -1351,9 +1379,9 @@ export class PlaybackService {
   engineFailed(intentId: number, code: PlayerFailureCode, detail: string, message: string, generation?: number) {
     const session = this.snapshot.session, itemId = this.snapshot.itemId;
     if (intentId !== this.snapshot.intentId || this.snapshot.phase === "error" || this.snapshot.phase === "idle") return;
-    // Drop reports tagged with a stale presentation generation (L3 P1-1).
+    // Drop reports tagged with a stale presentation generation.
     if (session && generation !== undefined && generation !== session.generation) return;
-    // Fold any accumulated healthy playing time on the active generation before checking the budget (L3 P1-4).
+    // Fold any accumulated healthy playing time on the active generation before checking the budget.
     if (session) this.foldHealthyPlay(session);
     // The recovery belongs to the session being played, however it was started (a direct play, a
     // queue's first entry, or a queue's successor): the server re-plans that session in place.
@@ -1367,7 +1395,7 @@ export class PlaybackService {
       return;
     }
     const beforeGeneration = session.generation;
-    // Deduplicate concurrent burst failure callbacks for the same active generation (L3 P1-9).
+    // Deduplicate concurrent burst failure callbacks for the same active generation.
     if (this.inFlightFailure?.sessionId === session.id && this.inFlightFailure.generation === beforeGeneration) {
       return;
     }
@@ -1383,7 +1411,7 @@ export class PlaybackService {
       void this.channels.reportFailure(session.id, code, detail, beforeGeneration).then(result => {
         clearInFlight();
         if (intentId !== this.snapshot.intentId || this.snapshot.session?.id !== session.id) return;
-        if (result?.handled) return;
+        if (result?.handled) { this.awaitRecovery(intentId, session.id, beforeGeneration, message); return; }
         if (!result?.escalates || (result.generation !== undefined && result.generation <= beforeGeneration)) {
           this.fail(intentId, message);
           return;
@@ -1402,7 +1430,7 @@ export class PlaybackService {
       const currentGeneration = this.snapshot.session.generation;
       // In production, controller.change() calls adopt() synchronously before resolving, which can
       // already install the escalated presentation via installPresentation(). Spend the escalation
-      // budget whenever the server actually advanced to a higher generation (P1-1).
+      // budget whenever the server actually advanced to a higher generation.
       if (result?.escalates && result.session && result.session.generation > beforeGeneration) {
         this.escalations++;
         if (currentGeneration >= result.session.generation) return;
@@ -1421,11 +1449,7 @@ export class PlaybackService {
       // 404/410 session gone or 410 stream_replaced: controller lifecycle handles recovery; do not race onLeaseExpired.
       // Arm a recovery deadline so a dropped lifecycle refresh never leaves the UI stuck recovering.
       if (result?.handled) {
-        this.armStartup(() => {
-          if (this.snapshot.intentId === intentId && this.snapshot.session?.id === session.id && this.snapshot.session.generation === beforeGeneration && this.snapshot.recovering) {
-            this.fail(intentId, message);
-          }
-        });
+        this.awaitRecovery(intentId, session.id, beforeGeneration, message);
         return;
       }
       // Unchanged or lower generation (legacy server or no further route): terminal failure, never stuck recovering.
@@ -1436,6 +1460,14 @@ export class PlaybackService {
         this.fail(intentId, message);
       }
     });
+  }
+  /** The session is being read again or replaced elsewhere: when nothing new has come by the
+   * deadline, say it failed, so the viewer has Retry instead of a spinner that never ends. */
+  private awaitRecovery(intentId: number, sessionId: string, generation: number, message: string) {
+    this.armStartup(() => {
+      const s = this.snapshot;
+      if (s.intentId === intentId && s.session?.id === sessionId && s.session.generation === generation && s.recovering) this.fail(intentId, message);
+    }, 'recovery');
   }
   fail(intentId: number, message: string, extra: Partial<PlaybackSnapshot> = {}) {
     if (intentId === this.snapshot.intentId && this.snapshot.phase !== "idle") {

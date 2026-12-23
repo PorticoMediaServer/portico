@@ -6,16 +6,17 @@ import type {PageVisibility} from '../../playback-service.ts';
 type ActivityEvents = Pick<EventsClient, 'on' | 'onResync'> & Partial<Pick<EventsClient, 'resyncReads' | 'onResyncRead' | 'getStatus'>>;
 import {parseActivitySummary,parseDashboardSessions} from './parser.ts';
 import {dependsOn} from '../../freshness-hub.ts';
+import {activityChangedEvent} from '../../server-events.ts';
 import {queryKeys} from '../../query/keys.ts';
 import {heldDocument,readDocument} from '../../query/admin-documents.ts';
 import type {ViewerQueries} from '../../query/viewer-queries.ts';
 import type {ViewerQueryOptions} from '../../query/react.ts';
 import type {DashboardSessionsSnapshot, ActivitySummaryErrorCode, ActivitySummarySnapshot, ActivitySummarySource, ActivitySummarySourceStore, ActivitySummaryTimers, OwnerActivitySummary} from './types.ts';
 
-/** The owner's summary reads again on the server's `activity` change (mapped onto `admin.sessions`, server #3060).
+/** The owner's summary reads again on the server's `activity` change: a stream, a scan or a task started, changed state or ended.
  * Only while the change feed is not connected is it read again on a slow timer instead. */
 export const ACTIVITY_FALLBACK_READ_MS = 30_000;
-const hintTypes = ['admin.sessions', 'library.scan.updated', 'job.updated', 'operation.updated', 'server.updated', 'list.changed'] as const;
+const hintTypes = [activityChangedEvent] as const;
 /** What the owner's summary is built from: the same hints that make the service read it again. */
 const summaryMoved = hintTypes.map(type => dependsOn.event(type));
 /** The owner's activity summary in the viewer's cache, read with the shell's checked transport. */
@@ -293,7 +294,7 @@ export class DashboardSessionsService {
   if(!events || !this.active || !this.current || this.blocked || this.disposed)return;
   const epoch=this.epoch;const hint=()=>{this.sync();if(epoch===this.epoch)this.invalidate();};
   const recovery=events.onResyncRead?.(async context=>{await this.load(undefined,10,context.signal);if(this.state.phase==='error')throw this.state.error;},{admission:'external'});
-  this.feed=[events.on('admin.sessions',hint),recovery?()=>recovery.dispose():events.onResync(hint)];
+  this.feed=[events.on(activityChangedEvent,hint),recovery?()=>recovery.dispose():events.onResync(hint)];
  }
  private invalidate():void {
   if(this.timer!==undefined || !this.active || !this.current || this.blocked || this.disposed)return;

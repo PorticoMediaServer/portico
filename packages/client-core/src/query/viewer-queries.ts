@@ -183,12 +183,12 @@ export function createViewerQueries(options: ViewerQueriesOptions): ViewerQuerie
   const freshness = bridge = new QueryFreshness(client, hub, settles, options.maxInactive ?? 64);
   const unhear = options.writes?.(write => {
     if (disposed) return;
-    for (const dependency of writeDependencies(write, {title: itemId => cachedTitle(client, itemId), libraries: () => cachedLibraries(client)})) hub.note(dependency);
+    hub.noteAll(writeDependencies(write, {title: itemId => cachedTitle(client, itemId), libraries: () => cachedLibraries(client)}));
   });
 
   return Object.freeze({
     scope, client, api,
-    moved(dependencies: readonly FreshnessDependency[]) { if (!disposed) for (const d of dependencies) hub.note(d); },
+    moved(dependencies: readonly FreshnessDependency[]) { if (!disposed) hub.noteAll(dependencies); },
     keepCurrent(options: FreshDocumentOptions) {
       const document = hub.document(options);
       if (disposed) { document.dispose(); return document; }

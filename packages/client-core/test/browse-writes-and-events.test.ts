@@ -47,7 +47,9 @@ test('the change feed says what to read again, and an unknown change only moves 
   const library = {kind: 'library', id: 'lib_films'};
   // Watched on another device: the title's own state and Continue Watching are both read again.
   assert.deepEqual(change({topic: 'state', op: 'updated', id: 'itm_film', libraryId: 'lib_films'}),
-    [{id: '7:progress.changed', type: 'progress.changed', resource: library}, {id: '7', type: 'personal.changed', resource: library}]);
+    [{id: '7:progress.changed', type: 'progress.changed', resource: library, data: {titles: ['itm_film']}}, {id: '7', type: 'personal.changed', resource: library, data: {titles: ['itm_film']}}]);
+  assert.deepEqual(change({topic: 'history', op: 'deleted'}), [{id: '7', type: 'playback.history'}]);
+  assert.deepEqual(change({topic: 'playback', op: 'updated', id: 'ses_1'}), [{id: '7', type: 'playback.changed', resource: {kind: 'playback', id: 'ses_1'}}]);
   assert.deepEqual(change({topic: 'item', op: 'created', libraryId: 'lib_films'}), [{id: '7', type: 'library.changed', resource: library}]);
   // A profile's access changed: the app starts over with nothing it read before.
   assert.deepEqual(change({topic: 'access'}), [{id: '7', type: accessChangedEvent}]);
