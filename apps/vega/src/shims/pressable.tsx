@@ -214,6 +214,9 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   const appliedNextFocus = useRef<NextFocusMap>({});
   const appliedFromTag = useRef<number | null>(null);
   const syncedAfterLayout = useRef(false);
+  /** The view Volta has laid out. It is told apart from the tag's own bookkeeping because a new
+   * `ref` callback detaches and attaches the same view, and `onLayout` is not sent for it again. */
+  const laidOut = useRef<unknown>(null);
   const wasAvailable = useRef(available);
   const latestEdgeState = useRef<{desired: NextFocusMap; active: boolean}>({desired: {}, active: false});
   const unwrapFocus = useCallback(() => {
@@ -269,6 +272,8 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       syncedAfterLayout.current = false;
     }
     node.current = target;
+    // Last, because a focus request that waited for the layout goes ahead from here.
+    if (target && laidOut.current === target) notePressableTagCommitted(appliedFromTag.current);
     if (previousNode && target === null) guidesRef.current.detached(member);
     if (typeof forwarded === 'function') forwarded(target);
     else if (forwarded) forwarded.current = target;
@@ -336,6 +341,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const currentNode = node.current;
     const tag = resolveKeplerTag(currentNode);
     if (tag !== null) {
+      laidOut.current = currentNode;
       notePressableTagCommitted(tag);
       if (!syncedAfterLayout.current) {
         syncedAfterLayout.current = true;

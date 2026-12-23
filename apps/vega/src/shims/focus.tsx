@@ -366,9 +366,26 @@ function cancelFocusConfirm(): void {
   cancel?.();
 }
 
-function invokeHostFocus(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): number | null {
+/**
+ * Whether `tag` is a mounted control that Volta has not laid out yet. Volta does not know such a
+ * view: `FocusManager.focus` logs `called with invalid tag` and focus stays nowhere, so the first
+ * press of the remote is spent on finding a control. Tags no `Pressable` has reported (a text
+ * input, a guide) are not judged.
+ */
+function awaitsLayout(tag: number | null): tag is number {
+  return tag !== null && liveFocusableTags.has(tag) && !committedFocusableTags.has(tag);
+}
+
+/**
+ * Asks Volta to focus `node`. Never for a view that has been unmounted, and (unless `force`, the
+ * last resort of a request that has waited long enough) not for one it has not laid out yet: the
+ * callers that wait for the layout ask again then. Answers the tag, or null when there is no view.
+ */
+function invokeHostFocus(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager(), force = true): number | null {
   if (!node) return null;
   const tag = resolveKeplerTag(node);
+  if (tag !== null && isDetachedFocusableTag(tag)) return null;
+  if (!force && awaitsLayout(tag)) return tag;
   if (tag !== null && typeof manager?.getFocused === 'function' && typeof manager?.blur === 'function') {
     try {
       const current = manager.getFocused();
@@ -417,8 +434,9 @@ export function focusHostWithRetry(
 ): () => void {
   cancelFocusConfirm();
   const initialTag = resolveKeplerTag(node);
-  const tag = invokeHostFocus(node, fallbackRequest, manager);
-  if (tag === null || typeof manager?.getFocused !== 'function' || delays.length === 0) return () => {};
+  const confirms = typeof manager?.getFocused === 'function' && delays.length > 0;
+  const tag = invokeHostFocus(node, fallbackRequest, manager, !confirms);
+  if (tag === null || !confirms) return () => {};
   try { if (manager.getFocused() === tag) return () => {}; } catch { return () => {}; }
   let stopped = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
@@ -438,9 +456,9 @@ export function focusHostWithRetry(
     for (const timer of timers) clearTimeout(timer);
     if (cancelPendingFocusConfirm === stop) cancelPendingFocusConfirm = undefined;
   };
-  const attempt = () => {
+  const attempt = (force = false) => {
     if (stopped) return;
-    if (!isAlive()) { stop(); return; }
+    if (!isAlive() || isDetachedFocusableTag(tag)) { stop(); return; }
     let focusedTag: number | undefined;
     try { focusedTag = manager.getFocused?.(); } catch { stop(); return; }
     if (focusedTag === tag) { stop(); return; }
@@ -448,15 +466,15 @@ export function focusHostWithRetry(
       const holderTag = resolveKeplerTag(holder?.node());
       if (holderTag !== null && holderTag === focusedTag) { stop(); return; }
     }
-    invokeHostFocus(node, fallbackRequest, manager);
+    invokeHostFocus(node, fallbackRequest, manager, force);
     try { if (manager.getFocused?.() === tag) stop(); } catch { /* ignore */ }
   };
   cancelPendingFocusConfirm = stop;
   if (initialTag !== null && !committedFocusableTags.has(initialTag) && !detachedFocusableTags.has(initialTag)) {
-    unsubCommit = awaitFocusableTagCommit(initialTag, attempt);
+    unsubCommit = awaitFocusableTagCommit(initialTag, () => attempt());
   }
   if (initialTag !== null && !detachedFocusableTags.has(initialTag)) {
-    unsubRearm = awaitFocusableTagRearm(initialTag, attempt);
+    unsubRearm = awaitFocusableTagRearm(initialTag, () => attempt());
   }
   const onWaveDrained = () => {
     unsubDrain = undefined;
@@ -469,7 +487,8 @@ export function focusHostWithRetry(
   delays.forEach((delay, index) => {
     const isLast = index === delays.length - 1;
     const timer = setTimeout(() => {
-      attempt();
+      // A view whose layout was never reported is asked for all the same, once, before giving up.
+      attempt(isLast);
       if (!isLast || stopped) return;
       // Keep commit/re-arm listeners alive while a top-down re-arm wave is still flushing so
       // deep guide hierarchies on slow frames never time out before the leaf commits focusable=true.
@@ -802,9 +821,12 @@ export function seekFocus(target: () => Member | null | undefined, done: () => b
   let over = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
   let unsubDrain: (() => void) | undefined;
+  let unsubLayout: (() => void) | undefined;
   const stop = () => {
     if (over) return false;
     over = true;
+    unsubLayout?.();
+    unsubLayout = undefined;
     unsubDrain?.();
     unsubDrain = undefined;
     for (const timer of timers) clearTimeout(timer);
@@ -829,7 +851,10 @@ export function seekFocus(target: () => Member | null | undefined, done: () => b
       }
       return;
     }
-    invokeHostFocus(target()?.node());
+    const node = target()?.node(), tag = resolveKeplerTag(node);
+    unsubLayout?.();
+    unsubLayout = awaitsLayout(tag) ? awaitFocusableTagCommit(tag, () => { unsubLayout = undefined; tryLand(); }) : undefined;
+    invokeHostFocus(node, undefined, undefined, false);
   };
   watchers.add(check);
   tries.forEach((delay, index) => {
