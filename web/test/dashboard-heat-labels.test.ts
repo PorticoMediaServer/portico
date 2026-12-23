@@ -7,7 +7,7 @@ import {fmtHrs, formatHourOrdinal, formatQuietHours, heatMapLabels} from '../src
 import {hours, quietestHours} from '../src/screens/dashboard/model.ts';
 import {Busiest} from '../src/screens/dashboard/Analytics.tsx';
 
-/** PERF-WEB-003 / web-render-006: the 7 × 24 heat map rebuilt one UTC weekday
+/** The 7 × 24 heat map rebuilt one UTC weekday
  * `Intl.DateTimeFormat` per cell on every pointer-state render. The table is one
  * constructor per shape per locale now; these cases pin that cost and the exact text. */
 

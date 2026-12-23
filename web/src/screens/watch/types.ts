@@ -39,7 +39,7 @@ export type WatchSurfaces = Readonly<{
   together?: ReactNode;
   prompts?: ReactNode;
   notices?: ReactNode;
-  /** Frames 6e: a modal prompt that really owns the screen. Only the admitted
+  /** A modal prompt that really owns the screen. Only the admitted
    * validator sets it, never raw attention; the stage and the portal stay. */
   modal?: 'still-watching';
   /** One real loss note for this playback, drawn once and only when the device's
@@ -54,15 +54,15 @@ export type WatchSurfaces = Readonly<{
   /** Actual title/authority identity; layout and source generation never enter this key. */
   bodyIdentity?: string;
   myList?: Readonly<{selected: boolean; pending?: boolean; toggle: () => void | Promise<void>}>;
-  /** states f9: the account's own other playbacks, only for the stream-limit failure. */
+  /** The account's own other playbacks, only for the stream-limit failure. */
   streamLimit?: ReactNode;
-  /** states f9: the owner's real way to turn converting back on, when this card is that failure. */
+  /** The owner's real way to turn converting back on, when this card is that failure. */
   convertingOwnerAction?: () => void;
-  /** states f8/f10: the owner's Details on a playback failure, only for an owner who manages this server. */
+  /** The owner's Details on a playback failure, only for an owner who manages this server. */
   failureOwner?: PlaybackFailureOwner;
-  /** f1q: the live queue's own captured run and rows, only while this fence is current. */
+  /** The live queue's own captured run and rows, only while this fence is current. */
   queue?: WebQueueListPort;
-  /** desktop-player f4b: a real film-end card from the retained title read. */
+  /** A real film-end card from the retained title read. */
   end?: WatchEndCard;
   more?: readonly Readonly<{id: string; label: string; action: () => void | Promise<void>}>[];
 }>;

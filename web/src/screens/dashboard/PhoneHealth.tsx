@@ -12,7 +12,7 @@ import styles from './phone-health.module.css';
 const t = defaultI18n.t;
 /** Each tile's chart scale: the shared chart's kinds. */
 const chartKind = (metric: MetricName): DashboardLoadKind => metric === 'cpu' || metric === 'processCPU' ? 'processor' : metric === 'memory' || metric === 'processMemory' ? 'memory' : metric === 'conversions' ? 'conversions' : 'bandwidth';
-/** Rule 12: the load as it is now and over the last 24 hours. */
+/** The load as it is now and over the last 24 hours. */
 export type HealthRange = 'live' | '24h';
 const ranges = [
   {value: 'live', label: 'next.dashboard.live'},

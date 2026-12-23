@@ -90,7 +90,7 @@ function LiveSeriesRows({resources, context, retry}: {resources: Resources; cont
   const state = useSyncExternalStore(resources.rows.collection.subscribe, resources.rows.collection.getSnapshot, resources.rows.collection.getSnapshot);
   const overview = useSyncExternalStore(resources.rows.overview.subscribe, resources.rows.overview.getSnapshot, resources.rows.overview.getSnapshot);
   const width = useShellWidth(), grid = useRef<HTMLDivElement>(null), [height, setHeight] = useState(600);
-  /** phone-read 4: Select is every signed-in viewer's; it edits this series' own volumes in this order. */
+  /** Select is every signed-in viewer's; it edits this series' own volumes in this order. */
   const authority = readingSelectionAuthority(context.identity?.viewer), canSelect = authority.select, canEdit = authority.edit;
   const [selection, setSelection] = useState<ReadonlyMap<string, ReadingLibraryItem>>(), [bulk, setBulk] = useState<readonly ReadingLibraryItem[]>();
   const bulkAnchor = useRef<HTMLElement | null>(null);
@@ -141,7 +141,7 @@ function LiveSeriesRows({resources, context, retry}: {resources: Resources; cont
   const tint = generatedCoverTint(title ?? '');
   const coverItem = target ?? resident[0];
   const volumes = <>
-    {/* desktop-read 4, phone-read 4: the volumes' heading is the kit row's, as every row's is. */}
+    {/* The volumes' heading is the kit row's, as every row's is. */}
     <Row heading={title ? t(resources.comic ? 'next.reader.volumes' : 'next.kit.booksInSeries') : t('library.tab.series')} platform={width < 600 ? 'phone-web' : 'desktop'}
       subtitle={title && total !== undefined ? t(resources.comic ? 'next.reader.volumeCount' : 'next.kit.books', {count: total}) : undefined}
       actions={title && canSelect ? <Button size="small" variant="ghost" aria-pressed={selection !== undefined}
@@ -162,7 +162,7 @@ function LiveSeriesRows({resources, context, retry}: {resources: Resources; cont
         selection={canSelect ? {active: selection !== undefined, checked: selection?.has(item.id) ?? false, onToggle: () => toggle(item), onExit: () => setSelection(undefined)} : undefined}/>} /></div>
     </Row>
   </>;
-  // desktop-read 4 and phone-read 4: the series on the title frame, its volumes fanned at the right (or its one cover at the
+  // The series on the title frame, its volumes fanned at the right (or its one cover at the
   // left), the author leading the count, Read next; the volumes are the panel.
   return <section className={styles.library}>
     {title ? <TitleFrame title={title}

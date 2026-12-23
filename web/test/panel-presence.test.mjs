@@ -3,7 +3,7 @@ import test from 'node:test';
 import {componentModule} from './helpers/component-harness.mjs';
 import {createRenderer} from './helpers/interaction-harness.mjs';
 
-// A-05: a panel its owner closes keeps painting its last content for the exit, inert, and
+// A panel its owner closes keeps painting its last content for the exit, inert, and
 // unmounts after the longer of the exit (120) and the reduced (160) durations.
 test('a closed panel leaves with its last content, then unmounts; reopening cancels the leave', async () => {
   const h = createRenderer(), timers = new Map();

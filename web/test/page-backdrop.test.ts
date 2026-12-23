@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-// W-3 / J-3: the standard backdrop is body::before at z-index -1, which paints under the body's own
+// The standard backdrop is body::before at z-index -1, which paints under the body's own
 // background. A body background (the boot style once set `html, body { background }`) turns every
 // page without artwork into flat ink, so only html carries the first-paint colour.
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');

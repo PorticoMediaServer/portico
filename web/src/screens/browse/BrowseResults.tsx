@@ -64,7 +64,7 @@ const columns: readonly BrowseColumn[] = [
   {id: 'duration', label: 'library.column.runtime'}, {id: 'communityRating', label: 'library.column.rating'},
   {id: 'resolution', label: 'library.column.resolution'}, {id: 'added', label: 'library.column.added'},
 ];
-// desktop-read 2c draws a reading list as Title, Author, Progress, Series, Pages and Added.
+// A reading list's columns: Title, Author, Progress, Series, Pages and Added.
 // Each cell is filled from the row's own published fact and stays empty when the row has none,
 // so a column is never filled with a guess.
 const readingColumns: readonly BrowseColumn[] = [
@@ -72,7 +72,7 @@ const readingColumns: readonly BrowseColumn[] = [
   {id: 'progress', label: 'library.column.progress'}, {id: 'series', label: 'library.column.series'},
   {id: 'pages', label: 'library.column.pages'}, {id: 'added', label: 'library.column.added'},
 ];
-// desktop-listen 4 / music-plus 9: the music list's own columns, from published facts only.
+// The music list's own columns, from published facts only.
 const musicColumns: readonly BrowseColumn[] = [
   {id: 'number', label: 'next.browse.number'}, {id: 'title', label: 'library.column.title', sort: 'title'},
   {id: 'artist', label: 'library.column.artist', sort: 'artist'}, {id: 'album', label: 'library.column.album', sort: 'album'},
@@ -190,7 +190,7 @@ function BrowseListRow({member, index, artwork, env, actions, reading, music}: P
   const {entry} = member, title = entry.displayTitle ?? entry.title, progress = timelineFacts(entry.duration, entry.progressSeconds).progress;
   const badges = entry.kind === 'song' && entry.audioFacts ? musicFormatBadges(entry.audioFacts).map(badge => typeof badge === 'string' ? badge : formatSignalText(badge, serviceI18n().t)) : [];
   const range = useSelectionRangePreview(selection);
-  // select.html 16/17: on touch, press and hold opens the title's menu, whose Select row starts selection (the
+  // On touch, press and hold opens the title's menu, whose Select row starts selection (the
   // library's wrapped actions route a long-press toggle to that menu).
   const hold = useCardHold({selection, disabled: retained, row: member});
   const art = useMemo(() => artwork.foreground(entry.posterUrl, (music ? 42 : 72) * artworkDpr(), music ? 1 : 2 / 3, {group: entry.libraryId, order: index}), [artwork, entry.posterUrl, entry.libraryId, music, index]);

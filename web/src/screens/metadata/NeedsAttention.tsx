@@ -19,7 +19,7 @@ const ICONS: Readonly<Record<string, IconName>> = {show: 'i-tv', episode: 'i-tv'
 type Finder = Readonly<{entry: UnmatchedEntry; mode: 'search' | 'id'}>;
 
 /**
- * owner-metadata frames 2-4, on the rebuilt server: the titles Portico
+ * The titles Portico
  * could not match with confidence, each with why and up to three closest matches. The owner can
  * use one, search by hand, enter an ID, look it up again, or keep it as it is.
  */
@@ -158,7 +158,7 @@ function Row({entry, busy, disabled, onUse, onFind, onRetry, onKeep, onOpen, onE
   </article>;
 }
 
-/** One match: its title, year and provider; a show's carries the episode order its files are numbered in (rule 15). */
+/** One match: its title, year and provider; a show's carries the episode order its files are numbered in. */
 /** Why a match was suggested, as the facts the list already has words for: the title and the year, each said to agree or not. */
 const TITLE_FACTS: Readonly<Record<string, 'metadata.match.exact_title_or_alias' | 'metadata.match.close_title_or_alias' | 'metadata.match.weak_title_similarity'>> =
   {same: 'metadata.match.exact_title_or_alias', close: 'metadata.match.close_title_or_alias', different: 'metadata.match.weak_title_similarity'};
@@ -169,7 +169,7 @@ function Candidate({candidate, show, disabled, onUse}: {candidate: MatchCandidat
   const facts: [string, (typeof TITLE_FACTS)[string] | (typeof YEAR_FACTS)[string]][] = [];
   if (TITLE_FACTS[candidate.why?.title ?? '']) facts.push([candidate.why.title, TITLE_FACTS[candidate.why.title]]);
   if (YEAR_FACTS[candidate.why?.year ?? '']) facts.push([candidate.why.year!, YEAR_FACTS[candidate.why.year!]]);
-  // The server's own copy of the provider's poster (rule 7); a provider with none answers 404 and the letter tile stays.
+  // The server's own copy of the provider's poster; a provider with none answers 404 and the letter tile stays.
   const poster = candidate.posterUrl && !noPoster ? candidate.posterUrl + (candidate.posterUrl.includes('?') ? '&' : '?') + 'size=small' : undefined;
   return <div className={styles.candidate}>
     <span className={styles.candidatePoster} aria-hidden="true">{poster ? <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setNoPoster(true)}/> : <i>{Array.from(candidate.title.trim())[0] ?? ''}</i>}</span>

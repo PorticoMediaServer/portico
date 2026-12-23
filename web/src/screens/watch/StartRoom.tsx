@@ -4,7 +4,7 @@ import {Dialog} from '../../kit/overlays';
 import type {TogetherBindings} from '../together/bindings';
 import styles from './start-room.module.css';
 
-/** desktop-player f1: More lists Watch Together only while this playback has no room.
+/** More lists Watch Together only while this playback has no room.
  * The group service owns creation, membership and the clock; this draws the form beside
  * the picture so starting a room never leaves what is playing. */
 export function WatchStartRoom({binding, open, onOpenChange}: {binding: TogetherBindings; open: boolean; onOpenChange(open: boolean): void}) {

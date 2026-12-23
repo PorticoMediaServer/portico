@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {WatchMetadataPrompt} from '../src/screens/watch/MetadataPrompt.tsx';
 
-// PB-5: the player says when its options couldn't load, with Try again, and only then.
+// The player says when its options couldn't load, with Try again, and only then.
 const fence = {kind: 'queue', queueId: 'q1', entryId: 'e1', itemId: 'movie', sessionId: 's1', generation: 1} as never;
 const draw = (problem: string | undefined, expanded = true, retried: unknown[] = []) => renderToStaticMarkup(createElement(WatchMetadataPrompt, {
   runtime: {retryMetadata: (shown: unknown) => retried.push(shown)} as never, snapshot: {fence, problem, disposed: false} as never,

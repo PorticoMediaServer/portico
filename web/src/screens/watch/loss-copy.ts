@@ -44,7 +44,7 @@ export function lossSentences(i18n: I18n, info: PlaybackInfo, observed: Observed
   return Object.freeze({loss, replacement});
 }
 
-/** One note per playback: both losses share one line, as frame 6 draws. The icon
+/** One note per playback: both losses share one line. The icon
  * follows the picture when a picture loss is among them. */
 export function watchLossNotice(i18n: I18n, info: PlaybackInfo | undefined, observed: ObservedPlayback | undefined, playbackId: string): PlaybackLossNotice | undefined {
   if (!info || !playbackId) return undefined;

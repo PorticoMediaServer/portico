@@ -3,7 +3,7 @@ import test from 'node:test';
 import {AccountSecurityJournal} from '../src/platform/account-security-journal.ts';
 import {clone, hostedFixture, iso} from './support/account-security-journal-fixture.ts';
 
-// ACC-LEAF-27: the closed scope and finite-expiry boundaries of the journal
+// The closed scope and finite-expiry boundaries of the journal
 // parser, authored UNRUN. Every record is a canonical DTO clone; this is data
 // validation, never signature or accepting-authority proof.
 

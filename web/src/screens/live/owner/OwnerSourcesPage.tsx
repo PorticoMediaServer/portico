@@ -34,7 +34,7 @@ type Modal = OpeningModal |
   {kind: 'channels'; source: OwnerLiveSource; controller: ChannelMapController} | {kind: 'remove'; source: OwnerLiveSource};
 const isOpening = (modal: Modal | undefined): modal is OpeningModal => modal?.kind === 'remote' || modal?.kind === 'upload' || modal?.kind === 'discover';
 export function OwnerSourcesPage({source, libraryChannels, tab}: {source: OwnerSources; libraryChannels?: ReactNode;
-  /** The page's tab (live-owner 1: Sources, Recording, Library Channels); left out, the whole page. */
+  /** The page's tab (Sources, Recording, Library Channels); left out, the whole page. */
   tab?: string}) {
   const {hub}=useFreshness();
   const visibility=useContext(SettingsOpenContext);

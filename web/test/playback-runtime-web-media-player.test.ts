@@ -592,7 +592,7 @@ test('recovering already paused media never reserves a future user pause', async
   } finally {f.player.dispose();}
 });
 
-test('W-1: first-load code 4 probes HTTP/network to distinguish delivery faults from unsupported media', async () => {
+test('first-load code 4 probes HTTP/network to distinguish delivery faults from unsupported media', async () => {
   // 1. Direct play 206 OK -> genuine source_not_supported, sends Range: bytes=0-1 & cancels body.
   let cancelled = false;
   const requests: {url: string; init?: Parameters<ProbeFetch>[1]}[] = [];
@@ -672,7 +672,7 @@ test('W-1: first-load code 4 probes HTTP/network to distinguish delivery faults 
   stale.player.dispose();
 });
 
-test('W-4: mediaRecoveries resets after >5 s of healthy forward progress across 250 ms timeupdate ticks', async () => {
+test('mediaRecoveries resets after >5 s of healthy forward progress across 250 ms timeupdate ticks', async () => {
   const {video, clock, instances, player, events} = setup();
   player.load(source({startPositionMs: 0}));
   await settle();
@@ -697,7 +697,7 @@ test('W-4: mediaRecoveries resets after >5 s of healthy forward progress across 
   player.dispose();
 });
 
-test('W-5: native frozen-picture watch emits stalled_without_data on frozen frames or frozen clock, never on audio-only or healthy playback', () => {
+test('native frozen-picture watch emits stalled_without_data on frozen frames or frozen clock, never on audio-only or healthy playback', () => {
   // 1. Video frames frozen while currentTime advances with buffered media.
   const a = setup({hls: false});
   a.player.load(source({mode: 'direct', url: '/v1/media/grant/1/movie.mp4', startPositionMs: 0}));

@@ -11,8 +11,8 @@ export type WatchNextBinding = Omit<WatchPolicyBinding, 'policyAction'> & Readon
  * Neither a new offer on the same source nor a changed next item can inherit its old buttons. */
 export function watchUpNextOffer(binding: Pick<WatchPolicyBinding, 'getSnapshot' | 'isCurrent'>, shown: WebPlaybackRuntimeSnapshot) {
   const current = currentWatchPolicy(binding, shown), prompt = current?.shown?.prompt, livePrompt = current?.live?.prompt;
-  // At the end of an episode the next one starts after the usual countdown (07 rule 32), and the card says when
-  // (phone-player f6): the policy's end countdown, on both the painted and the live snapshot.
+  // At the end of an episode the next one starts after the usual countdown, and the card says when:
+  // the policy's end countdown, on both the painted and the live snapshot.
   const ending = currentWatchPolicy(binding, shown, true);
   if (ending?.shown?.finished && ending.live?.finished) return watchEndOffer(binding, shown, ending);
   if (!current || current.shown?.attention || current.live?.attention || current.shown?.finished || current.live?.finished

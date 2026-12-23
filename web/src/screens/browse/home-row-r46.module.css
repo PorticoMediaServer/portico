@@ -1,9 +1,9 @@
-/* See all: Recommended for you — design/ui-v1/desktop-browse.html#seeall. The library frame (`BrowseFrame`) draws the
+/* See all: Recommended for you. The library frame (`BrowseFrame`) draws the
    header (Back, title, the why line, Play and Shuffle), the toolbar and the grid; this sheet only places the page's own
    artwork wash behind it. */
 .homeRow { position: relative; isolation: isolate; min-height: 100dvh; padding-bottom: 72px; }
 .ambient { position: absolute; inset: 0 0 auto; height: 560px; pointer-events: none; z-index: -1;
   -webkit-mask-image: linear-gradient(180deg, var(--color-ink) 0%, transparent 100%); mask-image: linear-gradient(180deg, var(--color-ink) 0%, transparent 100%); }
-/* Frame 47: the phone wash is one full-bleed image behind the header (its values live in the
+/* The phone wash is one full-bleed image behind the header (its values live in the
    kit's `library-phone` treatment); the desktop three-image wash keeps `.ambient`. */
 .ambientPhone { position: absolute; inset: 0 0 auto; pointer-events: none; z-index: -1; }

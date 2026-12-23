@@ -4,7 +4,7 @@ import {componentModule} from './helpers/component-harness.mjs';
 import {createRenderer, tick} from './helpers/interaction-harness.mjs';
 
 /**
- * FX-156 / BLK-WEB-001 focused receipt test. It loads the actual `ChildRouteError` source through
+ * A failed destination's Try again and Go home. This loads the actual `ChildRouteError` source through
  * the existing component harness, with controlled router hooks and the existing `StateLayout` port
  * (the presenter's primary/secondary actions), so the exact committed Retry/Home closures are
  * captured without React internals. The router's invalidate is a real deferred promise, and the

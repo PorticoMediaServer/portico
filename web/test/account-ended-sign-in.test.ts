@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {savedSignInUnusable} from '../src/shell/connection-retry.ts';
 
-// AU-5: a dropped or changed saved sign-in left /profiles on "Loading profiles" forever and the Servers dialog blank.
-// AU-6: in the phone chooser an ended sign-in read as "can't reach", and its Try again retried a row already removed.
+// A dropped or changed saved sign-in left /profiles on "Loading profiles" forever and the Servers dialog blank.
+// In the phone chooser an ended sign-in read as "can't reach", and its Try again retried a row already removed.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('Who\'s watching moves on when its saved sign-in ended: sign-in on the server\'s own page, else the chooser', () => {

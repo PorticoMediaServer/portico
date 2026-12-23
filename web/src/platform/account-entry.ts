@@ -53,7 +53,7 @@ export type AccountEntryState = Readonly<{
  server?:ServerSignIn; origin?:string; pin?:ServerPin; snapshot?:DirectSnapshot;
  invitation?:PreviewInvitationResponse; joined?:Readonly<{origin:string;signIn:'local'|'portico'}>;
  movePreview?:Readonly<{username:string;signIn:MoveCodePreview['signIn'];expiresAt?:string}>; ownerReset?:OwnerResetDetails; setupCompleted?:true; /** A setup Return still deciding whether its owner opens straight away: no profile page yet. */ setupPending?:true; memberMoveCompleted?:true; memberMovePending?:true;
- /** AU-5: `welcome` because the held saved sign-in ended, not because nothing has started. */
+ /** `welcome` because the held saved sign-in ended, not because nothing has started. */
  ended?:true;
  busy?:boolean; error?:unknown; identityFailure?:Readonly<{serverName:string;failure:'local-changed'|'unconfirmed'}>;
 }>;
@@ -141,7 +141,7 @@ export class BrowserAccountEntry {
   if(!current()){stopped=true;off();return;}
   this.offSelection=()=>{stopped=true;off();};void check();
  }
- /** AU-5: the saved sign-in this entry held is gone (dropped on its own page, or changed in another tab). The screen
+ /** The saved sign-in this entry held is gone (dropped on its own page, or changed in another tab). The screen
   * that shows it sends the person on to sign-in or the chooser rather than waiting on it. */
  private signInEnded(){this.cancel();this.publish({phase:'welcome',ended:true});}
  cancel(){++this.epoch;this.controller?.abort();this.probe.cancel();this.release();this.invitationCapability=undefined;this.joinedAccountId=undefined;this.joinedUsername=undefined;this.publish({phase:'welcome'});}
@@ -231,7 +231,7 @@ export class BrowserAccountEntry {
  async inspect(address:string,linkId?:string){
   this.cancel();const op=this.operation();this.publish({phase:'checking'});
   try{
-   // AU-3: what was typed ("192.168.1.20:32500", "nas.local") becomes the short list of addresses worth trying, as the
+   // What was typed ("192.168.1.20:32500", "nas.local") becomes the short list of addresses worth trying, as the
    // apps do; a typed http:// or https:// is kept exactly. Each answer still proves its identity before anything is sent.
    const answered=await firstAnswering(serverAddressCandidates(address,{insecure:DEFAULT_INSECURE_CONNECTIONS}),async candidate=>{
     const found=await this.probe.inspect(candidate);
@@ -756,7 +756,7 @@ export class BrowserAccountEntry {
    this.watchAuthority();
   }catch(error){if(op.current()){
    this.release();
-   // On the saved server's own page the identity check proves nothing (server-identity 6): the
+   // On the saved server's own page the identity check proves nothing: the
    // stale sign-in for this address is dropped, other saved servers stay, and sign-in opens next.
    if(saved&&error instanceof RouteError&&error.code==='identity_mismatch'&&savedServerIsThisPage(saved.connection.logicalOrigin,this.ports.servedOrigin?.())){
     let dropped=false;

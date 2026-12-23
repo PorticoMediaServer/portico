@@ -14,8 +14,7 @@ const {t} = defaultI18n;
 type Props = Readonly<{context: ScreenContext; selection: ReadonlyMap<string, ReadingLibraryItem>; kind: 'ebook' | 'comic';
   current: (item: ReadingLibraryItem) => boolean; onEdit: (anchor: HTMLElement) => void; onExit: () => void}>;
 
-/** Reading's drawn Collection action stays visible beside Edit details (desktop-read 2b,
- * phone-read 2). It captures this exact selection, never a successor list or query. */
+/** Reading's drawn Collection action stays visible beside Edit details. It captures this exact selection, never a successor list or query. */
 export function ReadSelectionBar(props: Props) {
   const latest = useRef(props); latest.current = props;
   const [opening, setOpening] = useState<Readonly<{controller: ReadingCollection; close: () => void}>>();

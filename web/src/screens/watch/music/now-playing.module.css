@@ -1,4 +1,4 @@
-/* listening-notices frames 2 and 3, desktop-listen "now",: the expanded music player. The kit's AudioPlayerFrame
+/* The expanded music player. The kit's AudioPlayerFrame
  places every region; this file holds only the screen's own parts inside it: the cover layer, the morph's cover box, the queue
  panel's inner column and the player's notice. */
 .frame { position: fixed; inset: 0; z-index: var(--layer-art-label); display: block; padding: 0; overflow-x: hidden; overflow-y: auto; color: var(--color-text); }

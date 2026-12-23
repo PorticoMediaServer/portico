@@ -23,7 +23,7 @@ export type ReadLibrarySummaryRead = Readonly<{
 }>;
 
 /**
- * desktop-read 1b, 2 and 2c draw three of the library's recent covers behind its header and its
+ * The library's page draws three of its recent covers behind its header and its
  * classified publication counts under its name. The bounded library summary is the only place
  * both are published: a publication type it does not classify is absent, never derived from the
  * ebook total, and a library with no artwork draws no wash.

@@ -75,7 +75,7 @@ export class SettingsHardwareSource {
   };
 
   /** Test hardware: the server starts one bounded test and says `checking` until it has finished, so the
-   * report is read again until then. It never needs a restart (rule 34). */
+   * report is read again until then. It never needs a restart. */
   test = async (): Promise<void> => {
     if (!this.current() || this.state.testing || this.state.phase !== 'ready') return;
     this.publish({testing: true, tested: undefined});

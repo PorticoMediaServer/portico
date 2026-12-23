@@ -56,7 +56,7 @@ export const deviceRoute = createRoute({getParentRoute: () => rootRoute, compone
   localDeviceHint.capture(url, history);
   throw redirect({to: '/device', search: {}, hash: '', replace: true});
 }});
-// §31 uses this existing public web address. It is navigation, never proof.
+// This is the existing public web address. It is navigation, never proof.
 export const profileSettingsAliasRoute = createRoute({getParentRoute: () => rootRoute, path: profileSettingsAliasPath, beforeLoad: () => {
   browserEntryDestination.rememberProfileSettings();
   throw redirect({...profileSettingsDestination, replace: true});

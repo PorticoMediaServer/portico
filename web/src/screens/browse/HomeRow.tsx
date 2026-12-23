@@ -14,7 +14,7 @@ export type HomeRowBindings = Readonly<{row: HomeRow; browse: LibraryBrowseBindi
   /** The page's own artwork for the drawn wash; absent when backdrops are off or nothing arrived. */
   ambient?: readonly AmbientArtSource[]}>;
 export type HomeRowAmbient = Readonly<{sources?: readonly AmbientArtSource[]; source?: AmbientArtSource; treatment: 'library' | 'library-phone'}>;
-/** Frame 47: mobile web draws one full-bleed phone wash; desktop keeps the three-image library wash. */
+/** Mobile web draws one full-bleed phone wash; desktop keeps the three-image library wash. */
 export function homeRowAmbientView(sources: readonly AmbientArtSource[], compact: boolean): HomeRowAmbient {
   return compact ? {source: sources[0], treatment: 'library-phone'} : {sources, treatment: 'library'};
 }

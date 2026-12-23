@@ -1,5 +1,5 @@
 .page { position: relative; min-height: 100dvh; padding-bottom: 72px; }
-/* collections.html 5 and35f: compact Saved dialogs. */
+/* Compact Saved dialogs. */
 .compactDialog.compactDialog { padding: 24px 24px 20px; }
 .compactDialog > header > h2 { margin-bottom: 4px; font-size: calc(var(--type-heading-size) * 21 / 20); }
 .compactDialog > p { font-size: calc(var(--type-body-size) * 14 / 15); }
@@ -18,10 +18,10 @@
 .wash > * { width: 100%; height: 100%; }
 .toolbar { position: relative; z-index: var(--layer-content); display: flex; align-items: center; gap: 8px; padding: 22px var(--shell-gutter) 0; }
 .separator { width: 1px; height: 24px; margin: 0 6px; background: var(--color-line); flex: none; }
-/* collections.html 1 and 14a: the Playlists Show groups, one scrolling row of chips. */
+/* The Playlists Show groups, one scrolling row of chips. */
 .playlistFilters { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .playlistFilters::-webkit-scrollbar { display: none; }
-/* collections.html 14a: a playlist row at phone width, 64px mosaic and a chevron. */
+/* A playlist row at phone width, 64px mosaic and a chevron. */
 .playlistRow { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 8px 0; text-align: left; color: var(--color-text); }
 .playlistRow::before { content: ''; position: absolute; top: 0; left: 78px; right: 0; height: 1px; background: color-mix(in srgb, var(--color-line) 70%, transparent); }
 .playlistRow[data-first]::before { content: none; }
@@ -34,7 +34,7 @@
 .playlistRowCopy > small > span { overflow: hidden; text-overflow: ellipsis; }
 .playlistRowPin { display: grid; place-items: center; color: var(--color-accent-strong); flex: none; }
 .playlistRowChevron { color: var(--color-line-strong); flex: none; }
-/* collections.html 10 and 14: collections and saved views are rows on a phone. */
+/* Collections and saved views are rows on a phone. */
 .resourceList { padding: 20px; }
 .resourceRow { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 8px 0; text-align: left; color: var(--color-text); }
 .resourceRow::before { content: ''; position: absolute; top: 0; left: 78px; right: 0; height: 1px; background: color-mix(in srgb, var(--color-line) 70%, transparent); }
@@ -66,7 +66,7 @@
 /* The title frame wrapping a list's head, toolbar and rows; from 1024 it starts lower to leave "‹ Saved" its own line. */
 .resourceTitle { position: relative; z-index: var(--layer-content); }
 @media (min-width: 1024px) { .resourceTitle { padding-top: var(--space-xl); } }
-/* From 1024, "‹ Saved" over the title frame's own top space (collections-4); below 1024 the frame's Back disc is the way back. */
+/* From 1024, "‹ Saved" over the title frame's own top space; below 1024 the frame's Back disc is the way back. */
 .resourceBack { position: absolute; z-index: var(--layer-content); top: calc(var(--shell-top, 76px) + var(--space-md)); left: 0; right: 0; display: flex; align-items: center; padding: 0 var(--shell-gutter); }
 .resourceAmbient.resourceAmbient { height: 560px; }
 .resourceAmbient.resourceAmbient > div { contain: strict; -webkit-mask-image: linear-gradient(180deg, var(--color-shadow) 0, color-mix(in srgb, var(--color-shadow) 70%, transparent) 40%, transparent 100%); mask-image: linear-gradient(180deg, var(--color-shadow) 0, color-mix(in srgb, var(--color-shadow) 70%, transparent) 40%, transparent 100%); }
@@ -235,7 +235,7 @@
   .serverDownloads .actions { grid-column: 2 / -1; }
 }
 @media (max-width: 599px) {
-  /* collections-14 frame 14a: one row (sort, then the chips scrolling); the bar's + is the one New playlist, so the toolbar's count
+  /* One row (sort, then the chips scrolling); the bar's + is the one New playlist, so the toolbar's count
      and its own New playlist are not drawn, and neither is the New playlist tile under an empty page. */
   .toolbar { padding: 20px 20px 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .toolbar > * { flex: none; }
@@ -272,10 +272,10 @@
   .title > b { font-size: var(--type-subheading-size); }
   .facts { gap: 8px; }
 }
-/* phone-web frame 6: Saved is a list of rows on a phone, each opening its own page. */
+/* Saved is a list of rows on a phone, each opening its own page. */
 .phoneDirectory { padding-bottom: 72px; }
-/* phone-web frame 6: a pushed Saved page's own bar, replacing the desktop heading and tabs. */
-/* phone-web frame 6 / kit.css .phone: the My List rail lifts the authored row-head
+/* A pushed Saved page's own bar, replacing the desktop heading and tabs. */
+/* The My List rail lifts the authored row-head
    and track values (118px cards, 12px gap, 8/20/10 track padding, 4px head margin). */
 .phonePreview { margin-top: 2px; }
 .phonePreviewHead { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 0 20px; margin: 0 0 4px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }

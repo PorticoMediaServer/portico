@@ -193,7 +193,7 @@ test('P1-10: web capability profile honestly reports embeddedAudioTracks: false'
   assert.match(source, /nativeHlsPolicy:\s*browserNativeHlsPolicy\(\)/);
 });
 
-test('W-9: WebPlayback attempts 1x clean session recovery on stream_gone and bounds repeats to prevent loops', async () => {
+test('WebPlayback attempts 1x clean session recovery on stream_gone and bounds repeats to prevent loops', async () => {
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
   const session2 = {...sampleSession, id: 'sess-2', presentation: {...sampleSession.presentation, generation: 1}};
   const port = fakePort();
@@ -248,7 +248,7 @@ test('W-9: WebPlayback attempts 1x clean session recovery on stream_gone and bou
   service.leave();
 });
 
-test('W-5: WebPlayback forwards stalled_without_data as its exact contract failure code', async () => {
+test('WebPlayback forwards stalled_without_data as its exact contract failure code', async () => {
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
   const sentBodies: unknown[] = [];
   const port = fakePort();

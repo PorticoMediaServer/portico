@@ -482,7 +482,7 @@ export function buildDownloadGroups(rows: readonly SavedLocalDownload[]): readon
 }
 
 /**
- * This computer's downloads for the profile signed in now (downloads rule 3): kept in the app's
+ * This computer's downloads for the profile signed in now: kept in the app's
  * data folder (src-tauri/src/downloads.rs), fetched and removed as the server's sync says
  * (`keepDownloadsInStep`), with video played in mpv and audio/books handled via web paths.
  */
@@ -550,7 +550,7 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
           .then(() => invoke('downloads_change', {key: key(e), action: 'received'})).catch(() => {});
       }
       if (all.aborted) return;
-      // The disk and what downloads take of it, other profiles' included (downloads rule 27).
+      // The disk and what downloads take of it, other profiles' included.
       const storage = await invoke<NonNullable<SavedDownloadsSnapshot['storage']>>('downloads_storage', {serverId, accountId, profileId}).catch(() => undefined);
       if (all.aborted) return;
       currentRows = Object.freeze(listing.entries.map(row));

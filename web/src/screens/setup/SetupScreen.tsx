@@ -26,11 +26,11 @@ export type SetupScreenProps = Readonly<{
   hostname?: string;
 }>;
 type Form = Readonly<{name?: string; username: string; password: string; confirm: string;
-  /** O-169, step 1 continued. Unset follows the sign-in kind's default (On for Portico Accounts, Off for local sign-in). */
+  /** Step 1 continued. Unset follows the sign-in kind's default (On for Portico Accounts, Off for local sign-in). */
   remoteAccess?: 'on' | 'private' | 'off'; remoteSecurity?: 'enhanced' | 'standard'}>;
 type Library = Readonly<{kind: SetupLibraryKind; name: string; path: string; folders?: readonly string[]; folderClasses?: Readonly<Record<string, 'local' | 'network'>>}>;
 
-/** First run (auth frames 1, 1c, 1d and 3), drawn from the setup controller's snapshot. The server decides every phase;
+/** First run, drawn from the setup controller's snapshot. The server decides every phase;
  * this screen keeps only what the person is typing. */
 export function SetupScreen(props: SetupScreenProps) {
   const {controller} = props;

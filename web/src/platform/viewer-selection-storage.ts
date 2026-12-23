@@ -12,7 +12,7 @@ import {clearOfflineDownloads} from '../shell/offline-downloads';
  * is reloaded or the server ends that sign-in; a tab whose own sign-in has ended never removes a
  * record another tab saved since (`clearIfFamily`).
  *
- * SEC-12: the record carries the viewer's access token, so it is never script-readable
+ * The record carries the viewer's access token, so it is never script-readable
  * plaintext. It lives in IndexedDB encrypted with AES-GCM under a non-extractable key made for
  * this installation (`BrowserProtectedStore`, the same vault as the refresh credential): a dump
  * of localStorage or IndexedDB yields ciphertext and a key reference that can't be exported.

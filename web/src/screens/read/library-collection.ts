@@ -83,7 +83,7 @@ function cursorCollection<T>(libraryId: string | undefined, keyOf: (item: T) => 
     async fetchPage(start, count, signal) {
       let next = await cursor(start, signal);
       if (ended !== undefined && start >= ended) return {items: [], total: ended};
-      // RD-6: the server stops a page early when its text would pass the byte budget and gives a
+      // The server stops a page early when its text would pass the byte budget and gives a
       // cursor from the last item it kept. Read on from there until this page's slots are full,
       // so positions stay exact and no item is skipped.
       const items: T[] = [], used = new Set(cursors.values());

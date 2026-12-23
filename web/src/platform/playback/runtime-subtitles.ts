@@ -379,7 +379,7 @@ export function subtitleStyle(host: SubtitleRuntimeHost, fence: PlaybackFence): 
   return preferences ? Object.freeze({size: preferences.size, background: preferences.background}) : undefined;
 }
 
-/** desktop-player f3: size and background last until this playback stops. The change reaches
+/** Size and background last until this playback stops. The change reaches
  * only this stack's own surface; the saved preferences are never written. */
 export function setSubtitleStyle(host: SubtitleRuntimeHost, fence: PlaybackFence, patch: Readonly<{size?: SubtitlePreferences['size']; background?: SubtitlePreferences['background']}>): void {
   if (fence.kind !== 'queue') problem('playback_subtitle_unavailable');
@@ -414,7 +414,7 @@ export function setSubtitleForcedOnly(host: SubtitleRuntimeHost, fence: Playback
   host.sync();
 }
 
-/** Whether subtitles can be searched for this playback, and the server's reason when they cannot (rule 67). */
+/** Whether subtitles can be searched for this playback, and the server's reason when they cannot. */
 export function subtitleProvider(host: SubtitleRuntimeHost, fence: PlaybackFence): Readonly<{enabled: boolean; reason?: string}> | undefined {
   if (fence.kind !== 'queue' || !host.matches(fence) || !host.snapshot().offers?.subtitlePlan) return undefined;
   const search = subtitleSearch(host, fence);

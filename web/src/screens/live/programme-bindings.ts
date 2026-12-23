@@ -148,7 +148,7 @@ export function createProgrammeBindings(context: ScreenContext, row: GuideChanne
       if (!state.recording || state.busy) return false;
       publish({busy: 'cancel', error: undefined, notice: undefined});
       try {
-        // A recording in progress is stopped, which keeps what was captured (rule 50); a booking is cancelled.
+        // A recording in progress is stopped, which keeps what was captured; a booking is cancelled.
         const stop = state.recording.state === 'recording';
         await endRecording(life.api, state.recording.id, stop ? 'stop' : 'cancel', life.signal());
         assert();publish({recording: undefined, recordingRemoved: true, notice: stop ? 'stopped' : 'cancelled'});env.onChanged?.();

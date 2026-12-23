@@ -115,7 +115,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
     const filtersChanged = ['sourceId', 'kind', 'group', 'favorites', 'q', 'hidden'].some(key => Object.hasOwn(change, key));
     if (context.isCurrent()) void router.navigate({to: '/live', search: {...JSON.parse(searchKey), ...(filtersChanged ? {channelId: undefined} : {}), ...change}, replace: true, resetScroll: false}).catch(context.effects.reportError);
   }, [context, searchKey]);
-  // The viewer's own position in time; until they move, the guide opens with now at 25% (LT-5).
+  // The viewer's own position in time; until they move, the guide opens with now at 25%.
   const [anchor, setStart] = useState<number>(), [now, setNow] = useState(serverNow), [selected, setSelected] = useState<Selected>();
   const [committedSelection, setCommittedSelection] = useState<CommittedSelection>();
   const committedSelectionRef = useRef<CommittedSelection | undefined>(undefined);
@@ -170,7 +170,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   }, [lease, search.sourceId, search.channelId, search.kind]);
   const phone = width < 600, landscape = width >= 600 && height < 600 && width > height, column = phone ? 60 : width < 1024 || landscape ? 180 : 284, rowHeight = phone ? 72 : width < 1024 || landscape ? 62 : 76;
   const scale = pxPerMsFor(width < 1024 || landscape ? 90 : 240), spanMs = Math.max(1, width - column) / scale;
-  // Spec §3.4: Now puts now at 25% of the span, and every move stays inside the published range (LT-5, LT-6).
+  // Now puts now at 25% of the span, and every move stays inside the published range.
   const range = guideRange(selectGuideSources(summary && summary.lease === lease ? summary.value.sources : undefined, search));
   const start = anchor ?? guideNowStart(now, spanMs, range), end = start + spanMs;
   const moveTo = (next: number) => setStart(clampGuideStart(next, spanMs, serverNow(), range));
@@ -271,7 +271,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   if (!lease) return null;
   if (authorityFailure) return <ScreenProblem context={lease.screen} error={authorityFailure} retry={() => {if (context.isCurrent()) setReopen(value => value + 1);}}/>;
   if (!lease.live || !lease.life.current() || !lease.routeCurrent()) return null;
-  // Watching a channel is the ordinary player (rule 22): a new-server row is started by its id, an old-guide row as before.
+  // Watching a channel is the ordinary player: a new-server row is started by its id, an old-guide row as before.
   const play = (channel: GuideChannelRow, admission?: SelectionAdmission) => {
     const actual = playableChannel(lease.options, channel), playback = lease.playbackOwner;
     if (!actual || !playback || !admission || admission.row !== channel) return;
@@ -303,7 +303,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   // offering All and Favorites, and says there are none only when there are none.
   const noChannels = !!sources && !sources.length && snapshot.total === 0;
   const hasSources = !!sources?.length || !!snapshot.total;
-  // Spec §10: a stale guide and a server-wide reason are said once, from the server's own state (LT-3, LT-4).
+  // A stale guide and a server-wide reason are said once, from the server's own state.
   const serverWide = liveServerWideNotice(selectedSources, owner), stale = liveGuideStale(selectedSources);
   const openLiveSettings = () => {if (context.isCurrent()) void router.navigate({to: '/settings', search: {scope: 'server', section: 'live'}}).catch(context.effects.reportError);};
   const guideNotice = serverWide || stale ? <>
@@ -348,7 +348,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
             onPlay={onPlay}/> : undefined}
           day={{label: t('guide.day'), value: String(localDayStart(start, timezone)),
             options: days.map((day, index) => ({value: String(day), label: day === today ? t('guide.today') : index > 0 && days[index - 1] === today ? t('guide.tomorrow') : weekdayFormat.format(day),
-              // final3-mobileweb-05: each day says its date beside its name ("Today  Wed, Oct 21", "Friday  Oct 23").
+              // Each day says its date beside its name ("Today  Wed, Oct 21", "Friday  Oct 23").
               description: (day === today || index > 0 && days[index - 1] === today ? shortDayFormat : monthDayFormat).format(day)})),
             onChange: value => {const day = days.find(day => String(day) === value);if (day === undefined) return;
               if (day === today) setStart(guideNowStart(serverNow(), spanMs, range)); else moveTo(dayPrimeTime(day, timezone));}}}

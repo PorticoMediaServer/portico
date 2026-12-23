@@ -6,7 +6,7 @@ import {presentError} from '@core/presentation/errors.ts';
 import {defaultI18n} from '@i18n';
 import {BrowserAccountEntry} from '../src/platform/account-entry.ts';
 
-// AU-3: "Use a local server" on web refused a bare address ("192.168.1.20:32500"), the way people type one, with a
+// "Use a local server" on web refused a bare address ("192.168.1.20:32500"), the way people type one, with a
 // generic sentence. It now tries the same short list of addresses the apps try; a typed scheme is kept exactly.
 
 const serverId = 'srv_' + 's'.repeat(43);

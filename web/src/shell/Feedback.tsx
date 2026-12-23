@@ -16,12 +16,12 @@ export class ShellFeedback {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private publish(value: ToastData | null) { this.value = value; for (const listener of this.listeners) listener(); }
   reportError = (error: unknown) => {
-    // A playback start the player already explains is not repeated as a toast (J-17).
+    // A playback start the player already explains is not repeated as a toast.
     if (this.retired || !this.isCurrent() || presentedInPlayer(error)) return;
     const presented = presentError(error, 'home', {operation: 'action', i18n: this.i18n});
     if (!presented.silent) this.publish({id: String(++this.serial), message: presented.body, icon: 'i-warn', tone: 'error'});
   };
-  /** A short confirmation: work finished, such as a selection's My List after the selection ended (J-14). */
+  /** A short confirmation: work finished, such as a selection's My List after the selection ended. */
   notify = (message: string, action?: ToastAction) => {
     if (this.retired || !this.isCurrent()) return;
     const id = String(++this.serial);
@@ -32,7 +32,7 @@ export class ShellFeedback {
   dispose = () => { this.retired = true; this.publish(null); this.listeners.clear(); };
 }
 /** Where a toast rests: above the tab bar, and above the player bar when there is one
- * with neither, R12's gap above the edge (desktop-browse). Phone values clear the home indicator too. */
+ * with neither, the standard gap above the edge. Phone values clear the home indicator too. */
 export function shellToastBottom(width: number, dockVisible: boolean): string {
   return width >= 1024 ? `${dockVisible ? 108 : toastCards.expanded!.bottom}px` : `calc(${dockVisible ? 150 : 80}px + env(safe-area-inset-bottom, 0px))`;
 }

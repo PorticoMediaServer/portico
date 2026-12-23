@@ -10,14 +10,14 @@ export type WatchVersionChooserProps<Choices extends WatchVersionSelection = Wat
   binding: WatchVersionBinding<Choices>;
   open: boolean;
   onOpenChange: OverlayChange;
-  /** Canonical localized §21 title, without the menu action's ellipsis. */
+  /** The localized title, without the menu action's ellipsis. */
   title: string;
   subject: string;
   layout: 'desktop' | 'phone';
   returnFocusRef?: RefObject<HTMLElement | null>;
 }>;
 
-/** desktop-detail 9b / phone-detail 9b. One modal; row activation starts immediately. */
+/** One modal; row activation starts immediately. */
 export function WatchVersionChooser<Choices extends WatchVersionSelection>({binding, open, onOpenChange, title, subject, layout, returnFocusRef}: WatchVersionChooserProps<Choices>) {
   const rows = watchVersionRows(binding), first = useRef<HTMLButtonElement | null>(null);
   const pending = useRef<AbortController | null>(null), [busy, setBusy] = useState(false);

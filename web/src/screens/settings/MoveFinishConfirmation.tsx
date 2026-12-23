@@ -8,7 +8,7 @@ import type {OwnerMoveCaller} from './owner-switch';
 type Lease = {controller: AbortController; pending: boolean};
 const t = defaultI18n.t;
 
-/** ACCOUNTS §14.1: one explicit confirmation for this original move. */
+/** One explicit confirmation for this original move. */
 export function MoveFinishConfirmation(props: {
   move: AccountMove; isCurrent(): boolean; onClose(): void; onConfirm(caller: OwnerMoveCaller): Promise<void>;
 }) {

@@ -122,7 +122,7 @@ export function SavedResourceScreen({bindings}: {bindings: SavedViewBindings}) {
   return <div className={styles.page} data-resource-order>
     <span className={styles.orderAnnouncement} aria-live="polite" aria-atomic="true"><span key={announcement.sequence}>{announcement.text}</span></span>
     {!!ambient.length && <AmbientArt sources={ambient} treatment={phone ? 'library-phone' : 'library'} className={phone ? undefined : styles.resourceAmbient}/>}
-    {/* collections-4 and collections-11: the list on the title frame. Its cover is the mosaic of what it holds; Saved is the
+    {/* The list on the title frame. Its cover is the mosaic of what it holds; Saved is the
         way back (a disc on a phone, a text link over the page from 1024); Play, Shuffle and Pin are its buttons, and ⋯ is
         the last of them, or the disc opposite Back on a phone. */}
     {!compact && <div className={styles.resourceBack}><Button variant="text" icon="i-left" size="small" onClick={goSaved}>{t('saved.title')}</Button></div>}

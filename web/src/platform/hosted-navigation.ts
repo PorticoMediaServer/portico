@@ -1,4 +1,4 @@
-/** Moves between pages at this address without reloading the document (H14). The app registers
+/** Moves between pages at this address without reloading the document. The app registers
  * its router's history when it mounts; the Portico Account pages, rendered inside the app at
  * web.getportico.tv, then change pages in place, keeping the header, sidebar and backdrop
  * mounted. Without a registered app (the account pages opened alone for a captured link, or a

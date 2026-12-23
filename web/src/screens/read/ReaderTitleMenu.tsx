@@ -20,7 +20,7 @@ export function useReaderTitleMark(title: ReaderTitle | undefined, isCurrent: ()
   return useReadMark({client: title?.client, itemId: title?.itemId ?? '', isCurrent, reportError});
 }
 
-/** The reader's ⋯ More for the book on every layout (desktop-read 6, phone-read 12): Read a
+/** The reader's ⋯ More for the book on every layout: Read a
  * different version… when there is more than one, Mark as read or unread, and Book details. */
 export function ReaderTitleItems({title, mark, onVersions, onClose}: Readonly<{title: ReaderTitle; mark: ReturnType<typeof useReaderTitleMark>; onVersions: () => void; onClose: () => void}>) {
   return <>

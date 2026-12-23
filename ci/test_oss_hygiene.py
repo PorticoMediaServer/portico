@@ -49,6 +49,35 @@ class OssHygieneTests(unittest.TestCase):
                     f'expected {expected_rule} for {text!r}, got {findings}',
                 )
 
+    def test_catches_private_codes_only_where_the_tree_is_clean(self):
+        cases = [
+            ('web/src/screens/a.tsx', '// J-29: keep the gutter\n', 'private-finding-code'),
+            ('web/test/a.test.ts', '// Justin: members keep Select\n', 'private-finding-code'),
+            ('web/src/kit/a.module.css', '/* FX-S2: the touch menu */\n', 'private-finding-code'),
+            ('apps/desktop/src-tauri/src/a.rs', '/// P1-3: remove() keeps the file\n', 'private-finding-code'),
+            ('web/src/screens/a.tsx', "/* the series' rows (phone-read 4) */\n", 'private-design-reference'),
+            ('web/src/screens/a.tsx', '// desktop-player f4b: the end card\n', 'private-design-reference'),
+            ('web/src/platform/a.ts', '// a stopped stream is kept (rule 50)\n', 'private-design-reference'),
+            ('web/src/shell/a.ts', '// the launch gate (C-DESIGN §2)\n', 'private-design-reference'),
+        ]
+        for path, text, expected_rule in cases:
+            with self.subTest(path=path, text=text):
+                rules = [rule for _, _, rule, _ in oss_hygiene.scan_text(path, text)]
+                self.assertEqual(rules, [expected_rule])
+                self.assertEqual(oss_hygiene.scan_text('packages/client-core/src/a.ts', text), [])
+
+    def test_ordinary_technical_prose_is_not_a_private_code(self):
+        for text in (
+            '// CRC-8 over a UTF-8 header, then SHA-256\n',
+            '// RFC 6716 §3.1 gives the packet length\n',
+            '// Before commit only frame 0 is served\n',
+            '// Copyright (c) 2026 Justin Ehler\n',
+            '// Shift+F10 opens the menu; a phone-sized window has 2 columns\n',
+            "const id = 'J-29';\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(oss_hygiene.scan_text('web/src/screens/a.ts', text), [])
+
     def test_catches_personal_paths_and_private_hosts_everywhere(self):
         cases = [
             ('apps/desktop/src-tauri/src/main.rs', 'let p = "/home/justin/Media";\n'),

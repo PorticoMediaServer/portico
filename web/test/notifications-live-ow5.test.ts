@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-// OW-5: an open Notifications page or bell panel only refreshed the badge on `notification.changed`.
+// An open Notifications page or bell panel only refreshed the badge on `notification.changed`.
 // The feed now hands each hint (and a stream resync) to InboxService.refresh, whose behaviour is
 // covered in packages/client-core/test/inbox-refresh.test.ts.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');

@@ -17,7 +17,7 @@ export type WatchEndCardUpNext = Readonly<{
   play: () => void | Promise<void>;
 }>;
 
-/** desktop-player f4b: the end of a film or finished episode. The retained title or queue read
+/** The end of a film or finished episode. The retained title or queue read
  * supplies the viewer's own rating permission, next episode and related row. Nothing is inferred. */
 export type WatchEndCard = Readonly<{
   title: string;

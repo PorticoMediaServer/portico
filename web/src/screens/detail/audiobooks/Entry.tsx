@@ -164,7 +164,7 @@ function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: 
   const remaining = duration(progress?.remainingMs === undefined ? undefined : progress.remainingMs / 1000);
   const primaryBook = !book ? rows?.entries.find(entry => entry.bookProgress && entry.available !== false && !entry.missing) : undefined;
   const canPlay = book ? page.listening?.actions.includes('play') && !page.listening.resumeUnavailable && (!!resume || !!files?.entries.some(entry => entry.playback)) : !!primaryBook;
-  // FX-P2 (J-23's rule): a book whose files can't be reached draws a disabled Play with the reason,
+  // A book whose files can't be reached draws a disabled Play with the reason,
   // never no Play at all; Start over is disabled with it.
   const unplayable = !!book && !canPlay && (entity.available === false || !!entity.missing || !!page.listening?.resumeUnavailable
     || !!files && !files.nextCursor && files.entries.length > 0 && !files.entries.some(entry => entry.playback && entry.available !== false && !entry.missing));

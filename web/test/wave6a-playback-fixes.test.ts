@@ -505,7 +505,7 @@ test('WebShellPlaybackRuntime.browserAirPlayReady returns false without dead Air
   assert.equal(runtime.browserAirPlayReady(queueFence), false);
 });
 
-// ── 7. A3 P1-5 & P1-7 regressions ────────────────────────────────────────
+// ── 7. Further regressions ────────────────────────────────────────
 
 test('A3 P1-7: bindRuntimeGroup retries failed load() after backoff instead of wedging in buffering', async t => {
   t.mock.timers.enable({apis: ['setTimeout', 'Date']});

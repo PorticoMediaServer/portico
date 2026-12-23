@@ -4,7 +4,7 @@ import {ascii, DemuxError, u16be, u32be, type ByteReader, type Demuxer, type Pac
 /**
  * MP4/M4A with AAC, ALAC, FLAC or Opus: the first sound track's sample table gives each packet's
  * offset, size and duration, so packets are read directly and a seek is exact. `moov` may follow
- * the media (a prepared presentation's `prefetchBytes` covers a trailing index, §18.1).
+ * the media (a prepared presentation's `prefetchBytes` covers a trailing index).
  */
 type Box = {type: string; start: number; size: number; header: number};
 

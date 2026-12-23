@@ -84,7 +84,7 @@ export function SettingsScreen({bindings, route, navigate, openDetail = false, p
   // At phone width the URL decides: a link that names a section shows that page, the bare /settings shows the list.
   const compactPage = compact && openDetail;
   const [panel, setPanel] = useState<{id: string; recordId?: string; tab?: string} | undefined>();
-  // O-151: the few remote-access edits that can cut people off ask once; everything else still saves at once.
+  // The few remote-access edits that can cut people off ask once; everything else still saves at once.
   const [confirming, setConfirming] = useState<{row: SettingsRow; value: SettingsValue; context: SettingsContext; message: string}>();
   const shownConfirming = useRetained(confirming);
   const shown=!compact || compactPage;

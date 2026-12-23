@@ -90,7 +90,7 @@ export class WebShellPlaybackRuntime {
   private subtitleTimeline: number | null = 0;
   private snapshot!: WebPlaybackRuntimeSnapshot;
   private disposed = false;
-  /** The server offers §18 queue transitions (gapless and crossfade joins), read once (MU-5). */
+  /** The server offers queue transitions (gapless and crossfade joins), read once. */
   private queueTransitions = false;
   /** Scrub previews are asked for only once the server says it makes them. */
   private scrubPreviews = false;
@@ -590,7 +590,7 @@ export class WebShellPlaybackRuntime {
       const subtitle = pending?.subtitle;
       if (subtitle && subtitle !== 'off' && subtitle.resourceId
         && !version?.subtitles.some(track => track.id === subtitle.resourceId)) problem('playback_subtitle_unavailable');
-      // Explicit version choice never remembers a caller's old resume position (§21).
+      // Explicit version choice never remembers a caller's old resume position.
       const startSeconds = captured.storedResume ? undefined : captured.versionId === undefined ? captured.startSeconds : (options.resume?.positionMs ?? 0) / 1000;
       if (startSeconds !== undefined && !validSeconds(startSeconds)) problem('invalid_playback_position');
       const stack = this.replace();
@@ -608,7 +608,7 @@ export class WebShellPlaybackRuntime {
       lifetime.addEventListener('abort', cancel, {once: true});
       try {
         stack.capacityCurrent = current;
-        // The queue plays on through what the item belongs to (PB-1, MU-1, MU-2): the list it was
+        // The queue plays on through what the item belongs to: the list it was
         // pressed in, else its show, album or book anchored on it; a lone title is one entry.
         const from = captured.from ?? (options.container ? {container: options.container} : undefined);
         await deadline.race(stack.queue.playItem(item.id, startSeconds, undefined, undefined, undefined,
@@ -633,7 +633,7 @@ export class WebShellPlaybackRuntime {
   }
 
   /** A start that failed before it could play is drawn inside the player, with its reason, the
-   * title's picture, Try again and Back; never a bare toast (J-17). */
+   * title's picture, Try again and Back; never a bare toast. */
   private reportStartProblem(error: unknown, display: WebPlaybackStartDisplay | undefined, retry: () => Promise<void>, serial: number, sentence?: string): 'shown' | 'quiet' | 'unhandled' {
     if (this.disposed) return 'unhandled';
     const value = error as {name?: unknown; code?: unknown; message?: unknown} | null;
@@ -914,7 +914,7 @@ export class WebShellPlaybackRuntime {
           }
         }
         const finished = !inGroup && !!(completion && !this.policyView?.attention && (!completion.nextAvailable || !completion.postPlay.autoplay || this.policyView?.replay) || listeningFinished);
-        // f6e Replay restarts this held occurrence; attention still owns the
+        // Replay restarts this held occurrence; attention still owns the
         // modal and must not be relabelled as the ordinary finished card.
         const stillWatchingReplay = fence.kind === 'queue' && matchedSubject.kind === 'video' && !!completion
           && this.policyView?.attention === 'still-watching' && !this.group?.active()
@@ -922,7 +922,7 @@ export class WebShellPlaybackRuntime {
           && session.itemId === fence.itemId && session.queue?.queueId === queue?.queue.id && session.queue?.entryId === fence.entryId;
         const controls: WebPlaybackPresentation['controls'][number][] = finished || stillWatchingReplay ? ['replay'] : playback.phase === 'ended' || playback.phase === 'error' ? [] : [playback.intent === 'playing' ? 'pause' : 'play'];
         if (!playback.ended && (finished || ['ready', 'starting'].includes(playback.phase))) controls.push('seek');
-        // A book part with known chapters moves by chapter, across parts (MU-7).
+        // A book part with known chapters moves by chapter, across parts.
         const chapterNext = fence.kind === 'queue' ? stack.queue.chapterTarget('next') : undefined, chapterPrevious = fence.kind === 'queue' ? stack.queue.chapterTarget('previous') : undefined;
         if (fence.kind === 'queue' && (chapterNext !== undefined ? !!chapterNext : queue?.next.available) && !playback.ended) controls.push('next');
         if (fence.kind === 'queue' && queue && (chapterPrevious !== undefined ? !!chapterPrevious : queue.queue.entries.findIndex(entry => entry.id === fence.entryId) > 0 || playback.positionSeconds > 3) && !playback.ended) controls.push('previous');
@@ -963,7 +963,7 @@ export class WebShellPlaybackRuntime {
     advancePreplayImpl(subtitleHostOf(this), stack, playback, fence);
   }
 
-  /** Try again after the player's options and offers couldn't be read (PB-5). */
+  /** Try again after the player's options and offers couldn't be read. */
   retryMetadata(fence: PlaybackFence): void {
     const stack = this.stack;
     if (!this.current(stack) || !this.matches(fence) || this.runtimeProblem !== 'playback_metadata_failed' || !stack.metadataRetry) return;
@@ -1074,7 +1074,7 @@ export class WebShellPlaybackRuntime {
   captureListening(fence: PlaybackFence, lifetime: WebListeningLifetime): WebListeningPort | undefined {
     return captureListeningImpl(listeningHostOf(this), fence, lifetime);
   }
-  /** The playing video's preview set (W1-A2, as PB-2 on TV): read when a scrub first asks, never at start. */
+  /** The playing video's preview set: read when a scrub first asks, never at start. */
   trickplay(fence: PlaybackFence, signal: AbortSignal): Promise<PlaybackTrickplaySelection | null> {
     const scope = this.snapshot.offers?.scope;
     if (!this.scrubPreviews || fence.kind !== 'queue' || !this.matches(fence) || this.stack.mode !== 'server' || !scope) return Promise.resolve(null);
@@ -1253,7 +1253,7 @@ export class WebShellPlaybackRuntime {
       if (this.current(stack)) this.sync();
     } finally {finishRetention();}
   }
-  /** An in-player episode pick (desktop-player f6): jump inside this run's queue and keep its choices. */
+  /** An in-player episode pick: jump inside this run's queue and keep its choices. */
   async selectEpisode(fence: PlaybackFence, episodeId: string): Promise<void> {
     if (fence.kind !== 'queue') problem('playback_command_unavailable');
     if (!/^[A-Za-z0-9_.-]{1,128}$/.test(episodeId)) problem('invalid_playback_target');

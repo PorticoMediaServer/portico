@@ -91,7 +91,7 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
   return <main className={styles.page} data-together-screen>
     {source && <div className={styles.wash} aria-hidden="true"><Artwork source={source} alt="" shimmer={false} /></div>}
     {/* A page shown alone on the settings page frame, as About is: "‹ Settings · Watch Together" on a phone; in a group, Back
-        returns to the lobby and the group's name is the title. No mock-up draws it; it matches the Settings pages around it. */}
+        returns to the lobby and the group's name is the title. It matches the Settings pages around it. */}
     <SettingsPageFrame title={inRoom ? group.name : t('web.settings.together')}
       back={inRoom ? {label: t('web.settings.together'), onPress: toLobby} : {label: t('web.shell.settings'), onPress: () => binding.openSettings()}}
       actions={inRoom ? <span className={styles.badge}>{t(togetherStateKey(group))}</span> : undefined}

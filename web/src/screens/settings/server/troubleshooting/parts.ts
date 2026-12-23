@@ -4,8 +4,8 @@ import type {ServerTier} from '@core/server-admin/route-access.ts';
 /**
  * The parts of Troubleshooting and the routes each one calls. Who sees a part is never listed
  * here: it is read from those routes' published access (next/api.ts, checked below), so a tier is
- * only offered a part whose every call the server allows it (spec and owner-server 43a:
- * administrators share part of this page).
+ * only offered a part whose every call the server allows it (administrators share part of
+ * this page).
  */
 export const troubleshootingRoutes = Object.freeze({
   messages: ['GET /v1/admin/logs', 'GET /v1/admin/logs/events'],

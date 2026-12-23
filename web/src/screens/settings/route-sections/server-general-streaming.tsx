@@ -59,7 +59,7 @@ export function createServerGeneralStreamingSection(
       return undefined;
     },
     rowState: (row, selected, ctrl, source) => {
-      // Missing titles are each library's own now (03-scanning rules 60 and 61).
+      // Missing titles are each library's own now.
       if (deprecatedMissingRows.has(row.id)) return {present: false};
       if (generalActionRows.has(row.id)) return {present: generalActions && current() && ctrl.sectionVisible(selected.section)};
       // General › Advanced › Server ID: this server's id, read-only, for support.

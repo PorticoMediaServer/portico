@@ -34,9 +34,9 @@ function tabsFor(data: RepairData | null | undefined): readonly Tab[] {
   const tabs: Tab[] = ['general'];
   if (!data || data.artworkRoles.length) tabs.push('artwork');
   if (!data || data.schema.some(spec => spec.type === 'list')) tabs.push('tags');
-  // Only a type the server actually matches online has a Matching tab (frame 10); a local-only
-  // book has none because there is nothing to match against (frame 13).
-  // Frame 9: credits exist only where the type carries them; an empty list is not a tab.
+  // Only a type the server actually matches online has a Matching tab; a local-only
+  // book has none because there is nothing to match against.
+  // Credits exist only where the type carries them; an empty list is not a tab.
   if (data && (data.snapshot.relationships.some(row => row.kind === 'credit') || Object.hasOwn(data.snapshot.relationshipLocks, 'credit'))) tabs.push('people');
   // Only a title the server matches by itself has a Matching tab: an episode follows its show, a track its album.
   if (data && MATCHED_KINDS.has(data.itemKind ?? '')) tabs.push('matching');
@@ -45,7 +45,7 @@ function tabsFor(data: RepairData | null | undefined): readonly Tab[] {
   return tabs;
 }
 
-/** owner-metadata frames 6-8: one editor for a title, an episode, a show, an album or a book.
+/** One editor for a title, an episode, a show, an album or a book.
  * Every field and every choice comes from the server's schema and current snapshot; a change is
  * exactly one edit command carrying only the fields the owner touched. */
 export function MetadataEditor({api, scope, target, onClose, initialTab = 'general', localArtworkOnly = false, renderCoverPages, artwork}: {
@@ -158,7 +158,7 @@ export function MetadataEditor({api, scope, target, onClose, initialTab = 'gener
         onAll={locked => void run({action: locked ? 'lock_all' : 'unlock_all', confirm: true})} /> : null}
     </> : null}
     </TabsParts.Content>
-    {/* Frame 6: Save stays pinned under the scrolling fields. */}
+    {/* Save stays pinned under the scrolling fields. */}
     {data && state.phase !== 'loading' && (shown === 'general' || shown === 'tags') ? <footer className={styles.editorFooter}>
       <span className={styles.pending} data-changed={!!changed.length || undefined}>{t(changed.length ? 'web.metadata.pendingCount' : 'web.metadata.noChanges', {count: changed.length})}</span>
       <div className={styles.editorActions}><Button onClick={close}>{t('action.cancel')}</Button>
@@ -184,7 +184,7 @@ function enumChoiceLabel(spec: RepairFieldSpec, value: string): string {
 function input(spec: RepairFieldSpec, value: string, set: (value: string) => void, accessibility: Readonly<{id: string; 'aria-labelledby': string; 'aria-describedby': string; 'aria-invalid': boolean}>) {
   if (spec.type === 'enum' && spec.allowed) return <select {...accessibility} value={value} onChange={event => set(event.currentTarget.value)}>
     {spec.allowed.map(choice => <option key={choice} value={choice}>{enumChoiceLabel(spec, choice)}</option>)}</select>;
-  // Frame 6: the language is chosen by name. The server takes any valid language tag,
+  // The language is chosen by name. The server takes any valid language tag,
   // so a value set elsewhere stays one of the choices.
   if (spec.field === 'metadataLanguage') return <select {...accessibility} value={value} data-empty={!value || undefined} onChange={event => set(event.currentTarget.value)}>
     <option value="">{t('web.metadata.fromLibrary')}</option>
@@ -222,7 +222,7 @@ function Field({spec, field, draft, set, requiredTitle = false}: {requiredTitle?
 }
 
 function General({data, draft, set, requiredTitle}: {data: RepairData; draft: Draft; requiredTitle: boolean; set: (field: string, patch: Partial<MetadataFieldDraft>) => void}) {
-  // Frame 6: the lock line carries the lock and names Unlock in bold.
+  // The lock line carries the lock and names Unlock in bold.
   const [before, after = ''] = t('web.metadata.editorLockHelp', {unlock: '\u0000'}).split('\u0000');
   return <div className={styles.generalFields}><p className={styles.lockHelp}><Icon name="i-lock" size={16}/><span>{before}<b>{t('web.metadata.unlockWord')}</b>{after}</span></p>{generalMetadataFields(data.schema).map(spec =>
     <Field requiredTitle={requiredTitle} key={spec.field} spec={spec} field={data.snapshot.fields[spec.field]} draft={draft[spec.field]} set={patch => set(spec.field, patch)} />)}</div>;
@@ -371,7 +371,7 @@ function History({data, busy, onUndo, onAll}: {data: RepairData; busy: boolean; 
 const ORDERS = ['aired', 'dvd', 'absolute'] as const;
 /** The rebuilt server's cast and crew roles. */
 const CREDIT_ROLES = ['actor', 'director', 'writer', 'producer', 'composer', 'author', 'narrator', 'artist', 'guest', 'crew'] as const;
-/** Frame 10 and rules 13a to 17: what the title is matched to, its lock, a search or an ID, Look it up again, and Keep
+/** What the title is matched to, its lock, a search or an ID, Look it up again, and Keep
  * as is, which takes a wrong match off. A show's match carries the episode order and number offset its files use. */
 function Matching({data, busy, onSearch, onUse, onRetry, onLock, onKeep}: {
   data: RepairData; busy: boolean; onSearch: (query: string) => void; onRetry: () => void; onLock: (locked: boolean) => void; onKeep: () => void;
@@ -422,7 +422,7 @@ function Matching({data, busy, onSearch, onUse, onRetry, onLock, onKeep}: {
 }
 
 
-/** Frame 9: provider presentation edits retain exact captured source references. */
+/** Provider presentation edits retain exact captured source references. */
 function People({data, target, busy, opening, openingSignal, openingCurrent, onCommit, onLock}: {
   data: RepairData; target: RepairTarget; busy: boolean;
   opening: unknown; openingSignal?: AbortSignal; openingCurrent: () => boolean;

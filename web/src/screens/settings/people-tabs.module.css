@@ -1,4 +1,4 @@
-/* owner-people 24a: a phone's People tabs, Accounts and Invitations. Each pane keeps the page's own flow
+/* A phone's People tabs, Accounts and Invitations. Each pane keeps the page's own flow
    (display: contents) and leaves it when its tab is not chosen. */
 .phoneTabs { margin: 4px 0 14px; }
 .pane { display: contents; }

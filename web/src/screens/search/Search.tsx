@@ -143,7 +143,7 @@ export function SearchScreen({binding, selection, address = NO_ADDRESS, onSettle
   const clearRecentHistory = recent.length ? () => eraseRecent(() => binding.clearRecent()) : undefined;
   const showing = snapshot.data?.query.q === text.trim() && snapshot.data.query.group === (group ?? '') ? snapshot.data : null;
   const groups = showing ? snapshot.groups : [], top = showing && !group && !selection?.isActive() ? showing.topResult : undefined;
-  // Frame 4: a photo-less artist's circle is cut from one of their own albums in this answer.
+  // A photo-less artist's circle is cut from one of their own albums in this answer.
   const topAlbumArt = top ? artistAlbumArt(top.entry, groups) : undefined;
   useLayoutEffect(() => {if (selection && top?.entry && 'libraryId' in top.entry) return selection.register(top.entry, -1);}, [selection, top?.entry, selectionEpoch, snapshot.generation]);
   const failed = groups.filter(value => value.status === 'error');
@@ -179,7 +179,7 @@ export function SearchScreen({binding, selection, address = NO_ADDRESS, onSettle
   })}>{t('web.pager.next')}</Button>;
   const genreSection = genres.phase === 'ready' && (genres.hasGenres || genres.genres.length > 0 || genres.canContinue) && <section className={styles.emptySection} aria-labelledby="search-genres">
     <header><h2 id="search-genres">{t('next.search.browseByGenre')}</h2><span>{videoKinds}</span>{allGenres}</header>{genreTiles}{nextGenres}</section>;
-  // Frame 5: a no-match answer keeps the same genre browsing, so it is not a dead end.
+  // A no-match answer keeps the same genre browsing, so it is not a dead end.
   const browseInstead = genres.phase === 'ready' && (genres.hasGenres || genres.genres.length > 0 || genres.canContinue) && <section className={styles.emptySection} aria-labelledby="search-browse-instead">
     <header><h2 id="search-browse-instead">{t('next.search.browseInstead')}</h2>{allGenres}</header>{genreTiles}{nextGenres}</section>;
   const beforeTyping = <div className={styles.empty}>
@@ -263,7 +263,7 @@ const noSelectionSnapshot = () => 0;
 const emptyLiveCards = new Map<string, never>();
 const noLiveSnapshot = () => emptyLiveCards;
 export function SearchResult({entry, binding, selection, selectionVisible = true, position = 0, onCommit, albumArt, row = false}: {entry: SearchEntry; binding: SearchBindings; selection?: SearchSelection; selectionVisible?: boolean; position?: number; onCommit: () => void; albumArt?: string;
-  /** A phone's All view lists a group's first results as rows (final3-mobileweb-02). */
+  /** A phone's All view lists a group's first results as rows. */
   row?: boolean}) {
   const {t, locale: formatLocale} = useSearchI18n();
   useSyncExternalStore(selection?.subscribe ?? noSelectionSubscription, selection?.getSnapshot ?? noSelectionSnapshot, selection?.getSnapshot ?? noSelectionSnapshot);
@@ -315,7 +315,7 @@ export function SearchResult({entry, binding, selection, selectionVisible = true
   return <PosterCard {...props} artwork={art} progressPlacement="inset" />;
 }
 
-/** A result card's ⋯ (FX-S4): the one title menu, opened for this exact result of the answer on screen. Play is the
+/** A result card's ⋯: the one title menu, opened for this exact result of the answer on screen. Play is the
  * result's own fenced play and Select its own card selection; a person or channel has neither a title nor a menu. */
 function useResultMore(binding: SearchBindings, entry: SearchEntry, picked: CardSelection | undefined,
   openMenu: ((anchor: HTMLElement, subject: TitleMenuSubject) => void) | undefined, onCommit: () => void) {
@@ -330,7 +330,7 @@ function useResultMore(binding: SearchBindings, entry: SearchEntry, picked: Card
   return openMenu && 'libraryId' in entry ? more : undefined;
 }
 
-/** Desktop-search frame 3: a full-width Songs answer is the Music library's list, with
+/** A full-width Songs answer is the Music library's list, with
  * the entry's own artist, album, plays and length. Selection keeps the same row model. */
 export function SongTableRow({entry, binding, selection, position = 0, onCommit}: {entry: SearchEntry; binding: SearchBindings; selection?: SearchSelection; position?: number; onCommit: () => void}) {
   const {t, number} = useSearchI18n();
@@ -343,7 +343,7 @@ export function SongTableRow({entry, binding, selection, position = 0, onCommit}
   const interactionRoot = useRef<HTMLDivElement>(null);
   const picked = useCardInteractionAdmission(song ? selection?.card(song) : undefined, interactionRoot), range = useSelectionRangePreview(picked);
   const more = useResultMore(binding, entry, picked, useContext(SearchTitleMenu), onCommit);
-  // select.html 16/17: on touch, press and hold opens the row's title menu, whose Select row starts selection.
+  // On touch, press and hold opens the row's title menu, whose Select row starts selection.
   const holdSelection = useMemo(() => picked && more ? {...picked, onToggle: (intent: CardSelectionIntent) => {
     if (intent.source === 'long-press' && intent.anchor && !picked.active) {more(intent.anchor); return;}
     picked.onToggle(intent);
@@ -362,7 +362,7 @@ export function SongTableRow({entry, binding, selection, position = 0, onCommit}
     <span className={styles.songTitle}>{picked && <SelectionCircle variant="row" selected={picked.checked} selecting={picked.active} accessibilityLabel={t('next.selection.select')} onClick={event => {event.preventDefault(); picked.onToggle({range: event.shiftKey, source: event.detail === 0 ? 'keyboard' : 'pointer'});}}/>}
     <button type="button" className={styles.songTitleCell} {...hold.handlers} onBlur={() => hold.cancel()} onClick={event => {if (hold.consumeClick()) {event.preventDefault(); return;} activate(event);}} aria-label={title}><Artwork source={context.artwork.foreground(song.posterUrl, 88, 1)} alt="" />
       <span className={styles.songTitleText}><b>{title}</b>
-        {/* music-plus f8: a list that mixes albums carries the song's own notable formats after
+        {/* A list that mixes albums carries the song's own notable formats after
             its title, at most two; the title shortens first and a badge never does. */}
         {song.audioFacts && musicFormatBadges(song.audioFacts).map(badge => <span key={typeof badge === 'string' ? badge : formatSignalText(badge, t)} className={styles.songBadge}>{typeof badge === 'string' ? badge : formatSignalText(badge, t)}</span>)}
       </span></button></span>
@@ -398,7 +398,7 @@ function SearchGroupWindow({binding, group, result, selection, onCommit}: {bindi
     {songs && <div className={styles.songColumns} aria-hidden="true"><span>{t('next.browse.number')}</span><span>{t('next.browse.title')}</span><span>{t('next.browse.artist')}</span><span>{t('next.browse.album')}</span><span>{t('next.browse.plays')}</span><span>{t('next.browse.duration')}</span></div>}
     <WindowedGrid collection={window.collection} label={t(searchGroupLabel(group))}
     cardWidth={cardWidth} fullWidth={songs || (compact && (episodes || live))} rowHeight={rowHeight} height="calc(100vh - 270px)" gap={gap}
-    // Desktop-search frame 3 draws the Songs table as contiguous rows, like the Music library's.
+    // The Songs table is contiguous rows, like the Music library's.
     {...(songs ? {rowGap: 0} : {})}
     renderItem={(entry, item) => songs ? <SongTableRow entry={entry} binding={binding} selection={selection} position={item.index} onCommit={onCommit} /> : <SearchResult entry={entry} binding={binding} selection={selection} position={item.index} onCommit={onCommit} />} renderPlaceholder={index => <span className={styles.placeholder} key={index} />}
     onVisibleRange={(_, last) => { if (last >= entries.current.length - 20 && result?.nextCursor && binding.service.getSnapshot().phase === 'ready') void binding.service.next(group); }} /></section>;

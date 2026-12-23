@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import {readerPdfAssets} from './scripts/pdf-assets.mjs';
 import {enUS} from '../packages/i18n/src/catalog/en-US.ts';
 import {aliases, assetNames, browserCheck, browserFloor, kitFamilies, vendoredFiles} from './scripts/config.mjs';
-// O-169 (C7): this bundle is served before sign-in, so it carries no build id. The owner reads
+// This bundle is served before sign-in, so it carries no build id. The owner reads
 // the server's build from the authenticated updates report after signing in.
 export default defineConfig(() => ({
   plugins: [react(), readerPdfAssets(), vendoredFiles(), browserCheck(enUS), kitFamilies()],

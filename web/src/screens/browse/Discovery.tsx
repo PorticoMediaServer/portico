@@ -141,7 +141,7 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
     };
   const music = snapshot.projection?.scope.libraryKind === 'music';
   const recent = music ? merged.find(section => section.id === 'recently_played') : undefined;
-  // J-29: an empty Discover tab takes the page's standard gutter, as its toolbar and every row do.
+  // An empty Discover tab takes the page's standard gutter, as its toolbar and every row do.
   const emptyBlock = <div className={styles.emptyState}>{empty}</div>;
   return <>{header}{selection?.toolbar ?? selectionToolbar}{!snapshot.projection ? <HomeSkeleton elapsedMs={elapsed} window={{width, height: typeof window !== 'undefined' ? window.innerHeight : 900, scrollTop: typeof window !== 'undefined' ? window.scrollY : 0}}/> : <>
     {heroCandidates.length > 0 && <div ref={heroVisible.ref} className={styles.discoverHero} data-discover-hero="">

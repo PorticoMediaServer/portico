@@ -9,7 +9,7 @@ const streaming = '/v1/admin/settings/streaming';
 import {SettingsController, type SettingsControllerOptions} from '../src/screens/settings/controller.ts';
 import {guardedSettingsRequest} from '../src/screens/settings/settings-request.ts';
 
-// FB-10 regression: the owner's Quality page shows the server's away-from-home limit when it can be read.
+// The owner's Quality page shows the server's away-from-home limit when it can be read.
 // A refusal (a remembered owner past the management hour) or any failure leaves that one row out: the
 // page still loads, and the read never asks for the PIN.
 const serverId = 'captured-server';

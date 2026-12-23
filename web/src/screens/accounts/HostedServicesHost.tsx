@@ -5,7 +5,7 @@ import {registerInPageNavigation} from '../../platform/hosted-navigation';
 
 const LazyServicesApp = lazy(() => import('../../services/ServicesApp').then(module => ({default: module.ServicesApp})));
 
-/** The Portico Account pages at web.getportico.tv, inside the app (H14): moving between them and
+/** The Portico Account pages at web.getportico.tv, inside the app: moving between them and
  * the app's own pages stays in this one document, on the app's history. */
 export const isHostedServicesPath = isServicesPath;
 

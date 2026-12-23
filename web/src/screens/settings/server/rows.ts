@@ -5,7 +5,7 @@ export type SettingsTarget = Readonly<{scope: 'account' | 'server'; section: str
 
 /**
  * Rows whose drawn control this batch does not own yet. They stay absent rather
- * than showing an empty control or a setting with no engine (ruling 3).
+ * than showing an empty control or a setting with no engine.
  */
 export const pendingServerRows: ReadonlySet<string> = new Set(['storage.upgradeCopy']);
 

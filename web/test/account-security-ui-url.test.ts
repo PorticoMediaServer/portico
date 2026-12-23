@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {accountSecurityUIURL} from '../src/platform/account-security-policy.ts';
 
-// ACC-LEAF-31: the Account Settings UI destination boundary, authored UNRUN.
+// The Account Settings UI destination boundary, authored UNRUN.
 // This is UI context only; it neither proves nor grants account authority.
 
 const accounts = 'https://accounts.example.test';

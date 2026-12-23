@@ -8,7 +8,7 @@ import styles from '../../kit/player/episodes.module.css';
 
 const t = defaultI18n.t;
 
-/** The Chapters drawer: a title with chapters but no episodes (INTEGRATION.md §7: the Chapters box goes; chapter ticks
+/** The Chapters drawer: a title with chapters but no episodes (the Chapters box goes; chapter ticks
  * stay on the seek bar). It is the Episodes drawer's own surface and cards: each chapter's number, title and start,
  * the one playing marked; choosing one moves playback to its start. */
 export function WatchChaptersDrawer({chapters, onSeek, onClose, returnFocusRef}: {chapters: readonly VideoChapter[]; onSeek: (seconds: number) => void; onClose: () => void; returnFocusRef?: RefObject<HTMLElement | null>}) {

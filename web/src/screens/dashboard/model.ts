@@ -31,7 +31,7 @@ export function orderedSessions(sessions: readonly AdminSession[]): readonly Adm
   return [...sessions].sort((a, b) => Number(!!b.problem) - Number(!!a.problem) || Number(converts(b)) - Number(converts(a)) || Date.parse(b.startedAt ?? '') - Date.parse(a.startedAt ?? '') || a.id.localeCompare(b.id));
 }
 export type DashboardRoute = 'original' | 'repackaged' | 'converted';
-/** VS-10 per-track display classification only. Never rewrites a raw action or establishes an overall session route. */
+/** Per-track display classification only. Never rewrites a raw action or establishes an overall session route. */
 export function trackRoute(action?: string): DashboardRoute | undefined {
   if (action === 'original' || action === 'direct') return 'original';
   if (action === 'copy') return 'repackaged';

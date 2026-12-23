@@ -37,7 +37,7 @@ const sessionPayload = (generation: number) => ({
   },
 });
 
-test('PR-S3 WebPlayback: HTTP 410 stream_replaced refreshes active session instead of emitting decode_error', async () => {
+test('WebPlayback: HTTP 410 stream_replaced refreshes active session instead of emitting decode_error', async () => {
   let serverGen = 1;
   const requests: V1Request[] = [];
   const http: V1Http = {
@@ -81,7 +81,7 @@ test('PR-S3 WebPlayback: HTTP 410 stream_replaced refreshes active session inste
   }
 });
 
-test('PR-S3 review P1-5: HTTP 410 stream_replaced falls back to error instead of hanging if session refresh fails offline', async () => {
+test('review P1-5: HTTP 410 stream_replaced falls back to error instead of hanging if session refresh fails offline', async () => {
   const http: V1Http = {
     send: async req => {
       if (req.method === 'POST' && req.path === '/v1/playback/sessions') return {status: 201, headers: {}, body: sessionPayload(1)};
@@ -114,7 +114,7 @@ test('PR-S3 review P1-5: HTTP 410 stream_replaced falls back to error instead of
   }
 });
 
-test('PR-S3 WebPlayback: premature ended at 0s escalates with generation instead of marking finished', async () => {
+test('WebPlayback: premature ended at 0s escalates with generation instead of marking finished', async () => {
   const patches: unknown[] = [];
   const http: V1Http = {
     send: async req => {
@@ -158,7 +158,7 @@ test('PR-S3 WebPlayback: premature ended at 0s escalates with generation instead
   }
 });
 
-test('PR-S3 review P1-5: HTTP 410 stream_replaced falls back to error instead of hanging if session refresh returns unchanged generation', async () => {
+test('review P1-5: HTTP 410 stream_replaced falls back to error instead of hanging if session refresh returns unchanged generation', async () => {
   const http: V1Http = {
     send: async req => {
       if (req.method === 'POST' && req.path === '/v1/playback/sessions') return {status: 201, headers: {}, body: sessionPayload(1)};

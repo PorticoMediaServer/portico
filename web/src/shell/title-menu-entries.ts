@@ -18,7 +18,7 @@ export type TitleMenuEntryOptions = Readonly<{
   /** The viewer's rating on a half-star scale of ten, worded into the Rate row. */
   rating?: number | null;
   onSelect: (id: EntryActionId) => void;
-  /** Select belongs to the surface, not the model: it joins Details in the "open" group (select.html 17). */
+  /** Select belongs to the surface, not the model: it joins Details in the "open" group. */
   select?: () => void;
   /** The title's own actions are still being read: Play, Select and Details are already here. */
   loading?: boolean;

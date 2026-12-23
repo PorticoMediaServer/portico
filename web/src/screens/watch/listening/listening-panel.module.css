@@ -1,4 +1,4 @@
-/* desktop-listen f2/f9: the existing 452px panel; phone uses the same bounded content. */
+/* The existing 452px panel; phone uses the same bounded content. */
 .queue, .lyrics { min-width: 0; min-height: 0; }
 .queueRow { display: flex; align-items: center; gap: 12px; min-height: 60px; margin: 0 8px; padding: 0 10px 0 6px; border-radius: 10px; }
 .queueRow:hover, .queueRow:focus-within { background: color-mix(in srgb, var(--color-text) 8%, transparent); }
@@ -35,7 +35,7 @@ button.line:focus-visible { outline: 3px solid var(--color-focus); outline-offse
 .grip { width: 6px; height: 18px; flex: none; opacity: .28; background-image: radial-gradient(circle,var(--color-text) 1px,transparent 1px); background-size: 3px 6px; }
 .duration { flex: none; font-size: var(--type-fixed-size-13px); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 .summary { display: flex; flex-wrap: wrap; gap: 10px; }
-/* desktop-listen 4: on a fine pointer the edits take the duration's place on hover or focus, so
+/* On a fine pointer the edits take the duration's place on hover or focus, so
    they reserve no width: titles keep one line and durations sit at the right edge. */
 @media (hover: hover) and (pointer: fine) {
   .queueRow { position: relative; }

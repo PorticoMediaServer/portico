@@ -33,7 +33,7 @@ export function createChannelControl(source: WebPlaybackSource, environment: Web
     http: {send: request => inner.send(request.method === 'DELETE' ? request : {...request, signal: request.signal ? AbortSignal.any([request.signal, life.signal]) : life.signal})},
     key: environment.key,
     now: environment.timers?.now,
-    // A browser plays a channel's HLS, never a live source's own MPEG-TS; the server converts it for a browser (11 rule 23).
+    // A browser plays a channel's HLS, never a live source's own MPEG-TS; the server converts it for a browser.
     serverNow: () => serverNow(),
     plays: presentation => !(presentation.mode === 'live' && presentation.route === 'original'),
   });

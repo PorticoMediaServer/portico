@@ -79,7 +79,7 @@ export type MobileChooserProps = Readonly<{
   onDifferentAccount?: () => void;
   onCheckNow: () => void;
   onOther: () => void;
-  /** Back to the server you're on (connect frame 23's sheet closes the same way); absent when none is open. */
+  /** Back to the server you're on; absent when none is open. */
   onCancel?: () => void;
 }>;
 
@@ -174,7 +174,7 @@ export function MobileServerChooser({rows, initial, attempt, busy = false, notic
       <div className={styles.group} aria-busy={busy || undefined}>
         {rows.map(row => {
           const status = statusText(row, formatSeen);
-          // connect frame 23: the server you're on is marked. It stays choosable: the saved choice can outlive an ended
+          // The server you're on is marked. It stays choosable: the saved choice can outlive an ended
           // sign-in, and choosing it again only reopens Who's watching.
           return <button key={row.id} type="button" className={styles.row} data-row={row.id} data-off={row.status && row.status.kind !== 'online' || undefined}
             disabled={busy} aria-current={row.selected || undefined} onClick={() => onChoose(row)}>
@@ -271,7 +271,7 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
     setWorking(true); setError(undefined); setAttempt({kind: 'opening', row}); form.clear();
     const fail = (failure: unknown) => {
       if (!alive.current || !lock.owns(token)) return;
-      // AU-6: an ended saved sign-in (its row is already gone) is not an unreachable server, and a retry of the
+      // An ended saved sign-in (its row is already gone) is not an unreachable server, and a retry of the
       // removed row could do nothing. Sign-in opens for that server's address, as it does at launch.
       if (savedSignInUnusable(failure) === 'ended') {
         setAttempt(undefined); setError(undefined); setOrigin(saved.connection.logicalOrigin); setMode('entry');

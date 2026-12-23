@@ -58,7 +58,7 @@ test('preview ownership and parent cancellation work without modern AbortSignal 
   assert.equal(f.listeners.size, 0);
 });
 
-test('RD-2 (#699 review): a page the server rejected as content has no preview, so the strip keeps its plain tile instead of failing the reader', async t => {
+test('a page the server rejected as content has no preview, so the strip keeps its plain tile instead of failing the reader', async t => {
   const f = fixture(); await open(f.controller); t.after(() => f.controller.close());
   const rejected = Object.assign(new Error('reading_member_unreadable'), {name: 'ReadingError', code: 'reading_member_unreadable', status: 422});
   f.document.page = async () => { throw rejected; };

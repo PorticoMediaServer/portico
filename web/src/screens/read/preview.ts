@@ -9,7 +9,7 @@ export type ReadPagePreviewOptions<P extends object> = Readonly<{
 
 /** One visible preview from the current canonical document. Callers mount a
  * bounded visible window; no archive, second document or preview cache lives here.
- * RD-2: a page the server rejected as content (422 `reading_member_unreadable`) has no
+ * A page the server rejected as content (422 `reading_member_unreadable`) has no
  * preview, so it resolves `undefined` and the caller keeps its plain tile; it is not a
  * reader failure, and the rest of the strip, the Pages panel and the zoom map carry on. */
 export async function loadReadPagePreview<P extends object>({controller, index, width, authority, signal}: ReadPagePreviewOptions<P>): Promise<ReadPagePreview | undefined> {

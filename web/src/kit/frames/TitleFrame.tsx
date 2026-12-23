@@ -27,7 +27,7 @@ export type TitleAction = Readonly<{icon: IconName; label: string; onPress: () =
  * a cover page from tablet width (desktop-listen book), the played part, the time left and Start over are one line
  * under the action row (phone-detail d1 frame 3). */
 export type TitlePrimary = Omit<TitleAction, 'labelled' | 'pinned' | 'wide' | 'wrap'> & Readonly<{progress?: number; remaining?: string; startOver?: Readonly<{label: string; onPress: () => void}>;
-  /** Why a disabled primary can't play ("The file can't be reached"), under the action row (J-23). */
+  /** Why a disabled primary can't play ("The file can't be reached"), under the action row. */
   note?: string}>;
 /** One part of the credits line: "Directed by" and the names; a name with `onPress` opens its page. */
 export type TitleCredit = Readonly<{label: string; names: string | readonly AboutValue[]}>;

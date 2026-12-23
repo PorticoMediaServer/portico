@@ -52,7 +52,7 @@ export const surfaceAdmit = (held: WatchSurfaceReceipt | null, published: RefObj
   return local();
 };
 
-/** The drawn More › Equalizer panel (music-plus frame 12). The parent owns the host and EQ
+/** The drawn More › Equalizer panel. The parent owns the host and EQ
  * receipts; this view shows them only while they are the published pair and every action closes
  * over that EQ receipt. */
 export function WatchEqualizerPanel({receipt, rendered, published, host, hostReceipt, publishedHost, runtime, port, isCurrent, scope, close, openSettings}: Readonly<{

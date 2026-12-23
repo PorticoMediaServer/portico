@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {playOnOffered} from '../src/platform/playback/play-on.ts';
 
-// AU-1: in a browser with neither Cast nor AirPlay (Firefox), Play on was shown for every queue run but its handler
+// In a browser with neither Cast nor AirPlay (Firefox), Play on was shown for every queue run but its handler
 // returned before opening, because the server's television list was only read by the panel it blocked.
 
 test('Play on is offered only when it can do something', () => {

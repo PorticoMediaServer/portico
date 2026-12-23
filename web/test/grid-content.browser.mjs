@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-/** Caller owns Vite/browser. Focused PERF-WEB-006 cases; no existing family is run.
+/** Caller owns Vite/browser. Focused grid-content cases; no existing family is run.
  * Run geometry/content with contexts at DPR1,1.25,2,3 for real fractional scroll readback. */
 export async function checkGridContent(page, origin, {retention = true} = {}) {
   await page.setViewportSize({width: 1280, height: 900});

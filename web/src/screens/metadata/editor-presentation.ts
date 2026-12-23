@@ -23,7 +23,7 @@ export function compactMetadataField(spec: Pick<RepairFieldSpec, 'field' | 'type
   return ['integer', 'number', 'date'].includes(spec.type) || ['contentRating', 'rating', 'edition', 'network', 'recordLabel', 'series'].includes(spec.field);
 }
 
-/** owner-metadata frame 6: where a value came from, said the way an owner says it.
+/** Where a value came from, said the way an owner says it.
  * `automatic` is an empty value with no origin; the field's own hint shows instead. */
 export type MetadataFieldSource = Readonly<{kind: 'provider'; provider: string} | {kind: 'edited'} | {kind: 'library'}>;
 export function metadataFieldSource(source: string | undefined): MetadataFieldSource | undefined {

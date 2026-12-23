@@ -20,7 +20,7 @@ type Fixed = Readonly<{controller: ReadingController; authority: ReaderMountAuth
   reportError: (code: ReaderErrorCode) => void; onJump?: (from: ReaderLocation, kind: ReaderJumpKind) => void}>;
 
 /** A page location in this book's own format: a CBR or CB7 page is never a CBZ location, which
- * the controller would refuse (RD-10 sweep). */
+ * the controller would refuse. */
 export const pageFormat = (format: ReaderFormat): 'pdf' | ReaderComicFormat => isReaderComicFormat(format) ? format : 'pdf';
 const fitLabel = (fit: ReaderFit): string => t(fit === 'page' ? 'next.reader.fitPage' : fit === 'width' ? 'next.reader.fitWidth'
   : fit === 'height' ? 'next.reader.fitHeight' : 'next.reader.fitSpread');
@@ -31,7 +31,7 @@ export function fixedPageZoomLabel(zoom: ReaderZoomState | null): string {
   return zoom.fit ? fitLabel(zoom.fit) : defaultI18n.percent(zoom.scale);
 }
 
-/** phone-read 9: fixed-page controls share the existing chrome's visibility. */
+/** Fixed-page controls share the existing chrome's visibility. */
 export function FixedPageFooter({controller, authority, reportError, onJump, pages, chapters, onPages, onContents, onFit}: Fixed & Readonly<{
   pages?: string; chapters: readonly ReaderChapterMark[];
   onPages: () => void; onContents: () => void; onFit: (anchor: HTMLButtonElement) => void;
@@ -265,7 +265,7 @@ function FixedPagesWindow({controller, authority, reportError, format, onJump, c
 export function FixedPageMenus({controller, authority, reportError, format, open, onOpenChange, anchorRef, directionRef, moreRef, titleItems, zoomInMore = false}: Fixed & Readonly<{
   /** The book's own items: the whole ⋯ More of a fixed-page book, one menu on every layout. */
   titleItems?: ReactNode;
-  /** A compact document (phone PDF) has no zoom control of its own, so its zoom choices sit under the book's in More (phone-read 12). */
+  /** A compact document (phone PDF) has no zoom control of its own, so its zoom choices sit under the book's in More. */
   zoomInMore?: boolean;
   open: 'zoom' | 'direction' | 'more' | undefined; onOpenChange: (open: 'zoom' | 'direction' | 'more' | undefined) => void;
   anchorRef: RefObject<HTMLElement | null>; directionRef: RefObject<HTMLElement | null>; moreRef: RefObject<HTMLElement | null>;

@@ -25,7 +25,7 @@ type Page = Readonly<{context: ScreenContext; libraryId: string; collectionId: s
 
 const year = (value: number) => defaultI18n.number(value, {useGrouping: false});
 
-/** A collection (desktop-detail f8, phone-detail d3 frame 8) on the title frame: Collection over its name, the facts,
+/** A collection on the title frame: Collection over its name, the facts,
  * Play all and Shuffle, the films in order with each one's state and action, and About at the side. The films are the
  * collection's own read, in the server's order; a film opens its page. */
 export function CollectionScreen({context, libraryId, collectionId, onOpen, onBack}: CollectionScreenProps) {
@@ -41,7 +41,7 @@ export function CollectionScreen({context, libraryId, collectionId, onOpen, onBa
     void service.select({libraryId, view: 'collection', entityId: collectionId}).catch(error => {if (life.current()) context.effects.reportError(error);});
     return () => {life.dispose(); off(); service.dispose();};
   }, [context, libraryId, collectionId, retry]);
-  // desktop-detail f8: "More like The Lord of the Rings" under the page, the server's own ranking for this collection.
+  // "More like The Lord of the Rings" under the page, the server's own ranking for this collection.
   const [related, setRelated] = useState<Readonly<{collectionId: string; entries: readonly ContentEntry[]}>>();
   useEffect(() => {
     const life = screenLifetime(context);
@@ -61,7 +61,7 @@ export function CollectionScreen({context, libraryId, collectionId, onOpen, onBa
   const {life, service} = active;
   const current = () => life.current() && service.getSnapshot().phase === 'ready' && service.getSnapshot().projection === projection;
   const films = snapshot.appended.flatMap(section => section.entries).filter(entry => entry.kind === 'movie');
-  // desktop-detail f8: the owner's card, for the local owner who manages this server.
+  // The owner's card, for the local owner who manages this server.
   const viewer = context.identity?.viewer, owner = viewer?.role === 'owner' && viewer.authority === 'local' && context.identity?.capabilities?.manageServer === true;
   // An edit lands, then the page reads the collection again in place (its name, its films, their order).
   const edit = async (change: Parameters<typeof editCollection>[2]) => {
@@ -86,7 +86,7 @@ export function CollectionScreen({context, libraryId, collectionId, onOpen, onBa
   };
   const playable = (film: ContentEntry) => !!film.playback && film.available !== false && !film.missing;
   const started = (film: ContentEntry) => !film.watched && (film.progressSeconds ?? 0) > 0;
-  // Up next: the film in progress, or else the first one not yet watched once an earlier one has been (desktop-detail f8).
+  // Up next: the film in progress, or else the first one not yet watched once an earlier one has been.
   const next = films.find(started) ?? (films.some(film => film.watched) ? films.find(film => !film.watched) : undefined);
   const sectionTotal = snapshot.appended.reduce((sum, section) => sum + (section.totalCount ?? section.entries.length), 0);
   const count = collection.count ?? (hasMore && sectionTotal > films.length ? sectionTotal : films.length);

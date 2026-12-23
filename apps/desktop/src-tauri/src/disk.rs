@@ -1,4 +1,4 @@
-//! The room on the disk that holds a folder, for downloads that must fit (downloads rule 23).
+//! The room on the disk that holds a folder, for downloads that must fit.
 
 /// Free bytes this account may use on the disk holding `path`, or None if the system won't say.
 #[cfg(unix)]

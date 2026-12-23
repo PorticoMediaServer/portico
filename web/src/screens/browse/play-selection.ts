@@ -54,7 +54,7 @@ export type LibraryPlaySelectionOptions = Readonly<{
 }>;
 type Grant = {key: string; entry: ContentEntry; pending: boolean; controller: AbortController; promise: Promise<SelectionItem>; resolve: (item: SelectionItem) => void; reject: (error: unknown) => void};
 /** A mounted window's rows. `granted`: its rows carry each title's real grants, read from Detail; until a
- *  selection starts they carry none, so showing a page never reads every visible title (CDATA-A1). */
+ *  selection starts they carry none, so showing a page never reads every visible title. */
 type Window = {first: number; last: number; granted: boolean; queryId?: string; registered?: boolean; entries: readonly Readonly<{entry: ContentEntry; position: number}>[]; controller: AbortController; promise?: Promise<readonly LibraryPlayRow[]>; registrations: (() => void)[]};
 const MAX_VISIBLE_WINDOW = 2048;
 const MAX_MODEL_WINDOW_ITEMS = 256;

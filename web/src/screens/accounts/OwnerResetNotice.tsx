@@ -14,11 +14,11 @@ const drawn: Record<Kind, {title: Parameters<typeof t>[0]; body: Parameters<type
 };
 
 /**
- * auth20f: the four closed answers of the owner reset-code page, as one drawn
+ * The four closed answers of the owner reset-code page, as one drawn
  * message. The kind is supplied by the owner's own classification of the original
  * reset endpoint; this file infers nothing, reads no status, carries no file path,
- * code, account data, request, timer or callback. Copy comes from ACC-LEAF-10 and
- * the message uses the existing notice kit: danger for wrong/used/unknown and an
+ * code, account data, request, timer or callback. The
+ * message uses the existing notice kit: danger for wrong/used/unknown and an
  * unwritable file, amber with a clock for expired and rate-limited.
  */
 export function OwnerResetNotice({kind}: {kind: Kind}) {

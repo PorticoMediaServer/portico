@@ -4,7 +4,7 @@
 
 .heroArt { position: absolute; inset: 0; }
 
-/* kit.css .t-hero .copy: 620 wide, so the credits wrap before the art is fully revealed (K-06). */
+/* kit.css .t-hero .copy: 620 wide, so the credits wrap before the art is fully revealed. */
 .copy { position: absolute; z-index: 1; left: var(--shell-gutter); bottom: 64px; width: 620px; max-width: calc(100% - 2 * var(--shell-gutter)); }
 
 .copy h1 { margin: 0 0 20px; }
@@ -133,7 +133,7 @@
 
 .compactHeader h1 { font-size: var(--type-initials-size); line-height: var(--type-initials-line); margin: 0; }
 
-/* phone-player 4: the episode playing stays on one line and ends in an ellipsis. */
+/* The episode playing stays on one line and ends in an ellipsis. */
 .episodeLine { margin: 5px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--type-body-strong-size); font-weight: var(--type-row-heading-weight); }
 .episodeLine > span + span { margin-left: 10px; }
 
@@ -182,7 +182,7 @@
 
 .moreOpen { background: color-mix(in srgb, var(--color-text) 24%, transparent); }
 
-/* phone-detail frames 1 and 6: one quiet row naming this version's audio and subtitle mode. */
+/* One quiet row naming this version's audio and subtitle mode. */
 .preplay { display: flex; align-items: center; gap: 14px; width: calc(100% - 2 * var(--shell-gutter)); height: 40px; margin: 14px var(--shell-gutter) 0; padding: 0 10px 0 12px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--color-text) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 8%, transparent); font-family: inherit; font-size: var(--type-caption-strong-size); line-height: var(--type-caption-strong-line); font-weight: var(--type-caption-strong-weight); color: var(--color-text-secondary); text-align: left; cursor: pointer; }
 .preplay > span { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .preplay > span > svg { flex: none; color: var(--color-text-tertiary); }
@@ -212,6 +212,6 @@
 :global(html[data-reduce-motion='true']) .copy,
 :global(html[data-reduce-motion='true']) .phoneCopy { view-transition-name: none; }
 
-/* J-23: the reason under a disabled Play when the title's file can't be reached. */
+/* The reason under a disabled Play when the title's file can't be reached. */
 .unplayable { margin: 10px 0 0; font-size: var(--type-caption-size); line-height: var(--type-caption-line); color: var(--color-text-secondary); }
 @media (max-width: 1023px) { .unplayable { margin-inline: var(--shell-gutter); } }

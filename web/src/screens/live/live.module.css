@@ -183,7 +183,7 @@
 .programmeFavorite { flex: none; color: var(--color-accent-strong); }
 .programmeLive { margin-left: 14px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--type-label-size); font-weight: var(--type-row-heading-weight); color: var(--color-record); }
 .programmeLive::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--color-record); }
-/* desktop-live programme panel .sh-title: 56 at desktop, the page title's size (34 on a phone, final3-phone-07 3). The hero lockup's
+/* The programme panel's title: 56 at desktop, the page title's size (34 on a phone). The hero lockup's
    size grows to 84 at desktop, so a ratio of it drew the title at 102 and broke a two-word name onto two lines. */
 .programmeTitle { position: relative; z-index: var(--layer-content); margin: 24px 0 10px; font-size: var(--type-page-title-size); line-height: var(--type-page-title-line); font-weight: var(--type-page-title-weight); letter-spacing: var(--type-page-title-tracking); text-wrap: balance; text-shadow: 0 2px 30px color-mix(in srgb, var(--color-ink) 50%, transparent); }
 .programmeEpisode { position: relative; z-index: var(--layer-content); margin: 0 0 12px; font-size: var(--type-subheading-size); font-weight: var(--type-row-heading-weight); color: var(--color-text); }
@@ -231,7 +231,7 @@
 @media (max-width: 599px) {
   .programmeIn { padding: 26px 22px 32px; }
   .programmeActions { flex-wrap: wrap; }
-  /* final3-phone-07 3: the first action takes the row; the rest share the next at their own widths. A label is never broken
+  /* The first action takes the row; the rest share the next at their own widths. A label is never broken
 it was squeezed to "Wat / ch / live". */
   .programmeAction { flex: 1 1 auto; min-width: max-content; justify-content: center; }
   .programmeActions > :first-child { flex-basis: 100%; }

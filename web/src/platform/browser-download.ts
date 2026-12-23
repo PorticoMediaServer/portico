@@ -3,7 +3,7 @@ import {createAttachmentDownloadPort} from '@core/attachment-download.ts';
 export type {BrowserDownloadPort, BrowserDownloadTarget} from '@core/attachment-download.ts';
 
 let keptByApp: (() => void) | undefined;
-/** The desktop app keeps downloads itself (downloads rule 3): once the server has the title ready,
+/** The desktop app keeps downloads itself: once the server has the title ready,
  * the app's own downloads are told instead of the browser saving the file. */
 export function installAppKeptDownloads(ready: () => void): () => void {
   keptByApp = ready;

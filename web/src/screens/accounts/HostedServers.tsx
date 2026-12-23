@@ -46,7 +46,7 @@ export function serversSignInReturnPath(search = location.search, hash = locatio
   return '/servers' + search + safeHash;
 }
 
-/** connect 1-31 at web.getportico.tv: the Portico Account's own servers, opened here. The
+/** At web.getportico.tv: the Portico Account's own servers, opened here. The
  * chosen server's sign-in, profile and PIN run in this page, and Home follows on this same
  * address. The browser is never sent to a server's address unless the person presses the one
  * fallback a state offers. */
@@ -195,7 +195,7 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
   const blocked = state.status === 'identity' || state.status === 'clock' || state.status === 'update';
   // The signed list says nothing about whether a server is up, so the list is never "all offline".
   const allOffline = false;
-  // Retry only the server being waited for, while this page is visible (H01/H11).
+  // Retry only the server being waited for, while this page is visible.
   useLayoutEffect(() => {
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
     const reconcile = () => {
@@ -242,7 +242,7 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
   }
   const checked = clock - state.checkedAt < 45000 ? t('services.directory.justNow') : servicesRelativeTime(defaultI18n, new Date(state.checkedAt).toISOString(), clock);
   // The exact claim this row showed and one operation id, captured when the dialog opens; a retry
-  // of this dialog sends both again, unchanged (D-3).
+  // of this dialog sends both again, unchanged.
   const startRemoval = (item: DirectoryItem) => {setRemoveFailure(undefined); setRemoving(Object.freeze({server: item}));};
   const remove = async (removal: Removal) => {
     const {server} = removal;
@@ -274,7 +274,7 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
 }
 
 /** Account notices use the Portico Account presenter; a server's own failure is worded as that
- * server's, never as the account's (H12). */
+ * server's, never as the account's. */
 function Notice({notice}: {notice: ReturnType<typeof directoryNotice>}) {
   if (!notice) return null;
   if (notice.source === 'account') return <HostedError error={notice.error instanceof DirectoryAccountUnavailable ? notice.error.cause ?? notice.error : notice.error} />;

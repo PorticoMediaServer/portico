@@ -94,7 +94,7 @@ function ServerReturnConfirm({ask}: {ask: ServerReturnAsk}) {
     onContinue={() => void proceed()} onCancel={() => goTo('/servers')} onNotYou={() => void services.signOut()} />;
 }
 
-/** The confirm itself (frame 5's way back): every name on it comes from the signed list or the account. */
+/** The confirm itself (the way back): every name on it comes from the signed list or the account. */
 export function ServerReturnCard({server, address, username, busy = false, error, onContinue, onCancel, onNotYou}: {
   server: string; address: string; username: string; busy?: boolean; error?: string; onContinue: () => void; onCancel: () => void; onNotYou: () => void;
 }) {

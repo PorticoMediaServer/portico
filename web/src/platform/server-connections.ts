@@ -179,7 +179,7 @@ export function observeBrowserNetworkChanges(
  };
 }
 let listening=false,active:RouteConnection|undefined,networkRevision=0;
-/** This page's connection policy (O-156). At web.getportico.tv every plain-HTTP route is
+/** This page's connection policy. At web.getportico.tv every plain-HTTP route is
  * mixed content: the shared race does not send Chromium's Local Network Access target, so no
  * private-literal exemption is claimed. A server's own page already chose its transport. */
 export function browserConnectionPolicy():ConnectionPolicy{

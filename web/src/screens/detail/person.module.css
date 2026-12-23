@@ -12,9 +12,9 @@
 
 .chips > button[data-variant='quick'] { height: 38px; }
 
-/* The kind sections are the shared rows (desktop-detail frame 7); the rows keep their own gutter and spacing. */
+/* The kind sections are the shared rows; the rows keep their own gutter and spacing. */
 .groups { padding-top: 26px; }
-/* H05: the hero text, toolbar, flat list and note sit in the shell gutter, the one the kit rows and hero use. */
+/* The hero text, toolbar, flat list and note sit in the shell gutter, the one the kit rows and hero use. */
 .credits { padding: 26px var(--shell-gutter) 0; }
 
 .group { min-width: 0; }

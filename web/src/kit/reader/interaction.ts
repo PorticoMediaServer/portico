@@ -1,7 +1,7 @@
 export type ReadDirection = 'ltr' | 'rtl' | 'vertical';
 export type ReadTurn = 'next' | 'previous';
 
-/** RD-9: the direction a comic is read in, its in-book choice or else its file's; any other book
+/** The direction a comic is read in, its in-book choice or else its file's; any other book
  * follows its file. Vertical stays vertical, never a left-to-right paged comic. */
 export function readingDirection(comic: boolean, chosen: 'file' | 'ltr' | 'rtl' | 'vertical', file: string | undefined): ReadDirection {
   return comic && chosen !== 'file' ? chosen : file === 'rtl' ? 'rtl' : 'ltr';
@@ -13,7 +13,7 @@ export function readKeyTurn(key: string, direction: ReadDirection, shift = false
   if (shift && key !== ' ') return undefined;
   if (key === 'ArrowLeft') return direction === 'rtl' ? 'next' : 'previous';
   if (key === 'ArrowRight') return direction === 'rtl' ? 'previous' : 'next';
-  // A vertical strip also turns with the up and down arrows (RD-9).
+  // A vertical strip also turns with the up and down arrows.
   if (direction === 'vertical' && key === 'ArrowDown') return 'next';
   if (direction === 'vertical' && key === 'ArrowUp') return 'previous';
   if (key === 'PageDown' || key === ' ' && !shift) return 'next';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {notificationDestination} from '../src/screens/account/notification-destination.ts';
 
-// OW-1: notice actions the server publishes were drawn disabled on web. Each now opens its page or runs in place.
+// Notice actions the server publishes were drawn disabled on web. Each now opens its page or runs in place.
 const libraries = [{id: 'lib-1'}];
 const nav = (view: string, extra: Record<string, string> = {}) => ({kind: 'navigate' as const, label: view, target: {view, ...extra}});
 const cmd = (command: string, args: Record<string, string>) => ({kind: 'command' as const, label: command, command, arguments: args});

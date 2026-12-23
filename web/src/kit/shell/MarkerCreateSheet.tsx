@@ -10,7 +10,7 @@ import styles from './segments.module.css';
 
 const tDefault = createI18n().t;
 
-/** owner-libraries frame 23a and Root §49: Add a marker opens the authored
+/** Add a marker opens the authored
  * editor as an empty required create draft. Both times start blank (blank is
  * not zero), there is no preselected type, and Save only enables a supported
  * type with 0 <= start < end <= the known duration. Nothing is written until

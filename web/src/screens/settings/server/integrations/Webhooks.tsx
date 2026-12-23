@@ -16,7 +16,7 @@ type Editor = Readonly<{source: SettingsWebhooksSource; hook?: Webhook}>;
 type Confirmation = Readonly<{source: SettingsWebhooksSource; hook: Webhook; kind: 'remove'|'rotate'}>;
 type SecretCard = Readonly<{source: SettingsWebhooksSource; issued: IssuedWebhook}>;
 type RowSheet = Readonly<{source: SettingsWebhooksSource; hook: Webhook}>;
-/** The row's own actions, as the phone's sheet lists them (frame 39a). */
+/** The row's own actions, as the phone's sheet lists them. */
 const rowActions: readonly {kind: 'edit'|'test'|'log'|'rotate'|'remove'; label: MessageId; icon: IconName; danger?: boolean}[] = [
   {kind: 'edit', label: 'web.selection.edit', icon: 'i-edit'},
   {kind: 'test', label: 'api.webhooks.sendTest', icon: 'i-send'},

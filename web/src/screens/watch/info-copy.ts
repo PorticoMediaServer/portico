@@ -64,7 +64,7 @@ export function playbackInfoCopy(i18n: I18n): PlaybackInfoCopy {
   };
 }
 
-/** The panel's whole projection: the server's VS-10 facts plus this renderer's own
+/** The panel's whole projection: the server's per-track facts plus this renderer's own
  * observations. Nothing is synthesized when the server sent no comparison. */
 export function watchPlaybackInfo(info: PlaybackInfo, observed: ObservedPlayback | undefined, i18n: I18n, title: string, deviceName?: string): PlaybackInfoProjection | undefined {
   if (!title) return undefined;

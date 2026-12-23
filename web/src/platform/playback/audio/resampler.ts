@@ -1,5 +1,5 @@
 /**
- * Output-only resampling (§9.6 rule 3): a track decodes at its own rate and is converted to the
+ * Output-only resampling: a track decodes at its own rate and is converted to the
  * output device's rate only when they differ, with a windowed-sinc (Kaiser, 32 zero crossings a
  * side) filter, not the linear interpolation a Web Audio source node would use. Streaming: blocks
  * in, blocks out; the total is exactly `floor(inputFrames × out / in)` so an album keeps its

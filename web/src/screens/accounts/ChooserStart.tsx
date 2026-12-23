@@ -40,7 +40,7 @@ export function keepHandoffInvitation(): void {
   else if (ticket !== null && /^[a-z2-7]{32,64}$/.test(ticket)) carryInvitation(ticket, address, Date.now(), 'ticket');
 }
 
-/** The drawn start (connect 26/31), for an account with no servers yet and for Set up: join with
+/** The drawn start, for an account with no servers yet and for Set up: join with
  * an invitation, set up a server, or use a server by its address. */
 export function ChooserStart({header, intent, onJoin, onLocal}: {header: React.ReactNode; intent?: 'setup'; onJoin: (code: string, address?: string) => void; onLocal: () => void}) {
   const [invitation, setInvitation] = useState(''), [invalid, setInvalid] = useState(false);

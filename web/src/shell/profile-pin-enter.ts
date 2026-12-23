@@ -7,7 +7,7 @@ export const profileContinueEnabled = (pinRequired: boolean | undefined, pin: st
 export const enterContinuesProfile = (event: {key: string; isComposing?: boolean}, pinRequired: boolean | undefined, pin: string, busy: boolean): boolean =>
   event.key === 'Enter' && !event.isComposing && profileContinueEnabled(pinRequired, pin, busy);
 
-/** What the profile dialog says about its last refusal (PR-3): a wrong PIN and a lockout under the PIN field, in the
+/** What the profile dialog says about its last refusal: a wrong PIN and a lockout under the PIN field, in the
  * picker's words; any other failure (a no-PIN profile's switch too) as the shared presenter's sentence, so the dialog is
  * never empty and never silent. A cancelled request says nothing. */
 export function profileDialogText(error: unknown, lockSeconds: number, i18n: I18n = defaultI18n): Readonly<{pin?: string; failure?: string}> {

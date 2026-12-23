@@ -125,7 +125,7 @@ function StopProtectingDialog(props: BackupSurfaceProps & Readonly<{open: boolea
 function PendingRestore(props: BackupSurfaceProps) {
   const state = useBackups(props), pending = state.backups?.pendingRestore;
   // What a restart would do is asked of the server, never taken from what this page saw when it staged the
-  // restore: another tab, another device or a reload staged nothing here (rule 64).
+  // restore: another tab, another device or a reload staged nothing here.
   const [asks, setAsks] = useState<Readonly<{playing: number; canRestart: boolean}>>();
   const [confirm, setConfirm] = useState(false), [error, setError] = useState<string>();
   const ask = async () => {const now = await props.source.restartAsks();if (props.isCurrent()) setAsks(now);return now;};

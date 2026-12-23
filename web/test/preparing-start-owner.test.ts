@@ -304,7 +304,7 @@ test('after exact read, the original stop claim refuses a successor installation
   } finally {web.dispose();successor.dispose();reg.dispose();owner.dispose();}
 });
 
-test('WEB002 web preparing observation forwards canonical flights, installed IDs and late cleanup', async () => {
+test('web preparing observation forwards canonical flights, installed IDs and late cleanup', async () => {
   const held = deferred<void>();let stopping = false;
   const owner = new WebPreparingStarts({isCurrent: () => true, stop: async () => {stopping = true;await held.promise;}});
   const changes: boolean[] = [], off = owner.subscribePending(() => changes.push(owner.pending())), reg = owner.attach();

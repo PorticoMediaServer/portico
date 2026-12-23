@@ -2,7 +2,7 @@ import {Artwork, type ArtworkSource} from '../../kit/artwork';
 import styles from './wash.module.css';
 
 /**
- * desktop-read 1b/2/2c: the library's own recent covers, blurred behind its header.
+ * The library's own recent covers, blurred behind its header.
  * The sources are the server's bounded cover URLs; this draws nothing when the
  * library has no artwork.
  */

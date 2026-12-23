@@ -4,7 +4,7 @@ import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-// RD-9: the in-book Reading direction menu is offered on every archive comic (CBZ and CBR) and
+// The in-book Reading direction menu is offered on every archive comic (CBZ and CBR) and
 // carries Vertical scroll, as desktop-read frame 9 draws it.
 const loader = registerHooks({load(url, context, next) {
   const module = (source: string) => ({format: 'module' as const, source, shortCircuit: true});

@@ -1,7 +1,7 @@
 import type {AudioStream, MediaVersion} from '@core/playback-v1/types.ts';
 import {formatVideoBytes, videoAudioFormatName, videoPictureName, videoTrackWords} from '@core/video-track-labels.ts';
 
-/** Supplied by the canonical VS-3e names and the current locale, never by a playback plan. */
+/** Supplied by the canonical version names and the current locale, never by a playback plan. */
 export type VersionChoiceFormatter = Readonly<{
   pictureName(version: MediaVersion): string | undefined;
   audioFormatName(track: AudioStream): string | undefined;

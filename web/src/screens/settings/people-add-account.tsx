@@ -14,7 +14,7 @@ const t = defaultI18n.t;
 
 export type AddAccount = (input: NewDirectMember, signal: AbortSignal) => Promise<CreatedDirectMember>;
 
-/** owner-people frames 6 and 25 (server-people "Add account", local-sign-in servers only): Username, Profile
+/** Add an account on a local sign-in server: Username, Profile
  * name, Password with the strength meter every password in Portico uses, and Libraries they can see (All
  * libraries, including ones added later; unticking lists them). Add account stays disabled until the username
  * is valid, the profile has a name and the password is strong enough. A taken username comes back as a plain
@@ -46,7 +46,7 @@ export function AddAccountDialog({open, onOpenChange, libraries, add, onAdded, r
   const phone = usePhone();
   const cancel = <Button size="small" variant={phone ? 'text' : 'glass'} className={phone ? styles.sheetCancel : undefined} disabled={busy} onClick={close}>{t('next.settings.cancel')}</Button>;
   const confirm = <Button size="small" variant="primary" className={phone ? styles.sheetConfirm : undefined} disabled={!ready} loading={busy} onClick={submit}>{t('web.people.addAccount')}</Button>;
-  // Phone (frame 25): Cancel at the sheet's top right in place of Done, and Add account alone at its foot.
+  // Phone: Cancel at the sheet's top right in place of Done, and Add account alone at its foot.
   return <Dialog open={open} onOpenChange={value => {if (!value) close();}} title={t('web.people.addAccountTitle')} description={t('next.settings.people.addAccountLede')}
     returnFocusRef={returnFocusRef} dismissOnBack={!busy} {...(phone ? {headerAction: cancel, showCloseButton: false, stackFooter: true} : {})}
     footer={phone ? confirm : <>{cancel}{confirm}</>}>
@@ -73,7 +73,7 @@ export function AddAccountDialog({open, onOpenChange, libraries, add, onAdded, r
 type LibraryProps = Readonly<{libraries: readonly {id: string; name: string}[]; all: boolean; chosen: readonly string[]; disabled: boolean;
   onAll: (all: boolean) => void; onChosen: (ids: readonly string[]) => void}>;
 
-/** Frame 6 (desktop): "All libraries, including ones added later", and unticking it lists the libraries. */
+/** "All libraries, including ones added later", and unticking it lists the libraries. */
 function LibraryChecks({libraries, all, chosen, disabled, onAll, onChosen}: LibraryProps) {
   return <fieldset disabled={disabled} className={styles.fieldset}>
     <legend>{t('web.people.visibleLibraries')}</legend>
@@ -91,7 +91,7 @@ function LibraryChecks({libraries, all, chosen, disabled, onAll, onChosen}: Libr
   </fieldset>;
 }
 
-/** The libraries control: frame 6's checkboxes on a desktop; on a phone frame 25's grouped row, "Libraries they can
+/** The libraries control: checkboxes on a desktop; on a phone a grouped row, "Libraries they can
  * see" with its value and a chevron, which opens the same choice in the sheet. */
 export function AddAccountLibraries({phone, onPick, ...props}: LibraryProps & Readonly<{phone: boolean; onPick: () => void}>) {
   if (!phone) return <LibraryChecks {...props} />;

@@ -1,4 +1,4 @@
-/* desktop-read 1b/2/2c draw the library's wash as three covers, blurred and faded out. */
+/* The library's wash is three covers, blurred and faded out. */
 .wash {
   position: absolute; inset: 0; overflow: hidden; contain: strict; pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, var(--color-shadow) 0, color-mix(in srgb, var(--color-shadow) 60%, transparent) 45%, transparent 100%);

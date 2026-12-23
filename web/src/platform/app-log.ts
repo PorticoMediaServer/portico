@@ -1,4 +1,4 @@
-/** Root §23: only these reviewed diagnostic codes may enter the explicit journal.
+/** Only these reviewed diagnostic codes may enter the explicit journal.
  * Never project exception text, identifiers, paths or arbitrary metadata here. */
 export const APP_LOG_CODES = Object.freeze([
   'audio_transition_unavailable', 'audio_edge_late', 'audio_processing_unavailable',

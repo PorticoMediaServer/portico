@@ -4,7 +4,7 @@ import {defaultI18n} from '@i18n';
 import type {MenuEntry} from '../../kit/overlays';
 
 const t = defaultI18n.t;
-/** The touch hold that opens a channel's menu (tablet-play 6), before the platform's own. */
+/** The touch hold that opens a channel's menu, before the platform's own. */
 export const CHANNEL_HOLD_MS = 500;
 const HOLD_SLOP_PX = 10;
 

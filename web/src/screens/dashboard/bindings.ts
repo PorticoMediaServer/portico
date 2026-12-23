@@ -41,9 +41,9 @@ export type DashboardBindings = Readonly<{
     controls?: (id: string, signal: AbortSignal) => Promise<SessionControls>;
     /** Live desktop load or the phone Health panel's canonical finite windows. */
     telemetry: (range: 'live' | '24h', signal?: AbortSignal) => Promise<TelemetryReading>;
-    /** The server's totals per day over a range (rules 84 to 87): Plays over time and the range's totals. */
+    /** The server's totals per day over a range: Plays over time and the range's totals. */
     statistics: (range: StatisticsRange, signal?: AbortSignal) => Promise<ServerStatistics>;
-    /** Top people, Top played and Busiest times, counted from Play history (rule 13). */
+    /** Top people, Top played and Busiest times, counted from Play history. */
     summary: (filters: DashboardSummaryFilters, signal?: AbortSignal) => Promise<PlaySummary>;
     /** Play history, for the owner and administrators: newest first, no sort and no count. */
     plays: (filters: DashboardFilters, cursor?: string, signal?: AbortSignal, fresh?: boolean) => Promise<ServerPlayPage>;
@@ -82,7 +82,7 @@ export function createDashboardBindings(options: DashboardBindingOptions): Dashb
   const assert = (owner = false) => {if (!current()) {close(); throw new DOMException('Dashboard authority changed', 'AbortError');} if (owner && options.role !== 'owner') throw new DOMException('Dashboard authority changed', 'AbortError');};
   const offAuthority = options.subscribeAuthority?.(() => {if (!current()) close();});
   /** A 401 ends this lifetime, and so does a 403, which the page is told about once so it draws the refusal
-   * (states frame 13c) instead of going blank. The management PIN (`profile_pin_manage`, PR-1) ends nothing:
+   * instead of going blank. The management PIN (`profile_pin_manage`) ends nothing:
    * the shell asks for it, and the refused read reports itself like any other. */
   const refused = (status: unknown, code: unknown) => {
     if (status !== 401 && status !== 403 || code === 'profile_pin_manage') return;
@@ -133,7 +133,7 @@ export function createDashboardBindings(options: DashboardBindingOptions): Dashb
     effects: {...options.effects,
       openHistory: () => {assert(true); options.effects.openHistory(context);},
       openHome: () => {assert(); options.effects.openHome();},
-      // The owner and administrators may stop a stream (console definition, rule 1).
+      // The owner and administrators may stop a stream.
       stop: async (id, message) => {assert(); await stopServerStream(api, id, message); assert(); options.queries?.moved([dependsOn.event('admin.sessions')]);},
       fixPermissions: async () => {await ownerRead(() => fixDataFolderPermissions(api, life.signal));},
     },

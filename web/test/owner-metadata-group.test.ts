@@ -6,7 +6,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {transformTsx} from './transform-tsx.mjs';
 
-// FX-M7: show, season, album, artist and book pages reach the metadata editor from their ⋯ menu's
+// Show, season, album, artist and book pages reach the metadata editor from their ⋯ menu's
 // Owner section, the way leaf titles already did. The real OwnerMetadataGroup runs; the overlay kit
 // is replaced by plain elements that record each row's onSelect so the test can press it.
 type Row = {label: string; icon?: string; onSelect?: () => void};

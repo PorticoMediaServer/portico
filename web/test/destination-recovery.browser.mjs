@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 /**
- * FX-156 / BLK-WEB-001 destination recovery regression source. The specimen mounts the real router,
+ * Destination recovery regression source. The specimen mounts the real router,
  * ShellRoot/Shell chrome and the real App LastResortBoundary with finite fixture data, and installs
  * faults through the actual route options with exact restoration. The caller supplies the browser.
  * Authored only — not executed.

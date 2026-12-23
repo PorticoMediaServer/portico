@@ -34,7 +34,7 @@ export function createShellSelection(context: ShellAssemblyContext, playback: Ho
   const environment = (): SelectionEnvironment => ({platform: window.innerWidth >= 1024 ? 'desktop-web' : 'mobile-web', isOwner: viewer.role === 'owner',
     canEditMetadata: document().rows.some(row => row.entries.some(entry => homeEntryCapabilities(entry, platform).editMetadata === true))});
   let retired = false;
-  // J-1: Edit metadata on one title opens that title's own editor, exactly as its detail page does. It depends on
+  // Edit metadata on one title opens that title's own editor, exactly as its detail page does. It depends on
   // the owner and on Home still being shown, never on the Home selection or document staying put.
   const entryPorts: EntryMetadataPorts = {queries: context.freshness.queries, artwork: context.artwork, api: context.api, serverId: viewer.serverId, viewerId: JSON.stringify([viewer.authority, viewer.accountId, viewer.profileId]),
     isCurrent: () => !retired && context.isCurrent() && router.state.location.pathname === '/', requestId: async () => crypto.randomUUID()};

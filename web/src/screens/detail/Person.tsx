@@ -37,7 +37,7 @@ export function PersonScreen({binding, personId}: PersonScreenProps) {
   const roles = person.roles.join(', ');
   const bornText = born ? (died ? t('web.person.lived', {born, died}) : t('web.person.born', {date: born})) : undefined;
   const roleChips = <div className={phone ? styles.phoneChips : styles.chips}>{(['all', 'cast', 'crew'] as const).map(role => <Chip key={role} variant={phone ? 'default' : 'quick'} selected={snapshot.role === role} onClick={() => runScreenCommand(binding.context, () => { binding.current(page); return binding.select(person.id, role); })}>{t(role === 'all' ? 'web.search.all' : role === 'cast' ? 'web.person.cast' : 'web.person.crew')}</Chip>)}</div>;
-  // The person on the title frame (desktop-detail f7; phone-detail d3): the circle of what they are known for, their roles as
+  // The person on the title frame: the circle of what they are known for, their roles as
   // the kicker, the facts, the biography with Read more and where it is from; the frame places them on every form.
   const facts = [...(bornText ? [{id: 'born', text: bornText, role: 'identity' as const}] : []), ...(person.birthPlace ? [{id: 'place', text: person.birthPlace, role: 'context' as const}] : []),
     ...(titles > 0 ? [{id: 'titles', text: t('web.person.titlesOnServer', {count: titles}), role: 'context' as const}] : [])];
@@ -107,7 +107,7 @@ function PersonCreditGrid({binding, page, kind, total, heading, phone, showHeadi
   </section>;
 }
 
-/** One kind section of the desktop page (desktop-detail frame 7): the shared row, paged from the
+/** One kind section of the desktop page: the shared row, paged from the
  * section's own server list as it scrolls. It shows a page more than has been reached, never the
  * whole list, so a long career stays a bounded row. */
 function PersonCreditRow({binding, page, kind, total, heading, lease}: PersonCreditsProps & {lease: CreditLease}) {
@@ -137,7 +137,7 @@ function CreditSlot({collection, index, square, render}: {collection: CreditLeas
   return credit ? render(credit) : <span className={styles.placeholder} data-square={square || undefined} />;
 }
 
-/** A credit's card with every role the person has on the title under it (browse rule 26). Albums,
+/** A credit's card with every role the person has on the title under it. Albums,
  * songs and audiobooks are square, as in every other row of titles; the rest are posters. */
 function CreditCard({binding, page, lease, credit, phone, titleMenu, current}: {binding: PersonBindings; page: PersonPage; lease: CreditLease; credit: PersonCredit; phone: boolean; titleMenu: ReturnType<typeof useTitleMenu>; current: () => boolean}) {
   const model = entryCard(credit.media, {t, locale: locale()}), roles = credit.roles.map((role, index) => creditRole(role, `role-${index}`));

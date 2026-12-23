@@ -75,7 +75,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   if (!visible) return null;
   const bounds = watchSeekBounds(snapshot), can = (kind: typeof p.controls[number]) => p.controls.includes(kind);
   const rows = chapters?.data?.status === 'available' ? chapters.data.chapters : [];
-  // MU-2: the whole book's chapters when known, else the playing part's own.
+  // The whole book's chapters when known, else the playing part's own.
   // Previous and Next move by chapter only when the book's list covers this part; else by part, as for a track.
   const book = snapshot.bookChapters?.phase === 'ready' ? snapshot.bookChapters : null;
   const active = book ? playingBookChapter(book) : rows.find(chapter => p.positionSeconds >= chapter.startSeconds && p.positionSeconds < chapter.endSeconds);
@@ -98,7 +98,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   const lo = chapterBar?.bounds?.start ?? bounds?.start ?? 0, hi = chapterBar?.bounds?.end ?? bounds?.end ?? Math.max(p.durationSeconds, 1);
   const at = Math.min(hi, Math.max(lo, p.positionSeconds));
   const show = (panel: 'speed' | 'sleep' | 'chapters' | 'play-on' | 'options') => () => onShowPanel?.(snapshot, panel);
-  // frame 8's book form (desktop-listen "book-player"): the kit's AudioPlayerFrame places every region; this view
+  // The book form of the audio player: the kit's AudioPlayerFrame places every region; this view
   // hands it the book's facts and the listening owner's commands.
   return <section className={`portico-cover ${styles.frame}`} data-cover={ambient ? 'audio' : undefined} aria-label={t('player.nowPlayingTitle', {title})} tabIndex={-1} data-watch-audiobook data-phone={phone || undefined}>
     <ArtworkGlow source={ambient} phone={phone}/>

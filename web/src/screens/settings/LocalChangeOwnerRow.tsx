@@ -29,7 +29,7 @@ type Admission = {
   ticket?: Ticket;
 };
 
-/** auth 24a/24h: the Sign-in row and its dialog. The row owns the opening; the
+/** The Sign-in row and its dialog. The row owns the opening; the
  * guarded source owns the read and the transfer. */
 export function LocalChangeOwnerRow({source, isCurrent, onError}: {
   source: LocalOwnerTransferSource;

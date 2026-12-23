@@ -9,10 +9,10 @@
 .collectionsNote { display: flex; align-items: center; gap: 10px; margin: 0; padding: 22px 0 22px; font-size: calc(var(--type-body-size) - 1px); color: var(--color-text-tertiary); }
 .collectionsNote svg { flex: none; color: var(--color-accent-strong); }
 .results[data-view='list'] { padding-top: 0; }
-/* J-4: desktop-browse puts the rail 18px in from the window edge, in the page's own gutter, and
+/* Desktop-browse puts the rail 18px in from the window edge, in the page's own gutter, and
    starts it just above the first poster row (the grid's 26px top gap less 18px). The old -46px
    assumed a 64px gutter and pushed 14px of the rail off-screen at 1024. */
-/* W2-A3: the rail is 28px wide and sits 18px in, so it needs 46px of gutter plus a clear gap. Below about
+/* The rail is 28px wide and sits 18px in, so it needs 46px of gutter plus a clear gap. Below about
    1200 the fluid gutter is narrower than that, so a grid that draws the rail keeps at least 56px on its
    right (10px clear of the last column); at 1440 and wider the page gutter is already wider. */
 .results:has(> .rail) { margin-right: calc(max(var(--shell-gutter), 56px) - var(--shell-gutter) - var(--grid-overflow, 0px)); }
@@ -47,7 +47,7 @@
 .listArt { display: block; flex: none; width: 36px; height: 54px; border-radius: 5px; overflow: hidden; }
 .resolution { padding: 2px 7px; border-radius: 6px; font-size: var(--type-card-subtitle-size); font-weight: var(--type-row-heading-weight); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 22%, transparent); }
 .listWatched { display: flex; justify-content: center; align-items: center; }
-/* desktop-listen 4 / music-plus 9: the music list's own #/Title/Artist/Album/Duration/Plays/Date added. */
+/* The music list's own #/Title/Artist/Album/Duration/Plays/Date added. */
 .results[data-music] .listHead, .results[data-music] .listRow { grid-template-columns: 44px minmax(0,1.8fr) minmax(0,1fr) minmax(0,1.2fr) 80px 64px 120px 72px; column-gap: 16px; padding: 0 12px 0 8px; }
 .results[data-music] .listHead { height: 42px; }
 .results[data-music] .listRow { height: 56px; }
@@ -61,7 +61,7 @@
 .results[data-music] .musicNumber { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-fixed-size-14px); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 .results[data-music] .listRow > :first-child { display: grid; place-items: center; font-size: var(--type-fixed-size-15px); font-weight: var(--type-fixed-weight-600); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 
-/* desktop-read 2c: a Reading list draws its own six columns; cells without a fact stay empty. */
+/* A Reading list draws its own six columns; cells without a fact stay empty. */
 .results[data-reading] .listHead, .results[data-reading] .listRow { grid-template-columns: minmax(0,1fr) 180px 150px 230px 70px 110px 92px; }
 .results[data-reading] .listHead > :not(:first-child), .results[data-reading] .listRow > span { text-align: left; }
 .results[data-reading] .listHead > .listNumber, .results[data-reading] .listRow > .listNumber { text-align: right; }

@@ -50,7 +50,7 @@ test('a result with no menu host draws no ⋯, and a person or channel never has
   assert.deepEqual(moreLabels(render(channel, opener)), []);
 });
 
-// Library Browse / Discover (FX-S3): the card's ⋯ is the shared menu's opener, for every card.
+// Library Browse / Discover: the card's ⋯ is the shared menu's opener, for every card.
 const {useLibraryCardMenu} = await import('../src/screens/browse/use-card-menu.tsx');
 const {BrowseEntryCard} = await import('../src/screens/browse/EntryCard.tsx');
 const {TitleRow} = await import('../src/screens/detail/Detail.tsx');

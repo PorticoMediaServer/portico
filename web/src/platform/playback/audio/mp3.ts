@@ -3,7 +3,7 @@ import {ascii, Cursor, DemuxError, type ByteReader, type Demuxer, type Packet, t
 /**
  * MPEG audio (Layer III, and Layer II) in a raw `.mp3`. The first frame is dropped when it is a
  * Xing/Info or VBRI header, as FFmpeg does: it carries no audio, and the plan's `trim` counts raw
- * frames without it (§18.1, the fixtures' `rawFrames`).
+ * frames without it (the fixtures' `rawFrames`).
  */
 const BITRATES: Record<string, readonly number[]> = {
   // [version][layer] → kbit/s by index (index 0 = free, 15 = bad).

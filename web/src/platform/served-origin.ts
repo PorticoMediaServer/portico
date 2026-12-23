@@ -19,7 +19,7 @@ export function forgetDestination(served: string | undefined): Readonly<{to: 'si
   return served ? {to: 'sign-in', origin: served} : {to: 'servers'};
 }
 
-/** server-identity.html frame 6: a saved server whose own page this is shows no identity page,
+/** A saved server whose own page this is shows no identity page,
  * because the page came from the server at this address and a check here proves nothing. Its
  * stale saved sign-in is dropped and sign-in opens for the server now here. */
 export function savedServerIsThisPage(savedOrigin: string, served: string | undefined): boolean {

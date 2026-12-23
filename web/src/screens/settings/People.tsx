@@ -83,7 +83,7 @@ export type PeopleBindings = Readonly<{
   /** Another person's profiles for the Profiles tab's Manage. */
   memberProfiles?: PeopleMemberProfilesApi;
   streamLimits?: PeopleStreamLimits; invitations?: SettingsInvitations; invite?: (opener: HTMLElement) => void; signIn?: 'local' | 'portico'; openHome: () => void; reportError: (error: unknown) => void;
-  /** owner-people 6/25: the owner of a local-sign-in server adds an account here; absent elsewhere (Portico Account members join by invitation). */
+  /** The owner of a local-sign-in server adds an account here; absent elsewhere (Portico Account members join by invitation). */
   addAccount?: AddAccount;
 }>;
 
@@ -151,7 +151,7 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
   };
   const live = useSyncExternalStore(bindings.authority.subscribe, bindings.authority.isCurrent, () => false);
   const [denied, setDenied] = useState(false);
-  // Frame 24c: arriving from the move in progress lands on the Waiting list.
+  // Arriving from the move in progress lands on the Waiting list.
   const [query, setQuery] = useState<TableQuery>(() => initialStatus ? {...initialQuery, filters: {...initialQuery.filters, status: initialStatus}} : initialQuery);
   const [page, setPage] = useState<SettingsPeoplePage>(), [error, setError] = useState<unknown>();
   // The move read settles after the first render; apply its filter once, and never
@@ -360,7 +360,7 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
     const access = command.action === 'access' ? bulkAccessWithLibraries(bulk, bulkLibraryChoice, bulkLibraryIds) : undefined;
     void run(async () => {await client.bulk(command.rows, command.action, access); setCommand(undefined); setBulk(undefined); setSelected(new Set()); if (command.action === 'remove' && command.rows.some(row => row.accountId === personId)) {admitPerson();} else if (personId) {const next = await client.person(personId); setPerson(current => current?.accountId === next.accountId ? next : current);}});
   };
-  // owner-people 24a: on a phone People is two tabs, Accounts and Invitations (a person's devices are on their own
+  // On a phone People is two tabs, Accounts and Invitations (a person's devices are on their own
   // page, and the tabs carry no counts, as the spec says); wider screens keep the spec's stacked groups.
   const phone = usePhone();
   const [peopleTab, setPeopleTab] = useState<'accounts' | 'invitations'>('accounts');

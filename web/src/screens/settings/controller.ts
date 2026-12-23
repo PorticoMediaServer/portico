@@ -235,9 +235,9 @@ export class SettingsController {
     this.offDevice = options.device?.subscribe(() => this.publish({}));
     if (this.owner) {
       const deps: ServerFormDeps = {api: options.api, serverId: options.serverId, operationId: randomId};
-      // ST-7: the owner Quality page's away-limit row reads the Streaming document through its own form, quietly:
+      // The owner Quality page's away-limit row reads the Streaming document through its own form, quietly:
       // a refusal (a remembered owner past the management hour) leaves that row out, never asks for the
-      // PIN and never fails the page (FB-10 regression).
+      // PIN and never fails the page.
       this.awayLimit = documentForm(ownerAwayLimitForm(deps, options.api));
       // The rebuilt server's settings documents these pages' rows are stored in (General and Streaming
       // have their own adapters): notices, the title data switch, and Intros and credits (#3255).
@@ -374,7 +374,7 @@ export class SettingsController {
     // A form whose route the rebuilt server does not have yet leaves its rows out (they have no value) instead of
     // failing the section: its settings move page by page.
     const reads = [...formIds].map(id => ({id: `form/${id}`, load: async () => {const form = this.forms[id]!;await form.load();const error = form.error();if (error && !notOnThisServer(error)) throw error;}}));
-    // ST-7: optional, so a refused or failed read omits its one row and the section still loads.
+    // Optional, so a refused or failed read omits its one row and the section still loads.
     const awayLimit = this.awayLimit;
     if (awayLimit && [...settingsRowIndex.values()].some(location => location.section === section && settingsBinding(location.row.id)?.form === 'awayLimit' && this.eligible(location.row)))
       reads.push({id: 'form/awayLimit', load: () => awayLimit.load().catch(() => {})});

@@ -110,7 +110,7 @@ export type SettingsPageFrameProps = Readonly<{
 }>;
 /** Frame 4, one settings or owner page, or a form. At phone width its header is the compact bar ("‹ Settings · title ·
  * action"); from 600 the page title in the column beside the list, with the intro at most 720 wide. A page shown alone
- * (not beside the list) keeps Back above its title, the gutter and the page's column limit (tablets SC-8). */
+ * (not beside the list) keeps Back above its title, the gutter and the page's column limit. */
 export function SettingsPageFrame({title, back, action, status, actions, server, intro, tabs, header, children, state}: SettingsPageFrameProps) {
   const t = defaultI18n.t;
   return <div className={`${styles.frame} ${styles.page}`} data-pushed={header ? true : undefined}>

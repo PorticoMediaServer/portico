@@ -689,7 +689,7 @@ fn downloads_storage(store: Store<'_>, server_id: String, account_id: String, pr
     store.storage(&server_id, &account_id, &profile_id)
 }
 
-/// The other profiles' downloads, to confirm before removing them (downloads rule 27).
+/// The other profiles' downloads, to confirm before removing them.
 #[tauri::command]
 fn downloads_others(store: Store<'_>, server_id: String, account_id: String, profile_id: String) -> Result<downloads::Others, String> {
     store.others(&server_id, &account_id, &profile_id)
@@ -1170,7 +1170,7 @@ mod tests {
             "tauri://evil.example/",
             "tauri://user:pass@localhost/",
             "http://192.168.1.5:32400/",
-            // P1-1: remote `/v1/media/...?save=1` URLs must NEVER navigate the main webview.
+            // Remote `/v1/media/...?save=1` URLs must NEVER navigate the main webview.
             "http://192.168.1.5:32500/v1/media/g/source?save=1",
             "https://attacker.example/v1/media/x?save=1",
         ] {

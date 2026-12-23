@@ -176,7 +176,7 @@ export function createServerSigninPeopleSection(
     signIn: identity.signIn,
     openHome,
     reportError: reportActionError,
-    // owner-people 6/25: only the owner of a local-sign-in server adds accounts here (the server refuses anyone else).
+    // Only the owner of a local-sign-in server adds accounts here (the server refuses anyone else).
     ...(role === 'owner' && identity.signIn === 'local' ? {addAccount: (input: NewDirectMember, signal: AbortSignal) => {assert(); return createDirectMember(api, input, signal);}} : {}),
     authority: {
       scope: {serverId: viewer.serverId, authority: viewer.authority as 'local' | 'hosted', accountId: viewer.accountId, profileId: viewer.profileId, sessionFamilyId: session.sessionFamilyId},

@@ -9,7 +9,7 @@ import motion from './prompt-motion.module.css';
 import {promptScope, promptSnapStyle, usePromptMotion, usePromptPresence, usePromptReducedMotion} from './prompt-motion';
 import {WatchPromptRetirement, useWatchPromptControls} from './prompt-focus';
 
-/** desktop-player f2, phone-player r2 and tablet-play f1. No engine, skip clock or timer. */
+/** The skip button over the picture. No engine, skip clock or timer. */
 export function WatchSkipPrompt({binding, snapshot, expanded, controlsVisible, layout, style}: {
   binding: WatchPolicyBinding; snapshot: WebPlaybackRuntimeSnapshot; expanded: boolean; controlsVisible: boolean;
   layout: 'desktop' | 'tablet' | 'phone'; style?: CSSProperties;

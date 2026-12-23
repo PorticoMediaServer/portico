@@ -55,7 +55,7 @@ export function activityView(document: OwnerActivitySummary, _time: TimeEnvironm
       const conversion = stream.route === 'converted' ? {id: 'delivery', text: t(video ? 'web.nowPlaying.delivery.convertVideo' : 'web.nowPlaying.delivery.convertAudio'), role: 'status' as const} : undefined;
       return {id: stream.id, ...(stream.title ? {title: stream.title} : {}), username: stream.username, name, device: stream.deviceName,
         startedAt: stream.startedAt, initial: Array.from(name.trim())[0] ?? '', positionMs: stream.positionMs, durationMs: stream.durationMs, paused: stream.state === 'paused',
-        // A stream stuck buffering says so in amber in the converting note's place (desktop-activity.html 2c); the server lists it first.
+        // A stream stuck buffering says so in amber in the converting note's place; the server lists it first.
         ...(stream.problem ? {problem: {id: 'problem', text: t('next.dashboard.buffering'), role: 'status' as const}} : {}),
         conversion, onOpen: () => actions.onDashboard('streams')};
     }),

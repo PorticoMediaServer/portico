@@ -11,7 +11,7 @@ const t = defaultI18n.t;
 
 /** Remove library, said plainly: the owner types the library's own name before
  * the red button turns on (owner-libraries.html#7). It says what goes and what stays in the
- * same words as the phone's dialog (03-scanning rule 6). The files on disk are never touched
+ * same words as the phone's dialog. The files on disk are never touched
  * by this command. */
 export function RemoveLibrary({open, onOpenChange, libraryId, service, api, onRemoved, onError}: Readonly<{
   open: boolean; onOpenChange: (open: boolean) => void; libraryId: string; service: LibraryManagementService;

@@ -2,7 +2,7 @@ import type {Planar} from './decoder';
 import type {PcmSource} from './engine';
 
 /**
- * Speed changes that keep pitch (§9.6 rule 3: audiobooks 0.5–3.0): WSOLA time-scale modification.
+ * Speed changes that keep pitch (audiobooks 0.5–3.0): WSOLA time-scale modification.
  * 40 ms Hann frames overlap by half at the output; each frame's input is taken near its nominal
  * position (output position × rate), at the offset (±12 ms) that best continues the previous
  * frame's waveform, so speech and music keep their pitch without phasing. The output is exactly

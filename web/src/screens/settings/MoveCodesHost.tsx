@@ -115,7 +115,7 @@ export function MoveCodesHost({source, serverName, isCurrent, onError}: {
 		publishPort({expires, busy: held ?? '', make: accountId => {void makeFor(current, [accountId]);}});
 		return () => publishPort(undefined);
 	}, [current, list, held, publishPort, makeFor]);
-	// The row belongs to a move in progress: with no move, People opens on its own content (owner-people f1).
+	// The row belongs to a move in progress: with no move, People opens on its own content.
 	return <>
 		{(move || current) && <div className={styles.codesRow}>
 			<span>{t('accounts.move.sheetTitle')}

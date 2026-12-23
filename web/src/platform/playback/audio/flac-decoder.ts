@@ -4,7 +4,7 @@ import type {Packet, TrackConfig} from './types';
 /**
  * A FLAC frame decoder in JavaScript, for browsers whose WebCodecs has no working FLAC decoder
  * (Safari 27 fails every FLAC stream). Lossless and exact: the output is the stream's own samples,
- * so the §18.8 lossless fixtures match bit for bit. Handles CONSTANT, VERBATIM, FIXED and LPC
+ * so the lossless fixtures match bit for bit. Handles CONSTANT, VERBATIM, FIXED and LPC
  * subframes, wasted bits, Rice (4- and 5-bit parameter) residuals with escapes, and all stereo
  * decorrelations.
  */

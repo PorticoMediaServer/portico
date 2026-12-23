@@ -92,7 +92,7 @@ const offlineLifecycle = bindOfflineDownloadsLifecycle({
 });
 await offlineLifecycle.sync(initialViewer);
 
-// Downloads are kept in the app and play with no server (downloads rule 3).
+// Downloads are kept in the app and play with no server.
 installSavedDownloadsBinder(desktopDownloads(invoke, {
   onViewerBound: scope => { void offlineLifecycle.sync(scope); },
   openBook: async itemId => {

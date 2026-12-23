@@ -9,7 +9,7 @@ import styles from './libraries.module.css';
 const t = defaultI18n.t;
 
 /**
- * A library's missing titles, its trash (03-scanning rules 59 to 62): the library's own rule for emptying it, each
+ * A library's missing titles, its trash: the library's own rule for emptying it, each
  * missing title with when it went missing and when it will be removed, and Empty trash once the count is typed.
  */
 export function LibraryTrash({libraryId, api, isCurrent, label}: Readonly<{
@@ -81,7 +81,7 @@ const RULES: readonly Readonly<{value: TrashRule['mode']; label: MessageId}>[] =
   {value: 'days', label: 'next.ownerLibraries.missingRuleDays'}, {value: 'scan', label: 'next.ownerLibraries.missingRuleScan'}, {value: 'manual', label: 'next.ownerLibraries.missingRuleManual'},
 ];
 
-/** The library's own rule for emptying its trash (rule 60): the control of the settings row beside Missing titles. */
+/** The library's own rule for emptying its trash: the control of the settings row beside Missing titles. */
 export function LibraryTrashRule({libraryId, api, isCurrent, label}: Readonly<{libraryId: string; api: ServerRequester; isCurrent: () => boolean; label: string}>) {
   const [trash, setTrash] = useState<Trash>(), [days, setDays] = useState(''), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   const lifetime = useRef<AbortController | undefined>(undefined);

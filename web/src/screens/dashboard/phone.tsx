@@ -57,7 +57,7 @@ function updatedAge(at: number): string {
 /** The drawn phone Viewing statistics: four real figures over the two bar lists, with Play history as its own page. */
 export function PhoneStatistics({bindings: b}: {bindings: DashboardBindings}) {
   const [range, setRange] = useState<StatisticsRange>('30d');
-  // The totals per day give the figures (rule 86); Most played and Most active come from Play history (rule 13).
+  // The totals per day give the figures; Most played and Most active come from Play history.
   const statistics = useStatistics(b, range), summary = useSummary(b, range), value = statistics.value?.totals;
   const number = (amount: number) => defaultI18n.number(amount);
   const bars = (items: readonly {name: string; plays: number}[], people: boolean) => {

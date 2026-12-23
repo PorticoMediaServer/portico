@@ -1,7 +1,7 @@
 import type {ByteReader} from './types';
 
 /**
- * The compressed-bytes cache and the Range reader over it (§9.6 rule 1): files are fetched in
+ * The compressed-bytes cache and the Range reader over it: files are fetched in
  * aligned blocks with `Range`, kept in one bounded LRU shared by every track (so a track played
  * again, or the next track fetched ahead, costs no second download), and evicted least recently
  * used first. Memory is bounded by the byte budget, never by library or queue size.
@@ -49,7 +49,7 @@ export type RangeFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /**
  * Reads one file by `Range`. `limit` caps the bytes this reader may ask for in total (a prepared,
- * private presentation serves at most `prefetchBytes`, §18.1); reads past it wait until
+ * private presentation serves at most `prefetchBytes`); reads past it wait until
  * `unlock()` (at commit) or fail when the reader is closed.
  */
 export class RangeReader implements ByteReader {

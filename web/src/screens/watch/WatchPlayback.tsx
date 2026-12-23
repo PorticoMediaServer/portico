@@ -242,7 +242,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const cast = castOwner && castOwner.runtime === runtime && castOwner.context === context ? castOwner.value : undefined;
   const remoteState = useSyncExternalStore<PlayOnSnapshot | undefined>(cast?.controller.subscribe ?? noSubscription, cast?.controller.getSnapshot ?? noSnapshot, noSnapshot);
   // AirPlay also lifts only the video; page-drawn captions keep the picture on the page.
-  // AU-1: Play on is offered only when it can do something (desktop-player.html: "With neither, the button isn't shown"):
+  // Play on is offered only when it can do something (desktop-player.html: "With neither, the button isn't shown"):
   // this browser's Cast or AirPlay, or a Portico television the server lists for a queue run. Without a transport, the
   // server's list is read once for the run, so the button never waits on the panel it opens.
   const queueRun = snapshot?.fence?.kind === 'queue', transport = remoteState?.cast.available === true || remoteState?.airPlayAvailable === true;
@@ -279,7 +279,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const presentations = useMemo(() => snapshot && binding ? cache.update(snapshot, playbackPresentation(snapshot, binding.environment, binding.artwork, binding.skips)).map(value =>
     snapshot.fence && fenceKey(value.fence) === fenceKey(snapshot.fence) ? {...value, controls: [...new Set([...value.controls,
       ...(castAvailable ? ['play-on' as const] : []), ...listeningControls,...(dockPanels?.panels ?? [])])]} : value) : noPresentations, [snapshot, binding, cache, castAvailable, dockPanels,listeningControls]);
-  // A video start opens the full player at once (J-17); only music, audiobooks and channels start in the dock.
+  // A video start opens the full player at once; only music, audiobooks and channels start in the dock.
   const playerStart = snapshot?.starting && startsInPlayer(snapshot.starting.display) ? snapshot.starting : undefined;
   const starting = useMemo(() => snapshot?.starting && binding && !startsInPlayer(snapshot.starting.display) ? startingDock(snapshot.starting, binding.environment, binding.artwork) : undefined, [snapshot?.starting, binding]);
   const dockBinding: DockBinding | undefined = useMemo(() => runtime && binding ? {
@@ -437,7 +437,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
     policyAction: runtime.policyAction.bind(runtime), replay: runtime.replay.bind(runtime), stop: runtime.stop.bind(runtime),
     reportError: binding.reportError} : undefined, [runtime, binding]);
   const layout = width < 1024 ? 'phone' : globalThis.matchMedia?.('(pointer: coarse)').matches ? 'tablet' : 'desktop';
-  // f6e hides the player's own chrome only while this exact dialog is really admitted.
+  // Still watching? hides the player's own chrome only while this exact dialog is really admitted.
   const stillWatching = policy && snapshot ? watchStillWatching(policy, snapshot) : null;
   const drawnSurfaces: WatchSurfaces = useMemo(() => ({...surfaces, available: [...new Set([...(surfaces?.available ?? []), ...(castAvailable ? ['play-on' as const] : [])])], render: surfaces?.render ?? (() => null),
     more: [...(surfaces?.more ?? []), ...(canReport && feedbackTarget ? [{id: 'report-problem', label: defaultI18n.t('web.player.error.report'),

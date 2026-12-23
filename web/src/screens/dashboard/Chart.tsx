@@ -23,7 +23,7 @@ export function Chart({title, series, format, formatAverage = format, step = fal
   const starts = interval.buckets.map(b => Date.parse(b.start));
   const from = Date.parse(interval.from), lastStart = starts.at(-1), until = interval.period !== 'live' && lastStart !== undefined && lastStart > from ? lastStart : Date.parse(interval.until);
   const expected = interval.period === 'live' ? undefined : starts;
-  // Stacked (Play history, the mock-up's areaChart): each series is drawn on the ones before it; the tip and legend keep each own value.
+  // Stacked (Play history): each series is drawn on the ones before it; the tip and legend keep each own value.
   const layers = stacked ? series.map((s, si) => s.points.map((p, i) => ({t: p.t, v: series.slice(0, si + 1).reduce((sum, below) => sum + (below.points[i]?.v ?? 0), 0)}))) : [];
   const actualMax = Math.max(0, ...(stacked ? layers.flat() : series.flatMap(s => s.points)).map(p => p.v));
   const scale = loadScale(kind, actualMax), max = compact ? kind === 'memory' ? Math.max(60, actualMax * 1.15) : kind === 'conversions' ? Math.max(3.2, actualMax) : Math.max(1, actualMax * (kind === 'bandwidth' ? 1.12 : 1.15)) : scale.top;

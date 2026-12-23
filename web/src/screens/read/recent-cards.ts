@@ -17,7 +17,7 @@ export type RecentReadingItem = Readonly<{
 }>;
 
 /**
- * phone-read 1: the Recently added shelf uses the same bounded cover
+ * The Recently added shelf uses the same bounded cover
  * presentation as the library grid, at the handheld scale.
  */
 export function recentCards(

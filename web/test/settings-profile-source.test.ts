@@ -48,5 +48,5 @@ test('unreadable quiet profile keeps confirmed document and returns the original
 });
 
 
-// PR-1: a remembered main profile past its management hour is refused with profile_pin_manage before anything changes.
+// A remembered main profile past its management hour is refused with profile_pin_manage before anything changes.
 // The list stays and the page doesn't fail (no snapshot error); the shell's manage gate asks for the PIN.

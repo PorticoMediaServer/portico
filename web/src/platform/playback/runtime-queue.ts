@@ -80,7 +80,7 @@ export type QueueRuntimeHost = Readonly<{
 export function createStartDeadline(host: Pick<QueueRuntimeHost, 'setTimer' | 'clearTimer'>, held?: () => boolean) {
   const controller = new AbortController();
   let timer: unknown, cleared = false;
-  // J-27: a refused start already drawn as its own card (a held failure) keeps its first reason: the
+  // A refused start already drawn as its own card (a held failure) keeps its first reason: the
   // deadline waits while it shows, and a Try again from it gets a fresh START_DEADLINE_MS.
   const arm = (ms: number) => {timer = host.setTimer(fire, ms);};
   const fire = () => {
@@ -92,7 +92,7 @@ export function createStartDeadline(host: Pick<QueueRuntimeHost, 'setTimer' | 'c
   let waiting = false;
   arm(START_DEADLINE_MS);
   return {signal: controller.signal, expired: () => controller.signal.aborted, clear: () => {cleared = true; host.clearTimer(timer);},
-    /** J-27: a start never ends silently. An awaited request that ignores the abort (a hung fetch, seen in
+    /** A start never ends silently. An awaited request that ignores the abort (a hung fetch, seen in
      * WebKit) still settles at the deadline, so the timeout is reported instead of waiting forever. */
     race: <T>(work: Promise<T>): Promise<T> => {
       if (controller.signal.aborted) {work.catch(() => {}); return Promise.reject(startDeadlineError());}
@@ -325,7 +325,7 @@ export async function playQueueSegments(host: QueueRuntimeHost, segments: readon
       }
       cancel();
       if (admissionFailed) problem('playback_start_failed');
-      // J-27: a start that reaches its deadline before it can play is drawn as its compact card,
+      // A start that reaches its deadline before it can play is drawn as its compact card,
       // in the player, with Try again; never a bare toast after the player has closed.
       if (deadline.expired() && !context.signal.aborted && !stopped.signal.aborted) {timedOut = true; problem('playback_start_timeout');}
       throw error;
@@ -480,7 +480,7 @@ export function selectSource(host: QueueRuntimeHost, stack: Stack, playback: Pla
     stack.options = options;
     host.sync();
   };
-  // PB-5: a failed read is tried once more after a moment; if that fails too, the player says so
+  // A failed read is tried once more after a moment; if that fails too, the player says so
   // with Try again (`retryMetadata`) instead of silently going without its panels.
   const attempt = (retried: boolean): void => {
     void read().then(() => { if (current() && host.runtimeProblem() === 'playback_metadata_failed') { host.setRuntimeProblem(undefined); host.sync(); } }, () => {

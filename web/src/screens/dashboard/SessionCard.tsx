@@ -23,7 +23,7 @@ export function SessionCard({session: s, bindings: b, refresh, layout = 'desktop
   const act = async (action: () => Promise<void>, depart = false) => {if (!b.isCurrent() || busy) return; setBusy(true); try {await action(); if (b.isCurrent()) {setStop(false); refresh(depart ? s.id : undefined);}} catch (error) {if (b.isCurrent()) b.effects.reportError(error);} finally {if (b.isCurrent()) setBusy(false);}};
   const state = s.state === 'playing' ? t('next.dashboard.playing') : s.state === 'paused' ? t('next.dashboard.paused') : s.state === 'buffering' ? t('next.dashboard.buffering') : s.state === 'preparing' ? t('next.dashboard.preparing') : undefined;
   const title = sessionTitle(s);
-  // The owner and administrators may stop any stream (console definition, rule 1). An administrator held to some
+  // The owner and administrators may stop any stream. An administrator held to some
   // libraries is sent a stream outside them untitled: its Stop names the person and the device, never the title.
   const canStop = b.role === 'owner' || b.role === 'admin';
   const runtime = s.durationMs ? fmtDur(s.durationMs / 3_600_000) : undefined;

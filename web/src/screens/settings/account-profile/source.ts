@@ -121,7 +121,7 @@ export class ProfileSettingsSource {
       const selectedId = refreshed.profiles.some(profile => profile.id === this.snapshot.selectedId) ? this.snapshot.selectedId : this.scope.profileId;
       this.publish({loading: false, busy: false, inUseId: this.scope.profileId, document: refreshed, selectedId, avatars: this.snapshot.avatars});
     } catch (error) {
-      // PR-1: refused before anything changed, so the list stays and the page doesn't fail; the shell asks for the PIN.
+      // Refused before anything changed, so the list stays and the page doesn't fail; the shell asks for the PIN.
       if (managementPinRefused(error)) {if (this.current()) this.publish({...this.snapshot, busy: false, error: undefined}); throw error;}
       // A failed write/readback must not leave old revisions available for retry.
       this.publish({loading: false, busy: false, inUseId: this.scope.profileId, error});

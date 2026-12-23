@@ -6,7 +6,7 @@ import {openOgg} from './ogg';
 import {openPcm} from './pcm';
 import {DemuxError, type ByteReader, type Demuxer} from './types';
 
-/** The plan's `container` (§18.1) → its demuxer. */
+/** The plan's `container` → its demuxer. */
 export const demuxers: Readonly<Record<string, (reader: ByteReader) => Promise<Demuxer>>> = {
   mp3: openMp3, adts: openAdts, aac: openAdts, flac: openFlac, ogg: openOgg, opus: openOgg, mp4: openMp4, m4a: openMp4, mov: openMp4, wav: openPcm, aiff: openPcm,
 };

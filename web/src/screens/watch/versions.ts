@@ -9,7 +9,7 @@ export type WatchVersionSelection = Readonly<{
   failedVersionId?: string;
   isCurrent: () => boolean;
 }>;
-/** Canonical §21/23 VS-3e text: edition heading leaves picture/audio/size in detail;
+/** A version's text: edition heading leaves picture/audio/size in detail;
  * picture heading leaves only audio/size. Audio describes this version's file default
  * (first marked default, otherwise first actual Audio[] track in stream order), never
  * global preferred audio or a viewer plan. No generic version label, language prefix or tags. */

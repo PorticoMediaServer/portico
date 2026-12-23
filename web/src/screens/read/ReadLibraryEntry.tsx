@@ -60,10 +60,10 @@ function resumeRows(resources: Resources, items: readonly ReadingContinueItem[])
     const location = resumeLocation(row);
     return {id: row.item.id, card: {
       artwork: resources.artwork.foreground(row.item.coverUrl, 380, 2 / 3),
-      /** desktop-read 1b: an issue keeps its own 3:4 cover, a book keeps the drawn spine. */
+      /** An issue keeps its own 3:4 cover, a book keeps the drawn spine. */
       kind: row.item.publicationType?.value === 'magazine' ? 'magazine' as const : row.item.publicationType?.value === 'newspaper' ? 'newspaper' as const : 'book' as const,
       model: {title: row.item.title, caption: authorFacts(row.item.author), progress: row.progress.location.progression},
-      /** desktop-read 1b: where you are — 1-based page for fixed-page books, human chapter title for EPUBs. */
+      /** Where you are — 1-based page for fixed-page books, human chapter title for EPUBs. */
       ...(location ? {location} : {}),
       fallback: generated(row.item), disabled: !row.item.inventoryAvailable, visible: true, playLabel: t('next.reader.read'),
       onNavigate: () => {if (resources.bindings.authority.isCurrent()) void router.navigate({to: '/item/$itemId', params: {itemId: row.item.id}}).catch(resources.reportError);},
@@ -83,7 +83,7 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
   const [shortReads, setShortReads] = useState<readonly ReadingShortRead[]>([]);
   const [series, setSeries] = useState<NonNullable<ReadingDiscover['rows'][number]['series']>>([]);
   const [previewMarks, setPreviewMarks] = useState<ReadonlyMap<string, Readonly<{itemId: string; read: boolean; revision: number}>>>(new Map());
-  /** Each Discover row's own continuation (WEB-053): the open request's life, the
+  /** Each Discover row's own continuation: the open request's life, the
    *  server's next cursor per row and the rows already asking for their next page. */
   const discovery = useRef<{life: AbortController; cursors: Map<ReadingDiscoverRowKey, string>; loading: Set<ReadingDiscoverRowKey>}>(undefined);
   useLayoutEffect(() => {
@@ -95,9 +95,9 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
     // The grid mounts only on Books (or when Discover has no rows); re-measure and observe it then.
   }, [failed, reading.status, view, selecting, recent]);
   useEffect(() => {resources.resume.collection.ensureRange(0, 11);}, [resources]);
-  /** phone-read 1: the server's own recently-added row. An empty row draws nothing; a failed
+  /** The server's own recently-added row. An empty row draws nothing; a failed
    *  request is reported through the screen's error channel rather than pretending the library
-   *  has no recently-added values (Root §3), and the Reading list stays reachable. */
+   *  has no recently-added values, and the Reading list stays reachable. */
   useEffect(() => {
     const operation = new AbortController();
     const cursors = new Map<ReadingDiscoverRowKey, string>();
@@ -146,12 +146,12 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
   const cardWidth = width < 600 ? 108 : 190;
   /** The viewer's own calendar day, so an archive edition dated today reads as today's paper. */
   const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  /** The same rows at phone width take the handheld scale and gutters (phone-read 1). */
+  /** The same rows at phone width take the handheld scale and gutters. */
   const platform = width < 600 ? 'phone-web' as const : 'desktop' as const;
   if (state.status === 'error') return <StateView variant="page" title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')}
     primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: onRetry}}/>;
   const resume = reading.status === 'error' ? [] : resources.resume.collection.residentItems();
-  // J-29: an empty Discover tab takes the page's standard gutter, as the rows and grids around it do.
+  // An empty Discover tab takes the page's standard gutter, as the rows and grids around it do.
   if (state.total === 0 && resume.length === 0) return <div className={styles.emptyLibrary}><StateView title={t('library.emptyLibrary')} body={t('library.emptyLibraryBody')}/></div>;
   const rows: readonly ReadDiscoveryRow[] = [
     ...(resume.length > 0 ? [{id: 'continue', kind: 'resume' as const, heading: t('next.cards.read'), items: resumeRows(resources, resume)}] : []),
@@ -178,7 +178,7 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
       subtitle: series.some(summary => summary.preview.length === summary.count && summary.preview.every(item => previewMarks.has(item.id))) ? t('next.reader.oneMarkPerBook') : undefined,
       items: series.map(summary => ({id: summary.id, card: {
       model: {title: summary.name, caption: [
-        /** desktop-read 1b/4c: the real number of titles, then the real read tally. */
+        /** The real number of titles, then the real read tally. */
         {id: 'count', text: comic ? t('next.reader.volumeCount', {count: summary.count}) : t('lib.count', {count: summary.count, pivot: 'books'}), role: 'context' as const},
         {id: 'read', text: t('next.reader.seriesReadCount', {read: defaultI18n.number(summary.readCount), count: defaultI18n.number(summary.count)}), role: 'identity' as const},
       ]},
@@ -200,14 +200,14 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
       }})),
     }] : []),
   ];
-  /** Root §3: Discover draws the server's rows; Books draws the bounded Reading list. When no
+  /** Discover draws the server's rows; Books draws the bounded Reading list. When no
    *  authorized row exists once Discover settles, the list stays reachable. */
   const discoverPending = view === 'discover' && recent === undefined;
   const showGrid = view === 'books' || !discoverPending && rows.length === 0 && !newspaper;
   return <div className={styles.library}>
     <ReadDiscovery focusScope={resources} rows={view === 'books' ? [] : rows} platform={platform} reducedMotion={reducedMotion}
       newspaper={view !== 'books' && newspaper ? <Row heading={t('library.tab.newspapers')} subtitle={t('next.reader.yourArchive')} platform={platform}>
-        {/* desktop-read 1b/phone-read 1b: the approved collection banner, drawn from the archive's
+        {/* The approved collection banner, drawn from the archive's
             own latest issue: its front page, its date and the archive's issue count. The drawn
             edition strip and prose are not published, so neither is invented. */}
         <CollectionBanner kindLabel={newspaper.latest.issueDate === today || newspaper.latest.issueDate === today.slice(0, 7) ? t('next.reader.todaysPaper') : t('next.reader.onThisDay')}
@@ -242,7 +242,7 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
 /** Primary Library registration supplies its drawn header/navigation. This
  * component supplies real bounded Read rows, not an audiobook projection.
  * `view` is the selected library tab: Discover draws the server's rows, Books
- * draws the bounded Reading list (Root §3). */
+ * draws the bounded Reading list. */
 export function ReadLibraryEntry({captured: provided, libraryId, header, onMore, view = 'discover'}: {captured?: Captured; libraryId: string; header: ReactNode; onMore?: (item: ReadingLibraryItem, anchor: HTMLButtonElement) => void; view?: 'discover' | 'books'}) {
   const original = useProtectedWebScreenContext(), captured = provided ?? original;
   return captured ? <BoundReadLibrary key={libraryId} captured={captured} libraryId={libraryId} header={header} onMore={onMore} view={view}/> : null;
@@ -267,7 +267,7 @@ function BoundReadLibrary({captured, libraryId, header, onMore, view}: {captured
     setResources({books, resume, bindings, artwork: captured.context.artwork, reportError: error => {if (bindings.authority.isCurrent()) errorSink.current(error);}});
     return () => {off();books.dispose();resume.dispose(); void bindings.dispose().catch(() => {});};
   }, [captured.context, libraryId, library?.kind, isReading, retry]);
-  // Justin: members keep Select; only metadata editing is the owner's (phone-read 2, desktop-read 2b).
+  // Members keep Select; only metadata editing is the owner's.
   const authority = readingSelectionAuthority(context.identity?.viewer), canSelect = authority.select, canEdit = authority.edit;
   const editorContext = useMemo(() => (forwardIdentity(context, {isCurrent: () => context.isCurrent() && !!editor && resources !== undefined && resources.bindings.authority.isCurrent()
     && editor.item.libraryId === libraryId && resources.books.collection.residentItems().includes(editor.item)})), [context, editor, resources, libraryId]);

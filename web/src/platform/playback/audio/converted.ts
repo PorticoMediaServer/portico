@@ -5,7 +5,7 @@ import {TrackStream, type TrackPlan} from './track';
 import type {ByteReader} from './types';
 
 /**
- * A converted presentation (spec §18.1 `mode: "converted"`): FLAC or Ogg Opus that the server
+ * A converted presentation (`mode: "converted"`): FLAC or Ogg Opus that the server
  * encodes from the trimmed PCM, streamed without Range. `?fromFrame=N` starts at output frame N,
  * and each stream says its own trim (`X-Audio-Trim-Start`/`-End`; Opus's is its pre-skip).
  *

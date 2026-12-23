@@ -65,7 +65,7 @@ export function BrowseEntryCard({entry, actions, artwork, env, width, family, mi
     ambient={backdrops ? artwork.ambient(entry.backdropUrl, {group, order}) : undefined}
     covers={(entry.artworkPaths ?? []).slice(0, 4).flatMap((path, index) => {const cover = artwork.foreground(path, 90 * dpr, 2 / 3, {group, order: order * 4 + index});return cover ? [cover] : [];})}/>;
   if (entry.kind === 'artist' || shape === 'circle') return <CircleCard {...props} covers={(entry.artworkPaths?.length ? entry.artworkPaths : entry.posterUrl ? [entry.posterUrl] : []).slice(0, 4).flatMap(path => {const cover = artwork.foreground(path, width * dpr, 1, {group, order});return cover ? [cover] : [];})} initials={nameInitials(title)} variant={entry.kind === 'artist' ? 'artist' : 'person'}/>;
-  // desktop-read 2/2c: a Reading title is drawn as a book cover — 2:3, its own left spine, and
+  // A Reading title is drawn as a book cover — 2:3, its own left spine, and
   // the typographic generated cover when the file carries no artwork. It never takes a play
   // action: an ebook or comic has no playback, and opening it is the detail page's own action.
   // The finished check is this profile's own mark on this exact row, read from the parser's

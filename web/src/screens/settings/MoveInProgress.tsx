@@ -28,7 +28,7 @@ export function SignInMoveWatch({source, children}: {
   return <>{children(move ?? undefined)}</>;
 }
 
-/** Frame 24c: the one move in flight, with the server's own counts and the two
+/** The one move in flight, with the server's own counts and the two
  * real actions. It makes no codes, admits nobody and holds no credential. */
 export function MoveInProgress({move, source, isCurrent, onPeople, onError}: {
   move: AccountMove; source: SettingsOwnerSwitch; isCurrent: () => boolean; onPeople: () => void; onError: (error: unknown) => void;

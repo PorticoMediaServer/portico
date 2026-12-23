@@ -11,9 +11,9 @@ import {componentModule} from './helpers/component-harness.mjs';
 import {createRenderer, tree, one, all} from './helpers/interaction-harness.mjs';
 import {defaultI18n} from '@i18n';
 
-// PR-1: a remembered main profile past its management hour is refused with profile_pin_manage on every management
+// A remembered main profile past its management hour is refused with profile_pin_manage on every management
 // request. The shell asks for the open profile's PIN in its profile dialog; choosing that profile again with the PIN
-// opens management for the hour. PR-3: the same dialog says why a switch failed (wrong PIN, lockout, anything else).
+// opens management for the hour. The same dialog says why a switch failed (wrong PIN, lockout, anything else).
 
 const viewer = {serverId: 'server', authority: 'local' as const, accountId: 'account', profileId: 'main', role: 'owner'};
 const identity = (over: Partial<ShellIdentity> = {}): ShellIdentity => ({viewer, username: 'owner', profileName: 'Main', serverName: 'Server', primaryProfile: true,
@@ -72,7 +72,7 @@ test('while management is locked the owner activity is not mounted, so nothing r
   try {open.draw(); assert.equal(all(open.draw(), 'OwnerActivity').length, 1);} finally {open.h.dispose();}
 }));
 
-test('a failed switch to a profile with no PIN says why instead of an empty dialog (PR-3)', () => withWindow(async () => {
+test('a failed switch to a profile with no PIN says why instead of an empty dialog', () => withWindow(async () => {
   const {h, draw} = await mounted(identity(), async () => {throw new ApiError(409, 'profile_changed', 'changed', false);});
   try {
     let ui = draw(); ui = draw();
@@ -86,7 +86,7 @@ test('a failed switch to a profile with no PIN says why instead of an empty dial
   } finally {h.dispose();}
 }));
 
-test('a locked-out PIN shows the countdown and Continue waits for it (PR-3)', () => withWindow(async () => {
+test('a locked-out PIN shows the countdown and Continue waits for it', () => withWindow(async () => {
   const locked = Object.assign(new ApiError(429, 'profile_pin_locked', 'locked', false), {retryAfterSeconds: 30});
   const {h, draw} = await mounted(identity({viewer: {...viewer, profileId: 'kids'}, primaryProfile: false}), async () => {throw locked;}, createManageGate(), 30);
   try {

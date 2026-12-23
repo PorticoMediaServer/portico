@@ -3,7 +3,7 @@ import type {WebPlaybackRuntimeSnapshot, WebShellPlaybackRuntime} from '../../pl
 import corner from './skip-prompt.module.css';
 import styles from './undo-prompt.module.css';
 
-/** PB-5: the picture plays on, but its options and offers couldn't be read twice, so the audio,
+/** The picture plays on, but its options and offers couldn't be read twice, so the audio,
  * subtitle, quality and options panels can't be drawn. Said once, with Try again, in the player's
  * notice look (desktop-player .undo); nothing is drawn while the read is still being tried. */
 export function WatchMetadataPrompt({runtime, snapshot, expanded, controlsVisible, layout}: {

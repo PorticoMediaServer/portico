@@ -37,14 +37,13 @@ type ProfileSignInProps={
 
 /** Sign-in belongs to the account, not the selected editable profile. A Portico Account's password,
  * email and two-step are managed on its own Security page at web.getportico.tv, on every address. */
-/** (Earlier note:) Sign-in belongs to the account, not the selected editable profile.
- * A Portico Account server's Sign-in is managed at the Portico Account itself (H09, Claude's product
- * call, 28 Oct): the server's own session never holds a Hosted session on this origin, so the section
+/** Sign-in belongs to the account, not the selected editable profile.
+ * A Portico Account server's Sign-in is managed at the Portico Account itself: the server's own session never holds a Hosted session on this origin, so the section
  * shows what the server knows and opens the Portico Account's own Security page. Local servers are unchanged. */
 export function ProfileSignIn(props:ProfileSignInProps){
  // At web.getportico.tv the Portico Account session is this page's own, so its password, email and
- // two-step are managed right here (22 Oct inline rule). A server's own address has no
- // Portico Account session and links to the account instead (H09).
+ // two-step are managed right here. A server's own address has no
+ // Portico Account session and links to the account instead.
  const inline=props.signIn!=='portico';
  return inline?<AccountSecurity {...props}/>:<PorticoAccountSignIn {...props}/>;
 }

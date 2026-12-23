@@ -51,7 +51,7 @@ test('a granted displayed parent is marked as itself, never a child', async () =
   assert.deepEqual(paths, ['/v1/items/id0/state']);
 });
 
-test('J-14: My List already under way finishes when its own write ends the selection, and its outcome is said', async () => {
+test('My List already under way finishes when its own write ends the selection, and its outcome is said', async () => {
   let selectionLive = true;
   const notices: string[] = [], paths: string[] = [];
   const actions = createSelectionActions({...ports, requestId: async () => 'op-1', notify: message => notices.push(message), api: {request: async (path: string) => {
@@ -63,7 +63,7 @@ test('J-14: My List already under way finishes when its own write ends the selec
   assert.deepEqual(notices.length, 1);
   assert.match(notices[0]!, /My List/);
 });
-test('J-14: nothing is sent once the selection has ended', async () => {
+test('nothing is sent once the selection has ended', async () => {
   const sent: unknown[] = [];
   const actions = createSelectionActions({...ports, requestId: async () => 'op-1', api: {request: async (_path: string, _method?: string, body?: unknown) => {sent.push(body); return {};}} as never});
   await assert.rejects(actions.personal({target: explicit(['episode'])} as never, {watchlist: true}, undefined, () => false), (error: unknown) => error instanceof SelectionActionError && error.code === 'cancelled' || /cancel/.test(String(error)));

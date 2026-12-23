@@ -170,7 +170,7 @@ export class MusicExpansionPaint {
       frames[0] = {...frames[0], opacity};this.animate(node, frames, duration, morph ? 'linear' : reduced || policyChange ? reducedMotion.easing : easings.out);
     }
     for (const node of nodes.groups) {
-      // The screen's own groups say `data-music-content-group`; the kit AudioPlayerFrame's say `data-group` (frame 8's three).
+      // The screen's own groups say `data-music-content-group`; the kit AudioPlayerFrame's say `data-group`.
       const index = Number(node.dataset.musicContentGroup ?? node.dataset.group), step = contentStep(index);
       if (!step) continue;
       const opacity = entry ? 0 : Number(painted.get(node)!.opacity);

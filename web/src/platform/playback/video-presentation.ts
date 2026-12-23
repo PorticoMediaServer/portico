@@ -9,7 +9,7 @@ export type VideoPresentationLayout = Readonly<{
   picture: Readonly<{x: number; y: number; width: number; height: number}>;
   hingeBand?: Readonly<{x: number; y: number; width: number; height: number}>;
 }>;
-/** Ruling Q7. Pure geometry, never navigation, engine commands or a new media element. */
+/** Pure geometry, never navigation, engine commands or a new media element. */
 export function videoPresentationLayout(window: PlaybackWindow, docked: boolean): VideoPresentationLayout {
   const {width, height, hinge} = window;
   if (![width, height].every(n => Number.isFinite(n) && n > 0)) throw new Error('invalid_playback_window');

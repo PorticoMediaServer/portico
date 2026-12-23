@@ -15,7 +15,7 @@ import {listeningDiagnostic, type ListeningEffectsPort} from './listening-effect
 import type {AppLogRecorder} from '../app-log';
 
 /**
- * Music decoded on the device (spec §18.1 version 2; Plan §9.6), Plexamp's model: the original file
+ * Music decoded on the device, Plexamp's model: the original file
  * is fetched with Range, decoded here (WebCodecs, or the JavaScript FLAC decoder), trimmed to its
  * exact frames and scheduled on the AudioContext's sample clock. The next track, prepared by the
  * queue (`:prepare-next`), joins gaplessly or crossfades; commit (`:commit-next`) happens shortly
@@ -24,7 +24,7 @@ import type {AppLogRecorder} from '../app-log';
  * Owned by the web adapter: it has no element, queue, lease
  * or progress transport of its own; it reports to the playback service.
  */
-const AHEAD_SECONDS = 30; // decoded ahead of the playhead, per deck (§9.6: at most about 60 s)
+const AHEAD_SECONDS = 30; // decoded ahead of the playhead, per deck (at most about 60 s)
 const PREPARE_SECONDS = 10; // a candidate decodes its first 10 s before it is "prepared"
 const START_SECONDS = 1.5; // buffered before the first track starts
 const LEAD = 0.08; // seconds between scheduling and the first frame
@@ -282,7 +282,7 @@ export class DecodeAudioRender {
   private gainFor(plan: AudioRenderV2) { const settings = this.snapshot.audioEffects.settings; return audioGainLinear(plan, settings.normalization, 0, settings.neverBoost === true); }
 
   /** A deck for `plan` from `fromFrame`; at a speed other than 1 the audio is time-stretched so
-   * it keeps its pitch (§9.6 rule 3). */
+   * it keeps its pitch. */
   private async openDeck(plan: PlayableAudioRender, reader: Feed, fromFrame: number, label: string, speed: number): Promise<Deck | undefined> {
     const stream = await reader.open(fromFrame);
     if (!stream) return undefined;
@@ -491,7 +491,7 @@ export class DecodeAudioRender {
   }
 
   /** The overlap at this edge: the configured crossfade, or with "Smooth transitions" one shaped by
-   * the two tracks' measured loudness (never within an album; MU-5). */
+   * the two tracks' measured loudness (never within an album). */
   private fadeSeconds(s: PlaybackSnapshot, current: PlayableAudioRender, next: PlayableAudioRender, sameAlbum: boolean): number {
     const configured = Math.min(12, Math.max(0, s.audioEffects.settings.crossfadeSeconds));
     return configured > 0 && s.audioEffects.settings.smoothTransitions !== false ? smoothTransitionSeconds(current, next, configured, sameAlbum) : configured;
@@ -510,7 +510,7 @@ export class DecodeAudioRender {
   private heardTime(): number { return Math.max(0, this.context.currentTime - this.lag); }
 
   /**
-   * How far the speakers are behind the context's clock (A-17.26): the browser's own output
+   * How far the speakers are behind the context's clock: the browser's own output
    * timestamp where it gives one, else its stated output and processing latencies. Measured while
    * the context runs (a suspended clock stands still while the page's clock moves on), bounded to
    * half a second, and smoothed so the position never jumps.

@@ -48,7 +48,7 @@ export type PlayerLiveProps = Readonly<{
 export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSkip, onSeek, onMore, right, onMiniGuideOpenChange, onDragChange, initialMiniGuideOpen = false, canPlayPause = true, canSeek = true, reportError}: PlayerLiveProps) {
   const [miniGuideId] = useState(() => `live-mini-guide-${++miniGuideSeq}`);
   const [miniGuide, setMiniGuide] = useState(initialMiniGuideOpen), [recordingBusy, setRecordingBusy] = useState(false), [scrub, setScrub] = useState<number>();
-  // A-05: the mini guide stays mounted while it leaves.
+  // The mini guide stays mounted while it leaves.
   const guidePresence = useLeavingPresence(miniGuide ? true : null);
   const guide = useRef<HTMLElement>(null), guideTrigger = useRef<HTMLButtonElement>(null), rail = useRef<HTMLDivElement>(null), drag = useRef<LiveChromeDrag | undefined>(undefined), scrubRef = useRef<number | undefined>(undefined);
   const window = port.window, channel = port.channel, programme = port.programme;
@@ -133,7 +133,7 @@ export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSk
     if (index < 0) return;
     event.preventDefault();rows[Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
   };
-  // LT-8: before a recording takes this tuner, a quiet line names the time, then counts down the
+  // Before a recording takes this tuner, a quiet line names the time, then counts down the
   // last minute. The server's own stop stays authoritative; nothing stops the channel here.
   const deadline = port.tunerDeadlineMs, [clock, setClock] = useState(tunerHandoverNow);
   useEffect(() => {

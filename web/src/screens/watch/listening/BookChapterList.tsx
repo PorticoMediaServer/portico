@@ -6,7 +6,7 @@ import {watchClock} from '../model';
 import styles from './audiobook-listening.module.css';
 const t = defaultI18n.t;
 
-/** The whole book's chapters across its parts (MU-2). A row in another part starts that part
+/** The whole book's chapters across its parts. A row in another part starts that part
  * at the chapter; the playing row is marked. Numbers count through the whole book.
  * desktop-listen, audiobook player: a count and "Chapter N of M" head the list, chapters already
  * passed carry a check, and the playing one shows how far in it is and the time left in it. */

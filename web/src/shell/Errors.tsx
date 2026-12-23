@@ -58,7 +58,7 @@ export function LastResort({details}: {details: CrashDetails}) {
   const failed = (): ToastData => ({id: `copy-failed-${Date.now()}`, icon: 'i-warn', tone: 'warning', message: t('next.overlays.copyFailed')});
   const copy = () => {
     const write = navigator.clipboard?.writeText(crashDetailsText(details));
-    // B-12: a blocked clipboard says so instead of doing nothing visible.
+    // A blocked clipboard says so instead of doing nothing visible.
     if (!write) {setToast(failed());return;}
     void write.then(() => setToast(done()), () => setToast(failed()));
   };

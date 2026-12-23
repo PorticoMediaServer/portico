@@ -10,7 +10,7 @@ const directory = (items: DirectoryItem[]) => ({items, version: '1', watch: '1',
 
 // H12 (29 Oct): a server whose old name no longer resolves (ERR_NAME_NOT_RESOLVED on /identity-proof)
 // was reported as "Portico can't reach your Portico Account". A server's failure is the server's.
-test('H12: a server DNS or identity-proof failure never shows an account notice', async () => {
+test('a server DNS or identity-proof failure never shows an account notice', async () => {
   for (const failure of [new TypeError('Failed to fetch'), new RouteError('route_unavailable', 'The server did not answer.'), new RouteError('invalid_signature', 'proof'), new RouteError('identity_mismatch', 'proof')]) {
     const flow = new ServicesDirectoryFlow(directory([server]), {current: () => true, read: async () => directory([server]), admit: async () => {throw failure;}, empty: () => {}});
     await flow.open(server, flow.getSnapshot());

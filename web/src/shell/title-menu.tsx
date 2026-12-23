@@ -12,7 +12,7 @@ export type {TitleMenuSubject} from './title-menu-host';
 const LazyRatingDialog = lazy(() => import('./RatingDialog').then(module => ({default: module.RatingDialog})));
 
 /**
- * The one title action menu for every screen that is not Home (FX-S3, FX-S4): `open` at a card's ⋯ or hold, `menu`
+ * The one title action menu for every screen that is not Home: `open` at a card's ⋯ or hold, `menu`
  * wherever the screen draws overlays, `play` for a card with no play of its own. The fencing and the actions live in
  * `TitleMenuHost`; this draws what it says is live.
  */

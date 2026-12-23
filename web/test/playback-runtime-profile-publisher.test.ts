@@ -50,7 +50,7 @@ test('a native capability read resolved after publisher disposal cannot stamp a 
   assert.equal(sent.length,0);
 });
 
-test('W-7: browserTonemapsHdr excludes Linux WebKitGTK and non-macOS Blink', () => {
+test('browserTonemapsHdr excludes Linux WebKitGTK and non-macOS Blink', () => {
   assert.equal(browserTonemapsHdr({engine: 'webkit', os: 'macos'}), true);
   assert.equal(browserTonemapsHdr({engine: 'webkit', os: 'ios'}), true);
   assert.equal(browserTonemapsHdr({engine: 'webkit', os: 'linux'}), false);

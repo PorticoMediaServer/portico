@@ -28,7 +28,7 @@
   .collection { margin: 0 20px 0; }
   .slowNotice { top: 104px; max-width: calc(100% - 16px); height: auto; min-height: 36px; padding: 8px 12px; white-space: normal; font-size: calc(var(--type-body-size) - 1.5px); }
 }
-/* J-22: a Home with nothing to show yet: the state centred above Customize Home, as the customize entry is. */
+/* A Home with nothing to show yet: the state centred above Customize Home, as the customize entry is. */
 .emptyHome { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 96px 24px 24px; }
 .emptyState { padding: 0 !important; max-width: none !important; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .emptyState > * { align-items: center; text-align: center; }
