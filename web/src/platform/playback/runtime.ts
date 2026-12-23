@@ -22,6 +22,7 @@ import type {GuideChannel} from '@core/channel-guide.ts';
 import type {RoomSessionService as GroupSessionService} from '@core/room-session.ts';
 import {localPlaybackScope, sameLocalScope, type LocalPlaybackFence, type SkipMode} from '../../../../packages/player-core/src/index.ts';
 import {WebLocalQueue, captureLocalQueue, type WebLocalQueueResource} from './local-queue.ts';
+import {OwnStarts} from './own-starts.ts';
 import type {V1Http} from '@core/playback-v1/http.ts';
 import {CapabilityPublisher, PlaybackOptionsClient} from '@core/playback-v1/options.ts';
 import {audioStreamIndex, qualityChoiceOf, qualityRequest, offeredQualities, type QualityChoice} from '@core/playback-v1/choices.ts';
@@ -262,7 +263,8 @@ export class WebShellPlaybackRuntime {
     const life = new AbortController(), inner = localV1Http(this.source.api);
     // A stale successful start is returned to the retired core owner so it can abandon the
     // actual server session. DELETE cleanup still uses its original viewer-bound API.
-    const bound: V1Http = {send: request => inner.send(request.method === 'DELETE' ? request : {...request, signal: request.signal ? AbortSignal.any([request.signal, life.signal]) : life.signal})};
+    const ownStarts = new OwnStarts(() => [stackReference.web.controller.getSnapshot().session?.id, stackReference.service.getSnapshot().session?.id]);
+    const bound: V1Http = {send: request => ownStarts.watch(request, inner.send(request.method === 'DELETE' ? request : {...request, signal: request.signal ? AbortSignal.any([request.signal, life.signal]) : life.signal}))};
     const page = this.env.page ?? (typeof document === 'undefined' ? undefined : document);
     const visibility = page ? {hidden: () => page.visibilityState !== 'visible', onVisible(listener: () => void) {
       const changed = () => {if (page.visibilityState === 'visible') listener();};
@@ -291,7 +293,7 @@ export class WebShellPlaybackRuntime {
           stackReference.queue.getSnapshot().view?.queue === queue && (originalCurrent?.() ?? true);
       },
       recordDiagnostic: this.recordDiagnostic,
-      http, mediaUrl: this.mediaUrl,
+      http, ownStarts, mediaUrl: this.mediaUrl,
       subscribeRoute: this.source.api.subscribeRoute, getRouteSnapshot: this.source.api.getRouteSnapshot,
       recoverRoute: () => this.source.api.getRouteConnection() ? this.source.api.recoverRoute() : undefined,
       farewell: (path, method, body) => this.source.api.farewell(path, method, body),
@@ -1198,11 +1200,12 @@ export class WebShellPlaybackRuntime {
       }
     } finally {finishRetention();}
   }
-  /** Explicit UI recovery only; the existing service retains position and intent. */
+  /** Explicit UI recovery only; the existing service retains position and intent. A session the server ended stays ended,
+   * except one another tab of this browser took over: this tab may take playback back. */
   canRetryFailure(fence: PlaybackFence): boolean {
     const playback = this.snapshot.playback;
     return this.current() && this.matches(fence) && fence.kind === 'queue' && this.stack.mode === 'server' && !this.group
-      && playback.phase === 'error' && !playback.ended && !playbackFailurePermanent(playback.error);
+      && playback.phase === 'error' && (!playback.ended || playback.ended.reason === 'replaced') && !playbackFailurePermanent(playback.error);
   }
   async retryFailure(fence: PlaybackFence): Promise<void> {
     if (!this.canRetryFailure(fence)) problem('playback_command_unavailable');

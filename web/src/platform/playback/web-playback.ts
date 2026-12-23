@@ -46,6 +46,7 @@ import type {QueueSessionTransport} from '@core/playback-v1/v1-queue-player.ts';
 import {QueueSelectionRegistrations, type QueueSelectionRegistration} from '@core/playback-v1/selection-registration.ts';
 import type {AirPlaySource} from './airplay.ts';
 import {EngineSwitch} from './engine-switch.ts';
+import type {OwnStarts} from './own-starts.ts';
 import {WebMediaPlayer, type HlsModule, type SubtitleTimeline, type VideoLike, type WebPlayerNotice, type WebPlayerTimers, type WebMediaPlayerOptions} from './web-media-player.ts';
 import type {WebPreparingStarts, WebStartRegistration} from './preparing-start';
 
@@ -101,6 +102,8 @@ export type WebPlaybackHost = Readonly<{
   captureStartCurrent?(): () => boolean;
   recordDiagnostic?: import('../app-log').AppLogRecorder;
   http: V1Http;
+  /** Watches what `http` sends, for this tab and its queue alike. Without it every `replaced` is taken for another tab's. */
+  ownStarts?: OwnStarts;
   /** Makes a capability path absolute on the selected server's current route. */
   mediaUrl(path: string): string;
   subscribeRoute?(listener: () => void): () => void;
@@ -285,8 +288,8 @@ export class PlayerSlot implements MediaPlayer {
   resume(): void { this.real?.resume(); }
 }
 
-/** Ends this device caused itself: a queue move replaced the session, or the title played out. */
-const OWN_ENDS: readonly string[] = ['replaced', 'completed', 'ended'];
+/** Ends that are always this tab's own doing: the title played out. A `replaced` session may be another tab's (`OwnStarts`). */
+const OWN_ENDS: readonly string[] = ['completed', 'ended'];
 
 type Lease = {recoverLease(sessionId: string, positionSeconds: number): Promise<boolean>};
 export type AutomaticConfig = Readonly<{steps: readonly FixedQuality[]; originalKbps?: number}>;
@@ -929,13 +932,17 @@ export class WebPlayback implements PlaybackAdapter {
 
   private serverEnded(sessionId: string, end: SessionEndInfo) {
     if (this.retired.has(sessionId)) return;
-    // This device's own doing (the queue moved on, the title finished) is not news to it, even
+    // This tab's own doing (the queue moved on, the title finished) is not news to it, even
     // when the server's notice of it overtakes the answer that carries the next session.
-    if (OWN_ENDS.includes(end.reason)) return;
+    if (this.ownEnd(sessionId, end.reason, () => this.serverEnded(sessionId, end))) return;
     this.registrations.changed(sessionId);
     this.known.delete(sessionId);
     this.startRegistration?.forget(sessionId);
     for (const l of [...this.endedListeners]) l(sessionId, end);
+  }
+
+  private ownEnd(sessionId: string, reason: string, tell: () => void): boolean {
+    return OWN_ENDS.includes(reason) || reason === 'replaced' && !!this.host.ownStarts?.replacing(sessionId, () => {if (!this.disposed) tell();});
   }
 
   /** The lease lapsed while this device could not report (a sleeping laptop): the queue starts
@@ -1179,7 +1186,7 @@ export class WebPlayback implements PlaybackAdapter {
       sessionUpdated(sessionId: string, revision?: string, data?: unknown) {
         if (self.retired.has(sessionId)) return;
         const d = data && typeof data === 'object' ? data as {state?: unknown; reason?: unknown} : undefined;
-        if (d?.state === 'ended' && typeof d.reason === 'string' && OWN_ENDS.includes(d.reason)) return;
+        if (d?.state === 'ended' && typeof d.reason === 'string' && self.ownEnd(sessionId, d.reason, () => this.sessionUpdated(sessionId, revision, data))) return;
         void self.controller.sessionUpdated(sessionId, revision, data);
       },
       /** One of the account's sessions moved. The notice says only which, and this device's own

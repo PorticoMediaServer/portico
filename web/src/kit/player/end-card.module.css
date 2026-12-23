@@ -1,4 +1,4 @@
-/* desktop-player f4b: left column at 64/128, full-width related row above the bottom edge. */
+/* On a desktop: the left column at 64/128, full-width related row above the bottom edge. */
 .card { position: absolute; inset: 0; z-index: var(--layer-live-chrome); overflow-y: auto; color: var(--color-text); }
 .left { margin: 128px 0 0 64px; width: min(600px, calc(100% - 128px)); }
 .kicker { margin: 0 0 10px; font-size: var(--type-watch-end-kicker-size); font-weight: var(--type-title-weight); color: var(--color-text-secondary); }
@@ -16,7 +16,7 @@
 .featureArt::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--color-ink) 94%, transparent)); }
 .featureText { position: absolute; z-index: 1; left: 22px; right: 22px; bottom: 18px; display: grid; gap: 2px; }
 .featureText small { font-size: var(--type-watch-end-name-size); font-weight: var(--type-title-weight); color: var(--color-accent-strong); }
-.featureText b { font-size: var(--type-watch-end-feature-size); font-weight: var(--type-lockup-weight); letter-spacing: var(--type-watch-end-title-tracking); }
+.featureText b { font-size: var(--type-watch-end-feature-size); line-height: 1.1; font-weight: var(--type-lockup-weight); letter-spacing: var(--type-watch-end-title-tracking); }
 .featureText span { font-size: var(--type-watch-end-name-size); color: var(--color-text-secondary); }
 .feature .actions { margin-top: 14px; }
 .row { position: absolute; left: 0; right: 0; bottom: 18px; padding: 0 64px; }
@@ -34,33 +34,31 @@
   .row { padding: 0 40px; }
 }
 
-/* phone-player f6d: the phone end card is two centred columns, not the desktop
-   left column plus feature. */
-.card[data-layout='phone'] .feature { display: none; }
-.card[data-layout='phone'] .left { position: absolute; left: 60px; top: 50%; transform: translateY(-50%); margin: 0; width: 330px; }
+/* A phone on its side: two centred columns, the title and its buttons beside what plays next (or, after a film with
+   nothing next, related titles). In flow and scrollable, so a short or narrow phone never cuts or overlaps them. */
+.card[data-layout='phone'] { display: flex; align-items: safe center; justify-content: space-between; gap: 24px; padding: 16px 60px; }
+.card[data-layout='phone'] .left { flex: 0 1 330px; min-width: 0; margin: 0; width: auto; }
 .card[data-layout='phone'] .kicker { margin: 0 0 6px; font-size: var(--type-fixed-size-13point-5px); }
-.card[data-layout='phone'] .title { margin: 6px 0 10px; font-size: var(--type-fixed-size-44px); line-height: var(--type-fixed-line-point-98); letter-spacing: var(--type-fixed-tracking-minus-point-045em); }
+.card[data-layout='phone'] .title { margin: 6px 0 10px; font-size: var(--type-fixed-size-44px); line-height: var(--type-fixed-line-point-98); letter-spacing: var(--type-fixed-tracking-minus-point-045em); overflow-wrap: break-word; }
 .card[data-layout='phone'] .meta { display: flex; align-items: center; gap: 6px 12px; margin: 0 0 14px; font-size: var(--type-fixed-size-13px); color: var(--color-text-secondary); }
 .card[data-layout='phone'] .meta strong { color: var(--color-text); font-weight: var(--type-fixed-weight-700); }
 .card[data-layout='phone'] .rate { gap: 8px; margin-bottom: 16px; }
 .card[data-layout='phone'] .rate > span { font-size: var(--type-fixed-size-13point-5px); font-weight: var(--type-fixed-weight-700); color: var(--color-text-secondary); margin-right: 2px; }
 .card[data-layout='phone'] .stars button { width: 32px; height: 32px; }
-.card[data-layout='phone'] .row { position: absolute; left: auto; right: 60px; top: 50%; transform: translateY(-50%); bottom: auto; width: 370px; padding: 0; }
+.card[data-layout='phone'] :is(.feature, .row) { position: static; flex: 0 1 370px; min-width: 0; width: auto; padding: 0; }
+.card[data-layout='phone'] .feature:has(~ .row) { display: none; }
 .card[data-layout='phone'] .row h2 { display: flex; align-items: center; gap: 2px; margin: 0 0 10px; font-size: var(--type-fixed-size-15px); }
 .card[data-layout='phone'] .row h2 svg { color: var(--color-text-tertiary); }
 .card[data-layout='phone'] .track { gap: 10px; }
 .card[data-layout='phone'] .related { width: 85px; }
 .card[data-layout='phone'] .name { font-size: var(--type-fixed-size-12px); }
 .card[data-layout='phone'] .year { font-size: var(--type-fixed-size-11point-5px); }
-/* Upright phones: the same two blocks stacked, as the card has no landscape rail. */
-@media (max-aspect-ratio: 1/1) {
- .card[data-layout='phone'] .left { position: relative; left: auto; top: auto; transform: none; margin: 64px 24px 24px; width: auto; }
- .card[data-layout='phone'] .row { position: relative; right: auto; top: auto; transform: none; width: auto; padding: 0 24px 32px; }
-}
-/* An upright phone (phone-player 6d draws only a phone on its side): the card takes the watch page under the picture
-   strip, and its words and the row stack, as the native end card does; nothing is cut. */
-@media (max-width: 599px) {
-  .card[data-layout='phone'] { display: flex; flex-direction: column; justify-content: center; gap: 28px; padding: 24px var(--page-gutter, 20px); }
-  .card[data-layout='phone'] .left, .card[data-layout='phone'] .row { position: static; transform: none; width: auto; }
+/* An upright phone: the card has the whole watch page, not the picture's strip, and everything it says stacks in one
+   column that scrolls when it is taller than the page. */
+@media (max-aspect-ratio: 1/1), (max-width: 599px) {
+  .card[data-layout='phone'] { flex-direction: column; align-items: stretch; justify-content: safe center; gap: 28px; padding: 24px var(--page-gutter, 20px) max(24px, env(safe-area-inset-bottom)); }
+  .card[data-layout='phone'] :is(.left, .feature, .row) { flex: none; }
+  .card[data-layout='phone'] .feature:has(~ .row) { display: block; }
+  .card[data-layout='phone'] .feature { width: min(100%, 480px); }
   .card[data-layout='phone'] .track { overflow-x: auto; scrollbar-width: none; }
 }

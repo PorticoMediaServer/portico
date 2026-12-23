@@ -285,6 +285,38 @@ pub fn media_url(url: &str) -> Result<&str, String> {
     Ok(url)
 }
 
+/// One picture or sound track of a repackaged stream in fragmented MP4: its header file, then its
+/// parts and how many seconds each lasts.
+#[derive(serde::Deserialize, Debug, Clone)]
+pub struct FragmentedTrack {
+    init: String,
+    segments: Vec<(String, f64)>,
+}
+
+/// The parts of a stream as one title for mpv's own part loader (`edl://`), each address checked
+/// like any other and quoted by its length, so nothing in it can be read as an instruction.
+/// FFmpeg 6.1's HLS reader loses the picture after a seek in fragmented MP4; this loader does not.
+fn parts_url(tracks: &[FragmentedTrack]) -> Result<String, String> {
+    let quoted = |url: &str| media_url(url).map(|url| format!("%{}%{url}", url.len()));
+    let mut edl = String::from("edl://");
+    for (place, track) in tracks.iter().enumerate() {
+        if track.segments.is_empty() {
+            return Err("invalid_source".into());
+        }
+        if place > 0 {
+            edl.push_str(";!new_stream;");
+        }
+        edl.push_str(&format!("!mp4_dash,init={}", quoted(&track.init)?));
+        for (url, seconds) in &track.segments {
+            if !seconds.is_finite() || *seconds <= 0.0 {
+                return Err("invalid_source".into());
+            }
+            edl.push_str(&format!(";{},length={seconds:.6}", quoted(url)?));
+        }
+    }
+    Ok(edl)
+}
+
 /// Sanitizes an optional item title for `force-media-title` and window title, defaulting to "Portico".
 fn clean_title(title: Option<&str>) -> String {
     let cleaned: String = title
@@ -797,19 +829,24 @@ impl Mpv {
     /// Opens the presentation at `start_ms`, playing or paused, with optional title and fullscreen state.
     #[cfg(test)]
     pub fn load(&self, url: &str, start_ms: f64, autoplay: bool, extra: &[&str]) -> Result<(), String> {
-        self.load_with_options(url, start_ms, autoplay, None, None, extra).map(|_| ())
+        self.load_with_options(url, &[], start_ms, autoplay, None, None, extra).map(|_| ())
     }
 
+    /// `tracks` are the stream's parts when it is fragmented MP4 ([`parts_url`]); empty otherwise.
+    #[allow(clippy::too_many_arguments)]
     pub fn load_with_options(
         &self,
         url: &str,
+        tracks: &[FragmentedTrack],
         start_ms: f64,
         autoplay: bool,
         title: Option<&str>,
         fullscreen: Option<bool>,
         extra: &[&str],
     ) -> Result<u64, String> {
-        let url = media_url(url)?;
+        let address = media_url(url)?;
+        let parts = if tracks.is_empty() { None } else { Some(parts_url(tracks)?) };
+        let url = parts.as_deref().unwrap_or(address);
         let opening = self.opened();
         self.with(true, extra, |running| {
             // `pause`, title and optional fullscreen are set before `loadfile`.
@@ -1327,6 +1364,20 @@ mod tests {
     }
 
     #[test]
+    fn a_streams_parts_are_quoted_and_only_server_addresses() {
+        let track = |init: &str, part: &str, seconds: f64| FragmentedTrack { init: init.into(), segments: vec![(part.into(), seconds)] };
+        assert_eq!(
+            parts_url(&[track("https://s.example/i;!x", "https://s.example/v,1", 6.0), track("https://s.example/a", "https://s.example/a0", 5.5)]).unwrap(),
+            "edl://!mp4_dash,init=%22%https://s.example/i;!x;%21%https://s.example/v,1,length=6.000000;!new_stream;\
+             !mp4_dash,init=%19%https://s.example/a;%20%https://s.example/a0,length=5.500000"
+        );
+        assert!(parts_url(&[track("file:///etc/passwd", "https://s.example/v", 6.0)]).is_err());
+        assert!(parts_url(&[track("https://s.example/i", "edl://a", 6.0)]).is_err());
+        assert!(parts_url(&[track("https://s.example/i", "https://s.example/v", f64::NAN)]).is_err());
+        assert!(parts_url(&[FragmentedTrack { init: "https://s.example/i".into(), segments: vec![] }]).is_err());
+    }
+
+    #[test]
     fn commands_reject_non_finite_and_invalid_rate_values() {
         let mpv = Mpv::default();
         assert_eq!(mpv.command("seek", f64::NAN), Err("invalid_command".into()));
@@ -1418,7 +1469,7 @@ mod tests {
         let parts = ["/tmp/1.mkv", "/tmp/2.mkv", "/tmp/3.mkv"].map(std::path::PathBuf::from);
         // 100 seconds into a title whose second part starts at 60 seconds: 40 seconds into part two.
         mpv.load_files_with_title(&parts, &[], &[0.0, 60_000.0, 180_000.0], 100_000.0, Some("Film"), Some(chapters), &[]).unwrap();
-        mpv.load_with_options("https://server.example/v1/media/g/file/1", 5000.0, true, Some("Stream"), None, &[]).unwrap();
+        mpv.load_with_options("https://server.example/v1/media/g/file/1", &[], 5000.0, true, Some("Stream"), None, &[]).unwrap();
         mpv.quit();
         let _ = peer.join();
         let asked = asked.lock().unwrap();

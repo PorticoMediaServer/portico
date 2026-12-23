@@ -470,9 +470,17 @@ async fn save_media_file(
 }
 
 #[tauri::command]
-async fn mpv_load(player: Player<'_>, url: String, start_ms: f64, autoplay: bool, title: Option<String>, fullscreen: Option<bool>) -> Result<u64, String> {
+async fn mpv_load(
+    player: Player<'_>,
+    url: String,
+    tracks: Option<Vec<mpv::FragmentedTrack>>,
+    start_ms: f64,
+    autoplay: bool,
+    title: Option<String>,
+    fullscreen: Option<bool>,
+) -> Result<u64, String> {
     let mpv = player.inner().clone();
-    blocking(move || mpv.load_with_options(&url, start_ms, autoplay, title.as_deref(), fullscreen, &[])).await
+    blocking(move || mpv.load_with_options(&url, tracks.as_deref().unwrap_or_default(), start_ms, autoplay, title.as_deref(), fullscreen, &[])).await
 }
 
 #[tauri::command]

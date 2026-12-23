@@ -201,13 +201,11 @@ test('a notice about this device\'s own session changes nothing unless someone e
     await h.web.transport.sessionChanged('another');
     await settle();
     assert.equal(loads(), before, 'its own pause or play loads nothing again');
-    for (const reason of ['completed', 'replaced']) {
-      h.serve(session(1, {state: 'ended', end: {reason}}));
-      await h.web.transport.sessionChanged('s1');
-      await settle();
-      assert.equal(h.service.getSnapshot().ended, undefined, `${reason} is this device's own doing`);
-      assert.equal(h.web.controller.getSnapshot().phase, 'active');
-    }
+    h.serve(session(1, {state: 'ended', end: {reason: 'completed'}}));
+    await h.web.transport.sessionChanged('s1');
+    await settle();
+    assert.equal(h.service.getSnapshot().ended, undefined, 'the title playing out is this device\'s own doing');
+    assert.equal(h.web.controller.getSnapshot().phase, 'active');
     h.serve(session(2));
     await h.web.transport.sessionChanged('s1');
     await settle();

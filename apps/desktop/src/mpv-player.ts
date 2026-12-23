@@ -4,6 +4,7 @@ import {probeMediaStatus} from '../../../packages/client-core/src/playback-v1/ht
 import {repeat, type Repeating} from '../../../packages/client-core/src/timer.ts';
 import type {WebPlayerNotice} from '../../../web/src/platform/playback/web-media-player.ts';
 import type {PlaybackMediaPort} from '../../../web/src/platform/playback/web-playback.ts';
+import {fragmentedTracks, readText, type ReadText} from './fragmented-stream.ts';
 
 export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 /** mpv's state as the app reads it (src-tauri/src/mpv.rs `Reading`). */
@@ -22,10 +23,14 @@ export type DesktopMpvOptions = Readonly<{
   passthrough?: boolean;
   passthroughCodecs?: readonly string[];
   audioExclusive?: boolean;
+  /** `false`: the web view has no H.264 decoder, so nothing in H.264 is to be sent to it. */
+  webViewPlaysH264?: boolean;
 }>;
 
 /** How long the server gets to say whether a stream mpv could not open is there. */
 const OPEN_PROBE_MS = 3000;
+/** How long the server gets to list a repackaged stream's parts before mpv opens the address itself. */
+const PARTS_MS = 20_000;
 
 const DEFAULT_PASSTHROUGH_CODECS = ['ac3', 'eac3', 'dts', 'dts-hd', 'truehd'] as const;
 
@@ -49,14 +54,41 @@ function desktopPassthroughEntries(codecs: readonly string[]): ClientAudioPassth
   return entries;
 }
 
+/** One subtitle can be offered twice: as the server's plain text copy, which the page draws, and as
+ * the styled original. mpv draws the styling, so it is given the original whenever there is one. */
+function sidecarOf(subtitles: PlayerSource['subtitles'], trackId: string) {
+  const offered = subtitles.filter(subtitle => subtitle.trackId === trackId);
+  return offered.find(subtitle => STYLED_FORMATS.has(subtitle.format.toLowerCase())) ?? offered[0];
+}
+const STYLED_FORMATS = new Set(['ass', 'ssa']);
+
 /** The page's own player plus mpv (src-tauri/src/mpv.rs). Desktop CPUs decode 4K in software;
  * mpv draws HDR/Dolby Vision (via gpu-next/libplacebo) and every subtitle kind, picks a file's own
  * tracks, and supports S/PDIF/HDMI bitstream passthrough & exclusive hi-res output when configured. */
 export function withDesktopMpv(document: CapabilityDocument, options: DesktopMpvOptions = {}): CapabilityDocument {
   const built = withMpvEngine(
+    // The web view's limits size mpv's own H.264, so they are read before H.264 is taken from it.
     {...document, client: {...document.client, form: 'desktop', app: document.client.app || 'Portico Desktop'}},
     {softwareMaxHeight: 2160, dolbyVisionProfiles: [5, 7, 8], ...(options.passthrough ? {passthrough: true} : {})},
   );
+  if (options.webViewPlaysH264 === false && built.engines.mpv) {
+    return withPassthrough({...built, engines: {...built.engines, native: withoutH264(built.engines.native)}}, options);
+  }
+  return withPassthrough(built, options);
+}
+
+/** The web view as a player that has no H.264: titles in it, converted or not, are planned for mpv. */
+function withoutH264(native: CapabilityDocument['engines']['native']): CapabilityDocument['engines']['native'] {
+  const rest = (codecs?: readonly string[]) => (codecs ?? []).filter(codec => codec !== 'h264');
+  return {
+    ...native,
+    video: native.video?.filter(video => video.codec !== 'h264'),
+    // A way of sending video that carried only H.264 carries nothing now; music files have none to lose.
+    transports: native.transports?.filter(way => !way.video?.length || rest(way.video).length).map(way => ({...way, video: rest(way.video)})),
+  };
+}
+
+function withPassthrough(built: CapabilityDocument, options: DesktopMpvOptions): CapabilityDocument {
   if (!options.passthrough || !built.engines.mpv) return built;
   const codecs = options.passthroughCodecs?.length ? options.passthroughCodecs : DEFAULT_PASSTHROUGH_CODECS;
   const audioPassthrough = desktopPassthroughEntries(codecs);
@@ -127,6 +159,7 @@ export class MpvPlayer implements PlaybackMediaPort {
     private readonly currentTitle?: () => string | undefined,
     options?: DesktopMpvOptions,
     private readonly probe: typeof probeMediaStatus = probeMediaStatus,
+    private readonly read: ReadText = readText,
   ) {
     if (options?.passthrough !== undefined) this.desiredAudioPassthrough = options.passthrough;
     if (options?.audioExclusive !== undefined) this.desiredAudioExclusive = options.audioExclusive;
@@ -193,14 +226,19 @@ export class MpvPlayer implements PlaybackMediaPort {
     };
     this.settling = true;
     const title = this.currentTitle?.()?.trim();
-    this.openedUrl = this.resolveUrl(source.url);
+    const url = this.resolveUrl(source.url);
+    this.openedUrl = url;
     const args: Record<string, unknown> = {
-      url: this.openedUrl,
+      url,
       startMs: source.startPositionMs,
       autoplay: source.autoplay,
       ...(title ? {title} : {}),
     };
-    void this.invoke<number | undefined>('mpv_load', args).then(opening => {
+    const loading = source.mode === 'direct'
+      ? this.invoke<number | undefined>('mpv_load', args)
+      : fragmentedTracks(url, this.read, AbortSignal.timeout(PARTS_MS)).then(tracks =>
+        this.source === source ? this.invoke<number | undefined>('mpv_load', tracks ? {...args, tracks} : args) : undefined);
+    void loading.then(opening => {
       if (this.source !== source) return;
       this.opening = opening;
       this.loaded = source.generation;
@@ -384,7 +422,7 @@ export class MpvPlayer implements PlaybackMediaPort {
   }
   selectSidecarSubtitle(trackId: string | null): void {
     const source = this.source;
-    const url = trackId === null ? null : source?.subtitles.find(subtitle => subtitle.trackId === trackId)?.url;
+    const url = trackId === null ? null : sidecarOf(source?.subtitles ?? [], trackId)?.url;
     if (url === undefined) return;
     this.sidecarTrack = trackId ?? undefined;
     this.pendingSidecar = undefined;

@@ -1,3 +1,4 @@
+import type {HostedServer} from '@core/index.ts';
 import type {PorticoServerAccess} from './portico-server-access';
 
 export type PorticoCodeChallenge = Readonly<{
@@ -8,6 +9,9 @@ export type PorticoCodeChallenge = Readonly<{
 }>;
 
 export type PorticoCodeAccess = PorticoServerAccess & Readonly<{
+  /** The account's checked server list. Once it is read the Services session lasts until `dispose`,
+   * so that whichever server is then chosen can be signed in to. */
+  servers: (signal?: AbortSignal) => Promise<readonly HostedServer[]>;
   /** Ends the short-lived Services session once the server sign-in no longer needs it. */
   dispose?: () => Promise<void>;
 }>;

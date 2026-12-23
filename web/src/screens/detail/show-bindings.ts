@@ -3,8 +3,9 @@ import {ShowWorkspaceService, type ShowWorkspaceData, type ShowWorkspaceRoute, t
 import type {ContentEntry} from '@core/library-content.ts';
 import {createDetailBindings} from './bindings';
 import {screenLifetime, type ScreenContext} from './context';
-import {getContainerState, setContainerFlag, setContainerState, undoContainerState, type ContainerKind, type ContainerState} from '@core/container-state.ts';
+import {getContainerState, setContainerState, undoContainerState, type ContainerKind, type ContainerState} from '@core/container-state.ts';
 import {defaultI18n} from '@i18n';
+import {editKept, sayEditKept, setTitleFlag} from './kept-edit';
 import {createRecommendations} from './recommendations';
 import {titleView} from './view-state';
 import {openGenre} from './genre-binding';
@@ -30,6 +31,14 @@ export function createShowBindings(context: ScreenContext) {
   let viewIdentity = '';
   let subject: Readonly<{libraryId: string; showId: string; title: string}> | undefined;
   const offSubject = service.subscribe(() => { const data = service.getSnapshot().data; if (data && service.getSnapshot().phase === 'ready') subject = {libraryId: data.scope.libraryId, showId: data.show.id, title: data.show.title}; });
+  // The open episode's page is read here whenever the show has one open that isn't loaded. The show can open one by itself
+  // (a route that names it, or coming back from playing it, after the screen's own cleanup ended the earlier read); without
+  // this its place would show a loading state nothing ends.
+  const offOpened = service.subscribe(() => {
+    const {phase, data, anchor: {expandedEpisodeId: opened}} = service.getSnapshot();
+    if (disposed || phase !== 'ready' || !data || !opened || !life.current() || episode.service.getSnapshot().target?.itemId === opened) return;
+    void episode.select({libraryId: data.scope.libraryId, itemId: opened}).catch(error => { if (life.current()) context.effects.reportError(error); });
+  });
   const seasonReads = new WeakMap<ContainerState, Readonly<{data: ShowWorkspaceData; seasonId: string}>>();
   let personal: ContainerState | undefined, busy = false, intent = 0, disposed = false;
   let selection: AbortController | undefined;
@@ -183,29 +192,30 @@ export function createShowBindings(context: ScreenContext) {
     },
     async setMyList(data: ShowWorkspaceData, value: boolean) {
       current(data); const before = personal; if (!before || busy) return; busy = true; publish();
-      try { const result = await setContainerFlag(life.api, 'show', data.show.id, 'watchlisted', value, life.signal()); current(data); if (before === personal) { personal = result; publish(); } }
+      try { const watchlisted = await setTitleFlag(context, life.api, data.show.id, 'watchlisted', value, life.signal()); current(data); if (before === personal) { personal = {...before, watchlisted}; publish(); } }
       finally { busy = false; publish(); }
     },
     async setFavorite(data: ShowWorkspaceData, value: boolean) {
       current(data); const before = personal; if (!before || busy) return; busy = true; publish();
-      try { const result = await setContainerFlag(life.api, 'show', data.show.id, 'favorite', value, life.signal()); current(data); if (before === personal) { personal = result; publish(); } }
+      try { const favorite = await setTitleFlag(context, life.api, data.show.id, 'favorite', value, life.signal()); current(data); if (before === personal) { personal = {...before, favorite}; publish(); } }
       finally { busy = false; publish(); }
     },
     async setWatched(data: ShowWorkspaceData, value: boolean) {
       current(data); const before = personal; if (!before || busy) return; busy = true; publish();
       try { const result = await setContainerState(life.api, 'show', data.show.id, {watched: value}, life.signal()); current(data); if (before === personal) { personal = {...before, ...result}; publish(); } await service.refresh(); offerUndo(data, 'show', data.show.id, data.show.title, value, result); }
+      catch (error) { if (!editKept(error)) throw error; current(data); sayEditKept(context); if (before === personal) { personal = {...before, watched: value}; publish(); } }
       finally { busy = false; publish(); }
     },
     canManage() { return life.current() && context.identity?.primaryProfile === true && context.identity.capabilities?.manageServer === true; },
     cancel() { if (disposed) return; intent++; selection?.abort(); playbackRequest?.abort(); listedPlayback.service.cancel(); service.cancel(); episode.service.cancel(); primary.service.cancel(); recommendations.clear(); personal = undefined; publish(); },
-    dispose() { if (disposed) return; disposed = true; intent++; selection?.abort(); playbackRequest?.abort(); subject = undefined; offSubject(); offPreferences(); episodeLayoutPreference = undefined; viewIdentity = ''; life.dispose(); view.dispose(); recommendations.dispose(); personal = undefined; busy = false; publish(); listeners.clear(); listedPlayback.dispose(); episode.dispose(); primary.dispose(); service.cancel(); service.dispose(); },
+    dispose() { if (disposed) return; disposed = true; intent++; selection?.abort(); playbackRequest?.abort(); subject = undefined; offSubject(); offOpened(); offPreferences(); episodeLayoutPreference = undefined; viewIdentity = ''; life.dispose(); view.dispose(); recommendations.dispose(); personal = undefined; busy = false; publish(); listeners.clear(); listedPlayback.dispose(); episode.dispose(); primary.dispose(); service.cancel(); service.dispose(); },
   };
 }
 export type ShowBindings = ReturnType<typeof createShowBindings>;
 
 /**
  * The drawn Details facts of one show, taken only from the workspace producer's stored
- * show record. File facts never appear here (ruling: no file details on any page); the
+ * show record. File facts never appear here; the
  * season/episode totals are the visible counts the page already shows.
  */
 export function showDetailFacts(show: WorkspaceShow, seasonTotalCount: number, language: string) {

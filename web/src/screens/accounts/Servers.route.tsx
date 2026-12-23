@@ -1,12 +1,15 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {AppSessionRecord, SignInKind} from '@core/app-sessions.ts';
+import type {HostedServer} from '@core/index.ts';
 import {presentError} from '@core/presentation/errors.ts';
+import {RouteError} from '@core/route-identity.ts';
 import {defaultI18n} from '@i18n';
 import {defineWebScreen} from '../../route-registry';
 import {router} from '../../router';
 import {createBrowserAccountEntry, type BrowserAccountEntry} from '../../platform/account-entry';
 import {browserAccountOrigin} from '../../platform/account-origin';
 import {porticoAccountHolder} from '../../platform/portico-account-holder';
+import {porticoCodeSignIn, type PorticoCodeAccess, type PorticoCodeChallenge} from '../../platform/portico-code-sign-in';
 import {browserAppSessions, observeBrowserSessionChanges, readEntryAppSessions} from '../../platform/server-connections';
 import {browserAppSessionActions, signOutBrowserPorticoAccount} from '../../platform/app-sessions';
 import {browserServerDisplay} from '../../platform/server-display';
@@ -21,6 +24,7 @@ import {AccountSignInView} from './AccountSignInView';
 import {HostedServersScreen} from './HostedServers';
 import {currentWebEnvironment} from '../../platform/environment';
 import {AccountSignInForm} from './sign-in-form';
+import {PorticoCodeStage} from './PorticoCodeStage';
 import {savedServerChoices, type SavedServerChoice} from './saved-server-choices';
 import styles from './mweb-chooser.module.css';
 
@@ -77,6 +81,11 @@ export type MobileChooserProps = Readonly<{
   onRefresh: () => void;
   onLocal: () => void;
   onDifferentAccount?: () => void;
+  /** Signs in with a Portico Account here, where the app can't leave for web.getportico.tv (the
+   * desktop app). With no server to list yet, this and a local server's address are the two ways in. */
+  onAccount?: () => void;
+  /** The account signed in to has no servers. */
+  accountEmpty?: boolean;
   onCheckNow: () => void;
   onOther: () => void;
   /** Back to the server you're on; absent when none is open. */
@@ -126,8 +135,8 @@ function ChooserHeader({initial}: {initial?: string}) {
 }
 /** the list, opening, waiting,
  * can't-reach, loading and list-failed states. It has no browser chrome of its own. */
-export function MobileServerChooser({rows, initial, attempt, busy = false, notice, formatSeen = formatSeenDate, onChoose, onRefresh, onLocal, onDifferentAccount, onCheckNow, onOther, onCancel}: MobileChooserProps) {
-  const showPortico = rows.some(row => row.signIn === 'portico');
+export function MobileServerChooser({rows, initial, attempt, busy = false, notice, formatSeen = formatSeenDate, onChoose, onRefresh, onLocal, onDifferentAccount, onAccount, accountEmpty = false, onCheckNow, onOther, onCancel}: MobileChooserProps) {
+  const showPortico = accountEmpty || rows.some(row => row.signIn === 'portico');
   if (attempt) {
     const state = attempt.kind === 'loading' ? 'loading' : attempt.kind === 'loadFailed' ? 'loadFailed' : attempt.kind === 'opening' ? 'opening' : attempt.kind;
     const row = 'row' in attempt ? attempt.row : undefined;
@@ -165,6 +174,19 @@ export function MobileServerChooser({rows, initial, attempt, busy = false, notic
     </section>;
   }
   const presented = notice;
+  if (!rows.length && (onAccount || accountEmpty)) return <section className={styles.page} data-mweb-server-chooser data-state="start">
+    <ChooserHeader initial={initial} />
+    <div className={styles.content}>
+      <h1>{t(accountEmpty ? 'portico.landing.pickTitle' : 'auth.welcomeHome')}</h1>
+      <p className={styles.lede}>{t(accountEmpty ? 'web.chooser.noneBody' : 'auth.oneAccount')}</p>
+      {presented && <p className={styles.notice} role="alert"><Icon name="i-warn" size={20} />{presented}</p>}
+      <div className={styles.start}>
+        {accountEmpty ? <Button variant="primary" className={styles.stateButton} disabled={busy} onClick={onDifferentAccount}>{t('accounts.move.differentAccount')}</Button>
+          : <Button variant="primary" className={styles.stateButton} disabled={busy} onClick={onAccount}>{t('auth.signInWithAccount')}</Button>}
+        <Button variant="glass" className={styles.stateButton} disabled={busy} onClick={onLocal}>{t('accounts.signIn.local')}</Button>
+      </div>
+    </div>
+  </section>;
   return <section className={styles.page} data-mweb-server-chooser>
     <ChooserHeader initial={initial} />
     <div className={styles.content}>
@@ -188,6 +210,7 @@ export function MobileServerChooser({rows, initial, attempt, busy = false, notic
       </div>
       <Button variant="glass" icon="i-refresh" iconSize={18} className={styles.refresh} loading={busy} onClick={onRefresh} disabled={busy}>{t('accounts.servers.refresh')}</Button>
       <div className={styles.links}>
+        {onAccount && <button type="button" disabled={busy} onClick={onAccount}>{t('auth.signInWithAccount')}</button>}
         {showPortico && onDifferentAccount && <button type="button" disabled={busy} onClick={onDifferentAccount}>{t('accounts.move.differentAccount')}</button>}
         <button type="button" disabled={busy} onClick={onLocal}>{t('accounts.signIn.local')}</button>
         {onCancel && <button type="button" onClick={onCancel}>{t('action.cancel')}</button>}
@@ -203,6 +226,12 @@ function initialOf(name: string | undefined) {
 export {resumeAfterProfiles, chooserFailureState, type ChooserFailureState, type ProfileResume} from './chooser-resume';
 import {resumeAfterProfiles, chooserFailureState} from './chooser-resume';
 import {savedSignInUnusable} from '../../shell/connection-retry';
+
+/** The account's servers this app holds no sign-in for, after the saved ones. */
+export function listedRows(items: readonly HostedServer[], saved: readonly SavedServerChoice[]): readonly MobileChooserRow[] {
+  return items.filter(item => !saved.some(choice => choice.id === item.id)).map(item => ({id: item.id, label: item.name, signIn: 'portico', selected: false,
+    ...(item.ownedByMe ? {owner: true} : item.role === 'admin' ? {administrator: true} : {})}));
+}
 
 /** At web.getportico.tv the chooser is the Portico Account's own server list;
  * a server's own address keeps the chooser of sign-ins saved in this browser. */
@@ -227,6 +256,11 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
   const [directory, setDirectory] = useState<readonly DirectoryFacts[]>([]), [accountName, setAccountName] = useState<string>();
   const alive = useRef(true), loading = useRef<AbortController>(undefined), record = useRef<AppSessionRecord>(undefined), currentChoices = useRef(choices);
   const lockRef = useRef<AttemptLock | undefined>(undefined), attemptRef = useRef<MobileChooserAttempt | undefined>(attempt), retryDelay = useRef(20);
+  // A Portico Account signed in to here by a code (the desktop app), kept for this chooser only.
+  const codeSignIn = porticoCodeSignIn();
+  const [account, setAccount] = useState<Readonly<{access: PorticoCodeAccess; items: readonly HostedServer[]}>>();
+  const [asking, setAsking] = useState(false), [challenge, setChallenge] = useState<PorticoCodeChallenge>();
+  const accountRun = useRef<AbortController>(undefined);
   lockRef.current ??= new AttemptLock();
   currentChoices.current = choices; attemptRef.current = attempt;
   useEffect(() => {
@@ -253,27 +287,28 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
       const names = await browserServerDisplay().choices(saved.servers.map(({signIn, connection}) => ({signIn, pin: connection.pin, origin: connection.logicalOrigin})), controller.signal);
       if (!alive.current || controller.signal.aborted) return;
       record.current = saved; setChoices(savedServerChoices(saved, names));
-      if (!saved.servers.length) setMode(value => value === 'chooser' ? 'address' : value);
+      if (!saved.servers.length && !porticoCodeSignIn()) setMode(value => value === 'chooser' ? 'address' : value);
     } catch (failure) {if (alive.current && !controller.signal.aborted) setError(failure);}
     finally {if (alive.current && !controller.signal.aborted) setBusy(false);}
   }, []);
   useEffect(() => {
     alive.current = true; void refresh();
     const off = observeBrowserSessionChanges(() => {void refresh();});
-    return () => {alive.current = false; lockRef.current?.cancel(); loading.current?.abort(); record.current = undefined; off();};
+    return () => {alive.current = false; accountRun.current?.abort(); lockRef.current?.cancel(); loading.current?.abort(); record.current = undefined; off();};
   }, [refresh]);
   const other = useCallback(() => {lockRef.current?.cancel(); setWorking(false); entry.cancel(); setAttempt(undefined); setError(undefined);}, [entry]);
   const openServer = useCallback(async (row: MobileChooserRow) => {
     const lock = lockRef.current!;
-    const saved = record.current?.servers.find(value => value.connection.pin.serverId === row.id);
-    if (!alive.current || lock.running || !saved || !currentChoices.current.some(value => value.id === row.id)) return;
+    const saved = currentChoices.current.some(value => value.id === row.id) ? record.current?.servers.find(value => value.connection.pin.serverId === row.id) : undefined;
+    const listed = saved ? undefined : account?.items.find(item => item.id === row.id);
+    if (!alive.current || lock.running || !saved && !listed) return;
     const token = lock.begin();
     setWorking(true); setError(undefined); setAttempt({kind: 'opening', row}); form.clear();
     const fail = (failure: unknown) => {
       if (!alive.current || !lock.owns(token)) return;
       // An ended saved sign-in (its row is already gone) is not an unreachable server, and a retry of the
       // removed row could do nothing. Sign-in opens for that server's address, as it does at launch.
-      if (savedSignInUnusable(failure) === 'ended') {
+      if (saved && savedSignInUnusable(failure) === 'ended') {
         setAttempt(undefined); setError(undefined); setOrigin(saved.connection.logicalOrigin); setMode('entry');
         void entry.inspect(saved.connection.logicalOrigin);
         return;
@@ -288,6 +323,14 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
       else setAttempt({kind: 'unreachable', row});
     };
     try {
+      if (listed && account) {
+        const opened = await entry.openHostedServer(listed, account.access);
+        if (!alive.current || !lock.owns(token)) return;
+        if (!opened) throw entry.getSnapshot().error ?? new RouteError('cancelled', 'The server opening was replaced.');
+        setOrigin(listed.baseUrl); setAttempt(undefined); setMode('entry');
+        return;
+      }
+      if (!saved) return;
       await browserAppSessionActions().switchServer(row.id, () => alive.current && lock.owns(token));
       if (!alive.current || !lock.owns(token)) return;
       // All restoration/profile/factor checks remain in the one real Entry.
@@ -307,7 +350,7 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
       if (error) fail(error); else other();
     } catch (failure) {fail(failure);}
     finally {if (lock.settle(token) && alive.current) setWorking(false);}
-  }, [entry, form, other]);
+  }, [entry, form, other, account]);
   useEffect(() => {
     if (attempt?.kind !== 'waiting') return;
     const step = waitingStep(attempt, 'timer', document.visibilityState === 'visible');
@@ -335,17 +378,40 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
   const checkNow = () => {
     if (attempt?.kind === 'waiting' || attempt?.kind === 'unreachable') {retryDelay.current = 20; void openServer(attempt.row);}
   };
+  /** Ends the account sign-in this chooser holds or is waiting for. */
+  const leaveAccount = () => {
+    accountRun.current?.abort(); accountRun.current = undefined;
+    setAccount(undefined); setAsking(false); setChallenge(undefined);
+  };
+  const signInAccount = () => {
+    if (!codeSignIn || lockRef.current?.running || !alive.current) return;
+    leaveAccount(); form.clear(); entry.cancel(); setAttempt(undefined); setError(undefined); setAsking(true);
+    // Aborting ends the account's session too, whether it is still being waited for or already held.
+    const life = accountRun.current = new AbortController(), current = () => alive.current && accountRun.current === life;
+    void codeSignIn(life.signal, value => {if (current()) setChallenge(value);}).then(async access => {
+      const items = await access.servers(life.signal).catch(async failure => {await Promise.resolve(access.dispose?.()).catch(() => {}); throw failure;});
+      if (current()) setAccount({access, items});
+    }).catch(failure => {if (current()) setError(failure);}).finally(() => {if (current()) {setAsking(false); setChallenge(undefined);}});
+  };
   const differentAccount = () => {
     if (busy || lockRef.current?.running || !alive.current) return;
+    if (codeSignIn) {
+      leaveAccount(); setAttempt(undefined); form.clear(); entry.cancel(); setWorking(true); setError(undefined);
+      // The next account signs in right here: this window has no page of web.getportico.tv to go to.
+      void signOutBrowserPorticoAccount().then(refresh).then(signInAccount, failure => {if (alive.current) setError(failure);})
+        .finally(() => {if (alive.current) setWorking(false);});
+      return;
+    }
     lockRef.current?.cancel(); setAttempt(undefined); form.clear(); entry.cancel(); setWorking(true); setError(undefined);
     void signOutBrowserPorticoAccount().then(() => {
       if (!alive.current) return;
       location.assign(new URL('/', browserAccountOrigin(import.meta.env, location)).href);
     }).catch(failure => {if (alive.current) setError(failure);}).finally(() => {if (alive.current) setWorking(false);});
   };
+  if (asking) return <PorticoCodeStage challenge={challenge} onCancel={leaveAccount}><h1>{t('auth.signInWithAccount')}</h1></PorticoCodeStage>;
   if (mode === 'entry') return <AccountSignInView entry={entry} form={form} initialize={false} initialOrigin={origin}
     onCancel={() => {setMode('chooser'); void refresh();}} />;
-  if (mode === 'address') return <LocalServerAddress initialAddress={currentServedServerOrigin()} busy={state.phase === 'checking'} error={state.error ?? error} onBack={() => {if (choices.length) setMode('chooser'); else close();}}
+  if (mode === 'address') return <LocalServerAddress initialAddress={currentServedServerOrigin()} busy={state.phase === 'checking'} error={state.error ?? error} onBack={() => {if (choices.length || codeSignIn) {setError(undefined); entry.cancel(); setMode('chooser');} else close();}}
     onContinue={address => {if (state.phase === 'checking') return; form.clear(); setError(undefined); void entry.inspect(address).then(() => {
       if (!alive.current) return;
       const result = entry.getSnapshot();
@@ -353,14 +419,15 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
     });}} />;
   // the chooser is a page at every width (desktop draws the list on the page, never a
   // dialog over an empty one).
-  const rows = mobileChooserRows(choices, directory);
+  const rows = [...mobileChooserRows(choices, directory), ...listedRows(account?.items ?? [], choices)];
   const presented = error ? presentError(error, 'sign-in', {operation: 'load'}) : undefined;
   const notice = presented && !presented.silent ? presented.body : undefined;
-  const mobileAttempt = attempt ?? (busy && !rows.length ? {kind: 'loading'} as const : error && !rows.length ? {kind: 'loadFailed'} as const : undefined);
+  const mobileAttempt = attempt ?? (busy && !rows.length ? {kind: 'loading'} as const : error && !rows.length && !codeSignIn ? {kind: 'loadFailed'} as const : undefined);
   return <MobileServerChooser rows={rows} initial={initialOf(accountName)}
     attempt={mobileAttempt} busy={busy || working} notice={notice}
     onChoose={row => {retryDelay.current = 20; void openServer(row);}} onRefresh={() => {setAttempt(undefined); setError(undefined); void refresh();}}
-    onLocal={() => {form.clear(); entry.cancel(); setError(undefined); setMode('address');}} onDifferentAccount={rows.some(row => row.signIn === 'portico') ? differentAccount : undefined}
+    onLocal={() => {form.clear(); entry.cancel(); setError(undefined); setMode('address');}} onDifferentAccount={account || rows.some(row => row.signIn === 'portico') ? differentAccount : undefined}
+    onAccount={codeSignIn && !account ? signInAccount : undefined} accountEmpty={!!account && !rows.length}
     onCheckNow={checkNow} onOther={other} onCancel={choices.some(choice => choice.selected) ? close : undefined} />;
 }
 export default defineWebScreen({id: 'servers', component: ServersRoute, chrome: 'standalone', validateSearch: raw => ({...(raw.local === true || raw.local === 'true' ? {local: true} : {}),
