@@ -53,6 +53,8 @@ export function createRememberedDownloadsDevice(identity: RememberedDownloadsVie
     recordProgress: progress => {check(); const entry = plays.get(progress.playId);
       if (!entry || entry.id !== progress.entryId || entry.itemId !== progress.itemId) return;
       entryCurrent(entry); offlineDownloads.recordProgress(progress);},
+    playbackClosed: play => {const entry = plays.get(play.playId);
+      if (entry && entry.id === play.entryId && entry.itemId === play.itemId) offlineDownloads.playbackClosed(play);},
   });
   // These ports retain the original entry and custody; no online connection is
   // available to the remembered owner. Each async result is checked again.

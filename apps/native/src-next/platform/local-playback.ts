@@ -24,7 +24,7 @@ export const isLocalSession = (id: string | undefined): boolean => !!id && id.st
 export const isLocalSource = (url: string | undefined): boolean => !!url && url.startsWith('file://');
 
 /**
- * OS-07: a downloaded title plays in Portico's own player. `PlaybackService.playLocal` takes the
+ * A downloaded title plays in Portico's own player. `PlaybackService.playLocal` takes the
  * session this makes (a file inside the app's Downloads folder, which the native controller
  * accepts) instead of asking the server for one. The service captures this wrapper's explicit
  * localPlayback owner for its progress and stop: no queue, server session or network. Base API
@@ -34,7 +34,9 @@ export class LocalPlayback {
   private sessions = new Map<string, LocalMedia>();
   private seq = 0;
   private readonly sink: (progress: LocalProgress) => void;
-  constructor(sink: (progress: LocalProgress) => void) { this.sink = sink; }
+  private readonly closed?: (play: Pick<LocalProgress, 'entryId' | 'itemId' | 'playId'>) => void;
+  /** `closed` hears that the engine let go of a file, after that play's last progress. */
+  constructor(sink: (progress: LocalProgress) => void, closed?: (play: Pick<LocalProgress, 'entryId' | 'itemId' | 'playId'>) => void) { this.sink = sink; this.closed = closed; }
 
   /** A maker of local sessions for `media` (a fresh id each call: a retry is a new session). */
   session(media: LocalMedia): () => PlaybackSession {
@@ -57,7 +59,11 @@ export class LocalPlayback {
     };
     // Engine ownership closes the file. Keep its bounded mapping for the
     // service's already-captured final journal checkpoint; never call a server.
-    const stopPlayback: PlaybackApi['stopPlayback'] = () => Promise.resolve();
+    const stopPlayback: PlaybackApi['stopPlayback'] = id => {
+      const media = local(id);
+      if (media) this.closed?.({entryId: media.entryId, itemId: media.itemId, playId: media.playId});
+      return Promise.resolve();
+    };
     const wrapped: PlaybackApi = {
       createPlayback: (itemId, requestId, signal) => inner.createPlayback(itemId, requestId, signal),
       progressPlayback: (id, payload) => inner.progressPlayback(id, payload),

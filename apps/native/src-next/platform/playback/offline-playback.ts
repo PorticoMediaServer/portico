@@ -15,7 +15,7 @@ export type NativeOfflineSource = Readonly<{
   /** Owner, artifact and receipt validity, independent of the screen that opened the file. */
   current: () => boolean;
 }>;
-export type NativeOfflinePlaybackDevice = Pick<OfflineDownloads, 'getSnapshot' | 'subscribe' | 'localMedia' | 'playabilityReason' | 'recordProgress'>;
+export type NativeOfflinePlaybackDevice = Pick<OfflineDownloads, 'getSnapshot' | 'subscribe' | 'localMedia' | 'playabilityReason' | 'recordProgress'> & Partial<Pick<OfflineDownloads, 'playbackClosed'>>;
 const ownerKey = (owner: NativeOfflineOwner) => JSON.stringify([owner.authority, owner.serverId, owner.accountId, owner.profileId, owner.sessionFamilyId]);
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\u0000-\u001f\u007f]/.test(value);
 const unavailable = () => new Error(serviceText('downloads.offline.notPlayableHere'));
@@ -31,7 +31,9 @@ export class NativeOfflinePlayback {
   constructor(identity: (() => LocalSession | undefined) | RememberedDownloadsViewer, device: NativeOfflinePlaybackDevice) {
     this.identity = identity;
     this.device = device;
-    this.local = new LocalPlayback(progress => this.progress(progress));
+    this.local = new LocalPlayback(progress => this.progress(progress), play => {
+      if (this.sessions.get(play.playId)?.media.entryId === play.entryId) this.device.playbackClosed?.(play);
+    });
   }
   owner(): NativeOfflineOwner | undefined {
     try {
@@ -59,8 +61,11 @@ export class NativeOfflinePlayback {
       held.sequence = payload.sequence;
       return wrapped.localPlayback.progressPlayback(id, payload);
     };
+    // A retry opens the same play again under a new session: only the latest one's end closes the file.
+    const stopPlayback: PlaybackApi['stopPlayback'] = (id, signal) =>
+      [...this.sessions.values()].some(value => value.sessionId === id) ? wrapped.localPlayback.stopPlayback(id, signal) : Promise.resolve();
     return Object.assign({...wrapped},
-    {localPlayback: Object.freeze({progressPlayback, stopPlayback: wrapped.localPlayback.stopPlayback})});
+    {localPlayback: Object.freeze({progressPlayback, stopPlayback})});
   }
   /** Resolve only the native file already admitted for this exact current local
    * session. A file-looking URL is not itself permission to load a file. */

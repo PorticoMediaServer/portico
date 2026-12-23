@@ -13,6 +13,8 @@ test('Delete watched keeps offline files until the server confirms the exact pla
   f.handlers.set('/v1/items/state:batch', () => new Promise(resolve => {reply = resolve;}));
   f.offline.connect(f.api, f.service, viewer);await settle();assert.deepEqual(f.removed, [], 'sending progress is not confirmation');
   reply({items: [], plays: [{itemId: 'itm_film', playId: 'play', finished}]});await settle();
+  assert.deepEqual(f.removed, finished && ended ? ['copy'] : [], 'a paused file is still open in the player');
+  f.offline.playbackClosed({entryId: 'copy', itemId: 'itm_film', playId: 'play'});await settle();
   assert.deepEqual(f.removed, finished ? ['copy'] : []);
  }
 });

@@ -53,6 +53,9 @@ const ENROLL_BACKLOG = 5000;
 const MAX_PLAYS = 400;
 /** The least time between two automatic attempts at the same stopped download. */
 const RETRY_EVERY_MS = 30 * 1000;
+/** How often one downloaded title's place is read from the server, and how many titles one pass reads. */
+const RESUME_READ_EVERY_MS = 10 * 60 * 1000;
+const RESUME_READS_PER_PASS = 12;
 const ENTRY_STATES = ['downloading', 'paused', 'failed', 'ready'];
 /** Stops that mend themselves: the app tries again without being asked. */
 const RETRYABLE = new Set(['network', 'grant_expired', 'transfer_failed', 'server_refused']);
@@ -110,19 +113,11 @@ export type OfflineExtras = Readonly<{
   bundle?: DownloadBundle;
   subtitles: readonly StoredSubtitle[];
   backdropUrl: string;
-  /** The scrubbing preview sheets as files on this device, in order; empty unless every one is here. */
-  trickplayTiles?: readonly string[];
-  /** Chapter thumbnails as files on this device, by the chapter's index. */
-  chapterImages?: Readonly<Record<number, string>>;
 }>;
 
-/** Raised when what is kept beside a download changes (3: a VobSub index is kept as `.idx`; 4:
- * chapter thumbnails and scrubbing previews come too), so a download marked complete under an
+/** Raised when what is kept beside a download changes, so a download marked complete under an
  * earlier rule is completed again by the next pass. */
 const BUNDLE_COMPLETE = 4;
-/** The names a download's previews are kept under beside it. */
-const trickplayTileName = (tile: number) => `trickplay-${tile}`;
-const chapterImageName = (index: number) => `chapter-${index}`;
 type Meta = {
   downloadId?: string; libraryId?: string; kind?: string; owner?: string; title?: DownloadTitle;
   onServer?: boolean; changed?: boolean; extras?: string[]; bundle?: number; publication?: boolean;
@@ -288,6 +283,8 @@ export class OfflineDownloads {
   private all: OfflineEntry[] = [];
   /** What is kept with each entry, as last read from the device. */
   private metas = new Map<string, Meta>();
+  /** Each entry's metadata as the native module last sent it, to tell a change in it from mere progress. */
+  private rawMetas = new Map<string, string>();
   /** Each entry's folder on this device, as the native module reported it this launch. */
   private dirs = new Map<string, string>();
   private stored: Stored = emptyStored();
@@ -348,6 +345,32 @@ export class OfflineDownloads {
     const owner = this.ownerKey();
     return owner ? this.ownedEntries(owner) : [];
   }
+  /** More bytes of a transfer already listed arrived, and nothing else about it changed. That comes twice
+   * a second for each transfer, so it moves the numbers alone: no metadata is read again, and the list is
+   * neither sorted nor weighed again. False when this event says anything more. */
+  private acceptBytes(raw: any): boolean {
+    const at = this.all.findIndex(e => e.id === raw.id), before = this.all[at];
+    if (!before || before.state !== 'downloading' || raw.state !== 'downloading' || this.rawMetas.get(raw.id) !== raw.meta
+      || this.entryOwner(before) !== this.ownerKey() || (Number(raw.bytes) || 0) !== before.bytes || String(raw.error ?? '') !== before.error
+      || (raw.waiting === 'wifi' || raw.waiting === 'network' ? raw.waiting : '') !== before.waiting || (raw.intent === 'hold') !== before.held
+      || String(raw.itemId ?? '') !== before.itemId || String(raw.quality ?? '') !== before.quality || (Number(raw.addedAt) || 0) !== before.addedAt
+      || (typeof raw.dir === 'string' && raw.dir !== this.dirs.get(raw.id))
+      || (typeof raw.sha256 === 'string' && raw.sha256 !== before.artifact?.sha256)
+      || (typeof raw.publicationGeneration === 'string' ? raw.publicationGeneration : undefined) !== this.publicationStateGenerations.get(before)) return false;
+    const bytesDone = Number(raw.bytesDone) || 0;
+    if (bytesDone === before.bytesDone) return true;
+    const next: OfflineEntry = Object.freeze({...before, bytesDone});
+    if (typeof raw.publicationGeneration === 'string') this.publicationStateGenerations.set(next, raw.publicationGeneration);
+    this.all = this.all.map((entry, index) => index === at ? next : entry);
+    if (this.entriesScheduled || this.bytesScheduled) return true;
+    this.bytesScheduled = true;
+    queueMicrotask(() => {
+      this.bytesScheduled = false;
+      if (!this.disposed && !this.entriesScheduled) this.publish({entries: this.visibleEntries()});
+    });
+    return true;
+  }
+  private bytesScheduled = false;
   private publishEntries(next = this.all, deferred = false) {
     if (this.disposed) return;
     this.all = sort(next);
@@ -494,7 +517,7 @@ export class OfflineDownloads {
     try { info = meta.title ? parseDownloadTitle(durationIntent({...meta.title}, {durationSeconds: 'durationMs'})) : undefined; } catch { info = undefined; }
     const dir = typeof raw.dir === 'string' ? raw.dir : this.dirs.get(raw.id) ?? '';
     if (dir) this.dirs.set(raw.id, dir);
-    this.metas.set(raw.id, {...meta, title: info});
+    this.metas.set(raw.id, {...meta, title: info}); this.rawMetas.set(raw.id, raw.meta);
     const lines = info ? downloadTitleLines(info) : undefined;
     const art = (meta.extras ?? []).find(name => name === 'poster' || name === 'cover');
     const entry: OfflineEntry = Object.freeze({
@@ -513,7 +536,8 @@ export class OfflineDownloads {
   }
   private accept(raw: any) {
     if (this.disposed) return;
-    if (raw?.state === 'removed') { this.incarnations.delete(raw.id); this.metas.delete(raw.id); this.dirs.delete(raw.id); this.publishEntries(this.all.filter(e => e.id !== raw.id), true); void this.measure(); return; }
+    if (raw?.state === 'removed') { this.incarnations.delete(raw.id); this.metas.delete(raw.id); this.rawMetas.delete(raw.id); this.dirs.delete(raw.id); this.publishEntries(this.all.filter(e => e.id !== raw.id), true); void this.measure(); return; }
+    if (raw && this.acceptBytes(raw)) return;
     const before = this.all.find(e => e.id === raw?.id);
     const next = this.read(raw); if (!next) return;
     const starting = this.startingRequests.get(next.id);
@@ -638,7 +662,8 @@ export class OfflineDownloads {
     }
     const owner = this.ownerKey(), preparations = this.preparations();
     const wanted: Record<string, OfflineDisplay> = owner ? {...this.stored.wanted[owner], ...this.stored.wantedPublications[owner]} : {};
-    const pending = Object.entries(wanted).filter(([id]) => !this.all.some(entry => entry.id === id && this.entryOwner(entry) === owner)).map(([id, value]) => {
+    const held = new Set(owner ? this.ownedEntries(owner).map(entry => entry.id) : []);
+    const pending = Object.entries(wanted).filter(([id]) => !held.has(id)).map(([id, value]) => {
       const preparation = preparations.get(id), display = preparation ? this.display(preparation) : value;
       const reason = !this.service ? serviceText('downloads.connectToStart') : preparation
         ? (preparation.reason && downloadReasonMessage(preparation.reason)) || this.blocked(preparation) || serviceText('downloads.checking')
@@ -706,6 +731,8 @@ export class OfflineDownloads {
     // thousands is one write, not one per title); one already held clears its own marker, so a pass cut short leaves none behind.
     const unwant = (id: string) => {delete this.stored.wanted[owner]?.[id]; delete this.stored.wantedPublications[owner]?.[id]; changed = true;};
     let changed = false;
+    // The permission to play offline is asked for once, before the pass's first transfer, not once per title.
+    let synced = false;
     for (const p of this.preparations().values()) {
       if (this.generation !== generation) break;
       if ((!mine[p.id] && !publications[p.id]) || this.collecting.has(p.id)) continue;
@@ -713,7 +740,14 @@ export class OfflineDownloads {
       if (p.state !== 'ready' || this.blocked(p)) continue;
       this.collecting.add(p.id);
       try {
-        await this.fetch(p);
+        if (!synced) {
+          await this.syncDownloads(generation);
+          if (this.generation !== generation) break;
+          synced = true;
+          // The server may have withdrawn it, or it may have been cancelled, while that was asked.
+          if (!this.stored.wanted[owner]?.[p.id] && !this.stored.wantedPublications[owner]?.[p.id]) continue;
+        }
+        await this.fetch(p, true);
         if (this.generation !== generation) break;
         unwant(p.id);
         collected = true;
@@ -741,7 +775,7 @@ export class OfflineDownloads {
       due.push(id); this.preparationChecks.set(key, now);
     }
     if (!due.length) return;
-    // OFF-04: one bounded read of this device's exact pending preparation ids.
+    // One bounded read of this device's exact pending preparation ids.
     let found: readonly DownloadPreparation[];
     try {found = await service.lookupPreparations(due);}
     catch { return; } // Keep every exact intent; the next pass after the retry floor asks again.
@@ -874,16 +908,17 @@ export class OfflineDownloads {
     if (size + pending.remaining + 500 * 1048576 > this.state.freeBytes) return serviceText('downloads.blocked.space');
     return '';
   }
-  async fetch(preparation: DownloadPreparation): Promise<void> {
+  /** `synced`: the caller has just checked in with the server for the pass this belongs to. */
+  async fetch(preparation: DownloadPreparation, synced = false): Promise<void> {
     const owner = this.ownerKey(), api = this.api, service = this.service, generation = this.generation;
     if (!native || !service || !api || !owner || !preparation.downloadId) throw new Error(serviceText('downloads.connectToStart'));
     const reason = this.blocked(preparation); if (reason) throw new Error(reason);
     this.starting.set(preparation.id, preparation.artifact.bytes);
-    try { await this.transfer({id: preparation.id, itemId: preparation.itemId, quality: preparation.quality, downloadId: preparation.downloadId}, owner, api, service, generation); }
+    try { await this.transfer({id: preparation.id, itemId: preparation.itemId, quality: preparation.quality, downloadId: preparation.downloadId}, owner, api, service, generation, false, false, synced); }
     finally { this.starting.delete(preparation.id); this.publishPending(); }
   }
   /** Starts or continues moving a download's bytes. */
-  private async transfer(target: {id: string; itemId: string; quality: string; downloadId: string}, owner: string, api: Api, service: DownloadsService, generation: number, continuing = false, explicit = false) {
+  private async transfer(target: {id: string; itemId: string; quality: string; downloadId: string}, owner: string, api: Api, service: DownloadsService, generation: number, continuing = false, explicit = false, synced = false) {
     if (!native) throw new Error(serviceText('downloads.unavailableOnDevice'));
     const incarnation = this.incarnations.get(target.id) ?? {};
     this.incarnations.set(target.id, incarnation);
@@ -897,7 +932,7 @@ export class OfflineDownloads {
     };
     current();
     const held = this.metas.get(target.id);
-    await this.transferDownload(target, {...held, downloadId: target.downloadId}, owner, api, service, generation, continuing, current, () => this.incarnations.get(target.id) === incarnation);
+    await this.transferDownload(target, {...held, downloadId: target.downloadId}, owner, api, service, generation, continuing, current, () => this.incarnations.get(target.id) === incarnation, synced);
   }
   private async syncDownloads(generation = this.generation): Promise<void> {
     const api = this.api, service = this.service, owner = this.ownerKey();
@@ -936,10 +971,10 @@ export class OfflineDownloads {
     this.downloadSync = {generation, task};
     try {await task;} finally {if (this.downloadSync?.task === task) this.downloadSync = undefined;}
   }
-  private async transferDownload(target: {id: string; itemId: string; quality: string}, held: Meta, owner: string, api: Api, service: DownloadsService, generation: number, continuing: boolean, current: () => OfflineEntry | undefined, incarnationCurrent: () => boolean) {
+  private async transferDownload(target: {id: string; itemId: string; quality: string}, held: Meta, owner: string, api: Api, service: DownloadsService, generation: number, continuing: boolean, current: () => OfflineEntry | undefined, incarnationCurrent: () => boolean, synced = false) {
     const described = await service.downloaded(target.id); current();
     if (described.item.id !== target.itemId || !described.files.length) throw new Error(downloadReasonMessage('several_files'));
-    await this.syncDownloads(generation); current();
+    if (!synced) {await this.syncDownloads(generation); current();}
     if (!this.stored.permissions[owner] || this.stored.permissions[owner] <= this.permissionNow()) throw new Error(serviceText('downloads.offline.needsCheckIn'));
     const grant = await service.grant(target); const entry = current();
     const reason = this.admission(grant.artifact.bytes, target.id); if (!continuing && reason) throw new Error(reason);
@@ -1064,6 +1099,7 @@ export class OfflineDownloads {
     await this.syncDownloads(generation);
     if (generation !== this.generation) return;
     void this.sendBookPlaces().then(() => this.sendBookNotes());
+    void this.refreshResumePoints(generation).catch(() => {});
     void this.collect(generation);
     void this.sendReceived();
     const now = Date.now();
@@ -1112,11 +1148,11 @@ export class OfflineDownloads {
     await native?.remove(entry.id);
     this.retried.delete(entry.id);
     if (owner) {
-      delete this.stored.resume[owner]?.[entry.itemId];
       delete this.stored.wanted[owner]?.[entry.id];
       delete this.stored.wantedPublications[owner]?.[entry.id];
       const hasSibling = this.all.some(e => e.id !== entry.id && this.entryOwner(e) === owner && e.itemId === entry.itemId);
       if (!hasSibling) {
+        delete this.stored.resume[owner]?.[entry.itemId];
         delete this.stored.places[owner]?.[entry.itemId];
         delete this.stored.notes[owner]?.[entry.itemId];
       }
@@ -1261,6 +1297,68 @@ export class OfflineDownloads {
     const owner = this.entryOwner(entry);
     return Math.max(0, (owner ? this.stored.resume[owner]?.[entry.itemId] : 0) ?? 0);
   }
+  private unsentPlay(owner: string, itemId: string): boolean {
+    return Object.values(this.stored.plays[owner] ?? {}).some(play => play.itemId === itemId);
+  }
+  /** A film or audiobook goes on wherever the viewer last left it, on any device. A song starts at its
+   * beginning, and a book keeps its own place. */
+  private followsServer(entry: OfflineEntry): boolean {
+    return entry.state === 'ready' && entry.onServer && entry.kind !== 'song' && entry.kind !== 'ebook' && entry.kind !== 'comic';
+  }
+  /** Takes the server's place for one title. A play this device has not sent yet, or one still open here,
+   * is newer than anything the server knows. False when there was nothing to take. */
+  private async readServerResume(api: Api, owner: string, itemId: string, signal: AbortSignal): Promise<boolean> {
+    const generation = this.generation;
+    const free = () => !signal.aborted && this.generation === generation && this.ownerKey() === owner && !this.unsentPlay(owner, itemId)
+      && ![...this.localPlayTime.values()].some(play => play.open && play.itemId === itemId);
+    if (!free()) return false;
+    const item = await callServer(api, 'GET /v1/items/{id}', {id: itemId, signal});
+    if (!free()) return false;
+    this.resumeChecks.set(JSON.stringify([owner, itemId]), Date.now());
+    const seconds = Math.max(0, item.state?.positionMs ?? 0) / 1000, places = bucket(this.stored.resume, owner);
+    if (!Number.isFinite(seconds) || (places[itemId] ?? 0) === seconds) return false;
+    places[itemId] = seconds;
+    return true;
+  }
+  private resumeChecks = new Map<string, number>();
+  private readingResumes = false;
+  /** Keeps the places of downloaded titles near where the viewer really is, for when there is no server to
+   * ask. Each pass reads a bounded number, the longest unread first. */
+  private async refreshResumePoints(generation: number): Promise<void> {
+    const api = this.api, owner = this.ownerKey();
+    if (!api || !owner || this.readingResumes || generation !== this.generation) return;
+    this.readingResumes = true;
+    const ask = new AbortController(), timer = setTimeout(() => ask.abort(), RETRY_EVERY_MS);
+    let changed = false;
+    try {
+      const checked = (itemId: string) => this.resumeChecks.get(JSON.stringify([owner, itemId])) ?? 0, now = Date.now();
+      const due = [...new Set(this.ownedEntries(owner).filter(entry => this.followsServer(entry)).map(entry => entry.itemId))]
+        .filter(itemId => now - checked(itemId) >= RESUME_READ_EVERY_MS && !this.unsentPlay(owner, itemId))
+        .sort((a, b) => checked(a) - checked(b)).slice(0, RESUME_READS_PER_PASS);
+      for (const itemId of due) {
+        if (generation !== this.generation) return;
+        try {if (await this.readServerResume(api, owner, itemId, ask.signal)) changed = true;}
+        catch (error) {
+          // The title is gone from the server: its place here stands. Anything else is the server out of reach.
+          if ((error as {status?: unknown} | null)?.status !== 404) return;
+          this.resumeChecks.set(JSON.stringify([owner, itemId]), Date.now());
+        }
+      }
+    } finally {
+      clearTimeout(timer); this.readingResumes = false;
+      if (changed) await this.persist();
+    }
+  }
+  /** Asked just before a title opens, briefly: a place made on another device since the last pass. */
+  private async refreshResumeToOpen(entry: OfflineEntry): Promise<void> {
+    const api = this.api, owner = this.ownerKey();
+    if (!api || !owner || !this.followsServer(entry)) return;
+    const ask = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>(done => {timer = setTimeout(() => {ask.abort(); done(false);}, 1500);});
+    try {if (await Promise.race([this.readServerResume(api, owner, entry.itemId, ask.signal), late])) void this.persist();}
+    catch { /* Out of reach: what this device knows stands. */ } finally {clearTimeout(timer);}
+  }
   /** A local file read cannot escape the viewer/generation/artifact that admitted it. */
   private localRead(entry: OfflineEntry): () => OfflineEntry {
     const generation=this.generation, owner=this.ownerKey();
@@ -1311,7 +1409,7 @@ export class OfflineDownloads {
   }
   /** Opens a book downloaded from the rebuilt server, with no server. Its place is kept on this
    * device with when it was made, and sent when the reader closes or the server is next reached
-   * (sendBookPlaces); with history paused nothing is kept (10-reading rules 15, 16, 46). */
+   * (sendBookPlaces); with history paused nothing is kept. */
   async readingSession(entry: OfflineEntry, scope: Readonly<{signal: AbortSignal; current: () => boolean; paused: () => boolean}>): Promise<OfflineReadingSession> {
     const read = this.localRead(entry), owner = this.ownerKey(), live = read(), api = this.api, itemId = live.itemId;
     if (!native || !owner || this.playabilityReason(live)) throw new Error('reading_unavailable');
@@ -1370,7 +1468,7 @@ export class OfflineDownloads {
     }
     return [...rows.values()];
   }
-  /** Reads a book's notes from the server for this device to keep (at most 5,000, rule 25). */
+  /** Reads a book's notes from the server for this device to keep (at most 5,000). */
   private async refreshBookNotes(api: Api, owner: string, itemId: string, signal?: AbortSignal) {
     const rows: Readonly<Record<string, unknown>>[] = []; let cursor: string | undefined;
     for (let page = 0; page < 100; page++) {
@@ -1383,7 +1481,7 @@ export class OfflineDownloads {
     await this.persist();
   }
   /** Sends the notes changed here with no server, at most 500 at once, each with how long ago it was
-   * made: the later change to the same one wins (10-reading rule 28). One the server refuses for good
+   * made: the later change to the same one wins. One the server refuses for good
    * (its book is gone) is dropped; with no answer they all wait for the next contact. */
   private async sendBookNotes() {
     const api = this.api, owner = this.ownerKey();
@@ -1437,9 +1535,8 @@ export class OfflineDownloads {
     const reason = this.playable(entry); if (reason) throw new Error(reason);
     const current=this.localRead(entry);
     if (!native?.localFile) throw new Error(serviceText('downloads.offline.notPlayableHere'));
-    const file = await native.localFile(entry.id);
-    current();
-    let extras=await this.extras(entry); const live=current();
+    const [file, stored] = await Promise.all([native.localFile(entry.id), this.extras(entry), this.refreshResumeToOpen(entry)]);
+    let extras = stored; const live = current();
     if (extras.bundle && file.parts?.some(p => p.sourceOffsetSeconds !== undefined && p.sourceOffsetSeconds !== p.offsetSeconds)) {
       // Chapters and markers arrive on the original clock; a converted file has its own length.
       const parts = file.parts;
@@ -1466,21 +1563,28 @@ export class OfflineDownloads {
     // Each track in the form closest to how it was authored that is whole on this device (a
     // VobSub track with both its files, a styled script with the fonts that came with it); text last.
     const subtitles = (bundle?.subtitles ?? []).flatMap(s => { const stored = dir ? storedSubtitle(s, saved, dir + 'extras/') : undefined; return stored ? [stored] : []; });
-    const tiles = dir ? (bundle?.trickplay?.tiles ?? []).map((_, index) => trickplayTileName(index)) : [];
-    const trickplayTiles = tiles.length && tiles.every(name => saved.has(name)) ? tiles.map(name => dir + 'extras/' + name) : [];
-    const chapterImages: Record<number, string> = {};
-    if (dir) for (const c of bundle?.chapters ?? []) if (c.image && saved.has(chapterImageName(c.index))) chapterImages[c.index] = dir + 'extras/' + chapterImageName(c.index);
-    return Object.freeze({bundle, subtitles: Object.freeze(subtitles), backdropUrl: saved.has('backdrop') && dir ? dir + 'extras/backdrop' : '', trickplayTiles: Object.freeze(trickplayTiles), chapterImages: Object.freeze(chapterImages)});
+    return Object.freeze({bundle, subtitles: Object.freeze(subtitles), backdropUrl: saved.has('backdrop') && dir ? dir + 'extras/backdrop' : ''});
   }
   private lastLocalWrite = new Map<string, number>();
-  private localPlayTime = new Map<string, {entryId: string; at: number; playing: boolean; playedMs: number}>();
+  /** Plays of downloaded files by play id. `open`: the player still holds the file, paused or not. */
+  private localPlayTime = new Map<string, {entryId: string; itemId: string; at: number; playing: boolean; open: boolean; playedMs: number}>();
+  /** Finished titles whose file waits for the player to let go of it, by entry. */
+  private finishedWhileOpen = new Set<string>();
+  /** The player closed this file: its last place has been recorded, and a finished one may now be cleared. */
+  playbackClosed(play: Pick<LocalProgress, 'entryId' | 'itemId' | 'playId'>): void {
+    const held = this.localPlayTime.get(play.playId);
+    if (held) this.localPlayTime.set(play.playId, {...held, playing: false, open: false});
+    const entry = this.all.find(e => e.id === play.entryId), owner = entry && this.entryOwner(entry);
+    // With its last place still unsent, the server's answer to that decides instead.
+    if (entry && owner && this.finishedWhileOpen.has(entry.id)) void this.removeConfirmedFinished(entry.itemId, owner).catch(() => {});
+  }
   /** Progress from Portico's player for a downloaded title. A playing position is written at most
    * every 10 seconds; pauses, stops and the end always are. */
   recordProgress(progress: LocalProgress): void {
     const now = Date.now(), last = this.lastLocalWrite.get(progress.entryId) ?? 0;
     const previous = this.localPlayTime.get(progress.playId);
     const playedMs = (previous?.playedMs ?? 0) + (previous?.playing ? Math.max(0, Math.min(30_000, now - previous.at)) : 0);
-    this.localPlayTime.set(progress.playId, {entryId: progress.entryId, at: now, playing: progress.state === 'playing', playedMs});
+    this.localPlayTime.set(progress.playId, {entryId: progress.entryId, itemId: progress.itemId, at: now, playing: progress.state === 'playing', open: !progress.ended, playedMs});
     if (this.localPlayTime.size > MAX_PLAYS) this.localPlayTime.delete(this.localPlayTime.keys().next().value!);
     if (progress.state === 'playing' && now - last < 10000) return;
     this.lastLocalWrite.set(progress.entryId, now);
@@ -1532,40 +1636,60 @@ export class OfflineDownloads {
     return task;
   }
   private async removeConfirmedFinished(itemId: string, owner: string) {
-    if (!this.stored.settings.deleteWatched || owner !== this.ownerKey() || Object.values(this.stored.plays[owner] ?? {}).some(play => play.itemId === itemId)) return;
+    if (!this.stored.settings.deleteWatched || owner !== this.ownerKey() || this.unsentPlay(owner, itemId)) return;
     for (const entry of this.ownedEntries(owner).filter(entry => entry.itemId === itemId)) {
       if (owner !== this.ownerKey()) return;
-      if ([...this.localPlayTime.values()].some(play => play.entryId === entry.id && play.playing)) continue;
+      // Paused near its end is not put away: the player may go on, and offline there is no other copy.
+      if ([...this.localPlayTime.values()].some(play => play.entryId === entry.id && play.open)) {this.finishedWhileOpen.add(entry.id); continue;}
+      this.finishedWhileOpen.delete(entry.id);
       await this.remove(entry);
     }
   }
   private async drainProgress(generation: number) {
     const api = this.api, owner = this.ownerKey();
     if (generation !== this.generation || !api || !owner) return;
-    while (this.generation === generation) {
-      const entries = Object.values(this.stored.plays[owner] ?? {}).slice(0, 100);
-      if (!entries.length) return;
-      try {
+    // One title the server cannot take now waits for the next pass; the ones after it are still sent.
+    const waiting = new Set<Play>();
+    let changed = false, failures = 0;
+    try {
+      while (this.generation === generation) {
+        const entries = Object.values(this.stored.plays[owner] ?? {}).filter(play => !waiting.has(play)).slice(0, 100);
+        if (!entries.length) return;
         for (const play of entries) {
           const observedMs = Date.parse(play.observedAt);
           const madeAgoMs = Math.min(maxEditAgeMs, Math.max(0, Number.isFinite(observedMs) ? Date.now() - observedMs : 0));
           const observedStamp = Number.isFinite(observedMs) ? String(Math.trunc(observedMs)) : play.observedAt.replace(/[^A-Za-z0-9_-]/g, '');
           const idempotencyKey = `offline-play-${play.playId.replace(/[^A-Za-z0-9_-]/g, '')}-${observedStamp}`.slice(0, 128);
-          const receipt = await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: Math.round(play.positionSeconds * 1000), playedMs: play.playedMs ?? 0, madeAgoMs}, undefined, idempotencyKey);
+          let receipt: Awaited<ReturnType<typeof reportDownloadPlay>>;
+          try {
+            receipt = await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: Math.round(play.positionSeconds * 1000), playedMs: play.playedMs ?? 0, madeAgoMs}, undefined, idempotencyKey);
+          } catch (error) {
+            // No answer at all, or one refusal after another: the server is out of reach, not this title.
+            const status = (error as {status?: unknown} | null)?.status;
+            if (typeof status !== 'number' || status <= 0 || status === 401 || status === 429 || status === 503 || ++failures >= 3) return;
+            waiting.add(play);
+            continue;
+          }
           if (this.generation !== generation) return;
+          failures = 0;
           const result = receipt?.plays?.find(result => result.itemId === play.itemId && result.playId === play.playId);
-          if (!result) return;
+          if (!result) {waiting.add(play); continue;}
           if (this.stored.plays[owner]?.[play.playId] !== play) continue;
           if (result.error) {
             const permanent = result.error.code === 'not_found' || result.error.code === 'invalid_request';
-            if (!permanent) return; // Keep retryable errors queued for the next reconnect pass.
+            if (!permanent) {waiting.add(play); continue;}
             console.warn('[offline-downloads] dropping refused offline play', play.playId, result.error.code, result.error.message);
           }
           delete this.stored.plays[owner][play.playId];
-          if (!result.error && result.finished) await this.removeConfirmedFinished(play.itemId, owner);
+          changed = true;
+          if (!result.error && result.finished) await this.removeConfirmedFinished(play.itemId, owner).catch(() => {});
+          else for (const entry of this.ownedEntries(owner)) if (entry.itemId === play.itemId) this.finishedWhileOpen.delete(entry.id);
         }
-        await this.persist();
-      } catch { return; /* Keep this and later batches for the next trigger. */ }
+        if (changed) {changed = false; await this.persist();}
+      }
+    } finally {
+      // Every way out keeps what the server has already accepted from being sent again.
+      if (changed) await this.persist();
     }
   }
   /** Rejects, with the previous settings back in place, when the change can't be kept. */
