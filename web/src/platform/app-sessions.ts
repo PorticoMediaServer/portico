@@ -27,12 +27,13 @@ export class BrowserAppSessionActions {
  async switchServer(serverId:string,isCurrent:()=>boolean=()=>true,expectedRevision?:number){this.probe.cancel();await this.store.select(serverId,isCurrent,expectedRevision);}
  /** Forget follows an identity failure: the address may now be somebody else's.
   * Remove only the captured family's local record/pin/routes. Never reconnect,
-  * revoke remotely, or send that family a token while forgetting it. */
+  * revoke remotely, or send that family a token while forgetting it. Downloads stay, as they do on
+  * signing out: they belong to every profile here, and nothing on the way to Forget mentions them. */
  async forgetServer(session:LocalSession,capture?:Readonly<{isCurrent:()=>boolean;expectedRevision:number}>,options?:Readonly<{removeDownloads?:boolean}>):Promise<boolean>{
   this.probe.cancel();const captured=await this.store.signOutServer(session.viewer.serverId,session.sessionFamilyId,capture?.isCurrent,capture?.expectedRevision);
   for(const entry of captured){
    forgetTabServer(entry.connection.pin.serverId);
-   if(options?.removeDownloads!==false)await Promise.resolve(signOutDownloadsCleanup?.({serverId:entry.connection.pin.serverId,removeDownloads:true})).catch(()=>{});
+   if(options?.removeDownloads)await Promise.resolve(signOutDownloadsCleanup?.({serverId:entry.connection.pin.serverId,removeDownloads:true})).catch(()=>{});
   }
   return captured.length>0;
  }

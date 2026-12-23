@@ -66,3 +66,19 @@ test('each arriving chunk counts as progress before a slow block is complete',as
  const r=new RangeReader({url:'https://media.example/audio',key:'slow',cache:new ByteCache(),fetch:async()=>new Response(source),onBytes:n=>progress.push(n)});
  const reading=r.read(0,3);await new Promise(setImmediate);assert.deepEqual(progress,[3]);finish();assert.deepEqual(await reading,new Uint8Array([1,2,3]));r.close();
 });
+
+test('a dropped connection is asked again while there is still sound to play, and never once there is not',async()=>{
+ for(const patient of [true,false]){
+  let calls=0;const r=new RangeReader({url:'https://media.example/audio',key:'audio',cache:new ByteCache(),patient:()=>patient,
+   fetch:async()=>{if(++calls===1)throw new TypeError('Failed to fetch');return new Response(new Uint8Array([1,2,3]));}});
+  try{
+   if(patient){assert.deepEqual(await r.read(0,3),new Uint8Array([1,2,3]));assert.equal(calls,2);}
+   else{await assert.rejects(r.read(0,3));assert.equal(calls,1);}
+  }finally{r.close();}
+ }
+});
+
+test('a refusal is an answer, so it is never asked again',async()=>{
+ let calls=0;const r=new RangeReader({url:'https://media.example/audio',key:'audio',cache:new ByteCache(),patient:()=>true,fetch:async()=>{calls++;return new Response(null,{status:404});}});
+ try{await assert.rejects(r.read(0,3));assert.equal(calls,1);}finally{r.close();}
+});

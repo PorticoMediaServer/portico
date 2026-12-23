@@ -106,13 +106,15 @@ export function FilterFieldBody({field, state, label, platform = 'desktop', cont
   const heading = <div className={styles.expandedHeading}><button type="button" className={styles.expandedName} aria-expanded aria-controls={contentId} onClick={() => onFieldOpenChange(field.id, false)}>
       {label}{state.summary && <span>{state.summary}</span>}<Icon name={platform === 'tv' ? 'i-down' : 'i-up'} size={16}/></button>
       {platform === 'desktop' && active(state) && <Button variant="text" size="xs" onClick={() => change({kind: 'clear'})}>{t('next.browse.clear')}</Button>}</div>;
-  const content = <div className={styles.fieldContent} id={contentId}>
+  // Values being read again stay listed and usable, marked as updating; only an empty list says it is loading.
+  const updating = state.kind === 'values' && state.status === 'loading' && state.values.length > 0;
+  const content = <div className={styles.fieldContent} id={contentId} aria-busy={updating || undefined}>
       {state.kind === 'values' && <>
         {platform === 'desktop' && <MatchMode value={state.match} allowAll={field.operators.includes('contains-all')} allowNone={canExclude} onValueChange={value => change({kind: 'match', value})}/>}
         {(state.total === undefined || state.total > 10 || state.query) && platform !== 'tv' && <TextField variant="search" containerClassName={styles.facetFind} leadingIcon="i-search" value={state.query}
           aria-label={t('next.browse.find', {field: label.toLocaleLowerCase()})} placeholder={t('next.browse.find', {field: label.toLocaleLowerCase()})}
           onChange={event => onSearchChange(field.id, event.target.value)}/>}
-        {state.status === 'loading' && <div role="status" className={styles.fieldNotice}>{t('next.browse.loadingValues')}</div>}
+        {state.status === 'loading' && !updating && <div role="status" className={styles.fieldNotice}>{t('next.browse.loadingValues')}</div>}
         {state.status === 'error' && <div className={styles.fieldNotice} role="alert">{state.error}{onRetry && <Button variant="text" size="small" onClick={() => onRetry(field.id)}>{t('next.browse.retry')}</Button>}</div>}
         {(state.status !== 'error' || state.values.length > 0) &&
           <>{platform === 'tv' && state.hint && <p className={styles.facetHelp}>{state.hint}</p>}<FacetChips values={state.values} included={state.included} excluded={state.excluded} cycleExclusion={platform === 'phone' && canExclude}

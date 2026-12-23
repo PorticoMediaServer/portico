@@ -119,6 +119,9 @@ export class Deck {
     return run;
   }
 
+  /** Audio is being decoded, or there is some still to decode ahead of the playhead. */
+  get pumping(): boolean { return !!this.pumpRun; }
+
   private async drain(finish: () => void): Promise<void> {
     try {
       while (!this.closed && !this.exhausted && this.aheadSeconds < this.requestedAhead) {

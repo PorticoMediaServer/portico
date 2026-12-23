@@ -1,17 +1,31 @@
 import {withMpvEngine, type CapabilityDocument, type ClientAudioPassthrough} from '../../../packages/client-core/src/client-profile.ts';
 import type {PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '../../../packages/client-core/src/playback-v1/port.ts';
+import {probeMediaStatus} from '../../../packages/client-core/src/playback-v1/http.ts';
 import {repeat, type Repeating} from '../../../packages/client-core/src/timer.ts';
 import type {WebPlayerNotice} from '../../../web/src/platform/playback/web-media-player.ts';
 import type {PlaybackMediaPort} from '../../../web/src/platform/playback/web-playback.ts';
 
 export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
-type Reading = Readonly<{state: PlayerState | 'idle'; positionMs: number; durationMs: number; rate: number; volume: number; muted: boolean}>;
+/** mpv's state as the app reads it (src-tauri/src/mpv.rs `Reading`). */
+type Reading = Readonly<{
+  state: PlayerState | 'idle'; positionMs: number; durationMs: number; rate: number; volume: number; muted: boolean;
+  /** `state: 'error'`: the player failure it is, and mpv's own words for it. */
+  error?: string; detail?: string;
+  fullscreen?: boolean;
+  /** `state: 'idle'`: the person closed mpv's window. */
+  closed?: boolean;
+  /** Which opening this reads (`mpv_load` answers its own). A download opened since is another. */
+  opening?: number;
+}>;
 
 export type DesktopMpvOptions = Readonly<{
   passthrough?: boolean;
   passthroughCodecs?: readonly string[];
   audioExclusive?: boolean;
 }>;
+
+/** How long the server gets to say whether a stream mpv could not open is there. */
+const OPEN_PROBE_MS = 3000;
 
 const DEFAULT_PASSTHROUGH_CODECS = ['ac3', 'eac3', 'dts', 'dts-hd', 'truehd'] as const;
 
@@ -64,6 +78,9 @@ export function withDesktopMpv(document: CapabilityDocument, options: DesktopMpv
  * twice a second while a presentation is loaded. Closing mpv's window reads as paused; Play opens
  * it again where it was. Unsolicited pause/play/seek/EOF/window-close events are relayed up so
  * the web player controls stay in sync with mpv's own window.
+ *
+ * What the person set (speed, volume, the sidecar subtitle, full screen) is remembered here and
+ * given to mpv again each time it opens a file, because a closed window takes its settings with it.
  */
 export class MpvPlayer implements PlaybackMediaPort {
   private source?: PlayerSource;
@@ -71,28 +88,45 @@ export class MpvPlayer implements PlaybackMediaPort {
   private following?: Repeating;
   private seekingTo?: number;
   private seekingSetAt?: number;
+  /** The seek waits for mpv to have the file open; before that mpv refuses it. */
+  private seekHeld = false;
   /** The file's own tracks still to pick for the loaded presentation, once mpv has opened it. */
   private pendingTracks?: PlayerSource['fileTracks'];
   /** What this port last commanded (`play` / `pause` / `load`), to detect unsolicited changes in mpv's window. */
   private commandedState?: 'playing' | 'paused';
   /** True once the current load has left the initial `loading` phase. */
   private settledPlayback = false;
+  /** The person closed mpv's window: nothing is open until Play opens it again. */
+  private windowClosed = false;
+  /** The address mpv was given, to tell whether the server has since moved. */
+  private openedUrl?: string;
+  private opening?: number;
+  private suspended = false;
   private lastPollAt?: number;
+  private desiredRate = 1;
+  /** The speed mpv was last given; a running mpv keeps it from one file to the next. */
+  private appliedRate = 1;
   private desiredVolume?: number;
   private desiredMuted?: boolean;
   private desiredAudioPassthrough?: boolean;
   private desiredAudioExclusive?: boolean;
   private activeSidecarUrl?: string | null;
+  /** The sidecar subtitle to show again once a reopened file is open. */
+  private pendingSidecar?: string;
+  private sidecarTrack?: string;
   private readonly listeners = new Set<(event: PlayerEvent) => void>();
   private readonly noticeListeners = new Set<(notice: WebPlayerNotice) => void>();
   loaded = 0;
   settling = false;
+  fullscreen = false;
+  readonly ownWindow = true;
 
   constructor(
     private readonly invoke: Invoke,
     private readonly resolveUrl: (path: string) => string,
     private readonly currentTitle?: () => string | undefined,
     options?: DesktopMpvOptions,
+    private readonly probe: typeof probeMediaStatus = probeMediaStatus,
   ) {
     if (options?.passthrough !== undefined) this.desiredAudioPassthrough = options.passthrough;
     if (options?.audioExclusive !== undefined) this.desiredAudioExclusive = options.audioExclusive;
@@ -100,106 +134,152 @@ export class MpvPlayer implements PlaybackMediaPort {
 
   private emit(event: PlayerEvent) { for (const listener of [...this.listeners]) listener(event); }
   private notice(notice: WebPlayerNotice) { for (const listener of [...this.noticeListeners]) listener(notice); }
-  private fail(error: unknown) {
+  private fail(code: string, detail: unknown) {
     this.settling = false;
     this.reading = {...this.reading, state: 'error'};
-    this.emit({type: 'error', observation: this.reading, code: 'engine_failure', detail: String(error)});
+    this.stopFollowing();
+    this.emit({type: 'error', observation: this.reading, code, detail: String(detail)});
   }
+  private stopFollowing() {
+    this.following?.stop();
+    this.following = undefined;
+  }
+  /** mpv has been given the presentation and takes commands for it. */
+  private get ready(): boolean { return this.loaded > 0 && !this.settling && !this.windowClosed && !this.suspended; }
+  private follow() {
+    // A reading half a second after the last one answered, never two at once.
+    this.following ??= repeat(() => this.poll(), {everyMs: 500, immediate: false, backoff: {baseMs: 500, maxMs: 2000, jitter: 'none'}});
+  }
+  /** A setting mpv did not take is not a failure to play: the next reading says what mpv is doing,
+   * and a window the person closed has no settings to change. */
   private send(action: string, value = 0) {
-    const source = this.source;
-    void this.invoke('mpv_command', {action, value}).catch(error => {
-      if (source && this.source === source) this.fail(error);
-    });
+    void this.invoke('mpv_command', {action, value}).catch(() => {});
   }
 
   load(source: PlayerSource): void {
+    this.suspended = false;
+    this.sidecarTrack = undefined;
+    this.pendingSidecar = undefined;
+    this.open(source);
+  }
+
+  /** Opens the same presentation again at `positionMs`, with the subtitle that was showing. */
+  private reopen(positionMs: number, autoplay: boolean) {
+    const source = this.source;
+    if (!source) return;
+    const sidecar = this.sidecarTrack;
+    this.open({...source, startPositionMs: positionMs, autoplay});
+    this.pendingSidecar = sidecar;
+  }
+
+  private open(source: PlayerSource) {
     this.pendingTracks = source.fileTracks && Object.keys(source.fileTracks).length ? source.fileTracks : undefined;
     this.source = source;
     this.seekingTo = undefined;
     this.seekingSetAt = undefined;
+    this.seekHeld = false;
     this.activeSidecarUrl = undefined;
     this.commandedState = source.autoplay ? 'playing' : 'paused';
     this.settledPlayback = false;
+    this.windowClosed = false;
     this.lastPollAt = undefined;
     this.reading = {
       generation: source.generation,
       state: 'loading',
       positionMs: source.startPositionMs,
-      rate: 1,
+      rate: this.desiredRate,
       volume: this.desiredVolume ?? this.reading.volume ?? 1,
       muted: this.desiredMuted ?? this.reading.muted ?? false,
     };
     this.settling = true;
     const title = this.currentTitle?.()?.trim();
+    this.openedUrl = this.resolveUrl(source.url);
     const args: Record<string, unknown> = {
-      url: this.resolveUrl(source.url),
+      url: this.openedUrl,
       startMs: source.startPositionMs,
       autoplay: source.autoplay,
       ...(title ? {title} : {}),
     };
-    void this.invoke('mpv_load', args).then(() => {
+    void this.invoke<number | undefined>('mpv_load', args).then(opening => {
       if (this.source !== source) return;
+      this.opening = opening;
       this.loaded = source.generation;
       this.settling = false;
-      if (this.desiredVolume !== undefined) {
-        this.send('volume', this.desiredVolume * 100);
+      if (this.appliedRate !== this.desiredRate) {
+        this.appliedRate = this.desiredRate;
+        this.send('rate', this.desiredRate);
       }
-      if (this.desiredMuted !== undefined) {
-        this.send('mute', this.desiredMuted ? 1 : 0);
-      }
-      if (this.desiredAudioPassthrough !== undefined) {
-        this.send('audio-spdif', this.desiredAudioPassthrough ? 1 : 0);
-      }
-      if (this.desiredAudioExclusive !== undefined) {
-        this.send('audio-exclusive', this.desiredAudioExclusive ? 1 : 0);
-      }
-      // A reading half a second after the last one answered, never two at once.
-      this.following ??= repeat(() => this.poll(), {everyMs: 500, immediate: false, backoff: {baseMs: 500, maxMs: 2000, jitter: 'none'}});
-    }, error => { if (this.source === source) this.fail(error); });
+      if (this.desiredVolume !== undefined) this.send('volume', this.desiredVolume * 100);
+      if (this.desiredMuted !== undefined) this.send('mute', this.desiredMuted ? 1 : 0);
+      if (this.desiredAudioPassthrough !== undefined) this.send('audio-spdif', this.desiredAudioPassthrough ? 1 : 0);
+      if (this.desiredAudioExclusive !== undefined) this.send('audio-exclusive', this.desiredAudioExclusive ? 1 : 0);
+      if (this.fullscreen) this.send('fullscreen', 1);
+      // Commands given while mpv was still opening the file.
+      if (this.commandedState === 'playing' && !source.autoplay) this.send('play');
+      if (this.commandedState === 'paused' && source.autoplay) this.send('pause');
+      if (this.suspended) this.send('pause');
+      else this.follow();
+    }, error => { if (this.source === source) this.fail('engine_error', error); });
   }
 
   private async poll() {
     const source = this.source;
-    if (!source) return;
-    const now = await this.invoke<Reading>('mpv_observe').catch(() => undefined);
-    if (!now || this.source !== source) return;
+    if (!source || this.suspended) return;
+    const reading = await this.invoke<Reading>('mpv_observe').catch(() => undefined);
+    if (!reading || this.source !== source || this.suspended) return;
+    // The window went to something else (a downloaded film): for this title it is closed.
+    const taken = this.opening !== undefined && reading.opening !== undefined && reading.opening !== this.opening;
+    const now: Reading = taken ? {...reading, state: 'idle', closed: true} : reading;
     const pollTime = Date.now();
     const prev = this.reading;
     const prevPollAt = this.lastPollAt;
     this.lastPollAt = pollTime;
 
+    if (now.state === 'error') {
+      // A file that never opened has no position of its own; one that was cut off stops where it was.
+      if (this.settledPlayback) {
+        if (now.positionMs > 0) this.reading = {...prev, positionMs: now.positionMs};
+        this.fail(now.error ?? 'engine_error', now.detail ?? 'mpv_failed');
+      } else {
+        this.stopFollowing();
+        void this.notOpened(source, now.error ?? 'engine_error', now.detail ?? 'mpv_failed');
+      }
+      return;
+    }
+    // Nothing open, though no one closed the window: mpv gave the file up.
+    if (now.state === 'idle' && !now.closed && !this.settledPlayback) {
+      this.fail('engine_error', 'mpv_did_not_open');
+      return;
+    }
+
     const windowClosed = now.state === 'idle';
+    if (windowClosed) {
+      this.windowClosed = true;
+      this.fullscreen = false;
+      this.appliedRate = 1;
+    } else if (now.fullscreen !== undefined && now.state !== 'loading') this.fullscreen = now.fullscreen;
     // A closed window is paused where it was; everything else is mpv's own reading.
-    const state: PlayerState = windowClosed ? 'paused' : now.state;
-    const positionMs = windowClosed ? prev.positionMs : now.positionMs;
+    const state: PlayerState = now.state === 'idle' ? 'paused' : now.state;
+    const positionMs = windowClosed || now.state === 'loading' ? prev.positionMs : now.positionMs;
     const volume = windowClosed ? (prev.volume ?? 1) : Math.max(0, Math.min(1, now.volume / 100));
     const muted = windowClosed ? (prev.muted ?? false) : now.muted;
     const changed = state !== prev.state || volume !== prev.volume || muted !== prev.muted;
 
-    this.reading = {generation: source.generation, state, positionMs, rate: now.rate, volume, muted};
+    this.reading = {generation: source.generation, state, positionMs, rate: windowClosed ? this.desiredRate : now.rate, volume, muted};
 
-    if (this.pendingTracks && now.state !== 'loading' && !windowClosed) {
-      const tracks = this.pendingTracks;
-      this.pendingTracks = undefined;
-      void this.invoke('mpv_tracks', {audio: tracks.audio ?? null, subtitle: tracks.subtitle ?? null}).catch(error => {
-        // Degrade gracefully when a requested embedded track index is unavailable instead of killing playback.
-        if (String(error).includes('track_unavailable')) return;
-        if (this.source === source) this.fail(error);
-      });
+    if (now.state !== 'loading' && !windowClosed) {
+      this.applyPendingTracks(source);
+      if (this.seekHeld && this.seekingTo !== undefined) this.send('seek', this.seekingTo);
+      this.seekHeld = false;
     }
 
     const wasSettled = this.settledPlayback;
-    if (now.state !== 'loading' && !windowClosed) {
-      this.settledPlayback = true;
-    }
+    if (now.state !== 'loading' && !windowClosed) this.settledPlayback = true;
 
     // Relay unsolicited state changes made inside mpv's own window (Space to pause/play, window close).
     if (state === 'ended') {
       this.commandedState = 'paused';
-    } else if (windowClosed && wasSettled && this.commandedState === 'playing') {
-      this.commandedState = 'paused';
-      this.notice({type: 'unsolicited', state: 'paused'});
-    } else if (wasSettled && !windowClosed && state === 'paused' && this.commandedState === 'playing') {
+    } else if ((windowClosed || (wasSettled && state === 'paused')) && this.commandedState === 'playing') {
       this.commandedState = 'paused';
       this.notice({type: 'unsolicited', state: 'paused'});
     } else if (wasSettled && !windowClosed && state === 'playing' && this.commandedState === 'paused') {
@@ -225,72 +305,103 @@ export class MpvPlayer implements PlaybackMediaPort {
     this.emit({type: changed ? 'state' : 'time', observation: this.reading});
   }
 
+  private applyPendingTracks(source: PlayerSource) {
+    const tracks = this.pendingTracks, sidecar = this.pendingSidecar;
+    this.pendingTracks = undefined;
+    this.pendingSidecar = undefined;
+    // A requested track that is not there leaves mpv's own choice playing.
+    if (tracks) void this.invoke('mpv_tracks', {audio: tracks.audio ?? null, subtitle: tracks.subtitle ?? null}).catch(() => {});
+    if (sidecar !== undefined && this.source === source) this.selectSidecarSubtitle(sidecar);
+  }
+
+  /** mpv says only that loading failed. The server is asked once whether the stream is there, so a
+   * lost connection or an ended session is never counted against what this computer can play. */
+  private async notOpened(source: PlayerSource, code: string, detail: string) {
+    const url = this.openedUrl ?? this.resolveUrl(source.url);
+    const status = await this.probe(url, {isPlaylist: source.mode !== 'direct', signal: AbortSignal.timeout(OPEN_PROBE_MS)}).catch(() => 0);
+    if (this.source !== source || this.suspended) return;
+    if (status === 0 || status === 408 || status === 429 || status >= 500) this.fail('network_error', status ? `HTTP ${status}` : detail);
+    else if ([401, 403, 404, 410].includes(status)) this.fail('stream_gone', `HTTP ${status}`);
+    else this.fail(code, detail);
+  }
+
   play(): void {
     this.commandedState = 'playing';
-    // After its window was closed, mpv opens again at the place it stopped.
-    if (this.source && this.reading.state === 'paused' && this.loaded) {
-      const source = this.source;
-      void this.invoke<Reading>('mpv_observe').then(now => {
-        if (this.source !== source || this.commandedState !== 'playing') return;
-        if (now.state === 'idle') this.load({...source, startPositionMs: this.reading.positionMs, autoplay: true});
-        else this.send('play');
-      }, error => {
-        if (this.source === source) this.fail(error);
-      });
-      return;
-    }
-    this.send('play');
+    if (this.suspended || !this.source) return;
+    if (this.windowClosed) { this.reopen(this.reading.positionMs, true); return; }
+    if (!this.ready) return;
+    const source = this.source;
+    void this.invoke('mpv_command', {action: 'play', value: 0}).catch(error => {
+      if (this.source !== source || this.commandedState !== 'playing') return;
+      // The window was closed since the last reading: open it again where it was.
+      if (String(error).includes('mpv_closed')) this.reopen(this.reading.positionMs, true);
+      else this.fail('engine_error', error);
+    });
   }
   pause(): void {
     this.commandedState = 'paused';
-    this.send('pause');
+    if (this.ready) this.send('pause');
   }
   seek(positionMs: number): void {
     if (!Number.isFinite(positionMs)) return;
     const clamped = Math.max(0, positionMs);
     this.seekingTo = clamped;
     this.seekingSetAt = Date.now();
-    this.send('seek', clamped);
+    // With nothing open, the place is where the file will next be opened.
+    if (this.windowClosed || this.suspended) this.reading = {...this.reading, positionMs: clamped};
+    else if (!this.settledPlayback) this.seekHeld = true;
+    else this.send('seek', clamped);
   }
   setRate(rate: number): void {
     if (!Number.isFinite(rate) || rate <= 0) return;
+    this.desiredRate = rate;
+    if (!this.ready || rate === this.appliedRate) return;
+    this.appliedRate = rate;
     this.send('rate', rate);
   }
   setVolume(volume: number): void {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1));
     this.desiredVolume = clamped;
     this.reading = {...this.reading, volume: clamped};
-    if (this.loaded) this.send('volume', clamped * 100);
+    if (this.ready) this.send('volume', clamped * 100);
   }
   setMuted(muted: boolean): void {
     this.desiredMuted = muted;
     this.reading = {...this.reading, muted};
-    if (this.loaded) this.send('mute', muted ? 1 : 0);
+    if (this.ready) this.send('mute', muted ? 1 : 0);
   }
   setFullscreen(fullscreen: boolean): void {
-    if (this.loaded) this.send('fullscreen', fullscreen ? 1 : 0);
+    this.fullscreen = fullscreen;
+    if (this.ready) this.send('fullscreen', fullscreen ? 1 : 0);
   }
   setAudioPassthrough(enabled: boolean): void {
     this.desiredAudioPassthrough = enabled;
-    if (this.loaded) this.send('audio-spdif', enabled ? 1 : 0);
+    if (this.ready) this.send('audio-spdif', enabled ? 1 : 0);
   }
   setAudioExclusive(enabled: boolean): void {
     this.desiredAudioExclusive = enabled;
-    if (this.loaded) this.send('audio-exclusive', enabled ? 1 : 0);
+    if (this.ready) this.send('audio-exclusive', enabled ? 1 : 0);
   }
   selectSidecarSubtitle(trackId: string | null): void {
     const source = this.source;
     const url = trackId === null ? null : source?.subtitles.find(subtitle => subtitle.trackId === trackId)?.url;
     if (url === undefined) return;
+    this.sidecarTrack = trackId ?? undefined;
+    this.pendingSidecar = undefined;
+    if (this.windowClosed || this.suspended) return;
     const resolved = url === null ? null : this.resolveUrl(url);
     if (this.activeSidecarUrl === resolved) return;
     this.activeSidecarUrl = resolved;
     void this.invoke('mpv_subtitle', {url: resolved}).catch(error => {
-      if (this.source === source) {
-        if (this.activeSidecarUrl === resolved) this.activeSidecarUrl = undefined;
-        this.fail(error);
-      }
+      if (this.source !== source) return;
+      if (this.activeSidecarUrl === resolved) this.activeSidecarUrl = undefined;
+      // A closed window is not a subtitle that failed; it is shown again when the file is.
+      if (!String(error).includes('mpv_closed')) this.fail('engine_error', error);
     });
+  }
+  /** mpv reads ahead of the picture itself, so an open file outlives a short loss of the server. */
+  hasBufferedMedia(): boolean {
+    return this.loaded > 0 && this.settledPlayback && !this.windowClosed && !this.suspended && (this.reading.state === 'playing' || this.reading.state === 'paused');
   }
   observe(): PlayerObservation { return this.reading; }
   onEvent(listener: (event: PlayerEvent) => void): () => void {
@@ -303,20 +414,51 @@ export class MpvPlayer implements PlaybackMediaPort {
   }
   unload(): void {
     this.source = undefined;
+    this.openedUrl = undefined;
     this.loaded = 0;
     this.settling = false;
     this.pendingTracks = undefined;
+    this.pendingSidecar = undefined;
+    this.sidecarTrack = undefined;
     this.seekingTo = undefined;
     this.seekingSetAt = undefined;
+    this.seekHeld = false;
     this.lastPollAt = undefined;
     this.commandedState = undefined;
     this.settledPlayback = false;
+    this.windowClosed = false;
+    this.suspended = false;
     this.activeSidecarUrl = undefined;
-    this.following?.stop();
-    this.following = undefined;
+    this.stopFollowing();
     void this.invoke('mpv_command', {action: 'stop', value: 0}).catch(() => {});
   }
-  suspend(): void {}
-  resume(): void {}
+  /** The server has no usable address for now: mpv holds its picture where it is. */
+  suspend(): void {
+    if (!this.source || this.suspended) return;
+    if (this.ready) this.send('pause');
+    this.suspended = true;
+    this.stopFollowing();
+  }
+  /** Carries on with what mpv has open, or opens the title again at the server's new address. */
+  resume(): void {
+    const source = this.source;
+    if (!source || !this.suspended) return;
+    this.suspended = false;
+    const playing = this.commandedState === 'playing';
+    if (this.windowClosed) {
+      if (playing) this.reopen(this.reading.positionMs, true);
+      else this.follow();
+      return;
+    }
+    if (this.settling) return; // still opening: following starts when it has
+    const failed = this.reading.state === 'error' || !this.settledPlayback;
+    const landed = this.seekingTo === undefined;
+    if (failed || !landed || this.resolveUrl(source.url) !== this.openedUrl) {
+      this.reopen(this.seekingTo ?? this.reading.positionMs, playing);
+      return;
+    }
+    this.follow();
+    if (playing) this.play();
+  }
   dispose(): void { this.unload(); this.listeners.clear(); this.noticeListeners.clear(); }
 }

@@ -8,10 +8,12 @@ import {repeat} from '../../../packages/client-core/src/timer.ts';
 import type {SavedDownloadsBinder} from '../../../web/src/screens/saved/native-binding.ts';
 import type {SavedDownloadRules, SavedDownloadsPort, SavedDownloadsSnapshot, SavedLocalDownload, SavedLocalDownloadGroup, SavedLocalGroupSelector} from '../../../web/src/screens/saved/downloads-port.ts';
 import type {Invoke} from './mpv-player.ts';
-import type {OfflineDownloadRow, OfflineDownloadsPort} from '../../../web/src/shell/offline-downloads.ts';
+import {joinPlaybackTurns} from '../../../web/src/platform/playback/turns.ts';
+import type {LocalAudioControlsPort, LocalAudioState, OfflineDownloadRow, OfflineDownloadsPort} from '../../../web/src/shell/offline-downloads.ts';
 import {downloadShape} from '../../../web/src/screens/saved/downloads-model.ts';
 
-type FileEntry = Readonly<{name: string; bytes: number; done: number; sha256?: string; etag?: string}>;
+/** `offsetMs` is where this file starts within a title kept in several files. */
+type FileEntry = Readonly<{name: string; bytes: number; done: number; sha256?: string; etag?: string; offsetMs?: number}>;
 type Entry = Readonly<{
   serverId: string; profileId: string; downloadId: string; itemId: string; quality: string; title: DownloadTitle;
   files: readonly FileEntry[]; state: 'queued' | 'downloading' | 'paused' | 'failed' | 'ready'; received: boolean;
@@ -75,22 +77,29 @@ export function mimeTypeForDownloadFile(name: string): string {
   }
 }
 
-export type OfflinePlaybackState = Readonly<{
-  phase: 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
-  itemId?: string;
-  title?: string;
-  artist?: string;
-  positionSeconds?: number;
-  durationSeconds?: number;
-  playbackRate?: number;
-  partIndex?: number;
-  partCount?: number;
-}>;
+export type OfflinePlaybackState = LocalAudioState;
+
+/** Where each file starts within the title, or undefined while any of them is unknown (a download
+ * made before the places were kept). */
+function partOffsets(entry: Pick<Entry, 'files'>): readonly number[] | undefined {
+  if (entry.files.length <= 1) return [0];
+  const offsets = entry.files.map(file => file.offsetMs);
+  return offsets.every(offset => typeof offset === 'number') ? offsets as number[] : undefined;
+}
+/** A place in the title, as the file it is in and the place in that file. */
+export function partAt(entry: Pick<Entry, 'files'>, positionMs: number): Readonly<{part: number; seconds: number}> {
+  const offsets = partOffsets(entry);
+  if (!offsets || !(positionMs > 0)) return {part: 0, seconds: 0};
+  let part = 0;
+  while (part + 1 < offsets.length && offsets[part + 1]! <= positionMs) part++;
+  return {part, seconds: Math.max(0, positionMs - offsets[part]!) / 1000};
+}
 
 export type AudioElementLike = {
   src: string;
   currentTime: number;
   duration?: number;
+  ended?: boolean;
   playbackRate?: number;
   play(): Promise<void> | void;
   pause(): void;
@@ -125,15 +134,7 @@ export type DesktopOfflineDownloadsPort = Omit<OfflineDownloadsPort, 'snapshot' 
   playback: () => OfflinePlaybackState;
   getArtwork?: (id: string) => Promise<Blob | null>;
   openBook?: (id: string) => Promise<DesktopOfflineBookHandle>;
-  controls?: Readonly<{
-    pause: () => void;
-    resume: () => Promise<void>;
-    seek: (seconds: number) => void;
-    setRate: (rate: number) => void;
-    stop: () => void;
-    previousPart: () => Promise<void>;
-    nextPart: () => Promise<void>;
-  }>;
+  controls?: LocalAudioControlsPort;
 }>;
 
 export type DesktopDownloadsOptions = Readonly<{
@@ -172,6 +173,9 @@ export class OfflineAudioController {
   }>;
   private cleanups: (() => void)[] = [];
   private readonly listeners = new Set<() => void>();
+  /** Places are kept one after another: the next play of a title waits for the last one's. */
+  private saving: Promise<void> = Promise.resolve();
+  private readonly turns = joinPlaybackTurns(() => this.pause());
 
   constructor(private readonly invoke: Invoke, private readonly createAudio?: () => AudioElementLike) {
     if (typeof window !== 'undefined') {
@@ -244,14 +248,18 @@ export class OfflineAudioController {
     }
   }
 
-  async flush(ended: boolean): Promise<void> {
+  flush(ended: boolean): Promise<void> {
     const current = this.active;
-    if (!current || current.flushed) return;
+    if (!current || current.flushed) return this.saving;
     this.active = {...current, flushed: true};
+    const offsets = partOffsets(current.entry);
+    // Without the files' places, a place in a later file cannot be said in the title's own time:
+    // saying it anyway would move the listener back here and on every other device.
+    if (!offsets && current.partIndex > 0 && !ended) return this.saving;
     const rawTime = this.element?.currentTime;
-    const posMs = typeof rawTime === 'number' && Number.isFinite(rawTime) ? Math.max(0, Math.floor(rawTime * 1000)) : 0;
-    const playedMs = Math.max(0, Date.now() - current.startedAt);
-    await this.invoke('downloads_record_play', {
+    const posMs = (offsets?.[current.partIndex] ?? 0) + (typeof rawTime === 'number' && Number.isFinite(rawTime) ? Math.max(0, Math.floor(rawTime * 1000)) : 0);
+    const playedMs = Math.max(0, Date.now() - current.startedAt), madeAtMs = Date.now();
+    this.saving = this.saving.then(() => this.invoke<void>('downloads_record_play', {
       play: {
         serverId: current.serverId,
         profileId: current.profileId,
@@ -259,10 +267,11 @@ export class OfflineAudioController {
         playId: current.playId,
         positionMs: posMs,
         playedMs,
-        madeAtMs: Date.now(),
+        madeAtMs,
       },
       ended,
-    }).catch(() => {});
+    })).catch(() => {});
+    return this.saving;
   }
 
   private async resolvePartUrl(entry: Entry, partIndex: number): Promise<{url: string; isBlob: boolean}> {
@@ -277,9 +286,11 @@ export class OfflineAudioController {
     return {url, isBlob: true};
   }
 
-  async play(entry: Entry, partIndex = 0, seekSeconds?: number): Promise<void> {
+  /** Plays from where the title was left, or from a given file and place in it. */
+  async play(entry: Entry, partIndex?: number, seekSeconds?: number): Promise<void> {
     const totalParts = Math.max(1, entry.files.length);
-    const boundedPart = Math.max(0, Math.min(totalParts - 1, partIndex));
+    const left = partIndex === undefined ? partAt(entry, entry.positionMs ?? 0) : {part: partIndex, seconds: 0};
+    const boundedPart = Math.max(0, Math.min(totalParts - 1, left.part));
     await this.flush(false);
     this.detachMediaListeners();
     this.revokeBlob();
@@ -294,6 +305,7 @@ export class OfflineAudioController {
       startedAt: Date.now(),
       flushed: false,
     };
+    this.turns.take();
     this.publishCurrent('loading');
     const resolved = await this.resolvePartUrl(entry, boundedPart);
     if (this.active?.playId !== playId) {
@@ -308,7 +320,7 @@ export class OfflineAudioController {
     const el = this.ensureElement();
     const startAt = seekSeconds !== undefined
       ? (Number.isFinite(seekSeconds) ? Math.max(0, seekSeconds) : 0)
-      : (boundedPart === 0 && entry.positionMs && entry.positionMs > 0 ? entry.positionMs / 1000 : 0);
+      : left.seconds;
     let pendingSeek = startAt > 0 ? startAt : undefined;
     const onPlay = () => this.publishCurrent('playing');
     const onTime = () => {
@@ -323,7 +335,8 @@ export class OfflineAudioController {
       onTime();
     };
     const onPause = () => {
-      if (this.state.phase === 'ended') return;
+      // The end of a file is a pause and then the end; the end is what is kept.
+      if (this.state.phase === 'ended' || el.ended) return;
       this.publishCurrent('paused');
       void this.flush(false);
     };
@@ -367,6 +380,8 @@ export class OfflineAudioController {
 
   async resume(): Promise<void> {
     if (!this.element || !this.active) return;
+    if (this.state.phase === 'ended') { await this.play(this.active.entry, 0, 0); return; }
+    this.turns.take();
     if (this.active.flushed) {
       this.active = {...this.active, playId: crypto.randomUUID(), startedAt: Date.now(), flushed: false};
     }
@@ -417,10 +432,24 @@ export class OfflineAudioController {
 
   dispose(): void {
     this.stop();
+    this.turns.leave();
     for (const off of this.cleanups.splice(0)) off();
     this.listeners.clear();
   }
 }
+
+const audioControls = (audio: OfflineAudioController): LocalAudioControlsPort => Object.freeze({
+  pause: () => audio.pause(),
+  resume: () => audio.resume(),
+  seek: (seconds: number) => audio.seek(seconds),
+  setRate: (rate: number) => audio.setRate(rate),
+  stop: () => audio.stop(),
+  previousPart: () => audio.previousPart(),
+  nextPart: () => audio.nextPart(),
+});
+
+/** How often the disk is measured while nothing about the downloads changes. */
+const STORAGE_READ_MS = 30_000;
 
 /** The picture the Downloads tile shows for the title's shape (wide for an episode, square for
  * music and books, else a poster), at the server's small size. */
@@ -492,7 +521,10 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
     options.onViewerBound?.({serverId, profileId});
     const listeners = new Set<() => void>(), life = new AbortController(), all = AbortSignal.any([signal, life.signal]);
     const audioPlayer = new OfflineAudioController(invoke, options.createAudio);
+    // A film opens in mpv's own window, which the person closes there; it only asks others to stop.
+    const turns = joinPlaybackTurns(() => {});
     let snapshot: SavedDownloadsSnapshot = {available: true, phase: 'loading', items: []}, listing: Listing = {entries: [], playableUntilMs: 0};
+    let storage: SavedDownloadsSnapshot['storage'], measured = '', measureAgainAt = 0, published = '';
     let currentRows: readonly SavedLocalDownload[] = [];
     let currentGroups: readonly SavedLocalDownloadGroup[] = [];
     const publish = () => { for (const listener of [...listeners]) listener(); };
@@ -510,6 +542,9 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       const downloaded = await readDownloadedItem(media, downloadId, itemId, all);
       const bundle = downloadedBundle(downloadCopyId(downloadId, itemId), downloaded);
       const title = bundle.title;
+      // Each file's place in the title, when its parts are the files that came.
+      const parts = downloaded.item.versions?.find(version => version.id === downloaded.versionId)?.parts;
+      const places = parts?.length === downloaded.files.length ? parts.map(part => part.offsetMs) : undefined;
       // Play starts where the person was when it was downloaded (then where the last play here left it).
       await invoke('downloads_fetch', {ask: {
         serverId, accountId, profileId, downloadId, itemId, quality: downloaded.quality, title,
@@ -521,7 +556,8 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
         markers: downloaded.markers ?? [],
         audio: downloaded.audio ?? [],
         lyrics: downloaded.lyrics ?? [],
-        files: downloaded.files.map(file => ({url: file.url, bytes: file.sizeBytes, container: file.container ?? '', sha256: file.sha256 ?? ''})),
+        files: downloaded.files.map((file, index) => ({url: file.url, bytes: file.sizeBytes, container: file.container ?? '', sha256: file.sha256 ?? '',
+          ...(typeof places?.[index] === 'number' ? {offsetMs: Math.max(0, Math.round(places[index]!))} : {})})),
       }});
     };
     const holdings: DownloadHoldings = {
@@ -551,9 +587,18 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       }
       if (all.aborted) return;
       // The disk and what downloads take of it, other profiles' included.
-      const storage = await invoke<NonNullable<SavedDownloadsSnapshot['storage']>>('downloads_storage', {serverId, accountId, profileId}).catch(() => undefined);
-      if (all.aborted) return;
-      currentRows = Object.freeze(listing.entries.map(row));
+      // Measured again when the titles changed, and now and then for what other programs did.
+      const held = JSON.stringify([listing.folder, listing.entries.map(e => [e.downloadId, e.itemId, e.state])]);
+      if (held !== measured || Date.now() >= measureAgainAt) {
+        storage = await invoke<NonNullable<SavedDownloadsSnapshot['storage']>>('downloads_storage', {serverId, accountId, profileId}).catch(() => storage);
+        if (all.aborted) return;
+        measured = held; measureAgainAt = Date.now() + STORAGE_READ_MS;
+      }
+      const rows = listing.entries.map(row);
+      const said = JSON.stringify([rows, storage, listing.rules, listing.rulesRevision, listing.folder]);
+      if (said === published && snapshot.phase === 'ready') return;
+      published = said;
+      currentRows = Object.freeze(rows);
       currentGroups = buildDownloadGroups(currentRows);
       const rules = listing.rules && listing.rulesRevision !== undefined
         ? Object.freeze({revision: listing.rulesRevision, value: Object.freeze({...listing.rules})}) : undefined;
@@ -616,16 +661,19 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       await read();
     };
     // In step at once and every minute while bound (the server says what to fetch, remove and
-    // keep playable); progress read once a second while Downloads is shown.
+    // keep playable); progress read once a second while Downloads is on the screen.
     const stepping = repeat(() => step().catch(() => { snapshot = Object.freeze({...snapshot, phase: 'error', error: 'read'}); publish(); }),
       {everyMs: 60_000, backoff: {baseMs: 60_000, maxMs: 60_000, jitter: 'none'}, signal: all});
     const wake = () => stepping.runNow();
     wakers.add(wake);
-    const following = repeat(() => listeners.size ? read() : Promise.resolve(), {everyMs: 1000, immediate: false, backoff: {baseMs: 1000, maxMs: 10000, jitter: 'none'}, signal: all});
+    const following = repeat(() => listeners.size && globalThis.document?.visibilityState !== 'hidden' ? read() : Promise.resolve(), {everyMs: 1000, immediate: false, backoff: {baseMs: 1000, maxMs: 10000, jitter: 'none'}, signal: all});
 
     /** Routes downloaded media by kind: video -> mpv, audio -> web audio player, books -> web reader / file opener. */
     const play = async (id: string) => {
       const {downloadId, itemId} = downloadCopyReference(id);
+      // Read again, once the last play's place is kept: this one starts from it.
+      await audioPlayer.flush(false);
+      listing = await invoke<Listing>('downloads_list', {serverId, profileId});
       const entry = listing.entries.find(e => e.downloadId === downloadId && e.itemId === itemId);
       const kind = entry ? classifyDownloadMedia(entry) : 'video';
       if (kind === 'book') {
@@ -640,6 +688,7 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
         await audioPlayer.play(entry);
         return;
       }
+      turns.take();
       await invoke('downloads_play', {key: {serverId, profileId, downloadId, itemId}, playId: crypto.randomUUID()});
     };
     const changeOne = async (id: string, action: 'pause' | 'resume' | 'retry' | 'remove') => {
@@ -676,6 +725,7 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       loadMore: () => Promise.resolve(),
       action: (id, _revision, action) => change(id, action),
       play: id => play(id),
+      localAudio: Object.freeze({subscribe: (listener: () => void) => audioPlayer.subscribe(listener), getSnapshot: () => audioPlayer.snapshot(), controls: audioControls(audioPlayer)}),
       getArtwork: async id => {
         const {downloadId, itemId} = downloadCopyReference(id);
         const bytes = await invoke<ArrayBuffer>('downloads_artwork', {key: {serverId, profileId, downloadId, itemId}}).catch(() => null);
@@ -715,6 +765,7 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
         following.stop();
         stepping.stop();
         life.abort();
+        turns.leave();
         audioPlayer.dispose();
         listeners.clear();
       },
@@ -823,15 +874,7 @@ export function offlineDownloads(
         },
       });
     },
-    controls: Object.freeze({
-      pause: () => audio.pause(),
-      resume: () => audio.resume(),
-      seek: (seconds: number) => audio.seek(seconds),
-      setRate: (rate: number) => audio.setRate(rate),
-      stop: () => audio.stop(),
-      previousPart: () => audio.previousPart(),
-      nextPart: () => audio.nextPart(),
-    }),
+    controls: audioControls(audio),
     retire: () => {
       if (retired) return;
       retired = true;
@@ -843,8 +886,14 @@ export function offlineDownloads(
       options.onRetire?.();
     },
     play: async (id: string) => {
-      const e = rows.get(id);
-      if (!e) throw new Error('download_not_ready');
+      const kept = rows.get(id);
+      if (!kept) throw new Error('download_not_ready');
+      // What was played since this list was read moved the title on; start from where it is now.
+      await audio.flush(false);
+      const now = await invoke<Listing>('downloads_list', {serverId, profileId}).catch(() => undefined);
+      if (retired) return;
+      const e = now?.entries.find(entry => entry.downloadId === kept.downloadId && entry.itemId === kept.itemId) ?? kept;
+      rows.set(id, e);
       const kind = classifyDownloadMedia(e);
       if (kind === 'book') {
         await invoke('downloads_open_file', {key: {serverId, profileId, downloadId: e.downloadId, itemId: e.itemId}, index: 0});

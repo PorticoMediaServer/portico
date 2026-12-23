@@ -69,15 +69,16 @@ export async function revalidateTextSubtitles<T>(ports: {
   await load();
 }
 
-/** One selected drawn key/epoch owns this bounded retry budget and its timer. */
+/** One selected drawn key/epoch owns this retry and its timer. An outage is waited out for as long
+ * as it lasts, as the text path does: it says nothing about whether the track can be drawn. */
 export class DrawnSubtitleRetry {
   private timer?: unknown;
   private attempts = 0;
   private retired = false;
   constructor(private readonly ports: {current(): boolean; retry(): void; setTimer(fn: () => void, ms: number): unknown; clearTimer(timer: unknown): void}) {}
   schedule(error: unknown): boolean {
-    if (this.retired || !this.ports.current() || !transientSubtitleFailure(error) || this.timer !== undefined || this.attempts >= 3) return false;
-    const delay = [1000, 2000, 5000][this.attempts++];
+    if (this.retired || !this.ports.current() || !transientSubtitleFailure(error) || this.timer !== undefined) return false;
+    const delay = [1000, 2000][this.attempts++] ?? 5000;
     this.timer = this.ports.setTimer(() => {
       this.timer = undefined;
       if (!this.retired && this.ports.current()) this.ports.retry();

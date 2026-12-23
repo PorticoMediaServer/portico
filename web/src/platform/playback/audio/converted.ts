@@ -1,6 +1,6 @@
 import type {Planar} from './decoder';
 import type {PcmSource} from './engine';
-import {MediaReadError} from './bytes';
+import {MediaReadError, plainFetch} from './bytes';
 import {TrackStream, type TrackPlan} from './track';
 import type {ByteReader} from './types';
 
@@ -22,7 +22,8 @@ export class StreamReader implements ByteReader {
   readonly size = undefined;
   private readonly body: ReadableStreamDefaultReader<Uint8Array>;
   private head = new Uint8Array(0); // bytes [0, head.length)
-  private window = new Uint8Array(0); // bytes [windowStart, windowStart + window.length)
+  /** The bytes from `windowStart` on, as they arrived: joining them on every arrival would copy the whole window each time. */
+  private readonly window: Uint8Array[] = [];
   private windowStart = 0;
   private total = 0;
   private done = false;
@@ -34,7 +35,7 @@ export class StreamReader implements ByteReader {
     const chunk = r.value;
     const keepHead = Math.max(0, Math.min(chunk.length, (1 << 18) - this.total));
     if (keepHead) { const h = new Uint8Array(this.head.length + keepHead); h.set(this.head); h.set(chunk.subarray(0, keepHead), this.head.length); this.head = h; }
-    const w = new Uint8Array(this.window.length + chunk.length); w.set(this.window); w.set(chunk, this.window.length); this.window = w;
+    this.window.push(chunk);
     this.total += chunk.length;
     return true;
   }
@@ -43,14 +44,21 @@ export class StreamReader implements ByteReader {
     const end = Math.min(this.total, offset + length);
     if (end <= offset) return new Uint8Array(0);
     const out = new Uint8Array(end - offset);
-    for (let i = offset; i < end;) {
-      if (i < this.head.length) { const n = Math.min(end, this.head.length) - i; out.set(this.head.subarray(i, i + n), i - offset); i += n; continue; }
-      if (i < this.windowStart) throw new MediaReadError('invalid_read', 'The converted stream was read out of order.');
-      const n = end - i; out.set(this.window.subarray(i - this.windowStart, i - this.windowStart + n), i - offset); i += n;
+    let at = offset;
+    if (at < this.head.length) { const n = Math.min(end, this.head.length) - at; out.set(this.head.subarray(at, at + n)); at += n; }
+    if (at < end && at < this.windowStart) throw new MediaReadError('invalid_read', 'The converted stream was read out of order.');
+    let start = this.windowStart;
+    for (const chunk of this.window) {
+      if (at >= end) break;
+      const next = start + chunk.length;
+      if (at < next) { const n = Math.min(end, next) - at; out.set(chunk.subarray(at - start, at - start + n), at - offset); at += n; }
+      start = next;
     }
     // Forget what lies far behind this read.
     const keepFrom = Math.max(0, offset - (4 << 20));
-    if (keepFrom > this.windowStart) { this.window = this.window.slice(keepFrom - this.windowStart); this.windowStart = keepFrom; }
+    let gone = 0;
+    while (gone < this.window.length && this.windowStart + this.window[gone]!.length <= keepFrom) this.windowStart += this.window[gone++]!.length;
+    if (gone) this.window.splice(0, gone);
     return out;
   }
   close() { void this.body.cancel().catch(() => {}); }
@@ -75,9 +83,7 @@ export class ConvertedSource implements PcmSource {
     this.channels = plan.channels;
     this.at = fromFrame;
     this.locked = o.locked;
-    // Preserve a neutral receiver for an injected native browser fetch.
-    const fetcher = o.fetch ?? ((u, i) => fetch(u, i));
-    this.fetcher = (u, i) => fetcher(u, i);
+    this.fetcher = plainFetch(o.fetch);
   }
 
   unlock() { this.locked = false; const w = this.waiting; this.waiting = []; for (const f of w) f(); }

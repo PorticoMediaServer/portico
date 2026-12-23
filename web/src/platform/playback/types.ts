@@ -131,6 +131,9 @@ export type WebPlaybackRuntimeSnapshot = Readonly<{
   bookChapters?: BookChaptersView | null;
   session?: Session; offers: PlayerOffersData | null; options: PlaybackOptions | null;
   problem?: string; disposed: boolean;
+  /** Moves whenever something the player's panels read from the runtime itself changes: the subtitle search, the style or
+   * forced lines chosen here, the sleep timer. A screen that compares snapshots sees such a change in no other field. */
+  panelRevision?: number;
 }>;
 /** Structural input accepted directly from DockBinding. Unsupported presentation controls are
  * rejected, never listed as a capability. Remote ids are rejected without a real remote binding. */

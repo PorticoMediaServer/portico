@@ -18,6 +18,29 @@ export type OfflineDownloadRow = Readonly<{
   onServer: boolean;
 }>;
 
+/** What a downloaded song or book played by this computer itself is doing. Times are within the
+ * file that is playing; a book in several files says which one it is on. */
+export type LocalAudioState = Readonly<{
+  phase: 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
+  itemId?: string;
+  title?: string;
+  artist?: string;
+  positionSeconds?: number;
+  durationSeconds?: number;
+  playbackRate?: number;
+  partIndex?: number;
+  partCount?: number;
+}>;
+export type LocalAudioControlsPort = Readonly<{
+  pause: () => void;
+  resume: () => Promise<void>;
+  seek: (seconds: number) => void;
+  setRate: (rate: number) => void;
+  stop: () => void;
+  previousPart: () => Promise<void>;
+  nextPart: () => Promise<void>;
+}>;
+
 export type OfflineDownloadsPort = Readonly<{
   subscribe: (listener: () => void) => () => void;
   snapshot: () => Readonly<{phase: 'loading' | 'ready' | 'unavailable'; items: readonly OfflineDownloadRow[]}>;
@@ -27,7 +50,7 @@ export type OfflineDownloadsPort = Readonly<{
   /** The page's one visible media surface. Null releases it and retires the local engine. */
   attachSurface?: (element: HTMLVideoElement | null) => void;
   /** What the launch page's local player is doing now. */
-  playback?: () => Readonly<{phase: 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'; itemId?: string}>;
+  playback?: () => LocalAudioState;
   /** Retires the installed port and clears its snapshot (selection, family or horizon end). */
   retire?: () => void;
 }>;

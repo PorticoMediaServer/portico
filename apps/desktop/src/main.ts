@@ -15,6 +15,7 @@ import {browserViewerStorage} from '../../../web/src/platform/viewer-selection-s
 import {browserAppSessions, observeBrowserSessionChanges} from '../../../web/src/platform/server-connections.ts';
 import {registerSignOutDownloadsCleanup} from '../../../web/src/platform/app-sessions.ts';
 import {rememberedFor} from '../../../packages/client-core/src/remember-marker.ts';
+import {recordEarlierFailure} from '../../../web/src/platform/app-log.ts';
 import {installAppKeptDownloads} from '../../../web/src/platform/browser-download.ts';
 import {desktopInstallationIdentity, desktopSettingsPlatform, detectDesktopOs, withDesktopIdentity} from './desktop-platform.ts';
 
@@ -24,6 +25,9 @@ const appVersion = import.meta.env.VITE_APP_VERSION ?? '';
 // Native Desktop installation identity & settings platform (installed before main.tsx boots).
 installPlatformInstallationProvider(() => desktopInstallationIdentity(appVersion, {system: desktop}));
 installSettingsPlatform(desktopSettingsPlatform(invoke, desktop.os));
+
+const earlierFailure = await invoke<number | null>('app_earlier_failure').catch(() => null);
+if (earlierFailure !== null) recordEarlierFailure(earlierFailure);
 
 // V1 desktop audio passthrough (PORTICO_MPV_AUDIO_SPDIF) and exclusive output
 // (PORTICO_MPV_AUDIO_EXCLUSIVE) are configured via environment variables and propagated from Rust
@@ -51,7 +55,7 @@ installPorticoCodeSignIn((signal, onCode) =>
   ),
 );
 
-// Clean up local downloads when the user signs out with removal or forgets a server.
+// Clean up local downloads when the person asked for that on signing out.
 registerSignOutDownloadsCleanup(async ({serverId, profileId, removeDownloads}) => {
   if (!removeDownloads) return;
   await invoke('downloads_remove_scope', {serverId, profileId: profileId ?? null}).catch(() => {});

@@ -7,6 +7,7 @@ import {useInDialog} from '../overlays/shared';
 import {Icon} from '../Icon';
 import {moveOption, matchingOption} from './model';
 import styles from './controls.module.css';
+import {styleNonce} from '../../../../packages/reader-core/src/style-nonce.ts';
 
 export type SelectOption = Readonly<{value: string; label: string; description?: ReactNode; isDefault?: boolean; disabled?: boolean; separatorBefore?: boolean}>;
 export type SelectProps = {
@@ -55,7 +56,7 @@ function tabFrom(trigger: HTMLElement, direction: number) {
 
 const ChoiceSelect = forwardRef<HTMLButtonElement, ChoiceSelectProps>(function ChoiceSelect({options, value, defaultValue, onValueChange, open, defaultOpen, onOpenChange, label, description, error, disabled, required, name, form, id, placeholder, selectedLabel, sheetTitle, className, containerClassName, style, rich, 'aria-label': accessibleLabel, 'aria-labelledby': labelledBy, 'aria-describedby': describedBy}, ref) {
   const portalTarget = useOverlayPortalTarget();
-  const styleNonce = typeof document === 'undefined' ? undefined : document.querySelector<HTMLMetaElement>('meta[name="portico-style-nonce"]')?.content;
+  const nonce = styleNonce();
   const generated = useId();
   const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, desktopSnapshot);
   const [localValue, setLocalValue] = useState(defaultValue ?? '');
@@ -136,7 +137,7 @@ const ChoiceSelect = forwardRef<HTMLButtonElement, ChoiceSelectProps>(function C
             tabDirection.current = null;
           }}>
           <SelectPrimitive.ScrollUpButton className={styles.scrollButton}><Icon name="i-up" size={16} /></SelectPrimitive.ScrollUpButton>
-          <SelectPrimitive.Viewport className={styles.selectViewport} nonce={styleNonce}>
+          <SelectPrimitive.Viewport className={styles.selectViewport} nonce={nonce}>
             {options.map(option => <Fragment key={option.value}>{option.separatorBefore && <SelectPrimitive.Separator className={styles.optionSeparator} />}<SelectPrimitive.Item value={option.value} textValue={option.label} disabled={option.disabled}
               className={styles.option} data-option-value={option.value} aria-describedby={[rich && option.isDefault ? `${inputId}-${encodeURIComponent(option.value)}-default` : undefined, rich && option.description ? `${inputId}-${encodeURIComponent(option.value)}-description` : undefined].filter(Boolean).join(' ') || undefined}>
               <span className={styles.optionCheck}><SelectPrimitive.ItemIndicator><Icon name="i-check" size={16} /></SelectPrimitive.ItemIndicator></span>

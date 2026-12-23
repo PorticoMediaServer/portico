@@ -35,6 +35,8 @@ const FOLDER_MARKER: &str = ".portico-download";
 /// Persistent marker file written in `self.root` when an unrecoverable corrupt index is detected,
 /// ensuring subsequent launches never run destructive orphan sweeps against unindexed media.
 const CORRUPT_QUARANTINE_MARKER: &str = "index.json.quarantined";
+/// Locked by the running app for as long as it has the downloads open (see [`hold`]).
+const IN_USE_LOCK: &str = "in-use.lock";
 /// Prefix for sibling staging directories moved out of the live namespace under lock before
 /// deleting outside the lock.
 const TRASH_PREFIX: &str = ".portico-trash-";
@@ -50,6 +52,9 @@ pub struct File {
     /// Server strong ETag observed for this file so byte-range resumes always send `If-Range`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub etag: String,
+    /// Where this file starts within a title kept in several files, when the server said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_ms: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -206,6 +211,8 @@ pub struct Fetch {
     pub container: String,
     #[serde(default)]
     pub sha256: String,
+    #[serde(default)]
+    pub offset_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -792,6 +799,11 @@ fn dir_file_bytes(folder: &Path) -> u64 {
         .sum()
 }
 
+/// What the index says a title takes, without asking the disk.
+fn indexed_bytes(e: &Entry) -> u64 {
+    e.files.iter().map(|f| f.done).fold(0u64, u64::saturating_add).saturating_add(e.sidecar_bytes)
+}
+
 /// Minimal FIPS 180-4 streaming SHA-256 for verifying downloaded files without extra crate churn.
 pub struct Sha256 {
     state: [u32; 8],
@@ -1038,6 +1050,24 @@ impl Drop for SidecarReservationGuard<'_> {
     }
 }
 
+/// Takes the downloads folder for this process, or answers `None` when another copy of the app has
+/// it. The index is kept in memory and written whole, so a second copy would overwrite the first
+/// one's finished downloads and then sweep their files as unknown. The lock ends with the process,
+/// however it ends. Where the disk has no locks (some network shares) the folder is used without one.
+pub fn hold(root: &Path) -> Option<Hold> {
+    let _ = std::fs::create_dir_all(root);
+    let Ok(file) = open_regular_write(&root.join(IN_USE_LOCK), false, false) else {
+        return Some(Hold(None));
+    };
+    match file.try_lock() {
+        Err(std::fs::TryLockError::WouldBlock) => None,
+        _ => Some(Hold(Some(file))),
+    }
+}
+
+/// The downloads folder, held while this lives.
+pub struct Hold(#[allow(dead_code)] Option<std::fs::File>);
+
 impl Downloads {
     pub fn open(root: PathBuf) -> Arc<Downloads> {
         Self::open_with(root, crate::disk::free)
@@ -1164,7 +1194,7 @@ impl Downloads {
     /// Startup sweep: validates/deduplicates index entries, transitions interrupted fetches to
     /// paused, removes orphan `.tmp` files and unindexed Portico directories (never following
     /// symlinks, canonicalizing roots/live folders so aliased custom folders never wipe live
-    /// downloads, and never sweeping unmarked user directories in custom folders), and reconciles
+    /// downloads, and never sweeping a directory Portico did not mark as its own), and reconciles
     /// on-disk file sizes with the index.
     fn reconcile_on_startup(&self, sweep_orphans: bool, recovered_from_backup: bool) {
         let Ok(mut index) = self.index.lock() else { return };
@@ -1316,9 +1346,9 @@ impl Downloads {
         }
 
         // Sweep unindexed title directories under <root>/<server>/<profile>/<title>.
-        // Never traverse symlinks. In non-default (user-chosen custom) roots, ONLY remove
-        // directories explicitly created by Portico (containing FOLDER_MARKER or staged trash)
-        // so unrelated user files and folders are never touched.
+        // Never traverse symlinks. ONLY directories explicitly created by Portico (containing
+        // FOLDER_MARKER or staged trash) are removed: a deleted download can't be brought back,
+        // while an unrecognized folder left in place costs only its room.
         for (base, is_default_root) in roots_to_sweep {
             let Ok(servers) = std::fs::read_dir(&base) else { continue };
             for server_entry in servers.flatten() {
@@ -1361,15 +1391,7 @@ impl Downloads {
                             .file_name()
                             .to_str()
                             .is_some_and(|name| name.starts_with(TRASH_PREFIX));
-                        if is_default_root {
-                            if ft.is_dir() {
-                                if std::fs::remove_dir_all(&title_path).is_ok() {
-                                    removed_in_profile = true;
-                                }
-                            } else if std::fs::remove_file(&title_path).is_ok() {
-                                removed_in_profile = true;
-                            }
-                        } else if ft.is_dir()
+                        if ft.is_dir()
                             && (is_staged_trash
                                 || std::fs::symlink_metadata(title_path.join(FOLDER_MARKER))
                                     .is_ok_and(|m| m.file_type().is_file()))
@@ -1412,14 +1434,7 @@ impl Downloads {
     }
 
     fn entry_bytes(&self, e: &Entry) -> u64 {
-        let indexed: u64 = e
-            .files
-            .iter()
-            .map(|f| f.done)
-            .fold(0u64, u64::saturating_add)
-            .saturating_add(e.sidecar_bytes);
-        let disk = dir_file_bytes(&self.folder(e));
-        disk.max(indexed)
+        dir_file_bytes(&self.folder(e)).max(indexed_bytes(e))
     }
 
     fn is_folder_owned(&self, index: &Index, scheduler: &Scheduler, folder: &Path) -> bool {
@@ -1686,6 +1701,7 @@ impl Downloads {
                     done: 0,
                     sha256: f.sha256.to_ascii_lowercase(),
                     etag: String::new(),
+                    offset_ms: f.offset_ms,
                 }
             })
             .collect();
@@ -1746,6 +1762,7 @@ impl Downloads {
                         if !incoming.sha256.is_empty() {
                             existing.sha256 = incoming.sha256.clone();
                         }
+                        existing.offset_ms = incoming.offset_ms.or(existing.offset_ms);
                     }
                     if !ask.chapters.is_empty() { index.entries[n].chapters = ask.chapters; }
                     if !ask.markers.is_empty() { index.entries[n].markers = ask.markers; }
@@ -2193,7 +2210,7 @@ impl Downloads {
                     have += read as u64;
                     since_saved += read as u64;
                     if since_saved >= 8 << 20 {
-                        self.record_incarnation(key, incarnation, n, have);
+                        self.show_progress(key, incarnation, n, have);
                         since_saved = 0;
                     }
                 }
@@ -2630,6 +2647,20 @@ impl Downloads {
             .collect()
     }
 
+    /// How far a running transfer has got, for the page. It is not written to the index: a restart
+    /// reads the place to carry on from the partial file itself (`reconcile_on_startup`).
+    fn show_progress(&self, key: (&str, &str, &str, &str), incarnation: u64, file: usize, done: u64) {
+        if let Ok(mut index) = self.index.lock()
+            && let Some(entry) = index.entries.iter_mut().find(|e| {
+                e.incarnation == incarnation
+                    && (e.server_id.as_str(), e.profile_id.as_str(), e.download_id.as_str(), e.item_id.as_str()) == key
+            })
+            && let Some(f) = entry.files.get_mut(file)
+        {
+            f.done = done;
+        }
+    }
+
     fn record_incarnation(&self, key: (&str, &str, &str, &str), incarnation: u64, file: usize, done: u64) {
         let _ = self.change_incarnation(key, incarnation, |e| {
             if let Some(f) = e.files.get_mut(file) {
@@ -2994,17 +3025,20 @@ impl Downloads {
             .ok_or_else(|| "download_not_found".into())
     }
 
+    /// Read again and again while the Downloads page is open, so it adds up the index instead of
+    /// listing every downloaded file; the disk itself is asked only for its size and free room.
     pub fn storage(&self, server: &str, account: &str, profile: &str) -> Result<Storage, String> {
         let index = self.index.lock().map_err(|_| "downloads_unavailable")?;
         let root = self.active_root(&index);
         let _ = std::fs::create_dir_all(&root);
-        let used_bytes = index.entries.iter().map(|e| self.entry_bytes(e)).fold(0u64, u64::saturating_add);
+        let used_bytes = index.entries.iter().map(indexed_bytes).fold(0u64, u64::saturating_add);
         let other_downloads_bytes = index
             .entries
             .iter()
             .filter(|e| other(e, server, account, profile))
-            .map(|e| self.entry_bytes(e))
+            .map(indexed_bytes)
             .fold(0u64, u64::saturating_add);
+        drop(index);
         Ok(Storage {
             total_bytes: crate::disk::total(&root).unwrap_or(0),
             free_bytes: (self.free)(&root).unwrap_or(0),
@@ -3107,6 +3141,13 @@ impl Downloads {
         }
         self.pump_queue();
         Ok(())
+    }
+
+    /// Where each of the title's files starts within it, or nothing unless all of them are known.
+    pub fn offsets(&self, key: (&str, &str, &str, &str)) -> Result<Vec<f64>, String> {
+        let entry = self.entry(key)?;
+        let offsets: Option<Vec<f64>> = entry.files.iter().map(|f| f.offset_ms.map(|ms| ms as f64)).collect();
+        Ok(offsets.unwrap_or_default())
     }
 
     /// The finished files of a title, in order, for playing it here.
@@ -3282,7 +3323,7 @@ mod tests {
             item_id: "itm_1".into(),
             quality: "original".into(),
             title: serde_json::json!({"kind": "movie", "title": "A film"}),
-            files: vec![Fetch { url: url.into(), bytes, container: "mkv".into(), sha256: String::new() }],
+            files: vec![Fetch { url: url.into(), bytes, container: "mkv".into(), sha256: String::new(), offset_ms: None }],
             position_ms: 0,
             artwork: None,
             subtitles: vec![],
@@ -3504,16 +3545,32 @@ mod tests {
         let orphan = root.join("srv_1").join("prf_1").join("dl_orphan-itm_x");
         std::fs::create_dir_all(&orphan).unwrap();
         std::fs::write(orphan.join("1.mkv"), b"partial").unwrap();
+        std::fs::write(orphan.join(FOLDER_MARKER), b"").unwrap();
+        let unknown = root.join("srv_1").join("prf_1").join("not-ours");
+        std::fs::create_dir_all(&unknown).unwrap();
+        std::fs::write(unknown.join("film.mkv"), b"kept").unwrap();
         std::fs::write(root.join("index.json.tmp"), b"{}").unwrap();
         let _downloads = Downloads::open(root.clone());
         assert!(!orphan.exists(), "orphan directory swept on startup");
+        assert!(unknown.join("film.mkv").exists(), "a folder Portico did not mark is left alone");
         assert!(!root.join("index.json.tmp").exists(), "stale index.json.tmp swept on startup");
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
+    fn only_one_copy_of_the_app_holds_the_downloads() {
+        let root = std::env::temp_dir().join(format!("portico-downloads-hold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let first = hold(&root).expect("nothing else has it");
+        assert!(hold(&root).is_none(), "a second copy is refused while the first runs");
+        drop(first);
+        assert!(hold(&root).is_some(), "and may start once it has ended");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn media_kind_routes_only_video_to_mpv() {
-        let mk = |name: &str| vec![File { name: name.into(), bytes: 10, done: 10, sha256: String::new(), etag: String::new() }];
+        let mk = |name: &str| vec![File { name: name.into(), bytes: 10, done: 10, sha256: String::new(), etag: String::new(), offset_ms: None }];
         assert_eq!(classify_media(&serde_json::json!({"kind": "movie"}), &mk("1.mkv")), MediaKind::Video);
         assert_eq!(classify_media(&serde_json::json!({"kind": "episode"}), &mk("1.mp4")), MediaKind::Video);
         assert_eq!(classify_media(&serde_json::json!({"kind": "book"}), &mk("1.epub")), MediaKind::Book);

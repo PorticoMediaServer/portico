@@ -5,6 +5,8 @@ import {StateLayout} from '../kit/states';
 import styles from './states.module.css';
 import {useWebScreenContext} from '../route-registry-view';
 import {router} from '../router';
+import {renewFailedParts} from './lazy-part';
+import {useReloadAfterUpdate} from './app-update';
 
 /**
  * The destination recovery witness: the actual Router location object, its href, the actual history
@@ -85,6 +87,9 @@ export const destinationErrorActions: {capture?: (actions: DestinationErrorActio
 /** The approved page failure. Both actions are receipt-bound and refuse once their receipt is dead. */
 function PageFailure({source, onRetry, onHome}: {source: 'child' | 'backstop'; onRetry: () => void; onHome: () => void}) {
   const t = defaultI18n.t;
+  // The failure is on the screen now: whatever is opened next, here or elsewhere, loads afresh.
+  useLayoutEffect(() => { renewFailedParts(); }, []);
+  useReloadAfterUpdate(useWebScreenContext().binding?.playback);
   useLayoutEffect(() => {
     if (import.meta.env.DEV) destinationErrorActions.capture?.({source, retry: onRetry, home: onHome});
   }, [source, onRetry, onHome]);

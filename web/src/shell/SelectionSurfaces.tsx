@@ -1,4 +1,5 @@
-import {lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
+import {Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
+import {lazy} from './lazy-part';
 import {defaultI18n} from '@i18n';
 import type {HomeSelectionController, HomeSelectionSnapshot} from '@core/home-selection/index.ts';
 import {summarizeSelection} from '@core/selection-model/index.ts';

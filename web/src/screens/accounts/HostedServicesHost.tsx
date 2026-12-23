@@ -1,4 +1,5 @@
-import {lazy, Suspense, useLayoutEffect} from 'react';
+import {Suspense, useLayoutEffect} from 'react';
+import {lazy} from '../../shell/lazy-part';
 import {useRouter} from '@tanstack/react-router';
 import {isServicesPath} from '../../services/paths';
 import {registerInPageNavigation} from '../../platform/hosted-navigation';

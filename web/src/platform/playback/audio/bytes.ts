@@ -1,3 +1,4 @@
+import {nextDelay, wait} from '@core/timer.ts';
 import type {ByteReader} from './types';
 
 /**
@@ -45,7 +46,20 @@ export class MediaReadError extends Error {
   constructor(code: string, message: string, status?: number) { super(message); this.code = code; this.status = status; }
 }
 
+const RETRY = {baseMs: 500, maxMs: 4000} as const;
+/** An outage or a busy server, as against a file that is gone, refused or not what was promised. */
+function passing(error: unknown): boolean {
+  if (!(error instanceof MediaReadError)) return true; // the connection itself
+  return error.code === 'media_unavailable' && error.status !== undefined && (error.status >= 500 || error.status === 408 || error.status === 429);
+}
+
 export type RangeFetch = (url: string, init: RequestInit) => Promise<Response>;
+/** The browser's fetch, or an injected one, called as a plain function: the browser refuses its own
+ * fetch when it is called as a method of the reader that holds it. */
+export const plainFetch = (injected?: RangeFetch): RangeFetch => {
+  const fetcher = injected ?? ((u, i) => fetch(u, i));
+  return (u, i) => fetcher(u, i);
+};
 
 /**
  * Reads one file by `Range`. `limit` caps the bytes this reader may ask for in total (a prepared,
@@ -64,11 +78,11 @@ export class RangeReader implements ByteReader {
   private waiting: (() => void)[] = [];
   private readonly abort = new AbortController();
   private readonly onBytes?: (count: number) => void;
-  constructor(o: {url: string; key: string; size?: number; cache: ByteCache; fetch?: RangeFetch; limit?: number; /** Bytes arrived from the server (not from the cache). */ onBytes?: (count: number) => void}) {
-    this.url = o.url; this.key = o.key; this.size = o.size; this.cache = o.cache; this.onBytes = o.onBytes;
-    // An injected browser fetch is a callback, not a method of this reader.
-    const fetcher = o.fetch ?? ((u, i) => fetch(u, i));
-    this.fetcher = (u, i) => fetcher(u, i);
+  private readonly patient?: () => boolean;
+  constructor(o: {url: string; key: string; size?: number; cache: ByteCache; fetch?: RangeFetch; limit?: number; /** Bytes arrived from the server (not from the cache). */ onBytes?: (count: number) => void;
+    /** Whether a dropped request can still be asked again before the listener would notice. */ patient?: () => boolean}) {
+    this.url = o.url; this.key = o.key; this.size = o.size; this.cache = o.cache; this.onBytes = o.onBytes; this.patient = o.patient;
+    this.fetcher = plainFetch(o.fetch);
     this.limit = o.limit ?? Infinity;
   }
   /** At commit: the whole file may now be fetched. */
@@ -94,29 +108,39 @@ export class RangeReader implements ByteReader {
         });
       }
       if (request.signal.aborted) throw new MediaReadError('cancelled', 'Reading was canceled.');
-      this.requested += end - start;
-      const response = await this.fetcher(this.url, {headers: {Range: `bytes=${start}-${end - 1}`}, signal: request.signal, credentials: 'omit', cache: 'no-store', redirect: 'error'});
-      if (response.status === 416) return new Uint8Array(0);
-      if (response.status === 403) throw new MediaReadError('prepared_limit', 'The prepared track can’t be read further before it is committed.', 403);
-      if (!response.ok) throw new MediaReadError('media_unavailable', 'The audio file could not be read.', response.status);
-      let expected = end - start;
-      const invalid = async () => { try { await response.body?.cancel(); } catch {} throw new MediaReadError('invalid_range', 'The audio range could not be read.'); };
-      if (response.status === 206) {
-        const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(response.headers.get('Content-Range') ?? '');
-        if (!range) return invalid();
-        const first = Number(range[1]), last = Number(range[2]), total = range[3] === '*' ? undefined : Number(range[3]);
-        if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first !== start || last < first || last >= end || (total !== undefined && (!Number.isSafeInteger(total) || total <= last || (this.size !== undefined && total !== this.size))) || (last < end - 1 && total !== last + 1)) return invalid();
-        expected = last - first + 1;
-      } else if (response.status !== 200 || start !== 0) return invalid();
-      const bytes = await boundedBlock(response, expected, request.signal, count => { try { this.onBytes?.(count); } catch { /* a listener never breaks the read */ } });
-      if (response.status === 206 && bytes.length !== expected) throw new MediaReadError('invalid_range', 'The audio range ended too soon.');
-      // A small complete 200 response at the start is usable within the same byte bound.
-      const data = bytes;
-      this.cache.put(key, data);
-      return data;
+      for (let failures = 1; ; failures++) {
+        try { return await this.fetchBlock(key, start, end, request.signal); }
+        catch (error) {
+          if (request.signal.aborted || !passing(error) || !this.patient?.()) throw error;
+          await wait(nextDelay(RETRY, failures), {signal: request.signal}).catch(() => { throw new MediaReadError('cancelled', 'Reading was canceled.'); });
+        }
+      }
     })().finally(() => { request.release(); this.inflight.delete(index); });
     this.inflight.set(index, task);
     return task;
+  }
+
+  private async fetchBlock(key: string, start: number, end: number, signal: AbortSignal): Promise<Uint8Array> {
+    this.requested += end - start;
+    const response = await this.fetcher(this.url, {headers: {Range: `bytes=${start}-${end - 1}`}, signal, credentials: 'omit', cache: 'no-store', redirect: 'error'});
+    if (response.status === 416) return new Uint8Array(0);
+    if (response.status === 403) throw new MediaReadError('prepared_limit', 'The prepared track can’t be read further before it is committed.', 403);
+    if (!response.ok) throw new MediaReadError('media_unavailable', 'The audio file could not be read.', response.status);
+    let expected = end - start;
+    const invalid = async () => { try { await response.body?.cancel(); } catch {} throw new MediaReadError('invalid_range', 'The audio range could not be read.'); };
+    if (response.status === 206) {
+      const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(response.headers.get('Content-Range') ?? '');
+      if (!range) return invalid();
+      const first = Number(range[1]), last = Number(range[2]), total = range[3] === '*' ? undefined : Number(range[3]);
+      if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first !== start || last < first || last >= end || (total !== undefined && (!Number.isSafeInteger(total) || total <= last || (this.size !== undefined && total !== this.size))) || (last < end - 1 && total !== last + 1)) return invalid();
+      expected = last - first + 1;
+    } else if (response.status !== 200 || start !== 0) return invalid();
+    const bytes = await boundedBlock(response, expected, signal, count => { try { this.onBytes?.(count); } catch { /* a listener never breaks the read */ } });
+    if (response.status === 206 && bytes.length !== expected) throw new MediaReadError('invalid_range', 'The audio range ended too soon.');
+    // A small complete 200 response at the start is usable within the same byte bound.
+    const data = bytes;
+    this.cache.put(key, data);
+    return data;
   }
 
   async read(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {

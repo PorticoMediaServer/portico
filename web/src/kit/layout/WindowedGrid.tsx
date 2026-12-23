@@ -185,6 +185,8 @@ export function WindowedGrid<T>({collection, renderItem, renderPlaceholder, labe
     }}
     onBlurCapture={event => { const next = event.relatedTarget as HTMLElement | null; if (!next || !event.currentTarget.contains(next) || !next.closest('[data-item-id]')) setFocused(null); }}
     onKeyDown={event => {
+      // Alt+Left, Cmd+Left and the like are the browser's.
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
       if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable="true"]')) return;
       const slot = (event.target as HTMLElement).closest<HTMLElement>('[data-grid-index]'); if (!slot || slot.hasAttribute('data-grid-leaving')) return;
       const index = Number(slot.dataset.gridIndex);

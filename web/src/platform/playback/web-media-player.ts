@@ -186,6 +186,7 @@ export class WebMediaPlayer implements MediaPlayer {
   private readonly frozenMs: number;
   private handlers: [string, () => void][] = [];
   private ticker?: unknown;
+  private ticking = false;
   private generation = 0;
   private state: PlayerState = 'idle';
   private source?: PlayerSource;
@@ -241,7 +242,7 @@ export class WebMediaPlayer implements MediaPlayer {
     this.silentMs = options.silentMs ?? 20_000;
     this.giveUpMs = options.giveUpMs ?? 90_000;
     this.frozenMs = options.frozenMs ?? FROZEN_PICTURE_MS;
-    const on = (type: string, fn: () => void) => { video.addEventListener(type, fn); this.handlers.push([type, fn]); };
+    const on = (type: string, fn: () => void) => { const heard = () => { this.wake(); fn(); }; video.addEventListener(type, heard); this.handlers.push([type, heard]); };
     on('webkitcurrentplaybacktargetiswirelesschanged', () => this.wirelessChanged());
     on('playing', () => this.onPlaying());
     on('play', () => this.onPlay());
@@ -257,8 +258,23 @@ export class WebMediaPlayer implements MediaPlayer {
     on('timeupdate', () => this.onTime());
     on('seeked', () => this.onSeeked());
     on('error', () => this.nativeError());
-    const setTicker = t.setTicker ?? ((fn, ms) => setInterval(fn, ms));
-    this.ticker = setTicker(() => this.tick(), 250);
+  }
+
+  private wake(): void {
+    if (this.ticking || this.disposed || !this.source) return;
+    this.ticking = true;
+    this.ticker = (this.options.timers?.setTicker ?? ((fn, ms) => setInterval(fn, ms)))(() => { this.tick(); if (this.idle()) this.rest(); }, 250);
+  }
+  private rest(): void {
+    if (!this.ticking) return;
+    this.ticking = false;
+    (this.options.timers?.clearTicker ?? (t => clearInterval(t as ReturnType<typeof setInterval>)))(this.ticker);
+    this.ticker = undefined;
+  }
+  /** Settled and paused: no position to land on, no download to watch. Any event of the element,
+   * or anything asked of this port, starts the housekeeping again. */
+  private idle(): boolean {
+    return !this.active() || this.suspended || !this.wantPlaying && !this.target && !this.loading && this.state !== 'loading' && !this.recovery;
   }
 
   // ── The port ────────────────────────────────────────────────────────────
@@ -287,6 +303,7 @@ export class WebMediaPlayer implements MediaPlayer {
 
   play(): void {
     this.wantPlaying = true;
+    this.wake();
     if (!this.active() || this.state === 'loading' || this.state === 'error' || this.target) return;
     this.tryPlay();
   }
@@ -298,6 +315,7 @@ export class WebMediaPlayer implements MediaPlayer {
 
   seek(positionMs: number): void {
     if (!this.active()) return;
+    this.wake();
     const clamped = Math.max(0, positionMs);
     this.clearFreezeWatch();
     const inFlight = !!this.target?.assigned && this.video.seeking;
@@ -352,7 +370,7 @@ export class WebMediaPlayer implements MediaPlayer {
     this.teardown();
     for (const [type, fn] of this.handlers) this.video.removeEventListener(type, fn);
     this.handlers = [];
-    (this.options.timers?.clearTicker ?? (t => clearInterval(t as ReturnType<typeof setInterval>)))(this.ticker);
+    this.rest();
     this.listeners.clear();
     this.noticeListeners.clear();
     this.disposed = true;
@@ -384,7 +402,7 @@ export class WebMediaPlayer implements MediaPlayer {
     // A module import belongs to the local open that requested it, not this native handoff.
     ++this.loadSerial;
     this.airPlay?.detach();this.hls?.destroy();this.hls = undefined;this.airPlay?.dispose();
-    this.receiverPlaying = true;this.awaitingReceiver = false;
+    this.receiverPlaying = true;this.awaitingReceiver = false;this.wake();
     this.state = 'loading';this.started = false;
     this.options.subtitles?.reset();this.options.subtitles?.timeline(0);
     this.target = at > 0 ? {ms: at, assigned: false, start: true} : undefined;
@@ -456,6 +474,7 @@ export class WebMediaPlayer implements MediaPlayer {
 
   private open(startMs: number) {
     const source = this.source!;
+    this.wake();
     const serial = ++this.loadSerial;
     this.abortErrorProbe();
     this.clearFreezeWatch();

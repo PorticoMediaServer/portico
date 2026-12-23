@@ -74,6 +74,7 @@ export class RuntimeMediaSession {
   private activeControls?: readonly WebPlaybackPresentation['controls'][number][];
   private activeFinished = false;
   private boundHandlers = false;
+  private handlerKey = '';
   private lastPosition?: Readonly<{duration: number; rate: number; position: number; playing: boolean; at: number}>;
 
   constructor(options: RuntimeMediaSessionOptions) {
@@ -125,6 +126,10 @@ export class RuntimeMediaSession {
     const canPrevious = controls.includes('previous');
     const canNext = controls.includes('next');
 
+    // The handlers read the current fence when used, so they change only when what is offered does.
+    const key = [canPlay, canPause, canSeek, canPrevious, canNext].join();
+    if (this.boundHandlers && this.handlerKey === key) return;
+    this.handlerKey = key;
     this.boundHandlers = true;
     this.setHandler(session, 'play', canPlay ? () => {
       const fence = this.activeFence;

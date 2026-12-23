@@ -1,4 +1,6 @@
-import {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import {Suspense, useEffect, useRef, useState} from 'react';
+import {lazy} from './lazy-part';
+import {QuietBoundary} from './QuietBoundary';
 import {router} from '../router';
 import type {ShellPlaybackBinding} from './Playback';
 
@@ -63,6 +65,6 @@ export function GlobalShortcuts({playback, onSearch}: {playback: Pick<ShellPlayb
     return () => window.removeEventListener('keydown', keydown);
   }, []);
   if (!open) return null;
-  return <Suspense fallback={null}><LazyKeyboardShortcuts open={open} onOpenChange={setOpen} initialSection="anywhere"
-    skipBackSeconds={playback.skips.back} skipForwardSeconds={playback.skips.forward} returnFocusRef={returnFocus}/></Suspense>;
+  return <QuietBoundary onFailure={() => setOpen(false)}><Suspense fallback={null}><LazyKeyboardShortcuts open={open} onOpenChange={setOpen} initialSection="anywhere"
+    skipBackSeconds={playback.skips.back} skipForwardSeconds={playback.skips.forward} returnFocusRef={returnFocus}/></Suspense></QuietBoundary>;
 }

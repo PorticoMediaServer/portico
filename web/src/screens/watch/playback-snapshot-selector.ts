@@ -1,7 +1,7 @@
 import {sameFence, type DockPlayback, type PlaybackFence, type RemoteDock} from '../../../../packages/player-core/src/index.ts';
 import type {WebPlaybackPresentation, WebPlaybackRuntimeSnapshot} from '../../platform/playback';
 
-function sameOptionalFence(a: PlaybackFence | undefined, b: PlaybackFence | undefined): boolean {
+export function sameOptionalFence(a: PlaybackFence | undefined, b: PlaybackFence | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return sameFence(a, b);
@@ -60,7 +60,8 @@ function samePresentationsList(a: readonly WebPlaybackPresentation[], b: readonl
 }
 
 /** Structural equality for `WatchPlayback`: ignores 2-4 Hz position/buffer ticks so inactive
- * surfaces and parent hooks never re-render while only playback time advances. */
+ * surfaces and parent hooks never re-render while only playback time advances. What a player panel shows but the
+ * snapshot does not carry (subtitle search and style, the sleep timer) arrives as `panelRevision`. */
 export function playbackStructuralEqual(a: WebPlaybackRuntimeSnapshot, b: WebPlaybackRuntimeSnapshot): boolean {
   if (a === b) return true;
   return a.disposed === b.disposed
@@ -78,6 +79,7 @@ export function playbackStructuralEqual(a: WebPlaybackRuntimeSnapshot, b: WebPla
     && a.session === b.session
     && a.offers === b.offers
     && a.options === b.options
+    && a.panelRevision === b.panelRevision
     && sameOptionalFence(a.fence, b.fence)
     && a.playback.phase === b.playback.phase
     && a.playback.intent === b.playback.intent

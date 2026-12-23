@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {componentModule} from '../helpers/component-harness.mjs';
 import {createRenderer, one, tree, tick} from '../helpers/interaction-harness.mjs';
-import {bindReadingProgress} from '../../src/screens/read/progress.ts';
+import {bindReadingProgress, saveOnLeaving} from '../../src/screens/read/progress.ts';
 
 // Real screen and writer; the route port commits only after its async blocker allows it.
 async function fixture(t) {
@@ -31,7 +31,7 @@ async function fixture(t) {
     './route-search': {readSearch: () => ({})}, './contents-handoff': {takeContentsTarget: () => undefined, retireContentsTarget: () => {}},
     './bindings': {createReadBindings: () => ({authority, client: {versions: async () => ({chosenSourceId: 'src', versions: [{sourceId: 'src', inventoryAvailable: true}]})}, open: async () => session, dispose: async () => {}})},
     '@portico/reader-core': {createPdfAdapter: () => ({}), createReadingPublication: async () => ({format: 'pdf', resumeLocation: () => undefined, dispose: () => {}})},
-    './preferences': {bindReadPreferences: () => ({controller, dispose: async () => {}})}, './progress': {bindReadingProgress},
+    './preferences': {bindReadPreferences: () => ({controller, dispose: async () => {}})}, './progress': {bindReadingProgress, saveOnLeaving},
     './ReaderBook': {ReaderBook: 'ReaderBook', readerNear: () => undefined},
   });
   const render = () => tree(h.render(() => module.ReadEntry({captured: {context, binding: {home: {effects: {reportError: () => {}}}}}, itemId: 'book'})));

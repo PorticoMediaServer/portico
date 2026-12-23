@@ -7,6 +7,7 @@ import './bootstrap.css';
 import {initializeAppInstallation} from './platform/installation-provider';
 import {captureWebAccountArrival} from './route-registry-arrival';
 import {retireOrdinarySecurityOpening} from './platform/account-security-journal';
+import {styleNonce} from '../../packages/reader-core/src/style-nonce.ts';
 import {AppLifetime} from './AppLifetime';
 import {installSettingsPlatform, settingsPlatform} from './platform/settings-platform';
 import {webSettingsPlatform} from './platform/web-settings-platform';
@@ -19,10 +20,8 @@ let capturedReturn = accountArrival.takeAccountReturn?.();
 const takeOrdinaryReturn = accountArrival.takeAccountReturn ? () => {const value=capturedReturn;capturedReturn=undefined;return value;} : undefined;
 /** A native host installs its own device port before it imports this module; the browser is the fallback. */
 const retireSettingsPlatform = settingsPlatform() ? () => {} : installSettingsPlatform(webSettingsPlatform());
-const styleNonce = document.querySelector<HTMLMetaElement>('meta[name="portico-style-nonce"]')?.content;
-if (styleNonce && styleNonce !== '__PORTICO_STYLE_NONCE__') {
-  (window as Window & {__webpack_nonce__?: string}).__webpack_nonce__ = styleNonce;
-}
+const nonce = styleNonce();
+if (nonce) (window as Window & {__webpack_nonce__?: string}).__webpack_nonce__ = nonce;
 const lifetime = new AppLifetime();
 /** Desktop closes the real app before removing native brokers/platform ports.
  * This retires mounted owners, never signs out or clears protected credentials. */

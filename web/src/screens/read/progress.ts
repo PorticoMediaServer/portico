@@ -1,6 +1,7 @@
-import {ReadingError, type ReadingProgress, type ReadingSession} from '@portico/client-core';
+import {readingPlacePosition, ReadingError, type HttpLocalApi, type ReadingProgress, type ReadingSession} from '@portico/client-core';
 import {readingLocationFromReader, type ReadingController} from '@portico/reader-core';
 import type {ReaderMountAuthority} from './mount';
+import {serverPath} from '@core/query/server-api.ts';
 
 /** Only observed engine locations enter the canonical CAS writer. A conflict
  * never overwrites a newer server position or manufactures saved progress.
@@ -21,6 +22,8 @@ export function bindReadingProgress({controller, session, initial, authority, re
   let accepting = true, blocked = false, staleRevision = false, consecutiveConflicts = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: ReturnType<typeof readingLocationFromReader> | undefined;
+  /** The place a save has been sent for and not answered. */
+  let sending: ReturnType<typeof readingLocationFromReader> | undefined;
   let lastFailedLocation: ReturnType<typeof readingLocationFromReader> | undefined;
   let observed = initial.progress && !initial.progress.stale ? JSON.stringify(initial.progress.location) : undefined;
   let writing: Promise<void> | undefined, stopping: Promise<void> | undefined;
@@ -57,7 +60,7 @@ export function bindReadingProgress({controller, session, initial, authority, re
           const outcome = await withStepDeadline(signal => refreshRevision(signal));
           if (outcome !== 'refreshed') break;
         }
-        const location = pending; pending = undefined;
+        const location = pending; pending = undefined; sending = location;
         try {
           const result = await withStepDeadline(signal => session.saveProgress({expectedRevision, location}, signal));
           consecutiveConflicts = 0;
@@ -92,7 +95,7 @@ export function bindReadingProgress({controller, session, initial, authority, re
           }
           if (current()) reportError(error);
           break;
-        }
+        } finally {sending = undefined;}
       }
     })().finally(() => {writing = undefined;});
     return writing;
@@ -130,6 +133,28 @@ export function bindReadingProgress({controller, session, initial, authority, re
     const snapshot = controller.getSnapshot();
     if (snapshot.status === 'ready' && snapshot.location) observed = JSON.stringify(readingLocationFromReader(snapshot.location));
   };
+  /** The latest place the server has not confirmed. The page may be closing under an ordinary save, which the browser
+   * then cancels, so a save still waiting for its answer counts. */
+  const unsaved = () => blocked || !current() ? undefined : pending ?? sending;
   update();
-  return Object.freeze({flush, stop, landed, isBlocked: () => blocked});
+  return Object.freeze({flush, stop, landed, unsaved, isBlocked: () => blocked});
+}
+
+/**
+ * Saves the last page turn when the reader is put away without navigating: at once when the page is hidden (another
+ * tab, the phone's home screen), and once more as it is closed, with a message the browser still delivers after the
+ * page has gone. The later place wins on the server, so saying the same place twice changes nothing.
+ */
+export function saveOnLeaving(writer: Pick<ReturnType<typeof bindReadingProgress>, 'flush' | 'unsaved'>, manifest: ReadingSession['manifest'],
+  api: Partial<Pick<HttpLocalApi, 'farewell'>>, page: Pick<Window, 'addEventListener' | 'removeEventListener' | 'document'> | undefined = globalThis.window): () => void {
+  if (!page?.document) return () => {};
+  const document = page.document;
+  const hidden = () => {if (document.visibilityState === 'hidden') void writer.flush();};
+  const closing = () => {
+    const place = writer.unsaved();
+    if (place) api.farewell?.(serverPath('PUT /v1/items/{id}/state', {id: manifest.itemId}), 'PUT', {position: readingPlacePosition(place, manifest)});
+  };
+  document.addEventListener('visibilitychange', hidden);
+  page.addEventListener('pagehide', closing);
+  return () => {document.removeEventListener('visibilitychange', hidden); page.removeEventListener('pagehide', closing);};
 }

@@ -1,4 +1,4 @@
-import {createContext, useContext, useEffect, type ReactNode} from 'react';
+import {createContext, useContext, useEffect, useRef, useState, type ReactNode} from 'react';
 import {useRouterState} from '@tanstack/react-router';
 import {defaultI18n} from '@i18n';
 import {StateView} from '../kit/states';
@@ -57,12 +57,18 @@ export function BootstrapContent({children}: {children: ReactNode}) {
     });
     return () => { active = false; };
   }, [needsSignIn, needsProfile, focus]);
+  // A download playing or a book open on the page for an unreachable server is not taken away when
+  // the server answers: the page stays, says so, and goes when the person is done with it.
+  const [offlineUse, setOfflineUse] = useState(false), lastUnreachable = useRef<ShellBootstrapSnapshot['unreachable']>(undefined);
+  const unreachable = state?.snapshot.phase === 'unreachable' && state.snapshot.unreachable?.category !== 'starting' ? state.snapshot.unreachable : undefined;
+  if (unreachable) lastUnreachable.current = unreachable;
+  const waitingFacts = unreachable ?? (offlineUse ? lastUnreachable.current : undefined);
+  if (waitingFacts) return <DocumentBootReady><LaunchUnreachableScreen facts={waitingFacts} connected={!unreachable} onContinue={() => setOfflineUse(false)} onOfflineUse={setOfflineUse}
+    onRetry={() => { void state?.retryNow(); }} onSwitchServer={() => { setOfflineUse(false); void router.navigate({to: '/servers'}); }} /></DocumentBootReady>;
   if (needsSignIn || needsProfile || entryTransition) return null;
   if (state?.snapshot.phase === 'restoring') return <DocumentBootReady ready={!!state.snapshot.waiting}/>;
   let content = children;
   if (state?.snapshot.phase === 'unreachable' && state.snapshot.unreachable?.category === 'starting') content = <ServerStarting onSwitchServer={() => {void router.navigate({to: '/servers'});}}/>;
-  else if (state?.snapshot.phase === 'unreachable' && state.snapshot.unreachable) content = <LaunchUnreachableScreen facts={state.snapshot.unreachable}
-    onRetry={() => { void state.retryNow(); }} onSwitchServer={() => { void router.navigate({to: '/servers'}); }} />;
   else if (state?.snapshot.phase === 'error') content = <StateView title={defaultI18n.t('next.states.pageFailed')} body={defaultI18n.t('next.states.pageFailedBody')}
     primary={{id: 'retry', label: defaultI18n.t('next.states.tryAgain'), onPress: () => { void state.retry(); }}} />;
   // Every destination owns its outline and loading clock. In particular a title,

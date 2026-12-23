@@ -61,6 +61,11 @@ export type PlaybackMediaPort = MediaPlayer & {
   setVolume?(volume: number): void;
   setMuted?(muted: boolean): void;
   readonly usesExternalVolume?: boolean;
+  /** The picture is in a window of the player's own, not in the page's `<video>`: what the page
+   * element could offer (Picture in Picture, its buffer, the page's full screen) is not about it. */
+  readonly ownWindow?: boolean;
+  readonly fullscreen?: boolean;
+  setFullscreen?(fullscreen: boolean): void;
   stepFrame?(direction: -1 | 1, generation: number): void | Promise<void>;
   /** Validated session/processing input. Native adapters serialize commands and fence by session+generation. */
   applyAudioEffects?(snapshot: PlaybackSnapshot): void;
@@ -106,7 +111,8 @@ export type WebPlaybackHost = Readonly<{
   createPlayer?: (video: VideoLike, options: WebMediaPlayerOptions) => PlaybackMediaPort;
   secondEngine?: (options: Readonly<{resolveUrl(path: string): string; currentTitle?(): string | undefined}>) => PlaybackMediaPort;
   currentTitle?(): string | undefined;
-  createRender?: (service: PlaybackService, video: VideoLike) => RenderEngine;
+  /** `unavailable` is called when an engine that loads its code later turns out not to work here. */
+  createRender?: (service: PlaybackService, video: VideoLike, unavailable: () => void) => RenderEngine;
   /** A request that outlives the page (`HttpLocalApi.farewell`). */
   farewell?(path: string, method: string, body?: unknown): void;
   deviceMemory?: number;
@@ -183,6 +189,9 @@ export class PlayerSlot implements MediaPlayer {
   setVolume(volume: number): void { this.real?.setVolume?.(volume); }
   setMuted(muted: boolean): void { this.real?.setMuted?.(muted); }
   get usesExternalVolume(): boolean { return !this.held && this.real?.usesExternalVolume === true; }
+  get ownWindow(): boolean { return !this.held && this.real?.ownWindow === true; }
+  get fullscreen(): boolean { return this.ownWindow && this.real?.fullscreen === true; }
+  setFullscreen(fullscreen: boolean): void { if (this.ownWindow) this.real?.setFullscreen?.(fullscreen); }
   selectSidecarSubtitle(trackId: string | null): void { this.real?.selectSidecarSubtitle(trackId); }
   observe(): PlayerObservation {
     if (this.real && !this.held && this.loaded) return this.real.observe();
@@ -285,7 +294,7 @@ export type AutomaticConfig = Readonly<{steps: readonly FixedQuality[]; original
 export class WebPlayback implements PlaybackAdapter {
   readonly slot = new PlayerSlot();
   readonly controller: PlaybackSessionController;
-  readonly transport: PlaybackApi & QueueSessionTransport & {sessionUpdated(sessionId: string, revision?: string, data?: unknown): void; session(id: string): Session | undefined};
+  readonly transport: PlaybackApi & QueueSessionTransport & {sessionUpdated(sessionId: string, revision?: string, data?: unknown): void; sessionChanged(sessionId: string): Promise<void>; session(id: string): Session | undefined};
   private readonly host: WebPlaybackHost;
   private readonly client: SessionsClient;
   private readonly options: PlaybackOptionsClient;
@@ -304,7 +313,8 @@ export class WebPlayback implements PlaybackAdapter {
   private lease?: Lease;
   private video?: VideoLike;
   private render?: RenderEngine;
-  private renderRetained?: number;
+  /** Where the renderer was when its route went away, for that session's next renderer only. */
+  private renderRetained?: Readonly<{sessionId: string; positionSeconds: number}>;
   private renderState?: string;
   private renderUnavailableSession?: string;
   private renderCreating = false;
@@ -524,6 +534,7 @@ export class WebPlayback implements PlaybackAdapter {
   }
 
   private release() {
+    this.renderRetained = undefined;
     this.endRender();
     this.detachControllerForStop();
     this.slot.hold(false);
@@ -761,13 +772,17 @@ export class WebPlayback implements PlaybackAdapter {
       // The invocation that asked for this renderer owns the fact, captured before any
       // slot or renderer side effect can move the service to a successor.
       const invocation = {sessionId: session.id, generation: session.generation, itemId: next.itemId, intentId: next.intentId};
-      try { this.slot.hold(true); this.render = this.host.createRender(service, video); }
+      let made: RenderEngine | undefined;
+      try {
+        this.slot.hold(true);
+        // Its code may still be on its way: a late failure lets the element take the song over,
+        // through the same hand-over as a renderer that stops by itself.
+        made = this.host.createRender(service, video, () => { if (made && this.render === made && service.getSnapshot().session?.id === session.id) this.renderUnavailable(service, invocation); });
+        this.render = made;
+      }
       catch {
-        this.renderUnavailableSession = session.id;
         this.slot.hold(false);
-        listeningDiagnostic('audio_processing_unavailable', undefined, this.host.recordDiagnostic);
-        service.listeningFallback('processing', invocation);
-        if (!service.fallbackAudioRender()) service.audioRenderFailed('audio_render_failed');
+        this.renderUnavailable(service, invocation);
         return;
       }
       finally { this.renderCreating = false; }
@@ -780,12 +795,19 @@ export class WebPlayback implements PlaybackAdapter {
     }
     const retained = this.renderRetained;
     this.renderRetained = undefined;
-    this.render.apply(retained === undefined ? next : {...next, positionSeconds: retained});
+    this.render.apply(retained?.sessionId === session.id ? {...next, positionSeconds: retained.positionSeconds} : next);
     if (this.loadedKey !== key) return;
     // A position is reported once the engine has reached it, never while a start or seek is under way.
     if (next.phase === 'ended') { this.observeRender('ended', next); return; }
     if (next.phase !== 'ready' || next.pendingSeek || next.failedSeek) return;
     this.observeRender(next.intent === 'paused' ? 'paused' : next.audioEffects.waiting ? 'buffering' : 'playing', next);
+  }
+
+  private renderUnavailable(service: PlaybackService, invocation: Readonly<{sessionId: string; generation: number; itemId?: string; intentId: number}>) {
+    this.renderUnavailableSession = invocation.sessionId;
+    listeningDiagnostic('audio_processing_unavailable', undefined, this.host.recordDiagnostic);
+    service.listeningFallback('processing', invocation);
+    if (!service.fallbackAudioRender()) service.audioRenderFailed('audio_render_failed');
   }
 
   private observeRender(state: 'playing' | 'paused' | 'buffering' | 'ended', next: PlaybackSnapshot) {
@@ -841,7 +863,8 @@ export class WebPlayback implements PlaybackAdapter {
     this.routeVerifying = false;
     this.blocked = true;
     if (this.render) {
-      this.renderRetained = this.render.transportPosition();
+      const sessionId = service?.getSnapshot().session?.id;
+      this.renderRetained = sessionId ? {sessionId, positionSeconds: this.render.transportPosition()} : undefined;
       if (service?.getSnapshot().audioEffects.prepared) {
         listeningDiagnostic('audio_transition_unavailable', undefined, this.host.recordDiagnostic);
         (service as unknown as ListeningEffectsPort).audioPreparationFailed();
@@ -1158,6 +1181,20 @@ export class WebPlayback implements PlaybackAdapter {
         const d = data && typeof data === 'object' ? data as {state?: unknown; reason?: unknown} : undefined;
         if (d?.state === 'ended' && typeof d.reason === 'string' && OWN_ENDS.includes(d.reason)) return;
         void self.controller.sessionUpdated(sessionId, revision, data);
+      },
+      /** One of the account's sessions moved. The notice says only which, and this device's own
+       * pauses and queue moves make it too, so the session is read before anything is done: only
+       * an end this device did not cause, or a newer presentation, changes what is playing. */
+      async sessionChanged(sessionId: string) {
+        const held = self.controller.getSnapshot();
+        if (self.retired.has(sessionId) || held.session?.id !== sessionId || held.phase !== 'active') return;
+        const fresh = await self.client.get(sessionId).catch((error: unknown) => error instanceof PlaybackApiError && (error.status === 404 || error.status === 410) ? 'gone' as const : undefined);
+        if (!fresh || self.disposed) return;
+        const now = self.controller.getSnapshot();
+        if (now.session?.id !== sessionId || now.phase !== 'active') return;
+        if (fresh === 'gone') { void self.controller.sessionUpdated(sessionId); return; }
+        if (fresh.state === 'ended') { this.sessionUpdated(sessionId, undefined, {state: 'ended', ...(fresh.end ?? {reason: 'stopped'})}); return; }
+        if (fresh.presentation.generation > now.session.presentation.generation) void self.controller.sessionUpdated(sessionId);
       },
     };
   }

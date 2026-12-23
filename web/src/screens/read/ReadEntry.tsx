@@ -11,7 +11,7 @@ import {router} from '../../router';
 import {Button} from '../../kit/controls';
 import {createReadBindings, type ReadBindingContext} from './bindings';
 import {bindReadPreferences} from './preferences';
-import {bindReadingProgress} from './progress';
+import {bindReadingProgress, saveOnLeaving} from './progress';
 import {loadReadFonts, type ReadFonts} from './fonts';
 import {readerPdfAdapterOptions} from './pdf-worker';
 import type {ReaderMountAuthority} from './mount';
@@ -113,10 +113,10 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
     let alive = true, fonts: ReadFonts | undefined, publication: ReadingPublication | undefined;
     let reader: ReturnType<typeof bindReadPreferences> | undefined, progress: ReturnType<typeof bindReadingProgress> | undefined;
     const offRetired = bindings.authority.subscribe(() => {if (alive) setState({failed: 'failed'});});
-    let disposal: Promise<void> | undefined;
+    let disposal: Promise<void> | undefined, offLeaving = () => {};
     const dispose = () => {
       if (disposal) return disposal;
-      alive = false; offRetired(); life.abort();
+      alive = false; offRetired(); offLeaving(); life.abort();
       disposal = (async () => {
         try {await progress?.stop();}
         finally {
@@ -160,6 +160,7 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
       const near = contentsTarget ? undefined : readerNear(saved);
       progress = bindReadingProgress({controller: reader.controller, session, initial: saved, authority: bindings.authority, reportError, held: near !== undefined});
       progressWriter.current = progress;
+      offLeaving = saveOnLeaving(progress, session.manifest, captured.context.api);
       // The client already reopened an ended session once, transparently; if the session ends
       // anyway, leave the book for the ended page with Open again (which resumes at the saved place).
       session.signal.addEventListener('abort', () => {

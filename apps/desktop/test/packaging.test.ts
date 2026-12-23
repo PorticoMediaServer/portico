@@ -59,6 +59,8 @@ test('desktop package metadata, Cargo.toml, tauri.conf.json, and entitlements ar
     assert.ok(entitlements.includes(`<key>${key}</key>`), `entitlements.plist contains ${key}`);
   }
   assert.ok(!entitlements.includes('com.apple.security.get-task-allow'), 'must not include debug get-task-allow');
+  // The folder picker asks nothing of another app, so controlling other apps is not requested.
+  assert.ok(!entitlements.includes('com.apple.security.automation.apple-events'), 'must not ask to control other apps');
   assert.ok(!entitlements.includes('com.apple.security.app-sandbox'), 'must not enable Mac App Store sandbox');
 });
 

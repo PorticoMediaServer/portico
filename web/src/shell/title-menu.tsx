@@ -1,4 +1,5 @@
-import {lazy, Suspense, useEffect, useMemo, useSyncExternalStore, type ReactNode} from 'react';
+import {Suspense, useEffect, useMemo, useSyncExternalStore, type ReactNode} from 'react';
+import {lazy} from './lazy-part';
 import {titleMenuGroups} from '@core/presentation/title-menu.ts';
 import {Menu} from '../kit/overlays';
 import type {ScreenContext} from '../screens/detail/context';

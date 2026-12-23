@@ -1,6 +1,8 @@
-import {createContext, lazy, Suspense, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
+import {createContext, Suspense, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
+import {lazy} from './shell/lazy-part';
 import {useMatch} from '@tanstack/react-router';
 import {createWebScreenRegistry, defineWebScreen, invokeWebAction, type ShellPopoverProps, type WebActionId, type WebScreenChrome, type WebScreenDefinition, type WebScreenId, type WebScreenModule, type WebScreenSearchValidator} from './route-registry';
+import {QuietBoundary} from './shell/QuietBoundary';
 import type {ShellBindings} from './shell/bindings';
 import type {ShellAssemblyContext, ShellBootstrap} from './shell/bootstrap';
 import type {ShellPlaybackBinding} from './shell/Playback';
@@ -77,6 +79,8 @@ function loadRouteDefinitions(modulePath: string): Promise<readonly WebScreenDef
       return values.filter((value): value is WebScreenDefinition => !('kind' in value && value.kind === 'action')).map(value => defineWebScreen(value));
     });
     loadedModules.set(modulePath, pending);
+    // A file that did not arrive is asked for again next time, not remembered as missing.
+    pending.catch(() => { loadedModules.delete(modulePath); });
   }
   return pending;
 }
@@ -211,7 +215,7 @@ export function WebRetainedScreenHosts() {
   const current = useProtectedWebScreenContext();
   if (!current) return null;
   return <>
-    {webScreens.retainedHosts().map(({id, component: Host}) => <Host key={JSON.stringify([id, current.binding.scopeKey])} />)}
-    {webScreens.actions().map(({id, host: Host}) => <Host key={JSON.stringify(['action', id, current.binding.scopeKey])} />)}
+    {webScreens.retainedHosts().map(({id, component: Host}) => <QuietBoundary key={JSON.stringify([id, current.binding.scopeKey])}><Host /></QuietBoundary>)}
+    {webScreens.actions().map(({id, host: Host}) => <QuietBoundary key={JSON.stringify(['action', id, current.binding.scopeKey])}><Host /></QuietBoundary>)}
   </>;
 }

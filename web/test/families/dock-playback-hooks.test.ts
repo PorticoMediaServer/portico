@@ -109,7 +109,7 @@ const loader = registerHooks({load(url, context, next) {
   if (url.endsWith('/kit/dock/parts.tsx')) return module("export const Facts = 'facts', Control = 'dock-control', useDockActions = () => () => {}, playbackAction = () => 'pause', playbackIcon = () => 'i-pause', playbackLabel = () => 'Pause';");
   // The watch screen graph runs on the lifecycle frame; the kit renderers it names stay inert
   // and the real MediaSurface is loaded separately below by renderToStaticMarkup.
-  if (url.endsWith('.tsx') || url.includes('/src/screens/watch/') || url.endsWith('/kit/dock/use-motion.ts')) {
+  if (url.endsWith('.tsx') || url.includes('/src/screens/watch/') || url.endsWith('/kit/dock/use-motion.ts') || url.endsWith('/platform/playback/use-playback.ts')) {
     let source = transformTsx(url);
     source = source.replace(/from (['"])react\1/g, `from ${JSON.stringify(hookModule)}`);
     return module(source);
@@ -183,7 +183,7 @@ test('host rerenders retain one media ref and presentations while actual authori
   } as WebPlaybackRuntimeSnapshot);
   // The screen's own listening port is not this test's subject: it stays unavailable, exactly as it is
   // when the runtime offers no queue/lyrics for the current song.
-  const runtime = (id: string) => ({getSnapshot: () => state, subscribe: () => () => {}, dock, onAction: async () => {}, policyAction: async () => {}, replay: async () => {}, stop: async () => {}, browserMediaReady: true, collapse() {}, open() {}, speedChoices: () => [], setSpeed() {}, sleepTimer: () => null, setSleepTimer() {}, captureListening: () => null, mount(node: unknown) { events.push(['mount', id, node]); return () => events.push(['dispose', id]); }});
+  const runtime = (id: string) => ({getSnapshot: () => state, subscribe: () => () => {}, dock, onAction: async () => {}, policyAction: async () => {}, replay: async () => {}, stop: async () => {}, browserMediaReady: true, collapse() {}, open() {}, speedChoices: () => [], playerWindowFullscreen: () => undefined, setSpeed() {}, sleepTimer: () => null, setSleepTimer() {}, captureListening: () => null, mount(node: unknown) { events.push(['mount', id, node]); return () => events.push(['dispose', id]); }});
   const first = runtime('first'), second = runtime('second');
   const makeBinding = (runtime: unknown) => ({runtime, environment: {t: (key: string) => key}, artwork: {foreground: () => null, ambient: () => null}, skips: {back: 10, forward: 30}, reportError: (error: unknown) => { throw error; }} as unknown as ShellPlaybackBinding);
   let binding: ShellPlaybackBinding | undefined = makeBinding(first);

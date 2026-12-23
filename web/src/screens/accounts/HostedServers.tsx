@@ -193,8 +193,6 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
     return () => {clearInterval(timer); clearTimeout(grace); document.removeEventListener('visibilitychange', update);};
   }, [flow]);
   const blocked = state.status === 'identity' || state.status === 'clock' || state.status === 'update';
-  // The signed list says nothing about whether a server is up, so the list is never "all offline".
-  const allOffline = false;
   // Retry only the server being waited for, while this page is visible.
   useLayoutEffect(() => {
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
@@ -204,22 +202,19 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
       if (document.visibilityState !== 'visible') {flow.cancelAutomatic(); return;}
       flow.automaticInitial();
       const snapshot = flow.getSnapshot();
-      // Every server quiet and none chosen: read the account's list again so a server that comes
-      // back shows as online ("Checking again in…"), without opening anything by itself.
-      const recheck = !snapshot.waitingId && allOffline;
-      if (snapshot.phase !== 'idle' || blocked || !snapshot.waitingId && !recheck) return;
-      const deadline = Date.now() + (recheck ? 20 : flow.retryDelay()) * 1000;
+      if (snapshot.phase !== 'idle' || blocked || !snapshot.waitingId) return;
+      const deadline = Date.now() + flow.retryDelay() * 1000;
       const tick = () => {
         const now = flow.getSnapshot();
         if (!live || document.visibilityState !== 'visible' || now.phase !== 'idle' || now.waitingId !== snapshot.waitingId || now.items !== snapshot.items) return;
         const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); flow.countdown(remaining);
-        if (!remaining) {if (recheck) void flow.refresh(now); else flow.automatic();} else timer = setTimeout(tick, Math.min(1000, deadline - Date.now()));
+        if (!remaining) flow.automatic(); else timer = setTimeout(tick, Math.min(1000, deadline - Date.now()));
       };
       tick();
     };
     document.addEventListener('visibilitychange', reconcile); reconcile();
     return () => {live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', reconcile);};
-  }, [flow, state.phase, state.waitingId, state.items, blocked, allOffline]);
+  }, [flow, state.phase, state.waitingId, state.items, blocked]);
   const name = who.displayName || who.username;
   const signOut = () => {setWorking(true); void signOutBrowserPorticoAccount().then(() => goTo('/sign-in', {replace: true}), failure => {setWorking(false); setFailure(failure);});};
   const header = accountHeader(who, signOut);
@@ -258,10 +253,10 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
   return <>
     <ServicesServerDirectory header={header} signedInAs={name} checked={checked}
       servers={state.items.map(item => ({id: item.id, name: item.name, ownedByMe: item.ownedByMe}))}
-      offline={allOffline} connecting={allOffline && connecting} seconds={state.seconds} pendingId={state.pendingId} busy={state.phase === 'reading' || working}
+      pendingId={state.pendingId} busy={state.phase === 'reading' || working}
       error={failure ? <HostedError error={failure} /> : <Notice notice={connecting && transient ? undefined : directoryNotice(state, 'list', target?.name)} />}
       onOpen={id => {const item = state.items.find(value => value.id === id); if (item) void flow.open(item, state);}} onRefresh={() => void flow.refresh(state)}
-      onAccount={() => goTo('/account')} onJoin={() => goTo('/servers#join')} onSetup={() => goTo('/servers#setup')} onLocal={() => goTo('/servers#local')}
+      onLocal={() => goTo('/servers#local')}
       onDifferentAccount={signOut} onRemove={id => {const item = state.items.find(value => value.id === id); if (item) startRemoval(item);}} />
     {removing && <Dialog footerDismisses open onOpenChange={open => {if (!open && !working) setRemoving(undefined);}} size="sm" role="alertdialog"
       title={t(removing.server.ownedByMe ? 'web.chooser.removeTitle' : 'web.chooser.leaveTitle', {server: removing.server.name})}
