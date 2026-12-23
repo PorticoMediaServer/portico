@@ -698,7 +698,7 @@ test('Wave 4 Final P0-A: stalled-at-frontier cohort retirement recovers when Kep
   }
 });
 
-test('Wave 4 Final P0-B: recoverLostFocus detects stale/unmounted native tag from getFocused, blurs it, and reclaims live focus', () => {
+test('recoverLostFocus detects stale/unmounted native tag from getFocused, blurs it, and reclaims live focus', () => {
   const ops: Array<Readonly<{op: string; tag: number}>> = [];
   let focusedTag: number | undefined = 999; // Stale detached RenderObject tag!
   const manager: KeplerFocusManagerLike = {
@@ -713,10 +713,11 @@ test('Wave 4 Final P0-B: recoverLostFocus detects stale/unmounted native tag fro
     },
   };
 
-  // Mark tag 999 as stale (unmounted screen) and register live tag 101 (current screen).
+  // Mark tag 999 as stale (unmounted screen) and register live tag 101 (current screen, laid out).
   focusShim.noteFocusableTagLive(999);
   focusShim.noteFocusableTagStale(999);
   focusShim.noteFocusableTagLive(101);
+  focusShim.noteFocusableTagCommitted(101);
 
   const member: Member = {
     prefers: true,
@@ -885,7 +886,7 @@ test('Wave 4 Final P0-B (Home/Details unbrick): detached RenderObject tag skips 
   }
 });
 
-test('Wave 4 Final P0-B (First-open Details / Player controls): focusHostWithRetry wakes immediately when target tag commits layout in Volta', async () => {
+test('focusHostWithRetry waits for its target to be laid out in Volta and lands the moment it is', async () => {
   let committed = false;
   let focusedTag: number | undefined;
   let attempts = 0;
@@ -902,13 +903,13 @@ test('Wave 4 Final P0-B (First-open Details / Player controls): focusHostWithRet
   // Use long timer delays to prove the immediate wake-up came from noteFocusableTagCommitted, not timer expiry.
   const stop = focusShim.focusHostWithRetry(playButton, undefined, manager, [500, 1000], () => true);
   try {
-    assert.equal(attempts, 1);
+    assert.equal(attempts, 0, 'Volta refuses a tag it has not laid out, so it is not asked');
     assert.equal(focusedTag, undefined);
 
     // Fabric commits layout for watch-toggle / watch-title-play (tag 5246).
     committed = true;
     focusShim.noteFocusableTagCommitted(5246);
-    assert.equal(attempts, 2, 'focusHostWithRetry must retry immediately on layout commit');
+    assert.equal(attempts, 1, 'focusHostWithRetry must ask immediately on layout commit');
     assert.equal(focusedTag, 5246, 'target must hold live Volta focus immediately on commit');
   } finally {
     stop();

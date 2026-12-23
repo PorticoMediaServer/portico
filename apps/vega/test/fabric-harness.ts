@@ -21,9 +21,10 @@ export interface FakeHost {
 /**
  * Loads the shims (`focus.tsx`, `pressable.tsx`, `text-input.tsx`, `typing.ts`) against the production React Fabric reconciler so tests
  * run real `useContext`, `useState`, `useEffect`, `useLayoutEffect`, and ref commits while
- * recording every native `focusable` prop write in exact commit order.
+ * recording every native `focusable` prop write in exact commit order. As on the device, each new
+ * control is told of its layout once its commit is through; `layout: 'held'` leaves that to the test.
  */
-export async function createVegaFabricHarness(manager: KeplerFocusManagerLike) {
+export async function createVegaFabricHarness(manager: KeplerFocusManagerLike, {layout = 'sent'}: {layout?: 'sent' | 'held'} = {}) {
   const hostsByTag = new Map<number, FakeHost>();
   /** What each mounted view was last given: an event is one of these called. */
   const propsByTag = new Map<number, Record<string, any>>();
@@ -195,8 +196,17 @@ export async function createVegaFabricHarness(manager: KeplerFocusManagerLike) {
     frameQueue.delete(id);
   };
 
+  const laidOut = new Set<number>();
   const settleMicrotasks = async () => {
     for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
+    if (layout === 'sent') {
+      const fresh = [...hostsByTag.values()].filter(host => host.type === 'Pressable' && !laidOut.has(host.tag));
+      for (const host of fresh) {
+        laidOut.add(host.tag);
+        host.props.onLayout?.({nativeEvent: {layout: {x: 0, y: 0, width: 1, height: 1}}});
+      }
+      if (fresh.length) for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
+    }
     if (errors.length) throw errors[0];
   };
   const stepFrame = async () => {
