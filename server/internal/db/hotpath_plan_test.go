@@ -212,9 +212,15 @@ func TestHotPathQueryPlans(t *testing.T) {
 			foundSparseRatedTrack = true
 		case strings.Contains(s, "FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id") && strings.Contains(s, "s.position_ms > 0 OR s.position_text IS NOT NULL"):
 			foundContinue = true
+			// Titles started again after they were finished are outside the in-progress index,
+			// and are read from the plays inside the row's window instead.
+			index := "INDEX user_item_state_in_progress"
+			if strings.Contains(s, "s.played = 1") {
+				index = "INDEX user_item_state_recent"
+			}
 			plan := hotPathExplainPlan(t, conn, s, sql.Named("viewer_profile", unres.ProfileID), sql.Named("since", int64(0)), sql.Named("limit", 40))
-			if !strings.Contains(plan, "INDEX user_item_state_in_progress") {
-				t.Errorf("ContinueWatching did not use user_item_state_in_progress:\n%s\n%s", s, plan)
+			if !strings.Contains(plan, index) || strings.Contains(plan, "TEMP B-TREE") {
+				t.Errorf("ContinueWatching did not read in order from %s:\n%s\n%s", index, s, plan)
 			}
 		case strings.Contains(s, "WITH c(tag, n) AS MATERIALIZED"):
 			foundGenreFacet = true

@@ -85,25 +85,32 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 	if len(kinds) > 0 && !slices.ContainsFunc(kinds, func(k ItemKind) bool { return !k.Playable() }) {
 		vis = acc.visibleLeaf("i")
 	}
-	started := ` FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id
-		WHERE s.profile_id = @viewer_profile AND (s.last_played_at > @since OR i.kind = ` + fmt.Sprintf("%d", KindEpisode) + `) AND s.played = 0 AND s.last_played_at > ifnull(s.continue_dismissed_at, 0)
-		AND (s.position_ms > 0 OR s.position_text IS NOT NULL) AND ` + kindIn(kinds) + vis + within
-	args := append(v.args(), sql.Named("since", time.Now().Add(-continueWindow).UnixMilli()), sql.Named("limit", limit))
-	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+started+` ORDER BY s.last_played_at DESC, s.item_id DESC LIMIT @limit`, args...)
-	if err != nil {
-		return nil, err
+	// A finished title played again is started again: its resume point is newer than the finish.
+	// Those rows are outside the in-progress index, so they are a read of their own, bounded by
+	// the window for every kind: an abandoned rewatch ends, and the show's next episode returns.
+	since := time.Now().Add(-continueWindow).UnixMilli()
+	started := []string{
+		` FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id
+		WHERE s.profile_id = @viewer_profile AND (s.last_played_at > @since OR i.kind = ` + fmt.Sprint(int(KindEpisode)) + `) AND s.played = 0
+		AND (s.position_ms > 0 OR s.position_text IS NOT NULL)`,
+		` FROM user_item_state s INDEXED BY user_item_state_recent CROSS JOIN items i ON i.id = s.item_id
+		WHERE s.profile_id = @viewer_profile AND s.last_played_at > @since AND ` + playedAgain("s"),
 	}
-	defer rows.Close()
+	args := append(v.args(), sql.Named("since", since), sql.Named("limit", limit))
 	var items []Item
-	for rows.Next() {
-		var it Item
-		if err := scanItem(rows, &it); err != nil {
+	for n := range started {
+		started[n] += ` AND s.last_played_at > ifnull(s.continue_dismissed_at, 0) AND ` + kindIn(kinds) + vis + within
+		found, err := startedItems(ctx, tx, `SELECT `+itemColumns(acc)+started[n]+` ORDER BY s.last_played_at DESC, s.item_id DESC LIMIT @limit`, args)
+		if err != nil {
 			return nil, err
 		}
-		items = append(items, it)
+		items = append(items, found...)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	slices.SortFunc(items, func(a, b Item) int {
+		return cmp.Or(cmp.Compare(b.State.LastPlayedAt, a.State.LastPlayedAt), cmp.Compare(b.ID, a.ID))
+	})
+	if limit >= 0 {
+		items = items[:min(len(items), limit)]
 	}
 	if slices.Contains(kinds, KindAudiobook) {
 		if err := chaptersAt(ctx, tx, items); err != nil {
@@ -116,12 +123,12 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 		// every started episode.
 		var shows []int64
 		if limit >= 0 && len(items) == limit {
-			startedEp := ` FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id
-				WHERE s.profile_id = @viewer_profile AND s.played = 0 AND s.last_played_at > ifnull(s.continue_dismissed_at, 0)
-				AND (s.position_ms > 0 OR s.position_text IS NOT NULL) AND i.kind = ` + fmt.Sprint(int(KindEpisode)) +
-				` AND i.root_id IS NOT NULL AND ` + acc.visibleLeaf("i") + within
-			if shows, err = ids(ctx, tx, `SELECT DISTINCT i.root_id`+startedEp, args...); err != nil {
-				return nil, err
+			for _, from := range started {
+				more, err := ids(ctx, tx, `SELECT DISTINCT i.root_id`+from+` AND i.kind = `+fmt.Sprint(int(KindEpisode))+` AND i.root_id IS NOT NULL`, args...)
+				if err != nil {
+					return nil, err
+				}
+				shows = append(shows, more...)
 			}
 		}
 		if items, err = continueNext(ctx, tx, v, acc, library, items, shows, limit, 0); err != nil {
@@ -135,6 +142,23 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 		return items, loadLeafCounts(ctx, tx, v, acc, items)
 	}
 	return items, nil
+}
+
+func startedItems(ctx context.Context, tx *sql.Tx, query string, args []any) ([]Item, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Item
+	for rows.Next() {
+		var it Item
+		if err := scanItem(rows, &it); err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
 }
 
 // continueNext offers the next episode between plays. Candidates come from the profile's

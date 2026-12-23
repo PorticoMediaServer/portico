@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,6 +23,14 @@ type State struct {
 	UpdatedAt    int64
 	// NewlyWatched is true when this write flipped watched from false to true.
 	NewlyWatched bool
+}
+
+// playedAgain says a finished title is being played again: it keeps its watched mark and holds a
+// resume point made after the finish. Finishing a title clears its place (or, for a book, leaves
+// the place that finished it, made at that same moment), so an older place never counts.
+func playedAgain(state string) string {
+	return strings.ReplaceAll(`s.played = 1 AND (s.position_ms > 0 OR s.position_text IS NOT NULL)
+		AND ifnull(s.position_at, 0) > ifnull(s.played_at, 0)`, "s.", state+".")
 }
 
 const stateColumns = `ifnull(s.played, 0), ifnull(s.position_ms, 0), ifnull(s.position_text, ''), ifnull(s.favorite, 0),
