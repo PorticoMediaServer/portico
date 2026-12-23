@@ -77,6 +77,14 @@ export const TEARDOWN_LIMIT_MS = 3000;
 export const STARTUP_DECODE_STALL_MS = 8000;
 export const MID_PLAY_FREEZE_MS = 6000;
 
+/** Playback that has media and stands still this long is started again, and given up after `MID_STREAM_RECOVERIES`. */
+export const MID_STREAM_STALL_MS = 4000;
+export const MID_STREAM_RECOVERIES = 2;
+/** Playback with no media to go on with is given this long, from the server's last word that it is preparing some. */
+export const MID_STREAM_STARVED_MS = 60000;
+/** Playing on this far proves that a recovery worked: only then may later stalls have as many again. */
+const RECOVERED_AFTER_S = 5;
+
 export type StartupStallState = Readonly<{sinceMs: number; position: number}>;
 export type StartupStallSample = Readonly<{
   pictured: boolean;
@@ -89,6 +97,49 @@ export type StartupStallSample = Readonly<{
   nowMs: number;
   thresholdMs?: number;
 }>;
+
+export type MidStreamStallState = Readonly<{sinceMs: number; position: number; hasMedia: boolean; recoveries: number; recoveredAt: number}>;
+export type MidStreamStallSample = Readonly<{
+  /** Playback is wanted and under way: not paused, seeking, away from the screen or at its end. */
+  active: boolean;
+  /** The element's clock. */
+  position: number;
+  /** Whether there is media to go on with, so that waiting for more would not help. */
+  hasMedia: boolean;
+  nowMs: number;
+  /** When the server last said it is still preparing media. */
+  preparingAtMs?: number;
+}>;
+
+/**
+ * Pure detector for playback that stops after it was under way: the clock stands still, whether or
+ * not the element says it is `waiting` (at a hole in the buffer it often says nothing).
+ *
+ * With media to go on with, the element is started again (`recover`), a bounded number of times
+ * for one stretch of the film, and then given up (`stalled`). A crawl, where each recovery buys a
+ * moment before the next stop, uses up the same recoveries. With none, the stop is the
+ * connection's: it is allowed far longer, and longer still while the server says it is preparing
+ * (`starved`).
+ */
+export function evaluateMidStreamStall(
+  previous: MidStreamStallState | undefined,
+  sample: MidStreamStallSample,
+): Readonly<{state: MidStreamStallState | undefined; action: 'none' | 'recover' | 'stalled' | 'starved'}> {
+  const {position, hasMedia, nowMs} = sample;
+  if (!sample.active || !Number.isFinite(position)) return {state: undefined, action: 'none'};
+  if (!previous) return {state: {sinceMs: nowMs, position, hasMedia, recoveries: 0, recoveredAt: position}, action: 'none'};
+  const recoveries = Math.abs(position - previous.recoveredAt) > RECOVERED_AFTER_S ? 0 : previous.recoveries;
+  if (Math.abs(position - previous.position) > 0.05 || hasMedia !== previous.hasMedia) {
+    return {state: {...previous, sinceMs: nowMs, position, hasMedia, recoveries}, action: 'none'};
+  }
+  const state = {...previous, recoveries};
+  if (!hasMedia) {
+    return {state, action: nowMs - Math.max(state.sinceMs, sample.preparingAtMs ?? -Infinity) >= MID_STREAM_STARVED_MS ? 'starved' : 'none'};
+  }
+  if (nowMs - state.sinceMs < MID_STREAM_STALL_MS) return {state, action: 'none'};
+  if (recoveries >= MID_STREAM_RECOVERIES) return {state, action: 'stalled'};
+  return {state: {...state, sinceMs: nowMs, recoveries: recoveries + 1, recoveredAt: position}, action: 'recover'};
+}
 
 export type MidPlayFreezeState = Readonly<{sinceMs: number; position: number; totalVideoFrames: number}>;
 export type MidPlayFreezeSample = Readonly<{
@@ -262,6 +313,7 @@ class Engine {
   private advanced = false;
   private startupStall?: StartupStallState;
   private midPlayFreeze?: MidPlayFreezeState;
+  private midStreamStall?: MidStreamStallState;
   private freezeWatchdogArmedLogged = false;
   private lastObservedFrames = 0;
   private frameIncrements = 0;
@@ -396,6 +448,7 @@ class Engine {
    */
   private resetFreezeTracking(): void {
     this.midPlayFreeze = undefined;
+    this.midStreamStall = undefined;
     this.freezeWatchdogArmedLogged = false;
     this.expectingFrames ||= this.frameIncrements > 0;
     this.frameIncrements = 0;
@@ -478,10 +531,29 @@ class Engine {
     } else {
       this.midPlayFreeze = undefined;
     }
+    if (this.advanced && this.hls && !this.keepMoving(startupActive && !this.hls.atEnd())) return;
     const signature = `${Number.isFinite(position) ? Math.floor(position * 2) : -1}/${paused}/${this.waiting}`;
     if (!moving && signature === this.lastProgress) return;
     this.lastProgress = signature;
     this.publish('progress', this.connection());
+  }
+
+  /** Starts playback that stopped mid-stream again, or says that it cannot go on: a viewer is
+   * never left before a still picture under a Pause button. Answers whether playback goes on. */
+  private keepMoving(active: boolean): boolean {
+    const hls = this.hls!, at = Number(this.player.currentTime);
+    const verdict = evaluateMidStreamStall(this.midStreamStall, {active, position: at, hasMedia: hls.canGoOn(), nowMs: Date.now(), preparingAtMs: hls.lastPreparingAt()});
+    this.midStreamStall = verdict.state;
+    if (verdict.action === 'none') return true;
+    if (verdict.action === 'recover') {
+      const to = hls.nudge();
+      console.warn(`[portico.vega] playback stopped at ${at.toFixed(1)} with media ahead: ${to === undefined ? 'no place to go on from yet' : `sent to ${to.toFixed(1)}`}`);
+      return true;
+    }
+    console.warn(`[portico.vega] playback stopped at ${at.toFixed(1)} and did not recover: ${verdict.action}`);
+    if (verdict.action === 'starved') this.fail({network: true}, 'no media arrived for playback to go on');
+    else this.fail({engineCode: 'stalled_without_data'}, 'playback stopped mid-stream and did not recover');
+    return false;
   }
 
   /**
