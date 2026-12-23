@@ -112,7 +112,7 @@ func TestDolbyVisionManifestDoesNotInventMissingSourceLevel(t *testing.T) {
 	}
 }
 
-// Apple's HLS authoring specification, exactly (VIDEO.md VS-1d): profile 5 is
+// Apple's HLS authoring specification, exactly: profile 5 is
 // a dvh1 sample entry on its own, 8.4 keeps its HLG base and names the db4h
 // brand in SUPPLEMENTAL-CODECS, and neither is signalled as anything else.
 func TestAppleHLSReportsTheDeliveredDolbyVisionProfile(t *testing.T) {

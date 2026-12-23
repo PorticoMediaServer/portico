@@ -8,7 +8,7 @@ type Snapshot = Readonly<{phase: 'idle' | 'opening' | 'ready' | 'failed' | 'reti
 type Source = Readonly<{current: () => boolean; subscribe: (listener: () => void) => () => void;
   acquire: (signal: AbortSignal, current: () => boolean) => Promise<Accepted>}>;
 const retired = () => Object.assign(new Error('reading_retired'), {name: 'AbortError', code: 'cancelled'});
-/** RD-7: the server ended the session and the reading client's one transparent reopen didn't
+/** The server ended the session and the reading client's one transparent reopen didn't
  * hold (410 `reading_session_expired`). The owner retires carrying why, so the host offers Open again. */
 const sessionEnded = (reason: unknown) => !!reason && typeof reason === 'object' && (reason as {code?: unknown}).code === 'reading_session_expired';
 

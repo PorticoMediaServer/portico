@@ -4,9 +4,9 @@ import {defaultI18n} from '../../../packages/i18n/src';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 // The TV album page (pages/tv/music/AlbumPage.tsx) is TitleFrame filled from `useAlbum` (its own test holds the data). This
-// holds what the TV page adds (tv-more frame 6): the cover at the left, "Album", the artist, Play / Shuffle / heart / Add to
-// playlist / ⋯, the songs beside the cover with a multi-disc album's Disc choices, More like this, and W-12. Seen on the
-// Android TV emulator and the Apple TV simulator.
+// holds what the TV page adds: the cover at the left, "Album", the artist, Play / Shuffle / heart / Add to
+// playlist / ⋯, the songs beside the cover with a multi-disc album's Disc choices, More like this, and Back starting on the
+// album it opened. Seen on the Android TV emulator and the Apple TV simulator.
 
 const t = defaultI18n.t;
 type Node = Readonly<{type: unknown; props: Record<string, unknown> & {children: unknown[]}}>;
@@ -55,7 +55,7 @@ test('the songs beside the cover, paged by the server; a multi-disc album\'s Dis
   assert.deepEqual(failed.beside.map(node => node.type), ['TrackWindow'], 'one failure state: the page\'s Try again');
 });
 
-test('W-12: Back to the album starts on the album card it opened from More like this, once', async () => {
+test('Back to the album starts on the album card it opened from More like this, once', async () => {
   await page({}, {}, () => {});
   given.openEntry!({id: 'thriller', kind: 'album'});
   const back = await page({similar: {testID: 'music-similar-damn', items: [{key: 'thriller'}]}});

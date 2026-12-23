@@ -69,7 +69,7 @@ func TestVideoSafetyGuardsRefFramesAnamorphicVFRAndBaseline(t *testing.T) {
 		t.Fatalf("expected explicit frameRateModes=[constant] to still reject VFR copy-remux, got %+v", rej)
 	}
 
-	// Wave 4 P1-1: Clients that omit frameRateModes (Roku, iOS, Vega) tolerate VFR during
+	// Clients that omit frameRateModes (Roku, iOS, Vega) tolerate VFR during
 	// copy-remux rather than forcing a video transcode on VFR HEVC MKV sources.
 	vfrHEVC := videoSource("mkv", "hevc", mediafacts.StreamDetail{
 		StreamBreadth: mediafacts.StreamBreadth{ChromaSubsampling: "4:2:0", FrameRateMode: "variable"},

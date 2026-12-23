@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Wave 4 P1-3: Reporting StateEnded must transition the session out of "playing",
+// Reporting StateEnded must transition the session out of "playing",
 // clear position_ms, and ignore stale pre-EOF reports or stale Stop positions.
 func TestEndedReportTransitionsOutOfPlayingAndGuardsStalePosition(t *testing.T) {
 	ctx := context.Background()
@@ -88,7 +88,7 @@ func (e *planSyncingEngine) SyncPlan(sessionID string, current Plan) (Plan, bool
 	return e.synced, true
 }
 
-// Wave 4 P0-2: When the live stream engine downgrades a copy_remux plan during startup
+// When the live stream engine downgrades a copy_remux plan during startup
 // before Ready returns, Service.Start must return the synced live plan so the session API
 // never disagrees with the producer and master playlist.
 func TestStartSyncsDowngradedProducerPlanBeforeReturning(t *testing.T) {

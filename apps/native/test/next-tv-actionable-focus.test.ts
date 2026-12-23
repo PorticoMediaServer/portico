@@ -95,7 +95,7 @@ for (const [name, actionable] of [['leading', [false, true, true]], ['interleave
     const b = await bindings(), c = await rowComposition(b); let tree: any; const commands: string[] = [];
     const credits = actionable.map((active, index) => ({id: `credit-${index}`, name: `Name ${index}`, role: 'Actor', ...(active ? {personId: `person-${index}`} : {})}));
     let people: any; const peopleDriver = createFabricHookHost(() => {people = c.people.TitlePeople({credits, artwork: () => undefined, onPerson: (id: string) => commands.push(id), focus: {id: 'cast', edges: {left: 'rail', right: 'next'}}});}); await peopleDriver.mount();
-    // TVShelf draws its Row inside the W-11 focus bleed.
+    // TVShelf draws its Row inside the focus bleed (room for the focused card's scale and ring).
     const bled = people.type(people.props), shelf = [bled.props.children].flat(Infinity).find((child: any) => typeof child?.type === 'function'), wrapper = shelf.type({...shelf.props, initialViewportWidth: 1920}), row = wrapper.props.children;
     const driver = createFabricHookHost(() => {tree = row.type(row.props);}); await driver.mount();
     const regionNode = nodes(tree).find(node => node.type?.name === 'RowRegion'), declared = regionNode.type(regionNode.props);
@@ -394,7 +394,7 @@ test('TV Now Playing names More and Lyrics from the actual mounted instance and 
     presentation: {identity: {title: 'Song', subtitle: []}, durationSeconds: 100, capabilities: {play: true, pause: true, previous: false, next: true}}},
     width: 1920, height: 1080, artwork: () => undefined, onAction() {}, onQueuePlay() {}, onClose() {}, lyrics: React.createElement('Lyrics'), equalizerCopy: {}};
   const wrap = TVNowPlayingScreen(props).props.children; let tree: any, second: any;
-  // W-9, TVF-A1: the listening screen tells the TV layer stack which control it opens on; the stack asks when the
+  // The listening screen tells the TV layer stack which control it opens on; the stack asks when the
   // layer goes on top and again as elements attach. Nothing here loops on frames.
   const provided: {key: string; claim: () => boolean}[] = [], released: (() => boolean)[] = [];
   const realFrame = globalThis.requestAnimationFrame, frames: unknown[] = [];

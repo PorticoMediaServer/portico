@@ -82,7 +82,7 @@ func PreparedChannelsRich(seventhOne bool, source int) int {
 // for these source tracks: FLAC for a whole programme that carries more than
 // six channels on any track, AAC otherwise. One codec covers every track of
 // the file so the muxer writes one audio sample entry per track and the
-// acceptance check stays exact (VIDEO §3 VS-8).
+// acceptance check stays exact.
 func PreparedAudioCodec(seventhOne bool, channels []int) string {
 	if !seventhOne {
 		return "aac"

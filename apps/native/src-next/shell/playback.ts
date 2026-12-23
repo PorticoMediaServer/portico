@@ -49,7 +49,7 @@ export type NativeShellPlaybackSnapshot = Readonly<{
    * artist, audiobook): the same items, order and durations the engine plays, read
    * here only to draw them. Absent for a local file or while no queue is ready. */
   queue?: QueuePlayerState;
-  /** The playing book's chapters across its parts (MU-2). */
+  /** The playing book's chapters across its parts. */
   bookChapters?: NativePlaybackRuntimeSnapshot['bookChapters'];
   /** The runtime's admitted retained-view fact, passed through without inference. */
   pictureInPicture?: NativePlaybackRuntimeSnapshot['pictureInPicture'];
@@ -235,7 +235,7 @@ export interface NativeShellPlaybackAdapter {
   editQueue?: (fence: PlaybackFence, request: Readonly<{queueId: string; expectedRevision: string; intent: V1QueueEditIntent}>,
     lifetime: Readonly<{signal: AbortSignal; isCurrent: () => boolean}>) => Promise<void>;
   seek: (fence: PlaybackFence, seconds: number) => Promise<void>;
-  /** A row of the book's chapter list (MU-2). */
+  /** A row of the book's chapter list. */
   playBookChapter?: NativePlaybackAdapter['playBookChapter'];
   skip: (fence: PlaybackFence, seconds: number) => Promise<void>;
   previous: (fence: PlaybackFence) => Promise<void>;
@@ -251,7 +251,7 @@ export interface NativeShellPlaybackAdapter {
   setRate: NativePlaybackAdapter['setRate'];
   /** Sleep timer for this playback: minutes, an end of title/chapter/book, or null to clear. */
   setSleepTimer?: (fence: PlaybackFence, choice: import('../platform/playback/types').NativeSleepChoice) => Promise<void>;
-  /** The armed end-of timer for this playback, when that is the timer set (MU-6). */
+  /** The armed end-of timer for this playback, when that is the timer set. */
   sleepEnd?: (fence: PlaybackFence) => import('../platform/playback/types').NativeSleepEnd | undefined;
   /** The remote dock (Portico play-on handoff or a cast session). */
   beginRemote?: (value: RemoteDock) => Promise<void>;

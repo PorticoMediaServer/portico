@@ -72,7 +72,7 @@ export function useBooksLibrary(props: BooksPageProps) {
     });
   }, [libraryId, opening]);
   const [summary, setSummary] = useState<Readonly<{opening: NativeReadingPageOpening; value?: LibrarySummary}>>();
-  /** Root §3: the server's own reading pivots decide the Books grid; undefined means this server
+  /** The server's own reading pivots decide the Books grid; undefined means this server
    * publishes none, and the authored pair keeps the bounded Reading list on every width. */
   const [reading, setReading] = useState<Readonly<{opening: NativeReadingPageOpening; phase: 'ready' | 'error'; data?: BrowseCapabilities}>>();
   useEffect(() => {

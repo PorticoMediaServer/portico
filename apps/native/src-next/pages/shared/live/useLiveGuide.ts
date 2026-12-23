@@ -474,8 +474,8 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
     if (!theme.isTV) {setInitialOwnerAction(action); setOwnerOpen(true); return;}
     if (managementUrl) setManagement({opening: managementOwner, url: managementUrl});
   };
-  // Spec §10 and states 2 (Banner): a stale guide and a server-wide reason are each said once, from the
-  // server's own source summaries, as on web (LT-3, LT-4 native half, W2-A10). A quiet line; no focus on TV.
+  // A stale guide and a server-wide reason are each said once, from the
+  // server's own source summaries, as on web. A quiet line; no focus on TV.
   const serverWide = liveServerWideNotice(selectedSources, managesServer), stale = liveGuideStale(selectedSources);
   return {theme, t, dockTop, serverName: shell.serverName, state, guide, data, ids, compact, screenReader, phone, phoneChrome, expandedTouch,
     insetLeft, insetRight, now, start, view, setView, selected, setSelected, channelMenu, setChannelMenu, channelMenuBusy,

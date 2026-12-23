@@ -78,7 +78,7 @@ export function useNotifications({context, route, runtime, profileService, retir
   }, [lease, retired, view]);
   useEffect(() => {
     if (!lease || retired) return;
-    // OW-5: a change hint rereads the inbox quietly, skipping the echo of its own write and
+    // A change hint rereads the inbox quietly, skipping the echo of its own write and
     // waiting for a write that is still out rather than cancelling it.
     const refresh = (event: {revision?: string}) => {
       // The exact `current()` test, inlined: this subscription may only load while the layout
@@ -158,7 +158,7 @@ export function useNotifications({context, route, runtime, profileService, retir
     if (!current()) return;
     context.navigation.open(targetRoute, context.authority());
   };
-  // OW-1: Dismiss archives the notice; Scan again starts the library's scan and marks the notice read.
+  // Dismiss archives the notice; Scan again starts the library's scan and marks the notice read.
   const runCommand = (notice: Notification, command: NotificationCommandTarget, viewAt: InboxView) => {
     if (!noticeLive(service, viewAt, notice)) return;
     if (command.kind === 'archive') {void service.apply('archive', [notice.id]).catch(runtime.reportError); return;}

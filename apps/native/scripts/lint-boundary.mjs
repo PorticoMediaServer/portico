@@ -78,7 +78,7 @@ export function auditBoundary({appRoot, configPath = path.join(appRoot, 'tsconfi
     }
     function scan(node) {
       // TV-FOCUS-REVIEW step 5: a horizontal scroller is focusable on Android TV while it can scroll; TVRow turns that
-      // off while it holds no focus stop (W-17). Every literal horizontal scroller sits directly in a TVRow.
+      // off while it holds no focus stop. Every literal horizontal scroller sits directly in a TVRow.
       {
         const opening = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : undefined;
         const tag = opening?.tagName.getText(ast);

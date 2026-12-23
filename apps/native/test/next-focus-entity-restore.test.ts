@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createFocusRegistry} from '../src-next/kit/focus/registry.ts';
 
-// W-12 (immediate Back on the Movies grid): a natively windowed grid names its children by
+// Immediate Back on the Movies grid: a natively windowed grid names its children by
 // recycled slot. When the grid re-projects on return, the opener's slot can show another title;
 // the restore must follow the title, never the slot, and wait while the title is not mounted.
-test('W-12: a captured grid card is restored by its title, wherever its slot is now', () => {
+test('a captured grid card is restored by its title, wherever its slot is now', () => {
   const registry = createFocusRegistry(), grid = 'library.movies.grid', focused: string[] = [];
   const host = (name: string) => ({requestTVFocus() {focused.push(name);}});
   registry.configure({id: grid, entry: 'slot-0', order: ['slot-0', 'slot-1', 'slot-2']});

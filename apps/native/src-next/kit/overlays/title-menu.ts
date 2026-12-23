@@ -4,7 +4,7 @@ import type {IconName} from '../Icon';
 import type {MenuAction, MenuEntry} from './types';
 
 /**
- * The title action menu's rows, drawn once (FX-S3, FX-S4). Home's More menu and the
+ * The title action menu's rows, drawn once. Home's More menu and the
  * Watch menu behind every other card (Library, Discover, Search, Saved, Collections,
  * Person, Genre, TV music, TV episodes, detail rows) both turn the shared model's
  * groups (client-core entryActions) into rows here, so the labels, glyphs, sections,

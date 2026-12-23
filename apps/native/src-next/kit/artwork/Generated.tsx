@@ -17,8 +17,7 @@ export type GeneratedArtProps = Readonly<{
 }>;
 
 /** How far down a card's corner badge (New) reaches over the art, in points. A generated cover under such a badge drops
- * its small rule, the badge taking its place, and starts its title below the badge (phone-read.html "Recently added",
- * walk W-1), so a New badge never covers the title. 0 when nothing sits on the art. */
+ * its small rule, the badge taking its place, and starts its title below the badge, so a New badge never covers the title. 0 when nothing sits on the art. */
 export const GeneratedCoverClearance = createContext(0);
 
 /** This title-art fallback is never used by auth/state/Server bands; those stand on their layer's backdrop. */

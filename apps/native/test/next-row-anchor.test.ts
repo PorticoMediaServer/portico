@@ -339,7 +339,7 @@ test('reduced motion settles the fixed slot immediately, including a preference 
   const row = await rig({count: 8, reduced: true});
   try {
     await row.focus('item-2'); await row.finish();
-    // FX-082 / RV-MOB-023: the slot jumps; only its surface takes the 160 ms fade.
+    // The slot jumps; only its surface takes the 160 ms fade.
     assert.equal(row.offset, 856);
     assert.deepEqual(row.animations.map(animation => animation.config),
       [{duration: reducedMotion.durationMs, curve: 'linear'}], 'reduced motion fades the surface rather than animating the slot');

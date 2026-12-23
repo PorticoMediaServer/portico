@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Boots a real Portico server headlessly and sets it up with a fresh local owner, so the
-// release smoke (O-158) can sign the Android app into it through the real UI.
+// release smoke can sign the Android app into it through the real UI.
 //
 //   node server-fixture.mjs --server-binary <path> --work <dir> [--port 8320]
 //   node server-fixture.mjs --stop <dir>

@@ -1,4 +1,4 @@
-/** UI-thread math for the equalizer's finger preview (FX-067 / RV-MOB-006).
+/** UI-thread math for the equalizer's finger preview.
  *
  * These are worklets so a gesture can move the thumb, the fill and the tooltip
  * from the real pointer displacement without waiting for a React render. They

@@ -729,7 +729,7 @@ function currentVersion() as dynamic
     return invalid
 end function
 
-' A track's name (VIDEO.md VS-3e): the language, or the track's own title for a commentary or a
+' A track's name: the language, or the track's own title for a commentary or a
 ' track with no language, then SDH or forced in brackets. The format goes on the line under it.
 function trackName(track as object, number as integer) as string
     text = languageName(track.language)

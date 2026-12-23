@@ -63,7 +63,7 @@ export function AccountWorkspacePage({createSource, username, onDone, onFind, on
         {state.servers?.map(row => <WorkspaceCard key={row.id} dim={row.presence?.online === false}>
           <WorkspaceText>{row.name}</WorkspaceText>
           {row.ownedByMe === true && <WorkspaceText>{t('web.hostedAccount.serverOwner')}</WorkspaceText>}
-          {/* O-163: a server still getting its secure connection says so in one plain line, never an address. */}
+          {/* A server still getting its secure connection says so in one plain line, never an address. */}
           {(row as {secureConnection?: unknown}).secureConnection === 'pending'
             ? <WorkspaceText>{t(row.presence?.online === false ? 'web.hostedAccount.secureConnectionOffline' : 'web.hostedAccount.secureConnectionPending')}</WorkspaceText>
             : row.presence && <WorkspaceText>{row.presence.online ? t('web.hostedAccount.serverOnline') : row.presence.lastSeenAt ? t('web.hostedAccount.serverLastSeen', {when: defaultI18n.date(row.presence.lastSeenAt)}) : t('web.servers.offline')}</WorkspaceText>}

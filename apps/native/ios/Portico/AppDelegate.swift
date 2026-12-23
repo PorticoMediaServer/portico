@@ -6,7 +6,7 @@ import GoogleCast
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
-  /// SEC-22: one allowlist (`PorticoURLRoutes`, shared with tvOS) for every URL handed to
+  /// One allowlist (`PorticoURLRoutes`, shared with tvOS) for every URL handed to
   /// React Native, whether the app was running or not.
   func application(_ app: UIApplication, open url: URL,
                    options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
@@ -30,7 +30,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    // PERF-03: artwork responses revalidate (ETag) instead of re-downloading on every remount;
+    // Artwork responses revalidate (ETag) instead of re-downloading on every remount;
     // React Native's image loader uses the shared URL cache. tvOS may purge Caches; that's fine.
     URLCache.shared = URLCache(memoryCapacity: 32 << 20, diskCapacity: 256 << 20)
 

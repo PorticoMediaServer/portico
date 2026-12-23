@@ -30,7 +30,7 @@ export type LibraryTab = Readonly<{
 
 const discover: LibraryTab = {id: 'discover', label: 'library.tab.discover', shows: 'rows'};
 const collections: LibraryTab = {id: 'collections', label: 'library.tab.collections', pivot: 'collections', shows: 'titles'};
-/** Reading libraries (Root §3). A book library opens the bounded Reading list as Books; a comic
+/** Reading libraries. A book library opens the bounded Reading list as Books; a comic
  * library opens its own base grid as Volumes and issues. Series, Authors, Magazines and Newspapers
  * appear only where their accepted classification, facet route and producer exist, so they are not
  * offered here as empty destinations. */
@@ -87,7 +87,7 @@ export function canBrowseMusicUnmatched(capabilities:BrowseCapabilities|undefine
  return !!albums&&!!match&&albums.filters?.includes('match')===true;
 }
 
-/** Root §3: a reading library's tabs come from the pivots its own capabilities publish, in the
+/** A reading library's tabs come from the pivots its own capabilities publish, in the
  * server's order — a browsable books/comics pivot and the browsable Authors and Series
  * surfaces it names. Undefined means this server publishes no reading pivots, so callers keep the
  * authored Discover + Books/Volumes fallback (older servers, and the bounded Reading list). */

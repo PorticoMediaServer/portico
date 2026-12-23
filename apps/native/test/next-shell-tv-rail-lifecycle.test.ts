@@ -154,7 +154,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
     assert.equal(requests.length, beforeExit, 'logical close does not restore beneath retained listening paint');
     await act(() => listening().props.onTVListeningPresenceChange(false));
     assert.equal(requests.length, beforeExit + 1); assert.equal(requests.at(-1), 'card');
-    // W-9 (2eec0520): a route opening over the page asks for focus in the route layer once, again as elements attach,
+    // A route opening over the page asks for focus in the route layer once, again as elements attach,
     // and stops as soon as focus has moved off the page. No frame loop.
     const routePlay = {regionId: 'route-artist-actions', childId: 'play'};
     const beforeRouteOpen = requests.length;
@@ -167,7 +167,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
     await act(() => {registry.didFocus(routePlay);});
     await act(() => {registry.configure({id: 'route-artist-more', order: ['more']});});
     assert.equal(requests.slice(beforeRouteOpen).length, asked, 'focus is inside the route: it stops');
-    // W-9 (music player over an album): when the listening screen closes over the route, the route gets back the
+    // Music player over an album: when the listening screen closes over the route, the route gets back the
     // exact element it had, not a container claim.
     await act(() => listening().props.onTVListeningPresenceChange(true));
     registry.didBlur(routePlay); await Promise.resolve();
@@ -176,7 +176,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
     assert.deepEqual(requests.slice(beforeRouteClose), ['route-play'], 'focus returns to the album page\'s Play under the player');
     await act(async () => {routeBack(); await sessionHost!.rerender();});
     assert.equal(requests.at(-1), 'card', 'closing the route gives the page its card back');
-    // W-12 (2eec0520: Back from Watch live left the Live guide with nothing focused): a route returned to gets back
+    // Back from Watch live must not leave the Live guide with nothing focused: a route returned to gets back
     // the focus it had, here the programme the user watched from, also when Watch live was pressed in its panel.
     {
       const programme = {regionId: 'live-guide', childId: 'programme-2'}, playerControl = {regionId: 'channel-player', childId: 'pause'};
@@ -216,7 +216,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
       libraries: [{id: 'movies'}]}; await sessionHost!.rerender();});
     assert.deepEqual(rail().props.destination, {kind: 'library', libraryId: 'movies'}, 'the rail follows the actual title-highlighted page');
     {
-      // W-12: Back from a title returns to the library card it was opened from, even when the grid
+      // Back from a title returns to the library card it was opened from, even when the grid
       // re-enables its cards a frame after the route has gone, never to the toolbar above it.
       const grid = {regionId: 'movies-grid', childId: 'blade-runner'}, toolbar = {regionId: 'movies-toolbar', childId: 'sort'};
       registry.configure({id: toolbar.regionId, entry: toolbar.childId, order: [toolbar.childId]});
@@ -240,7 +240,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
       await act(async () => {routeBack(); await sessionHost!.rerender();});
       await act(deadline);
       assert.deepEqual(requests.slice(late), ['toolbar'], 'after the wait the usual fallback applies');
-      // W-12 reopened: when nothing on the page can be restored (card, row and toolbar all unavailable), the page's
+      // When nothing on the page can be restored (card, row and toolbar all unavailable), the page's
       // own layer takes focus (landing on its first focusable item), never the shell's container with nothing visible.
       await act(() => {registry.didFocus(grid);});
       await act(async () => {routeOpen({kind: 'title', id: 'blade-runner'}); await sessionHost!.rerender();});

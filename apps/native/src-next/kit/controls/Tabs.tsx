@@ -49,7 +49,7 @@ export function Tabs({items, value, defaultValue, onValueChange, disabled, passi
   const active = items.find(item => item.value === current);
   const countStyle: TextStyle = {marginLeft: 6, paddingVertical: 1, paddingHorizontal: 7, borderRadius: 9, overflow: 'hidden',
     fontFamily: 'Manrope-Bold', fontSize: 12 * theme.textScale, fontWeight: '700', backgroundColor: theme.colors.raisedBright, color: theme.colors.textSecondary};
-  // W-17: on TV the strip is a plain row. A horizontal ScrollView is focusable on Android, so with
+  // On TV the strip is a plain row. A horizontal ScrollView is focusable on Android, so with
   // passive (unfocusable) tabs it took D-pad focus itself: no visible focus, and Right went nowhere.
   // A TV strip has a few tabs and never needs to scroll.
   // The rule under the tabs is the strip's box's, not the tabs' own row's: it runs the page's full width however few tabs there are.

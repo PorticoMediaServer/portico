@@ -10,7 +10,7 @@ import type {RoomSessionSnapshot} from '../../../packages/client-core/src/room-s
 import type {NativeTogetherService} from '../src-next/screens/settings-live/together-controller';
 
 /**
- * NM-ID-02 / BLK-TV-005 / FX-155 Together confirmation source. The actual
+ * The TV Watch Together confirmation owns its focus region. The actual
  * TV room (pages/tv/together TogetherRoomPage) is mounted on the installed Fabric reconciler with the
  * real controller/lifetime, the product focus registry and a healthy in-memory
  * room service. It proves the confirmation is its own region with Cancel and

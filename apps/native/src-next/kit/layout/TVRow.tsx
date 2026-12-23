@@ -5,7 +5,7 @@ import {FocusScrollRowScope} from '../focus';
 const noopCount = () => {};
 
 /**
- * Every horizontal scroller goes through a TVRow (TV-FOCUS-REVIEW step 5, W-17).
+ * Every horizontal scroller goes through a TVRow.
  *
  * Android's HorizontalScrollView is focusable itself whenever scrolling is enabled
  * (ReactHorizontalScrollViewManager.setScrollEnabled → setFocusable), and with no focusable descendant D-pad

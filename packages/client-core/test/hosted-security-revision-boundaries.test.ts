@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parseIdentityOptions, parseSecurityState} from '../src/hosted-security.ts';
 
-// ACC-LEAF-29: the real provider-revision and closed reauthenticate-marker
+// The real provider-revision and closed reauthenticate-marker
 // boundaries of the Hosted response parsers, authored UNRUN. Response data only;
 // this never proves provider acceptance or grants anything.
 

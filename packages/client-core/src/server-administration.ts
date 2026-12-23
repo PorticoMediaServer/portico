@@ -87,9 +87,9 @@ export type ConnectivityPolicy=Readonly<{revision:number;remoteSignInPolicy:Remo
  customCertificatePath:string;customCertificateKeyPath:string;customCertificateDomain:string;
  /** "Secure connections": `required` refuses plain HTTP for everyone; `preferred` (the default) allows it. */
  secureConnections:'preferred'|'required';
- /** O-169. Remote security: `enhanced` answers outside connections only over HTTPS at Portico and custom addresses. */
+ /** Remote security: `enhanced` answers outside connections only over HTTPS at Portico and custom addresses. */
  remoteSecurity:'enhanced'|'standard';
- /** O-169. Remote access: only `on` answers outside connections and maps ports; `private` also allows the tailnet. */
+ /** Remote access: only `on` answers outside connections and maps ports; `private` also allows the tailnet. */
  remoteAccess:'on'|'private'|'off'}>;
 export type ConnectivityAddress=Readonly<{address:string;family:'ipv4'|'ipv6'|'hostname';class:'public'|'lan'|'loopback';source:'interface'|'accessUrl'}>;
 export type ConnectivityInterface=Readonly<{name:string;up:boolean;loopback:boolean;virtual:boolean;addresses:readonly string[]}>;
@@ -97,7 +97,7 @@ export type CustomCertificateStatus=Readonly<{serving:boolean;state:'none'|'read
 export type ConnectivityTLS=Readonly<{configured:boolean;state?:string;errorCode?:string;dnsName?:string;issuer?:string;
  notAfter?:string;tlsReady:boolean;publiclyTrusted:boolean;listenerBound:boolean;listenPort:number;routeUrl?:string;reachability?:string;customCertificate?:CustomCertificateStatus}>;
 export type ConnectivityDiscovery=Readonly<{enabled:boolean;supported:boolean;state:DiscoveryState;detail?:string;serviceType?:string}>;
-/** What a caller learns about its own connection (O-169). The owner's home networks come only
+/** What a caller learns about its own connection. The owner's home networks come only
  * to a signed-in caller, so an app learns them from its first sign-in on. */
 export type ConnectionFacts=Readonly<{secure:boolean;remote:boolean;plainHttpOutsideHome:boolean;secureConnections?:'preferred'|'required';
  /** The owner's LAN networks (the one definition of home), when the server says. */

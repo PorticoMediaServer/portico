@@ -98,7 +98,7 @@ export function createNativeLibrarySelection(context: NativeShellBootstrapContex
     closeDestinations();
     closeBulk();
     pending?.abort(); pending = undefined; queued = undefined;
-    // J-14: a personal write already under way refreshes this view itself. It
+    // A personal write already under way refreshes this view itself. It
     // finishes under the principal's lifetime and says its outcome in a toast.
     if (personalDetach?.()) {personalController = undefined; personalCurrent = undefined; personal = undefined; personalToken++;}
     else {
@@ -256,7 +256,7 @@ export function createNativeLibrarySelection(context: NativeShellBootstrapContex
     if (!view.summary.every[capability] || !op.target.items.every(value => value.item.capabilities[capability])) return;
     const entries = entriesFor(op.target.items.map(value => value.key));
     if (entries.length !== op.target.items.length) return;
-    // J-14: once the run has started, its own write may end this selection or
+    // Once the run has started, its own write may end this selection or
     // rebuild the view. The fixed item set then finishes under the principal's
     // lifetime; each item still checks its own Detail fence on the server.
     let started = false;

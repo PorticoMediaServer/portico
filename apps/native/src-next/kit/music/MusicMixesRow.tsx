@@ -105,7 +105,7 @@ export function MusicMixesRow({port, artwork, reportError, title = t('music.mixe
       .catch(error => {if (opening.caller.lifetime.isCurrent()) reportError(error);})
       .finally(() => {if (opening.caller.lifetime.isCurrent()) setBusy(false);});
   };
-  // W-17: the tiles are disabled until the route's caller is captured and whenever the row is not active.
+  // The tiles are disabled until the route's caller is captured and whenever the row is not active.
   const leading = marginHorizontal ?? (theme.isTV ? theme.gutter : 16);
   const trailing = marginHorizontal ?? (theme.isTV ? theme.layout?.gutter?.tvRight ?? 96 : 16);
   const {clipLeft, trackLeading} = tvRowRailClip(theme.isTV, leading, theme.layout?.gutter?.tv ?? theme.gutter);

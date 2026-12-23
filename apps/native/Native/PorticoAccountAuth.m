@@ -103,7 +103,7 @@ RCT_REMAP_METHOD(openBrowser, browserURL:(NSString *)raw transactionId:(NSString
     dispatch_async(dispatch_get_main_queue(),^{PorticoAccountAuth *self=weakSelf;if(!self || self.generation!=generation || !self.resolve)return;
       if(error || !callback){[self finish:nil code:@"provider_cancelled" message:@"Provider sign-in was cancelled or could not finish."];return;}
       NSURLComponents *r=[NSURLComponents componentsWithURL:callback resolvingAgainstBaseURL:NO];NSArray<NSURLQueryItem *> *items=r.queryItems;
-      // SEC-01: an older Portico Account returns the transaction only; a current one adds its
+      // An older Portico Account returns the transaction only; a current one adds its
       // completion code (continued here by the account-return page). The whole return goes to JS,
       // which checks it strictly (client-core parseAccountReturn); here only its outline.
       BOOL withCode=items.count==2 && [items[1].name isEqualToString:@"code"] && items[1].value.length==43 && [items[1].value rangeOfCharacterFromSet:bad].location==NSNotFound;

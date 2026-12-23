@@ -20,7 +20,7 @@ test('handheld failure offers only the supplied retry and keeps its captured cal
   let calls = 0; const failure = {fence: {}, positionSeconds: 42};
   const withRetry = NativeHandheldPlaybackFailed({failure, retry: () => {calls++;}});
   const state = withRetry.props.children[1];
-  // The heading comes from the shared failure words (W2-A9), in the catalogue's words.
+  // The heading comes from the shared failure words, in the catalogue's words.
   assert.equal(state.props.children[0].props.children[0], 'Playback stopped');
   state.props.children[2].props.onPress(); assert.equal(calls, 1);
   const noRetry = NativeHandheldPlaybackFailed({failure});
@@ -46,7 +46,7 @@ test('handheld failure paints Manrope and offers the supplied alternative indepe
   assert.equal(noActions[2], undefined); assert.equal(noActions[3], undefined);
 });
 
-test('a channel a recording took reads Live TV stopped with the handover sentence on the handheld state (W2-A9)', () => {
+test('a channel a recording took reads Live TV stopped with the handover sentence on the handheld state', () => {
   const tree = NativeHandheldPlaybackFailed({failure: {fence: {}, positionSeconds: 0, ended: {reason: 'tuner_reserved'}}});
   const [title, body] = tree.props.children[1].props.children;
   assert.equal(title.props.children[0], 'Live TV stopped');

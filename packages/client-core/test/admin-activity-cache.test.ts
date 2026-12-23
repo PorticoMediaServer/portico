@@ -10,7 +10,7 @@ import {heldDocument} from '../src/query/admin-documents.ts';
 
 // Client data step 6: the owner's activity summary is read through the viewer's cache. Every popover
 // of the viewer shares one read; one opened again shows at once with no request; a hint reads again,
-// and the document on screen stays while it does (J-9).
+// and the document on screen stays while it does.
 const scope: ActivitySummaryScope = {serverId: 'server', accountId: 'owner-account', profileId: 'owner-profile', authority: 'local', role: 'owner', sessionFamilyId: 'family', authorizationEpoch: '1'};
 const wire = (name: string, extra: Record<string, unknown> = {}): any => ({observedAt: '2026-10-22T07:00:00.000000001Z', serverName: name, streams: {count: 0, converting: 0, items: []}, scans: [], tasks: {count: 0, items: []}, alerts: [], ...extra});
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));

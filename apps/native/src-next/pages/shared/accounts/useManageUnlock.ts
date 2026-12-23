@@ -6,10 +6,10 @@ import {nativeManageGate} from '../../../platform/manage-gate';
 import {profilePinFailureText} from '../../../screens/accounts/profile-pin-failure';
 
 /**
- * PR-1, phone and tablet: a remembered main profile past its management hour is refused on every management request
+ * Phone and tablet: a remembered main profile past its management hour is refused on every management request
  * (profiles, People, server settings). This asks for the open profile's PIN when that happens, whichever screen asked;
  * the PIN chooses the same profile again, which opens management for the hour and reopens the shell on that sign-in.
- * Watching never needs it. Moved from the old host as it was.
+ * Watching never needs it.
  */
 export function useManageUnlock() {
   const t = defaultI18n.t, {lifecycle} = nativeSessionLifecycle();

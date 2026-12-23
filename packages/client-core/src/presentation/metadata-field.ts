@@ -21,7 +21,7 @@ export function metadataFieldError(spec: RepairFieldSpec, value: string, values:
     return '';
   }
   if (spec.type === 'integer' || spec.type === 'number') {
-    // OW-3: an episode's season and number can't be cleared; say so beside the field, before Save, with its bounds.
+    // An episode's season and number can't be cleared; say so beside the field, before Save, with its bounds.
     if (value.trim() === '') return spec.required ? spec.min !== undefined && spec.max !== undefined ? t('web.metadata.numberRange', {label, min: spec.min, max: spec.max}) : t('web.metadata.wholeNumber', {label}) : '';
     const number = Number(value);
     if (!Number.isSafeInteger(number) || number < 0 || String(number) !== value) return t('web.metadata.wholeNumber', {label});

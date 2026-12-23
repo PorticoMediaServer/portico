@@ -28,7 +28,7 @@ export function useTVServerSettings({ports, runtime, initialPage}: {ports: Nativ
   const ids = useMemo(() => tvFocusIds(lifetime.authority), [lifetime]);
   const column = ids.surface('server.settings.pages'), rows = ids.surface(`server.settings.${page}`);
   const registry = useFocusRegistry();
-  // W-14: Back from anywhere in a page's content (its rows or a panel's own regions) returns to
+  // Back from anywhere in a page's content (its rows or a panel's own regions) returns to
   // that page in the column before Back leaves server settings.
   useEffect(() => {
     const original = runtime.retirementSignal;

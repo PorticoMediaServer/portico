@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-// Walk W-1 (2 Nov): on artwork-free New cards the New badge covered the title drawn inside the generated
-// cover. As phone-read.html "Recently added" draws it, the badge takes the place of the cover's small rule and
+// On artwork-free New cards the New badge covered the title drawn inside the generated
+// cover. The badge takes the place of the cover's small rule and
 // the title starts below the badge.
 const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 const flatten = (style: any): any => Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : style ?? {};
@@ -30,13 +30,13 @@ async function cover(clearance: number) {
   return {paddingTop: flatten(block.props.style).paddingTop as number, rule};
 }
 
-test('W-1: with no badge the cover keeps its rule and its usual top', async () => {
+test('with no badge the cover keeps its rule and its usual top', async () => {
   const plain = await cover(0);
   assert.ok(plain.rule, 'the small rule is drawn');
   assert.equal(plain.paddingTop, 120 * 0.12);
 });
 
-test('W-1: under a New badge the rule gives way and the title starts below the badge', async () => {
+test('under a New badge the rule gives way and the title starts below the badge', async () => {
   const badged = await cover(40);
   assert.equal(badged.rule, undefined, 'the badge takes the rule\'s place');
   assert.equal(badged.paddingTop, 40, 'the title clears the badge');

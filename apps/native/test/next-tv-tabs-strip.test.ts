@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
-// W-17: a horizontal ScrollView is focusable on Android TV; with passive tabs it took D-pad focus
+// A horizontal ScrollView is focusable on Android TV; with passive tabs it took D-pad focus
 // itself (no visible focus, Right went nowhere). On TV the strip is a plain, unfocusable row.
 async function tabs(isTV: boolean, {nativeBlur = true} = {}) {
   const h = hooks();
@@ -21,7 +21,7 @@ async function tabs(isTV: boolean, {nativeBlur = true} = {}) {
 const kids = (node: any): any[] => Array.isArray(node) ? node.flatMap(kids) : node?.props ? [node, ...kids(node.props.children)] : [];
 const flat = (style: any): any => Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style ?? {};
 
-test('W-17: on TV the tab strip is a plain unfocusable row whose tabs are the focus stops', async () => {
+test('on TV the tab strip is a plain unfocusable row whose tabs are the focus stops', async () => {
   const render = await tabs(true);
   const tree = render(false), all = kids(tree);
   assert.equal(all.some(node => node.type === 'ScrollView'), false, 'no focusable scroll container on TV');
@@ -98,9 +98,9 @@ test('UX-23: TV pivot tabs render a frosted glass capsule with luminous selected
   assert.ok(plainTV.some(node => flat(node.props.style).backgroundColor === 'a'), 'non-pivot TV tabs keep accent underline');
 });
 
-// W-17: the sticky header's tab strip has the stops while browsing, so the header lets their presses
+// The sticky header's tab strip has the stops while browsing, so the header lets their presses
 // through then, and blocks touch and focus while it is folded away.
-test('W-17: the sticky header lets its tabs work only while browsing', async () => {
+test('the sticky header lets its tabs work only while browsing', async () => {
   const h = hooks();
   const react = {...h.react, useId: () => 'id', Children: {toArray: (value: unknown) => [value].flat()}, default: {...h.react.default, useId: () => 'id'}};
   const {TVTitleCompactHeader} = await screenModule(new URL('../src-next/kit/frames/TVTitleChrome.tsx', import.meta.url), {

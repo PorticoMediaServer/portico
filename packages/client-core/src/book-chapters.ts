@@ -100,7 +100,7 @@ export function bookChapterTarget(chapters: readonly BookChapter[], itemId: stri
  * which plays that queue entry from there. */
 export type BookChapterStep = Readonly<{startSeconds: number; entryId: string | null}>;
 /** The playing part's chapters with the book chapters on either side of it, as the native owner
- * holds them for its remote controls (MU-7). `before`/`after` say what lies past the listed
+ * holds them for its remote controls. `before`/`after` say what lies past the listed
  * steps: `end` (the book's start or end: nothing) or `queue` (chapters whose queue entry this
  * player hasn't seen: the queue moves instead). */
 export type BookChapterSteps = Readonly<{sessionId: string; itemId: string; steps: readonly BookChapterStep[]; before: 'end' | 'queue'; after: 'end' | 'queue'}>;

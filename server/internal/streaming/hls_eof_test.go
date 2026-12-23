@@ -36,7 +36,7 @@ func TestClampStartIndexNearEOF(t *testing.T) {
 	}
 }
 
-// Wave 4 P1-4: Seeking to the near-EOF slot of a converted stream where FFmpeg exits
+// Seeking to the near-EOF slot of a converted stream where FFmpeg exits
 // with no segments (either exit 0 or silent non-zero exit) must truncate the playlist
 // cleanly without failing the stream (500/410) or invoking failedHook (which records
 // a 6-hour playback_route_failures ban).

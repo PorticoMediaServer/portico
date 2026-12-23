@@ -50,13 +50,13 @@ export type NowPlayingScreenProps = Readonly<{
   song?: Readonly<{token?: NativeListeningSong; pending: boolean; favorite: (token: NativeListeningSong, value: boolean) => void}>;
   /** Source-pinned facts and session-only choices; never stored per title. */
   audiobook?: Readonly<{read: AudiobookRead; subscribe?: (listener: () => void) => () => void; setRate: (fence: PlaybackFence, rate: number) => void; setSleepTimer?: (fence: PlaybackFence, choice: NativeSleepChoice) => Promise<void>;
-    /** MU-2: the playing book's chapters across its parts, and a row's jump. */
+    /** The playing book's chapters across its parts, and a row's jump. */
     bookChapters?: (fence: PlaybackFence) => BookChaptersView | null; playBookChapter?: (fence: PlaybackFence, chapterId: string) => Promise<void>}>;
   sleepAtMs?: number | null;
-  /** The armed end-of timer (MU-6), when that is the timer set instead of minutes. */
+  /** The armed end-of timer, when that is the timer set instead of minutes. */
   sleepEnd?: NativeSleepEnd;
   onClose: () => void;
-  /** music-plus (MC-8): the committed plan plus the engine's own current-song facts. */
+  /** The committed plan plus the engine's own current-song facts. */
   signal?: MusicSignalView;
   /** listening-notices: a pause the viewer did not make. */
   notice?: MessageId;

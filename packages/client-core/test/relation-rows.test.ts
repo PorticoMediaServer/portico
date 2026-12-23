@@ -4,7 +4,7 @@ import {listeningSimilarPager, recommendationRowPager, RelationRowPager} from '.
 import {readListeningSimilar} from '../src/library-content.ts';
 import {fetchItemRecommendations} from '../src/recommendations.ts';
 
-// Relation rows page to their true end (WEB-050, TV-005, TV-019, MOB-054).
+// Relation rows page to their true end.
 
 const movie = (id: string) => ({id, kind: 'movie', title: `Title ${id}`, libraryId: 'lib', available: true, navigation: {view: 'item', entityId: id}});
 const api = (handler: (path: string) => unknown) => {

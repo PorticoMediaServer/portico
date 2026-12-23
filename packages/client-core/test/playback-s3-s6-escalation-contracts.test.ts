@@ -128,7 +128,7 @@ test('isPrematureEnded catches 0s/near-0s EOF on items > 15s with no meaningful 
 
 // ── 2. Generation-Bound Failure Dispatch, Deduplication & Retries ────────
 
-test('L3 P1-1 & P1-9: PlaybackService.engineFailed drops stale generation and deduplicates burst callbacks', async () => {
+test('PlaybackService.engineFailed drops stale generation and deduplicates burst callbacks', async () => {
   let resolveFailure!: (v: {escalates: boolean; session: PlaybackSession}) => void;
   const reports: Array<{sessionId: string; code: string; generation?: number}> = [];
   const makeSession = (generation: number): PlaybackSession => ({
@@ -171,7 +171,7 @@ test('L3 P1-1 & P1-9: PlaybackService.engineFailed drops stale generation and de
   } finally { service.leave(); }
 });
 
-test('L3 P1-2: playerFailureCommand retries transient PATCH errors up to 2 times with [400, 1200] backoff', async () => {
+test('playerFailureCommand retries transient PATCH errors up to 2 times with [400, 1200] backoff', async () => {
   const waits: number[] = [];
   let attempts = 0;
   const result = await playerFailureCommand(
@@ -196,7 +196,7 @@ test('L3 P1-2: playerFailureCommand retries transient PATCH errors up to 2 times
   assert.deepEqual(result, {escalates: true, session: 's1@2'});
 });
 
-test('L3 P1-4: unchanged generation terminates cleanly without stuck recovering; 60s healthy play resets escalation budget', async () => {
+test('unchanged generation terminates cleanly without stuck recovering; 60s healthy play resets escalation budget', async () => {
   let now = 1_000;
   let currentGen = 1;
   let mode: 'advance' | 'unchanged' = 'advance';
@@ -261,7 +261,7 @@ test('L3 P1-4: unchanged generation terminates cleanly without stuck recovering;
   } finally { service.leave(); }
 });
 
-test('L3 P1-3: startup stall timer escalates via stalled_without_data when route is healthy, fails directly when unhealthy', async () => {
+test('startup stall timer escalates via stalled_without_data when route is healthy, fails directly when unhealthy', async () => {
   let healthy = true;
   const reports: Array<{code: string; detail: string}> = [];
   const makeSession = (generation: number): PlaybackSession => ({
@@ -294,7 +294,7 @@ test('L3 P1-3: startup stall timer escalates via stalled_without_data when route
   } finally { service.leave(); }
 });
 
-test('L3 P1-3: premature ended at 0s on item > 15s escalates instead of marking finished', async () => {
+test('premature ended at 0s on item > 15s escalates instead of marking finished', async () => {
   const reports: Array<{code: string; detail: string}> = [];
   const makeSession = (generation: number): PlaybackSession => ({
     id: 's1', generation, streamUrl: `/v1/media/s1/${generation}`, mode: 'direct', duration: 3600, resumeSeconds: 0, protocol: 'v1',
@@ -322,7 +322,7 @@ test('L3 P1-3: premature ended at 0s on item > 15s escalates instead of marking 
   } finally { service.leave(); }
 });
 
-test('L3 P2-22: Live TV v1 channel escalates engine failure through V1ChannelControl.reportFailure', async () => {
+test('Live TV v1 channel escalates engine failure through V1ChannelControl.reportFailure', async () => {
   const patches: unknown[] = [];
   let generation = 1;
   const liveSession = (gen: number) => ({
@@ -368,7 +368,7 @@ test('L3 P2-22: Live TV v1 channel escalates engine failure through V1ChannelCon
 
 // ── 3. Policy Refusals, Decision D3 & Controller Hardening ───────────────
 
-test('L3 P1-5: 403 account_unavailable on progress stops reporter, pauses player, surfaces reason with zero lease loop', async () => {
+test('403 account_unavailable on progress stops reporter, pauses player, surfaces reason with zero lease loop', async () => {
   const clock = makeTimers();
   const server = new FakePlaybackServer({now: clock.now, reportEveryMs: 10_000});
   const p = makeStubPlayer();
@@ -396,7 +396,7 @@ test('L3 P1-5: 403 account_unavailable on progress stops reporter, pauses player
   } finally { ctl.dispose(); }
 });
 
-test('L3 P1-6: ProgressReporter.failed() sends exactly one immediate error report and stops periodic repeats', async () => {
+test('ProgressReporter.failed() sends exactly one immediate error report and stops periodic repeats', async () => {
   const clock = makeTimers();
   const sent: Array<{state: string; positionMs: number}> = [];
   const reporter = new ProgressReporter({
@@ -434,7 +434,7 @@ test('Decision D3: terminal PlaybackService.fail() immediately stops server sess
   } finally { service.leave(); }
 });
 
-test('L3 P2-16..20: unheard stop omits positionMs, sticky error clears, reporter survives in-flight start, 404+offline lapses, 404/410 failure does not race onLeaseExpired', async () => {
+test('unheard stop omits positionMs, sticky error clears, reporter survives in-flight start, 404+offline lapses, 404/410 failure does not race onLeaseExpired', async () => {
   // Unheard stop omits positionMs; replan falls back to startPositionMs (600_000), never 0.
   const sentRequests: V1Request[] = [];
   const clock = makeTimers();
@@ -509,7 +509,7 @@ test('L3 P2-16..20: unheard stop omits positionMs, sticky error clears, reporter
   } finally { ctl.dispose(); }
 });
 
-test('L3 P2-18: old reporter stays alive while a new start() is in flight', async () => {
+test('old reporter stays alive while a new start() is in flight', async () => {
   const clock = makeTimers();
   let puts = 0;
   let releaseSecondStart!: (r: V1Response) => void;
@@ -548,7 +548,7 @@ test('L3 P2-18: old reporter stays alive while a new start() is in flight', asyn
   } finally { ctl.dispose(); }
 });
 
-test('L3 P2-20: 404 on failure PATCH does not race onLeaseExpired in PlaybackService', async () => {
+test('404 on failure PATCH does not race onLeaseExpired in PlaybackService', async () => {
   const clock = makeTimers();
   let leaseExpiredCalls = 0;
   const s1 = {
@@ -598,9 +598,9 @@ test('L3 P2-20: 404 on failure PATCH does not race onLeaseExpired in PlaybackSer
   } finally { service.leave(); ctl.dispose(); }
 });
 
-// ── 4. PR-S6 Wire-Contract Alignment, Wire Drift & Fake Server Parity ────
+// ── 4. Wire-Contract Alignment, Wire Drift & Fake Server Parity ────
 
-test('PR-S6: parseOptions parses preferred.subtitleId, derives atmos from objectAudio, filters unknown subtitle deliveries, and parseSessionEnd parses code', () => {
+test('parseOptions parses preferred.subtitleId, derives atmos from objectAudio, filters unknown subtitle deliveries, and parseSessionEnd parses code', () => {
   const parsed = parseOptions({
     itemId: 'itm_1',
     kind: 'movie',
@@ -637,7 +637,7 @@ test('PR-S6: parseOptions parses preferred.subtitleId, derives atmos from object
   assert.deepEqual(end, {reason: 'failed', code: 'conversion_unavailable', message: 'Encoder failed'});
 });
 
-test('PR-S6: V1QueuePlayer sends subtitleOffsetMs (never subtitleOffsetUs or throughputKbps) and updates qualityOverride on recovery', async () => {
+test('V1QueuePlayer sends subtitleOffsetMs (never subtitleOffsetUs or throughputKbps) and updates qualityOverride on recovery', async () => {
   const patches: Record<string, unknown>[] = [];
   const server = new FakePlaybackServer();
   const baseHttp = fakeHttp(server);
@@ -673,7 +673,7 @@ test('PR-S6: V1QueuePlayer sends subtitleOffsetMs (never subtitleOffsetUs or thr
   } finally { queue.dispose(); playback.leave(); api.dispose(); }
 });
 
-test('PR-S6: FakePlaybackServer enforces strict request shapes, generation-fenced failure PATCHes, 202 preparing lease renewal, and SessionEnd.code', async () => {
+test('FakePlaybackServer enforces strict request shapes, generation-fenced failure PATCHes, 202 preparing lease renewal, and SessionEnd.code', async () => {
   const clock = makeTimers();
   const server = new FakePlaybackServer({now: clock.now, leaseMs: 120_000, prepareRounds: () => 2, maxFailures: 2});
 
@@ -735,7 +735,7 @@ test('PR-S6: FakePlaybackServer enforces strict request shapes, generation-fence
   assert.deepEqual((ended.body as {end: unknown}).end, {reason: 'failed', code: 'conversion_unavailable', message: 'Converter stopped.'});
 });
 
-test('PR-S3 review P1-1: escalation budget is spent even when adopt() installs the new generation synchronously before PATCH resolves', async () => {
+test('escalation budget is spent even when adopt() installs the new generation synchronously before PATCH resolves', async () => {
   let gen = 1;
   const makeSession = (generation: number): PlaybackSession => ({
     id: 's-sync', generation, streamUrl: `/v1/media/s-sync/${generation}`, mode: 'direct', duration: 600, resumeSeconds: 0, protocol: 'v1',
@@ -773,7 +773,7 @@ test('PR-S3 review P1-1: escalation budget is spent even when adopt() installs t
   } finally { service.leave(); }
 });
 
-test('PR-S3 review P1-2: HTTP 401 on progress PUT stays transient so auth.recover() can refresh without ending playback', async () => {
+test('HTTP 401 on progress PUT stays transient so auth.recover() can refresh without ending playback', async () => {
   const clock = makeTimers();
   let calls = 0;
   let refused = 0;
@@ -801,7 +801,7 @@ test('PR-S3 review P1-2: HTTP 401 on progress PUT stays transient so auth.recove
   reporter.stop();
 });
 
-test('PR-S3 review P1-3: in-flight failed(g) PUT resolving after setGeneration(g+1) does not stop reporter for g+1', async () => {
+test('in-flight failed(g) PUT resolving after setGeneration(g+1) does not stop reporter for g+1', async () => {
   const clock = makeTimers();
   let resolveFirst!: (v: {reportEveryMs: number; generation: number}) => void;
   const sent: Array<{state: string; positionMs: number}> = [];
@@ -829,7 +829,7 @@ test('PR-S3 review P1-3: in-flight failed(g) PUT resolving after setGeneration(g
   reporter.stop();
 });
 
-test('Wave 4 Web P1-2: startup_timeout escalation preserves playing intent across 15s seekTimeoutMs and Replay clears temporary recovery qualityOverride', async t => {
+test('startup_timeout escalation preserves playing intent across 15s seekTimeoutMs and Replay clears temporary recovery qualityOverride', async t => {
   t.mock.timers.enable({apis: ['setTimeout', 'Date']});
   const posts: Record<string, unknown>[] = [];
   const server = new FakePlaybackServer({maxFailures: 2});

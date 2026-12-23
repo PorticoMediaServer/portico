@@ -8,7 +8,7 @@ export type RepairCaller = Readonly<{signal:AbortSignal;current:()=>boolean}>;
 export type RepairScope = Readonly<{serverId:string;viewerId:string}>;
 export type RepairField = Readonly<{value:string;automaticValue:string;locked:boolean;source:string;observedAt?:string;values?:readonly string[]}>;
 /** The server publishes the editable field registry; a client never hard-codes one. */
-export type RepairFieldSpec = Readonly<{field:string;label:string;group:'general'|'numbers'|'text'|'identity';type:'text'|'multiline'|'integer'|'number'|'date'|'enum'|'list';maxLength?:number;min?:number;max?:number;allowed?:readonly string[];bulk:boolean;/** OW-3: can't be cleared (an episode's season and number). */required?:boolean}>;
+export type RepairFieldSpec = Readonly<{field:string;label:string;group:'general'|'numbers'|'text'|'identity';type:'text'|'multiline'|'integer'|'number'|'date'|'enum'|'list';maxLength?:number;min?:number;max?:number;allowed?:readonly string[];bulk:boolean;/** Can't be cleared (an episode's season and number). */required?:boolean}>;
 export type RepairRelationship = Readonly<{sourceRowId?:string;ownerEntryId?:string;sourceStatus?:'current'|'missing'|'replaced';recordId?:string;provider?:string;department?:string;kind:string;targetKind:string;targetId:string;label:string;role?:string;ordinal:number;source:string;locked:boolean;observedAt?:string}>;
 export type RepairChoice = Readonly<{role:string;subject:string;candidateId:string;digest:string;locked:boolean;revision:number;attribution:string;url:string}>;
 export type RepairData = Readonly<{
@@ -34,7 +34,7 @@ export type RepairCommand = Readonly<{
  relationships?:readonly RepairRelationship[];
 }>;
 export type RepairPreview = Readonly<{revision:string;descendants:number;lockedFields:number;selectedImages:number;message:string;merge?:{target:{kind:string;id:string};allowed:boolean;blockers:readonly string[];references:Readonly<Record<string,number>>}}>; 
-/** OW-4: what went wrong, as a code and status the shared presenter maps to its own sentence. Never a sentence: the
+/** What went wrong, as a code and status the shared presenter maps to its own sentence. Never a sentence: the
  * editor used to hand English text to the presenter as a code and showed "Something went wrong" instead. */
 export type RepairError = Readonly<{code:string;status?:number}>;
 export type RepairView = Readonly<{phase:'idle'|'loading'|'ready'|'saving'|'conflict'|'uncertain'|'denied'|'error';data:RepairData|null;error:RepairError|null;preview:RepairPreview|null}>;

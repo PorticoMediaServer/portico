@@ -4,7 +4,7 @@ import {legacyGuideState} from '../guide/legacy-source.ts';
 
 /**
  * Spec §10 "Channel unavailable": the catalogue sentence for a channel's own `tuneUnavailableReason`
- * (LT-4). A reason about the server's setup (`unavailableIsServerWide`) is not repeated per channel;
+ *. A reason about the server's setup (`unavailableIsServerWide`) is not repeated per channel;
  * the guide shows it once (`liveServerWideNotice`). Unknown reasons read as "can't play".
  */
 export function channelUnavailableMessage(reason: string): MessageId | undefined {
@@ -36,7 +36,7 @@ export function liveServerWideNotice(sources: readonly SourceFacts[], owner: boo
   return {title: 'web.live.serverWide.title', body};
 }
 
-/** Spec §10 "Guide stale": a shown source whose last refresh failed (LT-3). The server's own
+/** A shown source whose last refresh failed. The server's own
  *  refresh state decides it, never a count of empty days. */
 export function liveGuideStale(sources: readonly SourceFacts[]): boolean {
   return sources.some(source => legacyGuideState(source.refreshState) === 'stale');

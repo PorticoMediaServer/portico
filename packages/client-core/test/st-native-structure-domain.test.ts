@@ -24,7 +24,7 @@ for (const key of ['playback.subtitleMode', 'playback.subtitleBackground']) {
   });
 }
 
-// ST-3 (DECISIONS 2 Nov): phones and tablets draw the full subtitle appearance rows; TV keeps Size and Background.
+// Phones and tablets draw the full subtitle appearance rows; TV keeps Size and Background.
 test('phones draw every subtitle style row the player applies, and TV keeps the frame\'s two', () => {
   const keys = (platform: 'phone' | 'tv') => {
     const structure = settingsStructure({owner: false, platform, capabilities: {}});

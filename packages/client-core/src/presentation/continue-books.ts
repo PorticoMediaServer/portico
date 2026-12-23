@@ -6,10 +6,10 @@ import type {CardTextModel} from './kit-model/facts.ts';
 type Translate = (id: MessageId, values?: MessageValues) => string;
 
 /**
- * One Continue your books card (tablet-read.html frame 11, Q24): the Read lane's resume card.
+ * One Continue your books card: the Read lane's resume card.
  * `where` is where you are and `left` how much is left, both from real facts only: a book's
  * saved page; an audiobook's chapter and time left come from the Home continuation rule
- * (`homeContinuationCard`, HM-4), given the card text of the row's resume target. A reading time is never
+ * (`homeContinuationCard`), given the card text of the row's resume target. A reading time is never
  * estimated, an EPUB's place is its progress line (its saved section is a package path, not a
  * chapter name), and a stale saved position (the file changed since) shows progress only.
  */

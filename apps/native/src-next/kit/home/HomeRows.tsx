@@ -78,7 +78,7 @@ export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, v
   cardType?: Readonly<{title: TextStyle; caption: TextStyle; titleMargin: number}>;
 }) {
   const theme = useTheme(), anchor = useRef<View>(null), target = homePlayTarget(row, entry);
-  // HM-4: Continue Listening (and Continue your books) draw the continuation from the row's own
+  // Continue Listening (and Continue your books) draw the continuation from the row's own
   // resume target, as web does; native passed `ordinary` for Continue Listening.
   const resume = row.resumes?.find(value => value.entryId === entry.id)?.target ?? entry;
   const text = homeContinuationCard(row.id, homeCardText(entry, row.kind === 'continue', runtime.text), homeCardText(homeContinuationSource(entry, resume), true, runtime.text));
@@ -120,7 +120,7 @@ export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, v
   if (row.id === 'continue_books') {
     // Continue your books (Q24): the Read lane's resume card. A book, comic or magazine opens
     // through the Reading entry; an audiobook resumes. Tapping is the action, so no play button.
-    // An audiobook's chapter and time left follow the shared Home continuation rule (HM-4).
+    // An audiobook's chapter and time left follow the shared Home continuation rule.
     const facts = continueBookFacts(entry, runtime.text.t, homeCardText(homeContinuationSource(entry, resume), true, runtime.text)), author = entry.author ?? (facts.reading ? undefined : entry.subtitle);
     const displayAuthor = author ? formatHumanIsoDatesInText(author, runtime.text.locale) : undefined;
     const card = {title: formatHumanIsoDatesInText(entry.displayTitle ?? entry.title, runtime.text.locale), caption: displayAuthor ? [{id: 'author', text: displayAuthor, role: 'identity' as const}] : [],

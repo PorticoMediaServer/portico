@@ -404,7 +404,7 @@ func TestDiscScopedFFmpegInputs(t *testing.T) {
 }
 
 // The main title is the longest title of at least a minute; ties keep disc
-// order and shorter titles stay listed behind it (VIDEO §3 VS-4b).
+// order and shorter titles stay listed behind it.
 func TestMainTitleIsTheLongestOfAtLeastAMinute(t *testing.T) {
 	titles := []Title{
 		{DiscOrder: 0, DurationMs: 900_000},

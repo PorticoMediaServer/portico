@@ -3,13 +3,13 @@ import type {SettingsValue} from './settings-spec.ts';
 
 /**
  * Settings auto-save. A few remote-access edits can cut off everyone connected from away from home,
- * possibly the owner making the change, so they ask once before saving (O-151). Keyed by row id, so the
+ * possibly the owner making the change, so they ask once before saving. Keyed by row id, so the
  * reworked Secure connections / LAN networks rows keep it. `values` limits the question to the choices
  * that can cut people off; without it, any change asks.
  */
 const remote: MessageId = 'settings.confirm.remoteAccess';
 const confirmations: Readonly<Record<string, Readonly<{message: MessageId; values?: readonly SettingsValue[]}>>> = Object.freeze({
-  // O-169: Private only and Off close the door to the internet; Enhanced refuses plain HTTP and unknown names from outside.
+  // Private only and Off close the door to the internet; Enhanced refuses plain HTTP and unknown names from outside.
   'remote.access': {message: remote, values: ['private', 'off']},
   'remote.security': {message: remote, values: ['enhanced']},
   'remote.signInOutside': {message: remote, values: ['owner']},

@@ -7,7 +7,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/db"
 )
 
-// Wave 4 P1-3: A later finished/ended SaveProgress for the same PlayID whose
+// A later finished/ended SaveProgress for the same PlayID whose
 // play_history insert hits ON CONFLICT DO NOTHING must still clear any non-zero
 // position_ms left on user_item_state without double-incrementing play_count.
 func TestRepeatedEndedProgressClearsPositionWithoutDoubleCounting(t *testing.T) {

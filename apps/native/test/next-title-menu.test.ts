@@ -8,7 +8,7 @@ import {nativeWatchMenuCapabilities, nativeWatchMenuGroups} from '../src-next/sc
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 import {stubsFrom} from './helpers/stubs-from.mjs';
 
-// FX-S3/FX-S4: one title action menu on every surface. The model decides the rows; one renderer draws them.
+// One title action menu on every surface. The model decides the rows; one renderer draws them.
 const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 const t = defaultI18n.t;
 const row = (id: string): any => ({id, label: id, icon: 'i-film', onSelect() {}});

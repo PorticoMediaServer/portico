@@ -6,7 +6,7 @@ import {registerHooks} from 'node:module';
 import {transformSync} from 'rolldown/utils';
 import {fabricHost, React} from './helpers/fabric-host.mjs';
 
-/** FX-173 / BLK-TV-006 authored binding vectors. This isolated file installs the
+/** Shared state actions bind to their focus region by identity. This isolated file installs the
  * supported TSX/native-host loader the shared kit expects: the installed production
  * React instance the Fabric reconciler itself uses, rolldown's TSX transform, and
  * the kit's native host surface as real host types. Only native hosts/transport and

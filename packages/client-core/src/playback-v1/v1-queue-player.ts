@@ -304,7 +304,7 @@ export class V1QueuePlayer implements QueueController {
     this.buildingRetryMs = options.buildingRetryMs ?? 30_000;
     // The listening service speaks plain v1 REST (preferences, selections); it has no controller lane.
     this.scope = Object.freeze({...options.viewer, controllerId: 'v1', controllerEpoch: 'v1', commandLaneId: 'v1'});
-    // PERF-24: a video session never asks for listening details.
+    // A video session never asks for listening details.
     this.listening = new ListeningService(this.scope, (path, body, method, signal) => this.request(path, body, method, signal), options.playback, undefined, (itemId, sessionId) => this.session?.id !== sessionId || this.session.itemId !== itemId || this.session.kind === 'audio', options.audiobookPreferences, (sessionId,generation) => this.session?.id===sessionId&&this.session.presentation.generation===generation&&this.session.queue?Object.freeze({...this.session.queue}):null);
     const self = this;
     this.workspace = Object.freeze({service: {

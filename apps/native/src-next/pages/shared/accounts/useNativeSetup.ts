@@ -37,7 +37,7 @@ export function useSetupStates({controller, target, onAdmitted, onLeave}: {contr
   const [username, setUsername] = useState(''), [password, setPassword] = useState(''), [confirm, setConfirm] = useState('');
   const [notNow, setNotNow] = useState(false), [startingOver, setStartingOver] = useState(false), [setupCode, setSetupCode] = useState('');
   const [chosen, setChosen] = useState<'hosted' | 'local'>(target.server.hostedConfigured ? 'hosted' : 'local');
-  // O-169, step 1 continued: unset follows the sign-in kind (On for Portico Accounts, Off for local sign-in).
+  // Step 1 continued: unset follows the sign-in kind (On for Portico Accounts, Off for local sign-in).
   const [accessChoice, setAccessChoice] = useState<'on' | 'private' | 'off'>(), [securityChoice, setSecurityChoice] = useState<'enhanced' | 'standard'>('enhanced');
 
   // Admitted: setup's own part is over, and the first library follows in the shell.

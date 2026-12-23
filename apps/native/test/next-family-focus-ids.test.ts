@@ -125,7 +125,7 @@ test('state actions derive semantic host IDs and preserve explicit native IDs, c
   } finally {await view.host.unmount();}
 });
 
-test('J-30: phone faces are centred at any count, so a short last row never hugs the left edge', async () => {
+test('phone faces are centred at any count, so a short last row never hugs the left edge', async () => {
   for (const count of [2, 4]) {
     const profiles = Array.from({length: count}, (_, index) => ({id: `p${index}`, name: `Profile ${index}`, initial: String.fromCharCode(65 + index)}));
     const picker = await mount(ProfilePicker, {profiles, onSelect() {}, layout: 'phone'});
@@ -258,7 +258,7 @@ test('scoped TV profile entry uses actual current/remembered offered face and ke
   } finally {await picker.host.unmount(); state.theme = previousTheme;}
 });
 
-// FX-173 / BLK-TV-006 authored UNRUN source: the shared state action must reach its
+// The shared state action must reach its
 // FocusRegion with an identity. Element declarations here prove the identity the
 // region consumes; they do not claim native graph acceptance or a device walk.
 test('shared state actions hand their effective identity to the focus region, including the no-prefix fallback', async () => {

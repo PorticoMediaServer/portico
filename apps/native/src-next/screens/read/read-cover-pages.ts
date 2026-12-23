@@ -8,7 +8,7 @@ const MAX_PAGES = 12, WIDTH = 160;
 /** One admitted page preview. The URI is the page's own returned bytes at a
  * bounded width; it is presentation-only and never an upload receipt. */
 export type NativeCoverPage = Readonly<{index: number; name: string; uri: string}>
-  /** RD-2: the server rejected this page as content (422 `reading_member_unreadable`). It draws
+  /** The server rejected this page as content (422 `reading_member_unreadable`). It draws
    * as a plain tile that can't be chosen, and the other pages still load. */
   | Readonly<{index: number; name: string; unreadable: true}>;
 const memberUnreadable = (error: unknown) => !!error && typeof error === 'object' && (error as {code?: unknown}).code === 'reading_member_unreadable';

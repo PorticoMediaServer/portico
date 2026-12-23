@@ -156,7 +156,7 @@ function TwoStepBox({refused = false}: {refused?: boolean}) {
     </SheetFrame>;
   return <OverlaysProvider><Window><SettingsSurface bar={{title: t('next.shell.settings')}} list={<Index selected="integrations" onOpen={none}/>} page={<IntegrationsPage over={sheet}/>}/></Window></OverlaysProvider>;
 }
-/** A settings page shown alone (tablets SC-8): Back, the gutter and the page's column limit. */
+/** A settings page shown alone on a tablet: Back, the gutter and the page's column limit. */
 const SettingsAlone = () => <Page destination={{kind: 'settings'}}><OwnerPage back={none}/></Page>;
 
 /** An anchored overlay opens once the page has settled under it, as a real one opens on a press: opened at mount it
@@ -201,7 +201,7 @@ function OverlayChoice() {
     </SheetFrame></OverlaysProvider>;
 }
 
-/** Frame 9 in full (states 4a, 4c): retry line, what still works, the buttons, help. On a tablet at the gutter (SC-11). */
+/** Frame 9 in full (states 4a, 4c): retry line, what still works, the buttons, help. On a tablet at the gutter. */
 const CantReach = () => <Page destination={{kind: 'home'}}><PageStateFrame icon="i-srvoff" tone="warning" title={fx('cantReach')} body={fx('cantReachBody')} retry={{progress: .4, label: f('retryIn')}}
   downloads={<DownloadsStillPlay covers={['pool/shows/slow-horses.jpg', 'pool/movies/dune.jpg', 'pool/movies/alien.jpg'].map(asset)} title={f('downloadsPlay')} detail={f('downloadsTitles')} onPress={none}/>}
   primaryAction={{id: 'retry', label: f('tryAgainNow'), icon: 'i-retry', onPress: none}} secondaryAction={{id: 'switch', label: fx('switchServer'), icon: 'i-swap', onPress: none}} help={f('stateHelp')}/></Page>;

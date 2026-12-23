@@ -426,7 +426,7 @@ export class HttpLocalApi {
     this.profileGateListeners.add(listener);
     return () => { this.profileGateListeners.delete(listener); };
   };
-  // PR-1: a request this session made was refused with profile_pin_manage (a remembered main
+  // A request this session made was refused with profile_pin_manage (a remembered main
   // profile hasn't entered its PIN to manage the account in the server's window). The session's
   // holder asks for the PIN, whichever screen asked; same token rule as the profile gate.
   private manageGateListeners = new Set<(refusal: ProfileGateRefusal) => void>();

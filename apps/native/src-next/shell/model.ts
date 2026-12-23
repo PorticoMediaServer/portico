@@ -12,7 +12,7 @@ export type ShellScope = Readonly<{serverId: string; accountId: string; profileI
 export type ShellAuthority = ShellScope & Readonly<{epoch: string; viewerFence: string; privacyFence?: string}>;
 export type ShellDestination = Readonly<
   | {kind: 'home' | 'libraries' | 'live' | 'saved'}
-  /** `page` opens one account page directly (J-32: a notice's Review security / Review device opens Profile & account). */
+  /** `page` opens one account page directly (a notice's Review security / Review device opens Profile & account). */
   | {kind: 'settings'; page?: 'profile'}
   /** An optional initial query seeds one ordinary Search route; the screen owns later edits. */
   | {kind: 'search'; query?: string}

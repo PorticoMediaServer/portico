@@ -136,7 +136,7 @@ export function createNativeSelection(context: NativeShellBootstrapContext, sour
   let destinationController: AbortController | undefined, stopDestinations: (() => void) | undefined;
   let bulk: NativeBulkMedia | undefined, bulkController: AbortController | undefined, stopBulk: (() => void) | undefined;
   let personalDetach: (() => boolean) | undefined;
-  /** J-14: a reset caused by a personal write already under way lets that run
+  /** A reset caused by a personal write already under way lets that run
    * finish under the principal's lifetime; it then says its outcome in a toast. */
   const closePersonal = (detach = false) => {
     if (detach && personalDetach?.()) {personalController = undefined; stopPersonal?.(); stopPersonal = undefined; personal = undefined; personalCurrent = undefined;}
@@ -301,7 +301,7 @@ export function createNativeSelection(context: NativeShellBootstrapContext, sour
     const captured = token, route = context.navigation.getSnapshot().revision, controller = new AbortController();
     const current = () => !controller.signal.aborted && visible() && model === currentModel && token === captured
       && keyFor(source.getSnapshot()) === captured && context.navigation.getSnapshot().revision === route && operationCurrent(operation);
-    // J-14: once the run has started, its own write may end this selection or
+    // Once the run has started, its own write may end this selection or
     // reset the view. The fixed item set then finishes under the principal's
     // lifetime; each item still checks its own Detail fence on the server.
     let running = false;

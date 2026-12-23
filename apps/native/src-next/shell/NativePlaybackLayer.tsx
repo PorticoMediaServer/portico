@@ -346,7 +346,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   const horizontalVideo = docked && (local?.kind === 'video' || local?.kind === 'live');
   const dockMotion = useAnimatedStyle(() => ({opacity: horizontalVideo ? Math.min(dockFade.value, dockTravelFade?.value ?? 1) : 1, transform: [{translateX: horizontalVideo ? dockX.value : 0}]}));
   const equalizer = useSyncExternalStore(nativeEqualizer.subscribe, nativeEqualizer.getSnapshot);
-  // music-plus (MC-8): the line is the committed plan plus the engine's own facts, or nothing.
+  // The line is the committed plan plus the engine's own facts, or nothing.
   const signal = useMemo(() => {const input = nativeMusicSignal(snapshot, equalizer.value); return input ? musicSignalView(input) : undefined;}, [snapshot, equalizer.value]);
   // The song's own lyrics need the session-bound target the server validates: the queue
   // fence's session and source, and the entry's library. Keys, not objects, so a position

@@ -6,7 +6,7 @@ import type {NativeShellBootstrapContext, RestoredNativeShellRuntime} from '../s
 import type {NativeShellRoute} from '../src-next/shell/routes';
 
 /**
- * NM-ID-02 / BLK-TV-005 / FX-155 account-overlay source. The standard-home app
+ * TV account overlays own their focus region. The standard-home app
  * supplies the actual bootstrapped runtime, real module resolution and native
  * host boundary; fabric-host mounts the actual AccountRoute on the installed
  * Fabric reconciler with the product focus registry and a TV theme. A healthy

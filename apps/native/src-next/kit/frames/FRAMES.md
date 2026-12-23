@@ -364,7 +364,7 @@ and role; a sideways row on a phone and TV, wrapping groups on a tablet), `Track
 episode), `SeasonListRow` (TV season column; `kit/frames/TVEpisodeBrowser.tsx` draws its seasons and groups with it),
 `VersionRows` (Play a different version, R9 `versions`), `EpisodeDisplay` (the owner's Episode display, R9 `choice`). Moved into the kit, one copy: `kit/layout/SeasonSheet.tsx` (from `kit/layout/ShowSeasonsSheet.tsx`, which now
 maps the show's seasons and groups to its rows). The kit `EpisodeTile layout="row"` on a tablet puts the synopsis
-beside the picture under the title and the length on the picture (R7, tablets.md SC-5).
+beside the picture under the title and the length on the picture.
 
 Gallery: `dev/families/frames/title.gallery.tsx`, `frames-title-*`: film, film-resume, film-more, film-details (the
 collapsed bar), show, show-seasons (the season sheet), show-episode (an episode opened in place), season, episode,
@@ -508,11 +508,11 @@ kit `TwoStepCode`, shared with the sign-in step).
   draws the frame's profile and tiles under it.
 - `SettingsPageFrame`: `status?` ('saving' | 'saved', "✓ Saved"), `actions?` (header buttons), `server?` (the kit
   `ServerHeader`: the strip over the title wide, the card under the bar on a phone), `tabs?` (kit `Tabs`). A page
-  shown alone (not beside the list) keeps Back, the gutter and the page's column limit (tablets SC-8).
+  shown alone (not beside the list) keeps Back, the gutter and the page's column limit.
 - `SectionCard`: `help?`, the section's help paragraph under its label.
 - `SignInFrame`: `kicker?` ("Sign in to" over the server's name).
 - `PageStateFrame`: `downloads?` (kit `DownloadsStillPlay`, moved from the restored shell on native) and `help?`.
-  On a tablet the block sits at the gutter with buttons at their own width (SC-11); on a wide web window it starts
+  On a tablet the block sits at the gutter with buttons at their own width; on a wide web window it starts
   high under the bar and grows downwards.
 
 Gallery: `frames-settings` (web `dev/families/frames-settings.tsx`; native `dev/families/frames/settings.gallery.tsx`):
@@ -546,7 +546,7 @@ Rules this round (frames.ts `player` and `audio` blocks):
 - **R8: the upright form is a window taller than wide** (`player.upright.maxAspect` 1). An open foldable (wider than
   tall) gets the full-window player. On the web a window 500 or less high is a phone on its side and takes the phone's
   sideways forms whatever its width (`sidewaysMaxHeight`).
-- **SC-10: beside an open panel the bar drops its spare parts** (`PlayerBeside`; a `PlayerPill` or `PlayerControl`
+- **Beside an open panel the bar drops its spare parts** (`PlayerBeside`; a `PlayerPill` or `PlayerControl`
   marked `spare`, the speed pill on a tablet), so nothing overlaps.
 - **The button whose panel is open shows it** (`open`): a raised disc with a dot (a control), the raised fill (a pill).
 - **TV playback options open in place under their headings:** `PlayerPanelGroup heading` (the list's

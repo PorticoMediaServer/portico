@@ -6,7 +6,7 @@ import {refreshMetadataPath} from '../../../packages/client-core/src/presentatio
 import {nativeDownloadRequest} from '../src-next/screens/watch/download-request.ts';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 
-// FX-S3/FX-S4: the single-title actions behind the shared menu run on the existing fenced machinery.
+// The single-title actions behind the shared menu run on the existing fenced machinery.
 const film = {id: 'film', kind: 'movie', title: 'Actual film', libraryId: 'library'} as any;
 const show = {id: 'show', kind: 'show', title: 'Actual show', libraryId: 'library'} as any;
 const deferred = <T = void>() => {let resolve!: (value: T) => void; const promise = new Promise<T>(done => {resolve = done;}); return {promise, resolve};};

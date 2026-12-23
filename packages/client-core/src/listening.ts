@@ -69,7 +69,7 @@ export class ListeningService {
  private state:ListeningSnapshot=Object.freeze({eqApplied:false,levelingApplied:false,phase:'loading',preferences:null,context:null,rate:1,timer:null,timerLoading:false,stopped:false,message:null,error:null});
  private listeners=new Set<()=>void>();private disposed=false;private connected=false;private abort=new AbortController();private unsubscribe?:()=>void;private interval?:ReturnType<typeof setInterval>;
  private contextGeneration=0;
- /** The item whose listening-details read last failed, and its one automatic retry (MU-4). */
+ /** The item whose listening-details read last failed, and its one automatic retry. */
  private contextFailed='';private contextRetry?:ReturnType<typeof setTimeout>;private timerGeneration=0;private prefGeneration=0;private itemId='';private lastRateKey='';private lastActivity:number;
  /** The playing item's chapters, from the same item read as its context. */
  private spans:readonly ItemChapterSpan[]=[];private sessionKey='';
@@ -83,7 +83,7 @@ export class ListeningService {
  private queueOccurrence?:(sessionId:string,generation:number)=>ListeningTimerOccurrence['queue'];
  private activityRevision=0;private activityAtMs=Date.now();
  private readonly scope:QueueScope;private readonly request:ListeningRequest;private readonly playback:PlaybackService;private readonly now:()=>number;
- /** PERF-24: whether an item can be a listening item (a song or audiobook file), when the caller
+ /** Whether an item can be a listening item (a song or audiobook file), when the caller
   * knows; video never asks for listening details. */
  private listens?:(itemId:string,sessionId:string)=>boolean;
  constructor(scope:QueueScope,request:ListeningRequest,playback:PlaybackService,now:()=>number=()=>performance.now(),listens?:(itemId:string,sessionId:string)=>boolean,audiobook:()=>AudiobookPreferences=()=>defaultAudiobookPreferences,queueOccurrence?:(sessionId:string,generation:number)=>ListeningTimerOccurrence['queue']){this.scope=scope;this.request=request;this.playback=playback;this.now=now;this.listens=listens;this.audiobook=audiobook;this.queueOccurrence=queueOccurrence;this.lastActivity=this.now();}
@@ -174,7 +174,7 @@ export class ListeningService {
     if(!['song','audiobook_file'].includes(context.kind)||t?.choice==='book'&&t.bookId!==context.bookId||t?.choice==='item'&&t.itemId!==item||old&&old.libraryId!==context.libraryId)this.clearTimer();
     this.publish({context});this.applyRate();this.tick();
    }).catch(()=>{if(this.disposed||generation!==this.contextGeneration)return;
-    // The queue still moves on (MU-4): only a title, chapter or book timer needs these details.
+    // The queue still moves on: only a title, chapter or book timer needs these details.
     // One automatic retry, so a transient failure does not leave that timer without them.
     const retried=this.contextFailed===item;this.contextFailed=item;
     if(!retried){clearTimeout(this.contextRetry);this.contextRetry=setTimeout(()=>{this.contextRetry=undefined;if(!this.disposed&&generation===this.contextGeneration&&this.itemId===item)this.retryContext();},5000);}

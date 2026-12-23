@@ -69,7 +69,7 @@ func (f *fakeLiveHLS) lastAt() string {
 	return f.servedAt[len(f.servedAt)-1]
 }
 
-// TestLiveRewindRatingClampAndRokuChannelWindow verifies A1 P1-1:
+// TestLiveRewindRatingClampAndRokuChannelWindow verifies the rewind rating floor:
 //   - A shared rewind buffer containing an earlier TV-MA programme followed by TV-G clamps
 //     LiveWindow.OldestAt and all ?at= rewind requests (TS & HLS) to the contiguous
 //     rating-allowed floor, delivering zero TV-MA packets for any ?at= in the buffer.
@@ -309,7 +309,7 @@ func TestLiveRewindRatingClampAndRokuChannelWindow(t *testing.T) {
 	}
 }
 
-// TestGetProgrammeAiringsEnforcesRatingLimit verifies A1 P1-5: GET /v1/live/programmes/{id}
+// TestGetProgrammeAiringsEnforcesRatingLimit verifies that GET /v1/live/programmes/{id}
 // filters GuideAirings by rated(lv, a.RatingAge) across shared titles and series keys.
 func TestGetProgrammeAiringsEnforcesRatingLimit(t *testing.T) {
 	t.Parallel()

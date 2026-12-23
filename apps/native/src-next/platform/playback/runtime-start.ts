@@ -88,7 +88,7 @@ export async function startOfferedPlayback(
     const move = input.move, choices = {...(versionId ? {versionId, ...(discTitle ? {discTitle} : {})} : {}),
       ...(move ? {moveRequestId: move.requestId, ...(move.audioTrackId ? {audioTrackId: move.audioTrackId} : {})} : {})};
     await host.queue.playItem(input.target.itemId, nativeStartSeconds(input), undefined, undefined, undefined, Object.keys(choices).length ? choices : undefined,
-      // Plays on through the item's show, album or book, anchored on it (PB-1, MU-2); a move
+      // Plays on through the item's show, album or book, anchored on it; a move
       // plays on through the queue the other device had.
       {...lifetime, state: input.state ?? 'playing', isCurrent: current, propagateError: true,
         ...(move?.queueId ? {from: {queue: {id: move.queueId}}} : offered.container ? {from: {container: offered.container}} : {})});

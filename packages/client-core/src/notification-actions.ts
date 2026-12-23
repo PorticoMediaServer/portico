@@ -6,7 +6,7 @@ import {CodedError} from './server-messages.ts';
 import {defaultI18n, type I18n, type MessageId} from '../../i18n/src/index.ts';
 
 /**
- * OW-1: what a notice's action does, decided once for every client. The server's vocabulary
+ * What a notice's action does, decided once for every client. The server's vocabulary
  * (`notify.go` Commands and Views) is closed; each value a producer publishes maps to one intent here,
  * and web and native map each intent to their own surface. An intent a client has no surface for is
  * the only reason an action is drawn disabled (or left out on native): never a value this module knows.

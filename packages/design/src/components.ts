@@ -445,7 +445,7 @@ export const tabs = {gap: all(34, 24, 24, 44), insetX: all(0, 0, 0, 16), padding
    *  the underline 10 under them; a title page keeps the tabs above (`.ttab`, 26, the underline 16 under). */
   pivot: {size: 24, gap: 34, paddingY: 8, insetX: 12}} as const;
 export const navigation = {
-  // Justin's web logo override, 28 Oct: shared by auth, Services and the player shell.
+  // The web wordmark draws larger than its base size; shared by auth, Services and the player shell.
   webWordmarkScale: 1.25,
   top: {height: 76, gap: 40, linkGap: 26, linkPaddingY: 6, underlineHeight: 2, markHeight: 20, toolsGap: 6, iconSize: 40, iconDrawing: 22, iconHoverAlpha: 0.1, iconRadius: 999, avatarSize: 34, avatarMarginLeft: 8, overArtAlpha: 0.78, solidAlpha: 0.88, solidBlur: 22, solidSaturation: 1.2},
   phone: {height: 100, paddingTop: 50, solidHeight: 96, solidPaddingTop: 46, markHeight: 16, avatarSize: 30, solidAlpha: 0.82, blur: 24, saturation: 1.3,

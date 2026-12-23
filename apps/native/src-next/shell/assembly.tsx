@@ -86,7 +86,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     void context.rememberedProfile?.forget().catch(error => {if (alive && context.current()) reportError(error);});
   };
   const open = (route: NativeShellRoute) => {if (alive && context.current()) context.navigation.open(route, context.authority());};
-  /** W-9: an account destination (Switch profile, Switch server, notifications…) opened while the TV music or
+  /** An account destination (Switch profile, Switch server, notifications…) opened while the TV music or
    * audiobook player is expanded folds the player away first, so the page opens on top and holds focus rather
    * than sitting under the player. TV video has no collapsed state and is left to its own Back. */
   const openFromAccount = (route: NativeShellRoute) => {
@@ -507,7 +507,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
         {Platform.isTV && <TVReceiver context={context} runtime={runtime}/>}
         {/* TV: the shell's layer stack says whether a route is on top. Under the player or the listening
             screen, and with no route open, the route layer is covered: nothing in it takes D-pad focus and the
-            empty container never holds focus over the page (W-9, W-12). Overlays and music navigation stay above. */}
+            empty container never holds focus over the page. Overlays and music navigation stay above. */}
         {/* TV has no native stack: an open route is one layer over the shell's page. Only one route page shows at a
             time, so the layer covers the page beneath and draws the backdrop here, once, for all of them. */}
         {Platform.isTV && route.kind !== 'shell' && <Layer pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1}}/>}

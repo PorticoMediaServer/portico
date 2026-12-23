@@ -31,7 +31,7 @@ export interface NativeListeningBridge {
  adoptListeningSession?(context:Record<string,unknown>):Promise<unknown>;
  listeningAdvance?(owner:string,reason:string,entryId:string|null,startSeconds:number|null):Promise<unknown>;
  listeningSessionUpdated?(owner:string,sessionId:string):Promise<unknown>;
- /** The playing book part's chapter steps for the lock screen's Previous and Next (MU-7). */
+ /** The playing book part's chapter steps for the lock screen's Previous and Next. */
  listeningChapters?(owner:string,plan:BookChapterSteps|null):Promise<unknown>;
 }
 // Keep the bridge capability bounds aligned with the Apple and Android producers (0.25x presets + 0.1x audiobook steps).

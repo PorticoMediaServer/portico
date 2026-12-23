@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
 
-/** W-12: Back to a music page starts on the card it opened (an album from an artist's page, or from an album's More like
+/** Back to a music page starts on the card it opened (an album from an artist's page, or from an album's More like
  * this), not on Play. The music route draws a new page on Back, so what was opened is remembered here, keyed by the page's
  * own entry (library and id), and read once by the next page drawn for it. */
 const opened = new Map<string, string>();

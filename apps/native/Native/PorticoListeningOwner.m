@@ -150,7 +150,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  NSString *_owner,*_origin,*_token,*_journalKey,*_error,*_notice,*_audioAttempt;
  // The session reported for now; while a committed edge drains, `_audible` is the one heard.
  NSDictionary *_session,*_audible,*_end,*_queueHeader;
- // The playing book part's chapter steps, for remote Previous and Next (MU-7).
+ // The playing book part's chapter steps, for remote Previous and Next.
  NSDictionary *_chapterSteps;
  NSMutableDictionary *_queue;
  double _duration,_audibleDuration,_pausedAt;

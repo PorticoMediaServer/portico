@@ -89,7 +89,7 @@ export class NativeTitleController {
   /** Owner-settings writes still on the wire, each with the lease it belongs to. */
   private readonly offHost: () => void;
   private retired = false;
-  /** W-8: the show's own My List (and favourite) state, read for the show a show, season or
+  /** The show's own My List (and favourite) state, read for the show a show, season or
    * episode page belongs to. The hero's My List is the show's, as on every other platform. */
   private showState?: Readonly<{showId: string; state: ContainerState}>;
   private showStateBusy = false;

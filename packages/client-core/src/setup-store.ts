@@ -7,7 +7,7 @@ import type {SetupClaimHandoff} from './setup-claim-client.ts';
 /** The setup the person started here: the bootstrap token and who it is for. */
 export type SetupRecord = Readonly<{
   version: 2; serverId: string; requestId: string; setupToken: string; tokenAt: number; name: string; authMode: 'hosted' | 'local';
-  /** O-169: step 1's choices, kept so a retried initialize sends the same request. */
+  /** Step 1's choices, kept so a retried initialize sends the same request. */
   remoteAccess?: 'on' | 'private' | 'off'; remoteSecurity?: 'enhanced' | 'standard';
 }>;
 

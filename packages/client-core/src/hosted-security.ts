@@ -5,7 +5,7 @@ import {ApiError, type HostedSession} from './index.ts';
 
 export type IdentityProvider = 'google' | 'apple';
 export type AccountMode = 'browser' | 'native';
-/** `nativeCompletion` (SEC-01): the service returns a native provider sign-in with a completion code
+/** `nativeCompletion`: the service returns a native provider sign-in with a completion code
  * when the start asks for it. Only a service that says so is asked: an older one refuses unknown
  * start fields. */
 export type IdentityOptions = {credentialProviderReauthentication?:'account-settings-v1';password:boolean;registration:boolean;recovery:boolean;accountSecurity:boolean;verifiedContactRequired:boolean;nativeCompletion?:'code';providers:{id:IdentityProvider;enabled:boolean;native:boolean;nativeClientIds:string[]}[]};
@@ -26,7 +26,7 @@ export type DeletionPreview = {deletionToken:string;expiresAt:string;ownedServer
 export type SecurityResult = AccountScope & {status:string;signOut?:boolean;challengeId?:string;maskedAddress?:string;resendsRemaining?:number;expiresAt?:string;secret?:string;otpAuthUri?:string;recoveryCodes?:string[];deletionPreview?:DeletionPreview};
 export type OIDCStart = {transactionId:string;expiresAt:string;mode:'login'|'reauthenticate'|'link';authorizationUrl?:string;nativeNonce?:string};
 export type SecurityCompletion = {recentProof?:RecentProof;securityResult?:SecurityResult};
-/** `completion` is a native provider return's completion code (SEC-01), sent as `X-Portico-Completion`. */
+/** `completion` is a native provider return's completion code, sent as `X-Portico-Completion`. */
 export type AccountTransport = (path:string,method:string,body:unknown,signal?:AbortSignal,token?:string,completion?:string)=>Promise<unknown>;
 
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -110,7 +110,7 @@ export function parseOIDCStart(v:unknown,p:IdentityProvider,nativeApple=false):O
  if(!object(v)||!['login','reauthenticate','link'].includes(String(v.mode)))return invalid();
  return{transactionId:identifier(v.transactionId),expiresAt:timestamp(v.expiresAt),mode:v.mode as OIDCStart['mode'],...(nativeApple?{nativeNonce:text(v.nativeNonce,256)}:{authorizationUrl:providerRedirect(v,p)})};
 }
-/** A provider sign-in's return to a native app (SEC-01 / BE-HOSTED-02): the transaction it
+/** A provider sign-in's return to a native app: the transaction it
  * finished and, from a current Portico Account service, the completion code that lets this app
  * (and only the holder of this sign-in's private binding) see the onboarding details. */
 export type AccountReturn = Readonly<{transactionId:string;completionCode?:string}>;
@@ -177,10 +177,10 @@ export class HostedAccountClient {
  request(path:string,method='GET',body?:unknown,signal?:AbortSignal,token?:string,completion?:string){if(!/^\/v1\/[A-Za-z0-9_/-]+$/.test(path))throw new Error('Invalid account request.');if(completion!==undefined&&!completionCode.test(completion))throw new Error('Invalid sign-in completion.');return this.transport(path,method,body,signal,token,completion);}
  /** Still used by signed-in provider reconfirmation in NativeAccountSecurity. */
  async options(signal?:AbortSignal){return parseIdentityOptions(await this.request(hostedRoutePath("identity_options_get"),'GET',undefined,signal));}
- /** `completion`: the provider return's completion code (SEC-01), without which a current service
+ /** `completion`: the provider return's completion code, without which a current service
   * shows a native provider sign-in's status only. An older service ignores it. */
  async transaction(id?:string,signal?:AbortSignal,completion?:string){const v=await this.request(id?hostedEncodedRoutePath("identity_transaction_get", {"id": pathID(id)}):hostedRoutePath("identity_current"),'GET',undefined,signal,undefined,completion);return v===null?null:parseIdentityTransaction(v,id);}
- /** `completion: 'code'` (SEC-01) asks for the provider return's completion code: only for a native
+ /** `completion: 'code'` asks for the provider return's completion code: only for a native
   * browser sign-in, and only when the service's options say it gives one (`nativeCompletion`). */
  async start(p:IdentityProvider,input:{mode:Exclude<OIDCStart['mode'],'login'>;requestId:string;intent?:SecurityIntent;proof?:string;expectedIdentity?:{id:string;revision:string};nativeApple?:boolean;completion?:'code'},signal?:AbortSignal,token?:string){
   const {completion,...rest}=input;const asks=completion==='code'&&this.mode==='native'&&!input.nativeApple;
@@ -190,7 +190,7 @@ export class HostedAccountClient {
   if(this.mode!=='browser'||!/^oid_[A-Za-z0-9_-]{43}$/.test(transactionId))return invalid();
   await this.request(hostedEncodedRoutePath("identity_security_cancel",{id:pathID(transactionId)}),'POST',{},signal);
  }
- /** `completion`: a native browser provider return's completion code (SEC-01), the same one-use proof as a sign-in's. */
+ /** `completion`: a native browser provider return's completion code, the same one-use proof as a sign-in's. */
  async completeSecurity(id:string,factor:string,scope:AccountScope,token:string,signal?:AbortSignal,completion?:string):Promise<SecurityCompletion>{if(completion!==undefined&&!completionCode.test(completion))return invalid();const v=await this.request(hostedEncodedRoutePath("identity_transaction_complete", {"id": pathID(id)}),'POST',hostedRouteBody("identity_transaction_complete", {factor,...(completion?{completionCode:completion}:{})}),signal,token);if(!object(v))return invalid();if(v.recentProof)return{recentProof:parseRecentProof(v.recentProof,scope)};if(v.securityResult)return{securityResult:parseSecurityResult(v.securityResult,scope)};return invalid();}
  async nativeApple(id:string,idToken:string,displayName:string,signal?:AbortSignal){return parseIdentityTransaction(await this.request(hostedEncodedRoutePath("identity_transaction_native_apple", {"id": pathID(id)}),'POST',hostedRouteBody("identity_transaction_native_apple", {idToken,displayName}),signal),id);}
  async state(scope:AccountScope,token:string,signal?:AbortSignal){return parseSecurityState(await this.request(hostedRoutePath("account_security_get"),'GET',undefined,signal,token),scope);}
@@ -220,7 +220,7 @@ export class AccountAttemptIds {
  clear(key?:string){if(key)this.values.delete(key);else this.values.clear();}
 }
 
-/** `completionCode` (SEC-01) is kept with the transaction it came back with, so a restarted app can
+/** `completionCode` is kept with the transaction it came back with, so a restarted app can
  * still see that sign-in's onboarding details. It lives where the binding does (the Keychain). */
 export type NativeAccountContinuation={version:1;binding:string;expiresAt:string;transactionId?:string;completionCode?:string;mfa?:MFAChallenge};
 export function parseNativeAccountContinuation(raw:unknown):NativeAccountContinuation|undefined {

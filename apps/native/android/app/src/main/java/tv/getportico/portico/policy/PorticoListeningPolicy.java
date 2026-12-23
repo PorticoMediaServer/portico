@@ -87,7 +87,7 @@ public final class PorticoListeningPolicy {
     double n = number.doubleValue();
     return Double.isFinite(n) && n >= 0 ? n : null;
   }
-  /** A book part's chapter steps for the lock screen's Previous and Next (MU-7): the shape
+  /** A book part's chapter steps for the lock screen's Previous and Next: the shape
    * client-core's bookChapterSteps sends, `{sessionId, itemId, steps, before, after}`. */
   public static boolean validChapterSteps(Object value) {
     if (!(value instanceof Map<?, ?> plan) || plan.size() != 5 || !wireId(plan.get("sessionId")) || !wireId(plan.get("itemId"))

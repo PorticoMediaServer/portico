@@ -91,7 +91,7 @@ type Format struct {
 	Label string `json:"label"`
 }
 
-// Formats is the grid's row order (HARDWARE HW-5a).
+// Formats is the grid's row order.
 func Formats() []Format {
 	return []Format{
 		{ID: "h264", Label: "H.264"},

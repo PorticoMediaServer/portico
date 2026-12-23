@@ -106,7 +106,7 @@ export const LiveRow = React.memo(function LiveRow({selected, onChannelMenu, tvR
   const logo = runtime.artwork(channel.logoUrl);
   const nextText = nativeGuideNext(current.next, clock, runtime.text);
   if (list && !theme.isTV) return <NativeLiveListRow channel={channel} programme={current.now} next={current.next} now={now} runtime={runtime} clock={clock} height={rowHeight} onOpen={handleListOpen} onMenu={handleListMenu}/>;
-  // Spec §10: an unavailable channel is dimmed and says why (LT-4); a server-wide reason is not repeated per row.
+  // An unavailable channel is dimmed and says why; a server-wide reason is not repeated per row.
   const unavailable = !channel.tuneAvailable ? channelUnavailableMessage(channel.tuneUnavailableReason ?? '') : undefined;
   return <View style={{height: rowHeight, opacity: legacyChannel(channel)?.serverHidden || !channel.tuneAvailable ? .5 : 1, marginBottom: rowGap, flexDirection: 'row', gap: theme.isTV ? 18 : phoneGrid ? 2 : 8}}>
     <View style={{width: channelWidth - (theme.isTV ? 18 : phoneGrid ? 2 : 8)}}>

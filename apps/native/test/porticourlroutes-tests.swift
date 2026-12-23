@@ -77,7 +77,7 @@ struct URLRouteTests {
     expect("portico://account-return?transactionId=", false, "account return with an empty transaction")
     expect("portico://account-return/extra?transactionId=tx", false, "account return with a path")
 
-    // SEC-01: a provider sign-in's https return becomes the app's own return, only when well-formed.
+    // A provider sign-in's https return becomes the app's own return, only when well-formed.
     let code = String(repeating: "C", count: 43)
     func expectRoute(_ web: String, _ want: String?, _ why: String) {
       let got = PorticoURLRoutes.route(activityType: "NSUserActivityTypeBrowsingWeb", userInfo: nil, webpageURL: URL(string: web))?.absoluteString

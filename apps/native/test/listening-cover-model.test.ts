@@ -3,7 +3,7 @@ import test from 'node:test';
 import {listeningCoverDrawable, listeningCoverProgress, listeningCoverTransform} from '../src-next/kit/dock/listening-cover-model';
 import type {DockRect} from '../src-next/kit/dock/types';
 
-/** Authored SOURCE vectors for FX-064's cover placement. Arbitrary measured
+/** Authored vectors for the listening cover's placement. Arbitrary measured
  * fixtures - not native-image, cache, host or morph acceptance. */
 const full: DockRect = {x: 0, y: 100, width: 400, height: 400};
 const mini: DockRect = {x: 320, y: 700, width: 40, height: 40};

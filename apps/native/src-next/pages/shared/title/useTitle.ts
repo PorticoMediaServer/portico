@@ -173,7 +173,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
       ...(startOver ? {startOver: {label: t('action.startOver'), onPress: () => play(true)}} : {})} : {})} : undefined;
 
   // My List, Watched (in More on a phone), Download, More: phone-detail d1.
-  // A show's My List is the show's own (W-8), a film's its item action.
+  // A show's My List is the show's own, a film's its item action.
   const myList = props.myList ?? (show ? snapshot.showState ? {selected: snapshot.showState.watchlisted, change: (value: boolean) => controller.setShowMyList(value)} : undefined
     : detail?.actions.some(value => value.id === 'watchlist' && value.enabled)
     ? {selected: detail.personal.watchlisted, change: (value: boolean) => controller.personal({action: 'watchlist', value})} : undefined);

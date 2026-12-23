@@ -121,7 +121,7 @@ function PersonHost({entry, runtime, back}: {entry: Entry; runtime: NativeShellR
       // screen drew it.
       <><Page total={entry.allTotal} focusScope={entry.focusScope} page={state.page} role={state.group.role} collection={entry.window.collection}
       runtime={runtime} actions={entry.actions} selection={entry.selection} groups={entry.groupWindows?.map(group => ({id: group.id, department: group.department, total: group.total, collection: group.window.collection}))} onRole={role => {void entry.source.select({role});}} onBack={back}/>{entry.selection?.render(path => <Artwork source={runtime.artwork(path)} width={40} height={40}/>)}</>
-      // W-2 sweep: the full-page state, below Back and the status bar, as a title that couldn't load.
+      // The full-page state, below Back and the status bar, as a title that couldn't load.
       : state.phase === 'error' ? <ScreenErrorPage {...runtime.error(state.error, () => {void entry.source.load();})}/>
       : <>{theme.isTV && active.visible && <TVLoadingFocusHold id={`${entry.focusScope}.loading`}/>}<GridSkeleton elapsedMs={elapsed} scrollOffset={0} viewportHeight={dimensions.height} width={pageWidth} totalCount={9} columns={3}/></>}
     {state.phase !== 'ready' && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, left: 0, right: 0}}><TopBar overArtwork back={{label: defaultI18n.t('action.back'), onPress: back, testID: 'person-pending-back'}}/></View>}

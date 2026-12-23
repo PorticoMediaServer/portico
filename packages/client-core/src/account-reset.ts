@@ -15,7 +15,7 @@ export function ownerResetFailure(error:unknown,purpose:OwnerResetFailurePurpose
  return undefined;
 }
 
-/** The reset file's public answer (O-169): its fixed name and how long until another can be
+/** The reset file's public answer: its fixed name and how long until another can be
  * written. The server no longer publishes its operating system or data directory, so no
  * client claims an exact path it was not given. */
 export type ResetFileLocation=Readonly<{fileName:'reset-code.txt';retryAfterSeconds:number}>;

@@ -29,7 +29,7 @@ public enum PorticoURLRoutes {
     return value.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
   }
 
-  /// `portico://account-return?transactionId=…`, optionally `&code=…` (SEC-01: a current Portico
+  /// `portico://account-return?transactionId=…`, optionally `&code=…` (a current Portico
   /// Account's completion code, 43 characters) — the sign-in continuation.
   static func isAccountReturn(_ parts: URLComponents) -> Bool {
     guard parts.host == "account-return", parts.path.isEmpty,
@@ -191,7 +191,7 @@ public enum PorticoURLRoutes {
       case "/together/join":
         if let code = fragmentValue(parts.fragment, "code"), safeCode(code) { candidate = URL(string: "portico://together/join/" + code) }
       case "/app/account-return":
-        // SEC-01: a provider sign-in's return (`#tx=…&code=…`); the sign-in screen checks it is
+        // A provider sign-in's return (`#tx=…&code=…`); the sign-in screen checks it is
         // the one it started. Only the two values pass, and only into the query of the app route.
         if parts.query == nil, fragmentPairs(parts.fragment).count == 2,
            let tx = fragmentValue(parts.fragment, "tx"), safeIdentifier(tx, limit: 160),
@@ -224,7 +224,7 @@ public enum PorticoURLRoutes {
   }
 
   /// The single decision the app delegate makes, for warm opens and cold launches alike
-  /// (SEC-22: a cold launch's URL is filtered before React Native can read it).
+  /// (a cold launch's URL is filtered before React Native can read it).
   public static func allows(_ url: URL) -> Bool {
     guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
           parts.scheme == "portico",

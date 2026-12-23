@@ -129,7 +129,7 @@ function parseDecodedReadingSearchPage(raw: GetReadingSessionsSessionIdSearchRes
 
 /** Derived from the generated official response, never a hand-written mirror. */
 export type ReadingItem = GetReadingItemsResponse['items'][number];
-/** Where a Continue card's book is (SRV-A2): the 1-based page of a page book. An EPUB's saved
+/** Where a Continue card's book is: the 1-based page of a page book. An EPUB's saved
  * `section` is a package path (OEBPS/chapter3.xhtml), not a place a reader would name; use
  * `readingResumeChapter` for human EPUB chapter titles. A stale location gives none either. */
 export function readingResumePage(progress: Readonly<{stale?: boolean; location: Readonly<{format: string; pageIndex?: number}>}>): number | undefined {

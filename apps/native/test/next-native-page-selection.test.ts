@@ -121,7 +121,7 @@ test('music Top and All songs keep separate real Browse contexts and only one ac
     react: h.react, './native-selection': {createNativeSelection: (context: any, source: any, options: any) => {contexts.push(source.getSnapshot().context); return f.createNativeSelection(context, source, options);}}
   });
   const state = {songs: [song], allSongs: {songs: [song]}, albums: [], similar: []};
-  // The page's album and artist rows (W-20) are a third owner; with no loaded projection it offers no context.
+  // The page's album and artist rows are a third owner; with no loaded projection it offers no context.
   const controller = {getSnapshot: () => state, contains: (entry: any) => current && entry === song,
     selectionProjection: () => undefined, releaseEntry: () => undefined, similarCurrent: () => false,
     subscribe: (listener: () => void) => {listeners.add(listener); return () => listeners.delete(listener);},
@@ -179,7 +179,7 @@ test('ordinary Search membership loss still retires explicit picks under the sam
   } finally {f.close();}
 });
 
-// J-14: the run's own My List write refreshes the page. The write already under
+// The run's own My List write refreshes the page. The write already under
 // way still finishes, and its outcome is said once in a toast.
 function personalRun() {
   let release!: () => void, disposed = 0, options: any;
@@ -195,7 +195,7 @@ function personalRun() {
   return {factory, release, seen, disposed: () => disposed};
 }
 
-test('J-14: a started personal write outlives the page refresh it causes and says its outcome', async () => {
+test('a started personal write outlives the page refresh it causes and says its outcome', async () => {
   const run = personalRun(), f = await fixture(false, true, run.factory);
   try {
     f.selection.item(movie, 'known')!.onEnter(); await tick();
@@ -210,7 +210,7 @@ test('J-14: a started personal write outlives the page refresh it causes and say
   } finally {f.close();}
 });
 
-test('J-14: a closed page ends a started personal write without a toast', async () => {
+test('a closed page ends a started personal write without a toast', async () => {
   const run = personalRun(), f = await fixture(false, true, run.factory);
   f.selection.item(movie, 'known')!.onEnter(); await tick();
   f.bar().props.onAction('watched'); await tick();

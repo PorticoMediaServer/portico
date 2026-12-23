@@ -17,7 +17,7 @@ const session = {id: 'pbs_play', kind: 'vod', state: 'playing', itemId: 'itm_fil
     engine: 'native', route: 'converted', quality: {mode: 'original'}, subtitles: [], decision: {}}};
 const settle = async () => {for (let n = 0; n < 20; n++) await new Promise(setImmediate);};
 
-// PB-01: an old offline stop must keep its observation age, so it cannot overwrite a newer device.
+// An old offline stop must keep its observation age, so it cannot overwrite a newer device.
 // The same receipt must survive app restart, since the server may already have forgotten the session.
 for (const owner of ['controller', 'controller transport'] as const) test(`${owner} keeps the final receipt, position and played time through outbox restart`, async t => {
   let now = 1_000_000;
@@ -103,7 +103,7 @@ test('stops without a receipt keep the immediate legacy and Live TV request shap
   assert.equal(parseSession({...session, progressToken: undefined}).progressToken, undefined);
 });
 
-test('A3 P1-6: ProgressReporter coalesces and dispatches ended/paused reports arriving while a periodic PUT is in flight', async () => {
+test('ProgressReporter coalesces and dispatches ended/paused reports arriving while a periodic PUT is in flight', async () => {
   let now = 5_000;
   let nextTimer = 1;
   const timersMap = new Map<number, {at: number; fn: () => void}>();
@@ -168,7 +168,7 @@ test('A3 P1-6: ProgressReporter coalesces and dispatches ended/paused reports ar
   }
 });
 
-test('A3 P1-5: detachForStop preserves progressToken, positionMs, madeAgoMs, and playClockMs for stopPlayback()', async () => {
+test('detachForStop preserves progressToken, positionMs, madeAgoMs, and playClockMs for stopPlayback()', async () => {
   let now = 20_000;
   const timers = {now: () => now, setTimer: () => 0, clearTimer: () => {}};
   let releaseFlush!: () => void;

@@ -21,12 +21,12 @@
  * - A retryable failure is retried after the server's Retry-After or the
  *   backoff (1.5 s, then 5 s, 15 s, 45 s by default), whichever is longer: the
  *   first retry comes quickly because a card shows only its placeholder until
- *   then (J-25). A retry wait
+ *   then. A retry wait
  *   never holds a slot (no head-of-line blocking). Callers keep waiting on the
  *   same promise, so a card simply fills in later.
  * - After retries run out the key is remembered as failed for a cooldown.
  * - Settled values are cached, bounded by `maxEntries` (least recently used
- *   released first). PERF-22: callers that know value sizes pass `sizeOf` +
+ *   released first). Callers that know value sizes pass `sizeOf` +
  *   `maxBytes` for a byte budget instead of (or in addition to) the count cap;
  *   large images (backdrops, trickplay sheets) live in a separate small LRU
  *   (`isLargeKey` / `maxLargeEntries`) outside the byte budget; `isPinned`
@@ -72,15 +72,15 @@ export type ArtworkSchedulerOptions<V> = Readonly<{
   concurrency?: number;
   priorityExtra?: number;
   maxEntries?: number;
-  /** PERF-22: byte budget for the normal pool (default unbounded). Needs `sizeOf`. */
+  /** Byte budget for the normal pool (default unbounded). Needs `sizeOf`. */
   maxBytes?: number;
-  /** PERF-22: encoded bytes per settled value (default 0). */
+  /** Encoded bytes per settled value (default 0). */
   sizeOf?: (value: V) => number;
-  /** PERF-22: a pinned value is never evicted (e.g. still mounted on screen). */
+  /** A pinned value is never evicted (e.g. still mounted on screen). */
   isPinned?: (value: V) => boolean;
-  /** PERF-22: keys for the separate large-image LRU (backdrops, trickplay sheets). */
+  /** Keys for the separate large-image LRU (backdrops, trickplay sheets). */
   isLargeKey?: (key: string) => boolean;
-  /** PERF-22: settled large images kept (default 4). */
+  /** Settled large images kept (default 4). */
   maxLargeEntries?: number;
   backoffMs?: readonly number[];
   failedCooldownMs?: number;
@@ -100,7 +100,7 @@ export type ArtworkRequestOptions = Readonly<{
   order?: number;
   /** A row (or other run) to complete together once started. */
   group?: string;
-  /** PERF-22: explicit large-pool membership (overrides `isLargeKey`). */
+  /** Explicit large-pool membership (overrides `isLargeKey`). */
   large?: boolean;
 }>;
 

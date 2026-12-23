@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-// W-20: DESIGN puts Select in every card's hold-OK menu. The library's Discover
+// Select belongs in every card's hold-OK menu. The library's Discover
 // shelves and the TV music album/artist rows had no selection model to offer, so
 // these owners supply one over exactly the entries each screen draws.
 const viewer = {serverId: 'server', authority: 'local' as const, accountId: 'account', profileId: 'profile', role: 'member' as const};

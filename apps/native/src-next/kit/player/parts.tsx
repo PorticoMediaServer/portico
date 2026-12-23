@@ -32,7 +32,7 @@ export function PlayerTitle({title, lead, subtitle, mark, live, detail, accessor
 
 /** Set by `PlayerChromeFrame` around the upright form's strip, where the controls are the small ones (phone-player 4, tablet-play 3). */
 export const PlayerCompact = createContext(false);
-/** Set by `PlayerChromeFrame` while a panel is open beside the picture (tablet-play 2): a part marked `spare` makes way, so the bar never overlaps (SC-10). */
+/** Set by `PlayerChromeFrame` while a panel is open beside the picture: a part marked `spare` makes way, so the bar never overlaps. */
 export const PlayerBeside = createContext(false);
 /** Set by `PlayerChromeFrame` around a TV's transport: a focused control names itself in a tag above it (player-tv 1
  * and 12). The audio player and its card draw no tags (tv 7, player-tv 10). */

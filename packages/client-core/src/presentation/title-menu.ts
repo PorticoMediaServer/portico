@@ -1,5 +1,5 @@
 /**
- * The title action menu on screens that are not Home (FX-S3, FX-S4): a library's Browse and
+ * The title action menu on screens that are not Home: a library's Browse and
  * Discover rows, Search results, and the rows on a detail page. They all build their menu from
  * `entryActions`, so every surface offers the same actions in the same order. This file only
  * decides what an entry can do there; it never invents a grant.

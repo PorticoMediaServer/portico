@@ -418,7 +418,7 @@ export class HomeSelectionController {
   private async runJobs(ticket: Ticket, args: SelectionPersonalArgs = {}) {
     for (const command of this.personalCommands) {this.check(ticket); if (!command.done) {await command.run(); this.check(ticket); command.done = true;}}
     if (!this.jobs.length) return;
-    // Walk J-14: the job's own write refreshes Home, which ends this selection. A job already sent is followed to its
+    // The job's own write refreshes Home, which ends this selection. A job already sent is followed to its
     // end on the controller's lifetime and its outcome said in a notice; it is never dropped as cancelled while the
     // server finishes it. Nothing is sent once the selection has ended.
     const jobs = this.jobs, sent = () => jobs.every(task => task.attempted);
@@ -467,7 +467,7 @@ export class HomeSelectionController {
       const item = homeEntrySelection(entry, platform);
       if (!item || this.key(item) !== key || entry.available === false) return;
       // A card with no playable target (a season or show without a ready next episode) still opens its menu;
-      // it simply offers no Play (J-28: the phone sheet refused it and showed only an error).
+      // it simply offers no Play (refusing it would leave the phone sheet showing only an error).
       const playable = target.available !== false && !!target.playback?.itemId && target.libraryId === entry.libraryId;
       return playable ? {item, entry, playbackTarget: target} : {item, entry};
     };
@@ -558,7 +558,7 @@ export class HomeSelectionController {
       }
     });
   }
-  /** HM-1: the server's non-destructive dismissal. The card leaves when Home
+  /** The server's non-destructive dismissal. The card leaves when Home
    * reads again; the caller shows the note with Undo, which restores this exact title for this
    * viewer at the revision the dismissal returned, and never after the viewer changed. */
   private async removeFromContinue(ticket: Ticket, member: HomeSelectionMember): Promise<HomeMenuOutcome | undefined> {
@@ -604,7 +604,7 @@ export class HomeSelectionController {
     // The item detail and the Home document are different server documents: Home's viewer fence
     // includes the library list and its revision sums every library, while the detail's are its own
     // library's. Neither is comparable, so the detail is matched to the card by server, library, item
-    // and kind; the detail binding guards its own fence and revision (as show-primary.ts does, W-5).
+    // and kind; the detail binding guards its own fence and revision (as show-primary.ts does).
     if (data.scope.serverId !== ticket.context.scope.serverId || data.scope.libraryId !== entry.libraryId || data.scope.itemId !== entry.id || data.item.kind !== entry.kind) throw selectionExecutionError('stale-rating-context');
     this.publish({rating: {phase: 'ready', currentValue: data.personal.rating, value: data.personal.rating, error: null}});
   }

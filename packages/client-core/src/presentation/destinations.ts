@@ -1,5 +1,5 @@
 /**
- * "Play on" destinations (X-18, as simplified by Justin on 22 Sep): one ordered model for every
+ * "Play on" destinations: one ordered model for every
  * client.
  *
  * - AirPlay, where the platform has the system picker: iPhone, iPad, and Safari on macOS.

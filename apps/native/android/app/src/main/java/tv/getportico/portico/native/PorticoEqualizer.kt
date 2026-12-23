@@ -9,7 +9,7 @@ import kotlin.math.sin
 import kotlin.math.sinh
 
 /**
- * This device's music equalizer (N1-2; plan/MUSIC.md MC-7, tv-more frame 27): ten bands and a
+ * This device's music equalizer: ten bands and a
  * preamp, each −12…+12 dB in 0.5 dB steps, reset to flat, kept on this device. The same bands as
  * the Apple renderer (`Native/PorticoEqualizer.h`: 31 Hz … 16 kHz, one octave wide, parametric).
  *

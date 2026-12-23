@@ -10,7 +10,7 @@ typedef void (^PorticoTransportReject)(NSString *code,NSString *message,NSError 
 // validation, or accumulate an unbounded response. There is no background media
 // player here; Reading also uses this same transport for bounded binary reads.
 //
-// PERF-04: every request used to open its own NSURLSession, so each API call paid a new TCP
+// Every request used to open its own NSURLSession, so each API call paid a new TCP
 // connection and TLS handshake, and a 17th concurrent request was rejected outright. Now four
 // shared, ephemeral, cookie-less, cache-less sessions (so connections and TLS sessions are
 // reused), at most 12 requests in flight and up to 64 waiting, with control work first. The security bounds are

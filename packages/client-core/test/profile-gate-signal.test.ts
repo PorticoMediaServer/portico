@@ -61,7 +61,7 @@ test('a listener that throws changes nothing for the caller or the other listene
   assert.equal(later, 1);
 });
 
-// PR-1: a remembered main profile past its management hour is refused with profile_pin_manage. That is not a PIN
+// A remembered main profile past its management hour is refused with profile_pin_manage. That is not a PIN
 // re-entry (it keeps watching); the session's holder hears it on its own channel and asks for the PIN to manage.
 test('a request refused with profile_pin_manage reaches the manage gate, not the profile gate', async () => {
   const api = new HttpLocalApi('http://127.0.0.1:19447', 'token-a', reply(403, 'profile_pin_manage'));

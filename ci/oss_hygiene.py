@@ -78,21 +78,23 @@ COMMENT_RULES: list[tuple[str, re.Pattern[str]]] = [
             re.IGNORECASE,
         ),
     ),
-]
-
-# Comment/doc rules that hold only under the listed path prefixes. Case-sensitive: "J-12" is a
-# private finding code, "utf-8" is not. A tree joins a rule once its own comments are clean.
-SCOPED_COMMENT_RULES: list[tuple[tuple[str, ...], str, re.Pattern[str]]] = [
+    # Case-sensitive, with a closed list of prefixes: "J-12" is a private finding code, while "utf-8",
+    # "SHA-256", "ISO-8601", "AES-256" and "H-264" name public standards. A code's number has at most
+    # three digits, which leaves "ST-2084" alone, and "P3-D65" is a colour space.
     (
-        ('web/', 'apps/desktop/'),
         'private-finding-code',
         re.compile(
             r"\b(?:J|FX|MU|PR|AU|RD|LT|PB|HM|MC|OW|VS|ST|HW|SC|SRV|CDATA|SEC|PERF|PERF-WEB|WEB"
-            r"|BLK-WEB|ACC-LEAF|FB|O|W\d?|P\d)-[A-Z]?\d+[a-z]?\b"
+            r"|BLK-WEB|ACC-LEAF|FB|O|W\d?|P\d)-(?!D65\b)[A-Z]?\d{1,3}[a-z]?\b"
             r"|\bRoot\s+(?:§|ruling\b)"
             r"|\bJustin\b(?!\s+Ehler\b)"
         ),
     ),
+]
+
+# Comment/doc rules that hold only under the listed path prefixes. A tree joins a rule once its own
+# comments are clean.
+SCOPED_COMMENT_RULES: list[tuple[tuple[str, ...], str, re.Pattern[str]]] = [
     (
         (
             'web/src/screens/', 'web/src/platform/', 'web/src/services/', 'web/src/shell/',
@@ -125,10 +127,6 @@ INFRA_RULES: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
-ANY_COMMENT_PATTERN = re.compile(
-    '|'.join(f'(?:{p.pattern})' for _, p in COMMENT_RULES),
-    re.IGNORECASE,
-)
 ANY_INFRA_PATTERN = re.compile(
     '|'.join(f'(?:{p.pattern})' for _, p in INFRA_RULES),
 )
@@ -326,13 +324,15 @@ def scan_text(path: str, text: str) -> list[tuple[str, int, str, str]]:
         return findings
 
     # 1. Comment & documentation hygiene rules (skip files whose extension has no comment syntax).
-    scoped = [
-        (rule, pattern) for prefixes, rule, pattern in SCOPED_COMMENT_RULES
-        if path.startswith(prefixes) and pattern.search(text)
-    ]
-    if Path(path).suffix.lower() in COMMENT_SCANNED_EXTS and (scoped or ANY_COMMENT_PATTERN.search(text)):
-        for lineno, segment in comment_lines_for(path, text):
-            for rule, pattern in [*COMMENT_RULES, *scoped]:
+    #    Splitting out the comments is slow, so it runs only for the rules the whole text can match.
+    if Path(path).suffix.lower() in COMMENT_SCANNED_EXTS:
+        rules = [
+            *COMMENT_RULES,
+            *((rule, pattern) for prefixes, rule, pattern in SCOPED_COMMENT_RULES if path.startswith(prefixes)),
+        ]
+        candidates = [(rule, pattern) for rule, pattern in rules if pattern.search(text)]
+        for lineno, segment in comment_lines_for(path, text) if candidates else []:
+            for rule, pattern in candidates:
                 if is_exempt(path, rule):
                     continue
                 if pattern.search(segment):

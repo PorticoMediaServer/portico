@@ -137,7 +137,7 @@ export const settingsMessages = {
   'next.tvPeople.daysAgo': '{count, plural, one {# day ago} other {# days ago}}',
   'next.tvPeople.weeksAgo': '{count, plural, one {# week ago} other {# weeks ago}}',
   'next.tvPeople.monthsAgo': '{count, plural, one {# month ago} other {# months ago}}',
-  // TV Troubleshooting, the administrator's page (Root §27): the latest eligible
+  // TV Troubleshooting, the administrator's page: the latest eligible
   // maintenance events, one reviewed sentence each. Nothing here is built from a
   // server message or from any field of a record. A control code says the action
   // was accepted, never that the work behind it finished.

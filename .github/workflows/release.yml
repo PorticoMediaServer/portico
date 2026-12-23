@@ -766,7 +766,7 @@ jobs:
   docker:
     # The tested Linux payloads (sealed for >= 0.1.0, unsealed for 0.0.0 / 0.0.N), both
     # architectures, as one OCI image archive attached to the draft. Nothing is pushed here:
-    # release-published.yml pushes it once Justin publishes.
+    # release-published.yml pushes it once a maintainer publishes the release.
     needs: [identity, server, server-seal]
     if: ${{ !cancelled() && ((needs.identity.outputs.sealed == 'true' && needs.server-seal.result == 'success') || (needs.identity.outputs.sealed != 'true' && needs.server.result == 'success')) }}
     runs-on: ubuntu-24.04

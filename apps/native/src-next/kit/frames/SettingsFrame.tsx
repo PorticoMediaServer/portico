@@ -135,8 +135,8 @@ function SettingsPageBody({title, back, showTVBack, action, status, actions, ser
   // Outside the phone's sheet the page's own action (Mark all read, Invite someone) joins the header's end.
   const own = action && !inSheet && !actions ? <Button variant="link" disabled={action.disabled} onPress={action.onPress}>{action.label}</Button> : undefined;
   const trailing = (saved || actions || own) ? <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.controlGap}}>{saved}{actions}{own}</View> : undefined;
-  // Rule 3: the compact bar inside the phone's Settings sheet; the page title beside the list; a page shown alone keeps
-  // Back and the large title at the gutter (tablets SC-8, r7 S6 on TV), like any pushed page.
+  // The compact bar inside the phone's Settings sheet; the page title beside the list; a page shown alone keeps
+  // Back and the large title at the gutter (on a tablet and on TV), like any pushed page.
   const header = inSheet ? <SheetBar title={title} back={back} action={action}/>
     : beside ? <>
       {back && <Button icon="i-left" variant="link" size="compact" iconColor={theme.colors.textSecondary}

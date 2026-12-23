@@ -8,7 +8,7 @@ import type {NativeWatchPanelNames} from './panel-model';
 import {nativeWatchLossNotice} from './playback-info';
 import {reconciledPlaybackLosses} from '../../../../../packages/client-core/src/playback-info-projection';
 
-/** VS-3e names from the actual offers. Codec, layout and subtitle origin are
+/** Track names from the actual offers. Codec, layout and subtitle origin are
  * file facts; none of them establishes how the engine is rendering the track. */
 export function createNativeWatchPanelNames(text: TextEnvironment): NativeWatchPanelNames {
   const words = videoTrackWords(defaultI18n.t, text.locale);

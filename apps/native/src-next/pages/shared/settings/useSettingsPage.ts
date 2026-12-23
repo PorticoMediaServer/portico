@@ -141,7 +141,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const tabletAccountClusters: readonly (readonly string[])[] = [['profile', 'privacy'], ['playback', 'reading', 'languages', 'quality', 'music'], ['appearance', 'region', 'device']];
   const tabletServerClusters: readonly (readonly string[])[] = [['general', 'dashboard', 'history'], ['libraries', 'remote-sources', 'metadata', 'segments'], ['live', 'people', 'signin', 'remote', 'integrations'], ['streaming', 'storage', 'troubleshooting']];
   const tabletDefaultPage = accountPages.some(value => value.id === 'playback') ? 'playback' : accountPages[0]?.id;
-  // J-32: an account page (Profile & account) opens for every profile; a server page only for one that may see it.
+  // An account page (Profile & account) opens for every profile; a server page only for one that may see it.
   // A route's page opens only when this viewer has it (a server page needs its own admission).
   const opensInitial = !theme.isTV && !!initialPage && [...accountPages, ...serverPages].some(value => value.id === initialPage);
   const [selected, setSelected] = useState(() => opensInitial ? initialPage : !theme.isTV && !compact ? tabletDefaultPage : accountPages[0]?.id), [query, setQuery] = useState(''), [pushed, setPushed] = useState(!theme.isTV && (opensInitial || !compact));
@@ -425,7 +425,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
       return true;
     }
     if (searching) {settling.current = true; settleAim.current = page ? {regionId: column, childId: page.id} : undefined; setSearching(false); setQuery(''); setRestoreRevision(value => value + 1); return true;}
-    // W-14: Back from anywhere in the page's content (its rows, or a custom page's own panels)
+    // Back from anywhere in the page's content (its rows, or a custom page's own panels)
     // returns to that page in the column, never out of Settings.
     const focused = (registry.attachedFocus ? registry.attachedFocus() : registry.capture())?.regionId;
     if (theme.isTV && page && focused && focused !== column && focused !== searchField && focused !== ids.rail && !focused.startsWith(keyboard)) return registry.focus({regionId: column, childId: page.id});

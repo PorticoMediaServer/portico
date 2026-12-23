@@ -410,7 +410,7 @@ func firstPresentationSeconds(init, media []byte) (float64, bool) {
 	return best, !math.IsInf(best, 0)
 }
 
-// Wave 4 P1-2: MKV copy-remux into fMP4 with a non-zero initial video PTS offset (1.0s)
+// MKV copy-remux into fMP4 with a non-zero initial video PTS offset (1.0s)
 // or B-frame negative DTS must produce init.mp4 without a 1.0s elst edit list and
 // segment-000000.m4s with tfdt=0 so Chrome MSE does not stall with a [1.0, ...] buffer gap.
 func TestWave4CopyFMP4ZeroOriginNoEditListWithOffsetMKV(t *testing.T) {

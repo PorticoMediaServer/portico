@@ -138,7 +138,7 @@ export type PrematureEndedFacts = Readonly<{
 }>;
 
 /**
- * Defensive premature-`ended` guard (L3 P1-3, matching Roku #5537):
+ * Defensive premature-`ended` guard, the same rule the Roku player applies:
  * True when an engine fires `ended` at <= 1s on an item with known duration > 15s where
  * zero meaningful playback occurred and no seek targeted near the end.
  */

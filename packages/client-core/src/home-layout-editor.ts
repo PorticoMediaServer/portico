@@ -15,7 +15,7 @@ export type HomeLayoutDraft = Readonly<{
 }>;
 /** The draft starts from the server's effective state, not only the saved hidden list: a row the
  * server hides by default (Popular on this server) reads off, and an untouched Save keeps it off
- * by naming it hidden rather than publishing it through the order (HM-3). */
+ * by naming it hidden rather than publishing it through the order. */
 export function homeLayoutDraft(view: HomeLayoutView): HomeLayoutDraft {
   const hidden = new Set(view.hiddenRowIds);
   for (const row of view.rows) if (row.hidden && row.hideable && !row.required) hidden.add(row.id);

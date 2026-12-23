@@ -1,5 +1,5 @@
 /**
- * PERF-07: the 30 s now-tick re-renders only the now-line and the blocks whose "live now" state
+ * The 30 s now-tick re-renders only the now-line and the blocks whose "live now" state
  * changed. Mirrors web `guide-blocks.test.ts`.
  */
 import test from 'node:test';
