@@ -632,3 +632,15 @@ test('A3 P1-5: WebPlayback release() + stopPlayback() keeps progressToken/madeAg
     outbox.dispose();
   }
 });
+
+test('media keys are bound once for what is offered, not at every tick of the clock', () => {
+  let bound = 0;
+  const ms = new RuntimeMediaSession({session: {metadata: null, playbackState: 'none', setActionHandler() {bound++;}, setPositionState() {}}, createMetadata: init => init as unknown as MediaMetadata,
+    actions: {play() {}, pause() {}, replay() {}, seek() {}, skip() {}, previous() {}, next() {}, stop() {}}});
+  const at = (positionSeconds: number, controls: WebPlaybackPresentation['controls']): WebPlaybackPresentation => ({fence: queueFence, subject: {kind: 'music', item: {id: 'itm_1', kind: 'song', title: 'Track'}},
+    kind: 'music', durationSeconds: 200, positionSeconds, playing: true, expanded: false, finished: false, controls, volume: 1, muted: false, rate: 1, policy: null} as WebPlaybackPresentation);
+  ms.sync(at(1, ['pause', 'seek'])); const once = bound; assert.ok(once > 0);
+  for (let second = 2; second < 20; second++) ms.sync(at(second, ['pause', 'seek']));
+  assert.equal(bound, once);
+  ms.sync(at(20, ['pause', 'seek', 'next'])); assert.ok(bound > once, 'Next became available');
+});

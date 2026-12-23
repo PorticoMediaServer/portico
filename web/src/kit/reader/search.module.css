@@ -14,6 +14,8 @@
 .hit { position: relative; display: block; width: 100%; text-align: left; padding: 12px 14px 12px 16px; border: 0; border-radius: 12px; color: var(--color-text); background: transparent; font: inherit; cursor: pointer; }
 .hit:enabled:hover { background: rgba(237,245,250,.06); }
 .hit:disabled { cursor: default; }
+/* The matches of the words before, while the new ones are looked for. */
+.results[aria-busy='true'] .hit:disabled { opacity: .6; }
 .where { display: flex; font-size: 12.5px; font-weight: 700; color: var(--color-text-tertiary); }
 .where span + span { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hit p { margin: 5px 0 0; font-family: Literata; font-size: 14.5px; line-height: 1.55; color: var(--color-text-secondary); }

@@ -2,7 +2,8 @@ import {profileTargetKey, switchAuthorityKey, switchOfferKey} from './profile-of
 import {enterContinuesProfile, profileContinueEnabled, profileDialogText} from './profile-pin-enter';
 import {usePINLockSeconds} from '../kit/accounts/pin-feedback';
 import type {ManageGate} from './manage-gate';
-import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
+import {Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
+import {lazy} from './lazy-part';
 import {Link, useNavigate, useRouterState} from '@tanstack/react-router';
 import {ownerSwitchContextAllowed} from '../platform/secure-pending';
 import {defaultI18n} from '@i18n';
@@ -32,6 +33,7 @@ const HostedServerOpening = lazy(() => import('./HostedServerOpening').then(modu
 import {PendingChanges} from './PendingChanges';
 import type {Outbox} from '@core/outbox.ts';
 import {ConnectionAway} from './ConnectionAway';
+import {QuietBoundary} from './QuietBoundary';
 import {browserAppSessions} from '../platform/server-connections';
 import {rememberedFor, type RememberMarker} from '@core/remember-marker.ts';
 import {webScreens} from '../route-registry-view';
@@ -253,7 +255,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
           {/* desktop-search "Notifications": the bell opens a panel over the open page; no route change. */}
           <button ref={bell} type="button" className={styles.icon} aria-haspopup="dialog" aria-expanded={bellOpen} aria-label={identity.unread > 0 ? t('next.home.shell.unread', {count: identity.unread}) : t('next.home.shell.notifications')}
             onClick={() => setBellOpen(value => !value)}><Icon name="i-bell" size={22} />{identity.showNotificationDot && identity.unread > 0 && <span className={styles.dot} />}</button>
-          {bellPresent && NotificationsPopover && <NotificationsPopover open={bellOpen} anchorRef={bell} onClose={closeBell} />}
+          {bellPresent && NotificationsPopover && <QuietBoundary onFailure={closeBell}><NotificationsPopover open={bellOpen} anchorRef={bell} onClose={closeBell} /></QuietBoundary>}
           {canManageServer && !manageLocked && showOwnerActivity(viewer.role, desktop) && !awayShown && <OwnerActivity />}
           {account}
         </div>

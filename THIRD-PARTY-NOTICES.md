@@ -56,7 +56,7 @@ Portico uses a patched hls.js, version `1.7.2-portico.1`, based on upstream `1.7
 
 ## Desktop and native app packages
 
-The desktop wrapper (`apps/desktop/src-tauri/Cargo.toml` and `Cargo.lock`) uses Tauri (`tauri`, `tauri-plugin-opener`, `tauri-build`), `serde`, `serde_json`, `ureq`, `libc`, and `windows-sys` (all dual-licensed Apache-2.0 OR MIT). The native mobile and TV apps (`apps/native/package.json` and `apps/native/package-lock.json`) use `react-native-tvos`, React Navigation, and React Native community libraries (all MIT) plus `semver` (ISC). Both direct inventories are listed in [docs/dependency-licenses.md](docs/dependency-licenses.md).
+The desktop wrapper (`apps/desktop/src-tauri/Cargo.toml` and `Cargo.lock`) uses Tauri (`tauri`, `tauri-plugin-opener`, `tauri-plugin-single-instance`, `tauri-build`), `serde`, `serde_json`, `ureq`, `libc`, and `windows-sys` (all dual-licensed Apache-2.0 OR MIT). The native mobile and TV apps (`apps/native/package.json` and `apps/native/package-lock.json`) use `react-native-tvos`, React Navigation, and React Native community libraries (all MIT) plus `semver` (ISC). Both direct inventories are listed in [docs/dependency-licenses.md](docs/dependency-licenses.md).
 
 ## Reader libraries
 

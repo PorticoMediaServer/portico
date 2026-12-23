@@ -1,4 +1,5 @@
-import {lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {Suspense, useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy} from './lazy-part';
 import {defaultI18n} from '@i18n';
 import {Button} from '../kit/controls';
 import {Dialog} from '../kit/overlays';

@@ -47,15 +47,15 @@ function timers() {const pending = new Map<number, {fn(): void; ms: number}>();l
   pending, setTimer: (fn: () => void, ms: number) => {const id = ++serial;pending.set(id, {fn, ms});return id;}, clearTimer: (id: unknown) => {pending.delete(id as number);},
   fire: () => {const next = pending.entries().next().value;assert.ok(next, 'a scheduled retry is required');pending.delete(next[0]);next[1].fn();},
 };}
-test('drawn subtitles retry transport failures with a bounded budget and reject explicit refusal', () => {
+test('drawn subtitles wait out a transport failure however long it lasts, and reject explicit refusal', () => {
   const clock = timers();let retries = 0;
   const retry = new DrawnSubtitleRetry({...clock, current: () => true, retry: () => {retries++;}});
-  for (const delay of [1000, 2000, 5000]) {
+  for (const delay of [1000, 2000, 5000, 5000, 5000]) {
     assert.equal(retry.schedule(networkFailure), true);assert.equal(retry.schedule(networkFailure), false);
     assert.equal(retry.pending, true, 'a second failure while one waits is not a reason to give up');
     assert.equal([...clock.pending.values()][0]!.ms, delay);clock.fire();assert.equal(retry.pending, false);
   }
-  assert.equal(retries, 3);assert.equal(retry.schedule({status: 503}), false);assert.equal(clock.pending.size, 0);
+  assert.equal(retries, 5);assert.equal(clock.pending.size, 0);
   const refused = new DrawnSubtitleRetry({...clock, current: () => true, retry: () => {assert.fail('refusals must not retry');}});
   for (const status of [401, 403, 404, 410]) assert.equal(refused.schedule({status}), false);
 });

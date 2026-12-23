@@ -9,6 +9,7 @@ use std::time::Duration;
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+mod crash;
 mod disk;
 mod downloads;
 mod mpv;
@@ -469,7 +470,7 @@ async fn save_media_file(
 }
 
 #[tauri::command]
-async fn mpv_load(player: Player<'_>, url: String, start_ms: f64, autoplay: bool, title: Option<String>, fullscreen: Option<bool>) -> Result<(), String> {
+async fn mpv_load(player: Player<'_>, url: String, start_ms: f64, autoplay: bool, title: Option<String>, fullscreen: Option<bool>) -> Result<u64, String> {
     let mpv = player.inner().clone();
     blocking(move || mpv.load_with_options(&url, start_ms, autoplay, title.as_deref(), fullscreen, &[])).await
 }
@@ -506,12 +507,14 @@ impl DownloadKey {
 }
 type Store<'a> = tauri::State<'a, Arc<downloads::Downloads>>;
 
-#[tauri::command]
+// The store reads and writes the disk under one lock and a download may hold it, so none of its
+// commands run on the main thread, where they would stop the window from drawing.
+#[tauri::command(async)]
 fn downloads_list(store: Store<'_>, server_id: String, profile_id: String) -> Result<downloads::Listing, String> {
     store.list(&server_id, &profile_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_fetch(store: Store<'_>, ask: downloads::Ask) -> Result<(), String> {
     store.fetch(ask)
 }
@@ -542,7 +545,7 @@ async fn downloads_change(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_permission(store: Store<'_>, server_id: String, profile_id: String, until_ms: u64) -> Result<(), String> {
     store.permission(&server_id, &profile_id, until_ms)
 }
@@ -558,12 +561,13 @@ async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTrack
     let (files, subtitles) = (store.files(key.parts())?, store.subtitles(key.parts())?);
     let title = store.title_name(key.parts())?;
     let chapters = store.chapters_file(key.parts()).ok().flatten();
+    let offsets = store.offsets(key.parts())?;
     // Where this computer last left it, else where the person was when it was downloaded.
     let start_ms = store.position(key.parts())? as f64;
     let (mpv, downloads) = (player.inner().clone(), store.inner().clone());
     let follower = mpv.clone();
     let opening = blocking(move || {
-        mpv.load_files_with_title(&files, &subtitles, start_ms, title.as_deref(), chapters.as_deref(), &[])
+        mpv.load_files_with_title(&files, &subtitles, &offsets, start_ms, title.as_deref(), chapters.as_deref(), &[])
     })
     .await?;
     let started = std::time::Instant::now();
@@ -628,13 +632,13 @@ async fn downloads_file_range(store: Store<'_>, key: DownloadKey, index: usize, 
 }
 
 /// Returns a loopback HTTP Range streaming URL for a finished downloaded file (offline audio/audiobooks).
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_media_url(store: Store<'_>, key: DownloadKey, index: usize) -> Result<String, String> {
     store.media_url(key.parts(), index)
 }
 
 /// Notifies the download scheduler whether the active network connection is metered.
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_set_metered(store: Store<'_>, metered: bool) -> Result<(), String> {
     store.set_metered(metered);
     Ok(())
@@ -678,19 +682,19 @@ fn downloads_open_file(app: tauri::AppHandle, store: Store<'_>, key: DownloadKey
 }
 
 /// Records an offline play made inside the web audio/reader path so it syncs at next contact.
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_record_play(store: Store<'_>, play: downloads::Play, ended: bool) -> Result<(), String> {
     store.record_play(play, ended)
 }
 
 /// The disk the downloads are on, and what they take of it.
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_storage(store: Store<'_>, server_id: String, account_id: String, profile_id: String) -> Result<downloads::Storage, String> {
     store.storage(&server_id, &account_id, &profile_id)
 }
 
 /// The other profiles' downloads, to confirm before removing them.
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_others(store: Store<'_>, server_id: String, account_id: String, profile_id: String) -> Result<downloads::Others, String> {
     store.others(&server_id, &account_id, &profile_id)
 }
@@ -730,17 +734,17 @@ async fn downloads_artwork(store: Store<'_>, key: DownloadKey) -> Result<tauri::
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_plays(store: Store<'_>, server_id: String, profile_id: String) -> Result<Vec<downloads::Play>, String> {
     store.plays(&server_id, &profile_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_sent(store: Store<'_>, play_ids: Vec<String>) -> Result<(), String> {
     store.sent(&play_ids)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn downloads_set_rules(store: Store<'_>, expected_revision: u64, rules: downloads::Rules) -> Result<u64, String> {
     store.set_rules(expected_revision, rules)
 }
@@ -851,6 +855,12 @@ async fn mpv_available() -> Result<bool, String> {
     blocking(|| Ok(mpv::available())).await
 }
 
+/// When an earlier run of the app failed, for the app log; answered once.
+#[tauri::command]
+fn app_earlier_failure(earlier: tauri::State<'_, crash::Earlier>) -> Option<u64> {
+    earlier.take()
+}
+
 #[tauri::command]
 fn mpv_audio_options() -> mpv::AudioOptions {
     mpv::audio_options()
@@ -875,6 +885,7 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         open_external_url,
         save_media_file,
         services_request,
+        app_earlier_failure,
         mpv_available,
         mpv_audio_options,
         mpv_load,
@@ -912,6 +923,7 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         open_external_url,
         save_media_file,
         services_request,
+        app_earlier_failure,
         mpv_available,
         mpv_audio_options,
         mpv_load,
@@ -1064,8 +1076,21 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
     window.build()
 }
 
+/// Brings the app's window to the front, wherever the person left it.
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    } else {
+        let _ = create_main_window(app);
+    }
+}
+
 fn main() {
     let builder = tauri::Builder::default()
+        // First, so that a second copy stops before it touches anything the first one owns.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main_window(app)))
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(mpv::Mpv::default()))
         .manage(Arc::new(OfflinePlayTracker::default()));
@@ -1083,7 +1108,18 @@ fn main() {
     attach_commands(builder)
         .setup(|app| {
             // The app's own data folder (LocalAppData on Windows), never a folder the page names.
-            app.manage(downloads::Downloads::open(app.path().app_local_data_dir()?.join("downloads")));
+            let data = app.path().app_local_data_dir()?;
+            let failures = data.join(crash::FILE);
+            crash::keep_in(failures.clone());
+            let root = data.join("downloads");
+            // Where a second copy could not be told apart (a session with no message bus), the
+            // folder itself still can: only one copy may have it open.
+            let Some(held) = downloads::hold(&root) else {
+                std::process::exit(0);
+            };
+            app.manage(held);
+            app.manage(crash::Earlier::set_aside(&failures));
+            app.manage(downloads::Downloads::open(root));
             #[cfg(target_os = "macos")]
             app.set_menu(build_macos_menu(app.handle())?)?;
             create_main_window(app.handle())?;
@@ -1094,13 +1130,7 @@ fn main() {
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = &event {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                } else {
-                    let _ = create_main_window(app);
-                }
+                show_main_window(app);
                 return;
             }
             if let tauri::RunEvent::Exit = event {

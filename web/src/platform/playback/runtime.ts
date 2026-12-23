@@ -30,7 +30,9 @@ import type {SubtitlePreferences} from '@core/preference-effects.ts';
 import type {Session} from '@core/playback-v1/types.ts';
 import type {SubtitleLines} from '@core/subtitle-originals.ts';
 import {PlaybackDock, PlaybackPolicy, PlayerSessionChoices, playbackFence, progressiveSmartRewindSeconds, queueScope, sameFence, type DockPlayback, type DockTransition, type PlaybackFence, type PolicyView, type QueuePlaybackFence, type ChannelPlaybackFence} from '../../../../packages/player-core/src/index.ts';
+import {joinPlaybackTurns} from './turns.ts';
 import {takePendingTrackChoice} from '@core/pending-track-choice.ts';
+import {playbackChangedEvent} from '@core/server-events.ts';
 import {WebPlayback} from './web-playback.ts';
 import {createLazyDecodeAudioRender} from './lazy-decode-render.ts';
 import {loadDeviceEqualizer, subscribeDeviceEqualizer} from './audio/equalizer-store.ts';
@@ -120,6 +122,9 @@ export class WebShellPlaybackRuntime {
   private readonly channelControl: V1ChannelControl;
   private readonly recordDiagnostic: AppLogRecorder;
   private readonly mediaSession: RuntimeMediaSession;
+  /** Pausing for something else that started is the viewer's own pause, as from a media key. */
+  private readonly turns = joinPlaybackTurns(() => { if (!this.disposed && this.snapshot.presentation?.playing) this.stack.web.external('paused'); });
+  private sounding = false;
 
   constructor(source: WebPlaybackSource, environment: WebPlaybackEnvironment = playbackEnvironment()) {
     if (source.contentScope.serverId !== source.authority.serverId || source.authority.viewerFence === '' || !source.isCurrent()) problem('invalid_playback_authority');
@@ -295,7 +300,7 @@ export class WebShellPlaybackRuntime {
       deviceMemory: typeof navigator === 'undefined' ? undefined : (navigator as Navigator & {deviceMemory?: number}).deviceMemory,
       createPlayer: this.env.createPlayer, secondEngine: this.env.secondEngine,
       currentTitle: () => { const s = stackReference.subject; return s ? (s.kind === 'channel' ? (s.programmeTitle || s.channelName) : s.item.title) : undefined; },
-      createRender: this.env.createRender === null ? undefined : this.env.createRender ?? ((service, element) => createLazyDecodeAudioRender(service, this.mediaUrl, element, (current, next) => !!current && (service.getQueueController()?.sameAlbum?.(current, next) ?? false), this.audioCache, this.recordDiagnostic)),
+      createRender: this.env.createRender === null ? undefined : this.env.createRender ?? ((service, element, unavailable) => createLazyDecodeAudioRender(service, this.mediaUrl, element, (current, next) => !!current && (service.getQueueController()?.sameAlbum?.(current, next) ?? false), this.audioCache, this.recordDiagnostic, unavailable)),
     });
     const service = new PlaybackService({...web.transport, progressPlayback: async (id, payload) => {
       const before = service.getSnapshot();
@@ -372,7 +377,7 @@ export class WebShellPlaybackRuntime {
       try { stack.web.applyEqualizer(settings); }
       catch (error) { this.runtimeProblem = 'equalizer_unavailable'; this.sync(); throw error; }
     }));
-    stack.offs.push(this.source.events.on('session.updated', event => { if (this.current(stack) && event.resource?.kind === 'session' && event.resource.id) stack.web.transport.sessionUpdated(event.resource.id, event.revision, event.data); }));
+    stack.offs.push(this.source.events.on(playbackChangedEvent, event => { if (this.current(stack) && event.resource?.id) void stack.web.transport.sessionChanged(event.resource.id); }));
     if (this.video) this.bindElement(stack);
     void stack.service.startRecovery();
   }
@@ -832,6 +837,17 @@ export class WebShellPlaybackRuntime {
     this.rememberCurrent();this.trimLocalLeases();this.publishRetention();for (const listener of [...this.listeners]) listener();
   }
 
+  /** The panel state held on the stack and what it was at the last snapshot, compared by identity: no command that changes
+   * it has to announce that it did. */
+  private panelFacts: readonly unknown[] = [];
+  private panelRevision = 0;
+  private panelRevisionOf(stack: Stack): number {
+    const facts = [stack, stack.subtitleStyle, stack.subtitleSearch, stack.forcedLines, stack.forcedOnly, stack.drawnKey, stack.drawnEpoch, stack.drawnPlain, stack.drawnFailed,
+      stack.expanded, stack.sleepTimer, stack.queue.listening.getSnapshot().timer?.choice];
+    if (facts.length !== this.panelFacts.length || facts.some((fact, index) => fact !== this.panelFacts[index])) {this.panelFacts = facts; this.panelRevision++;}
+    return this.panelRevision;
+  }
+
   private sync = (): void => {
     if (this.replacing) return;
     if (this.syncing) { this.again = true; return; }
@@ -940,11 +956,13 @@ export class WebShellPlaybackRuntime {
         presentation = {fence, subject: matchedSubject, kind: matchedSubject.kind === 'channel' ? 'video' : matchedSubject.kind, posterUrl: stack.posterUrl, backdropUrl: stack.backdropUrl, durationSeconds: playback.duration, positionSeconds: local.positionSeconds, playing: local.playing, expanded: stack.expanded, finished, controls, volume: externalAudio?.volume ?? this.video?.volume ?? 1, muted: externalAudio?.muted ?? this.video?.muted ?? false, rate: speed, policy: this.policyView, ...(playback.channel && playback.linear ? {seekWindow: {startSeconds: Number(playback.linear.media.windowStartUs) / 1e6, endSeconds: Number(playback.linear.media.windowEndUs) / 1e6}} : {})};
         this.renderSubtitles(stack);
       }
-      this.snapshot = Object.freeze({nativeVideoSurfaceActive: !!fence && matchedSubject?.kind === 'video' && stack.web.slot.nativeSurfaceActive, authority: this.authority, sequence: ++this.sequence, playback, dock: this.dock.getSnapshot(), fence, subject: matchedSubject, presentation, presentations: this.presentations(presentation), queueView: stack.queue.getSnapshot().view, bookChapters: fence?.kind === 'queue' ? stack.queue.bookChaptersView() : null, session, offers, options: stack.options, problem: this.runtimeProblem, disposed: false,
+      this.snapshot = Object.freeze({panelRevision: this.panelRevisionOf(stack), nativeVideoSurfaceActive: !!fence && matchedSubject?.kind === 'video' && stack.web.slot.nativeSurfaceActive, authority: this.authority, sequence: ++this.sequence, playback, dock: this.dock.getSnapshot(), fence, subject: matchedSubject, presentation, presentations: this.presentations(presentation), queueView: stack.queue.getSnapshot().view, bookChapters: fence?.kind === 'queue' ? stack.queue.bookChaptersView() : null, session, offers, options: stack.options, problem: this.runtimeProblem, disposed: false,
         ...(stack.capacityWait?.isCurrent() ? {capacityWait: stack.capacityWait} : {}),
         ...(stack.startFailure?.isCurrent() ? {startFailure: stack.startFailure} : {}),
         ...this.startingFields(stack, !!presentation)});
       this.mediaSession?.sync(presentation);
+      const sounding = !!presentation?.playing && this.dock.getSnapshot().remote?.phase !== 'playing';
+      if (sounding !== this.sounding) {this.sounding = sounding; if (sounding) this.turns.take();}
       this.advancePreplay(stack, playback, fence);
       this.rememberCurrent();
       this.publishRetention();
@@ -1320,8 +1338,18 @@ export class WebShellPlaybackRuntime {
   browserMediaReady(fence: PlaybackFence): boolean {
     if (!this.matches(fence) || fence.kind === 'local' || this.env.createPlayer || this.stack.mode !== 'server') return false;
     const slot = this.stack.web.slot, observed = slot.observe();
+    if (slot.ownWindow) return false;
     return slot.loaded === fence.generation && !slot.settling && observed.generation === fence.generation
       && ['playing', 'paused', 'buffering'].includes(observed.state) && this.snapshot.dock.remote?.phase !== 'playing';
+  }
+
+  /** Whether the player's own window fills the screen; undefined while the picture is in the page. */
+  playerWindowFullscreen(fence: PlaybackFence): boolean | undefined {
+    return this.matches(fence) && this.stack.web.slot.ownWindow ? this.stack.web.slot.fullscreen : undefined;
+  }
+  setPlayerWindowFullscreen(fence: PlaybackFence, fullscreen: boolean): void {
+    this.require(fence).web.slot.setFullscreen(fullscreen);
+    this.sync();
   }
 
   /** AirPlay requires server-prepared receiver streams, which are not offered yet. */
@@ -1358,7 +1386,7 @@ export class WebShellPlaybackRuntime {
     else await stack.web.setEqualizer(settings);
     if (this.current(stack)) this.sync();
   }
-  refreshSettings(): void { this.assertCurrent(); this.stack.queue.listening.refreshAudiobookPreferences(); this.surface?.applyPreferences(subtitlePreferencesImpl(subtitleHostOf(this), this.stack)); this.stack.service.adoptAudioEffectsPreference(this.source.settings.audioEffects()); this.sync(); }
+  refreshSettings(): void { this.assertCurrent(); this.stack.queue.listening.refreshAudiobookPreferences(); this.surface?.applyPreferences(subtitlePreferencesImpl(subtitleHostOf(this), this.stack)); this.stack.service.adoptAudioEffectsPreference(this.source.settings.audioEffects()); this.panelRevision++; this.sync(); }
 
   onAction = async (action: WebPlaybackAction): Promise<void> => {
     if (action.remote) problem('remote_playback_binding_unavailable');
@@ -1407,6 +1435,7 @@ export class WebShellPlaybackRuntime {
     this.endStarting(); this.startTimedOut = undefined;
     if (this.disposed) return;
     this.replacing = true; ++this.operation;
+    this.turns.leave();
     this.detachGroup?.();
     this.retire(this.stack); this.disposed = true;
     this.mediaSession?.clear();

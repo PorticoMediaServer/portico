@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, OfflineAudioController, offlineDownloads, type AudioElementLike} from '../src/downloads.ts';
+import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, OfflineAudioController, offlineDownloads, partAt, type AudioElementLike} from '../src/downloads.ts';
 
 const item = {downloadId: 'dl_1', itemId: 'itm_1', versionId: 'ver_1', quality: 'original',
   item: {id: 'itm_1', kind: 'movie', title: 'A film', images: {poster: '/v1/images/p', backdrop: '/v1/images/b'}, state: {watched: false, positionMs: 600_000.4, playCount: 0, favorite: false, inList: false, notInterested: false}, durationMs: 60_000, versions: [{id: 'ver_1', durationMs: 60_000, parts: [{durationMs: 60_000}]}]},
@@ -462,4 +462,32 @@ test('desktopDownloads step does not re-fetch a failed or queued title just remo
   );
   binding.dispose();
   life.abort();
+});
+
+test('a place in a book of several files is the file it is in and the place in that file', () => {
+  const files = (...offsets: (number | undefined)[]) => ({files: offsets.map((offsetMs, index) => ({name: `${index}.m4b`, bytes: 1, done: 1, ...(offsetMs === undefined ? {} : {offsetMs})}))});
+  assert.deepEqual(partAt(files(0, 60_000, 90_000), 75_500), {part: 1, seconds: 15.5});
+  assert.deepEqual(partAt(files(0, 60_000, 90_000), 60_000), {part: 1, seconds: 0});
+  assert.deepEqual(partAt(files(0), 30_000), {part: 0, seconds: 30});
+  assert.deepEqual(partAt(files(0, undefined), 75_500), {part: 0, seconds: 0}, 'an older download does not know where its files start');
+});
+
+test('a book left in its second file is resumed there and saved in the title\'s own time', async () => {
+  const audio = fakeAudio(), plays: {play: {positionMs: number}; ended: boolean}[] = [], asked: number[] = [];
+  const invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
+    if (command === 'downloads_media_url') {asked.push((args as {index: number}).index); return `http://127.0.0.1:1/${asked.at(-1)}` as T;}
+    if (command === 'downloads_record_play') plays.push(args as never);
+    return undefined as T;
+  };
+  const entry = (offsets: boolean) => ({serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_a', itemId: 'ab_1', quality: 'original', title: {kind: 'audiobook_file', title: 'Dune', onServer: true} as never,
+    files: [{name: '1.m4b', bytes: 1, done: 1, ...(offsets ? {offsetMs: 0} : {})}, {name: '2.m4b', bytes: 1, done: 1, ...(offsets ? {offsetMs: 60_000} : {})}], state: 'ready' as const, received: true, addedMs: 1, positionMs: 75_000});
+  const ctrl = new OfflineAudioController(invoke, () => audio);
+  await ctrl.play(entry(true)); audio.trigger('loadedmetadata');
+  assert.deepEqual(asked, [1]); assert.equal(audio.currentTime, 15);
+  audio.currentTime = 20; await ctrl.flush(false);
+  assert.deepEqual(plays.map(({play, ended}) => [play.positionMs, ended]), [[80_000, false]]);
+  // With no known places, a minute into the second file would be saved as a minute into the book.
+  plays.length = 0; await ctrl.play(entry(false), 1); audio.trigger('loadedmetadata'); audio.currentTime = 20; await ctrl.flush(false);
+  assert.deepEqual(plays, []);
+  ctrl.dispose();
 });

@@ -28,6 +28,7 @@ const AHEAD_SECONDS = 30; // decoded ahead of the playhead, per deck (at most ab
 const PREPARE_SECONDS = 10; // a candidate decodes its first 10 s before it is "prepared"
 const START_SECONDS = 1.5; // buffered before the first track starts
 const LEAD = 0.08; // seconds between scheduling and the first frame
+const RETRY_MARGIN = 3; // a dropped read is asked again while more than this is still to be heard
 const COMMIT_BEFORE = 2; // commit at most crossfade + 2 s before the edge
 
 
@@ -74,7 +75,9 @@ export class DecodeAudioRender {
   private readonly element: HTMLVideoElement;
   private readonly sameAlbum: SameAlbum;
   private readonly byteCache: ByteCache;
-  private readonly timer: ReturnType<typeof setInterval>;
+  /** The 50 ms clock; undefined while a paused player has nothing left to do. */
+  private timer?: ReturnType<typeof setInterval>;
+  private quietTick = false;
   private disposed = false;
   private revision = 0;
   private seekKey = '';
@@ -180,7 +183,36 @@ export class DecodeAudioRender {
     element.addEventListener('volumechange', this.volume);
     document.addEventListener('click', this.gesture);
     document.addEventListener('keydown', this.gesture);
-    this.timer = setInterval(() => this.tick(), 50);
+    this.wake();
+  }
+
+  private wake() {
+    this.quietTick = false;
+    if (!this.disposed) this.timer ??= setInterval(() => {
+      const quiet = this.quiet();
+      // One tick is made of a pause before the clock stops, to say that nothing is heard.
+      if (quiet && this.quietTick) { clearInterval(this.timer); this.timer = undefined; return; }
+      this.quietTick = quiet;
+      this.tick();
+    }, 50);
+  }
+  /** Paused, with everything decoded that is decoded ahead: nothing changes until the player is
+   * told something, and `apply` or the context starts the clock again. */
+  private quiet(): boolean {
+    return this.service.getSnapshot().intent === 'paused' && this.context.state !== 'running' &&
+      !this.starting && !this.readyStart && !this.hold && !this.decks().some(deck => deck.pumping || deck.failure);
+  }
+
+  /** Whether a dropped read of `plan` can be asked again before it would be heard. */
+  private canWait(reader: () => Feed): boolean {
+    const p = this.primary;
+    if (!p || this.starting || this.disposed) return false;
+    if (this.service.getSnapshot().intent === 'paused') return true;
+    const own = [p, this.incoming, this.retiring].find(playing => playing?.reader === reader());
+    // The next track is needed at the end of this one, less the overlap it was prepared for.
+    const seconds = own ? own.deck.aheadSeconds
+      : ((p.deck.endFrame ?? 0) - this.logicalFrame()) / this.context.sampleRate - COMMIT_BEFORE - Math.max(0, this.snapshot.audioEffects.settings.crossfadeSeconds);
+    return seconds > RETRY_MARGIN;
   }
 
   /** The system interrupted the context (a call, another app's audio) or suspended it in the
@@ -195,6 +227,7 @@ export class DecodeAudioRender {
    * again the schedule is brought up to date. An interruption is also answered as above. */
   private contextChanged = () => {
     if (this.disposed) return;
+    this.wake();
     if (this.context.state === 'running') {
       const s = this.service.getSnapshot();
       // A delayed resume cannot bypass the current user's pause or a newer buffering ticket.
@@ -266,7 +299,8 @@ export class DecodeAudioRender {
     }
     // A start or seek that is still reading the file is alive, however long the link makes it take.
     const alive = () => { if (!this.disposed && !prepared) this.service.engineProgress(this.service.getSnapshot().intentId); };
-    const range = new RangeReader({url: this.url(plan.url), key: plan.id, size: plan.bytes, cache: this.byteCache, onBytes: alive, ...(prepared && plan.prefetchBytes ? {limit: plan.prefetchBytes} : {})});
+    const feed: {current?: Feed} = {};
+    const range = new RangeReader({patient: () => this.canWait(() => feed.current!), url: this.url(plan.url), key: plan.id, size: plan.bytes, cache: this.byteCache, onBytes: alive, ...(prepared && plan.prefetchBytes ? {limit: plan.prefetchBytes} : {})});
     // A file with no index of its own (MP3, ADTS, Ogg) started part-way reads the server's seek
     // index (once) and the file from the nearest entry; nothing before it is read and nothing
     // is converted.
@@ -276,7 +310,7 @@ export class DecodeAudioRender {
     const index = indexUrl ? () => (indexRead ??= fetch(this.url(indexUrl), {signal: abort.signal, credentials: 'omit', cache: 'no-store', redirect: 'error'})
       .then(r => (r.ok ? r.json() : undefined)).then(parseSeekIndex, () => undefined)) : undefined;
     const open = (fromFrame: number): Promise<PcmSource | undefined> => TrackStream.open(plan, range, fromFrame, undefined, {index});
-    return {unlock: () => range.unlock(), close: () => { abort.abort(); range.close(); }, prefetchAll: () => range.prefetchAll(), open};
+    return feed.current = {unlock: () => range.unlock(), close: () => { abort.abort(); range.close(); }, prefetchAll: () => range.prefetchAll(), open};
   }
 
   private gainFor(plan: AudioRenderV2) { const settings = this.snapshot.audioEffects.settings; return audioGainLinear(plan, settings.normalization, 0, settings.neverBoost === true); }
@@ -310,6 +344,7 @@ export class DecodeAudioRender {
 
   apply(s: PlaybackSnapshot) {
     if (this.disposed || !this.renderWitness(s)()) return;
+    this.wake();
     // A reset's own processing notification is not a fresh start request. A changed control
     // state (pause/replacement) still enters independently and owns its own reset epoch.
     if (this.resetting && sameControl(s, this.resetting.control)) return;
@@ -468,7 +503,7 @@ export class DecodeAudioRender {
     // The whole next file may now be fetched; bring it into the cache before its edge.
     c.reader.unlock();
     if (!current()) return;
-    void c.reader.prefetchAll();
+    void c.reader.prefetchAll().catch(() => { /* Only ahead of need: the deck reads it again, and answers for it. */ });
     if (!current()) return;
     const sameAlbum = this.sameAlbum(s.itemId, committed.itemId);
     if (!current()) return;

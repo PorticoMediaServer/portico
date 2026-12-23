@@ -16,6 +16,7 @@
 import {captionStyle} from '../../kit/media/caption-style';
 import type {SubtitleTimeline} from './web-media-player.ts';
 import type {SubtitlePreferences} from '@core/preference-effects.ts';
+import {styleNonce} from '../../../../packages/reader-core/src/style-nonce.ts';
 
 export type SurfaceCue = Readonly<{startUs: string | number; endUs: string | number; text: string; italic?: boolean; top?: boolean}>;
 
@@ -79,8 +80,8 @@ export class SubtitleSurface implements SubtitleTimeline {
       this.host.setAttribute('data-portico-caption-style', key);
       this.host.setAttribute('data-portico-caption-position', preferences.position);
       this.style = this.host.ownerDocument.createElement('style');
-      const nonce = this.host.ownerDocument.querySelector<HTMLMetaElement>('meta[name="portico-style-nonce"]')?.content;
-      if (nonce && nonce !== '__PORTICO_STYLE_NONCE__') this.style.nonce = nonce;
+      const nonce = styleNonce(this.host.ownerDocument);
+      if (nonce) this.style.nonce = nonce;
       this.style.textContent = captionStyle(key, preferences);
       this.host.ownerDocument.head.append(this.style);
     } else {

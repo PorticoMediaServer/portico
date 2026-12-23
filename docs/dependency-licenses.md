@@ -342,5 +342,6 @@ Resolved from `apps/desktop/src-tauri/Cargo.lock`:
 | `tauri` | 2.12.5 | Apache-2.0 OR MIT |
 | `tauri-build` | 2.7.4 | Apache-2.0 OR MIT |
 | `tauri-plugin-opener` | 2.7.3 | Apache-2.0 OR MIT |
+| `tauri-plugin-single-instance` | 2.5.4 | Apache-2.0 OR MIT |
 | `ureq` | 3.5.2 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |

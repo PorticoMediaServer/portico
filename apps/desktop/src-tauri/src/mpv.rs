@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -151,6 +151,58 @@ struct Running {
     reader: BufReader<Pipe>,
     next: u64,
     folder: Option<std::path::PathBuf>,
+    open: Open,
+}
+
+/// What mpv has been asked to open and what its events have said about it since. `loadfile` only
+/// queues a file, so its success says nothing about whether the file could be opened: that comes
+/// later, as `start-file` and `end-file` events carrying the playlist entry they belong to.
+#[derive(Default)]
+struct Open {
+    /// The playlist entries of the current opening, in order (empty where mpv gives no ids).
+    entries: Vec<i64>,
+    /// Where each part of a title in several files starts within the title, in milliseconds.
+    offsets: Vec<f64>,
+    started: Option<i64>,
+    /// Why the entry mpv last gave up on could not be played.
+    failed: Option<(Option<i64>, String)>,
+}
+
+impl Open {
+    fn owns(&self, entry: Option<i64>) -> bool {
+        self.entries.is_empty() || entry.is_none_or(|id| self.entries.contains(&id))
+    }
+
+    fn note(&mut self, message: &Value) {
+        let entry = message.get("playlist_entry_id").and_then(Value::as_i64);
+        match message.get("event").and_then(Value::as_str) {
+            Some("start-file") => {
+                self.started = entry;
+                self.failed = None;
+            }
+            Some("end-file") if message.get("reason").and_then(Value::as_str) == Some("error") => {
+                let why = message.get("file_error").and_then(Value::as_str).unwrap_or("unknown error");
+                self.failed = Some((entry, why.to_owned()));
+            }
+            _ => {}
+        }
+    }
+
+    /// The previous file is still on its way out: mpv's properties describe that one, not ours.
+    fn waiting(&self) -> bool {
+        !self.entries.is_empty() && self.failure().is_none() && !self.started.is_some_and(|id| self.entries.contains(&id))
+    }
+
+    fn failure(&self) -> Option<&str> {
+        self.failed.as_ref().filter(|(entry, _)| self.owns(*entry)).map(|(_, why)| why.as_str())
+    }
+}
+
+/// How far short of its stated duration a file may stop and still have played out. Containers
+/// overstate their length by a little, so a small shortfall is the end of the title and not a
+/// connection that was cut.
+fn played_out(position_ms: f64, duration_ms: f64) -> bool {
+    duration_ms <= 0.0 || position_ms >= duration_ms - (duration_ms * 0.02).max(3000.0)
 }
 
 impl Drop for Running {
@@ -174,6 +226,20 @@ pub struct Mpv {
     opening: AtomicU64,
     wake: (Mutex<u64>, Condvar),
     final_reading: Mutex<Option<(u64, f64, bool)>>,
+    /// mpv stopped by failing rather than by being closed, and nobody has been told yet.
+    fell: AtomicBool,
+}
+
+/// Whether mpv ended by failing. Its window closing ends it cleanly.
+fn fell_over(child: &mut Child) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(250);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return !status.success(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => return false,
+        }
+    }
 }
 
 /// What the player screen needs to follow mpv.
@@ -181,13 +247,25 @@ pub struct Mpv {
 #[serde(rename_all = "camelCase")]
 pub struct Reading {
     /// `idle` (nothing loaded or the window was closed), `loading`, `playing`, `paused`,
-    /// `buffering` or `ended`.
+    /// `buffering`, `ended` or `error` (see `error`).
     pub state: &'static str,
+    /// The player failure this is, in the codes the page's own player uses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<&'static str>,
+    /// mpv's own words for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     pub position_ms: f64,
     pub duration_ms: f64,
     pub rate: f64,
     pub volume: f64,
     pub muted: bool,
+    pub fullscreen: bool,
+    /// The person closed mpv's window (`idle`), rather than mpv having nothing to show.
+    pub closed: bool,
+    /// Which opening this describes (`load_with_options` answers its own): once something else was
+    /// opened, the reading is about that and not about what the caller had open.
+    pub opening: u64,
 }
 
 /// Only the server's own http(s) media addresses go to mpv: never a file, a playlist protocol,
@@ -339,10 +417,10 @@ fn existing_external_subtitle(list: &Value, path_or_url: &str) -> Option<i64> {
     })
 }
 
-/// Batch all state property reads into a single pipelined IPC write/drain instead of 9 serial RTTs.
+/// Batch all state property reads into a single pipelined IPC write/drain instead of serial RTTs.
 /// Propagates IPC errors so callers can reap a hung or closed mpv child rather than reporting `loading`.
 fn read_state(running: &mut Running) -> Result<Reading, String> {
-    const PROPS: [&str; 9] = [
+    const PROPS: [&str; 11] = [
         "idle-active",
         "time-pos",
         "eof-reached",
@@ -352,32 +430,59 @@ fn read_state(running: &mut Running) -> Result<Reading, String> {
         "speed",
         "volume",
         "mute",
+        "playlist-pos",
+        "fullscreen",
     ];
     let commands: Vec<Value> = PROPS.iter().map(|name| json!(["get_property", name])).collect();
     let values = Mpv::request_batch(running, &commands, IPC_TIMEOUT)?;
     let flag = |idx: usize| values.get(idx).and_then(|v| v.as_ref()).and_then(Value::as_bool).unwrap_or(false);
     let number = |idx: usize| values.get(idx).and_then(|v| v.as_ref()).and_then(Value::as_f64);
-    let idle = flag(0);
     let position = number(1);
-    Ok(Reading {
-        state: if idle {
-            "idle"
-        } else if flag(2) {
-            "ended"
-        } else if position.is_none() {
-            "loading"
-        } else if flag(3) {
-            "buffering"
-        } else if flag(4) {
-            "paused"
+    let position_ms = position.unwrap_or(0.0) * 1000.0;
+    let duration_ms = number(5).unwrap_or(0.0) * 1000.0;
+    // A title in several files is one timeline to the person watching: each part starts where the
+    // one before it ended.
+    let part = number(9).filter(|place| *place >= 0.0).map_or(0, |place| place as usize);
+    let offset_ms = running.open.offsets.get(part).copied().unwrap_or(0.0);
+    let failure = running.open.failure().map(str::to_owned);
+    let (state, error, detail) = if running.open.waiting() {
+        ("loading", None, None)
+    } else if flag(0) {
+        match failure {
+            // Nothing in the file could be played: another route may still carry it.
+            Some(why) if why.contains("unrecognized") || why.contains("no audio or video") => ("error", Some("source_not_supported"), Some(why)),
+            Some(why) => ("error", Some("engine_error"), Some(why)),
+            None => ("idle", None, None),
+        }
+    } else if flag(2) {
+        // mpv holds the last frame it has (`--keep-open`) and says "end of file" both when the
+        // title is over and when the connection was cut, so the position decides which it was.
+        if position.is_none() || played_out(position_ms, duration_ms) {
+            ("ended", None, None)
         } else {
-            "playing"
-        },
-        position_ms: position.unwrap_or(0.0) * 1000.0,
-        duration_ms: number(5).unwrap_or(0.0) * 1000.0,
+            ("error", Some("network_error"), Some("the stream stopped before its end".to_owned()))
+        }
+    } else if position.is_none() {
+        ("loading", None, None)
+    } else if flag(3) {
+        ("buffering", None, None)
+    } else if flag(4) {
+        ("paused", None, None)
+    } else {
+        ("playing", None, None)
+    };
+    Ok(Reading {
+        state,
+        error,
+        detail,
+        position_ms: offset_ms + position_ms,
+        duration_ms: offset_ms + duration_ms,
         rate: number(6).unwrap_or(1.0),
         volume: number(7).unwrap_or(100.0),
         muted: flag(8),
+        fullscreen: flag(10),
+        closed: false,
+        opening: 0,
     })
 }
 
@@ -532,7 +637,7 @@ impl Mpv {
         let started = Instant::now();
         loop {
             if let Ok((writer, reader)) = connect(&address) {
-                return Ok(Running { child, writer, reader: BufReader::new(reader), next: 0, folder });
+                return Ok(Running { child, writer, reader: BufReader::new(reader), next: 0, folder, open: Open::default() });
             }
             if started.elapsed() > Duration::from_secs(10) || child.try_wait().ok().flatten().is_some() {
                 let _ = child.kill();
@@ -546,7 +651,7 @@ impl Mpv {
         }
     }
 
-    /// One command and its answer with bounded timeout. Unsolicited events mpv sends meanwhile are skipped.
+    /// One command and its answer with bounded timeout. Events mpv sends meanwhile are noted in `open`.
     fn request(running: &mut Running, command: Value) -> Result<Value, String> {
         Self::request_with_timeout(running, command, IPC_TIMEOUT)
     }
@@ -581,7 +686,10 @@ impl Mpv {
                 Err(_) => return Err("mpv_closed".into()),
             }
             let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
-            let Some(req_id) = value.get("request_id").and_then(Value::as_u64) else { continue };
+            let Some(req_id) = value.get("request_id").and_then(Value::as_u64) else {
+                running.open.note(&value);
+                continue;
+            };
             if req_id < base_id || req_id >= base_id + commands.len() as u64 {
                 continue;
             }
@@ -618,6 +726,7 @@ impl Mpv {
             }
             let Ok(value) = serde_json::from_str::<Value>(&answer) else { continue };
             if value.get("request_id").and_then(Value::as_u64) != Some(id) {
+                running.open.note(&value);
                 continue;
             }
             return match value.get("error").and_then(Value::as_str) {
@@ -630,7 +739,8 @@ impl Mpv {
     fn with<T>(&self, start: bool, extra: &[&str], run: impl FnOnce(&mut Running) -> Result<T, String>) -> Result<T, String> {
         let mut held = self.running.lock().map_err(|_| "mpv_unavailable")?;
         // The person may have closed mpv's window, which ends mpv: start a new one when asked to play.
-        if held.as_mut().is_some_and(|running| running.child.try_wait().ok().flatten().is_some()) {
+        if let Some(status) = held.as_mut().and_then(|running| running.child.try_wait().ok().flatten()) {
+            self.fell.store(!status.success(), Ordering::SeqCst);
             *held = None;
         }
         let running = match held.as_mut() {
@@ -644,6 +754,9 @@ impl Mpv {
         };
         let result = run(running);
         if result.as_ref().err().is_some_and(|error| error == "mpv_closed") {
+            if held.as_mut().is_some_and(|running| fell_over(&mut running.child)) {
+                self.fell.store(true, Ordering::SeqCst);
+            }
             *held = None;
         }
         result
@@ -660,10 +773,23 @@ impl Mpv {
         let _ = Self::request(running, json!(["set_property", "title", window_title]));
     }
 
+    /// Queues one file with options that belong to it alone. mpv's own `start` and `chapters-file`
+    /// settings would carry over to every later file. The arguments are named because their order
+    /// changed between mpv releases.
+    fn open_file(running: &mut Running, url: &str, flags: &str, start_ms: f64, chapters: &str) -> Result<(), String> {
+        let start = format!("{:.3}", if start_ms.is_finite() { start_ms.max(0.0) / 1000.0 } else { 0.0 });
+        let answer = Self::request(
+            running,
+            json!({"name": "loadfile", "url": url, "flags": flags, "options": {"start": start, "chapters-file": chapters}}),
+        )?;
+        running.open.entries.extend(answer.get("playlist_entry_id").and_then(Value::as_i64));
+        Ok(())
+    }
+
     /// Opens the presentation at `start_ms`, playing or paused, with optional title and fullscreen state.
     #[cfg(test)]
     pub fn load(&self, url: &str, start_ms: f64, autoplay: bool, extra: &[&str]) -> Result<(), String> {
-        self.load_with_options(url, start_ms, autoplay, None, None, extra)
+        self.load_with_options(url, start_ms, autoplay, None, None, extra).map(|_| ())
     }
 
     pub fn load_with_options(
@@ -674,22 +800,20 @@ impl Mpv {
         title: Option<&str>,
         fullscreen: Option<bool>,
         extra: &[&str],
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         let url = media_url(url)?;
-        let start_secs = if start_ms.is_finite() { start_ms.max(0.0) / 1000.0 } else { 0.0 };
-        self.opened();
+        let opening = self.opened();
         self.with(true, extra, |running| {
-            // `start`, `pause`, `chapters-file`, title and optional fullscreen are set before `loadfile`.
-            Self::request(running, json!(["set_property", "start", format!("{start_secs:.3}")]))?;
+            // `pause`, title and optional fullscreen are set before `loadfile`.
             Self::request(running, json!(["set_property", "pause", !autoplay]))?;
-            let _ = Self::request(running, json!(["set_property", "chapters-file", ""]));
             Self::apply_title(running, title);
             if let Some(fs) = fullscreen {
                 let _ = Self::request(running, json!(["set_property", "fullscreen", fs]));
             }
-            Self::request(running, json!(["loadfile", url, "replace"]))?;
-            Ok(())
-        })
+            running.open = Open::default();
+            Self::open_file(running, url, "replace", start_ms, "")
+        })?;
+        Ok(opening)
     }
 
     /// Opens a downloaded title's own files (the download store gives the paths; never the page),
@@ -697,6 +821,8 @@ impl Mpv {
     /// Answers which opening this is ([`Mpv::opening`] moves on when anything else is opened).
     /// `subtitles` are the download's own subtitle files with their languages, offered (not
     /// chosen) beside the file's own once it is open; they belong to that file alone.
+    /// `offsets` says where each part starts within the title (empty when unknown), so that
+    /// `start_ms` and every reading are places in the title and not in one of its files.
     #[cfg(test)]
     pub fn load_files(
         &self,
@@ -705,13 +831,14 @@ impl Mpv {
         start_ms: f64,
         extra: &[&str],
     ) -> Result<u64, String> {
-        self.load_files_with_title(files, subtitles, start_ms, None, None, extra)
+        self.load_files_with_title(files, subtitles, &[], start_ms, None, None, extra)
     }
 
     pub fn load_files_with_title(
         &self,
         files: &[std::path::PathBuf],
         subtitles: &[(std::path::PathBuf, String)],
+        offsets: &[f64],
         start_ms: f64,
         title: Option<&str>,
         chapters_file: Option<&std::path::Path>,
@@ -728,18 +855,23 @@ impl Mpv {
             Some(path) => path.to_str().ok_or("invalid_source")?,
             None => "",
         };
-        let start_secs = if start_ms.is_finite() { start_ms.max(0.0) / 1000.0 } else { 0.0 };
+        let offsets = if offsets.len() == files.len() { offsets } else { &[] };
+        // The part the place falls in; a place in a title whose parts are unknown is in its first.
+        let part = offsets.iter().rposition(|offset| *offset <= start_ms).unwrap_or(0);
+        let within_ms = start_ms - offsets.get(part).copied().unwrap_or(0.0);
         let opening = self.opened();
         self.with(true, extra, |running| {
-            Self::request(running, json!(["set_property", "start", format!("{start_secs:.3}")]))?;
             Self::request(running, json!(["set_property", "pause", false]))?;
-            let _ = Self::request(running, json!(["set_property", "chapters-file", chapters_str]));
             Self::apply_title(running, title);
-            Self::request(running, json!(["loadfile", first_str, "replace"]))?;
-            for part in &rest_strs {
-                Self::request(running, json!(["loadfile", part, "append"]))?;
+            // Every part is queued before one is chosen, so resuming in a later part never shows
+            // the opening of the first.
+            Self::request(running, json!(["stop"]))?;
+            running.open = Open { offsets: offsets.to_vec(), ..Open::default() };
+            for (place, file) in std::iter::once(first_str).chain(rest_strs.iter().copied()).enumerate() {
+                Self::open_file(running, file, "append", if place == part { within_ms } else { 0.0 }, if place == 0 { chapters_str } else { "" })?;
             }
-            if !subtitle_strs.is_empty() {
+            Self::request(running, json!(["set_property", "playlist-pos", part]))?;
+            if part == 0 && !subtitle_strs.is_empty() {
                 // A subtitle is added to the file that is open, so wait for it (a local file: moments).
                 let started = Instant::now();
                 loop {
@@ -773,6 +905,7 @@ impl Mpv {
         if let Ok(mut final_reading) = self.final_reading.lock() {
             *final_reading = None;
         }
+        self.fell.store(false, Ordering::SeqCst);
         self.notify_followers();
         next
     }
@@ -804,7 +937,8 @@ impl Mpv {
                 return last;
             }
             let reading = self.observe();
-            if reading.state == "idle" || self.opening.load(Ordering::SeqCst) != opening {
+            // An error with no place (the file could not be opened) has nothing to keep either.
+            if reading.state == "idle" || reading.error.is_some_and(|code| code != "network_error") || self.opening.load(Ordering::SeqCst) != opening {
                 return last;
             }
             if reading.state != "loading" {
@@ -854,8 +988,9 @@ impl Mpv {
             _ => return Err("invalid_command".into()),
         };
         match self.with(false, &[], |running| Self::request(running, command).map(|_| ())) {
-            // Pausing or stopping a closed window is already done.
-            Err(error) if error == "mpv_closed" && matches!(action, "pause" | "stop") => Ok(()),
+            // A closed window is the person's own doing. Only `play` asks for it back; everything
+            // else is either done already or applied again when the title is next opened.
+            Err(error) if error == "mpv_closed" && action != "play" => Ok(()),
             other => other,
         }
     }
@@ -911,8 +1046,15 @@ impl Mpv {
     }
 
     pub fn observe(&self) -> Reading {
-        self.with(false, &[], read_state)
-            .unwrap_or(Reading { state: "idle", rate: 1.0, volume: 100.0, ..Reading::default() })
+        let mut reading = self.with(false, &[], read_state).unwrap_or_else(|_| {
+            let none = Reading { state: "idle", rate: 1.0, volume: 100.0, closed: true, ..Reading::default() };
+            if self.fell.swap(false, Ordering::SeqCst) {
+                return Reading { state: "error", error: Some("engine_error"), detail: Some("mpv stopped".into()), ..none };
+            }
+            none
+        });
+        reading.opening = self.opening.load(Ordering::SeqCst);
+        reading
     }
 
     /// Ends mpv cleanly with the app: captures any final offline position, requests quit with a
@@ -925,6 +1067,7 @@ impl Mpv {
             if let Ok(reading) = read_state(&mut running)
                 && reading.state != "idle"
                 && reading.state != "loading"
+                && reading.error.is_none_or(|code| code == "network_error")
                 && let Ok(mut final_reading) = self.final_reading.lock()
             {
                 *final_reading = Some((opening, reading.position_ms, reading.state == "ended"));
@@ -1042,7 +1185,7 @@ mod tests {
         let pid = child.id();
         let (writer, reader) = connect(&sock).unwrap();
         let _peer = listener.accept().unwrap();
-        let mut running = Running { child, writer, reader: BufReader::new(reader), next: 0, folder: Some(dir.clone()) };
+        let mut running = Running { child, writer, reader: BufReader::new(reader), next: 0, folder: Some(dir.clone()), open: Open::default() };
         let started = Instant::now();
         let err = Mpv::request_with_timeout(&mut running, json!(["get_property", "pause"]), Duration::from_millis(150));
         assert_eq!(err, Err("mpv_closed".into()));
@@ -1184,7 +1327,7 @@ mod tests {
         let mpv = Mpv::default();
         let bad_path = std::path::PathBuf::from(OsStr::from_bytes(b"/tmp/portico-\xff.mkv"));
         assert_eq!(
-            mpv.load_files_with_title(&[bad_path], &[], 0.0, None, None, &[]),
+            mpv.load_files_with_title(&[bad_path], &[], &[], 0.0, None, None, &[]),
             Err("invalid_source".into())
         );
     }
@@ -1207,6 +1350,7 @@ mod tests {
             reader: BufReader::new(reader),
             next: 0,
             folder: Some(dir.clone()),
+            open: Open::default(),
         });
         // Drop the peer so read immediately sees EOF (hung/broken IPC).
         drop(_peer);
@@ -1217,25 +1361,21 @@ mod tests {
         assert_ne!(unsafe { libc::kill(pid as libc::pid_t, 0) }, 0, "hung child reaped on observe error");
     }
 
+    /// An mpv that answers every command as `answer` says and keeps what it was asked.
     #[cfg(unix)]
-    #[test]
-    fn chapters_file_is_managed_via_ipc_and_cleared_for_subsequent_stream() {
-        use std::os::unix::net::UnixListener;
+    fn scripted(answer: impl Fn(&Value) -> String + Send + 'static) -> (Mpv, std::sync::Arc<Mutex<Vec<Value>>>, std::thread::JoinHandle<()>) {
         let (sock, folder) = ipc_address().unwrap();
-        let dir = folder.unwrap();
-        let listener = UnixListener::bind(&sock).unwrap();
-        let recorded = std::sync::Arc::new(Mutex::new(Vec::<Value>::new()));
-        let rec_srv = recorded.clone();
-        let srv = std::thread::spawn(move || {
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let asked = std::sync::Arc::new(Mutex::new(Vec::<Value>::new()));
+        let kept = asked.clone();
+        let peer = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                if let Ok(req) = serde_json::from_str::<Value>(&line) {
-                    let id = req["request_id"].as_u64().unwrap_or(0);
-                    rec_srv.lock().unwrap().push(req["command"].clone());
-                    let resp = json!({"request_id": id, "error": "success", "data": null}).to_string() + "\n";
-                    let _ = stream.write_all(resp.as_bytes());
+                if let Ok(request) = serde_json::from_str::<Value>(&line) {
+                    kept.lock().unwrap().push(request["command"].clone());
+                    let _ = stream.write_all(answer(&request).as_bytes());
                 }
                 line.clear();
             }
@@ -1243,28 +1383,131 @@ mod tests {
         let child = Command::new("sleep").arg("30").spawn().unwrap();
         let (writer, reader) = connect(&sock).unwrap();
         let mpv = Mpv::default();
-        *mpv.running.lock().unwrap() = Some(Running {
-            child,
-            writer,
-            reader: BufReader::new(reader),
-            next: 0,
-            folder: Some(dir),
-        });
+        *mpv.running.lock().unwrap() = Some(Running { child, writer, reader: BufReader::new(reader), next: 0, folder, open: Open::default() });
+        (mpv, asked, peer)
+    }
+
+    #[cfg(unix)]
+    fn done(request: &Value, data: Value) -> String {
+        json!({"request_id": request["request_id"], "error": "success", "data": data}).to_string() + "\n"
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_start_and_chapters_belong_to_the_part_they_were_given_for() {
+        let (mpv, asked, peer) = scripted(|request| done(request, Value::Null));
         let chapters = std::path::Path::new("/tmp/test-chapters.ffmeta");
-        mpv.load_files_with_title(&[std::path::PathBuf::from("/tmp/1.mkv")], &[], 0.0, Some("Film"), Some(chapters), &[])
-            .unwrap();
-        mpv.load_with_options("https://server.example/v1/media/g/file/1", 0.0, true, Some("Stream"), None, &[])
-            .unwrap();
+        let parts = ["/tmp/1.mkv", "/tmp/2.mkv", "/tmp/3.mkv"].map(std::path::PathBuf::from);
+        // 100 seconds into a title whose second part starts at 60 seconds: 40 seconds into part two.
+        mpv.load_files_with_title(&parts, &[], &[0.0, 60_000.0, 180_000.0], 100_000.0, Some("Film"), Some(chapters), &[]).unwrap();
+        mpv.load_with_options("https://server.example/v1/media/g/file/1", 5000.0, true, Some("Stream"), None, &[]).unwrap();
         mpv.quit();
-        let _ = srv.join();
-        let cmds = recorded.lock().unwrap();
-        let chapter_sets: Vec<&Value> = cmds
+        let _ = peer.join();
+        let asked = asked.lock().unwrap();
+        let opened: Vec<_> = asked
             .iter()
-            .filter(|c| c.get(0) == Some(&json!("set_property")) && c.get(1) == Some(&json!("chapters-file")))
+            .filter(|command| command["name"] == "loadfile")
+            .map(|command| (command["flags"].as_str().unwrap(), command["options"]["start"].as_str().unwrap(), command["options"]["chapters-file"].as_str().unwrap()))
             .collect();
-        assert_eq!(chapter_sets.len(), 2);
-        assert_eq!(chapter_sets[0], &json!(["set_property", "chapters-file", "/tmp/test-chapters.ffmeta"]));
-        assert_eq!(chapter_sets[1], &json!(["set_property", "chapters-file", ""]));
+        assert_eq!(
+            opened,
+            [("append", "0.000", "/tmp/test-chapters.ffmeta"), ("append", "40.000", ""), ("append", "0.000", ""), ("replace", "5.000", "")]
+        );
+        assert!(asked.contains(&json!(["set_property", "playlist-pos", 1])));
+        assert!(!asked.iter().any(|command| command[1] == "start" || command[1] == "chapters-file"), "nothing is left set for the next file");
+    }
+
+    /// Answers a state read with these property values, after sending `events`.
+    #[cfg(unix)]
+    fn reading_of(entries: &[i64], offsets: &[f64], events: &'static [&'static str], properties: &'static [(&'static str, &'static str)]) -> Reading {
+        let sent = AtomicU64::new(0);
+        let (mpv, _, peer) = scripted(move |request| {
+            let mut out = String::new();
+            if sent.fetch_add(1, Ordering::Relaxed) == 0 {
+                events.iter().for_each(|event| out.extend([*event, "\n"]));
+            }
+            let name = request["command"][1].as_str().unwrap_or("");
+            match properties.iter().find(|(property, _)| *property == name) {
+                Some((_, value)) => out + &done(request, serde_json::from_str(value).unwrap()),
+                None => out + &json!({"request_id": request["request_id"], "error": "property unavailable"}).to_string() + "\n",
+            }
+        });
+        mpv.running.lock().unwrap().as_mut().unwrap().open = Open { entries: entries.to_vec(), offsets: offsets.to_vec(), ..Open::default() };
+        let reading = mpv.observe();
+        mpv.quit();
+        let _ = peer.join();
+        reading
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_opened_is_a_failure_and_not_a_closed_window() {
+        const START: &str = r#"{"event":"start-file","playlist_entry_id":7}"#;
+        let idle = &[("idle-active", "true")];
+        let refused = reading_of(&[7], &[], &[START, r#"{"event":"end-file","reason":"error","playlist_entry_id":7,"file_error":"loading failed"}"#], idle);
+        assert_eq!((refused.state, refused.error, refused.detail.as_deref()), ("error", Some("engine_error"), Some("loading failed")));
+        let unknown = reading_of(&[7], &[], &[START, r#"{"event":"end-file","reason":"error","playlist_entry_id":7,"file_error":"unrecognized file format"}"#], idle);
+        assert_eq!(unknown.error, Some("source_not_supported"));
+        // The file before this one failing, or being replaced, says nothing about this one.
+        let other = reading_of(&[7], &[], &[r#"{"event":"end-file","reason":"error","playlist_entry_id":6,"file_error":"loading failed"}"#, START], idle);
+        assert_eq!((other.state, other.error), ("idle", None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_before_is_never_read_as_the_one_just_opened() {
+        let ended = &[("idle-active", "false"), ("eof-reached", "true"), ("time-pos", "100"), ("duration", "100")];
+        assert_eq!(reading_of(&[7], &[], &[r#"{"event":"start-file","playlist_entry_id":6}"#], ended).state, "loading");
+        assert_eq!(reading_of(&[7], &[], &[r#"{"event":"start-file","playlist_entry_id":7}"#], ended).state, "ended");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stream_that_stops_far_from_its_end_was_cut_off() {
+        let cut = reading_of(&[], &[], &[], &[("eof-reached", "true"), ("time-pos", "1800"), ("duration", "7200")]);
+        assert_eq!((cut.state, cut.error, cut.position_ms), ("error", Some("network_error"), 1_800_000.0));
+        // Containers overstate their length a little, and some state none.
+        assert_eq!(reading_of(&[], &[], &[], &[("eof-reached", "true"), ("time-pos", "7100"), ("duration", "7200")]).state, "ended");
+        assert_eq!(reading_of(&[], &[], &[], &[("eof-reached", "true"), ("time-pos", "1800")]).state, "ended");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_place_in_a_later_part_is_read_as_a_place_in_the_title() {
+        let reading = reading_of(&[], &[0.0, 60_000.0], &[], &[("playlist-pos", "1"), ("time-pos", "40"), ("duration", "120")]);
+        assert_eq!((reading.state, reading.position_ms, reading.duration_ms), ("playing", 100_000.0, 180_000.0));
+    }
+
+    #[test]
+    fn only_play_reports_a_window_the_person_closed() {
+        let mpv = Mpv::default();
+        for (action, value) in [("pause", 0.0), ("stop", 0.0), ("seek", 1000.0), ("rate", 1.5), ("volume", 50.0), ("mute", 1.0), ("fullscreen", 1.0)] {
+            assert_eq!(mpv.command(action, value), Ok(()), "{action}");
+        }
+        assert_eq!(mpv.command("play", 0.0), Err("mpv_closed".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_window_is_told_apart_from_mpv_falling_over() {
+        for (exit, state) in [("exit 0", "idle"), ("exit 3", "error"), ("kill -SEGV $$", "error")] {
+            let (ours, _theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            let mpv = Mpv::default();
+            let mut child = Command::new("sh").args(["-c", exit]).spawn().unwrap();
+            let _ = child.wait();
+            *mpv.running.lock().unwrap() = Some(Running {
+                child,
+                writer: ours.try_clone().unwrap(),
+                reader: BufReader::new(ours),
+                next: 0,
+                folder: None,
+                open: Open::default(),
+            });
+            let first = mpv.observe();
+            assert_eq!((first.state, first.closed), (state, true), "{exit}");
+            assert_eq!(first.error, (state == "error").then_some("engine_error"), "{exit}");
+            assert_eq!(mpv.observe().state, "idle", "told once: {exit}");
+        }
     }
 
     #[cfg(unix)]
@@ -1298,6 +1541,7 @@ mod tests {
             reader: BufReader::new(reader),
             next: 0,
             folder: Some(dir.clone()),
+            open: Open::default(),
         });
 
         // A non-matching opening must leave the active mpv process untouched.
@@ -1397,6 +1641,63 @@ mod tests {
         assert!(external(&mpv).is_empty(), "a streamed title gets none of the download's subtitles");
         mpv.quit();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A real mpv says what went wrong: an address that has nothing, and a connection cut a third
+    /// of the way in. Runs where mpv is given (CI), as `PORTICO_TEST_MEDIA_URL`.
+    #[test]
+    fn mpv_tells_a_missing_file_and_a_cut_connection_from_the_end() {
+        let Some(url) = std::env::var("PORTICO_TEST_MEDIA_URL").ok() else { return };
+        let mpv = Mpv::default();
+        let quiet = ["--vo=null", "--ao=null", "--no-fullscreen"];
+        let failed = |mpv: &Mpv| {
+            let started = Instant::now();
+            loop {
+                let reading = mpv.observe();
+                if reading.state == "error" {
+                    return reading;
+                }
+                assert!(started.elapsed() < Duration::from_secs(40), "no failure, last {reading:?}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        mpv.load(&url.replace("test.wav", "missing.wav"), 0.0, true, &quiet).unwrap();
+        assert_eq!(failed(&mpv).error, Some("engine_error"));
+
+        // Ten seconds of sound are promised and three are sent.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/cut.wav", listener.local_addr().unwrap());
+        let (rate, promised) = (8000u32, 160_000u32);
+        let mut wav = Vec::new();
+        for part in [
+            &b"RIFF"[..],
+            &(36 + promised).to_le_bytes(),
+            b"WAVEfmt ",
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &rate.to_le_bytes(),
+            &(rate * 2).to_le_bytes(),
+            &2u16.to_le_bytes(),
+            &16u16.to_le_bytes(),
+            b"data",
+            &promised.to_le_bytes(),
+        ] {
+            wav.extend_from_slice(part);
+        }
+        wav.resize(wav.len() + 48_000, 0);
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\n\r\n", 44 + promised);
+            let _ = stream.write_all(&wav);
+        });
+        mpv.load(&address, 0.0, true, &quiet).unwrap();
+        let cut = failed(&mpv);
+        assert_eq!(cut.error, Some("network_error"));
+        assert!((1000.0..5000.0).contains(&cut.position_ms), "where it stopped: {cut:?}");
+        mpv.quit();
     }
 
     /// Plays a real file through a real mpv over the IPC, with no window or sound. Runs where a

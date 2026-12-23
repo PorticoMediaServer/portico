@@ -5,13 +5,13 @@ import {StateLayout} from '../kit/states';
 import type {LaunchUnreachable} from './bootstrap';
 import {retryProgress, retrySeconds} from './connection-retry';
 import {useShellWidth} from './viewport';
-import {useOfflineDownloads, type OfflineDownloadRow, type OfflineDownloadsPort} from './offline-downloads';
+import {useOfflineDownloads, type LocalAudioControlsPort, type LocalAudioState, type OfflineDownloadRow, type OfflineDownloadsPort} from './offline-downloads';
+import {LocalAudioControls} from './LocalAudioControls';
 import wordmark from './wordmark.svg';
 import bootStyles from './boot.module.css';
 import styles from './states.module.css';
 
 const t = defaultI18n.t;
-const AUDIO_SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 const OFFLINE_READING_PREFERENCES: import('@portico/client-core').ReadingPreferences = Object.freeze({
   theme: 'dark',
   font: 'publisher',
@@ -39,18 +39,6 @@ type ExtendedRow = OfflineDownloadRow & Readonly<{
   mediaKind?: 'video' | 'audio' | 'book';
 }>;
 
-type ExtendedPlayback = Readonly<{
-  phase: 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
-  itemId?: string;
-  title?: string;
-  artist?: string;
-  positionSeconds?: number;
-  durationSeconds?: number;
-  playbackRate?: number;
-  partIndex?: number;
-  partCount?: number;
-}>;
-
 type OfflineBookHandle = Readonly<{
   id: string;
   itemId: string;
@@ -65,28 +53,11 @@ type OfflineBookHandle = Readonly<{
 
 type ExtendedOfflinePort = OfflineDownloadsPort & Readonly<{
   snapshot: () => Readonly<{phase: 'loading' | 'ready' | 'unavailable'; items: readonly ExtendedRow[]}>;
-  playback?: () => ExtendedPlayback;
+  playback?: () => LocalAudioState;
   getArtwork?: (id: string) => Promise<Blob | null>;
   openBook?: (id: string) => Promise<OfflineBookHandle>;
-  controls?: Readonly<{
-    pause: () => void;
-    resume: () => Promise<void>;
-    seek: (seconds: number) => void;
-    setRate: (rate: number) => void;
-    stop: () => void;
-    previousPart: () => Promise<void>;
-    nextPart: () => Promise<void>;
-  }>;
+  controls?: LocalAudioControlsPort;
 }>;
-
-function formatTime(seconds: number | undefined): string {
-  const safe = typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
-  const hrs = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
-}
 
 type OfflineGroup = Readonly<{key: string; title: string; items: readonly ExtendedRow[]}>;
 
@@ -291,8 +262,13 @@ function OfflineBookReader({handle, onClose}: {handle: OfflineBookHandle; onClos
  * page waits on the bootstrap's own retries, so the countdown is the real one
  * and Try again now asks immediately. Identity, access and version failures
  * never reach this page; they keep the ordinary error path. */
-export function LaunchUnreachableScreen({facts, onRetry, onSwitchServer, now: fixedNow}: {
+export function LaunchUnreachableScreen({facts, connected, onContinue, onOfflineUse, onRetry, onSwitchServer, now: fixedNow}: {
   facts: LaunchUnreachable;
+  /** The server answers again, and this page stays only for what is playing or open on it. */
+  connected?: boolean;
+  onContinue?: () => void;
+  /** Told when a download starts or stops playing here, or a book is opened or closed. */
+  onOfflineUse?: (using: boolean) => void;
   onRetry: () => void;
   onSwitchServer: () => void;
   /** Test seam only; the app always reads the real clock. */
@@ -301,7 +277,7 @@ export function LaunchUnreachableScreen({facts, onRetry, onSwitchServer, now: fi
   const width = useShellWidth(), [tick, setTick] = useState(() => Date.now());
   const offlinePort = useOfflineDownloads() as ExtendedOfflinePort | undefined;
   const [offline, setOffline] = useState(() => offlinePort?.snapshot());
-  const [playing, setPlaying] = useState<ExtendedPlayback | undefined>(() => offlinePort?.playback?.());
+  const [playing, setPlaying] = useState<LocalAudioState | undefined>(() => offlinePort?.playback?.());
   const [openBook, setOpenBook] = useState<OfflineBookHandle | undefined>();
   // One stable callback: an inline ref would release and retire the host on every render.
   const attachSurface = offlinePort?.attachSurface;
@@ -331,6 +307,10 @@ export function LaunchUnreachableScreen({facts, onRetry, onSwitchServer, now: fi
     void offlinePort?.play?.(row.id).catch(() => {});
   };
   const activeAudio = playing && playing.phase !== 'idle';
+  const using = !!openBook || playing?.phase === 'loading' || playing?.phase === 'playing' || playing?.phase === 'paused';
+  useEffect(() => { onOfflineUse?.(using); }, [using, onOfflineUse]);
+  // The page is going away: it can no longer keep anything open.
+  useEffect(() => () => onOfflineUse?.(false), [onOfflineUse]);
   const controls = offlinePort?.controls;
   return <>
     {openBook && <OfflineBookReader handle={openBook} onClose={() => setOpenBook(undefined)} />}
@@ -356,52 +336,22 @@ export function LaunchUnreachableScreen({facts, onRetry, onSwitchServer, now: fi
       </div>)}
       <button type="button" onClick={() => { void offlinePort?.openFolder().catch(() => {}); }}>{t('next.saved.folder')}</button>
     </section>}
-    {activeAudio && controls && <section data-offline-audio-controls aria-label={t('next.dock.nowPlaying')}>
-      <div>
-        <b>{playing.title ?? t('next.dock.nowPlaying')}</b>
-        {playing.artist ? <span>{playing.artist}</span> : null}
-        {(playing.partCount ?? 1) > 1 ? <span>{`${(playing.partIndex ?? 0) + 1} / ${playing.partCount}`}</span> : null}
-      </div>
-      <div>
-        <span>{formatTime(playing.positionSeconds)}</span>
-        <input
-          type="range"
-          min={0}
-          max={Math.max(1, Math.floor(playing.durationSeconds ?? 0))}
-          value={Math.floor(playing.positionSeconds ?? 0)}
-          aria-label={t('player.position')}
-          onChange={e => controls.seek(Number(e.currentTarget.value))}
-        />
-        <span>{formatTime(playing.durationSeconds)}</span>
-      </div>
-      <div>
-        {(playing.partCount ?? 1) > 1 && <button type="button" disabled={(playing.partIndex ?? 0) <= 0} onClick={() => { void controls.previousPart().catch(() => {}); }}>{t('player.previous')}</button>}
-        <button type="button" onClick={() => controls.seek(Math.max(0, (playing.positionSeconds ?? 0) - 10))}>-10s</button>
-        <button type="button" onClick={() => {
-          if (playing.phase === 'playing') controls.pause();
-          else void controls.resume().catch(() => {});
-        }}>{playing.phase === 'playing' ? t('action.pause') : t('action.play')}</button>
-        <button type="button" onClick={() => controls.seek((playing.positionSeconds ?? 0) + 10)}>+10s</button>
-        {(playing.partCount ?? 1) > 1 && <button type="button" disabled={(playing.partIndex ?? 0) + 1 >= (playing.partCount ?? 1)} onClick={() => { void controls.nextPart().catch(() => {}); }}>{t('player.next')}</button>}
-        <label>
-          <span>{t('player.opt.speed')}</span>
-          <select aria-label={t('player.opt.speed')} value={String(playing.playbackRate ?? 1)} onChange={e => controls.setRate(Number(e.currentTarget.value))}>
-            {AUDIO_SPEEDS.map(rate => <option key={rate} value={String(rate)}>{`${rate}×`}</option>)}
-          </select>
-        </label>
-        <button type="button" onClick={() => controls.stop()}>{t('web.downloads.stop')}</button>
-      </div>
-    </section>}
+    {activeAudio && controls && <LocalAudioControls state={playing} controls={controls} />}
     {offlinePort?.attachSurface && <div className={styles.offlinePlayer} data-offline-playback data-offline-playing={playing?.phase === 'playing' || undefined} data-media-surface data-native-video-active="true">
       <video ref={surfaceRef} playsInline preload="none" aria-label={t('next.dock.nowPlaying')} />
     </div>}
-    <StateLayout className={styles.page} backdrop={{kind: 'colour', shape: width < 600 ? 'top' : 'side'}} tone="warning" icon="i-srvoff"
+    {connected ? <StateLayout className={styles.page} backdrop={{kind: 'colour', shape: width < 600 ? 'top' : 'side'}} tone="healthy" icon="i-check"
+      chrome={<img className={bootStyles.stateBrand} src={wordmark} alt={t('next.platform.appName')} decoding="async"/>}
+      contentStyle={{top: width >= 1024 ? 500 : 250}}
+      title={t('web.claim.connectedTitle')}
+      primary={{id: 'continue', label: t('next.states.goHome'), icon: 'i-home', onPress: () => onContinue?.()}} />
+    : <StateLayout className={styles.page} backdrop={{kind: 'colour', shape: width < 600 ? 'top' : 'side'}} tone="warning" icon="i-srvoff"
       chrome={<img className={bootStyles.stateBrand} src={wordmark} alt={t('next.platform.appName')} decoding="async"/>}
       contentStyle={{top: width >= 1024 ? 500 : 250}}
       title={computerOffline ? t('next.boot.offline') : facts.serverName ? t('next.states.cantReach', {server: facts.serverName}) : t('next.states.cantReachServer')}
       retry={facts.retrying ? {progress: null, label: t('next.states.retrying')} : {progress: retryProgress(facts.startedAt, facts.nextRetryAt, now), label: t('next.states.retryIn', {seconds: retrySeconds(facts.nextRetryAt, now)})}}
       primary={{id: 'retry', label: t('next.states.tryNow'), icon: 'i-retry', onPress: onRetry, loading: facts.retrying}}
       secondary={width >= 600 ? {id: 'switch', label: t('next.states.switchServer'), icon: 'i-server', onPress: onSwitchServer} : undefined}
-      links={width < 600 ? [{id: 'switch', label: t('next.states.switchServer'), onPress: onSwitchServer}] : undefined} />
+      links={width < 600 ? [{id: 'switch', label: t('next.states.switchServer'), onPress: onSwitchServer}] : undefined} />}
   </>;
 }

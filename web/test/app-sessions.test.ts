@@ -2,7 +2,7 @@ import {appLog} from '@core/app-log.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AppSessionStore,type AppSessionRecord,type AppServerSession} from '@core/app-sessions.ts';
-import {BrowserAppSessionActions} from '../src/platform/app-sessions.ts';
+import {BrowserAppSessionActions,registerSignOutDownloadsCleanup} from '../src/platform/app-sessions.ts';
 import {createAppViewerStorage} from '../src/platform/viewer-selection-storage.ts';
 const scope={origin:'https://accounts.test',accountId:'central-account'};
 function entry(id:string,portico=false):AppServerSession{return {signIn:portico?'portico':'local',connection:{version:'1',selectionId:id.padEnd(32,'_'),logicalOrigin:'https://'+id+'.test',pin:{serverId:id,publicKey:'p',fingerprint:'f'},routes:{paired:['https://'+id+'.test']},...(portico?{hosted:{...scope,key:{keyId:'key',publicKey:'k'.repeat(43)}}}:{}),session:{sessionFamilyId:'family-'+id,tokenGeneration:'1',accessToken:'credential-'+id,expiresAt:'2099-01-01T00:00:00Z',authorizationHorizon:'2099-02-01T00:00:00Z',viewer:{serverId:id,accountId:'membership-'+id,profileId:'profile-'+id,authority:'local',role:'member'}}}};}
@@ -74,4 +74,14 @@ test('Forget with a stale family cannot remove a current replacement or switch a
  assert.equal(await f.actions.forgetServer(old),false);
  assert.equal((await f.store.read()).servers.length,3);
  assert.equal((await f.viewer.read())?.session.viewer.serverId,'local');assert.equal(f.revoked.length,0);f.actions.dispose();
+});
+
+test('Forget keeps what was downloaded from the server unless the person asks for it to go too',async()=>{
+ const asked:unknown[]=[];const remove=registerSignOutDownloadsCleanup(async request=>{asked.push(request);});
+ try{
+  const f=setup();const first=(await f.store.read()).servers.find(row=>row.connection.pin.serverId==='first')!.connection.session,second=(await f.store.read()).servers.find(row=>row.connection.pin.serverId==='second')!.connection.session;
+  assert.equal(await f.actions.forgetServer(first),true);assert.deepEqual(asked,[]);
+  assert.equal(await f.actions.forgetServer(second,undefined,{removeDownloads:true}),true);assert.deepEqual(asked,[{serverId:'second',removeDownloads:true}]);
+  f.actions.dispose();
+ }finally{remove();}
 });

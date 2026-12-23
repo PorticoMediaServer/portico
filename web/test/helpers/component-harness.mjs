@@ -25,10 +25,22 @@ async function withCore(code, given) {
 const inert = new Proxy(function () {}, {get: (_, key) => (key === 'then' ? undefined : inert), apply: () => undefined});
 const inertWhereUnstubbed = modules => new Proxy(modules, {get: (target, key) => (key in target ? target[key] : inert)});
 
+// The hooks every playing screen shares. Inert, a screen under test would draw no playback at all, so a test that does
+// not stub them gets the real ones on the test's own react.
+const sharedHooks = {'platform/playback/use-playback': new URL('../../src/platform/playback/use-playback.ts', import.meta.url), 'use-audio-scrub': new URL('../../src/screens/watch/use-audio-scrub.ts', import.meta.url)};
+async function withSharedHooks(code, modules) {
+  if (!modules.react) return modules;
+  for (const match of code.matchAll(/from\s+["'][./]*\/((?:[^"']*\/)?)(platform\/playback\/use-playback|use-audio-scrub)["'];/g)) {
+    const source = match[0].replace(/^from\s+["']|["'];$/g, '');
+    modules[source] ??= await componentModule(sharedHooks[match[2]], {react: modules.react});
+  }
+  return modules;
+}
+
 export async function componentModule(file, given) {
   const transformed = transformSync(file.pathname, await readFile(file, 'utf8'), {jsx: {runtime: 'classic'}});
   if (transformed.errors.length) throw new Error(JSON.stringify(transformed.errors));
-  const modules = await withCore(transformed.code, given);
+  const modules = await withSharedHooks(transformed.code, await withCore(transformed.code, given));
   const exported = [];
   // `export {a, b as c} from 'x'`: the names come from the module and are exported under their own.
   const reexported = transformed.code.replace(/export\s*\{([^}]*)\}\s*from\s*["']([^"']+)["'];/g, (_, names, source) => {

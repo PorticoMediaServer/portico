@@ -93,11 +93,13 @@ function burnUndrawable(host: SubtitleRuntimeHost, stack: Stack, plan: SubtitleP
   const id = plan.selected?.id, offsetMs = Number(plan.offsetUs) / 1000;
   if (!id || isUndrawable(host, stack, id)) return;
   const playback = stack.service.getSnapshot(), sessionId = playback.session?.id, intentId = playback.intentId;
-  const run = host.playbackRun(), before = stack.undrawable?.run === run ? stack.undrawable.ids : [];
-  stack.undrawable = Object.freeze({run, ids: new Set([...before, id])});
+  const run = host.playbackRun();
   const owns = () => host.current(stack) && host.playbackRun() === run && stack.service.getSnapshot().session?.id === sessionId && stack.service.getSnapshot().intentId === intentId;
   void stack.service.changePlayback({subtitleTrackId: id, subtitleDelivery: 'burn', ...(Number.isSafeInteger(offsetMs) ? {subtitleOffsetMs: offsetMs} : {subtitleOffsetUs: plan.offsetUs})})
-    .then(() => { if (owns()) { if (host.runtimeProblem() === 'playback_subtitles_failed') host.setRuntimeProblem(undefined); host.sync(); } },
+    .then(() => {
+      // Remembered only once the server draws it: until then, picking the track again tries here first.
+      if (host.playbackRun() === run) stack.undrawable = Object.freeze({run, ids: new Set([...stack.undrawable?.run === run ? stack.undrawable.ids : [], id])});
+      if (owns()) { if (host.runtimeProblem() === 'playback_subtitles_failed') host.setRuntimeProblem(undefined); host.sync(); } },
       () => { if (owns() && stack.service.getSnapshot().session?.generation === plan.generation) { host.setRuntimeProblem('playback_subtitles_failed'); host.sync(); } });
 }
 
@@ -207,7 +209,7 @@ function renderDrawnSubtitles(host: SubtitleRuntimeHost, stack: Stack, plan: Sub
     stack.drawnFailed = true; stack.forcedLines = undefined;
     if (stack.drawnPlain) { host.surface()?.guard(false); host.surface()?.clear(); }
     clearRecordedSidecar(stack, 'drawn', key);
-    // A passing outage is tried again; anything else is shown the ordinary way, in the picture.
+    // A passing outage is waited out; only a track that cannot be drawn is converted into the picture.
     if (!stack.drawnRetry?.schedule(error) && !stack.drawnRetry?.pending) burnUndrawable(host, stack, plan);
     host.setRuntimeProblem('playback_subtitles_failed'); host.sync();
   };

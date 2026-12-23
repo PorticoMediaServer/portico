@@ -1,5 +1,6 @@
 import {RouterProvider} from '@tanstack/react-router';
-import {lazy, Suspense, useEffect, useSyncExternalStore} from 'react';
+import {Suspense, useEffect, useSyncExternalStore} from 'react';
+import {lazy} from './shell/lazy-part';
 import {IconSprite} from './kit/Icon';
 import {FreshnessProvider} from './platform/freshness';
 import {viewerQueryScope} from '@core/query/viewer-queries.ts';
@@ -11,6 +12,8 @@ import type {ShellAssemblyContext} from './shell/bootstrap';
 import {router, serverScope} from './router';
 import {bindServerScope} from './shell/server-scope-binding';
 import {LastResortBoundary} from './shell/Errors';
+import {QuietBoundary} from './shell/QuietBoundary';
+import {entryActions} from './shell/entry-actions';
 import {ShellBindingsProvider, type ShellBindings} from './shell/bindings';
 import {I18nProvider} from './shell/i18n';
 import {bindShellRouteMotion} from './shell/route-motion';
@@ -50,8 +53,8 @@ function BoundApp({binding, context, bootstrap, takeAccountReturn, takeAccountMo
       <FreshnessProvider api={viewer && binding ? binding.api : undefined} events={viewer && binding ? binding.events : null} serverId={viewer?.serverId} viewerId={viewer ? viewerQueryScope(viewer).viewerId : undefined} runtime={viewer && binding ? context?.freshness : undefined}>
         <IconSprite />
         <div data-playback-route><ShellBindingsProvider value={binding}><RouterProvider router={router} /></ShellBindingsProvider></div>
-        <MediaHost binding={binding?.playback} />
-        <EntryActionHost />
+        <QuietBoundary loadOnly><MediaHost binding={binding?.playback} /></QuietBoundary>
+        <QuietBoundary onFailure={() => entryActions.close()}><EntryActionHost /></QuietBoundary>
         <EntryMetadataHost />
       </FreshnessProvider>
     </WebScreenProvider>

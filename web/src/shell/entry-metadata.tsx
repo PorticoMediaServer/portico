@@ -1,4 +1,5 @@
-import {lazy, Suspense, useMemo, useRef, useSyncExternalStore} from 'react';
+import {Suspense, useMemo, useRef, useSyncExternalStore} from 'react';
+import {lazy} from './lazy-part';
 import type {ShellArtwork} from './artwork';
 import type {EntryActionPorts, EntryActionTarget} from './entry-actions';
 

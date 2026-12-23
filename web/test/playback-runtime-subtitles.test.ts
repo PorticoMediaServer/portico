@@ -175,3 +175,18 @@ test('setSubtitleOffset refreshes offers and re-renders subtitles before sync', 
   await runtime.setSubtitleOffset(fence, 500);
   assert.deepEqual(order, ['change', 'release']);
 });
+
+test('a refused conversion does not mark the track as one this browser cannot draw', async () => {
+  const plan = makePlan({offsetUs: '0'}); let accept = false; const asked: unknown[] = [];
+  const run = async () => {
+    const runtime = Object.create(WebShellPlaybackRuntime.prototype) as any;
+    const stack: any = {sessionKey: '1:session:1', expanded: true, retired: false, life: new AbortController(), web: {slot: {nativeSurfaceActive: false, selectSidecarSubtitle: () => {}}},
+      service: {getSnapshot: () => ({session: {id: 'session', generation: 1}, intentId: 1, playbackRun: 1}), changePlayback: async (request: unknown) => {asked.push(request); if (!accept) throw new Error('conversions are off');}}};
+    Object.assign(runtime, {stack, video: {}, source: {api: {baseUrl: 'https://server.example', mediaUrl: (path: string) => path}, settings: {}}, env: {timers: {setTimeout, clearTimeout}},
+      snapshot: {playback: {playbackRun: 1}, offers: {subtitlePlan: plan}}, current: (s: unknown) => s === stack, offers: () => ({subtitlePlan: plan}), sync: () => {}});
+    runtime.renderSubtitles(stack); await settle(); return stack;
+  };
+  assert.equal((await run()).undrawable, undefined, 'choosing the track again tries to draw it here first');
+  accept = true; assert.ok((await run()).undrawable.ids.has('sub_ass'));
+  assert.equal(asked.length, 2);
+});

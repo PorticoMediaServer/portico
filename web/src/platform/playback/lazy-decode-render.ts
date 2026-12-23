@@ -35,12 +35,21 @@ export function createLazyDecodeAudioRender(
   sameAlbum: (current: string | undefined, next: string) => boolean,
   audioCache: ByteCache,
   recordDiagnostic?: AppLogRecorder,
+  unavailable?: () => void,
 ): RenderEngine {
   let inner: RenderEngine | undefined;
   let disposed = false;
   let latestSnapshot: PlaybackSnapshot | undefined;
   let latestEqualizer: EqualizerSettings | undefined;
   let started = false;
+  let told = false;
+
+  /** Said once: the element plays this song instead. */
+  const giveUp = () => {
+    if (disposed || told) return;
+    told = true;
+    unavailable?.();
+  };
 
   const instantiate = (mod: DecodeAudioRenderModule) => {
     if (disposed || inner) return;
@@ -56,10 +65,11 @@ export function createLazyDecodeAudioRender(
       if (disposed) return;
       latestSnapshot = snapshot;
       if (inner) { inner.apply(snapshot); return; }
-      if (loaded) { instantiate(loaded); return; }
       if (started) return;
       started = true;
-      void loadDecodeAudioRender().then(instantiate, () => { started = false; });
+      // A chunk that is gone (the server was upgraded) and an audio device that will not open
+      // both end here; neither may leave the song silent.
+      void loadDecodeAudioRender().then(instantiate).catch(giveUp);
     },
     applyEqualizer(settings) {
       if (disposed) return;
