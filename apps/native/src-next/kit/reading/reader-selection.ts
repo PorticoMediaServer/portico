@@ -23,15 +23,19 @@ export const readerSelectionScript = `(function(){
 
 /** The most text one Copy carries across, far more than a chapter. */
 const COPY_LIMIT = 4 << 20;
-export type ReaderSelectionMessage = Readonly<{kind: 'reader-copy'; text: string} | {kind: 'reader-typing'; typing: boolean}>;
+export const readerThemes = ['light', 'sepia', 'dark', 'black'] as const;
+export type ReaderTheme = typeof readerThemes[number];
+/** What the page itself tells the app: the two above, and the theme it is drawn in whenever that changes. */
+export type ReaderPageMessage = Readonly<{kind: 'reader-copy'; text: string} | {kind: 'reader-typing'; typing: boolean} | {kind: 'reader-theme'; theme: ReaderTheme}>;
 
-/** One of the two messages above from the reader's own page, or nothing for any other message. */
-export function readerSelectionMessage(url: string, message: string): ReaderSelectionMessage | undefined {
-  if (!readerAssetEntry(url.split('#')[0]) || message.length > COPY_LIMIT || !/^\{"kind":"reader-(copy|typing)"/.test(message)) return;
+/** One of these messages from the reader's own page, or nothing for any other message. */
+export function readerPageMessage(url: string, message: string): ReaderPageMessage | undefined {
+  if (!readerAssetEntry(url.split('#')[0]) || message.length > COPY_LIMIT || !/^\{"kind":"reader-(copy|typing|theme)"/.test(message)) return;
   let value: unknown;
   try {value = JSON.parse(message);} catch {return;}
-  const {kind, text, typing} = value as Record<string, unknown>;
+  const {kind, text, typing, theme} = value as Record<string, unknown>;
   if (kind === 'reader-copy' && typeof text === 'string' && text) return {kind, text};
+  if (kind === 'reader-theme') {const shown = readerThemes.find(value => value === theme); return shown && {kind, theme: shown};}
   return kind === 'reader-typing' && typeof typing === 'boolean' ? {kind, typing} : undefined;
 }
 
@@ -39,8 +43,10 @@ export function readerSelectionMessage(url: string, message: string): ReaderSele
 export function copySelection(text: string): void {void copyText(text).catch(() => {});}
 
 /** What the installed web view is given to keep its selection menu away. Android's menu is replaced as a
- * whole, by one with nothing in it; Apple's is named entry by entry, and takes no replacement without
- * also taking over the long press that marks the words. */
+ * whole, by one with nothing in it; Apple's takes no replacement without also taking over the long press that
+ * marks the words, so its entries are named here. Naming them stops only the commands sent to the view: the
+ * WebView hook (scripts/patch-apple-reader-webview.mjs) also empties the menu itself, where iOS puts Look Up,
+ * Translate, Search Web and Share. */
 const APPLE_MENU: WebViewProps['suppressMenuItems'] = ['copy', 'cut', 'paste', 'replace', 'select', 'selectAll', 'lookup', 'translate', 'share', 'bold', 'italic', 'underline'];
 export function hiddenSelectionMenu(os: string = Platform.OS): Partial<Pick<WebViewProps, 'menuItems' | 'suppressMenuItems'>> {
   return os === 'android' ? {menuItems: []} : {suppressMenuItems: APPLE_MENU};

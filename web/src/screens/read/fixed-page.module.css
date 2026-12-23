@@ -1,5 +1,5 @@
-/* One page's small picture in the panel's page grid. */
-.page { position: relative; display: block; box-sizing: border-box; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--color-text) 8%, transparent);
+/* One page's small picture in the panel's page column: 2:3 at THUMB_WIDTH, in the middle of the panel. */
+.page { position: relative; display: block; box-sizing: border-box; width: 132px; margin-inline: auto; height: 100%; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--color-text) 8%, transparent);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 12%, transparent); opacity: .72; transition: opacity 140ms var(--ease-out); }
 .page:hover { opacity: 1; }
 /* Drawn inside the tile, over the picture: the grid clips anything outside its first row and column. */

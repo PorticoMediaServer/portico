@@ -5,6 +5,7 @@ import type {ReadingPreferences} from '@portico/client-core';
 import {readingDisplayControls} from '../../src/screens/read/display.ts';
 import {readingDisplayCopy} from '../../src/screens/read/display-copy.ts';
 import {selectionToolbarAnchor} from '../../src/screens/read/ReaderAnnotations.tsx';
+import {readerPagePosition} from '../../src/screens/read/ReaderBook.tsx';
 
 test('readingDisplayCopy and readingDisplayControls expose the in-book Hyphenation toggle', () => {
   const overrides: Partial<ReadingPreferences>[] = [];
@@ -50,6 +51,18 @@ test('selectionToolbarAnchor positions toolbar above selection when space allows
   assert.ok(clamped);
   assert.equal(clamped!.left, 12 + 120);
 
+  // Under a finger the system's own menu may stand on either side of the words: the toolbar leaves room for it there.
+  const touch = (y: number) => selectionToolbarAnchor([{x: 160, y, width: 100, height: 22}], {width: 390, height: 844}, {width: 240, height: 48}, undefined, true)!.top;
+  assert.ok(touch(240) - (240 + 22) >= 60, 'below the words, past a menu under them');
+  assert.ok(700 - (touch(700) + 48) >= 60, 'above the last words of a page, past a menu over them');
+
   // Empty rects -> falls back cleanly.
   assert.equal(selectionToolbarAnchor([], {width: 390, height: 844}), undefined);
+});
+
+test('the page position names both pages of a spread, by the document\'s own labels where it has them', () => {
+  const place = {format: 'pdf' as const, page: 12, progression: .04};
+  assert.equal(readerPagePosition(place, 320), 'Page 13 of 320');
+  assert.equal(readerPagePosition({...place, spread: [11, 12]}, 320), 'Page 12–13 of 320');
+  assert.equal(readerPagePosition({...place, pageLabel: 'xiii', spread: [11, 12], spreadLabels: ['xii', 'xiii']}, 320), 'Page xii–xiii of 320');
 });

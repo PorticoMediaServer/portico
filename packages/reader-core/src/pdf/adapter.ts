@@ -95,7 +95,9 @@ export function createPdfAdapter<P extends FixedPreferences>(options:PdfOptions=
                 catch(error){renderSignal.removeEventListener('abort',abort);abort();canvas.width=0;canvas.height=0;canvas.remove();layer.remove();structure?.remove();overlay.remove();if(overlays.get(index)===overlay)overlays.delete(index);throw error;}
               },dispose(){page.cleanup();}
             };
-          },{...mountOptions,signal:combined,onLocation(location){mountOptions.onLocation({...location,...location.format==='pdf'&&labels?.[location.page]?{pageLabel:labels[location.page]}:{}});}});}catch(error){life.abort();scope.dispose();style.remove();throw error;}
+          },{...mountOptions,signal:combined,onLocation(location){
+            const label=location.format==='pdf'?labels?.[location.page]:undefined,ends=location.spread?.map(at=>labels?.[at]||String(at+1));
+            mountOptions.onLocation({...location,...label?{pageLabel:label}:{},...label&&ends?{spreadLabels:[ends[0]!,ends[1]!] as const}:{}});}});}catch(error){life.abort();scope.dispose();style.remove();throw error;}
           let selecting=false,frame=0;
           const onSelection=()=>{
             selecting=false;const selection=owner.getSelection();if(!selection||selection.isCollapsed||!selection.rangeCount){mountOptions.onSelection(null);return;}

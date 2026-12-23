@@ -5,7 +5,10 @@
     {
       "path": "apple/RNCWebViewImpl.m",
       "beforeSHA256": "850f01b6e92d24c1675ea4754480108b405ccfbfa1746fced4eb52fa0b03b63b",
-      "afterSHA256": "b932df0c086182dd39fbf3fdf7b216a8c2e762ee2b6afac11bed3786f97af6c5",
+      "earlierSHA256": [
+        "b932df0c086182dd39fbf3fdf7b216a8c2e762ee2b6afac11bed3786f97af6c5"
+      ],
+      "afterSHA256": "1d9eb38a5338abdc01709cb9a39429e118a155adefd75e996d679a5ed8ae26c1",
       "replacements": [
         {
           "before": "#import \"objc/runtime.h\"",
@@ -14,6 +17,10 @@
         {
           "before": "  [self resetupScripts:wkWebViewConfig];",
           "after": "  [self resetupScripts:wkWebViewConfig];\n  if (PorticoConfigureReaderWebView != NULL) {\n    PorticoConfigureReaderWebView(wkWebViewConfig);\n  }"
+        },
+        {
+          "before": "    [super buildMenuWithBuilder:builder];\n}\n",
+          "after": "    [super buildMenuWithBuilder:builder];\n    // canPerformAction: only answers for actions sent up the responder chain. Look Up, Translate,\n    // Search Web and Share arrive as ready-made elements of the selection menu, which only its builder\n    // can remove. A page that lists entries to hide draws its own bar, so the whole menu goes.\n    if (self.suppressMenuItems.count > 0 && builder.system != UIMenuSystem.mainSystem) {\n      [builder replaceChildrenOfMenuForIdentifier:UIMenuRoot fromChildrenBlock:^NSArray<UIMenuElement *> *(NSArray<UIMenuElement *> *children) {\n        return @[];\n      }];\n    }\n}\n"
         }
       ]
     }

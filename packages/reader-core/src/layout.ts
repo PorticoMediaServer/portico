@@ -32,11 +32,14 @@ export function spreadFits(viewport: ReaderViewport): boolean {
   validateViewport(viewport);
   return viewport.width >= 1024 && viewport.width > viewport.height;
 }
-/** phone-read.html group10: the short dimension is compact after rotation. */
+/** A phone on its side: too short for a page's full height, but wide enough for two. */
 export function compactLandscape(viewport: ReaderViewport): boolean {
   validateViewport(viewport);
   return viewport.width < 1024 && viewport.height < 600 && viewport.width > viewport.height;
 }
+/** Two upright pages fill a window at least this wide for its height; a document's own side panel leaves one narrower than
+ * the general rule asks for. */
+const pdfSpreadFits = (viewport: ReaderViewport) => viewport.width >= 768 && viewport.width * 3 >= viewport.height * 4;
 export type FixedLayoutInput = Readonly<{
   format: 'pdf' | 'cbz' | 'cbr' | 'cb7'; viewport: ReaderViewport; page: number; pageCount: number;
   twoPages: boolean; firstPageAlone: boolean; direction: 'ltr' | 'rtl' | 'vertical'; fit: ReaderFit | 'auto';
@@ -50,7 +53,7 @@ export function planFixedLayout(input: FixedLayoutInput) {
   validateViewport(viewport);
   if (!Number.isSafeInteger(pageCount) || pageCount < 1 || !Number.isSafeInteger(page) || page < 0 || page >= pageCount)
     throw new ReaderError('invalid_location');
-  const spread = input.twoPages && direction !== 'vertical' && (spreadFits(viewport) || creaseSpread(viewport) || compactLandscape(viewport) && (input.format === 'pdf' || direction === 'rtl'));
+  const spread = input.twoPages && direction !== 'vertical' && (spreadFits(viewport) || creaseSpread(viewport) || input.format === 'pdf' && pdfSpreadFits(viewport) || compactLandscape(viewport) && (input.format === 'pdf' || direction === 'rtl'));
   const fit = input.fit === 'auto' ? viewport.width < 1024 && !spread ? 'width' : 'height' : input.fit;
   if (spread && doublePages && doublePages.size > 0) {
     let cursor = 0, prevStart: number | null = null;

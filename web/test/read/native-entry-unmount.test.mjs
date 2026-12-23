@@ -26,9 +26,10 @@ async function loadEntryModule(given) {
   new Function('modules', 'const React = modules.react.default;\n' + code)(modules);
 }
 
-async function nativeFixture(t, {saveProgress}) {
+async function nativeFixture(t, {saveProgress, saved = 'dark'}) {
   const h = createRenderer(), listeners = new Set(), order = [];
-  let snapshot = {status: 'ready', sourceId: 'src', sourceRevision: 'rev', location: {format: 'pdf', page: 0, progression: 0}};
+  const posted = [];
+  let snapshot = {status: 'ready', preferences: {theme: saved}, sourceId: 'src', sourceRevision: 'rev', location: {format: 'pdf', page: 0, progression: 0}};
   const controller = {
     getSnapshot: () => snapshot,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -38,7 +39,7 @@ async function nativeFixture(t, {saveProgress}) {
   const ready = new Promise(resolve => { resolveReady = resolve; });
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
-  globalThis.window = {ReactNativeWebView: {postMessage() {}}};
+  globalThis.window = {ReactNativeWebView: {postMessage: message => posted.push(JSON.parse(message))}};
   globalThis.document = {
     getElementById: () => ({}),
     documentElement: {dataset: {}, style: {removeProperty() {}}},
@@ -59,7 +60,7 @@ async function nativeFixture(t, {saveProgress}) {
         failed() { connectionFailed++; },
         dispose() {},
       }),
-      readingPreferences: () => ({theme: 'dark'}),
+      readingPreferences: () => ({theme: saved}),
     },
     '@portico/reader-core': {
       createReadingPublication: async () => ({
@@ -118,6 +119,12 @@ async function nativeFixture(t, {saveProgress}) {
     render,
     order,
     unmount: () => h.dispose(),
+    posted,
+    theme: () => globalThis.document.documentElement.dataset.readingTheme,
+    choose(theme) {
+      snapshot = {...snapshot, preferences: {theme}};
+      for (const fn of [...listeners]) fn();
+    },
     move(page) {
       snapshot = {...snapshot, location: {format: 'pdf', page, progression: page / 10}};
       for (const fn of listeners) fn();
@@ -183,4 +190,14 @@ test('A3 P1-10: transient 503 and sync_pending saveProgress errors keep NativeRe
   await settle();
   assert.equal(f.stats().connectionFailed, 1, 'fatal 401 calls connection.failed()');
   assert.ok(one(f.render(), 'StateView'), 'fatal 401 transitions to StateView');
+});
+
+test('the app is told the theme on the page at the start and whenever one is chosen in the book', async t => {
+  const f = await nativeFixture(t, {saveProgress: async () => ({saved: false}), saved: 'light'});
+  assert.deepEqual(f.posted, [{kind: 'reader-theme', theme: 'light'}], 'the saved theme, once');
+  f.choose('black'); f.move(3); f.choose('sepia');
+  assert.deepEqual(f.posted.slice(1).map(message => message.theme), ['black', 'sepia'], 'only when it changes');
+  assert.equal(f.theme(), 'sepia', 'the document behind the page follows it too');
+  f.unmount(); f.choose('dark');
+  assert.equal(f.posted.length, 3, 'a closed book says nothing');
 });

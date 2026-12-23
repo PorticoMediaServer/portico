@@ -29,9 +29,12 @@ export function patchAppleReaderWebView(appRoot = resolve(dirname(script), '..')
     const path = join(dirname(packagePath), file.path);
     const original = readFileSync(path, 'utf8');
     if (hash(original) === file.afterSHA256) return {path, content: original, changed: false};
-    if (hash(original) !== file.beforeSHA256) throw new Error(`Apple Read: unexpected source bytes in ${file.path}`);
+    // An install patched by an earlier version of this hook already holds some of the replacements.
+    const upgrade = file.earlierSHA256?.includes(hash(original)) === true;
+    if (hash(original) !== file.beforeSHA256 && !upgrade) throw new Error(`Apple Read: unexpected source bytes in ${file.path}`);
     let content = original;
     for (const {before, after} of file.replacements) {
+      if (upgrade && content.split(after).length === 2) continue;
       if (content.split(before).length !== 2) throw new Error(`Apple Read: ambiguous source hook in ${file.path}`);
       content = content.replace(before, after);
     }

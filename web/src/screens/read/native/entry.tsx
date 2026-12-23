@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {connectReadingHost, readingPreferences, type PreferenceSnapshot, type ReadingGuest} from '@portico/client-core';
+import {connectReadingHost, readingPreferences, type ReadingGuest, type ReadingPreferences} from '@portico/client-core';
 import {createReadingPublication, createEpubAdapter, createPdfAdapter, createComicAdapter} from '@portico/reader-core';
 import {defaultI18n} from '@i18n';
 import '../../../kit/tokens.css';
@@ -15,9 +15,14 @@ import {loadReadFonts, type ReadFonts} from '../fonts';
 import {readerPdfAdapterOptions} from '../pdf-worker';
 import styles from '../entry.module.css';
 
-function applyDocumentTheme(snapshot: PreferenceSnapshot) {
+/** Draws the document in the page's theme and tells the app, whose status bar runs over it. A theme chosen inside the book
+ * lasts for this opening and is never saved, so the app cannot learn it from the viewer's preferences. */
+function showTheme(read: () => ReadingPreferences['theme']) {
   try {
-    document.documentElement.dataset.readingTheme = readingPreferences(snapshot).theme;
+    const theme = read(), root = document.documentElement;
+    if (root.dataset.readingTheme === theme) return;
+    root.dataset.readingTheme = theme;
+    nativeWindow.ReactNativeWebView?.postMessage(JSON.stringify({kind: 'reader-theme', theme}));
     // Clear pre-paint inline colors injected by the native WebView host so CSS rules for
     // html[data-reading-theme] govern live theme changes without hex literals in screen code.
     document.documentElement.style.removeProperty('background');
@@ -49,9 +54,10 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
     let publication: Awaited<ReturnType<typeof createReadingPublication>> | undefined;
     let reader: ReturnType<typeof bindReadPreferences> | undefined, progress: ReturnType<typeof bindReadingProgress> | undefined;
     const offActive = guest.onActive(setActive), offCrease = guest.onCrease(() => setCrease(guest.crease));
-    const syncTheme = () => applyDocumentTheme(guest.preferences.getSnapshot());
+    // The saved theme until the book is open; from then on the controller's, which is the saved one under any choice made here.
+    const syncTheme = () => showTheme(() => reader ? reader.controller.getSnapshot().preferences.theme : readingPreferences(guest.preferences.getSnapshot()).theme);
     syncTheme();
-    const offTheme = guest.preferences.subscribe(syncTheme);
+    let offTheme = guest.preferences.subscribe(syncTheme);
     const authority = {isCurrent: () => alive && !guest.session.signal.aborted,
       subscribe(listener: () => void) {guest.session.signal.addEventListener('abort', listener); return () => guest.session.signal.removeEventListener('abort', listener);}};
     // Keep progress authority live during unmount flush so hardware Back / swipe-back saves the last page turn.
@@ -65,6 +71,7 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
           // A comic downloaded to this device is read from its own file.
           ...(publication.comicPages ? {pages: publication.comicPages} : {localArchive: true})})];
       reader = bindReadPreferences({adapters, preferences: guest.preferences, authority, reportError: () => {if (alive) {connection.failed(); setFailed(true);}}});
+      offTheme(); offTheme = reader.controller.subscribe(syncTheme); syncTheme();
       const near = guest.contentsTarget ? undefined : readerNear(guest.initialProgress);
       progress = bindReadingProgress({controller: reader.controller, session: guest.session, initial: guest.initialProgress, authority: progressAuthority, reportError: error => {
         // Transient or offline progress-save errors never tear down an already-open book.

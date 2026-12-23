@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPageTurnAnimation, pageGesture, pageOut, settleFrames, type PageTurnPaint} from '../src/epub/page-motion.ts';
+import {createPageTurnAnimation, dragVelocity, pageGesture, sampleDrag, type DragSample, pageOut, settleFrames, type PageTurnPaint} from '../src/epub/page-motion.ts';
 import {captureReaderMotion, watchReaderMotion} from '../src/motion-policy.ts';
 
 function fixture(options: {from?: number; to?: number; velocity?: number; spring?: boolean; reduced?: boolean} = {}) {
@@ -25,6 +25,21 @@ test('quarter-width and actual flick decisions mirror RTL, retaining canceled ph
   assert.equal(pageGesture(400, -10, -600), 1);assert.equal(pageGesture(400, 10, 600), -1);
   assert.equal(pageGesture(400, 100, 0, true), 1);assert.equal(pageGesture(400, -100, 0, true), -1);
   assert.equal(pageGesture(0, -100, 0), 0);assert.equal(pageGesture(400, NaN, 1000), 0);
+});
+
+test('a release speed is the drag\'s own over its last 100 ms, whatever its last two points did', () => {
+  const drag = (points: readonly (readonly [number, number])[]) => {const samples: DragSample[] = [];for (const [at, position] of points) sampleDrag(samples, at, position);return dragVelocity(samples);};
+  assert.equal(drag([]), 0);assert.equal(drag([[5, 40]]), 0);assert.equal(drag([[5, 40], [5, 90]]), 0);
+  assert.equal(drag([[0, 300], [50, 150], [100, 0]]), -3000);
+  assert.ok(drag([[0, 300], [16, 240], [32, 160], [48, 60], [50, 66]]) < -4000, 'a step back as the finger lifts is not a swipe back');
+  assert.equal(drag([[0, 0], [1000, 0], [1050, -50]]), -1000, 'time held still before the swipe is not part of it');
+  assert.ok(drag([[0, 300], [40, 100], [80, 0], [120, 60], [160, 150], [200, 240]]) > 600, 'a finger that did turn round has the speed of its way back');
+});
+
+test('a flick never turns the page against the drag', () => {
+  assert.equal(pageGesture(400, -250, 700), 1);assert.equal(pageGesture(400, 250, -700), -1, 'a long drag outlasts a slower step back');
+  assert.equal(pageGesture(400, -120, 1500), 0, 'flung home, the page stays');assert.equal(pageGesture(400, -50, 5000), 0);
+  assert.equal(pageGesture(400, -20, 700), 0);assert.equal(pageGesture(400, -20, 700, true), 0);assert.equal(pageGesture(400, 0, -700), 1);
 });
 
 test('release spring starts from the finger paint and its physical velocity', async () => {

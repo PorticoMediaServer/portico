@@ -48,6 +48,9 @@ type ObservedLocation = Readonly<{
   /** These are omitted unless observed by the renderer; never estimated copy. */
   chapter?: string;
   pageLabel?: string;
+  /** The first and last page of a two-page spread on screen, and the document's own labels for them where it has any. */
+  spread?: readonly [number, number];
+  spreadLabels?: readonly [string, string];
   pagesLeftInSection?: number;
   /** Whether nothing of the book follows what is on screen. Only the renderer knows: a percentage
    * says where the screen starts, never whether it is the last one. Absent on places that are not

@@ -23,6 +23,14 @@ test('cover offset, RTL visual ordering, next/previous bounds and narrow/vertica
   assert.equal(spreadFits({width: 1023, height: 800}), false);
   assert.throws(() => planFixedLayout({...base, page: 6}));
 });
+test('a document keeps its two pages beside an open side panel, and a comic keeps the wider rule', () => {
+  const pdf = {...base, format: 'pdf' as const, page: 2};
+  for (const viewport of [{width: 988, height: 684}, {width: 828, height: 584}, {width: 844, height: 390}])
+    assert.deepEqual(planFixedLayout({...pdf, viewport}).pages, [1, 2], `${viewport.width}x${viewport.height}`);
+  for (const viewport of [{width: 820, height: 700}, {width: 700, height: 610}, {width: 700, height: 1000}])
+    assert.deepEqual(planFixedLayout({...pdf, viewport}).pages, [2], `${viewport.width}x${viewport.height}`);
+  assert.deepEqual(planFixedLayout({...base, page: 2, viewport: {width: 988, height: 684}}).pages, [2]);
+});
 test('a reported book fold opens a spread only inside the drawn gutter', () => {
   const fold = {width: 890, height: 626, crease: {left: 445, right: 445}};
   assert.equal(creaseSpread(fold), true);
