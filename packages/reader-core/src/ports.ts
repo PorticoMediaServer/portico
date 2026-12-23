@@ -14,7 +14,7 @@ export interface ReaderSource {
   readonly revision: string;
   readonly size: number;
   readonly resources?: ReaderResources;
-  /** RD-5: the server's EPUB size bounds from this source's manifest; local files have none. */
+  /** The server's EPUB size bounds from this source's manifest; local files have none. */
   readonly limits?: Readonly<{memberBytes: number; totalBytes: number}>;
   /** Captured manifest entries for this source, never caller-supplied URLs. */
   readonly contents?: readonly ReaderContentsEntry[];
@@ -35,7 +35,7 @@ export interface ReaderResources {
   read(path: string, signal: AbortSignal): Promise<Uint8Array>;
 }
 export type ReaderComicFormat = 'cbz' | 'cbr' | 'cb7';
-/** RD-10: every archive comic the server enumerates pages for: CBZ, CBR and CB7. */
+/** Every archive comic the server enumerates pages for: CBZ, CBR and CB7. */
 export const isReaderComicFormat = (format: unknown): format is ReaderComicFormat => format === 'cbz' || format === 'cbr' || format === 'cb7';
 export type ReaderFormat = 'epub' | 'pdf' | ReaderComicFormat;
 export type ReaderCrease = Readonly<{left: number; right: number}>;
@@ -49,6 +49,10 @@ type ObservedLocation = Readonly<{
   chapter?: string;
   pageLabel?: string;
   pagesLeftInSection?: number;
+  /** Whether nothing of the book follows what is on screen. Only the renderer knows: a percentage
+   * says where the screen starts, never whether it is the last one. Absent on places that are not
+   * a reading of the screen (contents, search results, bookmarks). */
+  atEnd?: boolean;
 }>;
 /** The visible part of one fixed page while a single page is zoomed past its fit,
  * as 0..1 page fractions. Live presentation only: absent at fit, on a spread, at

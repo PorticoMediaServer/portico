@@ -32,14 +32,14 @@ type Book = {
   rendition?: {layout?: string; spread?: string; orientation?: string}; transformTarget: EventTarget;
   resolveHref(href: string): Navigation | null; resolveCFI(cfi: string): Navigation; destroy(): void;
 };
-type Relocate = {index: number; range: Range; fraction: number; size?: number};
+type Relocate = {index: number; range: Range; fraction: number; size?: number; atEnd?: boolean};
 interface Paginator extends HTMLElement {
   open(book: Book): void; goTo(target: Navigation): Promise<void>; next(distance?:number,signal?:AbortSignal): Promise<void>; prev(distance?:number,signal?:AbortSignal): Promise<void>; setReducedMotion(reduced:boolean):void;
   setStyles(styles: string): void; render(): void; destroy(): void;
   getContents(): {doc: Document; index: number}[];
 }
 export type EpubAdapterOptions = Readonly<{fonts: Readonly<{literata: Blob; manrope: Blob}>;
-  /** RD-2: the host's catalogue line for a part of the book the server rejected as content. Once
+  /** The host's catalogue line for a part of the book the server rejected as content. Once
    * the book is open, that section draws as this line and an unreadable image is left out; the
    * rest of the book stays readable. Before the book opens, such a failure still fails the open. */
   unreadable?: string}>;
@@ -117,7 +117,7 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
       if(mime==='text/css'||/\.css$/i.test(path))return secureCss(raw,false,limits.memberBytes);
       return rejectXmlEntities(raw);
     }
-    // RD-2: after open, a member the server rejected as content becomes a placeholder section
+    // After open, a member the server rejected as content becomes a placeholder section
     // (markup) or is left out (an image, a font); before open the failure propagates.
     const markupPath=(path:string,mime:string)=>['text/html','application/xhtml+xml'].includes(mime)||/\.x?html?$/i.test(path);
     const standIn=()=>book&&options.unreadable?()=>null:undefined;
@@ -262,7 +262,7 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
             const text=await loadText(section,task.signal);
             throwIfAborted(task.signal);unchanged();
             if(contents[index]!==entry||entry.section!==section||entry.fragment!==requested)throw new ReaderError('invalid_source');
-            // RD-2: a placeholder section has none of the book's ids; open it at its start.
+            // A placeholder section has none of the book's ids; open it at its start.
             const fragment=unreadable.fragment(section,requested);
             if(text===null)throw new ReaderError('invalid_location');
             const doc=new DOMParser().parseFromString(text,'application/xhtml+xml');
@@ -441,7 +441,7 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
   let motionWatch: ReturnType<typeof watchReaderMotion> | undefined;
   let cleanupDoc:()=>void=()=>{};
   let clearSearchMark:()=>void=()=>{};
-  // Saved highlights (10-reading rule 22), drawn as CSS highlights in each rendered section, one
+  // Saved highlights, drawn as CSS highlights in each rendered section, one
   // per colour; a mark whose CFI this file cannot place is left out, never drawn somewhere else.
   let marks:readonly ReaderMark[]=[];
   // The book's frame keeps the app's style policy, so a style the reader adds carries the app's
@@ -509,7 +509,7 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
     if(!book.sections[d.index]||!Number.isFinite(d.fraction))return;
     relocated=d;
     location=Object.freeze({format:'epub',cfi:cfiAt(book,d.index,d.range),section:book.sections[d.index].id,
-      progression:progression(book,d.index,d.fraction),chapter:chapterAt(book,d.index,d.range,tocBySection),
+      progression:progression(book,d.index,d.fraction),...(d.atEnd===undefined?{}:{atEnd:d.atEnd}),chapter:chapterAt(book,d.index,d.range,tocBySection),
       ...((tocBySection.get(d.index)?.length??0)===1&&d.size&&Number.isFinite(d.size)&&d.size>0?{pagesLeftInSection:Math.max(0,Math.ceil((1-d.fraction)/d.size)-1)}:{})});
     mount.onLocation(location);
   };

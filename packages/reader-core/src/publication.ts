@@ -31,11 +31,12 @@ export function readerLocationFromReading(location:ReadingLocation):ReaderLocati
   } else throw new ReaderError('invalid_location');
   validateLocation(result,result.format);return Object.freeze(result);
 }
-export function readingLocationFromReader(location:ReaderLocation):ReadingLocation {
+export function readingLocationFromReader(location:ReaderLocation):ReadingLocation&Readonly<{atEnd?:boolean}> {
   validateLocation(location,location.format);
-  // Observed chrome labels/chapters are not wire location fields.
+  // Observed chrome labels/chapters are not wire location fields. The end of the book is: it marks the book read.
+  const end=location.atEnd===undefined?{}:{atEnd:location.atEnd};
   return Object.freeze(location.format==='epub'?{format:'epub',cfi:location.cfi,progression:location.progression,
-    ...location.section===undefined?{}:{section:location.section}}:{format:location.format,pageIndex:location.page,progression:location.progression});
+    ...location.section===undefined?{}:{section:location.section},...end}:{format:location.format,pageIndex:location.page,progression:location.progression,...end});
 }
 
 export async function createReadingPublication(session:ReaderSessionInput,callerSignal?:AbortSignal):Promise<ReadingPublication> {
@@ -152,7 +153,7 @@ export async function createReadingPublication(session:ReaderSessionInput,caller
           hits:Object.freeze(page.hits.map(hit=>Object.freeze({sectionPath:hit.sectionPath,sectionIndex:hit.sectionIndex,utf16Offset:hit.utf16Offset,excerpt:hit.excerpt,matchStart:hit.matchStart,matchLength:hit.matchLength}))),
           ...(page.next===undefined?{}:{next:page.next})});
       }:undefined;
-      // RD-5: the server's EPUB size bounds travel with the source so every reader check uses them.
+      // The server's EPUB size bounds travel with the source so every reader check uses them.
       source=Object.freeze({id,revision,size,contents,...(manifest.limits?{limits:Object.freeze({memberBytes:manifest.limits.memberBytes,totalBytes:manifest.limits.totalBytes})}:{}),
         ...(indexed?{spine,indexedSearch}:{}),
         resources:Object.freeze({entries,async read(path:string,taskSignal:AbortSignal) {
