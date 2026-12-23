@@ -70,6 +70,10 @@ test('wire/core locations preserve zero-based facts and omit renderer-only label
     const wire=readingLocationFromReader({...location,chapter:'Observed chapter',pageLabel:'iii',pagesLeftInSection:2});
     assert.equal('chapter'in wire,false);assert.deepEqual(readerLocationFromReading(wire),location);
   }
+  // The end of the book goes with a place read off the screen, and is not part of where it is.
+  assert.deepEqual(readingLocationFromReader({format:'cbz',page:4,progression:.8,atEnd:true}),{format:'cbz',pageIndex:4,progression:.8,atEnd:true});
+  assert.equal(readingLocationFromReader({format:'epub',cfi:'epubcfi(/6/2!/4)',progression:.9995,atEnd:false}).atEnd,false);
+  assert.equal('atEnd' in readerLocationFromReading(readingLocationFromReader({format:'pdf',page:0,progression:0,atEnd:true})),false);
   assert.throws(()=>readerLocationFromReading({format:'pdf',pageIndex:0,cfi:'epubcfi(/6)',progression:0}),{code:'invalid_location'});
   assert.throws(()=>readerLocationFromReading({format:'epub',cfi:'not-a-cfi',progression:0}),{code:'invalid_location'});
 });

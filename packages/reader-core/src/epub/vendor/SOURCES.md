@@ -28,4 +28,7 @@ Changes from upstream:
 
 - Opt the Portico adapter into canonical320ms page transforms, physical settle-spring touch release and system/app160ms reduced fading; cancel original motion on view/layout/session retirement. Suppress spatial dragging under reduced policy, fade out an already held drag before withdrawing it, and bind each commanded turn to its original caller signal. Original canceled frame/load callbacks cannot adopt a later turn. Legacy non-opted-in paginator input remains unchanged.
 
+- Say on every relocation whether it shows the end of the last linear section.
+  Upstream reports only a fraction, which never reaches 1 on a last screen.
+
 The shared installed dependency and immutable dependency seed are unchanged.

@@ -1169,7 +1169,9 @@ export class Paginator extends HTMLElement {
         else this.#justAnchored = true
 
         const index = this.#index
-        const detail = { reason, range, index }
+        const detail = { reason, range, index, atEnd: this.scrolled
+            ? this.#adjacentIndex(1) == null && this.viewSize - this.end <= 2
+            : this.atEnd }
         if (this.scrolled) detail.fraction = this.start / this.viewSize
         else if (this.pages > 0) {
             const { page, pages } = this

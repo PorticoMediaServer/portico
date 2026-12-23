@@ -39,6 +39,16 @@ export function fixedPageViewport(input:FixedPageViewportInput):ReaderFixedViewp
 }
 
 const PAGE_CACHE_LIMIT = 7;
+/** Decoded pixels kept for turning back and forth, at 4 bytes each: about 128 MB, less where the
+ * browser reports little memory and more where it reports plenty. A page's pixels vary by a hundred
+ * times between books, so the number of pages alone says nothing about memory. */
+export function pagePixelBudget(deviceMemoryGb:number|undefined):number{
+  if(deviceMemoryGb!==undefined&&deviceMemoryGb<=4)return 20_000_000;
+  return deviceMemoryGb!==undefined&&deviceMemoryGb>=8?48_000_000:32_000_000;
+}
+const RETRY_FIRST_MS=1000,RETRY_MAX_MS=30_000;
+/** Where the reader is within a page, as fractions, so it survives the page being drawn at another size. */
+type HeldPlace=Readonly<{top:number;left?:number}>;
 
 /** Both fixed formats use the common spread planner and their own real page renderer. */
 export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|'cbr'|'cb7',pageCount:number,fileDirection:'ltr'|'rtl'|'vertical',load:FixedPageLoader,options:Parameters<ReaderDocument<P>['mount']>[0],initialDoublePages?:readonly number[]):Promise<ReaderView<P>>{
@@ -62,7 +72,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     &&left.page===right.page&&left.pageWidth===right.pageWidth&&left.pageHeight===right.pageHeight&&left.scale===right.scale
     &&left.x===right.x&&left.y===right.y&&left.width===right.width&&left.height===right.height;
   const locate=(next=currentViewport())=>{reportedViewport=next;
-    return location={format,page,progression:pageCount===1?0:page/(pageCount-1),...(next?{viewport:next}:{})};};
+    return location={format,page,progression:pageCount===1?0:page/(pageCount-1),atEnd:reachedEnd(),...(next?{viewport:next}:{})};};
   // Pan geometry changes at pointer/scroll rate; one publish per frame at most.
   const scheduleViewport=()=>{if(viewportFrame!==undefined||closed)return;
     viewportFrame=requestAnimationFrame(()=>{viewportFrame=undefined;publishViewport();});};
@@ -84,6 +94,16 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     if(layout.direction==='vertical'&&fit()==='auto')return {...layout,fit:'width' as const};
     return format==='pdf'&&preferences.pdfView==='automatic'&&zoom?.kind!=='fit'?{...layout,fit:layout.spread?'spread' as const:'page' as const}:layout;
   };
+  /** Nothing follows what is on screen. A continuous column also ends at its bottom edge, where a short
+   * last page may never be the one most in view. */
+  const reachedEnd=()=>plan().nextPage===null||!!verticalState&&verticalState.maxPage===pageCount-1
+    &&host.clientHeight>0&&host.scrollHeight>0&&host.scrollTop+host.clientHeight>=host.scrollHeight-2;
+  const holdPlace=():HeldPlace|undefined=>{
+    if(verticalState){const slot=verticalState.slots.get(page)??verticalState.gaps.get(page);
+      return slot&&slot.height>0?{top:(host.scrollTop-slot.el.offsetTop)/slot.height}:undefined;}
+    const box=foldPanes?.get(page)?.clip??host;
+    return box.scrollHeight>0?{top:box.scrollTop/box.scrollHeight,...(box.scrollWidth>box.clientWidth+1?{left:box.scrollLeft/box.scrollWidth}:{})}:undefined;
+  };
   const requestWidthFor=(columns:number)=>{
     const dpr=Math.min(Math.max(document.defaultView?.devicePixelRatio??1,1),2);
     const zoomFactor=zoom?.kind==='scale'&&fittedScale>0?Math.max(1,zoom.value/fittedScale):1;
@@ -93,10 +113,15 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     surfacesByPage.delete(idx);surfacesByPage.set(idx,surface);
     if(width!==undefined)surfaceWidths.set(idx,width);
   };
+  const pixelBudget=pagePixelBudget((document.defaultView?.navigator as {deviceMemory?:number}|undefined)?.deviceMemory);
+  const keptPixels=()=>{let total=0;for(const surface of surfacesByPage.values())total+=surface.width*surface.height;return total;};
+  /** Lets go of the pages longest out of use until the rest fit; pages in `keep` always stay. */
   const evictSurfaces=(keep:ReadonlySet<number>)=>{
+    let pixels=keptPixels();
     for(const [idx,surface] of surfacesByPage){
-      if(surfacesByPage.size<=PAGE_CACHE_LIMIT)break;
+      if(surfacesByPage.size<=PAGE_CACHE_LIMIT&&pixels<=pixelBudget)break;
       if(keep.has(idx))continue;
+      pixels-=surface.width*surface.height;
       surfacesByPage.delete(idx);surfaceWidths.delete(idx);
       const owner=turning;if(owner)owner.defer(()=>surface.dispose());else surface.dispose();
     }
@@ -120,17 +145,20 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     if(!targets.length)return;
     const ctrl=new AbortController();preloadAbort=ctrl;
     const task=abortScope([signal,ctrl.signal]),op=task.signal;
-    const width=requestWidthFor(layout.spread?2:1);
+    const width=requestWidthFor(layout.spread?2:1),near=new Set<number>();
+    for(const delta of offsets)if(surfacesByPage.has(at+delta))near.add(at+delta);
     void (async()=>{
       try{
         for(const idx of targets){
           if(closed||op.aborted)break;
           if(surfacesByPage.has(idx))continue;
+          // A page fetched now must not push out a nearer one.
+          if(keptPixels()>=pixelBudget)break;
           const surface=await load(idx,{width,signal:op});
           if(closed||op.aborted||surfacesByPage.has(idx)){surface.dispose();continue;}
           if(surface.width>surface.height)doublePages.add(idx);
-          touchSurface(idx,surface,width);
-          evictSurfaces(keepSet());
+          touchSurface(idx,surface,width);near.add(idx);
+          evictSurfaces(new Set([...keepSet(),...near]));
         }
       }catch{/* best-effort adjacent preload */}finally{task.dispose();if(preloadAbort===ctrl)preloadAbort=undefined;}
     })();
@@ -138,9 +166,14 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   // Persistent vertical webtoon state: appends/prepends pages with virtual spacers so native
   // momentum scrolling on iOS/Android is never interrupted by replaceChildren + scrollTop resets.
   type VerticalSlot={el:HTMLDivElement;release:()=>void;height:number};
-  let verticalState:{container:HTMLDivElement;topSpacer:HTMLDivElement;bottomSpacer:HTMLDivElement;slots:Map<number,VerticalSlot>;width:number;requested:number;fitted:number;minPage:number;maxPage:number}|undefined;
+  let verticalState:{container:HTMLDivElement;topSpacer:HTMLDivElement;bottomSpacer:HTMLDivElement;slots:Map<number,VerticalSlot>;
+    /** Pages in the window that could not be loaded yet: an empty box holds each one's place until it can. */
+    gaps:Map<number,{el:HTMLDivElement;height:number}>;width:number;requested:number;fitted:number;minPage:number;maxPage:number}|undefined;
   const knownHeights=new Map<number,number>();
+  let retryTimer:ReturnType<typeof setTimeout>|undefined,retries=0;
+  const stopRetry=()=>{if(retryTimer!==undefined){clearTimeout(retryTimer);retryTimer=undefined;}};
   const clearVertical=()=>{
+    stopRetry();retries=0;
     if(!verticalState)return;
     for(const slot of verticalState.slots.values()){slot.release();slot.el.remove();}
     verticalState.slots.clear();verticalState.container.remove();verticalState=undefined;
@@ -180,7 +213,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     host.append(next);
     const reduce=reducedMotion(),width=host.clientWidth||box.width,offset=swiped?.offset??0;
     let leaving:Animation|undefined,arriving:Animation|undefined,done=false,timer:ReturnType<typeof setTimeout>|undefined,armed:number|undefined;
-    // W14: the incoming spread sits at its first keyframe and is painted (two frames: raster, then upload of its
+    // The incoming spread sits at its first keyframe and is painted (two frames: raster, then upload of its
     // canvases) before the outgoing one starts to leave, so the slide never shows a blank between them. A swipe
     // already shows the neighbour beside the finger, so it starts at once; a hidden page falls back to the timer.
     const start=()=>{
@@ -261,7 +294,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       // resolutions. Each page retains its actual aspect ratio.
       const fold=!vertical?validReaderCrease(viewport):undefined;
       if(fold){
-        // foldable6: physical panes around the reported crease. A cover or a last
+        // Physical panes around the reported crease. A cover or a last
         // page sits on its own recto/verso side; each page fits its own pane so
         // unequal aspects never cross the hinge.
         const lone=visualPages.length===1?(preferences.firstPageAlone&&visualPages[0]===0?'cover' as const:visualPages[0]===pageCount-1?'last' as const:'only' as const):undefined;
@@ -335,8 +368,13 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     // Load any missing pages for the new window before mutating DOM.
     const toMount:number[]=[];
     for(let idx=winStart;idx<=winEnd;idx++)if(!vs.slots.has(idx))toMount.push(idx);
-    for(const idx of toMount){
-      throwIfAborted(taskSignal);
+    /** The element this page goes before, in page order. */
+    const after=(idx:number)=>{
+      let next=Infinity,before:HTMLElement=vs.bottomSpacer;
+      for(const held of [vs.slots,vs.gaps])for(const [other,{el}] of held)if(other>idx&&other<next){next=other;before=el;}
+      return before;
+    };
+    const mountPage=async(idx:number)=>{
       let surface=surfacesByPage.get(idx);
       if(!surface){
         const loaded=await load(idx,{width:reqWidth,signal:taskSignal});
@@ -345,31 +383,43 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
         touchSurface(idx,loaded,reqWidth);
         surface=loaded;
       }else touchSurface(idx,surface);
-      if(closed||verticalState!==vs)return;
-      if(vs.slots.has(idx))continue;
-      const renderScale=vs.requested*vs.width/surface.width,h=surface.height*renderScale;
-      const prevEst=knownHeights.get(idx)??estimatedHeight(vs.width,vs.requested);
-      knownHeights.set(idx,h);
+      if(closed||verticalState!==vs||vs.slots.has(idx))return;
+      const renderScale=vs.requested*vs.width/surface.width,h=surface.height*renderScale,gap=vs.gaps.get(idx);
+      const prevEst=gap?.height??knownHeights.get(idx)??estimatedHeight(vs.width,vs.requested);
       const target=document.createElement('div');target.dataset.readerPage=String(idx);
       Object.assign(target.style,{position:'relative',flex:'none',width:`${surface.width*renderScale}px`,height:`${h}px`,overflow:'hidden'});
       const rel=await surface.mount(target,renderScale,taskSignal);
       if(taskSignal.aborted||closed||verticalState!==vs){rel();return;}
-      // Insert in ascending page order between topSpacer and bottomSpacer.
-      let before:Element|null=vs.bottomSpacer;
-      for(const [existingIdx,slot] of vs.slots){if(existingIdx>idx&&(!before||before===vs.bottomSpacer||Number((before as HTMLElement).dataset.readerPage)>existingIdx))before=slot.el;}
-      vs.container.insertBefore(target,before);
+      knownHeights.set(idx,h);
+      // In ascending page order between topSpacer and bottomSpacer.
+      vs.container.insertBefore(target,after(idx));
+      gap?.el.remove();vs.gaps.delete(idx);
       vs.slots.set(idx,{el:target,release:rel,height:h});
-      if(idx<vs.minPage){
-        // Prepending above the viewport: compensate scrollTop only by any estimation delta.
+      if(idx<vs.minPage||gap&&idx<page){
+        // Above the viewport: compensate scrollTop only by any estimation delta.
         const delta=h-prevEst;
         if(Math.abs(delta)>0.5)host.scrollTop=Math.max(0,host.scrollTop+delta);
       }
+    };
+    for(const idx of toMount){
+      throwIfAborted(taskSignal);
+      // One page that cannot be loaded keeps its place and is tried again; the others still show.
+      try{await mountPage(idx);}
+      catch(error){
+        if(taskSignal.aborted||closed||verticalState!==vs)throw error;
+        if(vs.gaps.has(idx))continue;
+        const el=document.createElement('div'),height=knownHeights.get(idx)??estimatedHeight(vs.width,vs.requested);el.dataset.readerPage=String(idx);
+        Object.assign(el.style,{position:'relative',flex:'none',width:`${vs.width*vs.requested}px`,height:`${height}px`});
+        vs.container.insertBefore(el,after(idx));vs.gaps.set(idx,{el,height});
+      }
+      if(closed||verticalState!==vs)return;
     }
     if(closed||verticalState!==vs)return;
     // Remove slots outside [winStart, winEnd] while keeping their surfaces in the LRU cache.
     for(const [idx,slot] of [...vs.slots]){
       if(idx<winStart||idx>winEnd){slot.release();slot.el.remove();vs.slots.delete(idx);}
     }
+    for(const [idx,gap] of [...vs.gaps])if(idx<winStart||idx>winEnd){gap.el.remove();vs.gaps.delete(idx);}
     vs.minPage=winStart;vs.maxPage=winEnd;
     const fallback=estimatedHeight(vs.width,vs.requested);
     vs.topSpacer.style.height=`${sumHeights(0,winStart,fallback)}px`;
@@ -379,7 +429,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     evictSurfaces(keepSet(visible));
     preloadAdjacent(at,plan(at));
   }
-  async function render(at:number,taskSignal:AbortSignal,anchorOffset?:number):Promise<void>{
+  async function render(at:number,taskSignal:AbortSignal,anchorOffset?:number,held?:HeldPlace):Promise<void>{
     if(closed)throw new Error('reader_closed');throwIfAborted(taskSignal);
     if(!Number.isInteger(at)||at<0||at>=pageCount)throw new Error('page_invalid');
     pending?.abort();cancelPreload();const controller=new AbortController();pending=controller;const current=++version;
@@ -395,7 +445,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
         throwIfAborted(operation);
       }
       built??=await compose(at,operation);
-      if(closed||current!==version)throw new DOMException('','AbortError');
+      if(closed||current!==version)throw abortReason(controller.signal);
       const {next,releases,created,visualPages,vertical,layout}=built;
       if(built.fold){swap(next,releases,turnFrom(at,false));swapped=true;foldPanes=built.fold.panes;page=at;scale=built.fold.applied;fittedScale=built.fold.fitted;verticalWidth=undefined;pageGeometry=undefined;}
       else{
@@ -403,7 +453,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
         // For vertical mode, slot cleanup is owned by verticalState instead of cleanup[] so incremental
         // unmount releases each slot cleanly on its own.
         swap(next,built.verticalMounted?[]:releases,turnFrom(at,vertical));swapped=true;
-        if(built.verticalMounted)verticalState={container:next,...built.verticalMounted,width:flat.width,requested:flat.requested,fitted:flat.fitted};
+        if(built.verticalMounted)verticalState={container:next,...built.verticalMounted,gaps:new Map(),width:flat.width,requested:flat.requested,fitted:flat.fitted};
         foldPanes=undefined;page=at;scale=flat.requested;fittedScale=flat.fitted;if(vertical)verticalWidth=flat.width;pageGeometry=flat.geometry;
       }
       for(const [index,entry]of created){
@@ -416,7 +466,9 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       evictSurfaces(keepSet(visualPages));
       updateTouchAction();
       if(foldPanes){for(const {clip} of foldPanes.values()){clip.scrollLeft=0;clip.scrollTop=0;}}
-      else{host.scrollLeft=direction()==='rtl'?host.scrollWidth-host.clientWidth:0;host.scrollTop=vertical?(next.querySelector<HTMLElement>(`[data-reader-page="${at}"]`)!.offsetTop+(anchorOffset??0)):0;}
+      else{host.scrollLeft=direction()==='rtl'?host.scrollWidth-host.clientWidth:0;host.scrollTop=vertical?(next.querySelector<HTMLElement>(`[data-reader-page="${at}"]`)!.offsetTop+(anchorOffset??(held?held.top*(verticalState?.slots.get(at)?.height??0):0))):0;}
+      if(held&&!vertical){const box=foldPanes?.get(at)?.clip??host;box.scrollTop=held.top*box.scrollHeight;
+        if(held.left!==undefined&&box.scrollWidth>box.clientWidth+1)box.scrollLeft=held.left*box.scrollWidth;}
       location=locate();options.onLocation(location);
       preloadAdjacent(at,layout);
     }catch(error){if(built&&!swapped)discard(built);throw error;}finally{rendering--;task.dispose();if(!rendering&&gesture?.released)settleBack();}
@@ -582,10 +634,14 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       throwIfAborted(taskSignal);const own=++mutation,previous=preferences,before=plan(),held=scrollState();preferences=next;
       const after=plan(),samePages=before.visualPages.join(',')===after.visualPages.join(',');
       if(samePages&&before.fit===after.fit&&before.direction===after.direction)return;
-      try{await render(page,taskSignal);if(samePages&&zoom?.kind==='scale'){scrollTo(held.left,held.top,page);publishViewport();}}
+      const place=samePages&&before.direction===after.direction?holdPlace():undefined;
+      try{await render(page,taskSignal,undefined,place);if(samePages&&zoom?.kind==='scale'){scrollTo(held.left,held.top,page);publishViewport();}}
       catch(error){if(own===mutation)preferences=previous;throw error;}
     },
-    async resize(next,taskSignal){const own=++mutation,previous=viewport;viewport=next;try{await render(page,taskSignal);}catch(error){if(own===mutation)viewport=previous;throw error;}},
+    // The same page at another size keeps the reader's place in it: a tall page is many screens long.
+    async resize(next,taskSignal){const own=++mutation,previous=viewport,before=plan(),held=holdPlace();viewport=next;
+      const place=before.visualPages.join(',')===plan().visualPages.join(',')?held:undefined;
+      try{await render(page,taskSignal,undefined,place);}catch(error){if(own===mutation)viewport=previous;throw error;}},
     getLocation(){return location;},
     async setZoom(next,taskSignal){
       if(next.kind==='scale'&&(!Number.isFinite(next.value)||next.value<.05||next.value>8)||next.kind==='fit'&&!['page','width','height','spread'].includes(next.value))throw new Error('zoom_invalid');
@@ -595,7 +651,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     getZoom(){return {scale,...zoom?.kind==='scale'?{}:{fit:plan().fit}};},
     canTurnAtFit(){return zoom?.kind!=='scale'||Math.abs(scale-fittedScale)<=1e-6;},
     async pan(position,taskSignal){throwIfAborted(taskSignal);if(closed||!Number.isFinite(position.x)||!Number.isFinite(position.y))throw new Error('pan_invalid');scrollTo(position.x,position.y,page);publishViewport();},
-    dispose(){if(closed)return;closed=true;version++;cancelPreload();if(pinchState){clearPinchTransform(pinchState.element);pinchState=undefined;}turning?.finish();settled();dropPeek();if(gesture)clearTimeout(gesture.timer);gesture=undefined;clearTap();if(viewportFrame!==undefined){cancelAnimationFrame(viewportFrame);viewportFrame=undefined;}pending?.abort();lifetime.abort();scope.dispose();clean();for(const surface of surfacesByPage.values())surface.dispose();surfacesByPage.clear();surfaceWidths.clear();knownHeights.clear();paneStyle.remove();host.remove();}
+    dispose(){if(closed)return;closed=true;version++;cancelPreload();stopRetry();if(pinchState){clearPinchTransform(pinchState.element);pinchState=undefined;}turning?.finish();settled();dropPeek();if(gesture)clearTimeout(gesture.timer);gesture=undefined;clearTap();if(viewportFrame!==undefined){cancelAnimationFrame(viewportFrame);viewportFrame=undefined;}pending?.abort();lifetime.abort();scope.dispose();clean();for(const surface of surfacesByPage.values())surface.dispose();surfacesByPage.clear();surfaceWidths.clear();knownHeights.clear();paneStyle.remove();host.remove();}
   };
   const inferVerticalPage=():number|undefined=>{
     const vs=verticalState;
@@ -610,6 +666,20 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     }
     return pageCount-1;
   };
+  const finishScroll=()=>{
+    scrolling=false;
+    if(!closed&&scrollDirty){scrollDirty=false;onScroll();}
+  };
+  /** Brings the pages around `at` in. While one of them cannot be loaded it is tried again, less often
+   * each time: a reader resting on that page never scrolls, so nothing else would ask for it. */
+  const fillWindow=async(at:number)=>{
+    stopRetry();scrolling=true;
+    try{await syncVerticalWindow(at,signal);}catch{/* closed, or replaced by another layout */}
+    if(!closed&&verticalState?.gaps.size){
+      retryTimer=setTimeout(()=>{retryTimer=undefined;if(!closed&&!scrolling&&!rendering&&verticalState)void fillWindow(page);},Math.min(RETRY_MAX_MS,RETRY_FIRST_MS*2**retries++));
+    }else retries=0;
+    finishScroll();
+  };
   const onScroll=()=>{
     clearTap();if(closed||rendering)return;
     if(scrolling){scrollDirty=true;return;}
@@ -622,16 +692,15 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       if(intersection>greatest){greatest=intersection;visible=element;}
     }
     const at=visible?Number(visible.dataset.readerPage):inferVerticalPage();
-    if(at===undefined||!Number.isInteger(at)||at<0||at>=pageCount||at===page)return;
+    if(at===undefined||!Number.isInteger(at)||at<0||at>=pageCount)return;
+    if(at===page){if(location&&location.atEnd!==reachedEnd())options.onLocation(locate());return;}
     page=at;location=locate();options.onLocation(location);
-    mutation++;scrolling=true;
-    const finishScroll=()=>{
-      scrolling=false;
-      if(!closed&&scrollDirty){scrollDirty=false;onScroll();}
-    };
+    mutation++;
     if(verticalState){
-      void syncVerticalWindow(at,signal).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(finishScroll);
+      retries=0;
+      void fillWindow(at).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});});
     }else{
+      scrolling=true;
       const offset=visible?host.scrollTop-visible.offsetTop:0;
       void render(at,signal,offset).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(finishScroll);
     }

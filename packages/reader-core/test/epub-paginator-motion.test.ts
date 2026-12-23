@@ -11,7 +11,7 @@ import {createPageTurnAnimation, pageGesture} from '../src/epub/page-motion.ts';
 /** Execute the production paginator's real private turn/touch/scroll/cleanup
  * methods. Fixture-only seeding supplies measured DOM geometry and a visible
  * text range, without implementing a second paginator or motion algorithm. */
-function fixture({rtl = false, reduced = false, offset = 100, sections = 1} = {}) {
+function fixture({rtl = false, reduced = false, offset = 100, sections = 1, screens = 4} = {}) {
   let next = 0, now = 0, Constructor: any;
   const frames = new Map<number, (now: number) => void>();
   class Node extends EventTarget {
@@ -49,7 +49,7 @@ function fixture({rtl = false, reduced = false, offset = 100, sections = 1} = {}
     unprefixEpubCss: (s: string) => s, lastLinearIndex: () => 0, __fixtureRange: visibleRange, __fixtureOffset: offset, __fixtureSections: sections, __fixtureDocument: {...document, body: {}, hasFocus: () => false},
     visualViewport: {scale: 1}};
   runInNewContext(source, context);
-  const view = new Node();view.width = 600;
+  const view = new Node();view.width = (screens + 2) * 100; // an empty page at either end
   const paginator = new Constructor();paginator.setAttribute('portico-motion', '');if (reduced) paginator.setAttribute('reduced-motion', '');paginator.__fixtureSeed(view, rtl);
   let turns = 0;paginator.addEventListener('portico-turn', () => {turns++;});
   const step = async (at: number) => {now = at;const callbacks = [...frames.values()];frames.clear();for (const callback of callbacks) callback(now);for (let pending = 0; pending < 8; pending++) await Promise.resolve();};
@@ -185,4 +185,17 @@ test('caller abort during original section IO refuses its old continuation after
   await f.step(400);await f.step(720);await successor;
   assert.equal(f.paginator.__fixtureRead().offset, 400);assert.equal(f.paginator.__fixtureRead().locked, false);
   f.paginator.destroy();
+});
+
+test('the last of 300 screens is the end of the book, although its place is short of the whole; a chapter\'s last screen is not', async () => {
+  const turn = async (sections: number, offset: number) => {
+    const f = fixture({screens: 300, offset, sections}), places: any[] = [];
+    f.paginator.addEventListener('relocate', (event: any) => {places.push(event.detail);});
+    const next = f.paginator.next();await f.step(0);await f.step(320);await next;f.paginator.destroy();
+    return places.at(-1);
+  };
+  const last = await turn(1, 299 * 100);
+  assert.ok(last.fraction < 0.999, `${last.fraction}`);assert.equal(last.atEnd, true);
+  assert.equal((await turn(1, 298 * 100)).atEnd, false);
+  assert.equal((await turn(2, 299 * 100)).atEnd, false);
 });

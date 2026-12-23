@@ -10,6 +10,6 @@ export function throwIfAborted(signal: AbortSignal): void {
 }
 export function readerErrorCode(error: unknown): ReaderErrorCode {
   if (error instanceof ReaderError) return error.code;
-  if (error instanceof DOMException && error.name === 'AbortError') return 'aborted';
+  if (error instanceof Error && error.name === 'AbortError') return 'aborted';
   return 'render_failed';
 }
