@@ -8,5 +8,8 @@
 @property(nonatomic,readonly) BOOL active;
 - (void)apply:(NSDictionary *)command source:(NSString *)source;
 - (void)renderAtSourceTime:(double)seconds size:(CGSize)pixels;
+/** The view dropped the image it was showing. The next render is delivered even if the picture in it has
+ * not changed since, which for a held line may otherwise be many seconds away. */
+- (void)imageDiscarded;
 - (void)invalidate;
 @end

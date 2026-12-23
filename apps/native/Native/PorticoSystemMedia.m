@@ -5,16 +5,18 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
+#import "PorticoAudioSurfaceCoordinator.h"
 #import "PorticoPlaybackController.h"
 #import "PorticoServerTrust.h"
 
 /**
  * Video's presence in the system: Now Playing on the lock screen, Control Centre, the Apple
  * Watch, AirPods and the Apple TV's Control Centre, plus the remote commands they send, audio
- * interruptions and the AirPlay route (OS-01, OS-03, OS-06).
+ * interruptions and the AirPlay route.
  *
  * Music and audiobooks are not handled here: the native listening owner already publishes them
- * and owns their commands. This module stands aside whenever that owner is active.
+ * and owns their commands. This module stands aside whenever that owner is active, and takes the
+ * surfaces up again if the video is still on screen once the music has ended.
  *
  * It never controls the player itself. Every command becomes an event the JavaScript player
  * turns into its usual intent (so Watch Together rules, revisions and progress reporting stay in
@@ -36,9 +38,9 @@ static BOOL PorticoSMNumber(id value) { return [value isKindOfClass:NSNumber.cla
 @implementation PorticoSystemMedia {
   BOOL _listening, _active, _registered, _interrupted;
   NSDictionary *_info;          // validated video description
+  NSDictionary *_waiting;       // the video to publish once music gives the surfaces back
   NSArray<NSDictionary *> *_chapters, *_markers;
   MPMediaItemArtwork *_artwork; NSString *_artworkKey; NSURLSessionDataTask *_artworkTask; NSURLSession *_session;
-  NSMutableArray<NSDictionary *> *_targets;
   AVPlayer *_player; NSTimer *_clock;
   NSString *_routeName; BOOL _external, _subtitlesCarried; NSString *_commandSignature;
 }
@@ -51,12 +53,13 @@ RCT_EXPORT_MODULE()
 
 - (instancetype)init {
   if ((self = [super init])) {
-    _targets = [NSMutableArray new]; _routeName = @""; _subtitlesCarried = YES;
+    _routeName = @""; _subtitlesCarried = YES;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
     [center addObserver:self selector:@selector(timeJumped:) name:AVPlayerItemTimeJumpedNotification object:nil];
     [center addObserver:self selector:@selector(externalResume:) name:@"PorticoPlaybackExternalResume" object:nil];
+    [center addObserver:self selector:@selector(surfaceChanged:) name:PorticoAudioSurfaceChanged object:nil];
   }
   return self;
 }
@@ -67,6 +70,15 @@ RCT_EXPORT_MODULE()
   id controller = [module valueForKey:@"controller"];
   return [controller isKindOfClass:PorticoPlaybackController.class] ? controller : nil;
 }
+/** Music or an audiobook has the lock screen, the remote commands and the audio session. */
+- (BOOL)musicOwnsSurface { return PorticoAudioSurfaceCoordinator.shared.musicActive || [self controller].listeningActive; }
+- (void)surfaceChanged:(NSNotification *)note {
+  // Queued, so a listening session that is only being replaced has already taken the surfaces back.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if ([self musicOwnsSurface]) { if (self->_active) [self standAside:self->_info]; }
+    else if (self->_waiting && !self->_active) [self showVideo:self->_waiting];
+  });
+}
 - (void)send:(NSString *)name body:(NSDictionary *)body { if (_listening) [self sendEventWithName:name body:body]; }
 
 #pragma mark - JavaScript surface
@@ -75,8 +87,14 @@ RCT_EXPORT_MODULE()
 RCT_EXPORT_METHOD(setVideo:(NSDictionary *)raw) {
   NSDictionary *info = [self validated:raw];
   if (!info) { [self clearVideo]; return; }
-  PorticoPlaybackController *controller = [self controller];
-  if (controller.listeningActive) { [self clearVideo]; return; } // music/audiobooks own the system surface
+  if ([self musicOwnsSurface]) { [self standAside:info]; return; }
+  [self showVideo:info];
+}
+
+- (void)standAside:(NSDictionary *)info { [self clearVideo]; _waiting = info; }
+
+- (void)showVideo:(NSDictionary *)info {
+  _waiting = nil;
   BOOL itemChanged = ![_info[@"itemId"] isEqual:info[@"itemId"]];
   _info = info; _chapters = info[@"chapters"]; _markers = info[@"markers"]; _active = YES;
   if (itemChanged) { _artwork = nil; }
@@ -149,7 +167,7 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
   });
 }
 - (void)timeJumped:(NSNotification *)note { if (_active && note.object == _player.currentItem) dispatch_async(dispatch_get_main_queue(), ^{ [self publish]; }); }
-- (void)tick { if (!_active) { [_clock invalidate]; _clock = nil; return; } [self bindPlayer]; if ([self controller].listeningActive) { [self clearVideo]; return; } [self updateRoute]; [self publish]; }
+- (void)tick { if (!_active) { [_clock invalidate]; _clock = nil; return; } [self bindPlayer]; if ([self musicOwnsSurface]) { [self standAside:_info]; return; } [self updateRoute]; [self publish]; }
 
 - (double)position {
   PorticoPlaybackController *controller = [self controller];
@@ -164,7 +182,7 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
   else if ([port.portType isEqual:AVAudioSessionPortHDMI]) kind = @"hdmi";
   NSString *name = [kind isEqual:@"none"] ? @"" : (port.portName ?: @"");
   BOOL external = _player.externalPlaybackActive;
-  // OS-02: subtitles drawn by the app stay on the phone; the receiver only gets the stream.
+  // Subtitles drawn by the app stay on the phone; the receiver only gets the stream.
   return @{@"external": @(external), @"kind": kind, @"name": name, @"subtitlesCarried": @(!(external && [self controller].subtitleOverlayActive))};
 }
 - (void)updateRoute {
@@ -178,8 +196,7 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
 #pragma mark - Now Playing
 
 - (void)publish {
-  if (!_active || !_info) return;
-  if ([self controller].listeningActive) return;
+  if (!_active || !_info || [self musicOwnsSurface]) return;
   BOOL live = [_info[@"live"] boolValue];
   NSMutableDictionary *now = [NSMutableDictionary new];
   now[MPMediaItemPropertyTitle] = _info[@"title"];
@@ -202,17 +219,16 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
     }
   }
   if (_artwork) now[MPMediaItemPropertyArtwork] = _artwork;
-  MPNowPlayingInfoCenter *center = MPNowPlayingInfoCenter.defaultCenter;
-  center.nowPlayingInfo = now;
+  [PorticoAudioSurfaceCoordinator.shared publishNowPlaying:now surface:PorticoAudioSurfaceVideo];
 }
 
 - (void)clearVideo {
-  BOOL was = _active;
+  _waiting = nil; _interrupted = NO;
   _active = NO; _info = nil; _chapters = nil; _markers = nil; _artwork = nil; _artworkKey = nil; [_artworkTask cancel]; _artworkTask = nil;
   [_clock invalidate]; _clock = nil;
   [self unregisterCommands];
   // Only clear what this module published: the listening owner may be showing music now.
-  if (was && ![self controller].listeningActive) MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = nil;
+  [PorticoAudioSurfaceCoordinator.shared clearNowPlayingForSurface:PorticoAudioSurfaceVideo];
 }
 
 #pragma mark - Artwork
@@ -262,15 +278,14 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
 #pragma mark - Remote commands
 
 - (void)add:(MPRemoteCommand *)command handler:(MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event))handler {
-  command.enabled = YES;
-  id target = [command addTargetWithHandler:handler];
-  [_targets addObject:@{@"command": command, @"target": target}];
+  [PorticoAudioSurfaceCoordinator.shared addCommand:command surface:PorticoAudioSurfaceVideo handler:handler];
 }
 - (void)registerCommands {
   MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
   // Re-register each time: skip intervals, live state and next/previous availability change.
   [self unregisterCommands];
   __weak PorticoSystemMedia *weakSelf = self;
+  PorticoAudioSurfaceCoordinator *surface = PorticoAudioSurfaceCoordinator.shared;
   BOOL live = [_info[@"live"] boolValue];
   [self add:center.playCommand handler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) { return [weakSelf command:@{@"command": @"play"}]; }];
   [self add:center.pauseCommand handler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) { return [weakSelf command:@{@"command": @"pause"}]; }];
@@ -286,21 +301,21 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
       return [weakSelf command:@{@"command": @"seek", @"positionSeconds": @(MAX(0, ((MPChangePlaybackPositionCommandEvent *)e).positionTime))}];
     }];
     if ([_info[@"canNext"] boolValue] || _chapters.count) [self add:center.nextTrackCommand handler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) { return [weakSelf step:YES]; }];
-    else center.nextTrackCommand.enabled = NO;
+    else [surface omitCommand:center.nextTrackCommand];
     if ([_info[@"canPrevious"] boolValue] || _chapters.count) [self add:center.previousTrackCommand handler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) { return [weakSelf step:NO]; }];
-    else center.previousTrackCommand.enabled = NO;
+    else [surface omitCommand:center.previousTrackCommand];
   } else {
-    for (MPRemoteCommand *c in @[center.skipForwardCommand, center.skipBackwardCommand, center.changePlaybackPositionCommand, center.nextTrackCommand, center.previousTrackCommand]) c.enabled = NO;
+    for (MPRemoteCommand *c in @[center.skipForwardCommand, center.skipBackwardCommand, center.changePlaybackPositionCommand, center.nextTrackCommand, center.previousTrackCommand]) [surface omitCommand:c];
   }
-  center.changePlaybackRateCommand.enabled = NO; center.seekForwardCommand.enabled = NO; center.seekBackwardCommand.enabled = NO;
+  for (MPRemoteCommand *c in @[center.changePlaybackRateCommand, center.seekForwardCommand, center.seekBackwardCommand]) [surface omitCommand:c];
   _registered = YES;
 }
 - (void)unregisterCommands {
-  for (NSDictionary *entry in _targets) { MPRemoteCommand *c = entry[@"command"]; [c removeTarget:entry[@"target"]]; c.enabled = NO; }
-  [_targets removeAllObjects]; _registered = NO; _commandSignature = nil;
+  [PorticoAudioSurfaceCoordinator.shared removeCommandsForSurface:PorticoAudioSurfaceVideo];
+  _registered = NO; _commandSignature = nil;
 }
 - (MPRemoteCommandHandlerStatus)command:(NSDictionary *)body {
-  if (!_active) return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
+  if (!_active || [self musicOwnsSurface]) return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
   if (!_listening) return MPRemoteCommandHandlerStatusCommandFailed;
   NSMutableDictionary *event = [body mutableCopy]; event[@"itemId"] = _info[@"itemId"]; if (!event[@"reason"]) event[@"reason"] = @"remote";
   // The command belongs to the exact published source; JavaScript refuses a missing or older token.
@@ -337,28 +352,20 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
 
 - (void)externalResume:(NSNotification *)note {
   dispatch_async(dispatch_get_main_queue(), ^{
-    if (!self->_active || [self controller].listeningActive) return;
+    if (!self->_active || [self musicOwnsSurface]) return;
     [self command:@{@"command": @"play", @"reason": @"system"}];
   });
 }
 
 - (void)interruption:(NSNotification *)note {
   dispatch_async(dispatch_get_main_queue(), ^{
-    if (!self->_active || [self controller].listeningActive) return;
+    if (!self->_active || [self musicOwnsSurface]) return;
     NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
     if (type == AVAudioSessionInterruptionTypeBegan) {
-      BOOL wasSuspended = NO;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#if !TARGET_OS_TV
-      if (@available(iOS 14.5, *)) {
-        NSNumber *reason = note.userInfo[AVAudioSessionInterruptionReasonKey];
-        if (reason && reason.unsignedIntegerValue == AVAudioSessionInterruptionReasonAppWasSuspended) wasSuspended = YES;
-      }
-#endif
-      if (!wasSuspended && [note.userInfo[AVAudioSessionInterruptionWasSuspendedKey] boolValue]) wasSuspended = YES;
-#pragma clang diagnostic pop
-      if (wasSuspended) return;
+      if ([PorticoAudioSurfaceCoordinator interruptionWasSuspended:note]) return;
+      // Only a video that was meant to be playing is paused now and resumed afterwards; one the
+      // viewer had already paused stays paused when the call ends.
+      if (![self controller].playbackIntended) return;
       // Siri, a call or an alarm: the system has already paused the player; make the player's
       // intent agree so it doesn't fight to resume.
       self->_interrupted = YES; [self command:@{@"command": @"pause", @"reason": @"interruption"}];
@@ -372,7 +379,7 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
 - (void)routeChanged:(NSNotification *)note {
   dispatch_async(dispatch_get_main_queue(), ^{
     [self updateRoute];
-    if (!self->_active || [self controller].listeningActive) return;
+    if (!self->_active || [self musicOwnsSurface]) return;
     // Headphones unplugged or AirPods taken out: pause, as every Apple player does.
     if ([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
       [self command:@{@"command": @"pause", @"reason": @"route"}];

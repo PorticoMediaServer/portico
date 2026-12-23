@@ -7,7 +7,7 @@ import {capabilityDocumentProblem} from '../../../packages/client-core/src/clien
 
 const read = (rel: string) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 
-test('L-3: terminal PiP stopped clears active auto-PiP and explicit PiP even when externalPresentationBinding is temporarily null', () => {
+test('terminal PiP stopped clears active auto-PiP and explicit PiP even when externalPresentationBinding is temporarily null', () => {
   const lease = 'lease-1';
   const binding = {lease, intentId: 1, sessionId: 'sess-1', generation: 2, itemId: 'item-1'};
   let externalBinding: typeof binding | null = binding;
@@ -40,7 +40,7 @@ test('L-3: terminal PiP stopped clears active auto-PiP and explicit PiP even whe
   assert.ok(published >= 2);
 });
 
-test('C-2, C-5, C-6: Apple capability document honors spatial channel headroom, H.264 levels, pre-A11 limits, and probed HLS fMP4 MP3', () => {
+test('Apple capability document honors spatial channel headroom, H.264 levels, pre-A11 limits, and probed HLS fMP4 MP3', () => {
   const spatialPhone = deviceCapabilityDocument({
     appVersion: '0.1.0',
     device: {television: false, pad: false, osVersion: '18.4'},
@@ -55,11 +55,11 @@ test('C-2, C-5, C-6: Apple capability document honors spatial channel headroom, 
     } as any,
   });
   assert.equal(capabilityDocumentProblem(spatialPhone), null);
-  assert.equal(spatialPhone.audioOutput?.maxChannels, 6, 'C-2: spatial audio route avoids stereo conversion clamp');
+  assert.equal(spatialPhone.audioOutput?.maxChannels, 6, 'spatial audio route avoids stereo conversion clamp');
   const h264 = spatialPhone.engines.native.video!.find(v => v.codec === 'h264')!;
-  assert.equal(h264.maxLevel, 51, 'C-5: modern Apple device declares H.264 level 5.1');
+  assert.equal(h264.maxLevel, 51, 'modern Apple device declares H.264 level 5.1');
   const fmp4 = spatialPhone.engines.native.transports!.find(t => t.transport === 'hls_fmp4')!;
-  assert.equal(fmp4.audio!.includes('mp3'), false, 'C-6: unverified MP3 excluded from hls_fmp4');
+  assert.equal(fmp4.audio!.includes('mp3'), false, 'unverified MP3 excluded from hls_fmp4');
 
   // forceStereo override still keeps 2 channels.
   const forcedStereo = deviceCapabilityDocument({
@@ -93,41 +93,44 @@ test('C-2, C-5, C-6: Apple capability document honors spatial channel headroom, 
   ]);
 });
 
-test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invariants', () => {
+test('native Obj-C playback invariants', () => {
   const controllerH = read('Native/PorticoPlaybackController.h');
   const controllerM = read('Native/PorticoPlaybackController.m');
   const viewM = read('Native/PorticoPlayerView.m');
   const subM = read('Native/PorticoSubtitleSelection.m');
   const overlayM = read('Native/PorticoSubtitleOverlay.m');
+  const audioM = read('Native/PorticoAudioProcessing.m');
   const capsM = read('Native/PorticoCapabilities.m');
   const moduleM = read('Native/PorticoPlaybackModule.m');
   const optionsTs = read('src-next/platform/playback/runtime-options.ts');
 
-  // D9 / L-1: No forced stopPictureInPicture in applicationDidBecomeActive, no direct [player play] in view.
+  // No forced stopPictureInPicture in applicationDidBecomeActive, no direct [player play] in view.
   assert.doesNotMatch(viewM, /applicationDidBecomeActive/);
   assert.doesNotMatch(viewM, /\[_controller\.player play\]/);
   assert.match(controllerH, /typedef NS_ENUM\(NSInteger, PorticoPiPState\)/);
   assert.match(viewM, /pictureInPictureControllerWillStopPictureInPicture:/);
   assert.match(viewM, /_pendingPiPRestoreCompletion/);
-  assert.match(viewM, /_controller\.pipState!=PorticoPiPStateIdle/);
+  assert.match(viewM, /_controller\.pipState==PorticoPiPStateIdle/);
 
-  // L-2 / L-7 / L-8 / A-1 / D-1
+  // Interruptions, media-service resets, display criteria and the audio session.
   assert.match(controllerM, /PorticoTimeControlStatusContext/);
   assert.match(controllerM, /AVAudioSessionInterruptionTypeEnded/);
   assert.match(controllerM, /AVAudioSessionInterruptionOptionShouldResume/);
   assert.match(controllerM, /AVAudioSessionMediaServicesWereResetNotification/);
   assert.doesNotMatch(viewM, /avDisplayManager\.preferredDisplayCriteria=nil/);
   assert.match(viewM, /\[_controller clearOwnedDisplayCriteria\]/);
-  assert.match(controllerM, /setActive:YES error:&activeError/);
+  // One coordinator owns the audio session, so music and video never end each other's.
+  assert.match(controllerM, /activateVideoForOwner:self error:&activeError/);
+  assert.match(audioM, /setActive:YES error:error\]/);
 
-  // T-1 / C-8: Strict trackID == streamIndex + 1 with read-back verification, no raw fallback.
+  // Strict trackID == streamIndex + 1 with read-back verification, no raw fallback.
   assert.doesNotMatch(controllerM, /trackID==streamIndex\)/);
   assert.match(controllerM, /NSInteger expectedTrackID=streamIndex\+1;/);
   assert.match(controllerM, /selectedMediaOptionInMediaSelectionGroup:group/);
   assert.match(moduleM, /@"audioTrackSwitching":@YES/);
   assert.match(moduleM, /@"pictureInPicture":@\(\(BOOL\)!TARGET_OS_TV\)/);
 
-  // D8 / S-1..S-5: Inline text always via Portico overlay with height-based sizing; PiP uses AVTextStyleRule; auto-selection disabled.
+  // Inline text always via Portico overlay with height-based sizing; PiP uses AVTextStyleRule; auto-selection disabled.
   assert.match(controllerM, /_player\.appliesMediaSelectionCriteriaAutomatically=NO;/);
   assert.match(subM, /kCMTextMarkupAttribute_BaseFontSizePercentageRelativeToVideoHeight/);
   assert.match(subM, /if\(self->_pipActive&&/);
@@ -136,11 +139,11 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
   assert.match(optionsTs, /origin: resource\?\.origin \?\? 'sidecar'/);
   assert.match(optionsTs, /origin: offered\?\.source === 'embedded' \? 'embedded' : 'sidecar'/);
 
-  // C-1 / C-7: Multichannel setup on iOS+tvOS and off-main-thread probe queue.
+  // Multichannel setup on iOS+tvOS and off-main-thread probe queue.
   assert.match(capsM, /PorticoCapabilitiesProbeQueue/);
   assert.match(capsM, /if \(@available\(iOS 15\.0, tvOS 15\.0, \*\)\) \[audio setSupportsMultichannelContent:YES error:nil\];/);
 
-  // Review P1 invariants: canonical language normalization, transient decoder guard, PiP Idle reconciliation, L-6 setForeground deferral.
+  // Canonical language normalization, transient decoder guard, PiP Idle reconciliation, setForeground deferral.
   const failuresH = read('Native/PorticoPlaybackFailures.h');
   const systemMediaM = read('Native/PorticoSystemMedia.m');
   const connectionsTs = read('src-next/platform/server-connections.ts');
@@ -152,13 +155,15 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
   assert.match(connectionsTs, /if \(previous !== 'active' && playbackForegroundGuard\?\.\(\)\)/);
 
   // tvOS SDK availability: AVAudioSessionInterruptionReasonKey is unavailable on tvOS.
-  for (const src of [controllerM, systemMediaM]) {
-    assert.match(src, /#import <TargetConditionals\.h>/);
-    assert.match(src, /#if !TARGET_OS_TV[\s\S]*?AVAudioSessionInterruptionReasonKey[\s\S]*?#endif/);
+  // The one place that reads it guards it, and every interruption handler asks that place.
+  assert.match(audioM, /#if !TARGET_OS_TV[\s\S]*?AVAudioSessionInterruptionReasonKey[\s\S]*?#endif/);
+  for (const src of [controllerM, systemMediaM, read('Native/PorticoListeningOwner.m')]) {
+    assert.match(src, /interruptionWasSuspended:/);
+    assert.doesNotMatch(src, /AVAudioSessionInterruptionReasonKey/);
     assert.doesNotMatch(src, /@available\(iOS 14\.5,\s*tvOS 14\.5/);
   }
 
-  // Wave 4 iOS P1-1: CoreMedia media-file response timeout codes (-12889, -12888)
+  // CoreMedia media-file response timeout codes (-12889, -12888)
   // classify as transient network weather rather than 7-day source_not_supported.
   assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(NSInteger code\)/);
   assert.match(failuresH, /code==-12889/);
@@ -166,7 +171,7 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
   assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(error\.code\)\)network=YES;/);
   assert.match(failuresH, /PorticoCoreMediaErrorIsNetworkTimeout\(logStatusCode\)\)/);
 
-  // Wave 4 iOS P1-2: firstFrame emission covers already-ready AVPlayerLayer (attachLayer / recoverPresentation /
+  // FirstFrame emission covers already-ready AVPlayerLayer (attachLayer / recoverPresentation /
   // didMoveToWindow), binding updates, itemReady, and advancing video playback progress.
   assert.match(controllerH, /displayNotReadyForLease:\(NSString \*\)lease;/);
   assert.match(controllerM, /BOOL _firstFrameEmitted;BOOL _displayReady;/);
@@ -177,7 +182,7 @@ test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invari
   assert.match(viewM, /displayNotReadyForLease:_lease/);
 });
 
-test('Wave 4 iOS P1-3: in-watch episode switch transitions in-place without unmounting Watch and preserves show title seed', async () => {
+test('in-watch episode switch transitions in-place without unmounting Watch and preserves show title seed', async () => {
   const {startItemPlayback} = await import('../src-next/platform/playback/runtime-start.ts');
   const titleViewSrc = read('src-next/kit/player/TitleScreenView.tsx');
   const titleCtrlSrc = read('src-next/screens/watch/title-controller.ts');

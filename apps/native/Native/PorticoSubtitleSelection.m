@@ -64,7 +64,9 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  NSString *_etag,*_responseEtag;BOOL _notModified;BOOL _vtt;
  // A download's subtitle file on this device: read once, never re-checked with a server.
  BOOL _local;NSInteger _localEpoch,_selectionEpoch;
- // D8: inline text always renders via Portico's overlay; AVPlayer native captions + AVTextStyleRule
+ // A document from the server is being read off the main thread. No recheck starts until it is in.
+ BOOL _parsing;
+ // Inline text always renders via Portico's overlay; AVPlayer native captions + AVTextStyleRule
  // are engaged only while Picture in Picture is starting or active.
  BOOL _pipActive; NSDictionary *_style;
 }
@@ -157,10 +159,10 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  return fuzzy.count==1?fuzzy.firstObject:nil; // ambiguous: keep drawing it ourselves
 }
 - (BOOL)overlayActive {return _command!=nil&&!_nativeSelected;}
-- (BOOL)requestPending {return _task!=nil;}
+- (BOOL)requestPending {return _task!=nil||_parsing;}
 - (NSTimeInterval)now {return self.clock?self.clock():NSProcessInfo.processInfo.systemUptime;}
 /** Once a second: expired cues go, and a due recheck starts. */
-- (void)timerTick {NSTimeInterval now=[self now];if(now>_authorizedUntil){[self setText:@""];}if(!_task&&now-_lastRequest>=25)[self fetch];}
+- (void)timerTick {NSTimeInterval now=[self now];if(now>_authorizedUntil){[self setText:@""];}if(!_task&&!_parsing&&now-_lastRequest>=25)[self fetch];}
 - (void)setText:(NSString *)text{NSDictionary *cue=@{@"text":text,@"italic":@(_italic&&text.length>0),@"top":@(_top&&text.length>0)};if([_displayCue isEqual:cue])return;_displayCue=cue;_text=[text copy];if(self.onText)self.onText(cue);}
 - (void)status:(NSString *)error{if(self.onStatus)self.onStatus(error?:@"");}
 - (void)resetNativeSelection {
@@ -172,7 +174,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  _legibleRequested=NO;_nativeSelected=NO;
 }
 - (void)invalidate {
- [self resetNativeSelection];_local=NO;_localEpoch++;
+ [self resetNativeSelection];_local=NO;_localEpoch++;_parsing=NO;
  [_task cancel];_task=nil;[_session invalidateAndCancel];_session=nil;[_timer invalidate];_timer=nil;
  _command=nil;_item=nil;_cues=nil;_prefixEnds=nil;_bytes=nil;_url=nil;_etag=nil;_responseEtag=nil;_notModified=NO;_revision=0;_offset=0;_authorizedUntil=0;_lastRequest=0;_legibleRequested=NO;_nativeSelected=NO;_nativeName=nil;_nativeLanguage=nil;_nativeTitle=nil;
  [self setText:@""];
@@ -200,7 +202,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
   PorticoSubtitleSelection *self=weakSelf;if(!self||self->_item!=item||self->_selectionEpoch!=epoch)return;
   AVMediaSelectionGroup *group=[item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];if(!group)return;
   AVMediaSelectionOption *selected=nil;
-  // D8: inline playback always draws captions through Portico's overlay; hand off to AVPlayer
+  // Inline playback always draws captions through Portico's overlay; hand off to AVPlayer
   // with AVTextStyleRule only while Picture in Picture is active.
   if(self->_pipActive&&(self->_nativeName.length||self->_nativeLanguage.length)){
    for(AVMediaSelectionOption *option in group.options){if(self->_nativeName.length&&[option.displayName isEqual:self->_nativeName]){selected=option;break;}}
@@ -250,7 +252,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  _offset=offset;
  NSString *nativeName=[command[@"manifestName"] isKindOfClass:NSString.class]?command[@"manifestName"]:nil;
  if(_nativeName!=nativeName&&![_nativeName isEqual:nativeName]){[self resetNativeSelection];_nativeName=[nativeName copy];}
- // OS-02: an embedded text track (MP4 tx3g, HLS WebVTT) chosen without a manifest name is
+ // An embedded text track (MP4 tx3g, HLS WebVTT) chosen without a manifest name is
  // matched by language (and title when several share it), so AVPlayer draws it itself and it
  // survives Picture in Picture and AirPlay. Sidecar, uploaded and provider tracks stay drawn by
  // the app: they are not part of the stream.
@@ -281,8 +283,25 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
   });
  });
 }
+/** A film's track is a few thousand cues. Reading them on the main thread would hold the picture's own
+ * controls for as long, at the start and at every change. The grant runs from the answer's arrival. */
+- (void)readServerDocument:(NSData *)data etag:(NSString *)etag {
+ NSInteger epoch=_localEpoch;NSTimeInterval received=[self now];_parsing=YES;__weak PorticoSubtitleSelection *weakSelf=self;
+ dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+  NSString *text=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];
+  BOOL valid=[text hasPrefix:@"WEBVTT"]||[text hasPrefix:@"\uFEFFWEBVTT"];
+  NSMutableArray *cues=valid?PorticoWebVTTCues(text):nil,*ends=[NSMutableArray new];int64_t maxEnd=0;
+  for(NSDictionary *cue in cues){maxEnd=MAX(maxEnd,[cue[@"end"] longLongValue]);[ends addObject:@(maxEnd)];}
+  dispatch_async(dispatch_get_main_queue(),^{
+   PorticoSubtitleSelection *self=weakSelf;if(!self||self->_localEpoch!=epoch)return;
+   self->_parsing=NO;
+   if(!valid){self->_etag=nil;self->_cues=nil;self->_authorizedUntil=0;[self setText:@""];[self status:@"subtitle_document_invalid"];return;}
+   self->_etag=etag;self->_cues=cues;self->_prefixEnds=ends;self->_authorizedUntil=received+40;[self status:@""];[self tick:self->_time];
+  });
+ });
+}
 - (void)fetch {
- if(_local||!_url||!_session||_task)return;
+ if(_local||!_url||!_session||_task||_parsing)return;
  _lastRequest=[self now];_bytes=[NSMutableData new];_failed=NO;_transientFailure=NO;_responseEtag=nil;
  NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:_url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];[request setValue:@"text/vtt, application/json" forHTTPHeaderField:@"Accept"];
  _notModified=NO;if(_etag.length&&_cues)[request setValue:_etag forHTTPHeaderField:@"If-None-Match"];
@@ -312,11 +331,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
  if(_notModified){_notModified=NO;_bytes=nil;_authorizedUntil=[self now]+40;[self status:@""];[self tick:_time];return;}
  if(_failed||error){_bytes=nil;if(_transientFailure||(!_failed&&error))_lastRequest=[self now]-20;[self tick:_time];if(!_failed)[self status:@"subtitle_connection_failed"];return;}
  if(_vtt){
-  NSString *text=[[NSString alloc]initWithData:_bytes encoding:NSUTF8StringEncoding];_bytes=nil;
-  NSMutableArray *cues=PorticoWebVTTCues(text),*ends=[NSMutableArray new];int64_t maxEnd=0;
-  for(NSDictionary *cue in cues){maxEnd=MAX(maxEnd,[cue[@"end"] longLongValue]);[ends addObject:@(maxEnd)];}
-  if(![text hasPrefix:@"WEBVTT"]&&![text hasPrefix:@"\uFEFFWEBVTT"]){_etag=nil;_cues=nil;_authorizedUntil=0;[self setText:@""];[self status:@"subtitle_document_invalid"];return;}
-  _etag=_responseEtag;_cues=cues;_prefixEnds=ends;_authorizedUntil=[self now]+40;[self status:@""];[self tick:_time];return;
+  [self readServerDocument:_bytes etag:_responseEtag];_bytes=nil;return;
  }
  id document=[NSJSONSerialization JSONObjectWithData:_bytes options:0 error:nil];_bytes=nil;
  BOOL valid=[document isKindOfClass:NSDictionary.class]&&PositiveInteger(document[@"version"])&&[document[@"version"] isEqual:@1]&&[document[@"timeDomain"] isEqual:@"source-relative"]&&[document[@"cues"] isKindOfClass:NSArray.class]&&[document[@"cues"] count]<=20000;

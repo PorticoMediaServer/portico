@@ -30,59 +30,105 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
 }return self;}
 - (void)setLease:(NSString *)lease {
  if(_lease==lease||[_lease isEqualToString:lease])return;
- _lease=[lease copy];_richSubtitle.image=nil;[self attachLayer];[NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
+ _lease=[lease copy];[self discardRichSubtitle];[self claimPresentation];[self attachLayer];[NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
 }
 - (void)setController:(PorticoPlaybackController *)controller {
  if(_controller==controller)return;
- _controller.subtitleOverlay.onImage=nil;_controller=controller;_richSubtitle.image=nil;
- __weak PorticoPlayerView *weakSelf=self;controller.subtitleOverlay.onImage=^(UIImage *image){PorticoPlayerView *v=weakSelf;if(v)v->_richSubtitle.image=(v->_lease.length&&[v->_lease isEqual:v->_controller.lease])?image:nil;};[self attachLayer];[NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
+ [self yieldPresentation];_controller=controller;[self discardRichSubtitle];
+ [self claimPresentation];[self attachLayer];[NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
+}
+- (BOOL)holdsCurrentLease {return _lease.length&&[_lease isEqual:_controller.lease];}
+/** The view the picture is in, or no view is: this one may then clean up after the playback. During
+ * dealloc the controller's weak reference to this view already reads nil. */
+- (BOOL)maySettlePresentation {UIView *owner=_controller.presentingView;return owner==nil||owner==self;}
+/** Two player views exist while one screen replaces another. The one that last entered a window with
+ * the lease in force gets the subtitle images. */
+- (void)claimPresentation {
+ PorticoPlaybackController *controller=_controller;
+ if(!controller||!self.window||![self holdsCurrentLease]||controller.presentingView==self)return;
+ controller.presentingView=self;
+ __weak PorticoPlayerView *weakSelf=self;
+ controller.subtitleOverlay.onImage=^(UIImage *image){
+  PorticoPlayerView *view=weakSelf;if(!view)return;
+  // A render begun before the view was hidden, or handed to Picture in Picture, ends after it.
+  if(image&&![view subtitleOverlayDisplayActive]){[view discardRichSubtitle];return;}
+  view->_richSubtitle.image=image;
+ };
+ [controller.subtitleOverlay imageDiscarded];
+}
+- (void)yieldPresentation {
+ if(!_controller||_controller.presentingView!=self)return;
+ _controller.presentingView=nil;_controller.subtitleOverlay.onImage=nil;
+}
+/** The overlay only sends what has changed, so it is told that this view no longer has the last image. */
+- (void)discardRichSubtitle {
+ _richSubtitle.image=nil;
+ if([self maySettlePresentation])[_controller.subtitleOverlay imageDiscarded];
 }
 - (void)completePendingPiPRestore:(BOOL)restored {
  void (^completion)(BOOL)=_pendingPiPRestoreCompletion;
  _pendingPiPRestoreCompletion=nil;_pendingPiPRestoreLease=nil;_pendingPiPRestoreEpoch++;
  if(completion)completion(restored);
 }
+/** `rate` starts and stops the subtitle clock; a surface left blank during AirPlay is replaced when
+ * `externalPlaybackActive` says the picture has come back. */
 - (void)observePlayerRate:(AVPlayer *)player {
  AVPlayer *previous=_observedPlayer;
  if(previous==player)return;
- if(previous)[previous removeObserver:self forKeyPath:@"rate" context:PorticoPlayerRateContext];
+ if(previous){[previous removeObserver:self forKeyPath:@"rate" context:PorticoPlayerRateContext];[previous removeObserver:self forKeyPath:@"externalPlaybackActive" context:PorticoPlayerRateContext];}
  _observedPlayer=player;
- if(player)[player addObserver:self forKeyPath:@"rate" options:0 context:PorticoPlayerRateContext];
+ if(player){[player addObserver:self forKeyPath:@"rate" options:0 context:PorticoPlayerRateContext];[player addObserver:self forKeyPath:@"externalPlaybackActive" options:0 context:PorticoPlayerRateContext];}
 }
 - (BOOL)subtitleOverlayDisplayActive {
  return _lease.length&&[_lease isEqual:_controller.lease]&&self.window!=nil&&!self.hidden&&_controller.subtitleOverlay.active&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
 }
-- (BOOL)needsPresentationRecovery {
- return _presentationMissing&&!self.hidden&&!CGRectIsEmpty(self.bounds)&&self.window!=nil&&_lease.length&&[_lease isEqual:_controller.lease]&&_layer.player!=nil&&_layer.player==_controller.player&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
+/** Whether this view is where the picture belongs. The clock that asks for a recovery and the recovery
+ * itself share it: a condition only one of them knew would leave the clock running for nothing. */
+- (BOOL)canShowPicture {
+ return !self.hidden&&!CGRectIsEmpty(self.bounds)&&self.window!=nil&&[self holdsCurrentLease]&&_layer.player!=nil&&_layer.player==_controller.player&&!_layer.player.externalPlaybackActive&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
 }
+- (BOOL)needsPresentationRecovery {return _presentationMissing&&[self canShowPicture];}
 - (void)syncSubtitleClock {
  if(!_subtitleClock)return;
  BOOL overlayActive=[self subtitleOverlayDisplayActive];
  BOOL playing=_controller.player.rate>0;
  _subtitleClock.paused=!((overlayActive&&playing)||[self needsPresentationRecovery]);
- if(!overlayActive)_richSubtitle.image=nil;
+ if(!overlayActive)[self discardRichSubtitle];
 }
 - (void)subtitleFrame {
  if(_presentationMissing&&[self recoverPresentation]){_presentationMissing=NO;[self syncSubtitleClock];}
- if(![self subtitleOverlayDisplayActive]){_richSubtitle.image=nil;if(![self needsPresentationRecovery])_subtitleClock.paused=YES;return;}
+ if(![self subtitleOverlayDisplayActive]){[self discardRichSubtitle];if(![self needsPresentationRecovery])_subtitleClock.paused=YES;return;}
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))return;CGFloat scale=self.window.screen.scale;
  if(!CGRectEqualToRect(_richSubtitle.frame,video))_richSubtitle.frame=video;
  [_controller.subtitleOverlay renderAtSourceTime:_controller.currentSubtitlePosition size:CGSizeMake(video.size.width*scale,video.size.height*scale)];
 }
 - (void)attachLayer {
- BOOL valid=_lease.length&&[_lease isEqual:_controller.lease];
- if(!valid){[self completePendingPiPRestore:NO];[_controller transitionPiPState:PorticoPiPStateIdle];[self.pictureInPicture stopPictureInPicture];self.pictureInPicture=nil;_richSubtitle.image=nil;}
+ BOOL valid=[self holdsCurrentLease];
+ if(!valid){
+  // A view whose lease has ended, or that has not been given one yet, must not undo what the view
+  // that is showing the current playback has set up.
+  BOOL settle=[self maySettlePresentation];
+  [self completePendingPiPRestore:NO];
+  if(settle||self.pictureInPicture.isPictureInPictureActive)[_controller transitionPiPState:PorticoPiPStateIdle];
+  [self.pictureInPicture stopPictureInPicture];self.pictureInPicture=nil;[self discardRichSubtitle];
 #if TARGET_OS_TV
- if(!valid)[_controller clearOwnedDisplayCriteria];
- else if(self.window)_controller.displayWindow=self.window;
+  if(settle)[_controller clearOwnedDisplayCriteria];
 #endif
+  [self yieldPresentation];
+ }else{
+  PorticoPlayerView *owner=(PorticoPlayerView *)_controller.presentingView;
+  if(!owner||![owner.lease isEqual:_lease])[self claimPresentation];
+#if TARGET_OS_TV
+  if(self.window)_controller.displayWindow=self.window;
+#endif
+ }
  AVPlayer *player=valid?_controller.player:nil;
  [self observePlayerRate:player];
- if(_layer.player!=player){_richSubtitle.image=nil;_layer.player=player;}
+ if(_layer.player!=player){[self discardRichSubtitle];_layer.player=player;}
  [self updateSubtitle];[self preparePictureInPicture];
  if(valid&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];
 }
-/** OS-04: the controller exists as soon as a video is attached, so leaving the app (Home swipe)
+/** The controller exists as soon as a video is attached, so leaving the app (Home swipe)
  * can continue the film in Picture in Picture, as the system's own players do. The system's
  * "Start PiP Automatically" setting still decides, and so does the app's own (Settings › Device, the
  * `autoPictureInPicture` prop): off, only the player's button starts it. This view stays the controller's only owner. */
@@ -112,7 +158,7 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  NSDictionary *current=_controller.externalPresentationBinding;
  if(![_pictureInPictureBinding isKindOfClass:NSDictionary.class]||!current||![_pictureInPictureBinding isEqual:current]){_activePictureBinding=nil;[self pictureInPictureChanged:@{@"state":@"unavailable"}];return;}
  _activePictureBinding=[current copy];
- // tvOS 14+ supports Picture in Picture from an AVPlayerLayer too (OS-04); the TV player decides
+ // tvOS 14+ supports Picture in Picture from an AVPlayerLayer too; the TV player decides
  // whether to offer it. Unsupported hardware answers "unavailable" rather than doing nothing.
  if(![AVPictureInPictureController isPictureInPictureSupported]||!_lease.length||![_lease isEqual:_controller.lease]){[self pictureInPictureChanged:@{@"state":@"unavailable"}];return;}
  if(self.pictureInPicture.isPictureInPictureActive){[self.pictureInPicture stopPictureInPicture];return;}
@@ -121,18 +167,24 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  [self preparePictureInPicture];
  if(self.pictureInPicture.isPictureInPicturePossible)[self.pictureInPicture startPictureInPicture];else [self pictureInPictureChanged:@{@"state":@"unavailable"}];
 }
-// OS-02: `subtitlesCarried` is NO when the chosen subtitles are drawn by the app, which PiP can't
+/** Picture in Picture was asked for this playback and the lease still plays it. A seek or a new plan
+ * while the window opens does not change that, though nothing is ready to present for a moment. */
+- (BOOL)activePictureMatchesPlayback {
+ NSDictionary *now=_controller.playbackBinding;
+ return now&&[_activePictureBinding[@"lease"] isEqual:now[@"lease"]]&&[_activePictureBinding[@"sessionId"] isEqual:now[@"sessionId"]];
+}
+// `subtitlesCarried` is NO when the chosen subtitles are drawn by the app, which PiP can't
 // show; the player can say so instead of blocking PiP or letting them vanish silently.
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
- if(![_activePictureBinding isEqual:_controller.externalPresentationBinding]){[_controller transitionPiPState:PorticoPiPStateStopping];[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
+ if(![self activePictureMatchesPlayback]){[_controller transitionPiPState:PorticoPiPStateStopping];[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
  [_controller transitionPiPState:PorticoPiPStateActive];
- [self updateSubtitle];_richSubtitle.image=nil;
+ [self updateSubtitle];[self discardRichSubtitle];
  [self pictureInPictureChanged:@{@"state":@"started",@"subtitlesCarried":@(!_controller.subtitleOverlayActive)}];
 }
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
  [_controller transitionPiPState:PorticoPiPStateStarting];
- [self updateSubtitle];_richSubtitle.image=nil;
- if(!_activePictureBinding){_activePictureBinding=[_controller.externalPresentationBinding copy];_submittedPictureRequest=0;}
+ [self updateSubtitle];[self discardRichSubtitle];
+ if(!_activePictureBinding){_activePictureBinding=[_controller.playbackBinding copy];_submittedPictureRequest=0;}
 }
 - (void)pictureInPictureControllerWillStopPictureInPicture:(AVPictureInPictureController *)controller {
  [_controller transitionPiPState:PorticoPiPStateStopping];
@@ -172,7 +224,7 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  NSDictionary *nextStyle=active?_controller.subtitleStyle:nil;
  BOOL textChanged=![nextText isEqualToString:_lastSubtitleText?:@""];
  BOOL styleChanged=(nextItalic!=_lastSubtitleItalic)||(nextTop!=_lastSubtitleTop)||!(nextStyle==_lastSubtitleStyle||[nextStyle isEqual:_lastSubtitleStyle]);
- if(!active)_richSubtitle.image=nil;
+ if(!active)[self discardRichSubtitle];
  [self syncSubtitleClock];
  if([self subtitleOverlayDisplayActive]&&_controller.player.rate<=0)[self subtitleFrame];
  if(!textChanged&&!styleChanged)return;
@@ -197,7 +249,7 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
 // while the live item clock advances. Replace only that presentation surface;
 // keep the exact view, controller, player, item, lease and video output intact.
 - (BOOL)recoverPresentation {
- if(self.hidden||CGRectIsEmpty(self.bounds)||!self.window||![_lease isEqual:_controller.lease]||_layer.player!=_controller.player||!_controller.externalPresentationBinding||_controller.player.externalPlaybackActive||_controller.pipState!=PorticoPiPStateIdle||self.pictureInPicture.isPictureInPictureActive)return NO;
+ if(![self canShowPicture]||!_controller.externalPresentationBinding)return NO;
  AVPlayerLayer *previous=_layer;
  AVPlayerLayer *next=[AVPlayerLayer playerLayerWithPlayer:previous.player];next.videoGravity=previous.videoGravity;next.frame=self.bounds;
  [CATransaction begin];[CATransaction setDisableActions:YES];
@@ -260,7 +312,7 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
   return;
  }
  if(object!=_layer)return;
- void (^deliver)(void)=^{if(_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}else{[_controller displayNotReadyForLease:_lease];}};
+ void (^deliver)(void)=^{if(_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}else if([self maySettlePresentation]){[_controller displayNotReadyForLease:_lease];}};
  if(NSThread.isMainThread)deliver();else dispatch_async(dispatch_get_main_queue(),deliver);
 }
 - (void)didMoveToWindow {[super didMoveToWindow];
@@ -269,18 +321,26 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  if(self.window){
   _subtitleClock=[CADisplayLink displayLinkWithTarget:self selector:@selector(subtitleFrame)];
   _subtitleClock.paused=YES;
+  // Subtitles and films are drawn at 24 to 60 frames a second; a 120 Hz display must not be driven at
+  // its full rate for them.
+  if(@available(iOS 15.0,tvOS 15.0,*))_subtitleClock.preferredFrameRateRange=CAFrameRateRangeMake(24,60,60);
+  else _subtitleClock.preferredFramesPerSecond=60;
   [_subtitleClock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-  [self syncSubtitleClock];
-  if(_lease.length&&[_lease isEqual:_controller.lease]&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];
+  [self claimPresentation];
+  [self updateSubtitle];
+  if([self holdsCurrentLease]&&_layer.readyForDisplay)[_controller displayReadyForLease:_lease];
+ }else if(_controller.presentingView==self){
+  // Another view may have been waiting in a window with the same lease.
+  [self yieldPresentation];[NSNotificationCenter.defaultCenter postNotificationName:@"PorticoPlaybackAttachmentChanged" object:_controller];
  }
 #if TARGET_OS_TV
- if(self.window&&_lease.length&&[_lease isEqual:_controller.lease])_controller.displayWindow=self.window;
+ if(self.window&&[self holdsCurrentLease])_controller.displayWindow=self.window;
 #endif
 }
 - (void)willMoveToWindow:(UIWindow *)newWindow {
  if(!newWindow)_subtitleClock.paused=YES;
 #if TARGET_OS_TV
- if(self.window&&self.window!=newWindow)[_controller clearOwnedDisplayCriteria];
+ if(self.window&&self.window!=newWindow&&[self maySettlePresentation])[_controller clearOwnedDisplayCriteria];
 #endif
  [super willMoveToWindow:newWindow];
 }
@@ -289,15 +349,16 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  [self observePlayerRate:nil];
  if(self.reactTag&&[PorticoSnapshotViews objectForKey:self.reactTag]==self)[PorticoSnapshotViews removeObjectForKey:self.reactTag];
  [NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
+ BOOL settle=[self maySettlePresentation];
 #if TARGET_OS_TV
- [_controller clearOwnedDisplayCriteria];
+ if(settle)[_controller clearOwnedDisplayCriteria];
 #endif
  // This view is the app's strong owner of the PiP controller and its delegate is
  // weak, so teardown ends PiP here rather than leaving a controller running
  // against a layer whose player is about to go away. Exactly once: the property
  // is cleared immediately after.
- if(_pictureInPicture){[_controller transitionPiPState:PorticoPiPStateIdle];[_pictureInPicture stopPictureInPicture];_pictureInPicture.delegate=nil;_pictureInPicture=nil;}
- [_subtitleClock invalidate];_controller.subtitleOverlay.onImage=nil;[_layer removeObserver:self forKeyPath:@"readyForDisplay"];[[NSNotificationCenter defaultCenter]removeObserver:self];_layer.player=nil;}
+ if(_pictureInPicture){if(settle||_pictureInPicture.isPictureInPictureActive)[_controller transitionPiPState:PorticoPiPStateIdle];[_pictureInPicture stopPictureInPicture];_pictureInPicture.delegate=nil;_pictureInPicture=nil;}
+ [_subtitleClock invalidate];if(settle)_controller.subtitleOverlay.onImage=nil;[_layer removeObserver:self forKeyPath:@"readyForDisplay"];[[NSNotificationCenter defaultCenter]removeObserver:self];_layer.player=nil;}
 @end
 PorticoPlaybackController *PorticoSnapshotController(NSNumber *reactTag,NSString *lease) {
  if(!NSThread.isMainThread)return nil;

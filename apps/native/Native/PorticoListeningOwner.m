@@ -1,6 +1,7 @@
 #import "PorticoListeningOwner.h"
 #import "PorticoPlaybackController.h"
 #import "PorticoAudioRender.h"
+#import "PorticoAudioSurfaceCoordinator.h"
 #import "PorticoQueuePlaybackStore.h"
 #import "PorticoListeningPolicy.h"
 #import "PorticoServerTrust.h"
@@ -85,7 +86,7 @@ static double Timestamp(id value) {
 @end
 
 
-#pragma mark - Playback v1 (plan §9.3 C3)
+#pragma mark - Playback v1
 
 static BOOL V1ID(id v) { return Text(v)&&[v length]<=128&&[v rangeOfString:@"^[A-Za-z0-9_.-]+$" options:NSRegularExpressionSearch].location!=NSNotFound; }
 static BOOL V1Revision(id v) { return Text(v)&&[v length]<=256; }
@@ -164,15 +165,15 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  BOOL _reportNow,_patchWanted,_ended,_endedReported,_terminal,_safetyPaused,_engineFailed,_interrupted,_busy,_invalidated,_emitting,_routeReady,_resetEngine,_rendering;
  NSInteger _routeRevision,_seekRevision,_sequence,_ackSequence,_transitionSequence,_failures,_commitTries,_interruptionRevision,_actionRevision,_intentRevision;
  NSDictionary *_nativeSeek,*_lastFact,*_transition,*_mutationScope,*_stopDisposition;
- // §18: the prepared next entry {token, expiresAtMs, entryId, itemId, presentation}; the committed answer.
+ // The prepared next entry {token, expiresAtMs, entryId, itemId, presentation}; the committed answer.
  NSDictionary *_prepared,*_committed;BOOL _audioReady,_commitWanted,_fastRetry;
  // A commit whose answer never came may have landed: its token is kept and replayed (idempotent)
- // before anything else moves the queue or ends playback (INT T2).
+ // before anything else moves the queue or ends playback.
  NSDictionary *_lostCommit,*_parkedCommit;
  // The prepared token whose album is still being read (the commit waits for it, briefly).
  NSString *_albumFor;
  // A start the owner must make itself (an advance that answered without a session), retried by
- // the loop until the server answers (INT T14).
+ // the loop until the server answers.
  NSDictionary *_startPending;
  BOOL _checkEnd;NSInteger _renderFailures,_replayTries;NSString *_noRender;
  NSMutableArray<NSDictionary *> *_actions;
@@ -180,12 +181,11 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  NSDictionary *_policy,*_metadata,*_timerCustody;NSNumber *_playbackRun;NSMutableDictionary *_deadlines,*_deadlineMono;
  BOOL _timerStopped;NSInteger _expiredTimerRevision;double _activityWall;NSString *_policyRateKey;
  NSString *_artworkPath;MPMediaItemArtwork *_artwork;
- NSMutableArray<NSDictionary *> *_remoteTargets;
  NSTimer *_timer;UIBackgroundTaskIdentifier _controlTask;
 }
 - (instancetype)initWithController:(PorticoPlaybackController *)controller render:(id<PorticoListeningRenderBinding>)render {
  if((self=[super init])){
-  _controller=controller;_render=render;_controlTask=UIBackgroundTaskInvalid;_remoteTargets=[NSMutableArray new];
+  _controller=controller;_render=render;_controlTask=UIBackgroundTaskInvalid;
   NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
   [center addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
   [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
@@ -239,9 +239,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  if(V1Dictionary(journal[@"deadlines"]))for(NSString *field in @[@"sleepAtMs",@"passoutAtMs"]){id at=journal[@"deadlines"][field];if([at isKindOfClass:NSNumber.class]&&isfinite([at doubleValue])&&[at doubleValue]>Wall()*1000){_deadlines[field]=at;_deadlineMono[field]=@(Mono()+MAX(0,[at doubleValue]/1000.0-Wall()));}}
  if(context[@"policy"]&&context[@"policy"]!=NSNull.null&&![self policy:context[@"policy"] owner:_owner]){if(error)*error=ListeningError(@"listening_policy_invalid");[self retire:_owner stop:NO];return NO;}
  if(![self persist]){if(error)*error=ListeningError(@"listening_storage_unavailable");[self retire:_owner stop:NO];return NO;}
- if (@available(iOS 15.0, tvOS 15.0, *)) { [[AVAudioSession sharedInstance] setSupportsMultichannelContent:YES error:nil]; }
- NSError *audioError=nil;[[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormAudio options:0 error:&audioError];if(audioError){audioError=nil;[[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:&audioError];}
- if(audioError){_error=@"audio_session_unavailable";_safetyPaused=YES;}
+ if(![PorticoAudioSurfaceCoordinator.shared beginMusic:nil]){_error=@"audio_session_unavailable";_safetyPaused=YES;}
  if(transport&&![self route:transport owner:_owner]){if(error)*error=ListeningError(@"listening_transport_invalid");[self retire:_owner stop:NO];return NO;}
  [self installRemoteCommands];[self apply];[self emit];[self loadCurrentMetadata];
  __weak PorticoListeningSessionOwner *weakSelf=self;
@@ -265,7 +263,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
 - (BOOL)edgesWanted { NSDictionary *e=[self effects];return [e[@"gapless"] boolValue]||[e[@"crossfadeSeconds"] doubleValue]>0; }
 - (NSDictionary *)renderCommand {
  NSDictionary *heard=[self heard],*presentation=heard[@"presentation"];
- // Rendering that keeps failing for this session gives way to the plain stream (INT T8).
+ // Rendering that keeps failing for this session gives way to the plain stream.
  if([_noRender isEqual:heard[@"id"]])return nil;
  // A part-way start in a direct MP3 or ADTS file with the server's seek index is decoded here
  // too, effects or not: the decoder lands on the exact frame, AVPlayer only near it.
@@ -291,7 +289,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
 }
 - (void)apply {
  if(!_owner)return;
- if([self allowed]&&[_intent isEqual:@"playing"]){NSError *error=nil;[[AVAudioSession sharedInstance] setActive:YES error:&error];if(error){_safetyPaused=YES;_error=@"audio_session_resume_failed";}}
+ if([self allowed]&&[_intent isEqual:@"playing"]){if(![PorticoAudioSurfaceCoordinator.shared activateMusic:nil]){_safetyPaused=YES;_error=@"audio_session_resume_failed";}}
  BOOL playing=[self allowed]&&[_intent isEqual:@"playing"];
  if(_wasPlaying&&!playing&&_pausedAt==0)_pausedAt=PauseClock();
  if(!_wasPlaying&&playing&&_pausedAt>0){
@@ -361,7 +359,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
 }
 - (void)fail:(NSString *)message terminal:(BOOL)terminal {
  _error=message;
- if(terminal){_terminal=YES;_safetyPaused=YES;_leaseUntil=0;[_request cancel];_request=nil;_busy=NO;[_metadataRequest cancel];_metadataRequest=nil;[_albumRequest cancel];_albumRequest=nil;_albumFor=nil;[self clearArtwork];_prepared=nil;_committed=nil;_commitWanted=NO;[_actions removeAllObjects];[self removeRemoteCommands];MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo=nil;}
+ if(terminal){_terminal=YES;_safetyPaused=YES;_leaseUntil=0;[_request cancel];_request=nil;_busy=NO;[_metadataRequest cancel];_metadataRequest=nil;[_albumRequest cancel];_albumRequest=nil;_albumFor=nil;[self clearArtwork];_prepared=nil;_committed=nil;_commitWanted=NO;[_actions removeAllObjects];[self removeRemoteCommands];[PorticoAudioSurfaceCoordinator.shared clearNowPlayingForSurface:PorticoAudioSurfaceMusic];}
  [self apply];[self emit];
 }
 
@@ -511,7 +509,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  if(startSeconds&&(![reason isEqual:@"entry"]||!isfinite(startSeconds.doubleValue)||startSeconds.doubleValue<0))return NO;
  [self beginControlGrace];[self resetInactivity];
  // Between commit and boundary the server's queue is already on the successor: Next, Previous
- // and a lock-screen skip mean "that one, now" (INT T3). A chosen entry then moves from there.
+ // and a lock-screen skip mean "that one, now". A chosen entry then moves from there.
  [self finishBoundaryTimer];
  if(_committed){[self promoteCommitted];if(![reason isEqual:@"entry"])return YES;}
  if([reason isEqual:@"previous"]&&!_audible&&[[_controller listeningSnapshot][@"positionSeconds"] doubleValue]>3)return [self action:@"seek" value:@0 owner:owner];
@@ -520,7 +518,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
 }
 - (void)runAction {
  NSDictionary *action=_actions.firstObject;
- [self dropPrepared:nil]; // any queue command cancels a preparation (§18.2)
+ [self dropPrepared:nil]; // any queue command cancels a preparation
  NSMutableDictionary *body=[@{@"reason":action[@"reason"]} mutableCopy];if(V1ID(action[@"entryId"]))body[@"entryId"]=action[@"entryId"];
  if([action[@"startMs"] isKindOfClass:NSNumber.class])body[@"startPositionMs"]=action[@"startMs"];
  NSString *session=_session[@"id"];
@@ -547,8 +545,8 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
   else{[self acceptQueue:queue];self->_safetyPaused=YES;[self apply];[self emit];}
  }];
 }
-/** An advance that didn't start the next session itself (spec §18.5 says it does; older servers
- * don't): the owner starts it, and the loop retries until the server answers (INT T14). */
+/** An advance that didn't start the next session itself (current servers do; older ones
+ * don't): the owner starts it, and the loop retries until the server answers. */
 - (void)startEntry:(NSString *)entryId queue:(NSDictionary *)queue automatic:(BOOL)automatic startMs:(NSNumber *)startMs {
  NSMutableDictionary *body=[@{@"queue":@{@"queueId":_queue[@"id"],@"entryId":entryId},@"state":_intent,@"replacesSessionId":_session[@"id"]} mutableCopy];
  if(startMs)body[@"startPositionMs"]=startMs;else body[@"startFrom"]=@"resume";
@@ -589,7 +587,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  [self applyPreferredRate];[self persist];[self apply];[self emit];[self loadCurrentMetadata];
 }
 
-#pragma mark Gapless and crossfade (§18.2, §18.3)
+#pragma mark Gapless and crossfade
 
 - (void)maybePrepare {
  NSDictionary *engine=[_controller listeningSnapshot];
@@ -614,7 +612,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  }];
 }
 /** A local cancellation (pause, seek, rate, any queue command): the candidate deck goes, no commit. */
-/** Consecutive tracks of one album join gaplessly, never crossfaded (plan §9.6 rule 4): the next
+/** Consecutive tracks of one album join gaplessly, never crossfaded: the next
  * track on the disc, or the first of the next disc; with track numbers unknown, being on the same
  * album is enough. The same rule as client-core `consecutiveOnAlbum`, which the web engine uses. */
 static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger track,NSString *nextAlbum,NSInteger nextDisc,NSInteger nextTrack){
@@ -701,7 +699,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
   [self persist];[self tick]; // it didn't land: the pending :advance (or the end) proceeds
  }];
 }
-/** The committed successor plays now, from its start, as an ordinary start (INT T3): a skip in the
+/** The committed successor plays now, from its start, as an ordinary start: a skip in the
  * drain, or the successor failing or ending before its boundary. */
 - (void)promoteCommitted {
  NSDictionary *next=_committed[@"session"];if(!V1Session(next))return;
@@ -748,7 +746,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  if([type isEqual:@"error"]||[type isEqual:@"audioRenderFailed"]){_engineFailed=YES;_safetyPaused=YES;_error=@"audio_render_failed";_reportNow=YES;[self dropPrepared:nil];[self apply];}
  if([type isEqual:@"progress"]){
   [self checkDeadlines];
-  // While paused nothing moves: no snapshot per engine tick (INT T13).
+  // While paused nothing moves: no snapshot per engine tick.
   if(!([_intent isEqual:@"playing"]&&[self allowed]))return;
  }
  [self emit];
@@ -780,6 +778,9 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  [self checkDeadlines];[self beginControlGrace];[self resetInactivity];
  if([action isEqual:@"resume"]&&(_ended||_engineFailed)){action=@"retry";value=_ended?@0:nil;}
  if([@[@"pause",@"resume",@"retry"] containsObject:action])_intentRevision++;
+ // The system does not always say an interruption is over (another app that keeps playing never
+ // ends one). A person asking for sound settles it, when the session is ours to take.
+ if(_interrupted&&[@[@"resume",@"retry"] containsObject:action]&&[PorticoAudioSurfaceCoordinator.shared activateMusic:nil])_interrupted=NO;
  if([action isEqual:@"pause"]){if([_intent isEqual:@"playing"])_pausedAt=PauseClock();[self dropPrepared:nil];_intent=@"paused";_patchWanted=YES;_reportNow=YES;[self apply];}
  if([action isEqual:@"resume"]){_intent=@"playing";_safetyPaused=NO;_timerStopped=NO;_error=nil;_patchWanted=YES;_reportNow=YES;[self apply];}
  if([action isEqual:@"seek"])_pausedAt=0;
@@ -1039,7 +1040,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  if(!_owner||_terminal)return;
  NSDictionary *engine=[_controller listeningSnapshot];
  NSMutableDictionary *info=[@{MPMediaItemPropertyTitle:_metadata[@"title"]?:@"",MPMediaItemPropertyArtist:_metadata[@"artist"]?:@"",MPMediaItemPropertyAlbumTitle:_metadata[@"album"]?:@"",MPMediaItemPropertyPlaybackDuration:@(_audible?_audibleDuration:_duration),MPNowPlayingInfoPropertyElapsedPlaybackTime:engine[@"positionSeconds"]?:@0,MPNowPlayingInfoPropertyPlaybackRate:engine[@"effectiveRate"]?:@0,MPNowPlayingInfoPropertyDefaultPlaybackRate:@1,MPNowPlayingInfoPropertyMediaType:@(MPNowPlayingInfoMediaTypeAudio)} mutableCopy];
- if(_artwork)info[MPMediaItemPropertyArtwork]=_artwork;MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo=info;
+ if(_artwork)info[MPMediaItemPropertyArtwork]=_artwork;[PorticoAudioSurfaceCoordinator.shared publishNowPlaying:info surface:PorticoAudioSurfaceMusic];
 }
 - (void)loadCurrentMetadata {
  [_metadataRequest cancel];_metadataRequest=nil;
@@ -1063,20 +1064,24 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  PorticoListeningRequest *request=[PorticoListeningRequest new];request.binary=YES;request.byteLimit=4*1024*1024;_artworkRequest=request;
  __weak PorticoListeningSessionOwner *weakSelf=self;request.completion=^(NSInteger status,id bytes,double started){PorticoListeningSessionOwner *self=weakSelf;if(!self||![self->_owner isEqual:owner]||self->_artworkRequest!=request||self->_terminal)return;self->_artworkRequest=nil;
   if(status!=200||![bytes isKindOfClass:NSData.class])return;
+  // Reading and scaling a cover takes many frames' worth of work, so it is not done on the main thread.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
   CGImageSourceRef source=CGImageSourceCreateWithData((__bridge CFDataRef)bytes,(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceShouldCache:@NO});if(!source)return;
   CGImageRef image=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)@{(__bridge id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,(__bridge id)kCGImageSourceThumbnailMaxPixelSize:@512,(__bridge id)kCGImageSourceCreateThumbnailWithTransform:@YES});CFRelease(source);if(!image)return;
-  UIImage *thumbnail=[UIImage imageWithCGImage:image];CGImageRelease(image);if(![self->_artworkPath isEqual:path])return;
-  self->_artwork=[[MPMediaItemArtwork alloc] initWithBoundsSize:thumbnail.size requestHandler:^UIImage *(CGSize size){return thumbnail;}];[self updateNowPlaying];
+  UIImage *thumbnail=[UIImage imageWithCGImage:image];CGImageRelease(image);
+  MPMediaItemArtwork *artwork=[[MPMediaItemArtwork alloc] initWithBoundsSize:thumbnail.size requestHandler:^UIImage *(CGSize size){return thumbnail;}];
+  dispatch_async(dispatch_get_main_queue(),^{PorticoListeningSessionOwner *self=weakSelf;if(!self||self->_terminal||![self->_owner isEqual:owner]||![self->_artworkPath isEqual:path])return;self->_artwork=artwork;[self updateNowPlaying];});
+  });
  };[request start:[NSURL URLWithString:[_origin stringByAppendingString:path]] token:_token body:nil];
 }
 - (void)addRemote:(MPRemoteCommand *)command handler:(MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event))handler {
- command.enabled=YES;id target=[command addTargetWithHandler:handler];[_remoteTargets addObject:@{@"command":command,@"target":target}];
+ [PorticoAudioSurfaceCoordinator.shared addCommand:command surface:PorticoAudioSurfaceMusic handler:handler];
 }
 - (void)skipBack:(double)back forward:(double)forward {
  if(!isfinite(back)||!isfinite(forward))return;
  _skipBackSeconds=MAX(5,MIN(120,back));_skipForwardSeconds=MAX(5,MIN(120,forward));
  MPRemoteCommandCenter *center=MPRemoteCommandCenter.sharedCommandCenter;
- if(_remoteTargets.count){center.skipBackwardCommand.preferredIntervals=@[@(_skipBackSeconds)];center.skipForwardCommand.preferredIntervals=@[@(_skipForwardSeconds)];}
+ if([PorticoAudioSurfaceCoordinator.shared hasCommandsForSurface:PorticoAudioSurfaceMusic]){center.skipBackwardCommand.preferredIntervals=@[@(_skipBackSeconds)];center.skipForwardCommand.preferredIntervals=@[@(_skipForwardSeconds)];}
 }
 /** A lock-screen or headset command, resolved against the owner that installed it. */
 - (void)remote:(NSString *)action value:(NSNumber *)value owner:(NSString *)installedOwner {
@@ -1103,12 +1108,12 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  center.changePlaybackRateCommand.supportedPlaybackRates=@[@0.5,@0.75,@1,@1.25,@1.5,@1.75,@2];
  [self addRemote:center.changePlaybackRateCommand handler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event){if(![event isKindOfClass:MPChangePlaybackRateCommandEvent.class])return MPRemoteCommandHandlerStatusCommandFailed;invoke(@"rate",@(((MPChangePlaybackRateCommandEvent *)event).playbackRate));return MPRemoteCommandHandlerStatusSuccess;}];
 }
-- (void)removeRemoteCommands {for(NSDictionary *entry in _remoteTargets){MPRemoteCommand *command=entry[@"command"];[command removeTarget:entry[@"target"]];command.enabled=NO;}[_remoteTargets removeAllObjects];}
+- (void)removeRemoteCommands {[PorticoAudioSurfaceCoordinator.shared removeCommandsForSurface:PorticoAudioSurfaceMusic];}
 - (void)interruption:(NSNotification *)notification {
  if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self interruption:notification];});return;}
  if(!_owner||_terminal)return;
- if([notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan){_interrupted=YES;_interruptionRevision=_actionRevision;[self dropPrepared:nil];_reportNow=YES;[self apply];[self emit];}
- else{BOOL resume=([notification.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue]&AVAudioSessionInterruptionOptionShouldResume)!=0;_interrupted=NO;[self checkDeadlines];if(!resume){_intentRevision++;_intent=@"paused";_patchWanted=YES;}_reportNow=YES;[self apply];[self tick];[self emit];}
+ if([notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan){if([PorticoAudioSurfaceCoordinator interruptionWasSuspended:notification])return;_interrupted=YES;_interruptionRevision=_actionRevision;[self dropPrepared:nil];_reportNow=YES;[self apply];[self emit];}
+ else if(_interrupted){BOOL resume=([notification.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue]&AVAudioSessionInterruptionOptionShouldResume)!=0;_interrupted=NO;[self checkDeadlines];if(!resume){_intentRevision++;_intent=@"paused";_patchWanted=YES;}_reportNow=YES;[self apply];[self tick];[self emit];}
 }
 - (void)routeChanged:(NSNotification *)notification {
  if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self routeChanged:notification];});return;}
@@ -1207,20 +1212,20 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  NSDictionary *stopEntry=stop&&!_terminal?[self reserveStop:owner position:position]:nil;
  // Fence locally before any network cleanup: nothing below can play or publish.
  _safetyPaused=YES;[_metadataRequest cancel];_metadataRequest=nil;[_albumRequest cancel];_albumRequest=nil;_albumFor=nil;[self clearArtwork];[_timer invalidate];_timer=nil;[_request cancel];_request=nil;_busy=NO;
- [_controller clearListeningOwner:owner];[self removeRemoteCommands];MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo=nil;
+ [_controller clearListeningOwner:owner];[self removeRemoteCommands];[PorticoAudioSurfaceCoordinator.shared clearNowPlayingForSurface:PorticoAudioSurfaceMusic];
  if(_journalKey&&!_commitWanted)[PorticoQueuePlaybackStore write:_journalKey value:@{@"version":@1,@"sessionId":session?:NSNull.null,@"retired":@YES} error:nil];
  [self endControlGrace];
  _owner=nil;_token=nil;_actions=nil;_transition=nil;_metadata=nil;_prepared=nil;_committed=nil;_audible=nil;_policy=nil;_timerCustody=nil;_commitWanted=NO;
  if(stop&&Text(_stopDisposition[@"key"])) {NSError *error=nil;[self consumeStop:_stopDisposition[@"key"] error:&error];if(error)[self publishStop:@{@"key":_stopDisposition[@"key"],@"state":@"pending",@"code":@"mutation_store_unavailable"}];}
  if(stopEntry)[self sendStop:stopEntry token:token origin:origin ready:ready];
- // Not while the other player engine has started a video: the session is its to keep.
- [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+ // A video that has started, or a new listening session, keeps the audio session.
+ [PorticoAudioSurfaceCoordinator.shared musicEnded];
 }
 - (void)invalidate {if(_owner)[self retire:_owner stop:YES];_invalidated=YES;self.onSnapshot=nil;[NSNotificationCenter.defaultCenter removeObserver:self];}
 - (void)dealloc {[_timer invalidate];[_request cancel];[_artworkRequest cancel];[_metadataRequest cancel];[_albumRequest cancel];[NSNotificationCenter.defaultCenter removeObserver:self];}
 @end
 
-#pragma mark - Exit-test harness (plan §9.6; Debug builds only)
+#pragma mark - Exit-test harness (Debug builds only)
 #if DEBUG
 /*
  * Drives PorticoListeningSessionOwner against a FakePlaybackServer over HTTP
@@ -1583,7 +1588,7 @@ static double HarnessFootprintMB(void){task_vm_info_data_t info;mach_msg_type_nu
   }];return;
  }
  if([name isEqual:@"commit-answer-lost"]){
-  // (INT T2) The commit lands but its answer is lost, and every retry fails: the owner keeps the
+  // The commit lands but its answer is lost, and every retry fails: the owner keeps the
   // token, the old session reads as completed, and a replay adopts the committed session. Once.
   [self request:@"POST" path:@"/__test/fail" body:@{@"match":@"commit-next",@"outcomes":@[@"lost",@"offline",@"offline",@"offline",@"offline",@"offline"]} headers:nil done:^(NSInteger s,id v){
    [me start:@[@"long-1",@"long-2"] effects:gapless seek:13 done:^(NSDictionary *session){if(!session){done(@{@"error":@"start failed"});return;}
@@ -1597,7 +1602,7 @@ static double HarnessFootprintMB(void){task_vm_info_data_t info;mach_msg_type_nu
   }];return;
  }
  if([name isEqual:@"skip-in-drain"]){
-  // (INT T3) Next between commit and boundary plays the committed successor now; no :advance.
+  // Next between commit and boundary plays the committed successor now; no :advance.
   [self start:@[@"long-1",@"long-2",@"long-3"] effects:@{@"gapless":@NO,@"crossfadeSeconds":@6,@"normalization":@"off"} seek:8 done:^(NSDictionary *session){if(!session){done(@{@"error":@"start failed"});return;}
    __block NSInteger commits=0;
    [me wait:^BOOL{if([[me->_facts valueForKey:@"type"] containsObject:@"audioCommit"])[me state:^(NSDictionary *st){commits=[me delta:st key:@"commits"];}];return commits>=1;} timeout:30 then:^(BOOL committed){
@@ -1639,7 +1644,7 @@ static double HarnessFootprintMB(void){task_vm_info_data_t info;mach_msg_type_nu
   }];return;
  }
  if([name isEqual:@"same-album"]||[name isEqual:@"album-skip"]){
-  // Plexamp's rule (§18.5): with a 6 s crossfade set, consecutive tracks of one album still join
+  // Plexamp's rule: with a 6 s crossfade set, consecutive tracks of one album still join
   // gaplessly on one node; tracks 1 and 3 of it (a skip, as in shuffle) crossfade.
   BOOL same=[name isEqual:@"same-album"];
   NSArray *items=same?@[@"fx-album-flac-01",@"fx-album-flac-02",@"fx-album-flac-03"]:@[@"fx-album-flac-01",@"fx-album-flac-03"];NSUInteger edges=items.count-1;
@@ -1654,7 +1659,7 @@ static double HarnessFootprintMB(void){task_vm_info_data_t info;mach_msg_type_nu
  }
  if([name hasPrefix:@"book-"]){[self bookScenario:name gapless:gapless done:done];return;}
  if([name isEqual:@"shared-cache-readers"]){
-  // INT T6: a second reader of a cache key whose file is still partial (repeat one; the committed
+  // A second reader of a cache key whose file is still partial (repeat one; the committed
   // deck opening the playing track) must not truncate the bytes the first reader counts as present.
   [self start:@[@"long-1"] effects:gapless seek:0 done:^(NSDictionary *session){if(!session){done(@{@"error":@"start failed"});return;}
    NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"%@/v1/media/grant-%@/audio",me->_origin,session[@"id"]]];
