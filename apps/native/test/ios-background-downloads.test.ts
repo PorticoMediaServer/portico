@@ -1,5 +1,5 @@
 /**
- * BETA06: iPhone and iPad downloads are owned by the app, not by React Native, so a background
+ * iPhone and iPad downloads are owned by the app, not by React Native, so a background
  * relaunch for download events (no scene, no React Native) still recreates the session, files what
  * arrived and only then releases the system's completion handler.
  *
@@ -179,7 +179,7 @@ test('callbacks wait for the manifest, and an unread manifest is never written o
   const owner = section(downloads, '@implementation PorticoDownloadOwner', '\n@end\n');
   assert.match(method(owner, '- (BOOL)saveManifest {'), /if \(!_loaded\) return NO;/);
   const load = method(owner, '- (void)loadManifest {');
-  // Every marker must be present: indexOf's -1 would otherwise satisfy each ordering (N01). What
+  // Every marker must be present: indexOf's -1 would otherwise satisfy each ordering. What
   // the manifest restores is executed in apple-download-manifest-tests.m.
   const at = (marker: string) => {const index = load.indexOf(marker); assert.ok(index >= 0, marker); return index;};
   assert.ok(at('if (!entries) { [self refusePending]; return; }') < at('_loaded = YES'), 'an unreadable manifest leaves the owner unloaded');
@@ -203,10 +203,36 @@ test('the system is told the wake is over only after the queued filing, and fili
   const done = method(owner, '- (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {');
   assert.match(done, /dispatch_async\(_queue, \^\{/);
   assert.match(done, /NSSelectorFromString\(@"finish:"\)/);
-  // Filing is synchronous on the serial queue, so `finish:` follows every write queued before it.
-  assert.doesNotMatch(code(method(owner, '- (void)file:(NSString *)identifier from:(NSURL *)holding {')), /dispatch_async/);
+  // Checking a file happens on a queue of its own, so the system is told only once every check has
+  // been settled. Filing itself is synchronous on the serial queue, inside the check it settles.
+  assert.match(done, /dispatch_group_notify\(self->_verifications, self->_queue, \^\{[\s\S]*NSSelectorFromString/);
+  assert.doesNotMatch(code(method(owner, '- (void)file:(NSString *)identifier from:(NSURL *)holding digest:(NSString *)actual {')), /dispatch_async|digestOf/);
   const finish = method(owner, '- (void)finish:(NSString *)identifier from:(NSURL *)holding {');
   assert.match(finish, /beginBackgroundTaskWithName/);
   assert.match(finish, /endBackgroundTask/);
-  assert.match(finish, /\[self file:identifier from:holding\];/);
+  const order = ['dispatch_group_enter(_verifications)', 'dispatch_async(_verifier', '[self digestOf:holding]', 'dispatch_async(self->_queue', '[self file:identifier from:holding digest:digest];', 'dispatch_group_leave(self->_verifications)'].map((marker) => finish.indexOf(marker));
+  assert.ok(order.every((at, index) => at > (index ? order[index - 1]! : -1)), 'checked off the queue, filed on it, and only then settled');
+  // A download replaced, removed or moved on during the check is not filed.
+  assert.match(finish, /self->_entries\[identifier\] == entry && \(now == attempt \|\| \[now isEqual:attempt\]\)/);
+  // The five-second look at what a launch left behind must not start a second check of the same file.
+  assert.match(method(owner, '- (void)reconcileNow {'), /if \(self->_verifying\[identifier\]\) continue;/);
+});
+
+test('every part of a title is asked for up front, and only the current one speaks for the download', () => {
+  const owner = section(downloads, '@implementation PorticoDownloadOwner', '\n@end\n');
+  const begin = method(owner, '- (void)beginTransfer:(NSDictionary *)request identifier:(NSString *)identifier url:(NSURL *)url resolve:(RCTPromiseResolveBlock)resolve {');
+  assert.match(begin, /\[self adoptQueuedPart:identifier entry:entry\]/);
+  assert.ok(begin.indexOf('[task resume];') < begin.lastIndexOf('[self queueLaterParts:identifier entry:entry];'));
+  for (const [callback, spared] of [['didWriteData:', 'queuedBytes'], ['didFinishDownloadingToURL:', 'park:later'], ['didCompleteWithError:', 'park:later']] as const) {
+    const body = section(owner, callback, '\n}\n');
+    assert.match(body, /\[self partOf:entry queuedAs:task\.taskIdentifier\]/, callback);
+    assert.ok(body.includes(spared), callback);
+  }
+  // Pausing, removing and a changed mobile-data rule reach the later parts too.
+  for (const signature of ['- (void)pause:(NSString *)identifier resolve:', '- (void)remove:(NSString *)identifier resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {', '- (void)remove:(NSString *)identifier generation:(NSString *)generation resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {', '- (void)setCellular:(BOOL)allowed resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {'])
+    assert.match(method(owner, signature), /\[self stopLaterParts:identifier/, signature);
+  assert.match(method(owner, '- (void)reconcileNow {'), /queuedAs:task\.taskIdentifier\]\) \[queued addObject/);
+  // None of the bookkeeping reaches JavaScript.
+  const published = method(owner, '- (NSDictionary *)published:(NSString *)identifier {');
+  for (const key of ['queuedTask', 'queuedArrived', 'queuedBytes', 'queuedWaiting', 'partBytes']) assert.ok(published.includes(`@"${key}"`), key);
 });
