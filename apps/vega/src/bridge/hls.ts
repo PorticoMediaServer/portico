@@ -72,6 +72,23 @@ const ESTIMATE_RESERVE_S = 6;
  * that the keyframe it runs on to is the next segment's first one and never a later one.
  */
 const REMOVE_EDGE_S = 0.25;
+/**
+ * A hole in a title's timeline: the encoder's segments do not always meet (a dropped frame, or a
+ * track that starts a little late), and the element stops at the first instant one track lacks.
+ * Playback is carried over a hole no longer than this. A longer one is missing film, which is
+ * never skipped in silence: the stall watchdog in `playback.ts` speaks for it.
+ */
+export const MAX_GAP_S = 2;
+/** The hardware decoders stop up to this far short of the media's end. */
+const GAP_EDGE_S = 0.5;
+/** How long the clock has to stand still before a hole is what stopped it, and how often the
+ * element is sent over the same one before that is left to the watchdog. */
+const GAP_STILL_MS = 300, GAP_TRIES = 3;
+/** The step that starts a stopped decoder again. */
+const NUDGE_S = 0.1;
+/** With this much ahead a stop is not for want of media: a whole segment while more is still to
+ * come (the element holds back when it has only just run dry), less once all of it is in hand. */
+const STALL_AHEAD_S = 3, LAST_AHEAD_S = 1;
 /** A failed playlist reload is tried again this often, while more than the reserve is buffered. */
 const RELOAD_RETRY_MS = 1000, RELOAD_RESERVE_S = 3;
 /**
@@ -198,6 +215,9 @@ export class HlsSource {
   private capacity = MEDIA_BUDGET;
   /** When the server last answered that it is still writing what was asked for. */
   private preparingAt = -Infinity;
+  /** Since when the element's clock has stood at one place, and the hole it was last sent over. */
+  private still?: Readonly<{at: number; since: number}>;
+  private gap?: Readonly<{next: number; tries: number}>;
 
   private audioOperation?: AudioOperation;
   private audioDirty = false;
@@ -1531,6 +1551,95 @@ export class HlsSource {
     try { this.player.currentTime = next.start + 0.01; } catch { /* the next pass tries again */ }
   }
 
+  /** Whether the element's clock may be moved: no seek is on its way, and no audio choice, which
+   * is proven against that clock, is being made. */
+  private settledClock(): boolean {
+    return !this.closed && this.target === undefined && !this.arrival && (!this.audioOperation || this.audioOperation.completed);
+  }
+
+  /** The stretches of the element's time that every track has media for. */
+  private playable(): [number, number][] {
+    let shared: [number, number][] | undefined;
+    for (const track of this.tracks) {
+      const spans = this.spans(track.buffer);
+      shared = shared
+        ? shared.flatMap(([from, to]) => spans.map(([start, end]): [number, number] => [Math.max(from, start), Math.min(to, end)]).filter(([start, end]) => end - start > 0.02))
+        : spans;
+    }
+    return (shared ?? []).sort((a, b) => a[0] - b[0]);
+  }
+
+  /**
+   * Where a title's media goes on after the hole that playback stands at, or undefined when there
+   * is none: there is media to play here, the hole is longer than `longest`, or a segment that is
+   * still to come fills it.
+   */
+  private afterGap(edge = GAP_EDGE_S, longest = MAX_GAP_S): number | undefined {
+    if (this.live || !this.settledClock()) return undefined;
+    const now = Number(this.player.currentTime);
+    if (!Number.isFinite(now)) return undefined;
+    const ranges = this.playable(), here = ranges.find(([start, end]) => start <= now + 0.05 && end > now);
+    if (here && here[1] - now > edge) return undefined;
+    const from = here ? here[1] : now, next = ranges.find(([start]) => start > from);
+    if (!next || next[0] - from > longest) return undefined;
+    const filling = this.tracks.some(track => {
+      const segment = segmentNumbered(track.playlist, track.next);
+      return !!segment && this.elementTime(segment.start) < next[0] - 0.05;
+    });
+    return filling ? undefined : next[0];
+  }
+
+  /** A title: playback that has stopped at a small hole in the buffer is carried to its far side. */
+  private crossGap(): void {
+    const at = Number(this.player.currentTime), now = this.now();
+    if (this.player.paused || !this.still || at !== this.still.at) { this.still = {at, since: now}; return; }
+    if (now - this.still.since < GAP_STILL_MS) return;
+    this.passGap();
+  }
+
+  private passGap(edge?: number): number | undefined {
+    const next = this.afterGap(edge);
+    if (next === undefined) return undefined;
+    this.gap = this.gap?.next === next ? {next, tries: this.gap.tries + 1} : {next, tries: 1};
+    if (this.gap.tries > GAP_TRIES) return undefined;
+    const to = next + 0.01;
+    trace(`hls carried over a gap from ${Number(this.player.currentTime).toFixed(2)} to ${to.toFixed(2)}`);
+    this.still = undefined;
+    try { this.player.currentTime = to; } catch { return undefined; }
+    return to;
+  }
+
+  /**
+   * Playback has stopped although there is media for it: over a hole a decoder stopped well short
+   * of, else a step so short that nothing is missed, which makes the element start its decoders
+   * again. Answers the element's time it was sent to, or undefined when there is nothing to try.
+   */
+  nudge(): number | undefined {
+    if (!this.settledClock()) return undefined;
+    const carried = this.passGap(LAST_AHEAD_S);
+    if (carried !== undefined) return carried;
+    const now = Number(this.player.currentTime);
+    if (!(this.bufferedSeconds() > NUDGE_S * 2)) return undefined;
+    try { this.player.currentTime = now + NUDGE_S; } catch { return undefined; }
+    return now + NUDGE_S;
+  }
+
+  /** Whether every segment of a title is in hand. */
+  private complete(): boolean {
+    return !this.live && this.tracks.length > 0 && this.tracks.every(track => track.playlist.ended && !segmentNumbered(track.playlist, track.next));
+  }
+
+  /** Whether playback that stands still has media to go on with, so that waiting for more would
+   * not help: enough at its place, or some past a hole that nothing will fill. */
+  canGoOn(): boolean {
+    return this.bufferedSeconds() >= (this.complete() ? LAST_AHEAD_S : STALL_AHEAD_S) || this.afterGap(STALL_AHEAD_S, Infinity) !== undefined;
+  }
+
+  /** Whether a title has played all there is of it, or stands where the decoders stop short of that. */
+  atEnd(): boolean {
+    return this.complete() && this.bufferedSeconds() < LAST_AHEAD_S && this.afterGap(LAST_AHEAD_S, Infinity) === undefined;
+  }
+
   /** A channel: what has been played and left behind is given back. */
   private async trim(generation: number, behindSeconds = BEHIND_S): Promise<void> {
     const now = Number(this.player.currentTime), here = this.placedAt(now);
@@ -1573,7 +1682,7 @@ export class HlsSource {
         if (this.audioHold) return 'held';
         const position = this.target ?? this.position();
         let fed = false, finished = true;
-        if (this.live) this.cross();
+        if (this.live) this.cross(); else this.crossGap();
         // Missing current coverage gets the first admission opportunity on every pass.
         const ordered = [...this.tracks].sort((a, b) => Number(this.coversCurrent(a)) - Number(this.coversCurrent(b)));
         for (const track of ordered) {
