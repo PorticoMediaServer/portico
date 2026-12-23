@@ -99,7 +99,7 @@ export function mpvRig(origin: () => string) {
     if (args?.action === 'play') now = {...now, state: now.state === 'loading' ? 'loading' : 'playing'};
     if (args?.action === 'seek') now = {...now, positionMs: Number(args.value)};
     return undefined as T;
-  }, path => origin() + path, undefined, undefined, async () => status);
+  }, path => origin() + path, undefined, undefined, async () => status, async () => undefined);
   const events: PlayerEvent[] = [], notices: WebPlayerNotice[] = [];
   player.onEvent(event => events.push(event));
   player.onNotice(notice => notices.push(notice));

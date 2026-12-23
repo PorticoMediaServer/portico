@@ -11,6 +11,7 @@ import {createRecommendations} from './recommendations';
 import {deleteVersionFiles, previewVersionDeletion, type VersionDeletion} from '@core/administration.ts';
 import {splitTitleVersion, canMergeTitles, mergeTitles, SPLITTABLE_KINDS} from '@core/title-identity.ts';
 import {validateContentEntry, type ContentEntry} from '@core/library-content.ts';
+import {editKept, sayEditKept} from './kept-edit';
 import {titleView} from './view-state';
 import {openGenre} from './genre-binding';
 import type {PlaybackOptions} from '@core/playback-v1/types.ts';
@@ -191,7 +192,11 @@ export function createDetailBindings(context: ScreenContext) {
       open(data);
       return page;
     },
-    mutate: async (data: DetailProjection, action: PersonalIntent) => { current(data); await service.mutate(action); },
+    mutate: async (data: DetailProjection, action: PersonalIntent) => {
+      current(data); await service.mutate(action);
+      // Kept for later is settled, not failed: it is said once, and the page is left with nothing to try again.
+      if (!disposed && editKept(service.getSnapshot().mutationError)) { service.dismissMutation(); sayEditKept(context); }
+    },
     play: async (data: DetailProjection, actionId: string, versionId?: string, signal?: AbortSignal) => {
       current(data); signal?.throwIfAborted();
       const action = data.actions.find(value => value.id === actionId && value.enabled && value.playback);

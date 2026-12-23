@@ -77,7 +77,7 @@
 .barAction.barAction { color: var(--color-accent-strong); }
 .barCancel.barCancel { color: var(--color-text); padding-inline: 0; }
 /* A task's popover takes its content's width between the rule's minimum and maximum (packages/design popoverWidth), at most
-   the window less the gutters: a choice is never cut (desktop-detail f4). */
+   the window less the gutters: a choice is never cut. */
 .taskPopover.taskPopover { padding: var(--space-sm); width: max-content; min-width: min(var(--popover-min-width), calc(100vw - 2 * var(--page-gutter))); max-width: min(var(--popover-max-width), calc(100vw - 2 * var(--page-gutter))); }
 .popoverHead { display: flex; flex-direction: column; gap: 2px; padding-bottom: var(--space-xs); color: var(--color-text-tertiary); font-weight: 600; }
 .popoverHead > b { color: var(--color-text); font-size: var(--type-row-label-size); font-weight: 700; }
@@ -91,8 +91,9 @@
 .pageServer > * { margin-bottom: 0; }
 @media (min-width: 600px) {
   .settingsFrame { display: flex; gap: var(--frame-settings-gap); padding: 0 var(--g); }
-  /* The list sticks under the top bar, not behind it, so its own scrollbar never runs up through the bar. */
-  .settingsMaster, .settingsMaster[data-covered] { display: flex; flex: none; width: var(--frame-settings-list); padding-top: calc(var(--frame-title-top) - var(--shell-top, 76px)); position: sticky; top: var(--shell-top, 76px); align-self: flex-start; max-height: calc(100dvh - var(--shell-top, 76px)); overflow-y: auto; box-sizing: border-box; }
+  /* The list starts and sticks under the top bar, not behind it, so its own scrollbar never runs up through the bar. The
+     margin is what starts it there: beside a page shorter than the list, sticking has no room to move it. */
+  .settingsMaster, .settingsMaster[data-covered] { display: flex; flex: none; width: var(--frame-settings-list); margin-top: var(--shell-top, 76px); padding-top: calc(var(--frame-title-top) - var(--shell-top, 76px)); position: sticky; top: var(--shell-top, 76px); align-self: flex-start; max-height: calc(100dvh - var(--shell-top, 76px)); overflow-y: auto; box-sizing: border-box; }
   .settingsMaster, .settingsDetail .page { --g: 0px; --card: 0px; }
   .settingsDetail { flex: 1; min-width: 0; max-width: var(--frame-settings-page-max); }
   .settingsBar, .pageBar { display: none; }

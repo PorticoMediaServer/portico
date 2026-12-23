@@ -16,7 +16,9 @@
    1200 the fluid gutter is narrower than that, so a grid that draws the rail keeps at least 56px on its
    right (10px clear of the last column); at 1440 and wider the page gutter is already wider. */
 .results:has(> .rail) { margin-right: calc(max(var(--shell-gutter), 56px) - var(--shell-gutter) - var(--grid-overflow, 0px)); }
-.rail { position: absolute; right: calc(18px - max(var(--shell-gutter), 56px) + var(--grid-overflow, 0px)); top: 8px; }
+/* Doubled: the rail's own module (kit layout) sets `position` at one class, and which stylesheet loads last depends on how
+   the page was reached. */
+.rail.rail { position: absolute; right: calc(18px - max(var(--shell-gutter), 56px) + var(--grid-overflow, 0px)); top: 8px; }
 .listHead, .listRow { display: grid; grid-template-columns: minmax(0,1fr) 84px 118px 86px 112px 136px 60px 92px; align-items: center; column-gap: 8px; padding: 0 12px; }
 .listHead { height: 44px; border-bottom: 1px solid var(--color-line); font-size: var(--type-caption-size); font-weight: var(--type-row-heading-weight); color: var(--color-text-tertiary); }
 .listHead > :not(:first-child) { text-align: right; }
@@ -26,7 +28,7 @@
 .listRow::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 1px; background: var(--color-line); opacity: .55; }
 .listRow:hover, .listRow:focus-within { background: color-mix(in srgb, var(--color-text) 5.5%, transparent); }
 .listRow > span { text-align: right; white-space: nowrap; }
-/* Lead rulings on #676, from desktop-browse #list, desktop-listen #songs and select.html 1, 11, 16, 17:
+/* How a list row shows its select circle and actions:
    - the select circle never takes layout space: it sits over the poster's (or album art's) top-left corner;
    - with a pointer it shows on the row's hover or focus, and always in selection mode or on a selected row;
    - on touch it shows only in selection mode (press and hold opens the title menu, whose Select starts it);
@@ -72,9 +74,9 @@
 .listActions { display: flex; justify-content: flex-end; gap: 6px; opacity: 0; }
 .listRow:hover .listActions, .listRow:focus-within .listActions { opacity: 1; }
 @media (pointer: coarse) { .listActions { opacity: 1; } }
-@media (max-width: 1023px) { .results:has(> .rail) { margin-right: calc(44px - var(--shell-gutter) - var(--grid-overflow, 0px)); } .rail { right: calc(-36px + var(--grid-overflow, 0px)); } }
+@media (max-width: 1023px) { .results:has(> .rail) { margin-right: calc(44px - var(--shell-gutter) - var(--grid-overflow, 0px)); } .rail.rail { right: calc(-36px + var(--grid-overflow, 0px)); } }
 /* The phone rail sits 4px from the edge in a 30px gutter of its own, clear of the cards. */
-@media (max-width: 599px) { .results:has(> .rail) { margin-right: calc(30px - var(--shell-gutter) - var(--grid-overflow, 0px)); } .rail { right: calc(-26px + var(--grid-overflow, 0px)); } }
+@media (max-width: 599px) { .results:has(> .rail) { margin-right: calc(30px - var(--shell-gutter) - var(--grid-overflow, 0px)); } .rail.rail { right: calc(-26px + var(--grid-overflow, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .results * { scroll-behavior: auto; } }
 .headerTabs { padding-inline: var(--shell-gutter); }
 .phoneTabs { padding-inline: var(--shell-gutter); }

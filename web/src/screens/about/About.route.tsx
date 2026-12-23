@@ -34,7 +34,7 @@ function About() {
     </SectionCard>
     <SectionCard>
       <SettingsRow label={t('licenses.title')} help={t('licenses.rowHelp')}><Button variant="icon" size="small" iconOnly icon="i-right" aria-label={t('licenses.title')} onClick={() => setLicenses(true)}/></SettingsRow>
-      {link('https://github.com/PorticoMediaServer/portico-server', t('licenses.source.title'))}
+      {link('https://github.com/PorticoMediaServer/portico', t('licenses.source.title'))}
     </SectionCard>
     <SectionCard>
       {link('https://getportico.tv/docs/', t('web.about.help'))}

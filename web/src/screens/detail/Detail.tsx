@@ -1,7 +1,8 @@
 import {refreshCatalogueMetadata} from '@core/query/catalogue-actions.ts';
 import {t, locale, environment as env} from './text';
 import {cloneElement, useId, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject} from 'react';
-import type {DetailProjection} from '@core/detail.ts';
+import type {DetailProjection, DetailSnapshot} from '@core/detail.ts';
+import {presentError} from '@core/presentation/errors.ts';
 import {realArtworkUrl, realBackdropArt} from '@core/image-meta.ts';
 import type {ContentEntry} from '@core/library-content.ts';
 import type {DownloadOptionsView} from '@core/downloads.ts';
@@ -27,7 +28,7 @@ import {AmbientArt, Artwork, type AmbientArtProps} from '../../kit/artwork';
 import {Button, ResumeButton, Select, Tabs} from '../../kit/controls';
 import {Lockup, Shelf} from '../../kit/layout';
 import {CollectionBanner, PosterCard, SquareCard} from '../../kit/cards';
-import {Menu, MenuGroup, MenuItem, MenuSeparator, Dialog, ToastHost, type ToastData} from '../../kit/overlays';
+import {Banner, Menu, MenuGroup, MenuItem, MenuSeparator, Dialog, ToastHost, type ToastData} from '../../kit/overlays';
 import {StateView} from '../../kit/states';
 import {Icon} from '../../kit/Icon';
 import {TitleFrame, type TitleAction, type TitleCredit, type TitlePrimary} from '../../kit/frames';
@@ -35,6 +36,7 @@ import {useShellWidth} from '../../shell/viewport';
 import {artworkDpr} from '../../shell/artwork';
 import {entryCard, titlePageFacts, calendarDate, instantDate} from './model';
 import type {DetailBindings} from './bindings';
+import {editKept} from './kept-edit';
 import styles from './detail.module.css';
 import {TitleProse, TitleFactsLine} from '../../kit/title/TitleParts';
 import {TitlePeople, CreditLine, CreditNames} from './People';
@@ -108,7 +110,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
   if (!compact && (data.item.kind === 'movie' || data.item.kind === 'episode' && !!data.item.episode)) return <div data-title-id={data.scope.itemId}><FilmTitle binding={binding} data={data} artworkClaim={artworkClaim}
     showBackdrops={preferenceValue<boolean>(preferences, 'appearance.showBackdrops')} tabs={tabs} tab={tab}>
     {snapshot.phase === 'error' && <ScreenFailure retry={() => { void binding.service.retry(); }} />}
-    {snapshot.mutationError && <ScreenFailure retry={() => { void binding.service.retryMutation(); }} />}
+    <EditFailure binding={binding} error={snapshot.mutationError} />
     {tab === 'details' ? <TitleDetails binding={binding} data={data} />
       : tab === 'extras' ? data.extras?.map(extra => <TitleRow key={extra.type} heading={extra.label} entries={extra.items} binding={binding} />)
       : recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.readRecommendations(data); }} />
@@ -121,7 +123,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
     {compact && <div className={styles.compactHeader}><h1>{data.item.title}</h1><TitleFactsLine parts={compactFacts(data, watch?.leftSeconds)} /><TitleActions binding={binding} data={data} watch={watch} /></div>}
     <TitleTabs title={data.item.title} compact={compact} onBack={binding.context.effects.back ? () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.back?.(); }) : undefined} actions={!compact && <TitlePinnedActions binding={binding} data={data} />}><Tabs externalPanelId={tabPanelId} className={styles.tabStrip} aria-label={t('next.controls.details')} value={tab} onValueChange={value => runScreenCommand(binding.context, () => { binding.current(data); if (value === 'related' || value === 'details' || value === 'extras') binding.view.tab(value); })} items={tabs} /></TitleTabs>
     {snapshot.phase === 'error' && <ScreenFailure retry={() => { void binding.service.retry(); }} />}
-    {snapshot.mutationError && <ScreenFailure retry={() => { void binding.service.retryMutation(); }} />}
+    <EditFailure binding={binding} error={snapshot.mutationError} />
     <div key={tab} id={tabPanelId} role="tabpanel" aria-labelledby={`${tabPanelId}-tab-${tab}`} tabIndex={0} className={tab === 'details' ? styles.tabPanel : `${styles.tabPanel} ${styles.rowsPanel}`}>{tab === 'details' ? <TitleDetails binding={binding} data={data} /> : tab === 'extras' ? data.extras?.map(extra => <TitleRow key={extra.type} heading={extra.label} entries={extra.items} binding={binding} />)
       : data.item.kind === 'movie' && recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.readRecommendations(data); }} />
         : data.item.kind === 'movie' && recommendations.phase !== 'ready' ? <DetailLoading shape="panel" />
@@ -569,5 +571,10 @@ export function TitleRow({heading, subtitle, entries, binding, guard, pagination
   }};
   const square = entries.every(entry => ['album', 'book'].includes(entry.kind));
   return <>{pagination ? <PagedShelf {...props} hasMore={!!pagination.cursor} continuation={pagination.cursor} loading={pagination.loading} onMore={pagination.onMore} cardWidth={width < 600 ? square ? 132 : 118 : 190} artworkRatio={square ? 1 : 2 / 3} /> : <Shelf {...props} />}{titleMenu.menu}</>;
+}
+/** A tap on this page the server refused: said over the page, which stays, with another try. */
+export function EditFailure({binding, error}: {binding: DetailBindings; error: DetailSnapshot['mutationError']}) {
+  if (!error || editKept(error)) return null;
+  return <Banner icon="i-warn" action={{label: t('next.states.tryAgain'), onAction: () => { void binding.service.retryMutation(); }}}>{presentError(error, 'detail', {operation: 'action', i18n: serviceI18n()}).body}</Banner>;
 }
 export function ScreenFailure({retry}: {retry: () => void}) { return <StateView variant="page" title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: retry}} />; }

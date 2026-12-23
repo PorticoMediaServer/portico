@@ -76,6 +76,14 @@ function environment(): WebProbeEnvironment {
   };
 }
 
+/** Whether this browser says it plays H.264 at all, in the element or through MediaSource. The
+ * shared probe always lists H.264, because a browser that only answers badly must still be sent
+ * something; an app with another player to turn to needs the answer itself. */
+export function browserPlaysH264(): boolean {
+  const browser = environment(), type = 'video/mp4; codecs="avc1.640028"';
+  return browser.canPlayType(type) !== '' || browser.mediaSourceSupports?.(type) === true;
+}
+
 let asked: Promise<CapabilityDocument> | undefined;
 /** The music decoder check can wait on WebCodecs answers an engine never gives (WebKitGTK, the
  * desktop app's window on Linux); a start must not wait on it. Past the deadline the device is

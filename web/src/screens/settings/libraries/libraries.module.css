@@ -87,14 +87,21 @@
   gap: 18px;
 }
 
+/* The button keeps its words on one line; the help takes the room beside it, or its own line on a narrow sheet. */
 .formFolder {
   display: flex;
-  align-items: flex-end;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
 }
 
-.formFolder > :first-child {
-  flex: 1;
+.formFolder > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.formFolder > p {
+  flex: 1 1 240px;
 }
 
 .formNote {

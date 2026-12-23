@@ -117,3 +117,16 @@ test('signInWithCode refuses non-Services verifyUrlWithCode and revokes Services
     'aborted approval still revokes minted Services session',
   );
 });
+
+test('reading the account\'s servers keeps the session for the server then chosen, until it is let go', async () => {
+  const fake = services();
+  const access = await signInWithCode(fake.invoke, () => {}, {name: 'Portico Desktop on Linux', kind: 'desktop'}, new AbortController().signal);
+  const signOuts = () => fake.sent.filter(r => r.method === 'DELETE' && r.path === '/v1/sessions/current').length;
+  await assert.rejects(access.servers(), 'a list Services does not give is not an empty one');
+  assert.ok(fake.sent.some(r => r.path === '/v1/servers' && r.headers.some(([name, value]) => name === 'authorization' && value === 'Bearer access-1')));
+  await access.identity('srv_1', 'challenge-1');
+  await access.identity('srv_1', 'challenge-2');
+  assert.equal(signOuts(), 0, 'a second server, or a second try, needs no new code');
+  await access.dispose?.();
+  assert.equal(signOuts(), 1);
+});

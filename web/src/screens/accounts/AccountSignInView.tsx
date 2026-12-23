@@ -25,6 +25,7 @@ import {PorticoOwnerRecoveryFlow} from './PorticoOwnerRecoveryFlow';
 import {AccountIdentityFailure} from './AccountIdentityFailure';
 import {currentServedServerOrigin, forgetDestination} from '../../platform/served-origin';
 import {MemberMoveForm} from './MemberMoveForm';
+import {PorticoCodeStage} from './PorticoCodeStage';
 import {openAfterProfile} from './open-after-profile';
 import {localAccountStorage, readRememberedLocalAccounts, rememberLocalAccount, rememberedLocalKey, type RememberedLocalAccount} from './remembered-local-accounts';
 
@@ -233,14 +234,11 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
     busy={busy} error={failure} retryAt={input.retryAt} onSignIn={(username, password) => {setError(undefined); void form.signIn(username, password);}} onJoin={join}
     onForgotPassword={state.invitation ? undefined : openRecovery}
     onMoveCode={state.server.move === 'to_local' && !state.invitation ? () => openMember('code') : undefined} />;
-  if (state.phase === 'portico' && state.server?.signIn === 'portico' && codeChallenge) return <AuthStage phoneShape="top">
+  if (state.phase === 'portico' && state.server?.signIn === 'portico' && codeChallenge) return <PorticoCodeStage challenge={codeChallenge}
+    onCancel={() => {codeRun.current?.abort(); setCodeChallenge(undefined); setLeaving(false);}}>
     <p>{defaultI18n.t('accounts.signIn.to')}</p>
     <h1>{state.server.name}</h1>
-    <p>{defaultI18n.t('auth.verificationCode')}</p>
-    <h2 role="status" data-portico-code>{codeChallenge.code}</h2>
-    <p>{codeChallenge.verifyUrl}</p>
-    <AuthActions><Button variant="ghost" onClick={() => {codeRun.current?.abort(); setCodeChallenge(undefined); setLeaving(false);}}>{defaultI18n.t('action.cancel')}</Button></AuthActions>
-  </AuthStage>;
+  </PorticoCodeStage>;
   if (state.phase === 'portico' && state.server?.signIn === 'portico') return <PorticoServerSignIn serverName={state.server.name} busy={busy} error={failure} onContinue={continuePortico}
     plainHttp={location.protocol === 'http:'}
     onSecure={location.protocol === 'http:' && state.server.secureAddress ? () => location.assign(state.server!.secureAddress!) : undefined}

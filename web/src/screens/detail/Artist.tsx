@@ -9,7 +9,7 @@ import {clockText} from '@core/presentation/kit-model/text.ts';
 import {LibraryContentService, readListeningSimilar, type ContentEntry, type ContentProjection, type ContentSection, type LibraryContentApi} from '@core/library-content.ts';
 import {Artwork, PersonCircle, nameInitials} from '../../kit/artwork';
 import {PanelBlock, TitleFrame, type TitleAction} from '../../kit/frames';
-import {setContainerFlag} from '@core/container-state.ts';
+import {setTitleFlag} from './kept-edit';
 import {Button, Chip} from '../../kit/controls';
 import {serverTextLabel} from '@core/presentation/server-text.ts';
 import {serviceI18n} from '@core/presentation/service-text.ts';
@@ -173,7 +173,7 @@ function ArtistBody({context, libraryId, artistId, lease, retry, back}: {context
   const setFavorite = () => runScreenCommand(context, async () => {
     if (!witness()) throw new DOMException('Artist page changed', 'AbortError');
     const next = !favorite; setFavourite({artist: artist.id, value: next});
-    try { await setContainerFlag(lease.api, 'artist', artist.id, 'favorite', next, lease.signal); }
+    try { await setTitleFlag(context, lease.api, artist.id, 'favorite', next, lease.signal); }
     catch (error) { if (lease.isCurrent()) setFavourite(undefined); throw error; }
   });
   const play = (shuffle: boolean) => runScreenCommand(context, () => {
