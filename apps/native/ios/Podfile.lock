@@ -3450,7 +3450,7 @@ SPEC CHECKSUMS:
   ReactCommon: d1a4e96fdce97e0fa3403242c07fea2659ca7373
   RNCMaskedView: 5ef8c95cbab95334a32763b72896a7b7d07e6299
   RNGestureHandler: cd4be101cfa17ea6bbd438710caa02e286a84381
-  RNReanimated: 3954eaafcfdf28ba98a59f37e9ce76f92120422b
+  RNReanimated: 1e286cf11ad45b5ccd431f078b89a089b04bea60
   RNScreens: afaf526a9c804c3b4503f950cf3e67ed81e29ada
   RNSVG: 6470d6f2636d71bd4bbc44a4f27fb7444e437b2f
   RNWorklets: aca4bb2334998d2bdd7a4423dadba0a7ec092c55
