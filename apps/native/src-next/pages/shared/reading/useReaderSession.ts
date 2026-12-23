@@ -16,6 +16,9 @@ import {nativeReaderHintMemory} from '../../../platform/reader-hint-memory';
 type Target = Readonly<{itemId: string; sourceId: string; downloadId?: string; expectedSourceRevision?: string; contentsTarget?: Readonly<{sourceId: string; sourceRevision: string; index: number}>}>;
 type Session = ReadingHostSession & Pick<ReadingSession, 'close'>;
 const cancelled = () => new ReadingError('cancelled');
+/** How many unsynced notes each signed-in shell has already been told about. The count covers every book of the
+ * profile and such a note can stay for good, so it is said again only once another one joins it. */
+const toldUnsynced = new WeakMap<NativeShellBootstrapContext, number>();
 
 /** The live adapter owns the original session and its authority. A guest never owns it. */
 export type ReaderPageProps = {
@@ -31,6 +34,10 @@ export function useReaderSession({context, target, active, preferences, onBack, 
   const journalOwner = useMemo(() => ({context, journal: new NativeAnnotationJournal()}), [context]);
   const journal = journalOwner.journal;
   const annotations = useMemo(() => new NativeAnnotationSync(context, journal), [context, journal]);
+  const unresolved = useSyncExternalStore(annotations.subscribe, () => annotations.getSnapshot().unresolved);
+  const [, retold] = useState(0);
+  const unsynced = active && unresolved > (toldUnsynced.get(context) ?? 0) ? unresolved : 0;
+  const dismissUnsynced = () => {toldUnsynced.set(context, unresolved); retold(value => value + 1);};
   const quietRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const livePort = useRef<NativeAnnotationLivePort | undefined>(undefined);
   const annotationOwner = useRef<object | undefined>(undefined);
@@ -126,7 +133,7 @@ export function useReaderSession({context, target, active, preferences, onBack, 
     try {if (!context.current() || (binding && !binding.activeCurrent()) || owner.snapshot() !== snapshot) return;} catch {return;}
     if (!same()) return; retryTicket.spent = true; setRetry(value => value + 1);
   };
-  /** RD-7: Open again after the server ended the session. The ended owner is retired, so this opens a
+  /** Open again after the server ended the session. The ended owner is retired, so this opens a
    * new one (at the saved position), once per ended snapshot. */
   const reopenEnded = () => {
     if (!mounted.current || retryTicket.spent || rendered.current !== owner || latest.current.owner !== owner || latest.current.snapshot !== snapshot
@@ -138,14 +145,14 @@ export function useReaderSession({context, target, active, preferences, onBack, 
   // No "Search all books": the app's Search does not look inside books (reading rule 34, ruling R3); search inside the
   // open book stays (rules 32 and 33).
   const failed = snapshot.phase === 'failed' || snapshot.phase === 'retired';
-  // RD-8 (DECISIONS W-19): only the server-wide session cap is busy, and the reading client has
+  // Only the server-wide session cap is busy, and the reading client has
   // already waited out its Retry-After once. Say so in the catalogue's words (presentError's busy copy).
   const busy = failed && (snapshot as {error?: {code?: unknown}}).error?.code === 'reading_sessions_busy';
-  // RD-7: the server ended the session and the client's one transparent reopen didn't hold.
+  // The server ended the session and the client's one transparent reopen didn't hold.
   const ended = snapshot.phase === 'retired' && (snapshot as {error?: {code?: unknown}}).error?.code === 'reading_session_expired';
-  // RD-5: the server refuses a book too large to read (422, retry never): say so plainly, no Try again.
+  // The server refuses a book too large to read (422, retry never): say so plainly, no Try again.
   const tooLarge = failed && (snapshot as {error?: {code?: unknown}}).error?.code === 'reading_publication_too_large';
   const back = () => {if (callbacks.current.active) onBack();};
   const hint = useMemo(() => nativeReaderHintMemory(context), [context]);
-  return {owner, snapshot, failed, busy, ended, tooLarge, retryDisabled, retryOriginal, reopenEnded, back, hint};
+  return {owner, snapshot, failed, busy, ended, tooLarge, retryDisabled, retryOriginal, reopenEnded, back, hint, unsynced, dismissUnsynced};
 }

@@ -23,6 +23,7 @@ export const readerMessages = {
   'next.reader.annotationEmpty': 'Nothing saved here yet.',
   'next.reader.annotationFailed': 'Your reading notes could not be loaded or saved. Refresh before trying again.',
   'next.reader.annotationReload': 'Refresh notes',
+  'next.reader.annotationsUnsynced': '{count, plural, one {# book note couldn’t sync automatically. It’s kept on this device.} other {# book notes couldn’t sync automatically. They’re kept on this device.}}',
   'next.reader.annotationMore': 'Show more',
   'next.reader.annotationDelete': 'Remove',
   'next.reader.earlierCopy': 'From an earlier copy of this book',

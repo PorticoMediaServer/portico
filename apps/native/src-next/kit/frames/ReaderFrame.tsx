@@ -8,8 +8,10 @@ import {ReaderBack} from '../reading/ReaderBack';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 
 /** The native window for a reader guest, with a Back control while the guest cannot draw its own. */
-export function ReaderFrame({active, back, state, backgroundColor, children}: {
+export function ReaderFrame({active, back, state, notice, backgroundColor, children}: {
   active: boolean; back?: TopBarBack; state?: Omit<PageStateProps, 'icon'>; backgroundColor?: string; children?: ReactNode;
+  /** A passing notice over the open book (a kit `ToastHost`); the page under it stays readable and keeps its touches. */
+  notice?: ReactNode;
 }) {
   const stacked = useNativeStackHosted();
   const ready = children != null;
@@ -18,6 +20,7 @@ export function ReaderFrame({active, back, state, backgroundColor, children}: {
       {state ? <PageStateFrame icon="i-alert" {...state}/> : <LoadingPaint ready={ready} immediate={ready}
         skeleton={<SkeletonBlock width="100%" style={{flex: 1}}/>}>{children}</LoadingPaint>}
       {back && <ReaderBack {...back}/>}
+      {notice}
     </Layer>
   </CoveredLayer>;
 }
