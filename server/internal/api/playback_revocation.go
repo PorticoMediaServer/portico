@@ -95,18 +95,16 @@ func (s *Server) lookupMediaGrant(playbackGrant string) (mediaGrantInfo, bool) {
 		return mediaGrantInfo{}, false
 	}
 	if s.playback != nil {
-		for _, sess := range s.playback.All() {
-			if sess.State != playback.StateEnded && sess.Stream.Grant == playbackGrant {
-				return mediaGrantInfo{
-					Grant:     playbackGrant,
-					SessionID: sess.ID,
-					UserID:    sess.UserID,
-					ProfileID: sess.ProfileID,
-					SignInID:  sess.SignInID,
-					ItemID:    sess.Item.ID,
-					AtHome:    sess.Network == playback.NetworkLocal,
-				}, true
-			}
+		if sess, ok := s.playback.ByGrant(playbackGrant); ok && sess.State != playback.StateEnded {
+			return mediaGrantInfo{
+				Grant:     playbackGrant,
+				SessionID: sess.ID,
+				UserID:    sess.UserID,
+				ProfileID: sess.ProfileID,
+				SignInID:  sess.SignInID,
+				ItemID:    sess.Item.ID,
+				AtHome:    sess.Network == playback.NetworkLocal,
+			}, true
 		}
 	}
 	now := s.now()
