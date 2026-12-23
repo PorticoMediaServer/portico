@@ -30,6 +30,26 @@ import tv.getportico.portico.TelevisionDisplay
 import tv.getportico.portico.media.PorticoLibassSubtitleView
 
 /**
+ * Keeps styled subtitles clear of controls that cover the foot of the picture by [insetPx].
+ *
+ * libass draws one whole frame: a line of dialogue at the foot, a translation at the top and a sign
+ * in the middle are one bitmap, so no line can be moved by itself, and moving the frame would push
+ * the top ones off the picture. The frame is drawn smaller from its top centre instead, which keeps
+ * every line on screen and in its place among the others. It is a view transform, so libass does
+ * not draw the frame again each time the controls come and go.
+ */
+internal fun liftStyledSubtitles(view: View, width: Int, height: Int, insetPx: Int) {
+  val scale = if (height > 0) ((height - insetPx).toFloat() / height).coerceIn(STYLED_SUBTITLE_MIN_SCALE, 1f) else 1f
+  view.pivotX = width / 2f
+  view.pivotY = 0f
+  view.scaleX = scale
+  view.scaleY = scale
+}
+
+/** Smaller than half size, dialogue is no longer readable from a sofa or on a phone. */
+internal const val STYLED_SUBTITLE_MIN_SCALE = 0.5f
+
+/**
  * The picture: a surface letterboxed inside its bounds, with the app-drawn subtitle line over
  * it. Used by the `PorticoPlayer` view and by the Picture in Picture window.
  */
@@ -221,6 +241,7 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
       bitmapSubtitle.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
       bitmapSubtitle.layout(left, top, left + w, top + h)
     }
+    liftStyledSubtitles(libassSubtitle, w, h, bitmapHudInset)
     if (libassSubtitle.visibility == View.VISIBLE) {
       libassSubtitle.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
       libassSubtitle.layout(left, top, left + w, top + h)

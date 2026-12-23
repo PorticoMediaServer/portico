@@ -146,7 +146,6 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   // It never keys on the output fence: a retry's own intentional new output must survive it,
   // and the core still fences the failed output it replaces.
   const listeningOpen = local?.expanded === true && (local.kind === 'music' || local.kind === 'audiobook');
-  const returnedListening = useRef<PlaybackFence | undefined>(undefined);
   const listeningOpenRef = useRef(listeningOpen); listeningOpenRef.current = listeningOpen;
   // The page this opening belongs to: captured when the surface opens, so a route change aborts
   // the lease and only returning to that same page renews it (with a fresh controller).
@@ -359,13 +358,15 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   }, [lyricsKeys]);
   const lyricsOffered = !!lyricsTarget && !!runtime.lyrics && runtime.lyricsEnabled?.() === true;
   // The remote's Play/Pause pauses and resumes music or an audiobook from any screen, on
-  // every TV whose system does not already do it. The read happens at the press, from the dock itself.
+  // every TV whose system does not already do it. The read happens at the press, from the dock itself. Now Playing is a
+  // page and not a dock occupant, so while it is open the same local playback is read from there.
   const listeningPresentation = useRef<DockHostProps['presentation']>({});
   const ownsPlayPause = useTVPlayPauseOwner('shell', () => theme.isTV && tvPlayPauseTogglesListening());
   useTVKeyEvent(event => {
     if (event.key !== 'playPause' || event.phase !== 'press' || !ownsPlayPause()) return;
     if (!sameAuthority(adapter.getSnapshot().authority, authority)) return;
-    const command = listeningPlayPauseCommand(currentOccupant(adapter.dock, adapter.dock.getSnapshot(), listeningPresentation.current));
+    const command = listeningPlayPauseCommand(currentOccupant(adapter.dock, adapter.dock.getSnapshot(), listeningPresentation.current)
+      ?? expandedListeningOccupant(adapter.dock, adapter.dock.getSnapshot(), listeningPresentation.current.local));
     if (command && commandIsCurrent(adapter.dock, command)) void action(command).catch(runtime.reportError);
   });
   if (!sameAuthority(snapshot.authority, authority)) return null;
@@ -442,8 +443,6 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     onClose: () => {
       const current = adapter.getSnapshot();
       if (!current.dock.local?.expanded || !current.fence || !sameFence(current.fence, nowPlaying.playback.fence)) return;
-      // Apple TV can restore the mini card itself. That return focus should not reopen the player.
-      if (theme.isTV) returnedListening.current = current.fence;
       void adapter.onTransition(adapter.dock.collapse(current.fence)).catch(runtime.reportError);
     },
   } : undefined;
@@ -467,12 +466,8 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
       <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         {(!theme.isTV || (!nowPlaying && !dockedLocal?.expanded && !tvStarting)) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={dockSnapshot} progressSource={progressSource} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
           visible={snapshot.pictureInPicture?.active !== true && !dockSuppressed}
-          tvExpanded={!!dockedLocal?.expanded} tvRailExpanded={tvRailExpanded} returningFromPlayer={!!fence && !!returnedListening.current && sameFence(fence, returnedListening.current)}
-          onTVExpandedChange={open => {
-            if (!fence) return;
-            if (open) returnedListening.current = undefined;
-            void action({type: open ? 'expand' : 'collapse', fence}).catch(runtime.reportError);
-          }}
+          tvExpanded={!!dockedLocal?.expanded} tvRailExpanded={tvRailExpanded}
+          onTVExpandedChange={open => {if (fence) void action({type: open ? 'expand' : 'collapse', fence}).catch(runtime.reportError);}}
           onAction={command => {void action(command).catch(runtime.reportError);}}/>}
         {/* An accepted Play is drawn at once; full-screen on TV, bottom dock on touch. */}
         {!dockSuppressed && snapshot.starting && !snapshot.dock.local && !snapshot.retired && sameAuthority(snapshot.authority, authority) && (!theme.isTV || (!snapshot.startFailure && !snapshot.capacityWait)) && <StartingDock key={snapshot.starting.key}

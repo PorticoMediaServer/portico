@@ -156,6 +156,8 @@ for (const change of ['viewer', 'route', 'secondary', 'hidden', 'retire', 'disab
     const oldOpen = f.find('live-owner-open').props.onPress; await f.press(); const oldBack = [...f.backs][0]!;
     await f.replace(change); oldOpen(); oldBack(); await f.host.settle();
     assert.ok(!f.find('tv-management-handoff')); assert.deepEqual(f.editors, []); assert.deepEqual(f.admin, []);
+    // Drawn anew on the way back, the button would be the one new control on a screen with nothing focused, and Android TV focuses it.
+    if (change === 'hidden') assert.equal(f.find('live-owner-open')?.props.disabled, false, 'it stays drawn while the player covers the guide');
     if (change === 'route') {await f.press(); oldBack(); await f.host.settle(); assert.ok(f.find('tv-management-handoff'));}
   } finally {await f.close();}
 });

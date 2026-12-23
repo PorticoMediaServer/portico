@@ -4,9 +4,22 @@ import {qualityPresentation} from '../../../../../packages/client-core/src/playb
 import {videoTrackName, videoTrackWords} from '../../../../../packages/client-core/src/video-track-labels';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {sameFence} from '../../../../../packages/player-core/src';
+import {summarizePlan} from '../../../../../packages/client-core/src/playback-v1/options';
+import type {NativePlaybackRuntimeSnapshot} from '../../platform/playback/types';
 import type {NativeWatchPanelNames} from './panel-model';
 import {nativeWatchLossNotice} from './playback-info';
 import {reconciledPlaybackLosses} from '../../../../../packages/client-core/src/playback-info-projection';
+
+/** What the server converts in the playback in force. Its own decision for this presentation comes before the plan it was
+ * offered under. Repackaging alone converts nothing: the picture and sound are the file's. */
+function converts(source: NativePlaybackRuntimeSnapshot): 'picture' | 'sound' | undefined {
+  const decision = source.session?.presentation.decision, plan = source.options?.plan;
+  if (decision?.video || decision?.audio) return decision.video?.action === 'transcode' || decision.subtitles?.action === 'burn' ? 'picture'
+    : decision.audio?.action === 'transcode' ? 'sound' : undefined;
+  if (!plan) return undefined;
+  const planned = summarizePlan(plan);
+  return planned.convertsVideo ? 'picture' : planned.convertsAudio ? 'sound' : undefined;
+}
 
 /** Track names from the actual offers. Codec, layout and subtitle origin are
  * file facts; none of them establishes how the engine is rendering the track. */
@@ -25,6 +38,9 @@ export function createNativeWatchPanelNames(text: TextEnvironment): NativeWatchP
       choice: choice.mode === 'fixed' || choice.mode === 'limit' ? {kind: 'fixed', height, bitrateKbps} : {kind: choice.mode},
     }, 'viewer', text);
     const primary = step ? qualityPresentation(step.id, choice.sameAsOriginal === true, defaultI18n).label : model.optionName;
+    const converted = choice.mode === 'original' && source && qualityOptionSelected(choice, source.session?.presentation.quality) ? converts(source) : undefined;
+    if (converted) return {primary, secondary: defaultI18n.t(converted === 'picture' ? 'player.quality.originalConvertedDetail' : 'player.quality.originalSoundConverted'),
+      ...(converted === 'picture' ? {inForce: defaultI18n.t('player.quality.originalConverted')} : {}), unavailable: choice.applicable === false};
     const details = [...model.detail.map(part => part.text), ...(choice.sameAsOriginal ? [defaultI18n.t('quality.sameAsOriginal')] : [])];
     return {primary, secondary: details.join(' · ') || undefined, unavailable: choice.applicable === false};
   };
@@ -69,7 +85,7 @@ export function createNativeWatchPanelNames(text: TextEnvironment): NativeWatchP
       const inForce = source.session?.presentation.quality;
       const option = source.options?.qualities.find(value => qualityOptionSelected(value, inForce));
       const label = option ? qualityName(option, source).primary : undefined;
-      return [plan.mode === 'direct' ? defaultI18n.t('player.quality.playingOriginal') : defaultI18n.t('player.quality.converting', {quality: label ?? defaultI18n.t('player.opt.automatic')}),
+      return [plan.mode === 'direct' || option?.mode === 'original' && !converts(source) ? defaultI18n.t('player.quality.playingOriginal') : defaultI18n.t('player.quality.converting', {quality: label ?? defaultI18n.t('player.opt.automatic')}),
         ...(plan.streams.some(stream => stream.reasons.includes('transcoding_disabled')) ? [defaultI18n.t('player.quality.conversionOff')] : [])];
     },
   };

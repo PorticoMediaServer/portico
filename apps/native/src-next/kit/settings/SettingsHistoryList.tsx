@@ -1,21 +1,33 @@
 import React, {useState, type ReactNode} from 'react';
-import {FlatList, Text, View} from 'react-native';
+import {FlatList, Text, View, type LayoutChangeEvent} from 'react-native';
 import type {PlayHistoryEntry} from '../../../../../packages/client-core/src/play-history';
 import {useFrameMetrics} from '../frames/metrics';
 import {SettingsRow} from '../shell';
 import {useTheme} from '../theme';
 
+/** Search beside its two buttons, and the table's six columns of about 120 points, both need this much room at the default
+ * text size. In less, a button's label is cut off and a table cell wraps a word a line. */
+const historyWideMin = 720;
+
+/** Whether the room this part was given is wide. The page may share its window with a sidebar and the settings list, so the
+ * room is measured: a tablet's or an unfolded phone's form says nothing about the pane. */
+function useWideRoom(inset: number) {
+  const frame = useFrameMetrics(), theme = useTheme(), [width, setWidth] = useState<number>();
+  return {wide: frame.form !== 'phone' && (width === undefined ? frame.form === 'expanded' : width >= historyWideMin * Math.max(1, theme.fontScale)),
+    onLayout: (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width - inset)};
+}
+
 export function SettingsHistoryToolbar({search, actions, filters, children}: {
   search: ReactNode; actions: ReactNode; filters: readonly ReactNode[]; children: ReactNode;
 }) {
-  const frame = useFrameMetrics(), theme = useTheme(), wide = frame.form !== 'phone';
-  return <View style={{marginHorizontal: frame.cardInset, gap: theme.space.sm, paddingVertical: theme.space.sm}}>
+  const frame = useFrameMetrics(), theme = useTheme(), wraps = frame.form !== 'phone', {wide, onLayout} = useWideRoom(0);
+  return <View testID="server-history-toolbar" onLayout={onLayout} style={{marginHorizontal: frame.cardInset, gap: theme.space.sm, paddingVertical: theme.space.sm}}>
     <View style={{flexDirection: wide ? 'row' : 'column', gap: theme.space.sm, alignItems: wide ? 'flex-end' : undefined}}>
       <View style={wide ? {flex: 1} : undefined}>{search}</View>
       <View style={wide ? {flex: 1} : undefined}>{actions}</View>
     </View>
-    <View style={{flexDirection: wide ? 'row' : 'column', flexWrap: wide ? 'wrap' : undefined, gap: theme.space.xs}}>
-      {filters.map((control, index) => <View key={index} style={wide ? {flexGrow: 1, flexBasis: 205} : undefined}>{control}</View>)}
+    <View style={{flexDirection: wraps ? 'row' : 'column', flexWrap: wraps ? 'wrap' : undefined, gap: theme.space.xs}}>
+      {filters.map((control, index) => <View key={index} style={wraps ? {flexGrow: 1, flexBasis: 205} : undefined}>{control}</View>)}
     </View>
     {children}
   </View>;
@@ -24,18 +36,15 @@ export function SettingsHistoryToolbar({search, actions, filters, children}: {
 type Column = Readonly<{id: string; label: string; weight: number}>;
 type HistoryRow = Readonly<{title: string; description: readonly string[]; columns: Readonly<Record<string, string | undefined>>}>;
 
-/** Six columns need about 120 points each; narrower than this each value would wrap a word a line, so a play is a row. */
-const historyTableMin = 720;
-
 export function SettingsHistoryList({entries, row, columns, header, empty, footer}: {
   entries: readonly PlayHistoryEntry[];
   row: (entry: PlayHistoryEntry) => HistoryRow;
   columns: readonly Column[];
   header: ReactNode; empty: ReactNode; footer: ReactNode;
 }) {
-  const frame = useFrameMetrics(), theme = useTheme(), wide = frame.form !== 'phone', [width, setWidth] = useState<number>();
-  // The page may share its window with a sidebar and the settings list, so the room is measured, not read from the form.
-  const table = wide && (width === undefined ? frame.form === 'expanded' : width >= historyTableMin);
+  const frame = useFrameMetrics(), theme = useTheme(), wide = frame.form !== 'phone';
+  // Narrower than the table needs, a play is a row.
+  const {wide: table, onLayout} = useWideRoom(2 * frame.cardInset);
   const tableRow = (values?: HistoryRow['columns']) => <View testID={values ? undefined : 'server-history-column-header'}
     style={{flexDirection: 'row', backgroundColor: values ? theme.colors.raised : theme.colors.raisedHigh,
       paddingHorizontal: theme.space.sm, paddingVertical: theme.space.sm, gap: theme.space.xs,
@@ -56,7 +65,7 @@ export function SettingsHistoryList({entries, row, columns, header, empty, foote
         <SettingsRow first={index === 0} label={value.title} description={value.description} style={{marginHorizontal: frame.cardInset}}/>;
     }}/>;
   if (!wide) return list;
-  return <View style={{flex: 1, minHeight: 0}} onLayout={event => setWidth(event.nativeEvent.layout.width - 2 * frame.cardInset)}>
+  return <View style={{flex: 1, minHeight: 0}} onLayout={onLayout}>
     {header}
     <View style={{flex: 1, minHeight: 0, marginHorizontal: table ? frame.cardInset : 0}}>{table && tableRow()}{list}</View>
   </View>;

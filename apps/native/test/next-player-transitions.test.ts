@@ -714,7 +714,8 @@ test('TV music/audio starts full-screen immediately and only enters the dock occ
 });
 
 test('TV NativePlaybackLayer: full-screen start (never top-right pill), video never shows NowPlayingCard, audio shows NowPlayingCard only after minimize', async () => {
-  const anim = makeAnimatedRig();
+  const anim = makeAnimatedRig(), commands: any[] = [];
+  let remote: (event: {key: string; phase: string}) => void = () => {};
   const theme = {isTV: true, platform: 'tv' as const, layers: {player: 30}, colors: {text: '#fff', textSecondary: '#aaa', shadow: '#000', dim: '#000', ink: '#08121b', raisedBright: '#162430'}, layout: {gutter: {tvRight: 96}}, type: {title: {}, body: {}}};
   const motion = {reduce: false, transforms: true, duration: () => 180, timing: () => ({duration: 180}), spring: () => ({damping: 24, stiffness: 200, mass: 1})};
   const backHandlers: (() => boolean)[] = [];
@@ -764,9 +765,9 @@ test('TV NativePlaybackLayer: full-screen start (never top-right pill), video ne
   });
   const {NativePlaybackLayer} = await screenModule(new URL('../src-next/shell/NativePlaybackLayer.tsx', import.meta.url), {
     ...common,
-    '../platform/tv-keys': {useTVKeyEvent() {}},
-    '../platform/tv-play-pause': {tvPlayPauseTogglesPlayback: () => false},
-    '../platform/tv-play-pause-owner': {useTVPlayPauseOwner: () => () => false},
+    '../platform/tv-keys': {useTVKeyEvent: (listener: typeof remote) => {remote = listener;}},
+    '../platform/tv-play-pause': {tvPlayPauseTogglesPlayback: () => false, tvPlayPauseTogglesListening: () => true},
+    '../platform/tv-play-pause-owner': {useTVPlayPauseOwner: () => () => true},
     './StartTimedOut': {StartTimedOut: 'StartTimedOut'},
     '../kit/dock/StartingDock': {StartingDock},
     './listening-presentation': {captureListeningOpening, expandedListeningOccupant, localListeningOccupant},
@@ -792,7 +793,7 @@ test('TV NativePlaybackLayer: full-screen start (never top-right pill), video ne
     './TVPlaybackPreparation': {TVPlaybackPreparation: 'TVPlaybackPreparation'},
     '../platform/playback/equalizer': {nativeEqualizer},
     '../../../../packages/client-core/src/audio-effects': {listeningNoticeKey},
-    '../kit/dock': {DockHost, PlayerMorph, usePlayerMorph, bindNativeDock: () => async () => true},
+    '../kit/dock': {DockHost, PlayerMorph, usePlayerMorph, bindNativeDock: () => async (command: unknown) => {commands.push(command); return true;}},
     '../../../../packages/client-core/src/presentation/kit-model': {playbackIdentity: (_s: any) => ({id: 'item', kind: 'music', title: 'Track', subtitle: []})},
     './model': {authorityKey, sameAuthority},
     './playback': {nativeShellBackTransition, tvStartingFullScreen},
@@ -869,6 +870,7 @@ test('TV NativePlaybackLayer: full-screen start (never top-right pill), video ne
     await sync();
     assert.equal(startTree, null);
     assert.equal(nodes(tree).some(n => n.type === DockHost), false, 'expanded TV video never mounts DockHost');
+    remote({key: 'playPause', phase: 'press'}); assert.equal(commands.length, 0, 'the video player answers its own Play/Pause');
     assert.equal(nodes(dockTree).some(n => n.type === 'NowPlayingCard'), false);
 
     // Even if a collapsed video somehow existed on TV, DockHost still refuses NowPlayingCard for video.
@@ -884,6 +886,7 @@ test('TV NativePlaybackLayer: full-screen start (never top-right pill), video ne
     const tvListening = nodes(tree).find(n => n.type === 'TVListeningRoute');
     assert.ok(tvListening?.props.value, 'TV music start opens full-screen TVListeningRoute immediately');
     assert.equal(nodes(tree).some(n => n.type === DockHost), false, 'DockHost/NowPlayingCard stays hidden while TV audio player is open');
+    remote({key: 'playPause', phase: 'press'}); assert.deepEqual(commands.map(command => [command.type, command.fence]), [['pause', songFence]], 'the remote\'s Play/Pause works on Now Playing itself');
 
     // 4. User backs out / minimizes TV audio player: NowPlayingCard appears in the top-right exclusively for audio!
     await act(() => {tvListening.props.value.onClose();});
@@ -893,6 +896,6 @@ test('TV NativePlaybackLayer: full-screen start (never top-right pill), video ne
     const card = nodes(dockTree).find(n => n.type === 'NowPlayingCard');
     assert.ok(card, 'NowPlayingCard appears only after minimizing TV audio');
     assert.equal(card.props.occupant.mode, 'music');
-    assert.equal(card.props.returningFromPlayer, true);
+    remote({key: 'playPause', phase: 'press'}); assert.equal(commands.length, 2, 'and with Now Playing folded away');
   } finally {if (dockMounted) await dockHost.unmount(); await layerHost.unmount();}
 });

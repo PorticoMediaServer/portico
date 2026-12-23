@@ -51,7 +51,7 @@ export function AlphabetRail({positionIndex, total, firstVisible, lastVisible, c
         onHoverIn={() => setHovered(anchor.key)} onHoverOut={() => setHovered(undefined)}
         onPressIn={() => setHovered(anchor.key)} onPressOut={() => setHovered(undefined)}
         onFocus={() => setFocused(anchor.key)} onBlur={() => setFocused(key => key === anchor.key ? undefined : key)}
-        style={{width: theme.isTV ? 64 : 18, height: pitch, alignItems: 'center', justifyContent: 'center', zIndex: isFocused ? theme.layers.tvFocus : 1}}>
+        style={{width: theme.isTV ? 64 : 18, height: pitch, alignItems: 'center', justifyContent: 'center'}}>
         <View style={{width: box, height: box, borderRadius: theme.isTV ? 14 : 8, alignItems: 'center', justifyContent: 'center',
           backgroundColor: selected ? theme.colors.accentStrong : undefined, borderWidth: isFocused ? theme.spec.focus.ringWidth.tv : 0, borderColor: theme.colors.focus}}>
           <Text style={{fontFamily: fontFamilies[700], fontSize: (theme.isTV ? 20 : 10) * theme.textScale, color: empty ? `${theme.colors.textTertiary}4D` : selected ? theme.colors.ink : theme.colors.textTertiary}}>{anchor.key}</Text>

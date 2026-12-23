@@ -3,7 +3,7 @@ import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {AccountEntryNearby, AccountEntryNearbyLine, AccountEntryNearbyServer} from '../../../kit/accounts/AccountEntryParts';
 import {AimedActions, useAimedButton} from '../../../kit/accounts/AimedActions';
 import {Button, TextField} from '../../../kit/controls';
-import {FocusProvider, FocusRegion, useFocusRegistry} from '../../../kit/focus';
+import {FocusProvider, FocusRegion, useFocusRegistry, useRefusedMove} from '../../../kit/focus';
 import {TVAccountFields, TVAuthLayout} from '../../../kit/frames/TVAuthLayout';
 import {useDestinationEntryFocus} from '../../../screens/destinations/useEntryFocus';
 import {useTVBusyEntryRevision} from '../../../tv/auth/entry-revision';
@@ -27,6 +27,7 @@ function FindServer({address, onAddressChange, busy, error, found, searching, fa
   // The page starts on the address, and returns to it when a server refused or could not be reached.
   useDestinationEntryFocus({visible: !busy, intent: 'enter', revision}, {regionId: region, childId: 'address'});
   const go = useAimedButton(ready);
+  useRefusedMove('down', ready ? {regionId: region, childId: 'address'} : undefined, () => registry.focus({regionId: region, childId: 'inspect'}));
   const submit = () => {if (ready) onContinue(); else registry.focus({regionId: region, childId: 'address'});};
   return <TVAuthLayout testID="accounts-entry" title={t('accounts.signIn.local')}>
     <FocusRegion id={region} entry="address" enabled={!busy}

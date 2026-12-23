@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
-import {Platform, Text, TVFocusGuideView, View} from 'react-native';
+import {findNodeHandle, Platform, Text, TVFocusGuideView, View} from 'react-native';
 import {useTVKeyEvent} from '../../platform/tv-keys';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {defaultI18n} from '../../../../../packages/i18n/src/index';
@@ -8,7 +8,7 @@ import {AmbientArt, Artwork} from '../artwork';
 import {Button, Focusable} from '../controls';
 import {Icon, type IconName} from '../Icon';
 import {useTheme} from '../theme';
-import {focusTestID, type FocusSnapshot} from '../focus/registry';
+import {focusTestID, type FocusHost, type FocusRegistry, type FocusSnapshot} from '../focus/registry';
 import {FocusRegion, TV_MINI_PLAYER_REGION, useOptionalFocusRegistry} from '../focus';
 import {useMotion} from '../useMotion';
 import {BlurView, glassRecipe} from '../../platform/native-blur';
@@ -72,31 +72,55 @@ export type NowPlayingCardProps = DockRenderProps & {
   railExpanded?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   returnFocusRef?: React.RefObject<View | null>;
-  returningFromPlayer?: boolean;
 };
 
 // Page-local glass surfaces; all brand colours use Theme.
 const sourceSurfaces = {quiet: '#09131b', expanded: '#0f1d28'} as const;
 const tvRailShiftPx = 270;
 
-export function NowPlayingCard({occupant, onAction, progressSource, expanded = false, railExpanded = false, onExpandedChange, returnFocusRef, returningFromPlayer = false, visible = true, style, testID}: NowPlayingCardProps) {
+/** Where focus has been outside the mini player, latest first, per focus registry: the card leaves the screen while Now
+ * Playing is open, and what it knew has to be there when it comes back. */
+const visited = new WeakMap<FocusRegistry, readonly FocusSnapshot[]>();
+/** The control Down from the mini player goes to: the latest one focus was on that is still there to take it. The card
+ * floats over a page as tall as the screen, so Android finds nothing below it by position. */
+function controlBelow(registry: FocusRegistry): FocusHost | undefined {
+  const open = (id: string | undefined): boolean => {
+    for (const seen = new Set<string>(); id !== undefined && !seen.has(id); id = registry.config(id)?.parent) {
+      seen.add(id);
+      const config = registry.config(id);
+      if (!config || config.enabled === false) return false;
+    }
+    return true;
+  };
+  for (const at of visited.get(registry) ?? []) {
+    const host = open(at.regionId) ? registry.child(at) ?? registry.entryTarget(at.regionId) : undefined;
+    if (host) return host;
+  }
+  return registry.preferredAsk()?.host;
+}
+
+export function NowPlayingCard({occupant, onAction, progressSource, expanded = false, railExpanded = false, onExpandedChange, returnFocusRef, visible = true, style, testID}: NowPlayingCardProps) {
   const theme = useTheme(), motion = useMotion(), t = defaultI18n.t;
   const opener = useRef<View>(null), pause = useRef<View>(null);
   const registry = useOptionalFocusRegistry();
   const saved = useRef<FocusSnapshot | undefined>(undefined), release = useRef<(() => void) | undefined>(undefined);
-  // Focus has already moved onto the pill when it opens, so where it came from is noted as it moves, not read then.
-  const cameFrom = useRef<FocusSnapshot | undefined>(undefined);
   useEffect(() => {
     if (!registry || expanded) return;
-    const note = () => {const at = registry.capture(); if (at && at.regionId !== TV_MINI_PLAYER_REGION) cameFrom.current = at;};
+    const note = () => {
+      const at = registry.capture(), known = visited.get(registry) ?? [];
+      if (!at || at.regionId === TV_MINI_PLAYER_REGION || known[0]?.regionId === at.regionId && known[0].childId === at.childId) return;
+      visited.set(registry, [at, ...known.filter(one => one.regionId !== at.regionId)].slice(0, 8));
+    };
     note();
     return registry.subscribe(note);
   }, [expanded, registry]);
-  const [openerNode, setOpenerNode] = useState<View | null>(null);
+  const [openerNode, setOpenerNode] = useState<View | null>(null), [onPill, setOnPill] = useState(false);
   const attachOpener = useCallback((node: View | null) => {opener.current = node; setOpenerNode(node);}, []);
+  // Followed only while the pill holds focus: the page under it can change its controls meanwhile.
+  const readBelow = () => onPill && registry ? controlBelow(registry) : undefined;
+  const below = useSyncExternalStore(onPill && registry ? registry.subscribe : noProgressSubscribe, readBelow, readBelow);
   const open = () => {
-    const at = registry?.capture();
-    saved.current = at?.regionId === TV_MINI_PLAYER_REGION ? cameFrom.current : at;
+    saved.current = registry?.capture();
     if (saved.current && !release.current) release.current = registry?.retain(saved.current);
     onExpandedChange(true);
   };
@@ -105,7 +129,7 @@ export function NowPlayingCard({occupant, onAction, progressSource, expanded = f
   const fade = useSharedValue(1);
   const railShift = useSharedValue(railExpanded ? 1 : 0);
   const {presentation: p, playback} = occupant;
-  const wasExpanded = useRef(false), restoringOpener = useRef(returningFromPlayer);
+  const wasExpanded = useRef(false);
   const fold = useCallback(() => onExpandedChange(false), [onExpandedChange]);
   useEffect(() => {
     const leaving = wasExpanded.current && !expanded;
@@ -120,12 +144,8 @@ export function NowPlayingCard({occupant, onAction, progressSource, expanded = f
       release.current?.(); release.current = undefined;
       // Resolve after the quiet opener has reattached, never before its remount.
       if (returnFocusRef?.current) {
-        restoringOpener.current = returnFocusRef.current === opener.current;
         returnFocusRef.current.requestTVFocus?.();
-      } else {
-        restoringOpener.current = saved.current?.childId === controlID(testID, 'open');
-        if (!registry?.restore(saved.current) && opener.current) {restoringOpener.current = true; opener.current.requestTVFocus?.();}
-      }
+      } else if (!registry?.restore(saved.current)) opener.current?.requestTVFocus?.();
       saved.current = undefined;
     });
     return () => cancelAnimationFrame(frame);
@@ -175,17 +195,24 @@ export function NowPlayingCard({occupant, onAction, progressSource, expanded = f
   <Animated.View pointerEvents={railExpanded ? 'none' : 'auto'} accessibilityElementsHidden={railExpanded}
     importantForAccessibility={railExpanded ? 'no-hide-descendants' : 'auto'} style={[quietAnimated, style]} testID={testID}>
     <FocusRegion id={TV_MINI_PLAYER_REGION} enabled={visible && !railExpanded}>
-    <Focusable focusId={controlID(testID, 'open') ?? 'open'} testID={controlID(testID, 'open')} ref={attachOpener} disabled={!visible || railExpanded} focusable={railExpanded ? false : undefined} focusRadius={18} focusKind="card" focusTreatment="none" accessibilityRole="button" accessibilityLabel={t('player.nowPlayingTitle', {title: p.identity.title})}
-      onFocus={() => {if (restoringOpener.current) restoringOpener.current = false; else open();}} onPress={open} style={[s.tvQuiet, {backgroundColor: alpha(sourceSurfaces.quiet, .8), borderWidth: 1, borderColor: alpha(theme.colors.text, .1)}]}>
-      {glassRecipe().nativeBlur && <BlurView pointerEvents="none" style={s.fill} blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={sourceSurfaces.quiet}/>}
+    <Focusable focusId={controlID(testID, 'open') ?? 'open'} testID={controlID(testID, 'open')} ref={attachOpener} disabled={!visible || railExpanded} focusable={railExpanded ? false : undefined} focusRadius={18} focusKind="card" accessibilityRole="button" accessibilityLabel={t('player.nowPlayingTitle', {title: p.identity.title})}
+      nextFocusDown={below && (Platform.OS as string) !== 'ios' ? findNodeHandle(below as View) ?? undefined : undefined}
+      onFocus={() => setOnPill(true)} onBlur={() => setOnPill(false)} onPress={open} style={[s.tvQuiet, {backgroundColor: alpha(sourceSurfaces.quiet, .8), borderWidth: 1, borderColor: alpha(theme.colors.text, .1)}]}>
+      {/* The focus ring is drawn outside the pill, so only what fills the pill is clipped to it. */}
+      <View pointerEvents="none" style={[s.fill, {borderRadius: 17, overflow: 'hidden'}]}>
+        {glassRecipe().nativeBlur && <BlurView pointerEvents="none" style={s.fill} blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={sourceSurfaces.quiet}/>}
+        <NowPlayingQuietProgress occupant={occupant} progressSource={progressSource} playing={playback.playing}/>
+      </View>
       <Artwork source={p.artwork} width={64} height={64} visible={visible} priority style={{borderRadius: 10, overflow: 'hidden'}}/>
       <View style={s.text}><Text style={[dockType(theme, 24, 700, -.01), {color: theme.colors.text}]}>{p.identity.title}</Text>
         <View style={{marginTop: 3}}><DockFacts parts={p.identity.subtitle} gap={16} style={{...dockType(theme, 20, 600), color: theme.colors.textSecondary}}/></View>
       </View>
       <View style={[s.center, {width: 28}]}>{playback.playing ? <LevelMeter large/> : <Icon name="i-pause" size={22} color={theme.colors.textTertiary}/>}</View>
-      <NowPlayingQuietProgress occupant={occupant} progressSource={progressSource} playing={playback.playing}/>
     </Focusable>
     </FocusRegion>
+    {/* tvOS moves by position: the strip under the pill is the nearest thing down, and stands for the control below. */}
+    {below && (Platform.OS as string) === 'ios' && <TVFocusGuideView testID={controlID(testID, 'down')} destinations={[below as View]}
+      style={{position: 'absolute', left: 0, right: 0, bottom: -24, height: 1}}/>}
   </Animated.View></>;
 
   const playAction = listeningTransportAction(occupant);

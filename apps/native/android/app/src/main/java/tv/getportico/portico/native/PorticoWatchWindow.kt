@@ -1,13 +1,19 @@
 package tv.getportico.portico.native
 
 import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.View
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -19,6 +25,12 @@ import java.util.WeakHashMap
  * out of the window and puts another in, sometimes twice in a second, and a view's own
  * `keepScreenOn` ends with it: the system can lock the device in that gap. The window therefore
  * lets go a moment after the last view has, and a view that returns in time leaves no gap.
+ *
+ * The window's flag alone is not enough: the system honours it only while the window is drawn, and
+ * a fold leaves the window undrawn for one to three seconds. A second fold in that time finds
+ * nothing keeping the screen on, and the system locks the device. A screen wake lock does not
+ * depend on the window, so one is held beside the flag. Unlike the flag it would also hold the
+ * screen for an app nobody can see, so it is held only while the activity is started.
  *
  * Main thread only.
  */
@@ -36,10 +48,36 @@ internal object PorticoWatchWindow {
   private var barHiddenIn: WeakReference<Activity>? = null
   private var sleeping = false
   private var showing = false
+  private var hold: PowerManager.WakeLock? = null
+  private var watched: Application? = null
   private val sleep = Runnable {
     sleeping = false
     awakeIn?.get()?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     awakeIn = null
+    release()
+  }
+  /** A fold can stop the activity and start it again at once, so the hold outlasts a stop as it outlasts a view. */
+  private val hidden = Runnable { release() }
+  private val lifecycle = object : Application.ActivityLifecycleCallbacks {
+    override fun onActivityStarted(activity: Activity) {
+      if (awakeIn?.get() !== activity) return
+      main.removeCallbacks(hidden)
+      acquire(activity)
+    }
+    override fun onActivityStopped(activity: Activity) {
+      if (awakeIn?.get() !== activity) return
+      main.removeCallbacks(hidden)
+      main.postDelayed(hidden, SCREEN_GRACE_MS)
+    }
+    override fun onActivityDestroyed(activity: Activity) {
+      if (awakeIn?.get() !== activity) return
+      main.removeCallbacks(sleep)
+      sleep.run()
+    }
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
   }
   private val showBar = Runnable {
     showing = false
@@ -62,6 +100,8 @@ internal object PorticoWatchWindow {
           sleep.run()
           activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
           awakeIn = WeakReference(activity)
+          watched = activity.application.also { it.registerActivityLifecycleCallbacks(lifecycle) }
+          if (started(activity)) acquire(activity)
         }
       }
     } else if (awakeIn != null && !sleeping) { sleeping = true; main.postDelayed(sleep, SCREEN_GRACE_MS) }
@@ -79,6 +119,30 @@ internal object PorticoWatchWindow {
         }
       }
     } else if (barHiddenIn != null && !showing) { showing = true; main.postDelayed(showBar, BAR_GRACE_MS) }
+  }
+
+  /** Playback can start again while another app is in front (the next episode begins by itself). */
+  private fun started(activity: Activity) =
+      (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true
+
+  // The only screen-level lock an app may hold; the window flag that replaces it is held as well.
+  @Suppress("DEPRECATION")
+  private fun acquire(activity: Activity) {
+    if (hold?.isHeld == true) return
+    hold = (activity.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+      ?.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "Portico:picture")
+      ?.apply { setReferenceCounted(false); acquire() }
+  }
+
+  private fun release() {
+    main.removeCallbacks(hidden)
+    hold?.let { if (it.isHeld) it.release() }
+    hold = null
+    // An activity that is only hidden still plays: its return takes the hold again.
+    if (awakeIn == null) {
+      watched?.unregisterActivityLifecycleCallbacks(lifecycle)
+      watched = null
+    }
   }
 
   private fun bars(activity: Activity) = WindowCompat.getInsetsController(activity.window, activity.window.decorView)

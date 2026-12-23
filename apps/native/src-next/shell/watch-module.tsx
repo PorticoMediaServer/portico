@@ -71,8 +71,9 @@ export function nativeWatchChromeFacts(source: NativePlaybackRuntimeSnapshot, na
     subtitle: tracks.subtitle ? names.subtitle(tracks.subtitle, source).primary : tracks.subtitlesOff ? defaultI18n.t('player.opt.off') : undefined};
   if (!tracks.version || !fence || !source.session || !source.options || !sameFence(source.dock.local?.fence, fence)) return {quality: ''};
   const quality = source.options.qualities.find(option => qualityOptionSelected(option, source.session!.presentation.quality));
+  const qualityName = quality && names.quality(quality, source);
   return {
-    quality: quality ? names.quality(quality, source).primary : '',
+    quality: qualityName ? qualityName.inForce ?? qualityName.primary : '',
     audio: tracks.audio ? names.audio(tracks.audio, source).primary : undefined,
     subtitle: tracks.resource || tracks.subtitle ? names.subtitle((tracks.resource ?? tracks.subtitle)!, source).primary : tracks.subtitlesOff ? defaultI18n.t('player.opt.off') : undefined,
   };

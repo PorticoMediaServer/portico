@@ -8,7 +8,7 @@ import {getCachedNativeFacts} from '../../../platform/capabilities-cache';
 import {settingsStructure, settingsRowId, searchSettings, findSettingsPage, type SettingsPage} from '../../../../../../packages/client-core/src/presentation/settings-structure';
 import {defaultI18n, type MessageId} from '../../../../../../packages/i18n/src';
 import {useTheme} from '../../../kit/theme';
-import {useCovered, useFocusRegistry, type FocusAddress, type FocusSnapshot} from '../../../kit/focus';
+import {useCovered, useFocusRegistry, useRefusedMove, type FocusAddress, type FocusSnapshot} from '../../../kit/focus';
 import type {SettingsRowTargeting} from '../../../kit/shell';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import {tvFocusIds} from '../../../shell/tv-focus';
@@ -403,6 +403,10 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const matchRegionsKey = useSyncExternalStore(subscribeMatchRegions, readMatchRegions, () => '[]');
   const matchRegions = useMemo<readonly string[]>(() => JSON.parse(matchRegionsKey) as string[], [matchRegionsKey]);
   const matchEdges = (id: string) => tvGroupEdges(matchRegions, id, searchField);
+  // A TV page's list entry leads into the page beside it: Right by the list's own edge, and OK, which has nothing to choose
+  // once focus has opened the page. The page's rows can arrive after focus is on its entry (Switch server reads its servers).
+  const enterRows = () => {const start = registry.entryAddress(rows); return !!start && registry.focus(start);};
+  useRefusedMove('right', theme.isTV && page && !searching ? {regionId: column, childId: page.id} : undefined, enterRows);
   const enter = useScreenEntry(theme.isTV && page ? {regionId: column, childId: accountPages[0].id} : undefined, controller.lifetime.current);
   useDestinationEntryFocus({visible: theme.isTV && !searching && !aimed, intent: restoreRevision ? 'enter' : 'restore', revision: restoreRevision}, page ? {regionId: column, childId: page.id} : undefined);
   // TV: the page a match opened enters on that row. Asked once per opening and only while Settings is the top layer: an
@@ -564,7 +568,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     } else closeSettings();
   };
   return {theme, t, shell, state, ids, page, compact, pushed, query, setQuery, searchRevision, searching, searchField, keyboard, rows, column,
-    selectPage: setSelected, choose, focusSearch, tvMoreLinks, openTVLink, sheetShortcuts, unreadNotifications, accountGroups,
+    selectPage: setSelected, choose, enterRows, focusSearch, tvMoreLinks, openTVLink, sheetShortcuts, unreadNotifications, accountGroups,
     serverGroups, orderedPages, enter, openMatch,
     matches, matchingPages, matchRegions, matchEdges, voiceSearch, sheetChanged, closing, closeSettings, finishClose, phoneBack, signedIn,
     serverPage, viewerRole, dashboardCard, dashboardDenied, openDashboard, openServerPage, updatePending, leaveServerPage, setRemoteBack, setSegmentBack,

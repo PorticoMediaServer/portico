@@ -36,6 +36,10 @@ export type FocusableProps = Omit<PressableProps, 'children' | 'hasTVPreferredFo
   longPressAccessibilityAction?: {name: string; label: string};
 };
 
+/** Android holds back the focus event of a view that takes focus as it is mounted, and can deliver it after the blur that
+ * followed. A blur with no focus before it means that event is still to come, about focus the control no longer has. */
+const lateFocusMs = 250;
+
 type PressableStyleAdapterProps = Omit<PressableProps, 'style'> & {
   style?: StyleProp<ViewStyle>;
   pressableStyleInput?: PressableProps['style'];
@@ -84,6 +88,7 @@ function useFocusableState({
     declaredStyleComplete: typeof style !== 'function'}, binding.ref);
   const [nativeFocused, setNativeFocused] = useState(false);
   const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
+  const heard = useRef<{focused: boolean; lateUntil: number}>({focused: false, lateUntil: 0});
   // Under a covered layer a control is inert. Under a layer a route or the player covers it is also natively not
   // focusable: that layer can never hold or take focus. Before that, the covered Music library kept native focus under a
   // music page on Android TV and the remote's keys went nowhere. Under a page `Modal` (`CoveredSignal`) it stays
@@ -124,11 +129,19 @@ function useFocusableState({
     onAccessibilityTap: disabled || inert ? undefined : onAccessibilityTap, onMagicTap: disabled || inert ? undefined : onMagicTap,
     accessibilityState: {...accessibilityState, disabled: !!disabled || accessibilityState?.disabled},
     tvParallaxProperties: {...props.tvParallaxProperties, enabled: false},
-    onFocus: event => {setFocused(true); if (inert) return; binding.onFocus(); onFocus?.(event); observation.recordFocus(event, true);},
+    onFocus: event => {
+      const late = Date.now() < heard.current.lateUntil;
+      heard.current = {focused: !late, lateUntil: 0};
+      if (late) return;
+      setFocused(true); if (inert) return; binding.onFocus(); onFocus?.(event); observation.recordFocus(event, true);
+    },
     // A blur always clears this control's own ring, even while its paint is not interactive (a page arriving or leaving),
     // or the ring stayed drawn on a control native focus had already left. Only the registry and the caller's callback
     // stay gated.
-    onBlur: event => {setFocused(false); press(false, true); if (!paint.interactive) return; binding.onBlur(); onBlur?.(event); observation.recordFocus(event, false);},
+    onBlur: event => {
+      heard.current = {focused: false, lateUntil: isTV && isAndroid && !heard.current.focused ? Date.now() + lateFocusMs : 0};
+      setFocused(false); press(false, true); if (!paint.interactive) return; binding.onBlur(); onBlur?.(event); observation.recordFocus(event, false);
+    },
     onHoverIn: event => {if (inert) return; setHovered(true); onHoverIn?.(event);},
     onHoverOut: event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);},
     onPressIn: disabled || inert ? undefined : event => {noteTouch(); press(true); onPressIn?.(event);},
@@ -159,7 +172,8 @@ function useFocusableState({
           ...(focusKind !== 'field' || fieldSpec.focusGlow ? glow : {})}, layerStyle]}/>
     </>;
   };
-  const baseStyle = [typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}] as const;
+  // A ring drawn inside the control needs no raising: nothing of it reaches a neighbour.
+  const baseStyle = [typeof style === 'function' ? undefined : style, raised(focused && !inner, layers.tvFocus)] as const;
   return {motion, focused, activeFocus, canTransform, targetScale, pressFactor, preferredTarget, hostProps, baseStyle, content, rings};
 }
 
@@ -214,7 +228,7 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable(pr
   </AnimatedPressable>;
 });
 
-const isKepler = (Platform as {OS?: string} | undefined)?.OS === 'kepler';
+const platformOS = (Platform as {OS?: string} | undefined)?.OS, isKepler = platformOS === 'kepler', isAndroid = platformOS === 'android';
 const isStaticLite = isKepler || (typeof getLiteEffects === 'function' && getLiteEffects());
 
 /** The platform moves focus; this primitive only draws it and owns its Menu registration.
@@ -222,6 +236,19 @@ const isStaticLite = isKepler || (typeof getLiteEffects === 'function' && getLit
  * frame 0) export `LiteFocusable` directly, avoiding per-control Reanimated worklets and
  * preventing mid-boot component-type remounts. */
 export const Focusable = isStaticLite ? LiteFocusable : FullFocusable;
+
+/**
+ * Draws a focused or lifted view over its siblings. `zIndex` orders the native children themselves: Fabric removes and
+ * inserts views again each time it changes. On Android a view that holds focus loses it on being removed, and the TV
+ * renderer then sends focus to the first control of the enclosing guide. When native focus is a step ahead of the render
+ * that raises the last control, the focused one is among the views moved: a list jumped back to its top row, and there
+ * each recovery raised another row and started the next. Elevation changes only the drawing order, so Android uses that,
+ * with no shadow of its own.
+ */
+export function raised(up: boolean, layer: number): ViewStyle | undefined {
+  if (!up) return undefined;
+  return (Platform as {OS?: string} | undefined)?.OS === 'android' ? {elevation: 1, shadowColor: 'transparent'} : {zIndex: layer};
+}
 
 const styles = StyleSheet.create({ring: {position: 'absolute'}});
 /** Explicit top/right/bottom/left edges (never CSS `inset:` shorthand) so Vega Kepler (RN 0.72) renders rings identically to tvOS and Android TV. */

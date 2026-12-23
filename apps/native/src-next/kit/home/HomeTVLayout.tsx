@@ -3,7 +3,7 @@ import {ScrollView, Text, View, type AccessibilityActionEvent, type Accessibilit
 import {typeScale} from '@portico/design';
 import {focusSpec} from '@portico/design';
 import {Button, Focusable, Switch} from '../controls';
-import {tvFocusGlow} from '../controls/Focusable';
+import {raised, tvFocusGlow} from '../controls/Focusable';
 import {Icon} from '../Icon';
 import {alpha} from '../browse/presentation';
 import {SidePanel} from '../overlays';
@@ -47,7 +47,7 @@ export function TVHomeLayoutRow({lifted, shift, height, minHeight, onMeasure, ha
   // Prevent Fabric from flattening these wrappers when zIndex/transform toggle on lift/drop, which
   // would re-parent the focused row Pressable and trigger native TV focus recovery.
   return <View collapsable={false} onLayout={event => {const {y, height: measured} = event.nativeEvent.layout; onMeasure(y, measured);}}
-    style={{minHeight, height: lifted ? height ?? minHeight : undefined, zIndex: lifted ? 8 : undefined,
+    style={{minHeight, height: lifted ? height ?? minHeight : undefined, ...raised(lifted, theme.layers.tvFocus),
       // Keep a dashed placeholder where the lifted row originated.
       ...(lifted ? {borderWidth: 2, borderStyle: 'dashed', borderRadius: 14, borderColor: alpha(theme.colors.lineStrong, .6)} : {})}}>
     <View collapsable={false} style={{flexDirection: 'row', alignItems: 'center', minHeight, paddingVertical: 6, paddingLeft: 12, paddingRight: 18, gap: 18, borderRadius: 14,

@@ -423,6 +423,10 @@ const enUSCore = {
   'player.quality.playingOriginal': 'Playing the original file',
   // Original and Automatic are choices, not picture sizes: nothing is converted "to" them.
   'player.quality.converting': '{quality, select, Original {Playing at original quality, adapted for this device} Automatic {Adjusting to your connection} other {Converting to {quality}}}',
+  // Original is chosen, but this device can't play the file: the server converts it without a smaller size being asked for.
+  'player.quality.originalConverted': 'Original, converted',
+  'player.quality.originalConvertedDetail': 'Converted to play on this device',
+  'player.quality.originalSoundConverted': 'Original picture, sound converted for this device',
   'player.quality.conversionOff': 'Conversion is off on this server.',
   'player.quality.tooSlowAny': 'Your connection is too slow for that quality. Try Automatic.',
   'player.quality.automaticNow': 'Automatic · {quality}',

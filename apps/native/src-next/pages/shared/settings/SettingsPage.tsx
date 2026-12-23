@@ -30,7 +30,7 @@ import {SettingsPreferences} from './SettingsPreferences';
 export function NativeSettingsPage(props: SettingsProps) {
   const {ports, controller, runtime, devicePreferences, dashboard, initialChannelId} = props;
   const {theme, t, shell, state, ids, page, compact, pushed, rows, column,
-    selectPage, choose, tvMoreLinks, openTVLink, sheetShortcuts, unreadNotifications, accountGroups, serverGroups,
+    selectPage, choose, enterRows, tvMoreLinks, openTVLink, sheetShortcuts, unreadNotifications, accountGroups, serverGroups,
     orderedPages, enter,
     sheetChanged, closing, closeSettings, finishClose, phoneBack, signedIn,
     serverPage, viewerRole, dashboardCard, dashboardDenied, openDashboard, openServerPage, updatePending, leaveServerPage, setRemoteBack, setSegmentBack,
@@ -45,7 +45,7 @@ export function NativeSettingsPage(props: SettingsProps) {
   const retry = state.error !== undefined && <StateView {...runtime.error(state.error, () => {void controller.refresh();}, 'settings')}/>;
   const row = (value: Setting, server = false) => <SettingsPageLink key={value.id} id={value.id} title={t(value.title)}
     icon={nativeSettingsIcon(value.icon)} selected={value.id === page.id} server={server}
-    onFocus={tv ? () => selectPage(value.id) : undefined} onPress={() => server ? openServerPage(value.id) : choose(value.id)}/>;
+    onFocus={tv ? () => selectPage(value.id) : undefined} onPress={() => {if (server) openServerPage(value.id); else if (!(tv && value.id === page.id && enterRows())) choose(value.id);}}/>;
   const list = <>
     <FocusRegion id={column} entry={orderedPages[0]?.id} orientation="vertical"
       order={[...orderedPages.map(value => value.id), ...tvMoreLinks.map(link => link.id)]}

@@ -6,6 +6,7 @@ import type {GuideChannelRow, GuideProgram} from '../../../../../packages/client
 import {shellLayout} from '../../shell/model';
 import {FocusBoundary} from '../../kit/overlays/surface';
 import {useOverlayLifecycle} from '../../kit/overlays/OverlayHost';
+import {guideClock} from '../../kit/live/guide-time';
 import {MiniGuideAll, MiniGuideHead, MiniGuideRow} from '../../kit/live/MiniGuide';
 import type {ArtworkSource} from '../../kit/artwork/types';
 import {BlurView, glassRecipe} from '../../platform/native-blur';
@@ -44,13 +45,6 @@ export type NativeMiniGuideProps = Readonly<{
   onFullGuide: () => void;
 }>;
 
-/** The published clock time, or nothing when the supplied zone cannot name one. */
-const clock = (at: number, locale: string, timezone: string): string | undefined => {
-  if (!Number.isFinite(at)) return undefined;
-  try {return new Intl.DateTimeFormat(locale, {hour: 'numeric', minute: '2-digit', timeZone: timezone}).format(new Date(at));}
-  catch {return undefined;}
-};
-
 /** tv-player 11's mini guide: the picture stays, and this panel lists the supplied
  * channels beside it, drawn by the kit's `MiniGuideHead`, `MiniGuideRow` and `MiniGuideAll`. TV only; the touch screen never mounts it. Focus enters on the
  * channel actually playing when it can be tuned, else the first tuneable row; OK
@@ -63,7 +57,7 @@ export function NativeMiniGuide(props: NativeMiniGuideProps) {
 }
 
 function MiniGuideSurface(props: NativeMiniGuideProps & {open: boolean; onExited: () => void}) {
-  const theme = useTheme(), window = useWindowDimensions(), t = defaultI18n.t, locale = defaultI18n.locale;
+  const theme = useTheme(), window = useWindowDimensions(), t = defaultI18n.t, clock = guideClock(defaultI18n, props.timezone);
   const motion = useMotion(), opacity = useSharedValue(0), finished = useRef(props.onExited);
   finished.current = props.onExited;
   const completion = useTVPresentationCompletion();
@@ -112,7 +106,7 @@ function MiniGuideSurface(props: NativeMiniGuideProps & {open: boolean; onExited
             {!!props.error && <View style={{paddingHorizontal: 12, paddingBottom: 12}}>{props.error}</View>}
             {props.loading && <Text style={[theme.type.tvMiniGuideNote, {color: theme.colors.textTertiary, paddingHorizontal: 12, paddingBottom: 12}]}>{t('next.browse.native.markAllPreparing')}</Text>}
             {rows.map((row, index) => <MiniGuideRow key={rowKey(row)} ref={index === entry ? first : undefined} id={rowKey(row)} channel={row.channel} title={row.now?.title ?? (props.loading ? '' : undefined)} progress={progress(row)}
-              logo={row.channel.logoUrl ? props.artwork?.(row.channel.logoUrl) : undefined} next={row.next && {title: row.next.title, at: clock(row.next.start, locale, props.timezone)}}
+              logo={row.channel.logoUrl ? props.artwork?.(row.channel.logoUrl) : undefined} next={row.next && {title: row.next.title, at: clock(row.next.start)}}
               watching={row.watching} preferredFocus={props.open && index === entry} disabled={!props.open || !!props.busy || !tuneable(row)} onPress={() => props.onSelect(row.channel)}/>)}
             <MiniGuideAll ref={entry < 0 ? first : undefined} preferredFocus={props.open && entry < 0} disabled={!props.open || !!props.busy} onPress={props.onFullGuide}/>
           </FocusBoundary>

@@ -210,6 +210,28 @@ test('Streaming edits its folder and server-wide tone-map method', async () => {
   assert.equal(hardwareTests, 0);const hardware = nodes(tree).find((node: any) => node.type === 'Hardware');hardware.props.onTest();hardware.props.onTest();assert.equal(hardwareTests, 1);finish!(hardwareReport);await settle();host.dispose();fixture.stop();
 });
 
+test('the play history toolbar stacks its buttons when its pane is narrow, whatever the device', async () => {
+  const host = lifecycleHooks();
+  let form = 'expanded', fontScale = 1;
+  const {SettingsHistoryToolbar} = await screenModule(new URL('../src-next/kit/settings/SettingsHistoryList.tsx', import.meta.url), {
+    react: host.react, 'react-native': {View: 'View', Text: 'Text', FlatList: 'FlatList'},
+    '../frames/metrics': {useFrameMetrics: () => ({form, bottomClear: 0, cardInset: 16})}, '../shell': {SettingsRow: 'SettingsRow'},
+    '../theme': {useTheme: () => ({colors: {}, type: {}, fontScale, space: {xs: 4, sm: 8, hairline: 1}})},
+  });
+  const direction = (width?: number) => {
+    const draw = () => host.render(() => SettingsHistoryToolbar({search: 'search', actions: 'actions', filters: [], children: null}));
+    if (width !== undefined) draw().props.onLayout({nativeEvent: {layout: {width}}});
+    return draw().props.children[0].props.style.flexDirection;
+  };
+  assert.equal(direction(), 'row', 'before it is measured, a wide form starts wide');
+  assert.equal(direction(480), 'column', 'a tablet held upright beside the settings list');
+  assert.equal(direction(900), 'row');
+  fontScale = 1.5;
+  assert.equal(direction(900), 'column', 'larger text needs more room for the same labels');
+  form = 'phone';
+  assert.equal(direction(900), 'column');
+});
+
 test('History draws rebuilt play history and loads more with the server cursor', async t => {
   const fixture = await formsFixture({runtime: {playHistoryDays: 46}}), host = lifecycleHooks();
   t.after(() => {host.dispose();fixture.stop();});
@@ -235,7 +257,7 @@ test('History draws rebuilt play history and loads more with the server cursor',
     '../frames/metrics': {useFrameMetrics: () => ({form, bottomClear: 0, cardInset: 16})},
     '../layout/TVRow': {TVRow: ({children}: any) => children},
     '../shell': {SettingsRow: 'SettingsRow'},
-    '../theme': {useTheme: () => ({colors: {}, type: {}, space: {xs: 4, sm: 8, hairline: 1}})},
+    '../theme': {useTheme: () => ({colors: {}, type: {}, fontScale: 1, space: {xs: 4, sm: 8, hairline: 1}})},
   });
   const {ServerHistoryPage} = await screenModule(new URL('../src-next/pages/touch/settings/ServerHistoryPage.tsx', import.meta.url), {
     ...chrome, react: host.react, '../../shared/settings/useServerHistory': model, '../../../kit/settings/SettingsHistoryList': list,

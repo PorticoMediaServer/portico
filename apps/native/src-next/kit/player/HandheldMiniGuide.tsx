@@ -6,6 +6,7 @@ import {nowNext} from '../../../../../packages/client-core/src/guide/now-next';
 import {playbackUserMessage} from '../../../../../packages/client-core/src/playback-messages';
 import {FocusRegion} from '../focus';
 import {useOverlayLifecycle} from '../overlays/OverlayHost';
+import {guideClock} from '../live/guide-time';
 import {MiniGuideAll, MiniGuideHead, MiniGuideRow} from '../live/MiniGuide';
 import {useTheme} from '../theme';
 import {BlurView, glassRecipe} from '../../platform/native-blur';
@@ -32,11 +33,7 @@ export function NativeHandheldMiniGuide({context, guide, snapshot}: {
   const tablet = docked && !paged;
   const glass = glassRecipe(), radius = docked || paged ? 0 : 20;
   const color = tablet ? '#0a1520' : paged ? 'rgba(22,44,58,.98)' : 'rgba(16,33,45,.95)';
-  const time = (at: number): string | undefined => {
-    if (!Number.isFinite(at) || !snapshot.timezone) return undefined;
-    try {return new Intl.DateTimeFormat(context.runtime.text.locale, {hour: 'numeric', minute: '2-digit', timeZone: snapshot.timezone}).format(new Date(at));}
-    catch {return undefined;}
-  };
+  const time: (at: number) => string | undefined = snapshot.timezone ? guideClock(context.runtime.text, snapshot.timezone) : () => undefined;
   return <View testID="watch-mini-guide" accessibilityViewIsModal onAccessibilityEscape={close}
     style={{flex: 1, borderRadius: radius, overflow: 'hidden', backgroundColor: color,
       boxShadow: tablet ? '-20px 0 60px -20px rgba(0,0,0,.8)' : '0 30px 60px -16px #000, inset 0 0 0 1px rgba(237,245,250,.09)'}}>

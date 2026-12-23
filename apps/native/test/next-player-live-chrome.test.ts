@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {nativeGuideClock} from '../src-next/screens/settings-live/guide-presentation';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
 import {loadWatchChrome} from './helpers/load-watch-chrome.mjs';
 import {playbackFence, sameFence} from '../../../packages/player-core/src/identity.ts';
@@ -17,7 +18,7 @@ const t = (key: string, values?: Record<string, unknown>) => `${key}${values ? `
 const theme = {isTV: false, textScale: 1, colors: {text: '#edf5fa', textSecondary: '#bdccd6', textTertiary: '#96a9b5', record: '#f17979'}, type: {body: {fontFamily: 'Manrope-Regular'}, bodyStrong: {fontFamily: 'Manrope-SemiBold'}, caption: {fontFamily: 'Manrope-Regular'}, captionStrong: {fontFamily: 'Manrope-SemiBold'}, heading: {fontFamily: 'Manrope-SemiBold'}},
   space: {xs: 8, sm: 16, md: 24, lg: 32, tight: 6}};
 
-async function fixture(input: {compact?: boolean; bar?: boolean; tabletop?: 'column' | 'stacked'; queue?: boolean} = {}) {
+async function fixture(input: {compact?: boolean; bar?: boolean; tabletop?: 'column' | 'stacked'; queue?: boolean; region?: {formatLocale: string; hour12: boolean}} = {}) {
   const h = hooks(), calls: unknown[][] = [], controlState: any = {fence: input.queue ? queueFence : channelFence, visible: true};
   const fence = controlState.fence;
   const row = {kind: 'live', id: 'channel', sourceId: 'source', number: '202', name: 'Summit Sports Extra', tuneAvailable: true, recordAvailable: true, mark: {text: 'SSE', seed: 'channel'}, group: '', favorite: false, guide: 'full'};
@@ -59,7 +60,7 @@ async function fixture(input: {compact?: boolean; bar?: boolean; tabletop?: 'col
     '../../../../../packages/client-core/src/guide/now-next': {nowNext: () => ({})}, '../../../../../packages/client-core/src/playback-messages': {playbackUserMessage: String},
     '../../kit/live/TVMiniGuide': {NativeMiniGuide: 'MiniGuide'}, '../../kit/player/PlayerLiveActions': {PlayerLiveActions: 'LiveActions'},
   });
-  const render = () => h.render(() => NativeWatchChrome({source, controls, playback, text: {locale: 'en-CA', t}, quality: 'Auto 720p',
+  const render = () => h.render(() => NativeWatchChrome({source, controls, playback, text: {locale: 'en-CA', t, region: input.region}, quality: 'Auto 720p',
     width: input.bar ? 1180 : input.compact ? 390 : 844, height: input.bar ? 820 : input.compact ? 219.375 : 390, compact: !!input.compact, bar: input.bar, tabletop: input.tabletop,
     skipBackSeconds: 15, skipForwardSeconds: 45, onMinimize(f: unknown) {calls.push(['minimize', f]);}, onGuide: () => {calls.push(['guide']);},
     onCast: (f: unknown, anchor: unknown) => {calls.push(['cast', f, anchor]);}, liveGuide: input.queue ? undefined : guide, liveActions: input.queue ? undefined : actions, reportError: assert.fail}));
@@ -130,6 +131,16 @@ test('expanded live tablet shows supplied programme, channel mark/number and tim
   const text = strings(block);assert.match(text, /Cycling: Mountain Stage/);assert.match(text, /Summit Sports Extra/);assert.match(text, /SSE/);assert.match(text, /202/);assert.match(text, /next\.kit\.range/);
   f.changeSource({playback: {...f.source().playback, linear: {...f.source().playback.linear, programme: undefined}}});
   const fallback = strings(nodes(f.render()).find(node => node.props.testID === 'watch-live-identity'));assert.match(fallback, /Summit Sports Extra/);assert.doesNotMatch(fallback, /next\.kit\.range/);
+});
+
+test('the player writes a live programme\'s times with the guide\'s own 12- or 24-hour clock', async () => {
+  for (const [hour12, form] of [[false, /range \d{2}:\d{2} \d{2}:\d{2}/], [true, /range \d{1,2}:\d{2} [ap]\.?m\.? \d{1,2}:\d{2} [ap]\.?m\.?/i]] as const) {
+    const region = {formatLocale: 'en-CA', hour12}, f = await fixture({bar: true, region});
+    const text = strings(nodes(f.render()).find(node => node.props.testID === 'watch-live-identity'));
+    assert.match(text, form);
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, guide = nativeGuideClock('en-CA', zone, hour12, false);
+    assert.ok(text.includes(`${guide(0)} ${guide(3600000)}`), 'the same words as the guide');
+  }
 });
 
 test('a channel the runtime projects with a blank name and programme title still names itself from the guide', async () => {

@@ -67,6 +67,7 @@ async function createTVShellHarness(options: {
     for (const cb of batch) cb(0);
   };
   const engine = await tvFocusEngine({platform: options.platform ?? 'tvos', width: 1920, height: 1080});
+  let firstRowDrawn = true, profileMenu: any, redrawHome: (() => void) | undefined;
   const R = engine.React;
   const react = {...R, default: R};
   const e = R.createElement;
@@ -299,6 +300,7 @@ async function createTVShellHarness(options: {
 
   function FakeHomeScreen({railExpanded, enteringFromRail}: {railExpanded?: boolean; enteringFromRail?: boolean}) {
     const [, bump] = R.useState(0);
+    redrawHome = () => bump((n: number) => n + 1);
     R.useEffect(() => runtime.home.subscribe(() => bump((n: number) => n + 1)), []);
     const doc = runtime.home.getSnapshot().document;
     const initialEntry = R.useMemo(() => createInitialRegionEntry(registry, ids.spotlight), []);
@@ -334,7 +336,7 @@ async function createTVShellHarness(options: {
 
     if (!doc) return e(engine.native.View, {testID: 'home-skeleton', style: {flex: 1}});
     return e(engine.native.View, {testID: 'home-frame', style: {flex: 1}},
-      ...readyRows.map((row: any) => {
+      ...readyRows.slice(firstRowDrawn ? 0 : 1).map((row: any) => {
         const region = regionMap.rows.get(row.id)!;
         return e(focus.FocusRegion, {
           key: row.id, ...region, orientation: 'horizontal',
@@ -368,7 +370,7 @@ async function createTVShellHarness(options: {
     './HomeScreen': {HomeScreen: FakeHomeScreen},
     '../screens/home/home-start': homeStart, './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
-    './TVRail': {TVRail}, './TVProfileMenu': {TVProfileMenu: () => null}, './tv-profile-return': profileReturnModule,
+    './TVRail': {TVRail}, './TVProfileMenu': {TVProfileMenu: (props: any) => {profileMenu = props; return null;}}, './tv-profile-return': profileReturnModule,
     './NativePlaybackLayer': {NativePlaybackLayer: () => null},
     './UnreachableLine': {ShellUnreachableLine: () => null},
   });
@@ -409,6 +411,9 @@ async function createTVShellHarness(options: {
   return {
     engine, registry, back,
     setHomeDoc: async (doc: any) => {homeDoc = doc; emitHome(); await engine.settle();},
+    /** Far down Home the first row is not drawn. */
+    drawFirstRow: async (drawn: boolean) => {firstRowDrawn = drawn; redrawHome?.(); await engine.settle();},
+    profileMenu: () => profileMenu,
     setTitleLoading: async (loading: boolean) => {titleLoading = loading; rerenderShell?.(); await engine.settle();},
     setDiscoverDisabled: async (disabled: boolean) => {discoverDisabled = disabled; rerenderShell?.(); await engine.settle();},
     openRoute: async (route: any, opts: {loading?: boolean} = {}) => {
@@ -1180,6 +1185,47 @@ test('Back from a full-screen page the profile menu opened returns focus to the 
     for (let i = 0; i < 6; i++) {h.flushFrames(); await h.engine.settle();}
     assert.equal(h.engine.focused, profile);
     h.assertRailLockstep(true, 'rail open again on Profile');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('OK on Home from the rail waits for the first row to be drawn again, never landing on the control last used at the foot of the page', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'home'}});
+  try {
+    await h.engine.focus('home-customize');
+    await h.drawFirstRow(false);
+    await h.engine.press('left');
+    await h.engine.focus(registryModule.focusTestID(ids.rail, 'home'));
+    await h.engine.press('select'); await h.engine.settle();
+    assert.notEqual(h.engine.focused, 'home-customize', 'the page goes to its top, so focus does not stay at its foot');
+    assert.equal(h.registry.capture()?.regionId, ids.rail, 'focus waits where it can be seen');
+    h.assertRailLockstep(true, 'the rail stays open while it holds focus');
+    await h.drawFirstRow(true);
+    await new Promise(resolve => setTimeout(resolve, 300)); await h.engine.settle();
+    assert.equal(h.engine.focused, 'home-card-solo-leveling');
+    h.assertRailLockstep(false, 'the rail closes behind it');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('tvOS: leaving the profile page without a choice puts focus back on the page, with the rail closed', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'tvos'});
+  try {
+    await h.engine.focus('home-card-solo-leveling');
+    await h.engine.press('left');
+    await h.engine.focus(registryModule.focusTestID(ids.rail, ids.profile));
+    await h.engine.press('select');
+    assert.equal(h.profileMenu().open, true);
+    h.profileMenu().onOpenChange(false); await h.engine.settle();
+    assert.equal(h.profileMenu().returnFocusRef.current, h.registry.child({regionId: ids.row('continue_watching'), childId: ids.entry(continueEntry)}), 'the window hands focus to the page as it goes');
+    h.flushFrames(); await h.engine.settle();
+    assert.equal(h.engine.focused, 'home-card-solo-leveling');
+    h.assertRailLockstep(false, 'no focus is left on a closed rail');
+    await h.engine.press('left');
+    assert.equal(h.registry.capture()?.childId, 'home', 'the next Left enters the rail on the page\'s own item');
+    h.assertRailLockstep(true, 'and opens it');
   } finally {
     await h.dispose();
   }

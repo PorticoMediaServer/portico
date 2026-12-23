@@ -128,7 +128,8 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   if (managementOwnerRef.current !== managementOwner) managementOwnerRef.current.retired = true;
   managementOwnerRef.current = managementOwner;
   useLayoutEffect(() => {managementOwner.retired = false; return () => {managementOwner.retired = true;};}, [managementOwner]);
-  const managementCurrent = () => {
+  // `covered`: the same owner's guide, whether or not a page or the player is over it.
+  const managementCurrent = (covered = false) => {
     const owns = () => !managementOwner.retired && managementOwnerRef.current === managementOwner && !runtime.retirementSignal?.aborted;
     // Runtime/navigation getters are guarded after disposal. Refuse the original
     // opening first, including retirement caused synchronously by a caller predicate.
@@ -141,8 +142,8 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
     const authority = ports.context.authority();
     return owns() && sameAuthority(controller.lifetime.authority, authority)
       && sameAuthority(controller.lifetime.authority, current.authority)
-      && actualRoute.revision === route.revision && current.destination.kind === 'live' && actualRoute.destination.kind === 'live'
-      && current.contentVisible !== false && !current.mediaExpanded && !current.homeObscured
+      && (covered || actualRoute.revision === route.revision && current.destination.kind === 'live' && actualRoute.destination.kind === 'live'
+        && current.contentVisible !== false && !current.mediaExpanded && !current.homeObscured)
       && nativeServerAdmission(ports.context.account, controller.lifetime) === 'owner' && owns();
   };
   const managementActive = management?.opening === managementOwner && managementCurrent();
@@ -448,11 +449,14 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   // web Live.route: a filter that matches no channel says so and offers the way back to All.
   const filterEmpty = !empty && filterActive && data.total === 0 && !data.channelsError;
   // Show all unmounts the focused button and this whole region; on TV the guide then asks for its own entry
-  // (tv-focus 24: the programme on now on the first channel) instead of leaving focus to native recovery.
-  const managesServer = managementCurrent();
+  // (the programme on now on the first channel) instead of leaving focus to native recovery.
+  // The owner's button stays drawn while a page or the player is over the guide; opening it still needs the guide in front.
+  // Removed and drawn again on the way back, it was a new control on a screen with nothing focused, so Android TV focused
+  // it before the guide's own cell and its ring stayed.
+  const managesServer = managementCurrent(true);
   // As on web: the Recordings entry is drawn unless the viewer has no sources and no way to set one up; a server that cannot record shows its own unavailable state inside.
   const hasRecordings = !(empty && !managesServer);
-  // tablet-play6/7: the Recordings entry carries a red dot while a conflict needs a look. The count is the DVR summary's own,
+  // The Recordings entry carries a red dot while a conflict needs a look. The count is the DVR summary's own,
   // read whenever the guide shows (again on returning from Recordings, and after a recording is scheduled here); TV draws none.
   const recordingState = useSyncExternalStore(recordings.subscribe, recordings.getSnapshot);
   const conflicts = !theme.isTV && hasRecordings ? recordingState.summary?.conflicts ?? 0 : 0;

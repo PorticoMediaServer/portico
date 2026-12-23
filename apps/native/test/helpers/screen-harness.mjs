@@ -23,6 +23,7 @@ import * as serverClock from '../../../../packages/client-core/src/server-clock.
 import * as nativeStopScope from '../../src-next/platform/native-stop-scope.ts';
 import * as shellPlayback from '../../src-next/shell/playback.ts';
 import * as controlModel from '../../src-next/kit/controls/control-model.ts';
+import * as guideTime from '../../src-next/kit/live/guide-time.ts';
 import * as captionMetrics from '../../src-next/kit/cards/caption-metrics.ts';
 import * as touchFocus from '../../src-next/kit/controls/touch-focus.ts';
 import * as playbackWaitingRule from '../../../../packages/client-core/src/presentation/playback-waiting.ts';
@@ -133,6 +134,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   : /(^|\/)owner-account-clients(?:\.ts)?$/.test(source) ? ownerAccountClients
   : /client-core\/src\/profile-management(?:\.ts)?$/.test(source) ? profileManagement
   : /(^|\/)failure-words$/.test(source) ? failureWords
+  : /(^|\/)live\/guide-time$/.test(source) ? guideTime
   : /(^|\/)platform\/tv-play-pause$/.test(source) ? tvPlayPause
   // The Play/Pause owner hook over the fixture's own React (TV focus step 6).
   : /(^|\/)platform\/tv-play-pause-owner$/.test(source) ? {useTVPlayPauseOwner: tvPlayPause.tvPlayPauseOwnerHook(react)}

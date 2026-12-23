@@ -10,6 +10,12 @@ import {anchoredOffset, captionItemHeight, captureGridAnchor, gridAnchorOffset, 
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {nativeSlotOwnerKey, projectNativeSlots, type NativeSlotProjection} from '../focus/windowed-slots';
 
+/** How long a restored place is held against the scroll positions the platform sends while a page opens. */
+const restoreHoldMs = 800;
+/** The same while a window changes shape. A fold redraws the app over one to three seconds, and the platform clamps or resets
+ * the scroll at any point in it; a touch, a jump or focus moving away ends the hold at once. */
+const reshapeHoldMs = 3000;
+
 export type WindowedGridHandle = {scrollToIndex: (index: number, options?: {restore?: boolean}) => void; scrollToLetter: (key: string) => void; scrollToOffset: (offset: number, options?: {restore?: boolean}) => void};
 export type NativeGridSlotContext = LayoutItemContext & Readonly<{focusId: string; entityId?: string; waiting: boolean; source: string}>;
 export type WindowedGridProps<T> = {
@@ -90,6 +96,10 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     restoreTargetShared.value = 0;
   }, [restoreTargetShared]);
   useEffect(() => clearRestoreGuard, [clearRestoreGuard]);
+  /** The slot the last change of shape kept in place, and where that put the scroller. While the scroller is still there,
+   * the next change keeps the same slot. Reading the first slot in view again would round to a row's start each time, and
+   * the grid would creep back a little with every fold. */
+  const placed = useRef<{collection: WindowedCollection<T>; generation: number; slot: GridAnchor; y: number} | undefined>(undefined);
   // The last focused card keeps its page in memory until another card takes focus, so
   // a covered page, an interrupted scroll, Back or Undo always finds it (never on blur:
   // opening a title blurs the card it came from).
@@ -144,7 +154,8 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
       // Preserve the unclamped target whenever total/content height is still growing
       // (e.g. deep A-Z letters beyond Page 0) so we re-apply once the full extent arrives.
       guard.desired = (!hasMeasuredExtent || !totalSettled || reachable < clean) ? clean : 0;
-      guard.until = Date.now() + 800;
+      const hold = slot ? reshapeHoldMs : restoreHoldMs;
+      guard.until = Date.now() + hold;
       guard.slot = slot;
       restoreTargetShared.value = next;
       const reassert = () => {
@@ -158,11 +169,12 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
         active.target = applied;
         restoreTargetShared.value = applied;
         if (active.desired > 0 && measured && latest.totalSettled && maxReach >= active.desired) active.desired = 0;
+        if (active.slot && placed.current) placed.current.y = applied;
         latest.applyScrollOffset(applied);
         setScroll(applied);
       };
       if (typeof requestAnimationFrame === 'function') guard.raf = requestAnimationFrame(reassert);
-      for (const delay of [60, 180, 420]) {
+      for (const delay of slot ? [60, 180, 420, 1000, 2000] : [60, 180, 420]) {
         const timer = setTimeout(reassert, delay);
         (timer as unknown as {unref?: () => void}).unref?.();
         guard.timers.push(timer);
@@ -182,12 +194,13 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
         active.slot = undefined;
         restoreTargetShared.value = 0;
       };
-      const expire = setTimeout(scheduleExpire, 820);
+      const expire = setTimeout(scheduleExpire, hold + 20);
       (expire as unknown as {unref?: () => void}).unref?.();
       guard.timers.push(expire);
     }
     applyScrollOffset(next);
     setScroll(next);
+    return next;
   }, [applyScrollOffset, clearRestoreGuard, height, restoreTargetShared, totalSettled, viewport.height]);
   const moveToIndex = useCallback((index: number, options?: {restore?: boolean}) => {
     const bounded = Math.max(0, Math.min(total - 1, Math.floor(index)));
@@ -254,7 +267,8 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     // A fold, a rotation or a resized window reaches the grid as several changes: the new card size first, then the new
     // width. Every one places the slot that was at the top before the first of them.
     if (sameResult && reshaped && guard.slot && Date.now() < guard.until) {
-      startRestore(gridAnchorOffset(guard.slot, columns, stride, paddingTop, stickyOffset, Infinity, viewport.height), guard.slot);
+      const slot = guard.slot, y = startRestore(gridAnchorOffset(slot, columns, stride, paddingTop, stickyOffset, Infinity, viewport.height), slot);
+      placed.current = {collection, generation: snapshot.generation, slot, y};
       return;
     }
     if (guard.desired > 0) {
@@ -282,19 +296,23 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
       applyScrollOffset(next); setScroll(next);
       return;
     }
-    const captured = witness?.collection === collection && witness.generation === snapshot.generation ? witness.anchor
+    const kept = placed.current;
+    const captured = kept?.collection === collection && kept.generation === snapshot.generation && Math.abs(measuredOffset.value - kept.y) < 2 ? kept.slot
+      : witness?.collection === collection && witness.generation === snapshot.generation ? witness.anchor
       : captureGridAnchor(measuredOffset.value, previous.columns, previous.stride, previous.paddingTop, previous.stickyOffset, total);
     if (!captured) return; // The viewport is still in the header, not the grid.
-    if (witness?.id) {
+    if (witness?.id && captured === witness.anchor) {
       const current = collection.slotAt(captured.index);
-      if (current.kind !== 'item' || getKey(current.item) !== witness.id) return;
+      if (current.kind === 'item' && getKey(current.item) !== witness.id) return;
     }
     const next = gridAnchorOffset(captured, columns, stride, paddingTop, stickyOffset, height, viewport.height);
     // Android runs a scroll command before the layout it was sent with, so an offset past the old content's end is clamped
     // to it. The restore repeats the offset once the new content is laid out, and ignores the clamped position meanwhile.
     // Only for a new width: captions that grow during a fling move the content once and leave the fling running.
-    if (previous.columns !== columns || previous.itemWidth !== itemWidth) startRestore(next, captured);
+    let y = next;
+    if (previous.columns !== columns || previous.itemWidth !== itemWidth) y = startRestore(next, captured);
     else {applyScrollOffset(next); setScroll(next);}
+    placed.current = {collection, generation: snapshot.generation, slot: captured, y};
     onScrollOffset?.(next);
   }, [applyScrollOffset, collection, columns, getKey, height, initialIndex, itemWidth, measuredOffset, onScrollOffset, paddingTop, restoreTargetShared, snapshot.generation, startRestore, stickyOffset, stride, total, totalSettled, viewport.height, viewport.width]);
   const scrollOffset = anchor.offset;
@@ -334,6 +352,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     const applied = measured ? Math.max(0, Math.min(contentHeight - viewport.height, want)) : want;
     if (applied <= 0) return;
     guard.target = applied;
+    if (guard.slot && placed.current) placed.current.y = applied;
     restoreTargetShared.value = applied;
     if (guard.desired > 0 && measured && totalSettled && contentHeight - viewport.height >= guard.desired) {
       guard.desired = 0;

@@ -10,6 +10,7 @@ import {useTVKeyEvent} from '../../../platform/tv-keys';
 import {admitTVPlayPause, tvPlayPauseTogglesPlayback} from '../../../platform/tv-play-pause';
 import {useTVPlayPauseOwner} from '../../../platform/tv-play-pause-owner';
 import {useFocusRegistry} from '../../../kit/focus';
+import {guideClock} from '../../../kit/live/guide-time';
 import {settleWatchFocus} from '../../../kit/player/watch-focus';
 import {useTheme} from '../../../kit/theme';
 import {useMotion} from '../../../kit/useMotion';
@@ -82,7 +83,9 @@ export const WATCH_SEEK_IDLE_MS = 8000;
 export function useWatchChrome(props: NativeWatchChromeProps) {
   const {source, controls, playback: originalPlayback, width, height, compact} = props;
   const t = defaultI18n.t;
-  const wallClock = (atMs: number) => new Intl.DateTimeFormat(props.text.locale, {hour: 'numeric', minute: '2-digit'}).format(new Date(atMs));
+  // The guide's own 12- or 24-hour clock, so a live programme reads the same times in both.
+  const clock = useMemo(() => guideClock(props.text), [props.text]);
+  const wallClock = (atMs: number) => clock(atMs) ?? '';
   const theme = useTheme(), motion = useMotion(), state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   const screenReader = useScreenReader(true);
   // Even a retained timeline/transport callback must consult the actual modal
@@ -338,21 +341,22 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     }
     if (visible && state.returnTarget && state.returnTarget !== returnedPanelTarget.current) {
       const target = state.returnTarget;
-      const beforeEpoch = registry.focusEpoch?.();
-      const giveBack = () => {
-        if (registry.focus(target)) returnedPanelTarget.current = target;
-        else toggle.current?.requestTVFocus?.();
+      // The control that opened the panel, and only it: as the controls become focusable again Android picks one of its
+      // own (the seek bar, where Right and OK then moved the picture), and that is not a return. Its region takes focus a
+      // moment after the panel has gone, so a refused ask is made again before Play/Pause stands in for a control that
+      // went away while the panel was open.
+      const returned = () => {
+        const at = registry.capture();
+        if (at?.regionId !== target.regionId || at.childId !== target.childId) return false;
+        returnedPanelTarget.current = target;
+        return true;
       };
-      giveBack();
-      // On Android TV, TVFocusGuideView flips FOCUS_BLOCK_DESCENDANTS -> FOCUS_AFTER_DESCENDANTS
-      // in this same commit, so confirm that focus landed on an interactive watch control
-      // (never parked on watch-picture after closing Quality/Subtitles/Audio) and ask until it has.
-      const landed = () => {
-        const nowFocused = registry.capture();
-        const epochAdvanced = beforeEpoch !== undefined && registry.focusEpoch?.() !== beforeEpoch;
-        return !!nowFocused && nowFocused.regionId !== 'watch-surface' && (epochAdvanced || nowFocused.regionId === target.regionId);
-      };
-      return settleWatchFocus({landed, ask: () => {if (!landed()) giveBack();}, live: () => {
+      registry.focus(target);
+      return settleWatchFocus({landed: returned, watch: registry.subscribe, ask: last => {
+        if (returned() || registry.focus(target) || !last) return;
+        returnedPanelTarget.current = target;
+        toggle.current?.requestTVFocus?.();
+      }, live: () => {
         const snap = controls.getSnapshot();
         return current() && snap.visible && !snap.panel && !snap.panelReturning;
       }});
@@ -385,6 +389,8 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   useEffect(() => {
     if (!theme.isTV || !tvChromeVisible || !fence || !current()) return;
     if (focus?.regionId !== 'watch-surface') return;
+    // A panel that has just closed is still handing focus back to the control that opened it.
+    if (state.returnTarget && state.returnTarget !== returnedPanelTarget.current) return;
     toggle.current?.requestTVFocus?.();
     if (typeof requestAnimationFrame !== 'function') return;
     let cancelled = false;
@@ -396,7 +402,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
       if (!nowFocused || nowFocused.regionId === 'watch-surface') toggle.current?.requestTVFocus?.();
     });
     return () => {cancelled = true; if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);};
-  }, [theme.isTV, tvChromeVisible, fence, current, focus?.regionId, controls, registry]);
+  }, [theme.isTV, tvChromeVisible, fence, current, focus?.regionId, controls, registry, state.returnTarget]);
   // The full player gives Play/Pause its meaning while it is up and nothing over it does (a PIN pad).
   const playerKeys = () => theme.isTV && !!fence && current() && source.dock.local?.expanded === true && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen;
   const ownsPlayPause = useTVPlayPauseOwner('surface', playerKeys);

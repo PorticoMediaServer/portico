@@ -172,6 +172,31 @@ test('BUG-058: createNativeWatchPanelNames formats distinct tier labels and bitr
   assert.deepEqual(realNames.quality({mode: 'fixed', id: '1080p-low'}, live), {primary: '1080p Low', secondary: '8.0 Mbps', unavailable: false});
 });
 
+test('Original says what the server does with it, on the button, the ticked choice and the footer alike', () => {
+  const real = createNativeWatchPanelNames({locale: 'en-US', t: defaultI18n.t as never});
+  const playing = (decision: any, mode = 'stream') => {
+    const live = source();
+    live.options.plan = {versionId: 'v2', mode, engine: 'native', quality: {mode: 'original'}, streams: []};
+    live.session.presentation = {...live.session.presentation, quality: {mode: 'original'}, decision};
+    return {row: real.quality({mode: 'original'}, live), button: nativeWatchChromeFacts(live, {...names, quality: real.quality}).quality, footer: real.qualityFooter(live)};
+  };
+  const copy = {action: 'copy', reasons: []}, transcode = {action: 'transcode', reasons: ['video_codec_unsupported']};
+  const picture = playing({video: transcode, audio: copy});
+  assert.equal(picture.row.primary, 'Original');
+  assert.equal(picture.row.secondary, 'Converted to play on this device');
+  assert.equal(picture.button, 'Original, converted');
+  assert.deepEqual(picture.footer, ['Playing at original quality, adapted for this device']);
+  assert.equal(playing({video: copy, audio: copy, subtitles: {action: 'burn', reasons: []}}).button, 'Original, converted', 'subtitles drawn into the picture convert it');
+  const sound = playing({video: copy, audio: transcode});
+  assert.deepEqual([sound.row.secondary, sound.button], ['Original picture, sound converted for this device', 'Original']);
+  // Repackaging and Direct Play change nothing in the picture or the sound.
+  for (const untouched of [playing({video: copy, audio: copy}), playing({video: {action: 'direct', reasons: []}}, 'direct')])
+    assert.deepEqual([untouched.row.secondary, untouched.button, untouched.footer], ['Plays the file as is', 'Original', ['Playing the original file']]);
+  // While another choice is in force, Original describes what choosing it asks for.
+  const other = source(); other.session.presentation.decision = {video: transcode};
+  assert.equal(real.quality({mode: 'original'}, other).secondary, 'Plays the file as is');
+});
+
 test('BUG-058: NativeWatchOutlet publishes TV HUD subtitle bottom inset independently without disturbing measured video slot', () => {
   const outlet = new NativeWatchOutlet(() => ({authority, fence, window: {width: 1920, height: 1080}}));
   let slotEvents = 0, insetEvents = 0;

@@ -86,6 +86,8 @@ export type FocusRegionProps = Omit<ViewProps, 'id' | 'onFocus' | 'onBlur'> & Fo
 };
 type Guide = View & FocusGuideMethods;
 
+/** How far above its region the tvOS strip of an open upper edge lies: past a focused card's growth and ring. */
+const aboveStrip = 24;
 const noopUnsubscribe = () => {};
 const noopSubscribe = () => noopUnsubscribe;
 const emptySnapshot = () => '';
@@ -212,7 +214,12 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
       setGuideClearTick(tick => tick + 1);
     }
   }, [autoFocus, clearingEntryGuide, enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, regionState, registry]);
-  const body = <RegionContext.Provider value={id}>{children}</RegionContext.Provider>;
+  // tvOS moves by position and ignores the leaf an open edge names, so with the stop lifted Up from the first card went to
+  // the rail, which is nearer than a pill in the far corner. While this region holds focus, a strip just above it, clear
+  // of a focused card that has grown past the region's edge, is the nearest thing up and hands focus to the edge's target.
+  const above = opensAbove && ownsFocus && !hold && platformOS() === 'ios' && edges?.up ? registry.entryTarget(edges.up) : undefined;
+  const body = <RegionContext.Provider value={id}>{children}{above && <TVFocusGuideView testID={`${id}.up`} destinations={[above as View]}
+    style={{position: 'absolute', left: 0, right: 0, top: -aboveStrip, height: 1}}/>}</RegionContext.Provider>;
   return isTV ? <TVFocusGuideView {...view} {...(guideDestinations ? {destinations: guideDestinations as View[]} : {})} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus={autoFocus}
     focusable={enabled} trapFocusUp={hold || stops?.up && !opensAbove || orientation === 'vertical' && !edges?.up}
     trapFocusDown={hold || stops?.down || orientation === 'vertical' && !edges?.down}
@@ -389,6 +396,30 @@ function resolveTargetEdgeState(
   return {dependencyKey, edgeProps, snapshotKey};
 }
 
+const edgeKeys = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
+/** tvOS keeps one native guide per edge for as long as a control holds focus. An edge taken away and given back in that
+ * time leaves a guide that is no longer on screen and is never put back, so that direction stays dead until focus moves
+ * (Left into the side rail after Back, once the rail had closed to focus while the page came back). So the control with
+ * focus never loses an edge it was given: a card that is no longer first in its row aims at the one now before it, and an
+ * edge whose region is shut for the moment goes on aiming at that region, which takes focus again by itself. */
+function steadyEdges(registry: FocusRegistry, address: FocusAddress, next: TargetEdgeProps, sent: TargetEdgeProps): TargetEdgeProps {
+  const at = registry.capture();
+  if (at?.regionId !== address.regionId || at.childId !== address.childId) return next;
+  const config = registry.config(address.regionId), out = {...next};
+  if (!config || config.hold) return next;
+  for (const direction of ['up', 'down', 'left', 'right'] as const) {
+    const key = edgeKeys[direction];
+    if (out[key] != null || sent[key] == null) continue;
+    const along = config.orientation === 'horizontal' ? direction === 'left' || direction === 'right' : config.orientation === 'vertical' && (direction === 'up' || direction === 'down');
+    const order = along ? registry.order(address.regionId) : [], index = order.indexOf(address.childId);
+    const sibling = index < 0 ? undefined : order[index + (direction === 'left' || direction === 'up' ? -1 : 1)];
+    const target = config.edges?.[direction] ?? inheritedEdges(registry, address.regionId)[direction];
+    const handle = nativeHandle(sibling !== undefined ? registry.child({regionId: address.regionId, childId: sibling}) : target ? registry.host(target) : undefined);
+    if (handle != null) out[key] = handle;
+  }
+  return out;
+}
+
 export type FocusTargetOptions<T extends FocusHost = View> = {focusId?: string; testID?: string; disabled?: boolean; ref?: React.ForwardedRef<T>;
   /** Ask for native focus once when this becomes true, matching Android TV and tvOS behavior.
    * Replaces `hasTVPreferredFocus`, which tvOS re-applies on subsequent layout changes. Callers
@@ -480,6 +511,10 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     return () => {activeRegistry.attach(address, null, registrationOwner, undefined, undefined, {batch: true});};
   }, [activeRegistry, cell, childId, disabled, entityId, native, regionId]);
   const preferredActive = wanted && !disabled && !preferredBlocked;
+  const sentEdges = useRef<TargetEdgeProps>({});
+  const edgeProps = activeRegistry && regionId && childId && platformOS() === 'ios'
+    ? steadyEdges(activeRegistry, {regionId, childId}, resolved!.edgeProps, sentEdges.current) : resolved?.edgeProps;
+  useLayoutEffect(() => {sentEdges.current = edgeProps ?? {};});
   if (!activeRegistry) {
     return {
       ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, preferred: preferredActive,
@@ -488,7 +523,7 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     };
   }
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
-  return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, preferred: preferredActive, ...resolved!.edgeProps,
+  return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, preferred: preferredActive, ...edgeProps,
     onFocus: () => {if (address && !disabled) activeRegistry.didFocus(address); within?.(true, native.current);},
     onBlur: () => {if (address) activeRegistry.didBlur(address); within?.(false, native.current);},
   };

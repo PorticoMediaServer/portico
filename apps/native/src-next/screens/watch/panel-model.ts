@@ -5,7 +5,8 @@ import type {NativePlaybackRuntimeSnapshot} from '../../platform/playback/types'
 import type {SubtitleResource} from '../../../../../packages/client-core/src/subtitles';
 import {nativeWatchTracks} from './track-identity';
 
-export type NativeWatchChoiceName = Readonly<{primary: string; secondary?: string; unavailable?: boolean}>;
+/** `inForce`: what a button or row that shows only the choice in force says, where that is more than the choice's name. */
+export type NativeWatchChoiceName = Readonly<{primary: string; secondary?: string; unavailable?: boolean; inForce?: string}>;
 export type NativeWatchChoiceRow<T> = NativeWatchChoiceName & Readonly<{id: string; selected: boolean; value: T}>;
 export type NativeWatchSubtitleOffer = SubtitleStream | SubtitleResource;
 /** Canonical localized technical names and actual availability/route facts.
