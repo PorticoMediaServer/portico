@@ -1,8 +1,10 @@
 package relayproto
 
 import (
+	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -13,6 +15,9 @@ type Stream struct {
 	session   *Session
 	id        uint32
 	maxWindow int
+	// viewer is the address of the client whose connection this stream carries, as the peer
+	// named it when it opened the stream. It is invalid when the peer named none.
+	viewer netip.AddrPort
 
 	mu             sync.Mutex
 	chunks         chunkQueue
@@ -28,6 +33,7 @@ type Stream struct {
 	closeErr       error
 	readDeadline   time.Time
 	writeDeadline  time.Time
+	lastReadNs     int64 // session time of the last Read that took data, or of the opening
 
 	readNotify  chan struct{}
 	writeNotify chan struct{}
@@ -39,6 +45,7 @@ func newStream(s *Session, id uint32, initWindow, maxWindow int) *Stream {
 		id:          id,
 		maxWindow:   maxWindow,
 		recvWindow:  initWindow,
+		lastReadNs:  s.sinceStart(),
 		sendWindow:  int64(initWindow),
 		readNotify:  make(chan struct{}, 1),
 		writeNotify: make(chan struct{}, 1),
@@ -47,6 +54,10 @@ func newStream(s *Session, id uint32, initWindow, maxWindow int) *Stream {
 
 // ID returns the stream's numeric identifier within the session.
 func (st *Stream) ID() uint32 { return st.id }
+
+// ViewerAddr returns the address of the client this stream carries, as named by the peer that
+// opened it. It is invalid when the peer named none.
+func (st *Stream) ViewerAddr() netip.AddrPort { return st.viewer }
 
 func (st *Stream) signalRead() {
 	select {
@@ -62,7 +73,23 @@ func (st *Stream) signalWrite() {
 	}
 }
 
+// pushChunk buffers received data. When there is no room for it, the stream that is holding the
+// most without reading it is reset to make some, whoever sent last; only when there is no such
+// stream does this one fail.
 func (st *Stream) pushChunk(c dataChunk) error {
+	n := c.end - c.off
+	err := st.tryPushChunk(c)
+	if errors.Is(err, ErrBufferLimit) && st.session.makeRoom(st, int64(n)) {
+		err = st.tryPushChunk(c)
+	}
+	if errors.Is(err, ErrBufferLimit) {
+		c.release()
+	}
+	return err
+}
+
+// tryPushChunk takes ownership of c except when it returns ErrBufferLimit.
+func (st *Stream) tryPushChunk(c dataChunk) error {
 	n := c.end - c.off
 	if n == 0 {
 		c.release()
@@ -70,8 +97,15 @@ func (st *Stream) pushChunk(c dataChunk) error {
 	}
 	st.mu.Lock()
 	if st.localClosed {
+		// Nothing here will ever read this or return the window it used, so a peer still
+		// sending is told to stop. A FIN still waiting behind a write is left to say so
+		// itself: a reset sent ahead of it would cut that write short for the peer.
+		finSent := !st.pendingFIN
 		st.mu.Unlock()
 		c.release()
+		if finSent {
+			return errLocallyClosed
+		}
 		return nil
 	}
 	streamLimit := st.recvWindow * 2
@@ -85,7 +119,6 @@ func (st *Stream) pushChunk(c dataChunk) error {
 	}
 	if !st.session.tryReserveBuffer(int64(n)) {
 		st.mu.Unlock()
-		c.release()
 		return ErrBufferLimit
 	}
 	if st.chunks.len() > 0 {
@@ -145,6 +178,9 @@ func (st *Stream) addSendWindow(delta int64) error {
 
 func (st *Stream) handlePeerClose(reset bool) {
 	st.mu.Lock()
+	// A reset after the peer's FIN only answers data that crossed it: everything the peer sent
+	// had already arrived, so reads still end in EOF.
+	reset = reset && !st.peerClosed
 	st.peerClosed = true
 	if reset {
 		st.peerReset = true
@@ -203,6 +239,7 @@ func (st *Stream) Read(p []byte) (int, error) {
 				}
 			}
 			st.readLen -= copied
+			st.lastReadNs = st.session.sinceStart()
 			st.unackedRead += copied
 			var credit uint32
 			if !st.peerClosed && !st.localClosed {
@@ -303,6 +340,12 @@ func (st *Stream) Write(p []byte) (int, error) {
 				err = ErrStreamReset
 			}
 			return written, err
+		}
+		if st.peerClosed {
+			// A close ends both directions: the peer dropped its buffers and will never
+			// return the window, so waiting for more would never end.
+			st.mu.Unlock()
+			return written, ErrStreamClosed
 		}
 		avail := st.sendWindow
 		deadline := st.writeDeadline

@@ -350,3 +350,32 @@ func TestCertificateRenewalFactsKeepTheGoodCertificateAndRememberTheActualAttemp
 		t.Fatal("restart lost the last real attempt or its reason", restored)
 	}
 }
+
+// A server that has its certificate sleeps until the renewal, weeks away. Leaving and linking
+// again must wake it: the new link has a new name space and needs a certificate now.
+func TestLinkingAgainWakesAClientWaitingForItsRenewal(t *testing.T) {
+	r := newRig(t)
+	r.c.Linked(r.linkedAt)
+	r.until("issued")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.c.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	time.Sleep(50 * time.Millisecond) // let it reach the wait
+	r.c.Unlinked()
+	time.Sleep(50 * time.Millisecond)
+	relinked := r.linkedAt.Add(30 * time.Second)
+	r.f.relink(relinked)
+	r.c.Linked(relinked)
+	for deadline := time.Now().Add(3 * time.Second); r.f.count("POST", "/name-space") < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the new link's name space was not asked for")
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -74,6 +75,9 @@ var (
 	ErrProtocol      = errors.New("relayproto: mux protocol error")
 	ErrMaxStreams    = errors.New("relayproto: maximum concurrent mux streams reached")
 	ErrBufferLimit   = errors.New("relayproto: mux receive buffer limit exceeded")
+
+	// errLocallyClosed: data arrived for a stream this side has already closed.
+	errLocallyClosed = errors.New("relayproto: data for a locally closed mux stream")
 )
 
 // MuxConfig configures a multiplexed relay tunnel session.
@@ -187,6 +191,7 @@ func newSession(conn net.Conn, cfg MuxConfig, client bool) *Session {
 	} else {
 		s.nextID.Store(2)
 	}
+	cfg.GlobalBuffer.attach(s)
 	go s.ctrlLoop()
 	go s.readLoop()
 	if cfg.KeepAliveInterval > 0 {
@@ -288,8 +293,69 @@ func (s *Session) releaseBuffer(n int64) {
 	}
 }
 
-// OpenStream opens a new multiplexed stream to the peer.
+// stalledReadAfter is how long a stream may hold received data without reading any of it before
+// it counts as stalled when a buffer is full. A client paced to its bitrate limit reads all the
+// time, so a full window alone does not make it stalled.
+const stalledReadAfter = 5 * time.Second
+
+// makeRoom resets the stream that is holding up the full buffer so that n more bytes fit, and
+// reports whether it reset one other than st. Stalled streams go first, then the largest holder.
+// When the shared budget is full, the streams of every session on it are considered, so one
+// tunnel's stalled clients never cost another tunnel its playing stream.
+func (s *Session) makeRoom(st *Stream, n int64) bool {
+	sessions := []*Session{s}
+	if s.bufferedBytes.Load()+n <= int64(s.cfg.MaxSessionBuffer) {
+		sessions = s.cfg.GlobalBuffer.sessions()
+	}
+	var victim *Stream
+	var most int
+	var mostStalled bool
+	for _, session := range sessions {
+		session.mu.Lock()
+		streams := make([]*Stream, 0, len(session.streams))
+		for _, other := range session.streams {
+			streams = append(streams, other)
+		}
+		session.mu.Unlock()
+		now := session.sinceStart()
+		for _, other := range streams {
+			other.mu.Lock()
+			held := other.readLen
+			stalled := time.Duration(now-other.lastReadNs) >= stalledReadAfter
+			other.mu.Unlock()
+			if other == st {
+				held += int(n)
+			}
+			if held == 0 {
+				continue
+			}
+			if victim == nil || (stalled && !mostStalled) || (stalled == mostStalled && held > most) {
+				victim, most, mostStalled = other, held, stalled
+			}
+		}
+	}
+	if victim == nil || victim == st {
+		return false
+	}
+	victim.session.resetStream(victim, ErrBufferLimit)
+	return true
+}
+
+// resetStream drops a stream and everything it holds, and tells the peer.
+func (s *Session) resetStream(st *Stream, cause error) {
+	s.removeStream(st.id)
+	st.forceClose(cause)
+	s.enqueueControl(makeCloseFrame(st.id, closeFlagRST))
+}
+
+// OpenStream opens a new multiplexed stream to the peer. It never waits for the connection.
 func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
+	return s.OpenStreamFor(ctx, netip.AddrPort{})
+}
+
+// OpenStreamFor opens a stream that carries the connection of the client at viewer, whose
+// address the peer is told. A peer that does not know about viewer addresses ignores it.
+func (s *Session) OpenStreamFor(ctx context.Context, viewer netip.AddrPort) (*Stream, error) {
 	if ctx != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -299,6 +365,7 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 	}
 	initWin, maxWin := s.initStreamWindows()
 	st := newStream(s, id, initWin, maxWin)
+	st.viewer = viewer
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -312,10 +379,14 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 	boost := s.initialWindowBoostLocked(st)
 	s.mu.Unlock()
 
-	if err := s.writeControlFrame(FrameOpen, id, nil); err != nil {
-		s.removeStream(id)
-		return nil, err
+	// Queued rather than written here, so a connection that has stopped taking writes cannot
+	// hold the caller past its context. Data frames wait for the queue, so the opening is
+	// always sent before anything written to the stream.
+	var payload []byte
+	if viewer.IsValid() {
+		payload = []byte(viewer.String())
 	}
+	s.enqueueControl(makeControlFrame(FrameOpen, id, payload))
 	if boost > 0 {
 		s.enqueueControl(makeWindowUpdateFrame(id, boost))
 	}
@@ -341,7 +412,8 @@ func (s *Session) Accept() (net.Conn, error) {
 	return s.AcceptStream()
 }
 
-// Ping sends a keepalive ping with control-frame priority and waits for the matching pong.
+// Ping sends a keepalive ping with control-frame priority and waits for the matching pong, for no
+// longer than ctx allows even when the connection has stopped taking writes.
 func (s *Session) Ping(ctx context.Context) (time.Duration, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -360,12 +432,7 @@ func (s *Session) Ping(ctx context.Context) (time.Duration, error) {
 
 	var payload [8]byte
 	binary.BigEndian.PutUint64(payload[:], seq)
-	if err := s.writeControlFrame(FramePing, 0, payload[:]); err != nil {
-		s.mu.Lock()
-		delete(s.pings, seq)
-		s.mu.Unlock()
-		return 0, err
-	}
+	s.enqueueControl(makeControlFrame(FramePing, 0, payload[:]))
 	select {
 	case <-ch:
 		return time.Since(start), nil
@@ -400,6 +467,7 @@ func (s *Session) shutdown(cause error, sendGoAway bool) error {
 		}
 		clear(s.streams)
 		s.mu.Unlock()
+		s.cfg.GlobalBuffer.detach(s)
 
 		for _, st := range streams {
 			st.forceClose(cause)
@@ -410,9 +478,10 @@ func (s *Session) shutdown(cause error, sendGoAway bool) error {
 	return err
 }
 
-func (s *Session) markRecv() {
-	s.lastRecvNs.Store(int64(time.Since(s.startTime)))
-}
+// sinceStart is monotonic nanoseconds since the session began.
+func (s *Session) sinceStart() int64 { return int64(time.Since(s.startTime)) }
+
+func (s *Session) markRecv() { s.lastRecvNs.Store(s.sinceStart()) }
 
 func (s *Session) keepAliveLoop() {
 	interval := s.cfg.KeepAliveInterval

@@ -75,19 +75,20 @@ func TestClientRelayGrant(t *testing.T) {
 		}
 	})
 
-	t.Run("503 returns ErrRelayDormant with retryAfterMs", func(t *testing.T) {
+	t.Run("503 returns BusyError with its wait, not ErrRelayDormant", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "120")
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}))
 		defer srv.Close()
 		c := New(Options{Origin: srv.URL, HTTP: srv.Client(), ServerID: "srv_abc", Key: srvKey})
-		res, err := c.RelayGrant(context.Background(), "srv_abc")
-		if !errors.Is(err, ErrRelayDormant) {
-			t.Fatalf("expected ErrRelayDormant, got %v", err)
+		_, err := c.RelayGrant(context.Background(), "srv_abc")
+		var busy *BusyError
+		if !errors.As(err, &busy) || errors.Is(err, ErrRelayDormant) {
+			t.Fatalf("expected BusyError alone, got %v", err)
 		}
-		if res.RetryAfterMs != 120_000 {
-			t.Fatalf("RetryAfterMs = %d, want 120000", res.RetryAfterMs)
+		if busy.Wait != 2*time.Minute {
+			t.Fatalf("Wait = %v, want 2m", busy.Wait)
 		}
 	})
 

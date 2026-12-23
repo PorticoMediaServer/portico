@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +29,17 @@ const (
 	defaultDrainTimeout   = 5 * time.Minute
 	defaultIdleDrainGrace = 250 * time.Millisecond
 	drainPollInterval     = 50 * time.Millisecond
+	// defaultStableAfter is how long a tunnel has to last before the next one to drop is
+	// treated as a fresh fault. Two servers that share an identity take the tunnel from each
+	// other the moment they connect, and without this they would do so every second for good.
+	defaultStableAfter = 5 * time.Minute
+	// maxRetryAfter bounds how long an answer from Portico Services can put off asking again.
+	maxRetryAfter = 24 * time.Hour
+	// grantReuseMargin is how much of a grant must be left for a new tunnel to be opened on it.
+	grantReuseMargin = 30 * time.Second
+	// maxGrantReuse is how many connections in a row may fail on a grant already held before a
+	// new one is asked for, in case the relay has moved.
+	maxGrantReuse = 3
 )
 
 // Options configures a relayclient Manager.
@@ -53,6 +65,8 @@ type Options struct {
 	// DormantRecheck controls how long to wait after a 404/503 dormant answer when no
 	// RetryAfterMs was specified.
 	DormantRecheck time.Duration
+	// StableAfter is how long a tunnel must last for reconnect backoff to start over.
+	StableAfter time.Duration
 	// Log receives internal diagnostic messages (never noisy on dormant 404/503).
 	Log *slog.Logger
 	// Now overrides the clock for tests.
@@ -97,11 +111,15 @@ type Manager struct {
 	mu       sync.Mutex
 	enabled  bool
 	serverID string
+	links    int // counts links and unlinks, so that a grant is not kept across one
 	active   *managedSession
 	draining map[*managedSession]struct{}
 	status   Status
 
 	drainWG sync.WaitGroup
+
+	// busyUntil is when Portico Services said it may be asked again. Only Run uses it.
+	busyUntil time.Time
 }
 
 // New creates a Manager. Call Run(ctx) in a background goroutine and pass Listener() to tlsport.
@@ -117,6 +135,9 @@ func New(opts Options) *Manager {
 	}
 	if opts.MaxBackoff <= 0 {
 		opts.MaxBackoff = defaultMaxBackoff
+	}
+	if opts.StableAfter <= 0 {
+		opts.StableAfter = defaultStableAfter
 	}
 	if opts.DormantRecheck <= 0 {
 		opts.DormantRecheck = defaultDormantRecheck
@@ -148,6 +169,9 @@ func (m *Manager) Linked(serverID string) {
 	m.mu.Lock()
 	changed := m.serverID != serverID
 	m.serverID = serverID
+	if changed {
+		m.links++
+	}
 	m.mu.Unlock()
 	if changed {
 		m.notify()
@@ -158,6 +182,7 @@ func (m *Manager) Linked(serverID string) {
 func (m *Manager) Unlinked() {
 	m.mu.Lock()
 	m.serverID = ""
+	m.links++
 	sessions := m.detachAllSessionsLocked()
 	m.status = Status{State: "dormant"}
 	m.mu.Unlock()
@@ -237,10 +262,12 @@ func (m *Manager) Run(ctx context.Context) {
 		m.drainWG.Wait()
 	}()
 	attempt := 0
+	var held heldGrant
 	for ctx.Err() == nil {
+		link := m.linkNumber() // read first, so a grant is never kept for a later link
 		serverID, enabled := m.target()
 		if !enabled || serverID == "" || m.opts.FetchGrant == nil {
-			attempt = 0
+			attempt, held = 0, heldGrant{}
 			m.setStatus(Status{State: "dormant"})
 			if !m.wait(ctx, 0) {
 				return
@@ -248,65 +275,126 @@ func (m *Manager) Run(ctx context.Context) {
 			continue
 		}
 
-		res, err := m.opts.FetchGrant(ctx, serverID)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
+		if !held.usable(link, m.now()) {
+			held = heldGrant{}
+			if left := m.busyUntil.Sub(m.now()); left > 0 {
+				m.wait(ctx, left)
+				continue
 			}
-			switch {
-			case errors.Is(err, hosted.ErrRelayDormant):
-				attempt = 0
-				m.setStatus(Status{State: "dormant"})
-				waitFor := m.opts.DormantRecheck
-				if res.RetryAfterMs > 0 {
-					waitFor = time.Duration(res.RetryAfterMs) * time.Millisecond
+			res, err := m.opts.FetchGrant(ctx, serverID)
+			if err != nil {
+				if ctx.Err() != nil {
+					return
 				}
-				m.wait(ctx, waitFor)
-			case errors.Is(err, hosted.ErrRelayQuotaExceeded):
-				attempt = 0
-				m.setStatus(Status{State: "quota_exceeded"})
-				m.wait(ctx, m.opts.DormantRecheck)
-			default:
-				m.setStatus(Status{State: "connecting"})
-				m.wait(ctx, m.backoff(attempt))
-				attempt++
+				var busy *hosted.BusyError
+				switch {
+				case errors.Is(err, hosted.ErrRelayDormant):
+					attempt = 0
+					m.setStatus(Status{State: "dormant"})
+					m.wait(ctx, m.retryAfter(time.Duration(res.RetryAfterMs)*time.Millisecond))
+				case errors.As(err, &busy):
+					m.setStatus(Status{State: "dormant"})
+					m.busyUntil = m.now().Add(m.retryAfter(busy.Wait))
+				case errors.Is(err, hosted.ErrRelayQuotaExceeded):
+					attempt = 0
+					m.setStatus(Status{State: "quota_exceeded"})
+					m.wait(ctx, m.opts.DormantRecheck)
+				default:
+					m.setStatus(Status{State: "connecting"})
+					m.wait(ctx, m.backoff(attempt))
+					attempt++
+				}
+				continue
 			}
-			continue
+			held = heldGrant{link: link, res: res}
 		}
 
-		outcome := m.runTunnel(ctx, res)
+		started := m.now()
+		outcome := m.runTunnel(ctx, held.res)
 		if ctx.Err() != nil {
 			return
 		}
-		if outcome.connected {
-			attempt = 0
+		switch {
+		case outcome.grantRefused:
+			held = heldGrant{}
+		case outcome.connected:
+			if outcome.latest.Grant != "" {
+				held.res = outcome.latest
+			}
+			held.failures = 0
+			if m.now().Sub(started) >= m.opts.StableAfter {
+				attempt = 0
+			}
+		default:
+			held.failures++
 		}
 		if outcome.dormant {
+			held = heldGrant{}
 			m.setStatus(Status{State: "dormant"})
-			waitFor := m.opts.DormantRecheck
-			if outcome.retryAfterMs > 0 {
-				waitFor = time.Duration(outcome.retryAfterMs) * time.Millisecond
-			}
-			m.wait(ctx, waitFor)
+			m.wait(ctx, m.retryAfter(time.Duration(outcome.retryAfterMs)*time.Millisecond))
 			continue
 		}
 		if outcome.quotaExceeded {
+			held = heldGrant{}
 			m.setStatus(Status{State: "quota_exceeded"})
 			m.wait(ctx, m.opts.DormantRecheck)
 			continue
 		}
 		if outcome.err != nil {
 			m.log.Debug("relay tunnel disconnected", "error", outcome.err)
-			m.wait(ctx, m.backoff(attempt))
+			m.setStatus(Status{State: "connecting", PublicOrigin: held.res.Relay.PublicOrigin})
+			delay := m.backoff(attempt)
+			if outcome.connected {
+				// A relay restart drops every server's tunnel at the same moment.
+				delay = max(delay, m.reconnectSpread(held.usable(link, m.now())))
+			}
+			m.wait(ctx, delay)
 			attempt++
 		}
 	}
+}
+
+// heldGrant is the newest grant from Portico Services, kept so that a tunnel that drops can be
+// opened again without asking for another.
+type heldGrant struct {
+	link     int // the link it was given for
+	res      hosted.RelayGrantResult
+	failures int // connections in a row that failed on it
+}
+
+func (g heldGrant) usable(link int, now time.Time) bool {
+	return g.res.Grant != "" && g.link == link && g.failures < maxGrantReuse && now.Add(grantReuseMargin).Before(g.res.Relay.ExpiresAt)
+}
+
+// retryAfter is how long to wait when an answer said to wait d, or said nothing.
+func (m *Manager) retryAfter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return m.opts.DormantRecheck
+	}
+	return min(d, maxRetryAfter)
+}
+
+// reconnectSpread is a random wait before the first try after a tunnel drops, so that the
+// servers of a relay that restarted do not all come back at once. Servers that also need a new
+// grant are spread over longer, because those reach Portico Services.
+func (m *Manager) reconnectSpread(holdsGrant bool) time.Duration {
+	span := 60 * m.opts.BaseBackoff
+	if holdsGrant {
+		span = 10 * m.opts.BaseBackoff
+	}
+	return time.Duration(rand.Int64N(int64(span)))
 }
 
 func (m *Manager) target() (string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.serverID, m.enabled
+}
+
+func (m *Manager) linkNumber() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.links
 }
 
 func (m *Manager) setStatus(st Status) {
@@ -366,7 +454,11 @@ type tunnelOutcome struct {
 	quotaExceeded bool
 	dormant       bool
 	retryAfterMs  int64
-	err           error
+	// grantRefused: the relay would not take the grant, so it is no use to try it again.
+	grantRefused bool
+	// latest is the grant the tunnel ended on, which rotation may have replaced.
+	latest hosted.RelayGrantResult
+	err    error
 }
 
 type rotateResult uint8
@@ -455,6 +547,8 @@ func (m *Manager) refreshTimerFor(res hosted.RelayGrantResult) (<-chan time.Time
 		return nil, func() {}
 	}
 	renewIn := max(ttl*3/4, ttl-5*time.Minute)
+	// Grants issued together, after a relay restart say, are not all renewed together.
+	renewIn -= time.Duration(rand.Float64() * 0.1 * float64(renewIn))
 	if renewIn <= 0 {
 		return nil, func() {}
 	}
@@ -474,7 +568,7 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tu
 	m.setStatus(Status{State: "connecting", PublicOrigin: res.Relay.PublicOrigin})
 	sess, quotaExceeded, err := m.dialAndAuth(ctx, res)
 	if err != nil {
-		return tunnelOutcome{connected: false, quotaExceeded: quotaExceeded, err: err}
+		return tunnelOutcome{quotaExceeded: quotaExceeded, grantRefused: errors.Is(err, relayproto.ErrHandshakeFailed), err: err}
 	}
 	cur := m.startManagedSession(sess, res)
 
@@ -496,7 +590,7 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tu
 			stopRefresh()
 			m.clearActive(cur)
 			_ = cur.sess.Close()
-			return tunnelOutcome{connected: true, err: relayproto.ErrSessionClosed}
+			return tunnelOutcome{connected: true, latest: cur.res, err: relayproto.ErrSessionClosed}
 		case <-ctx.Done():
 			stopRefresh()
 			m.clearActive(cur)
@@ -528,7 +622,7 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tu
 				m.clearActive(cur)
 				_ = cur.sess.Close()
 				<-cur.acceptDone
-				return tunnelOutcome{connected: true, err: rotErr}
+				return tunnelOutcome{connected: true, latest: cur.res, err: rotErr}
 			}
 		}
 	}
@@ -552,25 +646,35 @@ func (m *Manager) rotateSession(ctx context.Context, cur *managedSession) (*mana
 		if !enabled || serverID == "" || m.opts.FetchGrant == nil {
 			return nil, rotateDisabled, hosted.RelayGrantResult{}, nil
 		}
+		if left := m.busyUntil.Sub(m.now()); left > 0 {
+			if !m.waitWhileOpen(ctx, cur, left) {
+				return nil, rotateCurClosed, hosted.RelayGrantResult{}, relayproto.ErrSessionClosed
+			}
+			continue
+		}
 
 		newRes, err := m.opts.FetchGrant(ctx, serverID)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, rotateCurClosed, hosted.RelayGrantResult{}, ctx.Err()
 			}
+			var busy *hosted.BusyError
 			switch {
 			case errors.Is(err, hosted.ErrRelayDormant):
 				return nil, rotateDormant, newRes, nil
 			case errors.Is(err, hosted.ErrRelayQuotaExceeded):
 				return nil, rotateQuotaExceeded, hosted.RelayGrantResult{}, nil
+			case errors.As(err, &busy):
+				// Being told to wait says nothing against the grant this tunnel is open on.
+				m.busyUntil = m.now().Add(m.retryAfter(busy.Wait))
 			default:
 				m.log.Debug("relay grant refresh failed; keeping active tunnel", "error", err)
 				if !m.waitRotationRetry(ctx, cur, attempt) {
 					return nil, rotateCurClosed, hosted.RelayGrantResult{}, relayproto.ErrSessionClosed
 				}
 				attempt++
-				continue
 			}
+			continue
 		}
 
 		nextSess, quotaExceeded, err := m.dialAndAuth(ctx, newRes)
@@ -624,7 +728,13 @@ func (m *Manager) waitRotationRetry(ctx context.Context, cur *managedSession, at
 			delay = max(rem/2, 10*time.Millisecond)
 		}
 	}
-	timer := time.NewTimer(delay)
+	return m.waitWhileOpen(ctx, cur, delay)
+}
+
+// waitWhileOpen waits for d, or less when something about this server's link changes, and
+// reports whether cur is still open.
+func (m *Manager) waitWhileOpen(ctx context.Context, cur *managedSession, d time.Duration) bool {
+	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -777,8 +887,23 @@ func (c *RelayConn) RelayContext() (maxStreamBitrateBps int64, maxConcurrentStre
 	return c.maxStreamBitrateBps, c.maxConcurrentStreams, true
 }
 
-// RemoteAddr returns a non-local relay address so relayed peers never match home networks.
-func (c *RelayConn) RemoteAddr() net.Addr { return relayAddr("relay") }
+// RemoteAddr returns the viewer's own address, as the relay saw it, so that wrong passwords and
+// codes are counted against whoever sent them. A request that came through the relay is away
+// from home whatever its address: RelayContext says it did. An address that means something only
+// on its own network is not passed on, because it could be taken for one on the home network.
+func (c *RelayConn) RemoteAddr() net.Addr {
+	if viewer := c.Stream.ViewerAddr(); publicAddr(viewer.Addr()) {
+		return net.TCPAddrFromAddrPort(viewer)
+	}
+	return relayAddr("relay")
+}
+
+// sharedAddresses is what carriers and overlay networks hand out behind their own gateways.
+var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
+
+func publicAddr(addr netip.Addr) bool {
+	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !sharedAddresses.Contains(addr)
+}
 
 // LocalAddr returns the relay listener address.
 func (c *RelayConn) LocalAddr() net.Addr { return relayAddr("relay-local") }

@@ -255,7 +255,7 @@ func TestMuxStatefulModelProperty(t *testing.T) {
 				case res := <-p.asyncWrite:
 					p.aToB.sent.Write(res.data[:res.n])
 					p.asyncWrite = nil
-					if res.err != nil && !errors.Is(res.err, net.ErrClosed) &&
+					if res.err != nil && !errors.Is(res.err, net.ErrClosed) && !errors.Is(res.err, ErrStreamClosed) &&
 						!errors.Is(res.err, ErrStreamReset) && !isTimeoutErr(res.err) {
 						t.Fatalf("seed %d step %d async write err: %v", seed, step, res.err)
 					}
@@ -290,7 +290,8 @@ func TestMuxStatefulModelProperty(t *testing.T) {
 				n, err := st.Write(payload)
 				_ = st.SetWriteDeadline(time.Time{})
 				dir.sent.Write(payload[:n])
-				if err != nil && !isTimeoutErr(err) && !errors.Is(err, ErrStreamReset) && !errors.Is(err, net.ErrClosed) {
+				if err != nil && !isTimeoutErr(err) && !errors.Is(err, ErrStreamReset) &&
+					!errors.Is(err, net.ErrClosed) && !errors.Is(err, ErrStreamClosed) {
 					t.Fatalf("seed %d step %d Write(%d): %v", seed, step, sz, err)
 				}
 
@@ -370,7 +371,7 @@ func TestMuxStatefulModelProperty(t *testing.T) {
 					p.aToB.sent.Write(payload[:n])
 					p.aClosed = true
 					p.aToB.closed = true
-					if werr != nil && !errors.Is(werr, net.ErrClosed) &&
+					if werr != nil && !errors.Is(werr, net.ErrClosed) && !errors.Is(werr, ErrStreamClosed) &&
 						!errors.Is(werr, ErrStreamReset) && !isTimeoutErr(werr) {
 						t.Fatalf("seed %d step %d concurrent Write+Close err: %v", seed, step, werr)
 					}

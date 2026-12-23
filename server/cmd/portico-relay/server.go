@@ -18,14 +18,18 @@ import (
 )
 
 const (
-	defaultHandshakeTimeout  = 10 * time.Second
-	defaultSNIPeekTimeout    = 5 * time.Second
-	defaultStreamOpenTimeout = 5 * time.Second
-	defaultKeepAlive         = 30 * time.Second
-	defaultUsageInterval     = 60 * time.Second
-	defaultDrainTimeout      = 5 * time.Minute
-	defaultMaxGlobalBuffer   = 256 * 1024 * 1024 // 256 MiB across all tunnels on an edge
-	maxDrainingPerSNI        = 2
+	defaultHandshakeTimeout = 10 * time.Second
+	defaultSNIPeekTimeout   = 5 * time.Second
+	defaultKeepAlive        = 30 * time.Second
+	defaultUsageInterval    = 60 * time.Second
+	defaultDrainTimeout     = 5 * time.Minute
+	defaultPublicHandshake  = 10 * time.Second
+	defaultPublicWriteIdle  = 2 * time.Minute
+	defaultMaxGlobalBuffer  = 256 * 1024 * 1024 // 256 MiB across all tunnels on an edge
+	// defaultMaxConnections is how many public connections one server may have at once when its
+	// grant sets no number. One playing app holds several: requests, events and media.
+	defaultMaxConnections = 512
+	maxDrainingPerSNI     = 2
 )
 
 var relayCopyBufPool = sync.Pool{
@@ -45,6 +49,8 @@ type EdgeConfig struct {
 	StreamWindow     int           // 0 uses relayproto.DefaultStreamWindow
 	MaxSessionBuffer int           // 0 uses a bounded per-tunnel default
 	MaxGlobalBuffer  int64         // 0 uses defaultMaxGlobalBuffer; < 0 disables global cap
+	PublicHandshake  time.Duration // 0 uses defaultPublicHandshake: how long a viewer has to go on with its TLS handshake
+	PublicWriteIdle  time.Duration // 0 uses defaultPublicWriteIdle; < 0 never closes a viewer that stops reading
 	Log              *slog.Logger
 	Now              func() time.Time
 }
@@ -61,6 +67,11 @@ type Edge struct {
 	tunnels  map[string]*tunnelEntry   // keyed by lowercase SNI hostname (newest active session)
 	draining map[string][]*tunnelEntry // replaced sessions draining in-flight streams per SNI
 	usage    map[string]*serverUsage   // keyed by serverId
+
+	// unproven and handshaking count connections that have shown nothing yet: public ones
+	// before their TLS handshake gets going, and tunnels before a good grant.
+	unproven    admission
+	handshaking admission
 
 	usageNotify chan struct{}
 	wg          sync.WaitGroup
@@ -91,15 +102,17 @@ func (t *tunnelEntry) signalDrainCheck() {
 }
 
 type serverUsage struct {
-	mu            sync.Mutex
-	serverID      string
-	lastIssuedAt  time.Time
-	quotaBytes    int64
-	baseUsed      int64
-	localUsed     int64
-	pendingDelta  int64
-	quotaResets   time.Time
-	activeStreams atomic.Int64 // active streams across active + draining sessions for this server
+	mu           sync.Mutex
+	serverID     string
+	lastIssuedAt time.Time
+	expiresAt    time.Time // the latest expiry of any grant accepted for this server
+	quotaBytes   int64
+	baseUsed     int64
+	localUsed    int64
+	pendingDelta int64
+	unconfirmed  usageBatch // sent, and not yet known to have been recorded
+	quotaResets  time.Time
+	conns        admission // public connections across active + draining sessions for this server
 }
 
 // syncGrant applies the limits from claims unless an even newer grant was already accepted
@@ -111,6 +124,9 @@ func (u *serverUsage) syncGrant(claims relayproto.GrantClaims) bool {
 		return false
 	}
 	u.lastIssuedAt = claims.IssuedAt
+	if claims.ExpiresAt.After(u.expiresAt) {
+		u.expiresAt = claims.ExpiresAt
+	}
 	u.quotaBytes = claims.MonthlyBytesQuota
 	if !claims.QuotaResetsAt.IsZero() && claims.QuotaResetsAt.After(u.quotaResets) {
 		// Control plane rolled over to a new billing window.
@@ -172,6 +188,12 @@ func NewEdge(cfg EdgeConfig) (*Edge, error) {
 	if cfg.DrainTimeout == 0 {
 		cfg.DrainTimeout = defaultDrainTimeout
 	}
+	if cfg.PublicHandshake <= 0 {
+		cfg.PublicHandshake = defaultPublicHandshake
+	}
+	if cfg.PublicWriteIdle == 0 {
+		cfg.PublicWriteIdle = defaultPublicWriteIdle
+	}
 	var globalBuf *relayproto.BufferBudget
 	switch {
 	case cfg.MaxGlobalBuffer > 0:
@@ -203,7 +225,6 @@ func (e *Edge) Serve(ctx context.Context, tunnelLn, publicLn net.Listener) error
 		_ = publicLn.Close()
 	}()
 
-	errCh := make(chan error, 2)
 	e.wg.Add(3)
 	go func() {
 		defer e.wg.Done()
@@ -211,25 +232,21 @@ func (e *Edge) Serve(ctx context.Context, tunnelLn, publicLn net.Listener) error
 	}()
 	go func() {
 		defer e.wg.Done()
-		if err := e.acceptTunnels(runCtx, tunnelLn); err != nil && runCtx.Err() == nil {
-			errCh <- err
-			cancel()
-		}
+		e.acceptLoop(runCtx, tunnelLn, e.handleTunnel)
+		cancel()
 	}()
 	go func() {
 		defer e.wg.Done()
-		if err := e.acceptPublic(runCtx, publicLn); err != nil && runCtx.Err() == nil {
-			errCh <- err
-			cancel()
-		}
+		e.acceptLoop(runCtx, publicLn, e.handlePublicConn)
+		cancel()
 	}()
 
+	<-runCtx.Done()
 	var serveErr error
-	select {
-	case serveErr = <-errCh:
-	case <-ctx.Done():
+	if ctx.Err() == nil {
+		// Neither listener is closed before ctx ends unless something else closed it.
+		serveErr = net.ErrClosed
 	}
-	cancel()
 	e.closeAllTunnels()
 	e.wg.Wait()
 
@@ -258,28 +275,6 @@ func (e *Edge) DrainingCount() int {
 	return n
 }
 
-func (e *Edge) acceptTunnels(ctx context.Context, ln net.Listener) error {
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return nil
-			}
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
-				time.Sleep(10 * time.Millisecond)
-				continue
-			}
-			return err
-		}
-		e.wg.Add(1)
-		go func(c net.Conn) {
-			defer e.wg.Done()
-			e.handleTunnel(ctx, c)
-		}(conn)
-	}
-}
-
 func (e *Edge) muxConfigForGrant(claims relayproto.GrantClaims) relayproto.MuxConfig {
 	keepAlive := e.cfg.KeepAlive
 	if keepAlive < 0 {
@@ -292,30 +287,35 @@ func (e *Edge) muxConfigForGrant(claims relayproto.GrantClaims) relayproto.MuxCo
 	sessionBuf := e.cfg.MaxSessionBuffer
 	if sessionBuf <= 0 {
 		sessionBuf = relayproto.DefaultMaxSessionBuffer
-		if claims.MaxConcurrentStreams > 0 {
-			scaled := claims.MaxConcurrentStreams * streamWin * 2
-			if scaled < streamWin*2 {
-				scaled = streamWin * 2
-			}
-			if scaled < sessionBuf {
-				sessionBuf = scaled
-			}
-		}
 	}
-	muxCfg := relayproto.MuxConfig{
+	return relayproto.MuxConfig{
 		StreamWindow:      streamWin,
 		MaxSessionBuffer:  sessionBuf,
 		GlobalBuffer:      e.globalBuffer,
 		AcceptBacklog:     -1, // relay edge initiates all streams; reject peer FrameOpen
 		KeepAliveInterval: keepAlive,
+		// Room for closed streams the server has not finished with, above the open ones.
+		MaxStreams: max(2*connectionLimit(claims), relayproto.DefaultMaxStreams),
 	}
-	if claims.MaxConcurrentStreams > 0 {
-		muxCfg.MaxStreams = max(claims.MaxConcurrentStreams*2, 16)
+}
+
+// connectionLimit is how many public connections a server may have at once. It is not the
+// grant's limit on concurrent streams: that counts what people are playing, which only the
+// server can see and which it refuses with an answer the app can show.
+func connectionLimit(claims relayproto.GrantClaims) int {
+	if claims.MaxConnections > 0 {
+		return claims.MaxConnections
 	}
-	return muxCfg
+	return defaultMaxConnections
 }
 
 func (e *Edge) handleTunnel(ctx context.Context, conn net.Conn) {
+	shown, ok := e.handshaking.enter(sourceKey(viewerAddr(conn).Addr()), maxTunnelHandshakes, maxTunnelHandshakesPerSource)
+	if !ok {
+		_ = conn.Close()
+		return
+	}
+	defer shown()
 	if tc, ok := conn.(*tls.Conn); ok {
 		_ = tc.SetDeadline(time.Now().Add(defaultHandshakeTimeout))
 		if err := tc.HandshakeContext(ctx); err != nil {
@@ -360,6 +360,7 @@ func (e *Edge) handleTunnel(ctx context.Context, conn net.Conn) {
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
+	shown()
 
 	sess := relayproto.NewClientSession(conn, e.muxConfigForGrant(claims))
 	sni := claims.SNI()
@@ -494,34 +495,30 @@ func (e *Edge) lookupTunnel(sni string) *tunnelEntry {
 	return e.tunnels[sni]
 }
 
-// acquireTunnelStream atomically looks up the active tunnel for sni and reserves a stream slot
-// under e.mu.RLock so tunnel rotation swaps under e.mu.Lock never race with stream opens.
-func (e *Edge) acquireTunnelStream(sni string) (*tunnelEntry, bool) {
+// acquireTunnelStream atomically looks up the active tunnel for sni and reserves a connection
+// from source under e.mu.RLock so tunnel rotation swaps under e.mu.Lock never race with stream
+// opens. release gives the reservation back.
+func (e *Edge) acquireTunnelStream(sni, source string) (entry *tunnelEntry, release func(), ok bool) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	entry := e.tunnels[sni]
+	entry = e.tunnels[sni]
 	if entry == nil || !e.now().Before(entry.claims.ExpiresAt) {
-		return nil, false
+		return nil, nil, false
 	}
 	if entry.usage.quotaExceeded() {
-		return nil, false
+		return nil, nil, false
 	}
-	maxStreams := int64(entry.claims.MaxConcurrentStreams)
-	if maxStreams > 0 {
-		for {
-			cur := entry.usage.activeStreams.Load()
-			if cur >= maxStreams {
-				return nil, false
-			}
-			if entry.usage.activeStreams.CompareAndSwap(cur, cur+1) {
-				break
-			}
-		}
-	} else {
-		entry.usage.activeStreams.Add(1)
+	leave, ok := entry.usage.conns.enter(source, connectionLimit(entry.claims), maxConnectionsPerSource)
+	if !ok {
+		return nil, nil, false
 	}
 	entry.active.Add(1)
-	return entry, true
+	return entry, func() {
+		leave()
+		if entry.active.Add(-1) == 0 {
+			entry.signalDrainCheck()
+		}
+	}, true
 }
 
 func (e *Edge) closeAllTunnels() {
@@ -541,53 +538,32 @@ func (e *Edge) closeAllTunnels() {
 	}
 }
 
-func (e *Edge) acceptPublic(ctx context.Context, ln net.Listener) error {
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return nil
-			}
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
-				time.Sleep(10 * time.Millisecond)
-				continue
-			}
-			return err
-		}
-		e.wg.Add(1)
-		go func(c net.Conn) {
-			defer e.wg.Done()
-			e.handlePublicConn(ctx, c)
-		}(conn)
-	}
-}
-
 func (e *Edge) handlePublicConn(ctx context.Context, rawConn net.Conn) {
 	defer rawConn.Close()
-	sni, replayConn, err := relayproto.PeekClientHelloSNI(rawConn, defaultSNIPeekTimeout)
-	if err != nil {
-		return
-	}
-	entry, ok := e.acquireTunnelStream(sni)
+	viewer := viewerAddr(rawConn)
+	source := sourceKey(viewer.Addr())
+	proven, ok := e.unproven.enter(source, maxUnprovenPublic, maxUnprovenPerSource)
 	if !ok {
 		return
 	}
-	defer func() {
-		entry.active.Add(-1)
-		entry.usage.activeStreams.Add(-1)
-		if entry.active.Load() == 0 {
-			entry.signalDrainCheck()
-		}
-	}()
+	defer proven()
+	public := &publicConn{Conn: rawConn, writeIdle: e.cfg.PublicWriteIdle}
+	sni, replayConn, err := relayproto.PeekClientHelloSNI(public, defaultSNIPeekTimeout)
+	if err != nil {
+		return
+	}
+	entry, release, ok := e.acquireTunnelStream(sni, source)
+	if !ok {
+		return
+	}
+	defer release()
 
-	openCtx, cancel := context.WithTimeout(ctx, defaultStreamOpenTimeout)
-	stream, err := entry.session.OpenStream(openCtx)
-	cancel()
+	stream, err := entry.session.OpenStreamFor(ctx, viewer)
 	if err != nil {
 		return
 	}
 	defer stream.Close()
+	public.expectHandshake(e.cfg.PublicHandshake, proven)
 
 	pipeCtx, pipeCancel := context.WithCancel(ctx)
 	defer pipeCancel()

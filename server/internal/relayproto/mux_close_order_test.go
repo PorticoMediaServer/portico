@@ -172,7 +172,10 @@ func TestStreamCloseFINWireOrderingBehindInflightData(t *testing.T) {
 				sawFIN = true
 			}
 		case err := <-readErr:
-			t.Fatalf("wire reader ended before FIN: %v", err)
+			if err != nil {
+				t.Fatalf("wire reader ended before FIN: %v", err)
+			}
+			readErr <- nil // it ended on the FIN, which is still in frames
 		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for wire frames")
 		}

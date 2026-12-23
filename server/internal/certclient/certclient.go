@@ -84,7 +84,7 @@ type Client struct {
 	// linkAt is the issue time of the approval that made the link the server has now, as
 	// Linked was last told; zero until then. Step takes it up.
 	linkAt time.Time
-	// wake tells Run that Linked was called.
+	// wake tells Run that Linked was called, whatever it is waiting for.
 	wake chan struct{}
 	// stopped: Portico Services no longer knows this server; nothing is asked until it is
 	// linked again.
@@ -173,6 +173,9 @@ func (c *Client) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 		case <-timer.C:
+		case <-c.wake:
+			// Linked again: the wait belonged to the last link. Step keeps to any wait that
+			// is still in force for this one.
 		}
 		timer.Stop()
 	}

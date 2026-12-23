@@ -56,19 +56,25 @@ var b64 = base64.RawURLEncoding.Strict()
 // GrantClaims is the canonical Ed25519-signed payload issued by Portico Services
 // authorizing a server to hold a blind-TLS relay tunnel on a specific edge node.
 type GrantClaims struct {
-	Version              int       `json:"v"`
-	ServerID             string    `json:"serverId"`
-	Namespace            string    `json:"namespace"`
-	Node                 string    `json:"node"`
-	TunnelAddress        string    `json:"tunnelAddress"`
-	PublicOrigin         string    `json:"publicOrigin"`
-	MaxStreamBitrateBps  int64     `json:"maxStreamBitrateBps"`  // 0 = unlimited
-	MaxConcurrentStreams int       `json:"maxConcurrentStreams"` // 0 = unlimited
-	MonthlyBytesQuota    int64     `json:"monthlyBytesQuota"`    // 0 = unlimited
-	MonthlyBytesUsed     int64     `json:"monthlyBytesUsed"`
-	QuotaResetsAt        time.Time `json:"quotaResetsAt,omitempty"`
-	IssuedAt             time.Time `json:"issuedAt"`
-	ExpiresAt            time.Time `json:"expiresAt"`
+	Version             int    `json:"v"`
+	ServerID            string `json:"serverId"`
+	Namespace           string `json:"namespace"`
+	Node                string `json:"node"`
+	TunnelAddress       string `json:"tunnelAddress"`
+	PublicOrigin        string `json:"publicOrigin"`
+	MaxStreamBitrateBps int64  `json:"maxStreamBitrateBps"` // 0 = unlimited
+	// MaxConcurrentStreams is how many titles may play at once through the relay, which the
+	// server counts and refuses; 0 = unlimited. The edge does not see playback and never
+	// applies it.
+	MaxConcurrentStreams int `json:"maxConcurrentStreams"`
+	// MaxConnections is how many viewer connections the edge holds open for the server at
+	// once; 0 leaves the number to the edge. One playing app uses several.
+	MaxConnections    int       `json:"maxConnections,omitempty"`
+	MonthlyBytesQuota int64     `json:"monthlyBytesQuota"` // 0 = unlimited
+	MonthlyBytesUsed  int64     `json:"monthlyBytesUsed"`
+	QuotaResetsAt     time.Time `json:"quotaResetsAt,omitempty"`
+	IssuedAt          time.Time `json:"issuedAt"`
+	ExpiresAt         time.Time `json:"expiresAt"`
 }
 
 // SNI returns the lowercase TLS Server Name Indication hostname for this grant.
@@ -90,6 +96,9 @@ func (g GrantClaims) SNI() string {
 
 // UsageReport is one server's usage delta reported by a relay edge to Portico Services.
 type UsageReport struct {
+	// ID stays the same each time the same bytes are sent, because an answer can be lost after
+	// the bytes were counted. The receiver counts each ID once.
+	ID            string    `json:"id"`
 	ServerID      string    `json:"serverId"`
 	Bytes         int64     `json:"bytes"`
 	ActiveStreams int       `json:"activeStreams"`
@@ -180,7 +189,7 @@ func validateClaims(c GrantClaims) error {
 		return fmt.Errorf("%w: missing tunnelAddress", ErrInvalidGrant)
 	case strings.TrimSpace(c.PublicOrigin) == "":
 		return fmt.Errorf("%w: missing publicOrigin", ErrInvalidGrant)
-	case c.MaxStreamBitrateBps < 0 || c.MaxConcurrentStreams < 0 || c.MonthlyBytesQuota < 0 || c.MonthlyBytesUsed < 0:
+	case c.MaxStreamBitrateBps < 0 || c.MaxConcurrentStreams < 0 || c.MaxConnections < 0 || c.MonthlyBytesQuota < 0 || c.MonthlyBytesUsed < 0:
 		return fmt.Errorf("%w: negative limit or usage", ErrInvalidGrant)
 	case c.IssuedAt.IsZero() || c.ExpiresAt.IsZero() || !c.ExpiresAt.After(c.IssuedAt):
 		return fmt.Errorf("%w: invalid validity window", ErrInvalidGrant)

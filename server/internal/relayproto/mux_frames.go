@@ -4,7 +4,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"net/netip"
 )
+
+// maxViewerAddr is the longest viewer address and port a FrameOpen may carry.
+const maxViewerAddr = 64
 
 type rawFrame struct {
 	typ       FrameType
@@ -252,9 +256,7 @@ func (s *Session) readLoop() {
 				continue
 			}
 			if err := st.pushChunk(chunk); err != nil {
-				s.removeStream(streamID)
-				st.forceClose(err)
-				s.enqueueControl(makeCloseFrame(streamID, closeFlagRST))
+				s.resetStream(st, err)
 			}
 			continue
 		}
@@ -291,7 +293,7 @@ func (s *Session) readLoop() {
 func (s *Session) handleControlFrame(typ FrameType, streamID uint32, payload []byte) error {
 	switch typ {
 	case FrameOpen:
-		return s.handleOpen(streamID)
+		return s.handleOpen(streamID, payload)
 	case FrameWindowUpdate:
 		if len(payload) != 4 {
 			return ErrProtocol
@@ -336,7 +338,7 @@ func (s *Session) handleControlFrame(typ FrameType, streamID uint32, payload []b
 	}
 }
 
-func (s *Session) handleOpen(streamID uint32) error {
+func (s *Session) handleOpen(streamID uint32, payload []byte) error {
 	// Clients initiate odd stream IDs and servers initiate even stream IDs; reject peers
 	// attempting to open stream IDs from the local parity space (which would collide with nextID).
 	if streamID == 0 || (streamID%2 == 1) == s.client {
@@ -348,6 +350,10 @@ func (s *Session) handleOpen(streamID uint32) error {
 	}
 	initWin, maxWin := s.initStreamWindows()
 	st := newStream(s, streamID, initWin, maxWin)
+	if len(payload) > 0 && len(payload) <= maxViewerAddr {
+		// One that cannot be read is no address, not a broken session.
+		st.viewer, _ = netip.ParseAddrPort(string(payload))
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
