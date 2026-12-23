@@ -247,6 +247,72 @@ class PorticoSystemMediaTest {
     Shadows.shadowOf(Looper.getMainLooper()).idle()
   }
 
+  private fun song(id: String, kind: String = "music") = mapOf<String, Any?>("itemId" to id, "kind" to kind, "title" to "Song $id",
+      "subtitle" to "Artist", "durationSeconds" to 200.0, "canNext" to true, "canPrevious" to false)
+
+  private fun appIs(visible: Boolean) {
+    PorticoAppVisibility::class.java.getDeclaredField("visible").apply { isAccessible = true }.setBoolean(null, visible)
+    PorticoAppVisibility.listeners.toList().forEach { it(visible) }
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+  }
+
+  @Test fun musicUsesTheListeningSessionAndItsButtonsReachJavaScript() {
+    val held = PorticoPlaybackController.shared
+    val connect = PorticoListeningSession.connect
+    val controller = PorticoPlaybackController(RuntimeEnvironment.getApplication())
+    var started = 0
+    try {
+      PorticoListeningSession.connect = { started++; com.google.common.util.concurrent.SettableFuture.create() }
+      PorticoPlaybackController.shared = controller
+      controller.acquire("screen")
+      val sent = ArrayList<Map<String, Any?>>()
+      val module = newModule().apply { sendCommand = { sent.add(it) } }
+      module.setVideoMap(song("a"))
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+      val shown = PorticoListeningSession.player()
+      assertEquals("the video session is not made for music", 0, registry.created.get())
+      assertEquals("the service that keeps music going was started", 1, started)
+      assertEquals("Song a", shown.mediaMetadata.title)
+      assertEquals(200_000L, shown.duration)
+      assertTrue(shown.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+      assertFalse(shown.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+      assertFalse(shown.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH))
+
+      shown.seekToNextMediaItem()
+      shown.play()
+      shown.pause()
+      shown.seekTo(90_000L)
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertEquals(listOf("next", "play", "pause", "seek"), sent.map { it["command"] })
+      assertEquals(90.0, sent.last()["positionSeconds"])
+      assertTrue(sent.all { it["itemId"] == "a" })
+
+      // The next track is asked for out of sight: the session outlives the one that ended.
+      appIs(visible = false)
+      module.clear()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertEquals("Song a", shown.mediaMetadata.title)
+      module.setVideoMap(song("b", kind = "audiobook"))
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertEquals("Song b", shown.mediaMetadata.title)
+      assertTrue(controller.spokenAudio)
+      assertEquals(1, started)
+
+      // Nothing follows: it ends by itself.
+      module.clear()
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(PorticoBackgroundScript.GRACE_MS))
+      assertEquals(0, shown.mediaItemCount)
+    } finally {
+      appIs(visible = true)
+      PorticoSystemMedia.activeSessionOwner?.invalidate()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      controller.invalidate()
+      PorticoPlaybackController.shared = held
+      PorticoListeningSession.connect = connect
+    }
+  }
+
   @Test fun listeningSessionDeduperSkipsSteadyProgressTicksAndEmitsRealTransitions() {
     fun state(
       sessionId: String = "s1",

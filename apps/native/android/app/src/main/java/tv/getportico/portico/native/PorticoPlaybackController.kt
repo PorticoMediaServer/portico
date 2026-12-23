@@ -58,6 +58,8 @@ import tv.getportico.portico.media.PorticoLibassSubtitleParserFactory
  */
 internal class PorticoPlaybackController(private val context: Context) {
   var onFact: ((WritableMap) -> Unit)? = null
+  /** A fact in the form that crosses to JavaScript (made by native code, so a JVM test supplies its own). */
+  internal var encodeFact: (Map<String, Any?>) -> WritableMap = { Arguments.makeNativeMap(it) }
   var onPictureInPicture: ((WritableMap) -> Unit)? = null
   /** The listening owner reads every fact before JavaScript does. */
   var onListeningFact: ((Map<String, Any?>) -> Unit)? = null
@@ -86,9 +88,14 @@ internal class PorticoPlaybackController(private val context: Context) {
   /** Portico's caption style for the line the app draws ({scale, background}), from the subtitle command in force. */
   var subtitleStyle: Map<*, *>? = null
     private set
-  /** The picture's size as the player last reported it (it keeps the last one across a reload of the same film). */
-  val videoSize: VideoSize get() = player?.videoSize?.takeIf { it.width > 0 && it.height > 0 } ?: lastVideoSize
-  private var lastVideoSize: VideoSize = VideoSize.UNKNOWN
+  /**
+   * The picture's size as the player reported it for this title. It is kept across a reload of the
+   * same title and forgotten when another is opened: the player itself goes on answering with the
+   * previous title's size until the new one is decoded, and its picture would take that shape.
+   */
+  var videoSize: VideoSize = VideoSize.UNKNOWN
+    private set
+  private var videoSizeItem: Any? = null
 
   /** The chosen subtitles are drawn by the app (styled text overlay, Media3 bitmap overlay, or native libass). */
   val subtitleOverlayActive: Boolean get() = subtitles.overlayActive || bitmapSubtitleActive || libassSubtitleActive
@@ -104,6 +111,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   val paused: Boolean get() = desiredPaused
   /** A picture is being decoded (music and audiobooks have none). */
   val hasVideo: Boolean get() = player?.currentTracks?.isTypeSelected(C.TRACK_TYPE_VIDEO) == true
+  /** The item is not known to be sound alone, so the screen stays on for it. */
+  val hasPicture: Boolean get() = player?.currentTracks?.let { !isAudioOnly(it) } ?: true
   val listeningActive: Boolean get() = listeningOwner != null
 
   /** Read-only capture fence. Private source/frame identity never crosses the bridge. */
@@ -150,6 +159,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   private var acceptedSeekTarget = 0.0
   private var seekRetired = false
   private var seekWait: SeekWait? = null
+  /** The command in force when the last seek was answered. */
+  private var seekAnsweredAt = 0L
   private var seekCoalesce: Runnable? = null
   private var handledAudioTrackRevision = 0L
   private var bitmapSubtitleActive = false
@@ -275,6 +286,7 @@ internal class PorticoPlaybackController(private val context: Context) {
       this.owner = owner
       lease = UUID.randomUUID().toString()
       commandRevision = 0
+      seekAnsweredAt = 0
       factSequence = 0
       backgroundHold = !PorticoAppVisibility.visible
     }
@@ -606,7 +618,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     val made = ExoPlayer.Builder(context, renderers.setEnableDecoderFallback(true).setMediaCodecSelector(CODEC_SELECTOR))
         .setMediaSourceFactory(mediaSourceFactory)
         .setLoadControl(load.build())
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE).build(), ownsFocus)
+        .setAudioAttributes(attributes(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE), ownsFocus)
         .setHandleAudioBecomingNoisy(true)
         // Music goes on with the screen off: the processor and the network stay awake while it plays.
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -626,6 +638,28 @@ internal class PorticoPlaybackController(private val context: Context) {
     else audioPolicies[made] = policy
     return made
   }
+
+  private fun attributes(content: Int) = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(content).build()
+
+  /** What JavaScript says is playing (`music` or `audiobook`); a file with no picture is music until it does. */
+  var spokenAudio = false
+    set(value) { if (field != value) { field = value; applyAudioAttributes() } }
+
+  /**
+   * The system mixes and routes sound by what it is announced as, and speech is paused by another
+   * app's prompt where music is only turned down. One player plays every kind, so the kind is set
+   * when the item's tracks are known, before it is played.
+   */
+  private fun applyAudioAttributes() {
+    val engine = player ?: return
+    val tracks = engine.currentTracks
+    if (tracks.isEmpty || listeningOwner != null || playerIsDeck) return
+    val content = if (!isAudioOnly(tracks)) C.AUDIO_CONTENT_TYPE_MOVIE else if (spokenAudio) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MUSIC
+    val next = attributes(content)
+    if (engine.audioAttributes != next) engine.setAudioAttributes(next, true)
+  }
+
+  private fun isAudioOnly(tracks: Tracks): Boolean = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && !tracks.containsType(C.TRACK_TYPE_VIDEO)
 
   private fun engine(): ExoPlayer {
     player?.let { return it }
@@ -701,6 +735,14 @@ internal class PorticoPlaybackController(private val context: Context) {
     handledAudioTrackRevision = 0L
 
     itemInstanceId = UUID.randomUUID().toString()
+    val title = currentBinding?.get("itemId")
+    if (title != videoSizeItem) {
+      videoSizeItem = title
+      if (videoSize != VideoSize.UNKNOWN) {
+        videoSize = VideoSize.UNKNOWN
+        videoSizeListeners.toList().forEach { it() }
+      }
+    }
     hasPlayed = false
     audioTrackUnmappedHold = false
     previousProgress = Double.NaN
@@ -847,6 +889,9 @@ internal class PorticoPlaybackController(private val context: Context) {
     override fun onRenderedFirstFrame() { hasPlayed = true; firstFrameItem = itemInstanceId; if (lease != null) emit("firstFrame", null) }
 
     override fun onTracksChanged(tracks: Tracks) {
+      applyAudioAttributes()
+      // A track that began to open while the app was away was held as a video until its tracks were known.
+      if (backgroundHold && isAudioOnly(tracks)) { backgroundHold = false; applyIntent() }
       audioSelection.tracksChanged(tracks)
       localAudioSelection.tracksChanged(tracks)
       applyAudioTrack(command?.get("audioTrack"))
@@ -877,7 +922,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
     override fun onVideoSizeChanged(size: VideoSize) {
       if (size.width > 0 && size.height > 0) {
-        lastVideoSize = size
+        videoSize = size
         libass.setStorageSize(size.width, size.height)
       }
       videoSizeListeners.toList().forEach { it() }
@@ -1475,6 +1520,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     val pending = command?.get("pendingSeek") as? Map<*, *> ?: return
     if (routeSuspended || routeResume || routeSeeking || engine.playbackState == Player.STATE_IDLE || engine.currentMediaItem == null) return
     val revision = number(pending["revision"])!!.toLong()
+    if (revision == seekRevision) repeatSeekAnswer(revision, pending)
     if (revision <= seekRevision) return
     val target = number(pending["positionSeconds"]) ?: return
     val position = if (timelineOriginMs != null) linearTarget(target) ?: return else { if (target < 0) return; (target * 1000).toLong() }
@@ -1510,15 +1556,33 @@ internal class PorticoPlaybackController(private val context: Context) {
     else { val (item, at) = PorticoLocalParts.target(parts, target); engine.seekTo(item, at) }
   }
 
+  /**
+   * JavaScript ignores every fact sent under a command older than its newest one while a seek is
+   * pending. A command that crosses the answer on its way (subtitles or audio chosen while the
+   * title is still starting) therefore loses `ready` and `seekApplied`, still names the seek, and
+   * would hold the player paused for good, because this seek is never issued again. Such a command
+   * is answered once more, under its own revision.
+   */
+  private fun repeatSeekAnswer(revision: Long, pending: Map<*, *>) {
+    if (seeking || seekWait != null || !readyAnnounced || commandRevision <= seekAnsweredAt || player?.playbackState != Player.STATE_READY) return
+    val target = number(pending["positionSeconds"]) ?: return
+    emit("ready", null)
+    seekWait = SeekWait(revision, target, currentBinding, intentId, itemInstanceId)
+    finishSeek()
+  }
+
   private fun localParts() = downloadedParts
 
   private fun finishSeek() {
     val wait = seekWait ?: return
     val current = command?.get("pendingSeek") as? Map<*, *>
     seekWait = null
+    // The player has landed whoever asked. A session planned again in place answers under its own
+    // binding (repeatSeekAnswer); leaving `seeking` set here would hold it paused with nothing to clear it.
+    seeking = false
     if (currentBinding != wait.binding || intentId != wait.intent || itemInstanceId != wait.item || seekRevision != wait.revision ||
         current == null || number(current["revision"])?.toLong() != wait.revision) return
-    seeking = false
+    seekAnsweredAt = commandRevision
     val observed = sourcePosition()
     val applied = observed.isFinite() && Math.abs(observed - wait.target) <= seekLandingTolerance()
     // A file the player cannot seek in at all (a Matroska file with no index, some transport
@@ -2199,10 +2263,25 @@ internal class PorticoPlaybackController(private val context: Context) {
     fact["factSequence"] = (++factSequence).toDouble()
     fact["lastCommandRevision"] = commandRevision.toDouble()
     fact["seeking"] = seeking || command?.get("pendingSeek") is Map<*, *>
-    send(Arguments.makeNativeMap(fact))
+    fact["externalPresentationBinding"] = externalPresentationBinding()
+    send(encodeFact(fact))
     // The owner may answer with a new command: it reads the fact after this call has unwound, so
     // nothing here is re-entered half way through.
     if (listeningOwner != null) main.post { onListeningFact?.invoke(fact) }
+  }
+
+  /**
+   * The presentation another window could show at this moment, or null while none is settled.
+   * JavaScript asks for Picture in Picture only for a presentation the engine has named here, so a
+   * fact without it leaves the player's button waiting and then doing nothing.
+   */
+  internal fun externalPresentationBinding(): Map<String, Any?>? {
+    val bound = currentBinding ?: return null
+    val state = player?.playbackState
+    if (invalidated || lease.isNullOrEmpty() || bound["lease"] != lease || listeningOwner != null || !readyAnnounced || displayHold ||
+        routeSuspended || routeResume || routeSeeking || routeFailed || seeking || command?.get("pendingSeek") is Map<*, *> ||
+        (state != Player.STATE_READY && state != Player.STATE_BUFFERING) || !PorticoSnapshotBinding.matches(bound, bound)) return null
+    return PRESENTATION_FIELDS.associateWith { bound[it] }
   }
 
   private fun effectivePassthroughPolicy(): PorticoPassthroughPolicy =
@@ -2456,8 +2535,16 @@ internal class PorticoPlaybackController(private val context: Context) {
     private val RATES = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
     private val LINEAR_RATES = listOf(1.0)
 
-    /** The app's one playback controller, for the player view and the system media surfaces. */
+    /** Told when [shared] changes: a view can be mounted before the player's module has made the controller. */
+    internal val sharedListeners = LinkedHashSet<() -> Unit>()
+    /** The app's one playback controller, for the player view and the system media surfaces. Written on the main thread only. */
     @Volatile var shared: PorticoPlaybackController? = null
+      set(value) {
+        if (field === value) return
+        field = value
+        sharedListeners.toList().forEach { it() }
+      }
+    private val PRESENTATION_FIELDS = listOf("lease", "intentId", "sessionId", "generation", "itemId")
 
     /** Server-reported converted audio trim headers (`X-Audio-Trim-Start` / `X-Audio-Trim-End`), bounded LRU. */
     private val observedAudioTrim = java.util.Collections.synchronizedMap(

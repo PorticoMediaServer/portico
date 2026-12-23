@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
@@ -16,12 +19,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
+import tv.getportico.portico.TelevisionDisplay
 import tv.getportico.portico.media.PorticoLibassSubtitleView
 
 /**
@@ -43,6 +48,8 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   private var videoTop = 0
   private var videoW = 0
   private var videoH = 0
+  /** The picture size the surface was last placed for. */
+  private var placedSize = VideoSize.UNKNOWN
   private val suppliedSurface: () -> android.view.Surface? = { surface.holder.surface }
   private val binding = PorticoSurfaceBinding<ExoPlayer>(
     visible = { active ->
@@ -172,14 +179,26 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     }
   }
 
+  /**
+   * The picture has a new shape, or another title has the player. Nothing outside this view
+   * changes with it, so no layout comes by itself: the surface is placed now, and a traversal is
+   * asked for because the window's transparent region is only recomputed in one.
+   */
+  fun fit(controller: PorticoPlaybackController?) {
+    if ((controller?.videoSize ?: VideoSize.UNKNOWN) == placedSize) return
+    place(controller)
+    requestLayout()
+  }
+
   /** React Native lays this view out but not its children: they are placed here. */
   fun place(controller: PorticoPlaybackController?) {
     val width = width
     val height = height
     if (width <= 0 || height <= 0) return
-    val size = controller?.videoSize
-    val videoWidth = (size?.width ?: 0) * (size?.pixelWidthHeightRatio ?: 1f)
-    val videoHeight = (size?.height ?: 0).toFloat()
+    val size = controller?.videoSize ?: VideoSize.UNKNOWN
+    placedSize = size
+    val videoWidth = size.width * size.pixelWidthHeightRatio
+    val videoHeight = size.height.toFloat()
     var w = width
     var h = height
     if (videoWidth > 0 && videoHeight > 0) {
@@ -225,15 +244,17 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     suppressStageRelayout = true
     try {
       PorticoPlaybackSupport.styleCaptionLine(subtitle, context, controller?.subtitleStyle, Math.max(12 * density, Math.min(40 * density, w * 0.035f)), controller?.subtitleCue?.italic == true)
-      subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
+      // The box is as wide as its words, never the whole line it may use.
+      subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
+      val textWidth = subtitle.measuredWidth
       val textHeight = subtitle.measuredHeight
-      val x = left + (w - line) / 2
+      val x = left + (w - textWidth) / 2
       val bottomInset = PorticoPlaybackSupport.captionBottomClearance(
         controller?.subtitleStyle, stageH, top, h, textHeight, density, subtitleBottomInset
       )
       val y = if (PorticoPlaybackSupport.captionAtTop(controller?.subtitleStyle, controller?.subtitleCue?.top == true)) top + (8 * density).toInt()
         else top + h - bottomInset - textHeight
-      subtitle.layout(x, y, x + line, y + textHeight)
+      subtitle.layout(x, y, x + textWidth, y + textHeight)
       subtitle.invalidate()
     } finally {
       suppressStageRelayout = false
@@ -277,9 +298,11 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
   /** The retained presentation binding this view was handed for its request. */
   private var pictureBinding: Map<String, Any?>? = null
   private var pictureServed = 0
-  private var listening = false
+  /** The controller this view's listeners are on; it is not always the shared one when the view leaves. */
+  private var listening: PorticoPlaybackController? = null
   private var announced = ""
   private val refresh: () -> Unit = { attach() }
+  private val replaced: () -> Unit = { listen(); attach() }
   private val refreshSubtitles: () -> Unit = { updateSubtitles() }
 
   init { addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
@@ -318,7 +341,7 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
   fun setPictureInPictureBinding(value: Map<String, Any?>?) {
     if (value == pictureBinding) return
     pictureBinding = value
-    PorticoPictureInPicture.retire(lease, this, stale = true)
+    PorticoPictureInPicture.retire(lease, this)
     flushPictureInPicture()
   }
 
@@ -356,14 +379,37 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
 
   private fun owns(controller: PorticoPlaybackController) = lease.isNotEmpty() && lease == controller.lease
 
+  /**
+   * A view can be in its window before the player's module has made the controller (the first
+   * playback after a launch), and can outlive one (JavaScript reloaded). It follows whichever is
+   * shared for as long as it is in a window.
+   */
+  private fun listen() {
+    val next = if (isAttachedToWindow) PorticoPlaybackController.shared else null
+    if (listening === next) return
+    listening?.let {
+      it.attachmentListeners.remove(refresh)
+      it.subtitleListeners.remove(refreshSubtitles)
+      it.videoSizeListeners.remove(refresh)
+    }
+    listening = next
+    next?.let {
+      it.attachmentListeners.add(refresh)
+      it.subtitleListeners.add(refreshSubtitles)
+      it.videoSizeListeners.add(refresh)
+    }
+  }
+
   private fun attach() {
+    listen()
     val controller = PorticoPlaybackController.shared
     val mine = controller != null && isAttachedToWindow && owns(controller)
     val showing = mine && surfaceActive && !PorticoPictureInPicture.active
     // While the Picture in Picture window has the picture, this view shows nothing.
     stage.show(if (showing) controller?.player else null)
+    if (showing) stage.fit(controller)
     stage.update(controller, showing)
-    keepScreenOn = mine && controller?.paused == false
+    updateWindow()
     PorticoPictureInPicture.playerView(reactContext.currentActivity, controller, mine && surfaceActive, autoPictureInPicture)
     // A device without Picture in Picture (every television) says so once per playback, so the
     // shared player never offers the button there.
@@ -371,6 +417,15 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
       announced = lease
       PorticoPictureInPicture.announce(reactContext.currentActivity, controller!!)
     }
+  }
+
+  private fun updateWindow() {
+    val controller = PorticoPlaybackController.shared
+    val mine = controller != null && isAttachedToWindow && owns(controller)
+    val activity = reactContext.currentActivity
+    val filling = mine && surfaceActive && !TelevisionDisplay.isTelevision && !PorticoPictureInPicture.active &&
+        activity != null && PorticoWatchWindow.fills(this, activity.window.decorView)
+    PorticoWatchWindow.update(this, activity, awake = mine && controller?.paused == false && controller.hasPicture, filling = filling)
   }
 
   private fun updateSubtitles() {
@@ -382,26 +437,21 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    val controller = PorticoPlaybackController.shared
-    if (controller != null && !listening) {
-      listening = true
-      controller.attachmentListeners.add(refresh)
-      controller.subtitleListeners.add(refreshSubtitles)
-      controller.videoSizeListeners.add(refresh)
-    }
+    PorticoPlaybackController.sharedListeners.add(replaced)
     attach()
   }
 
   override fun onDetachedFromWindow() {
     val controller = PorticoPlaybackController.shared
-    if (listening) {
-      listening = false
-      controller?.attachmentListeners?.remove(refresh)
-      controller?.subtitleListeners?.remove(refreshSubtitles)
-      controller?.videoSizeListeners?.remove(refresh)
+    PorticoPlaybackController.sharedListeners.remove(replaced)
+    listening?.let {
+      it.attachmentListeners.remove(refresh)
+      it.subtitleListeners.remove(refreshSubtitles)
+      it.videoSizeListeners.remove(refresh)
     }
+    listening = null
     stage.show(null)
-    keepScreenOn = false
+    PorticoWatchWindow.update(this, reactContext.currentActivity, awake = false, filling = false)
     // This view no longer speaks for any request it made.
     PorticoPictureInPicture.retire(lease, this)
     PorticoPictureInPicture.playerView(reactContext.currentActivity, controller, false)
@@ -411,6 +461,7 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
     stage.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY))
     stage.layout(0, 0, right - left, bottom - top)
+    updateWindow()
   }
 }
 
@@ -455,7 +506,12 @@ internal object PorticoPictureInPicture {
   private var held: Attempt? = null
   /** The player [refresh] was added to, which is not always the current one when the window closes. */
   private var listening: PorticoPlaybackController? = null
-  private val refresh: () -> Unit = { overlay?.update(PorticoPlaybackController.shared, true) }
+  private val refresh: () -> Unit = {
+    overlay?.let { stage -> PorticoPlaybackController.shared.let { stage.fit(it); stage.update(it, true) } }
+  }
+  private val main = Handler(Looper.getMainLooper())
+  /** The system opens the window within an animation of accepting the request. */
+  private const val START_TIMEOUT_MS = 3_000L
 
   fun supported(activity: Activity?): Boolean =
       activity != null && Build.VERSION.SDK_INT >= 26 && activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
@@ -516,7 +572,15 @@ internal object PorticoPictureInPicture {
       activity.startActivity(Intent(activity, activity.javaClass).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
       return
     }
-    if (!enter(activity!!, controller)) report(controller, "unavailable")
+    if (!enter(activity!!, controller)) { report(controller, "unavailable"); return }
+    // The system can accept the request and still not open the window (the app was leaving, or the
+    // viewer turned Picture in Picture off for it). A request left waiting would refuse every later one.
+    main.postDelayed({
+      if (held === attempt && !active) {
+        Log.w("PorticoPlayer", "Picture in Picture was accepted but its window did not open")
+        report(PorticoPlaybackController.shared, "unavailable")
+      }
+    }, START_TIMEOUT_MS)
   }
 
   /** One answer for a request that was never started, carrying that request's own
@@ -527,11 +591,11 @@ internal object PorticoPictureInPicture {
 
   /** A view or source retired. Only that view's own attempt is retired, so a
    * replacement view under the same lease keeps its request; a live window keeps
-   * its attempt until it reports its own end. */
-  fun retire(lease: String, view: View, stale: Boolean = false) {
+   * its attempt until it reports its own end, also while a seek or a new plan
+   * leaves no presentation settled. */
+  fun retire(lease: String, view: View) {
     val attempt = held ?: return
-    if (attempt.lease != lease || attempt.view !== view) return
-    if (!stale && active) return
+    if (attempt.lease != lease || attempt.view !== view || active) return
     held = null
   }
 
@@ -542,10 +606,16 @@ internal object PorticoPictureInPicture {
     putString("state", state)
   }
 
-  private fun enter(activity: Activity, controller: PorticoPlaybackController): Boolean = try {
-    Build.VERSION.SDK_INT >= 26 && params(controller, eligible)?.let { activity.enterPictureInPictureMode(it) } == true
-  } catch (_: Exception) {
-    false
+  private fun enter(activity: Activity, controller: PorticoPlaybackController): Boolean {
+    if (Build.VERSION.SDK_INT < 26) return false
+    val entered = try {
+      params(controller, eligible)?.let { activity.enterPictureInPictureMode(it) } == true
+    } catch (error: RuntimeException) {
+      Log.w("PorticoPlayer", "Picture in Picture was refused", error)
+      return false
+    }
+    if (!entered) Log.w("PorticoPlayer", "Picture in Picture was refused by the system")
+    return entered
   }
 
   /** From the activity: the small window opened or closed. [visible] says the app came back to full size rather than being dismissed. */
@@ -567,6 +637,8 @@ internal object PorticoPictureInPicture {
       controller?.attachmentListeners?.toList()?.forEach { it() }
       stage.show(controller?.player)
       stage.update(controller, true)
+      // The system opened it by itself as the viewer left: request 0, for the presentation playing now.
+      if (held == null && controller != null) held = Attempt(controller.lease ?: "", controller.binding, 0, null)
       report(controller, "started")
     } else {
       listening?.subtitleListeners?.remove(refresh)
