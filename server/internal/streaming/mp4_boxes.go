@@ -145,7 +145,7 @@ func mp4SoundTracks(init []byte) map[uint32]bool {
 	return out
 }
 
-// soundClock carries where each sound track ended in the segment before, in the
+// soundClock carries where each track ended in the segment before, in the
 // track's own units, through one converter run. The MP4 segment muxer starts
 // every track of every segment at zero, so where a segment's sound really began
 // is not in the file: but within one run the sound is one unbroken series of
@@ -164,6 +164,12 @@ type soundClock struct {
 // distances are preserved. No packet bytes or sample offsets change. A sound
 // track continues from clock when the segment before, index-1, came from the
 // same run.
+//
+// A picture is anchored by its first sample, the keyframe the segment was cut at:
+// that is the one shown at position. In an open group of pictures the frames
+// stored right after the keyframe are shown before it and belong to the end of
+// the segment before; anchoring the earliest frame instead showed the whole
+// segment late by their length and left a gap at every cut.
 func rebaseFragments(init, media []byte, position float64, index int, clock *soundClock) error {
 	scales, e := mp4Timescales(init)
 	if e != nil {
@@ -190,6 +196,8 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 	}
 	compositions := []composition{}
 	minimum := map[uint32]int64{}
+	// leading is how long before a track's first sample its earliest one is shown.
+	leading := map[uint32]int64{}
 	for _, box := range boxes {
 		if box.kind != "moof" {
 			continue
@@ -299,7 +307,10 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 						return errMP4Box
 					}
 					presentation := decode + offset
-					if old, ok := minimum[id]; !ok || presentation < old {
+					if old, ok := minimum[id]; !ok {
+						minimum[id] = presentation
+					} else if presentation < old {
+						leading[id] += old - presentation
 						minimum[id] = presentation
 					}
 					decode += int64(duration)
@@ -316,6 +327,34 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 	// composition offsets. Normalize the presentation origin to zero using
 	// standard ISO BMFF / CMAF trun version 1 signed composition offsets when
 	// needed, without adding a synthetic edit list that MSE players ignore.
+	sound := map[uint32]bool{}
+	if clock != nil {
+		sound = mp4SoundTracks(init)
+	}
+	bases := map[uint32]uint64{}
+	for track := range first {
+		at := position
+		if clock != nil && sound[track] {
+			at += clock.offset
+		}
+		base := int64(math.Round(at * float64(scales[track])))
+		end, continues := clock.continued(index, track)
+		switch {
+		case sound[track]:
+			if continues {
+				base = int64(end)
+			}
+		case leading[track] > 0 || minimum[track] > 0:
+			// Decoding starts early enough for those frames, but never before zero or inside the
+			// segment before: composition offsets give back what that adds, so no picture moves.
+			base = max(base-leading[track], 0)
+			if over := int64(end) - base; over > 0 {
+				base += over
+				minimum[track] += over
+			}
+		}
+		bases[track] = uint64(base)
+	}
 	trunSigned := map[int]bool{}
 	for _, c := range compositions {
 		value := c.value - minimum[c.track]
@@ -335,21 +374,8 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 		}
 		binary.BigEndian.PutUint32(media[c.at:], uint32(int32(value)))
 	}
-	sound := map[uint32]bool{}
-	if clock != nil {
-		sound = mp4SoundTracks(init)
-	}
-	starts := map[uint32]uint64{}
 	for _, s := range stamps {
-		at := position
-		if clock != nil && sound[s.track] {
-			at += clock.offset
-		}
-		base := uint64(math.Round(at * float64(scales[s.track])))
-		if end, continues := clock.continued(index, s.track); continues && sound[s.track] {
-			base = end
-		}
-		starts[s.track] = base
+		base := bases[s.track]
 		if s.value < first[s.track] {
 			return errMP4Box
 		}
@@ -365,16 +391,14 @@ func rebaseFragments(init, media []byte, position float64, index int, clock *sou
 	}
 	if clock != nil {
 		clock.next, clock.end = index+1, map[uint32]uint64{}
-		for track := range sound {
-			if start, ok := starts[track]; ok {
-				clock.end[track] = start + length[track]
-			}
+		for track, start := range bases {
+			clock.end[track] = start + length[track]
 		}
 	}
 	return nil
 }
 
-// continued is where a sound track ended in the segment before this one, if
+// continued is where a track ended in the segment before this one, if
 // that segment came from the same run.
 func (c *soundClock) continued(index int, track uint32) (uint64, bool) {
 	if c == nil || c.next != index {
