@@ -65,3 +65,30 @@ func TestOriginalSelectionConstraintKeepsOtherHLSRenditions(t *testing.T) {
 		}
 	}
 }
+
+func TestTheChosenAudioIsTheOneARepackagedStreamPlays(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		chosen SourceAudio
+	}{
+		{"another language", SourceAudio{Codec: "aac", Channels: 2, Language: "fra"}},
+		{"a commentary", SourceAudio{Codec: "aac", Channels: 2, Language: "eng", Commentary: true}},
+	} {
+		source := videoSource("mkv", "h264", avcDetail,
+			SourceAudio{Codec: "aac", Channels: 2, Language: "eng", Default: true}, tc.chosen)
+		plan := decide(t, source, chromeProfile(), func(in *DeliveryInput) { in.HasAudioChoice, in.AudioStream = true, source.Audio[1].Index })
+		if plan.VideoAction != "copy" || len(plan.Renditions) != 2 {
+			t.Fatalf("%s: %+v", tc.name, plan)
+		}
+		audio := []string{}
+		for _, line := range strings.Split(string(hlsMasterManifest(&plan)), "\n") {
+			if strings.Contains(line, "TYPE=AUDIO") {
+				audio = append(audio, line)
+			}
+		}
+		if len(audio) != 2 || !strings.Contains(audio[0], `DEFAULT=YES,AUTOSELECT=YES`) || !strings.Contains(audio[0], `URI="audio-1.m3u8"`) ||
+			!strings.Contains(audio[1], `DEFAULT=NO`) || !strings.Contains(audio[1], `URI="audio-0.m3u8"`) {
+			t.Errorf("%s: the chosen track is not the one a player starts with:\n%s", tc.name, strings.Join(audio, "\n"))
+		}
+	}
+}
