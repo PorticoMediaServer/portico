@@ -20,8 +20,8 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('on touch the selection toolbar goes under the words, clear of the system menu and the handles', () => {
   const words = [{x: 100, y: 300, width: 120, height: 20}], phone = {width: 390, height: 844}, bar = {width: 340, height: 110};
-  assert.equal(selectionToolbarAnchor(words, phone, bar, undefined, true).top, 348);
-  assert.equal(selectionToolbarAnchor([{...words[0], y: 760}], phone, bar, undefined, true).top, 760 - 110 - 28, 'no room under them, so over');
+  assert.equal(selectionToolbarAnchor(words, phone, bar, undefined, true).top, 320 + 68, 'the menu may stand under them too');
+  assert.equal(selectionToolbarAnchor([{...words[0], y: 760}], phone, bar, undefined, true).top, 760 - 110 - 68, 'no room under them, so over');
 });
 
 test('the selection toolbar is whole inside what can be seen, wherever the words went', () => {
