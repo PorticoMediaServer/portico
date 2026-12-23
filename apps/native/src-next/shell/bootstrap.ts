@@ -5,6 +5,7 @@ import {AppState, DeviceEventEmitter, Dimensions, Platform, NativeEventEmitter, 
 import type {PlaybackFence} from '../../../../packages/player-core/src';
 import {NativeScreenLifetime} from '../screens/settings-live/lifetime';
 import {sendNativeDeviceReport} from '../screens/settings-live/device-client-report';
+import {bindNativeAnnotationFlush} from './annotation-flush';
 import {bindNativeTogether} from '../screens/settings-live/together-playback';
 import {audiobookPreferences} from '../../../../packages/client-core/src/audiobook-preferences';
 import {postPlaySettings} from '../../../../packages/client-core/src/playback-v1/post-play';
@@ -130,7 +131,7 @@ export function tolerateLibraryDirectory(error: unknown, signal: AbortSignal): u
   if (signal.aborted || status === 401 || status === 403 || nativeShellPermissionDenied(error)) throw error;
   return undefined;
 }
-// CC-03: the server may change this account's role; client-core reconciles it into the
+// The server may change this account's role; client-core reconciles it into the
 // session, so a role change is a rebuild of role-dependent services, not another viewer.
 const sameViewer = (a: LocalSession, b: LocalSession): boolean => a.sessionFamilyId === b.sessionFamilyId && (['serverId', 'accountId', 'profileId', 'authority'] as const).every(key => a.viewer[key] === b.viewer[key]);
 
@@ -278,7 +279,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     // place (same viewer). A switch builds a new shell, so a late reply from before can't gate it.
     const ownTokens = new Set([restored.session.accessToken]);
     cleanups.push(local.subscribeProfileGate(({error, accessToken}) => {if (accessToken && ownTokens.has(accessToken)) queueMicrotask(() => refused(error));}));
-    // PR-1: a management request refused for the main profile's PIN asks for it; the shell keeps running.
+    // A management request refused for the main profile's PIN asks for it; the shell keeps running.
     cleanups.push(local.subscribeManageGate(({accessToken}) => {if (accessToken && ownTokens.has(accessToken)) queueMicrotask(() => {if (alive) nativeManageGate.refused();});}));
     session = restored.session;
     const accountBinding = createNativeShellAccountBinding(selected, session, {
@@ -337,7 +338,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     // The rebuilt server has no viewer fence: when a viewer's access changes it says so, and the shell restarts.
     const viewerFence = 'opened';
     const authority: ShellAuthority = Object.freeze({serverId: session.viewer.serverId, accountId: session.viewer.accountId, profileId: session.viewer.profileId,
-      // H-11: the whole shell is keyed on this authority. Only a new family, profile, PIN, privacy
+      // The whole shell is keyed on this authority. Only a new family, profile, PIN, privacy
       // fence or sign-out may change it; a token renewal sliding the inactivity horizon must not,
       // and neither may a library added or removed. That only moves `viewerFence`, read live by
       // Home-data checks, while this object (and everything keyed on it) stays the same.
@@ -503,9 +504,9 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
             || selectedViewer.session.deviceId !== renewed.deviceId
             || selectedViewer.session.tokenGeneration !== renewed.tokenGeneration
             || selectedViewer.session.authorizationHorizon !== renewed.authorizationHorizon) {end(); return;}
-          // H-11: the same family, viewer, installation and device, with a newer token generation
-          // and a later horizon, persisted as the committed selection: the session renews in place.
-          // Nothing is torn down (no shell remount, no player release): Justin's no-tear-down rule.
+          // The same family, viewer, installation and device, with a newer token generation and a
+          // later horizon, persisted as the committed selection: the session renews in place. Nothing
+          // is torn down (no shell remount, no player release), so a renewal never interrupts playback.
           publish();
         }, () => end());
         return;
@@ -641,9 +642,12 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     });
     cleanups.push(() => app.remove(), runEventFeed(events, undefined, nativeEventFeedEnvironment(AppState, () => !!playback?.getSnapshot().dock.local, playback.subscribe)));
     ready = true;
-    // Justin's approved startup order: render the admitted Home before its
-    // auxiliary badges. Each failed read retries independently in the hub.
+    // The admitted Home is drawn before its auxiliary badges are read, so a slow badge read never
+    // delays the first screen. Each failed read retries independently in the hub.
     freshness.loadAuxiliary();
+    // A TV has no reader, so nothing there can be waiting to be sent.
+    if (!Platform.isTV) cleanups.push(bindNativeAnnotationFlush(context, Object.freeze({getSnapshot: () => freshness.hub.getReachability(),
+      subscribe: (listener: () => void) => freshness.hub.subscribeReachability(listener)})));
     // Preserve only already-admitted canonical settings for later receipt-only
     // playback. A failed optional cache never changes normal admission.
     const rememberPlaybackSettings = () => {

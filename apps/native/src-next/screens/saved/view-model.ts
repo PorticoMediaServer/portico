@@ -35,7 +35,7 @@ export class NativeSavedViewDestination {
     if (options.current()) {
       try {
         this.freshness = viewerQueriesFor(options.api, options.scope).keepCurrent({
-          dependencies: [dependsOn.libraries, dependsOn.personal(), dependsOn.progress(), dependsOn.content(), dependsOn.settings('preferences')],
+          dependencies: [dependsOn.libraries, dependsOn.lists, dependsOn.personal(), dependsOn.progress(), dependsOn.content(), dependsOn.settings('preferences')],
           hasContent: () => this.state.phase === 'ready',
           revalidate: context => this.revalidate(context),
         });

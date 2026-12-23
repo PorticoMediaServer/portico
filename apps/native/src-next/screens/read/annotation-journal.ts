@@ -2,7 +2,7 @@ import type {LocalSession} from '../../../../../packages/client-core/src';
 import type {ReadingAnnotation, ReadingAnnotationContent} from '../../../../../packages/client-core/src/reading-annotations';
 import {NativeQueueStore} from '../../platform/queue-storage';
 
-/** The private, bounded offline annotation journal (P1-READ-OFFLINE-ANNOTATION-SYNC).
+/** The private, bounded offline annotation journal.
  *
  * The server's per-source annotation set stays the only record of truth. This journal holds
  * the edits this device could not deliver and the last server page it saw, so a downloaded
@@ -144,6 +144,12 @@ function record(raw: unknown, identity: NativeAnnotationIdentity): NativeAnnotat
   return Object.freeze({version: ANNOTATION_JOURNAL_VERSION, identity: Object.freeze({...identity}), groups: Object.freeze(groups)});
 }
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+/** Makes room for the source at `keep` by dropping the oldest sources that hold only a cached server
+ * page. A cached page can be read again; a queued edit cannot, so an edit is never dropped here. */
+const roomFor = (groups: readonly NativeAnnotationGroup[], keep: string): NativeAnnotationGroup[] => {
+  let spare = groups.length - MAX_JOURNAL_GROUPS;
+  return groups.filter(group => spare <= 0 || group.operations.length > 0 || groupKey(group.source) === keep || spare-- <= 0);
+};
 const empty = (identity: NativeAnnotationIdentity): NativeAnnotationRecord => Object.freeze({version: ANNOTATION_JOURNAL_VERSION, identity: Object.freeze({...identity}), groups: Object.freeze([])});
 
 /** The ordinary online session's protected record store. */
@@ -240,8 +246,10 @@ export class NativeAnnotationJournal {
       const existing = at < 0 ? undefined : base.groups[at];
       const group: NativeAnnotationGroup = Object.freeze({source: Object.freeze({...source}), operations: existing?.operations ?? Object.freeze([]),
         localRevision: Math.max(existing?.localRevision ?? 0, revision), cache: Object.freeze({revision, entries: Object.freeze(kept)})});
-      const groups = [...base.groups];
-      if (at < 0) groups.push(group); else groups[at] = group;
+      // The source seen last goes last, so the one dropped for room is the one unread for longest.
+      const groups = roomFor([...base.groups.filter((_, index) => index !== at), group], wanted);
+      // Every other source holds an edit still to be sent: this page is simply not kept.
+      if (groups.length > MAX_JOURNAL_GROUPS) return current ?? null;
       const next: NativeAnnotationRecord = Object.freeze({version: ANNOTATION_JOURNAL_VERSION, identity: Object.freeze({...identity}), groups: Object.freeze(groups)});
       // An optional cache must never erase this profile's existing pending edits to fit.
       return bytes(next) > MAX_RECORD_BYTES ? current ?? null : next;
@@ -283,7 +291,7 @@ export class NativeAnnotationJournal {
     let revision = 0;
     await this.store(identity).change(current => {
       const base = current ?? empty(identity);
-      const groups = base.groups.map(group => group);
+      let groups = [...base.groups];
       const at = groups.findIndex(group => groupKey(group.source) === wanted);
       const existing = at < 0 ? undefined : groups[at];
       if (expectLocal !== undefined && (existing?.localRevision ?? 0) !== expectLocal) throw new Error('native_annotation_local_conflict');
@@ -297,6 +305,7 @@ export class NativeAnnotationJournal {
       const group: NativeAnnotationGroup = Object.freeze({...existing, source: Object.freeze({...source}),
         operations: Object.freeze(operations.sort((a, b) => a.observedAt - b.observedAt || a.id.localeCompare(b.id))), localRevision});
       if (at < 0) groups.push(group); else groups[at] = group;
+      groups = roomFor(groups, wanted);
       const total = groups.reduce((sum, value) => sum + value.operations.length, 0);
       if (groups.length > MAX_JOURNAL_GROUPS || total > MAX_JOURNAL_OPERATIONS) throw new Error('native_annotation_journal_full');
       let built: NativeAnnotationRecord = Object.freeze({version: ANNOTATION_JOURNAL_VERSION, identity: Object.freeze({...identity}), groups: Object.freeze(groups)});

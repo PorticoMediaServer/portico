@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {SavedApi} from '../../../packages/client-core/src/saved.ts';
 import {NativeSavedViewDestination} from '../src-next/screens/saved/view-model.ts';
+import {dependsOn} from '../../../packages/client-core/src/freshness-hub.ts';
+import {viewerQueriesFor} from '../src-next/shell/freshness.ts';
 import {legacySavedRequest} from '../../../packages/client-core/test/fixtures/legacy-saved.ts';
 
 const scope = {serverId: 'server-a', viewerId: 'actual-viewer'};
@@ -61,4 +63,18 @@ test('retiring a viewer clears private Saved page/totals and stops late replies'
   assert.ok(pending.every(read => read.signal?.aborted));
   for (const read of pending) read.resolve(read.path.endsWith('/saved/summary') ? summary() : directory());
   await loading; assert.equal(view.getSnapshot(), closed);
+});
+
+test('a list edited on another device refreshes the open Saved page', async () => {
+  let summaries = 0;
+  const api: SavedApi = {request: async <T>(path: string) => {if (path.endsWith('/saved/summary')) {summaries++; return summary() as T;} return directory() as T;}};
+  api.request = legacySavedRequest(api.request.bind(api) as never) as typeof api.request;
+  const view = new NativeSavedViewDestination({api, scope, requestId: async () => 'request-id', current: () => true});
+  try {
+    await view.select({view: 'collections'});
+    const before = summaries;
+    viewerQueriesFor(api as never, scope).moved([dependsOn.lists]);
+    for (let i = 0; i < 100 && summaries === before; i++) await new Promise(done => setTimeout(done, 20));
+    assert.ok(summaries > before);
+  } finally {view.dispose();}
 });

@@ -8,7 +8,7 @@ import {
   type NativeAnnotationUnresolved,
 } from './annotation-journal';
 
-/** The reconnect merge for the private offline annotation journal (P1-READ-OFFLINE-ANNOTATION-SYNC).
+/** The reconnect merge for the private offline annotation journal.
  *
  * Union by annotation id, last edit wins. The server's own `updatedAt` is the only
  * trustworthy clock: a queued edit is applied only while the server entry is still the
@@ -238,7 +238,9 @@ export class NativeAnnotationSync {
     }
     return false;
   }
-  /** Retry every queued source for the current profile. Never reports success for a queued op. */
+  /** Retry every queued source for the current profile. Never reports success for a queued op.
+   * A source with nothing left to send opens no session of its own: one whose edits the server has
+   * already settled is looked at again only when the person has that source open. */
   flush = (live?: NativeAnnotationLivePort): Promise<void> => {
     if (this.disposed || this.life.signal.aborted) return Promise.resolve();
     if (this.running) return this.running;
@@ -251,6 +253,8 @@ export class NativeAnnotationSync {
         const groups = await this.journal.list(journalIdentity);
         for (const group of groups) {
           if (!this.fresh(identity)) break;
+          const open = live?.manifest.sourceId === group.source.sourceId && live.manifest.revision === group.source.sourceRevision;
+          if (!open && !group.operations.some(operation => !operation.unresolved)) continue;
           if (await this.syncGroup(identity, group, live)) break;
         }
         if (!this.fresh(identity)) {this.publish({phase: 'idle', queued: 0, unresolved: 0}); return;}
