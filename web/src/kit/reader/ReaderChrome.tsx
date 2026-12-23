@@ -32,15 +32,15 @@ export type ReaderChromeProps = Readonly<{
   actions: readonly ReaderChromeAction[]; children: ReactNode; panel?: ReactNode;
   panelReflows?: boolean; showPageArrows: boolean;
   presentation?: 'desktop' | 'tablet' | 'phone';
+  /** The colours the book's page is set in. The bars and page surround follow them; a fixed page has none. */
+  readingTheme?: 'light' | 'sepia' | 'dark' | 'black';
   /** Real retained search results supplied by the reader assembly. */
   searchNavigation?: ReactNode;
   /** Optional localized assembly content for fixed pages; prose always keeps the generic footer. */
   fixedPageFooter?: ReactNode;
-  /** Optional drawn strip (page thumbnails) that sits above the footer on fixed pages. */
-  fixedPageStrip?: ReactNode;
   /** A zoomed fixed page's map; drawn over the page whether or not the controls are shown. */
   fixedPageZoom?: ReactNode;
-  /** Optional one-time coach mark (phone-read 14) drawn above the page and chrome. */
+  /** Optional one-time coach mark drawn above the page and chrome. */
   hint?: ReactNode;
   /** The same page tap closes a docked panel without also navigating the book. */
   onPanelDismiss?: (reason: 'outside' | 'escape') => void;
@@ -88,30 +88,29 @@ function useReaderChromeMotion(root: RefObject<HTMLDivElement | null>, shown: bo
 }
 
 export function ReaderChrome({title, subtitle, copy, chapter, pages, remainingInSection, percent, remainingInBook, progression, chapters = [], direction, tapTurnEnabled, pageTurnsEnabled,
-  onBack, onTurn, onSeek, actions, children, panel, panelReflows = false, onPanelDismiss, showPageArrows, presentation, holdOpen = false, textSelectionActive = false, initiallyVisible = true, reducedMotion = false, fixedPage = false, comic = false, fixedPageFooter, fixedPageStrip, fixedPageZoom, searchNavigation, hint, subscribeSurfaceInput, readActivity}: ReaderChromeProps) {
+  onBack, onTurn, onSeek, actions, children, panel, panelReflows = false, onPanelDismiss, showPageArrows, presentation, readingTheme, holdOpen = false, textSelectionActive = false, initiallyVisible = true, reducedMotion = false, fixedPage = false, comic = false, fixedPageFooter, fixedPageZoom, searchNavigation, hint, subscribeSurfaceInput, readActivity}: ReaderChromeProps) {
   const root = useRef<HTMLDivElement>(null), chrome = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(initiallyVisible), [focusWithin, setFocusWithin] = useState(false);
   const [focusRequest, requestFocus] = useState(0), focusedRequest = useRef(0);
-  const hasStrip = Boolean(fixedPageStrip);
   const retainedPanel = useRetained(panel);
   // Contents/Search keep rendering after close so ReaderPanel can play its exit; other panels own their own presence.
   const leavingPanel = isValidElement(retainedPanel) && retainedPanel.type === ReaderPanel ? retainedPanel : undefined;
   const held = holdOpen || textSelectionActive || Boolean(panel) || Boolean(hint) || focusWithin;
   const shown = visible || held;
   const show = useCallback(() => setVisible(true), []);
-  // W09: the docked panel starts at the measured bottom of the top bar. The bar's height changes with the comic and
+  // The docked panel starts at the measured bottom of the top bar. The bar's height changes with the comic and
   // tablet layouts (96 px, wrapped 132 px), so a fixed offset covered the bar and its Contents button.
   useLayoutEffect(() => {
     const element = root.current, bar = element?.querySelector<HTMLElement>('[data-reader-chrome-layer="top"]');
     if (!element || !bar) return;
     // A fixed page (PDF) fits the room between the chrome, so the surface is inset by the measured bars,
-    // not the window: the page strip and footer below, the top bar above. Comics keep their full bleed.
+    // not the window: the footer below, the top bar above. Comics keep their full bleed.
     const layers = (name: string) => [...element.querySelectorAll<HTMLElement>(`[data-reader-chrome-layer="${name}"]`)];
     const fitted = fixedPage && !comic;
     const publish = () => {
       element.style.setProperty('--reader-bar-bottom', `${bar.offsetTop + bar.offsetHeight}px`);
       if (!fitted) return;
-      const clearance = fixedPageClearance(element.clientHeight, layers('top'), [...layers('strip'), ...layers('bottom')]);
+      const clearance = fixedPageClearance(element.clientHeight, layers('top'), layers('bottom'));
       element.style.setProperty('--reader-fit-top', `${clearance.top}px`);
       element.style.setProperty('--reader-fit-bottom', `${clearance.bottom}px`);
     };
@@ -119,9 +118,9 @@ export function ReaderChrome({title, subtitle, copy, chapter, pages, remainingIn
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(publish);
     observer.observe(element);
-    for (const layer of [...layers('top'), ...layers('strip'), ...layers('bottom')]) observer.observe(layer);
+    for (const layer of [...layers('top'), ...layers('bottom')]) observer.observe(layer);
     return () => { observer.disconnect(); element.style.removeProperty('--reader-fit-top'); element.style.removeProperty('--reader-fit-bottom'); };
-  }, [fixedPage, comic, hasStrip]);
+  }, [fixedPage, comic]);
   const showControls = useCallback(() => {setVisible(true); requestFocus(value => value + 1);}, []);
   useLayoutEffect(() => {
     if (!shown || focusedRequest.current === focusRequest) return;
@@ -166,7 +165,7 @@ export function ReaderChrome({title, subtitle, copy, chapter, pages, remainingIn
   const progress = observedProgress(progression);
   useReaderChromeMotion(root, shown, reducedMotion);
   const customFixedFooter = fixedPage && fixedPageFooter != null;
-  return <div ref={root} tabIndex={-1} className={styles.reader} data-reader-root data-fixed={fixedPage || undefined} data-comic={comic || undefined} data-presentation={presentation} data-reduced-motion={reducedMotion || undefined}
+  return <div ref={root} tabIndex={-1} className={styles.reader} data-reader-root data-fixed={fixedPage || undefined} data-comic={comic || undefined} data-reading-theme={fixedPage ? undefined : readingTheme} data-presentation={presentation} data-reduced-motion={reducedMotion || undefined}
     data-chrome={shown ? 'shown' : 'hidden'} data-panel={panelReflows || undefined} dir={direction === 'rtl' ? 'rtl' : 'ltr'}
     onKeyDown={event => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -214,7 +213,6 @@ export function ReaderChrome({title, subtitle, copy, chapter, pages, remainingIn
         <div className={styles.remaining}>{remainingInSection && <b>{remainingInSection}</b>}{(percent || remainingInBook) && <small>{percent && <span>{percent}</span>}{remainingInBook && <span>{remainingInBook}</span>}</small>}</div>
         </>}
       </footer>
-      {fixedPageStrip && <div className={styles.fixedStrip} data-reader-chrome-layer="strip">{fixedPageStrip}</div>}
     </div>
     {searchNavigation && !panel && <div className={styles.searchNavigation} inert={!!hint} aria-hidden={hint ? true : undefined}>{searchNavigation}</div>}
     {!hint && <ReaderPanelOpenContext.Provider value={Boolean(panel)}>{panel ?? leavingPanel}</ReaderPanelOpenContext.Provider>}

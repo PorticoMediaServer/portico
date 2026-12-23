@@ -1,5 +1,5 @@
-/* 69f2d45 desktop-read .rside/.ptabs/.toc/.hlit and tablet-read 7; phone uses kit sheet. */
-.panel { position: absolute; z-index: var(--layer-tv-focus); top: var(--reader-bar-bottom, 72px); right: 0; bottom: 0; width: 452px; display: flex; flex-direction: column; color: var(--color-text); background: rgba(16,33,45,.97); backdrop-filter: blur(30px); box-shadow: -40px 0 80px -30px rgba(0,0,0,.75),-1px 0 0 rgba(237,245,250,.07); }
+/* The docked side panel and its lists. A phone draws the same content in the kit's sheet. */
+.panel { position: absolute; z-index: var(--layer-tv-focus); top: var(--reader-bar-bottom, 72px); right: 0; bottom: 0; width: var(--reader-panel-width, 452px); display: flex; flex-direction: column; color: var(--color-text); background: #0f202c; box-shadow: -40px 0 80px -30px rgba(0,0,0,.75),-1px 0 0 rgba(237,245,250,.07); }
 .tabs { display: flex; gap: 4px; margin: 16px 16px 6px; padding: 4px; border-radius: 12px; background: rgba(237,245,250,.08); }
 .tabs button { flex: 1; min-width: 0; height: 38px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 14px; font-weight: 700; color: var(--color-text-secondary); background: transparent; cursor: pointer; white-space: nowrap; }
 .tabs button:hover { color: var(--color-text); }
@@ -52,7 +52,6 @@ div.annotation:hover { background: transparent; }
 .sheet { background: var(--color-raised-high); }
 .sheetHeader h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sheetBody { display: flex; flex-direction: column; padding: 0; }
-@media (max-width: 1023px) and (min-width: 600px) { .panel { width: 360px; } }
 @media (pointer: coarse) { .tabs button { height: 44px; } .chapter { min-height: 52px; } .more { opacity: 1; } }
-/* phone-read .hlit: a little tighter in the sheet. */
+/* A little tighter in the phone's sheet. */
 @media (max-width: 599px) { .section { padding: 10px 24px 4px; font-size: 12.5px; } .annotation { padding: 10px 14px 10px 22px; } .annotation::before { top: 12px; bottom: 12px; } .annotation q { font-size: 14.5px; line-height: 1.5; } }

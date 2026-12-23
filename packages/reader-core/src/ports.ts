@@ -76,7 +76,10 @@ export type ReaderMetadata = Readonly<{
   direction?: 'ltr' | 'rtl' | 'vertical'; pageCount?: number;
 }>;
 export type ReaderSelection = Readonly<{
-  text: string; location: ReaderLocation; rects: readonly ReaderRect[];
+  text: string; location: ReaderLocation;
+  /** Where the words are now, measured from the mount container's top left corner. Reported again
+   * when the page moves or is laid out again under a selection that is still held. */
+  rects: readonly ReaderRect[];
   /** Real page-relative unit rectangles; viewport rectangles are never persisted as anchors. */
   pageRects?: readonly ReaderRect[];
 }>;
@@ -116,6 +119,8 @@ export interface ReaderView<Preferences extends object> {
   showSearchResult?(location: ReaderLocation | null, signal: AbortSignal): Promise<void>;
   /** The saved highlights to draw, replacing those drawn before; drawn again as pages render. */
   showMarks?(marks: readonly ReaderMark[]): void;
+  /** Let go of the selected text and report that nothing is selected. */
+  clearSelection?(): void;
   setZoom?(zoom: ReaderZoom, signal: AbortSignal): Promise<void>;
   getZoom?(): ReaderZoomState;
   canTurnAtFit?(): boolean;

@@ -198,7 +198,13 @@ export class ReaderController<P extends object> {
     return next;
   }
   private marks: readonly ReaderMark[] = [];
-  /** The saved highlights to draw (10-reading rule 22), kept for a book opened later. */
+  /** The selection has been used (a highlight or note was saved from it), so the page lets go of it. */
+  clearSelection(): void {
+    const session = this.session;
+    if (!session?.view || !this.current(session)) return;
+    session.view.clearSelection?.();
+  }
+  /** The saved highlights to draw, kept for a book opened later. */
   setMarks(marks: readonly ReaderMark[]): void {
     this.marks = Object.freeze(marks.map(mark => Object.freeze({...mark, location: copy(mark.location), ...(mark.rects ? {rects: Object.freeze(mark.rects.map(copy))} : {})})));
     const captured = this.marks;

@@ -7,6 +7,7 @@ import {abortScope} from '../src/abort.ts';
 import {ReaderError, throwIfAborted} from '../src/errors.ts';
 import {watchReaderMotion} from '../src/motion-policy.ts';
 import {createPageTurnAnimation, pageGesture} from '../src/epub/page-motion.ts';
+import {chapterAt, findFragmentNode} from '../src/epub/chapter.ts';
 
 /** Execute the production paginator's real private turn/touch/scroll/cleanup
  * methods. Fixture-only seeding supplies measured DOM geometry and a visible
@@ -38,6 +39,7 @@ function fixture({rtl = false, reduced = false, offset = 100, sections = 1, scre
       this.#scrollBounds=[this.#container.scrollLeft,100,100];this.sections=Array.from({length:globalThis.__fixtureSections},()=>({linear:'yes',unload(){},load:()=>{this.#cancelPageMotion();return globalThis.__sectionLoad?.() ?? null}}));
     }
     __fixtureReflow(){this.#cancelPageMotion();}
+    __fixtureScroll(at){this.#container.scrollTop=at;}
     __fixtureRead(){return {offset:this.#container[this.scrollProp],locked:this.#locked,view:this.#view?.element};}
     prev(distance, signal) {`);
   const context: any = {Event, EventTarget, CustomEvent, DOMException, AbortController, HTMLElement: Node, document, console,
@@ -45,10 +47,10 @@ function fixture({rtl = false, reduced = false, offset = 100, sections = 1, scre
     ResizeObserver: class {observe() {}disconnect() {}}, matchMedia: () => ({addEventListener() {}, removeEventListener() {}}),
     customElements: {define(_name: string, value: any) {Constructor = value;}},
     requestAnimationFrame(callback: (now: number) => void) {const id = ++next;frames.set(id, callback);return id;}, cancelAnimationFrame(id: number) {frames.delete(id);},
-    setTimeout, clearTimeout, createPageTurnAnimation, pageGesture,
+    setTimeout, clearTimeout, queueMicrotask, createPageTurnAnimation, pageGesture,
     unprefixEpubCss: (s: string) => s, lastLinearIndex: () => 0, __fixtureRange: visibleRange, __fixtureOffset: offset, __fixtureSections: sections, __fixtureDocument: {...document, body: {}, hasFocus: () => false},
     visualViewport: {scale: 1}};
-  runInNewContext(source, context);
+  runInNewContext(source + '\nglobalThis.__getVisibleRange=getVisibleRange;globalThis.__pagesHolding=pagesHolding;', context);
   const view = new Node();view.width = (screens + 2) * 100; // an empty page at either end
   const paginator = new Constructor();paginator.setAttribute('portico-motion', '');if (reduced) paginator.setAttribute('reduced-motion', '');paginator.__fixtureSeed(view, rtl);
   let turns = 0;paginator.addEventListener('portico-turn', () => {turns++;});
@@ -148,7 +150,7 @@ test('original adapter caller abort retires only its turn; saved RAF and old cle
   f.paginator.open = () => {};f.paginator.render = () => {};f.paginator.setStyles = () => {};
   f.paginator.goTo = async () => {};
   let locations = 0;
-  Object.assign(f.context, {abortScope, ReaderError, throwIfAborted, watchReaderMotion,
+  Object.assign(f.context, {chapterAt, findFragmentNode, abortScope, ReaderError, throwIfAborted, watchReaderMotion,
     URL: {createObjectURL: () => 'blob:fixture', revokeObjectURL() {}},
     epubDisplay: () => ({background: '', top: 0, bottom: 0, flow: 'paginated', gap: 0, columns: 1, maxInlineSize: 100, css: ''}),
     joinIndir: () => 'epubcfi(/fixture)', fromRange: () => '/fixture'});
@@ -198,4 +200,106 @@ test('the last of 300 screens is the end of the book, although its place is shor
   assert.ok(last.fraction < 0.999, `${last.fraction}`);assert.equal(last.atEnd, true);
   assert.equal((await turn(1, 298 * 100)).atEnd, false);
   assert.equal((await turn(2, 299 * 100)).atEnd, false);
+});
+
+/** Two paragraphs of ten characters each, ten pixels a character, on pages 100 px wide with no gap between them. */
+function lines(f: ReturnType<typeof fixture>) {
+  const text = (name: string, left: number) => ({name, left, nodeType: 3, nodeValue: 'abcdefghij'});
+  const nodes = [text('previous', 0), text('page', 100), text('next', 200)];
+  const createRange = (): any => {
+    const range: any = {setStart(node: any, offset: number) {range.start = [node, offset];}, setEnd(node: any, offset: number) {range.end = [node, offset];},
+      selectNodeContents(node: any) {range.setStart(node, 0);range.setEnd(node, 10);},
+      getBoundingClientRect() {return {left: range.start[0].left + range.start[1] * 10, right: range.end[0].left + range.end[1] * 10, top: 0, bottom: 10};},
+      getClientRects() {return [range.getBoundingClientRect()];}};
+    return range;
+  };
+  f.context.DOMRect ??= class {left: number;right: number;constructor(x: number, _y: number, width: number) {this.left = x;this.right = x + width;}};
+  const doc = {body: {}, createRange, createTreeWalker: (_root: unknown, _show: unknown, {acceptNode}: any) => {
+    let at = 0;return {nextNode() {while (at < nodes.length) {const node = nodes[at++];if (acceptNode(node) === 1) return node;}return null;}};
+  }};
+  return (start: number) => f.context.__getVisibleRange(doc, start, start + 100, (rect: any) => rect);
+}
+
+test('with no gap between pages the place kept is on the page in view, not the end of the page before', () => {
+  const f = fixture(), visible = lines(f);
+  for (const start of [100, 99.6, 100.4]) {
+    const range = visible(start);
+    assert.equal(range.start[0].name, 'page', `${start}`);assert.equal(range.start[1], 0);
+    assert.equal(range.end[0].name, 'page', `${start}`);
+  }
+  f.paginator.destroy();
+});
+
+test('text a sliver wider than its last page does not add an empty page to the chapter', () => {
+  const f = fixture(), pages = f.context.__pagesHolding;
+  assert.equal(pages(2148.015625, 716), 3);assert.equal(pages(2148, 716), 3);
+  assert.equal(pages(2160, 716), 4);assert.equal(pages(40, 716), 1);assert.equal(pages(0, 716), 0);
+  f.paginator.destroy();
+});
+
+test('a turn commanded while a finger holds the page lands on a whole page, and the release that follows moves nothing', async () => {
+  const f = fixture();f.touch('touchstart', 50, 0);f.touch('touchmove', 5, 50);assert.match(f.view.style.transform, /-45px/);
+  const turning = f.paginator.next();
+  f.touch('touchend', 5, 60);
+  for (let at = 0; at <= 800; at += 16) await f.step(at);
+  await turning;await f.step(900);
+  assert.equal(f.paginator.__fixtureRead().offset, 200);assert.equal(f.view.style.transform, '');
+  assert.equal(f.paginator.__fixtureRead().locked, false);assert.equal(f.frames.size, 0);f.paginator.destroy();
+});
+
+test('a view left between two pages is brought to a whole one when the gesture ends', async () => {
+  const f = fixture({offset: 130});f.touch('touchstart', 50, 0);f.touch('touchmove', 30, 200);f.touch('touchend', 30, 400);
+  for (let at = 0; at <= 3200; at += 16) await f.step(at);
+  assert.equal(f.paginator.__fixtureRead().offset % 100, 0, `${f.paginator.__fixtureRead().offset}`);assert.equal(f.view.style.transform ?? '', '');
+  assert.equal(f.paginator.__fixtureRead().locked, false);f.paginator.destroy();
+});
+
+/** A chapter 400 px tall in a 100 px window, in scrolling mode, with a chapter after it. */
+function scrolling(scrollTop: number) {
+  const f = fixture({sections: 2});f.paginator.setAttribute('flow', 'scrolled');f.view.height = 400;
+  const loads: number[] = [];f.context.__sectionLoad = () => {loads.push(1);return null;};
+  const settle = async () => {for (let pending = 0; pending < 20; pending++) await Promise.resolve();};
+  f.paginator.__fixtureScroll(scrollTop);
+  const wheel = (deltaY: number, at: number) => {const event = new Event('wheel');Object.defineProperty(event, 'timeStamp', {value: at});Object.assign(event, {deltaY, deltaX: 0, deltaMode: 0, ctrlKey: false});f.paginator.dispatchEvent(event);};
+  const drag = (from: number, to: number) => {for (const [kind, y] of [['touchstart', from], ['touchend', to]] as const) {
+    const event = new Event(kind, {cancelable: true}), touch = {identifier: 1, screenX: 20, screenY: y, clientX: 20, clientY: y};
+    Object.assign(event, {changedTouches: [touch], touches: kind === 'touchend' ? [] : [touch]});f.paginator.dispatchEvent(event);
+  }};
+  return {...f, loads, settle, wheel, drag, get turns() {return f.turns;}};
+}
+
+test('scrolling on from the end of a chapter opens the next one, by wheel or by finger', async () => {
+  const wheeled = scrolling(300);wheeled.wheel(40, 1000);await wheeled.settle();assert.equal(wheeled.loads.length, 0, 'a nudge is not yet a pull');
+  wheeled.wheel(40, 1050);await wheeled.settle();assert.equal(wheeled.loads.length, 1);wheeled.paginator.destroy();
+  const dragged = scrolling(300);dragged.drag(90, 10);await dragged.settle();assert.equal(dragged.loads.length, 1);assert.equal(dragged.turns, 1);dragged.paginator.destroy();
+});
+
+test('a movement that only arrives at the end of a chapter rests there', async () => {
+  const f = scrolling(200);f.wheel(80, 1000);f.paginator.__fixtureScroll(300);f.wheel(80, 1050);f.wheel(80, 1100);await f.settle();
+  assert.equal(f.loads.length, 0, 'momentum carried it here');
+  f.wheel(80, 1500);await f.settle();assert.equal(f.loads.length, 1, 'a new movement goes on');f.paginator.destroy();
+});
+
+test('neither the first chapter\'s start nor a short pull leaves the chapter', async () => {
+  const f = scrolling(0);f.wheel(-200, 1000);f.drag(10, 90);await f.settle();assert.equal(f.loads.length, 0);f.paginator.destroy();
+  const g = scrolling(300);g.drag(90, 60);await g.settle();assert.equal(g.loads.length, 0);g.paginator.destroy();
+});
+
+test('a contents entry without a fragment never stops the place from being recorded, and opens at the start of its section', async () => {
+  const f = fixture();
+  const source = stripTypeScriptTypes(readFileSync(new URL('../src/epub/adapter.ts', import.meta.url), 'utf8')).replace(/^import .*?;\s*$/gm, '').replace(/^export /gm, '');
+  const create = f.document.createElement, went: any[] = [], places: any[] = [];
+  f.document.createElement = (name: string) => name === 'foliate-paginator' ? f.paginator : create();
+  f.paginator.open = () => {};f.paginator.render = () => {};f.paginator.setStyles = () => {};f.paginator.goTo = async (target: any) => {went.push(target);};
+  Object.assign(f.context, {chapterAt, findFragmentNode, abortScope, ReaderError, throwIfAborted, watchReaderMotion, URL: {createObjectURL: () => 'blob:fixture', revokeObjectURL() {}},
+    epubDisplay: () => ({background: '', top: 0, bottom: 0, flow: 'paginated', gap: 0, columns: 1, maxInlineSize: 100, css: ''}), joinIndir: () => 'epubcfi(/6/2!/4)', fromRange: () => '/4'});
+  runInNewContext(source + '\nglobalThis.__mountEpub=mountEpub;', f.context);
+  const life = new AbortController(), cfi = 'epubcfi(/6/2)';
+  const book = {sections: [{id: 'one', cfi, size: 1}], metadata: {}, resolveCFI: () => ({index: 0, anchor: () => {throw new TypeError('no path in the document');}})};
+  const view = await f.context.__mountEpub(book, {container: create(), preferences: {layout: 'pages'}, viewport: {width: 100, height: 100}, signal: life.signal, onLocation(value: any) {places.push(value);}, onSelection() {}},
+    {fonts: {literata: {}, manrope: {}}}, new Map([[0, [{label: 'Chapter 1', cfi}]]]), life.signal, () => {});
+  const turning = view.navigate({kind: 'next'}, life.signal);await f.step(0);await f.step(320);await turning;
+  assert.equal(places.length, 1);assert.equal(places[0].cfi, 'epubcfi(/6/2!/4)');
+  await view.navigate({kind: 'location', location: {format: 'epub', cfi, progression: 0, chapter: 'Chapter 1'}}, life.signal);
+  assert.deepEqual({...went.at(-1)}, {index: 0, anchor: 0});view.dispose();
 });

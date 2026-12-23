@@ -1,0 +1,34 @@
+/* As wide as its buttons wherever it stands: a fixed box placed by its left edge otherwise shrinks to the room on its
+   right. The words it acts on stay selected; its own labels are controls, never selectable text with a system menu. */
+.selection { position:fixed; z-index:var(--layer-dialog); bottom:84px; left:50%; transform:translateX(-50%); display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; width:max-content; max-width:calc(100vw - 24px); user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; padding:10px; border-radius:12px; background:var(--color-panel); border:1px solid var(--color-line); color:var(--color-text); }
+.selection > button[data-colour] { width:26px; height:26px; border:2px solid transparent; border-radius:50%; cursor:pointer; }
+.selection > button[aria-pressed='true'] { border-color:var(--color-text); }
+.selection > button[data-colour='yellow'] { background:var(--color-amber); }
+.selection > button[data-colour='green'] { background:var(--color-healthy); }
+.selection > button[data-colour='blue'] { background:var(--color-accent); }
+.selection > button[data-colour='pink'] { background:var(--color-danger); }
+/* A finger needs a taller target than the drawn colour dot; the ring stays the dot's own size. */
+@media (pointer: coarse) { .selection > button[data-colour] { width:32px; height:32px; margin:6px 2px; } }
+/* Two rows on a phone, not three: the words it covers are the ones being read. */
+@media (max-width: 599px) { .selection > button:not([data-colour]) { padding-inline:12px; font-size:14px; } .selection > button[data-colour] { margin-inline:0; } }
+
+/* The note being written: the words it belongs to, then the note. Centred in what an on-screen keyboard leaves visible,
+   with the words and note scrolling between a title and buttons that always show. */
+.noteDialog.noteDialog[data-size] { top:calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2); max-height:calc(var(--visible-height, 100dvh) - 32px); display:flex; flex-direction:column; overflow:hidden; }
+.noteDialog[data-size] > :not(:has(textarea)) { flex:none; }
+.noteDialog[data-size] > :has(textarea) { flex:0 1 auto; min-height:0; overflow-y:auto; margin-inline:-6px; padding:0 6px 6px; }
+.noteQuote { margin:4px 0 16px; padding:2px 0 2px 14px; max-height:7.5em; overflow-y:auto; border-left:3px solid var(--color-amber); font-family:Literata, serif; font-size:15.5px; line-height:1.5; color:var(--color-text); overflow-wrap:anywhere; }
+.noteQuote[data-colour='green'] { border-color:var(--color-healthy); }
+.noteQuote[data-colour='blue'] { border-color:var(--color-accent-strong); }
+.noteQuote[data-colour='pink'] { border-color:var(--color-danger); }
+.noteField { display:block; }
+.noteField > span { display:block; margin-bottom:8px; font-size:13px; font-weight:700; color:var(--color-text-secondary); }
+/* 16px or more: iOS zooms the page into any smaller field and does not zoom back out. */
+.noteField textarea { display:block; box-sizing:border-box; width:100%; min-height:96px; padding:12px 14px; border:0; border-radius:12px; resize:vertical; background:color-mix(in srgb, var(--color-ink) 70%, transparent); box-shadow:inset 0 0 0 1px var(--color-line-strong); color:var(--color-text); font-family:var(--font); font-size:16px; font-weight:500; line-height:1.5; }
+.noteField textarea:focus-visible { outline:0; box-shadow:inset 0 0 0 1px var(--color-line-strong), 0 0 0 3px var(--color-focus); }
+.noteError { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:14px; color:var(--color-danger); font-size:14px; }
+
+/* The marks lists draw the kit's rows; this only spaces the list. */
+.list { display: flex; flex-direction: column; padding: 0 0 16px; }
+.list > button { align-self: flex-start; margin: 8px 14px 0; }
+

@@ -1,6 +1,6 @@
 import {motion, reducedMotion, springs, springPosition} from '../../../design/src/index.ts';
 
-/** motion.html5.1: quarter-width or a physical flick; RTL mirrors the intent. */
+/** A quarter of the width, or a physical flick, turns the page; RTL mirrors the intent. */
 export function pageGesture(width: number, displacement: number, velocity: number, rtl = false): -1 | 0 | 1 {
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(displacement) || !Number.isFinite(velocity)) return 0;
   const distance = displacement * (rtl ? -1 : 1), speed = velocity * (rtl ? -1 : 1);
@@ -9,13 +9,25 @@ export function pageGesture(width: number, displacement: number, velocity: numbe
   return direction < 0 ? 1 : -1;
 }
 
+/** The finger's speed relative to the distance left to travel, as the settle spring takes it. A finger let go at the
+ * target, or a pixel from it, leaves almost nothing to divide by: unbounded, that launches the spring screens past
+ * the page and keeps it ringing for seconds. */
+function launchSpeed(distance: number, velocity: number): number {
+  return Math.abs(distance) < 1 || !Number.isFinite(velocity) ? 0 : Math.max(-10, Math.min(60, velocity / distance));
+}
+/** How long the settle spring takes to rest, in ms; a distance too short to see takes one frame. */
+function settleTime(distance: number, launch: number): number {
+  if (Math.abs(distance) < 1) return 1;
+  let last = 0;
+  for (let ms = 0; ms < 3000; ms++) if (Math.abs(springPosition(springs.settle, ms / 1000, launch) - 1) >= .002) last = ms;
+  return last + 1;
+}
+
 /** The settle spring sampled for WAAPI: linear keyframe positions from `from` to `to`, launched at the
  * finger's `velocity` (px/s), ending exactly at `to`, with a 0.002 rest threshold. */
 export function settleFrames(from: number, to: number, velocity = 0): Readonly<{values: readonly number[]; duration: number}> {
-  const distance = to - from, normalized = distance && Number.isFinite(velocity) ? velocity / distance : 0;
-  let last = 0;
-  for (let ms = 0; ms < 3000; ms++) if (Math.abs(springPosition(springs.settle, ms / 1000, normalized) - 1) >= .002) last = ms;
-  const duration = last + 1, steps = Math.max(2, Math.ceil(duration / 16));
+  const distance = to - from, normalized = launchSpeed(distance, velocity);
+  const duration = settleTime(distance, normalized), steps = Math.max(2, Math.ceil(duration / 16));
   return {values: Array.from({length: steps + 1}, (_, i) => i === steps ? to : from + distance * springPosition(springs.settle, duration * i / steps / 1000, normalized)), duration};
 }
 
@@ -56,14 +68,13 @@ export function createPageTurnAnimation(input: Readonly<{from: number; to: numbe
     if (!owns()) return false;
     ports.commit(offset);committed = true;return owns();
   };
-  let duration = motion.slow;
-  if (input.spring) {
-    const distance = to - from, normalized = distance ? velocity / distance : 0;
-    let last = 0;
-    for (let ms = 0; ms < 3000; ms++) if (Math.abs(springPosition(springs.settle, ms / 1000, normalized) - 1) >= .002) last = ms;
-    duration = last + 1;
-  }
+  const launch = launchSpeed(to - from, velocity), duration = input.spring ? settleTime(to - from, launch) : motion.slow;
+  /** A frame that fails ends the turn as refused. Left unsettled, the turn would hold the reader's lock with the
+   * page wherever that frame had put it. */
   function step(now: number) {
+    try {advance(now);} catch {settle(false);}
+  }
+  function advance(now: number) {
     frame = undefined;
     if (!owns()) {settle(false);return;}
     start ??= now;
@@ -82,9 +93,12 @@ export function createPageTurnAnimation(input: Readonly<{from: number; to: numbe
       }
       if (progress >= 1) {settle(true);return;}
     } else {
-      const elapsed = Math.max(0, now - start), progress = Math.min(1, elapsed / duration);
-      const position = input.spring ? springPosition(springs.settle, elapsed / 1000, to === from ? 0 : velocity / (to - from)) : pageOut(progress);
-      if (!apply({translation: from + (to - from) * position, opacity: 1})) {settle(false);return;}
+      const elapsed = Math.max(0, now - start), time = Math.min(1, elapsed / duration);
+      // The page stays between the finger and its target, and the turn is over once it arrives: past the target
+      // the spring would only show the page after next.
+      const position = Math.max(0, input.spring ? springPosition(springs.settle, elapsed / 1000, launch) : pageOut(time));
+      const progress = position >= 1 ? 1 : time;
+      if (!apply({translation: from + (to - from) * Math.min(1, position), opacity: 1})) {settle(false);return;}
       if (progress >= 1) {
         if (!commit() || !apply({translation: 0, opacity: 1})) {settle(false);return;}
         settle(true);return;

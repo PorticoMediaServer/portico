@@ -1,3 +1,10 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Portico</title><style>html,body,#root{margin:0;height:100%;background:#0c151d;color:#d4dde4;}html[data-reading-theme='black'],html[data-reading-theme='black'] body,html[data-reading-theme='black'] #root{background:#000000;color:#c9cfd3;}html[data-reading-theme='sepia'],html[data-reading-theme='sepia'] body,html[data-reading-theme='sepia'] #root{background:#f1e6d1;color:#443629;}html[data-reading-theme='light'],html[data-reading-theme='light'] body,html[data-reading-theme='light'] #root{background:#fbf9f5;color:#1d252c;}</style></head>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>Portico</title><style>
+/* iOS zooms the page into any focused field whose text is under 16px and leaves it zoomed. No field here is smaller, and
+   the page itself never scales: fixed pages are zoomed by the reader's own gestures. */
+input,textarea,select{font-size:max(16px,1em)!important;}
+/* The controls are not text: a long press on one never raises the system's selection or link menu. The book's own words
+   are in their own document and stay selectable. */
+button,[role='toolbar'],[role='tablist']{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+html,body,#root{margin:0;height:100%;background:#0c151d;color:#d4dde4;}html[data-reading-theme='black'],html[data-reading-theme='black'] body,html[data-reading-theme='black'] #root{background:#000000;color:#c9cfd3;}html[data-reading-theme='sepia'],html[data-reading-theme='sepia'] body,html[data-reading-theme='sepia'] #root{background:#f1e6d1;color:#443629;}html[data-reading-theme='light'],html[data-reading-theme='light'] body,html[data-reading-theme='light'] #root{background:#fbf9f5;color:#1d252c;}</style></head>
 <body><div id="root"></div><script type="module" src="../src/screens/read/native/entry.tsx"></script></body></html>

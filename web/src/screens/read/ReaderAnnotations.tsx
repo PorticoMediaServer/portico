@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {defaultI18n} from '@i18n';
 import {randomId} from '@core/random-id.ts';
 import {ReadingAnnotationService, type ReadingAnnotationState} from '@core/reading-annotation-service.ts';
@@ -10,7 +10,7 @@ import {Button} from '../../kit/controls';
 import {Dialog} from '../../kit/overlays/Dialog';
 import {Menu, MenuItem} from '../../kit/overlays';
 import {ReaderAnnotations, ReaderBookmarks, ReaderPanelEmpty, ReaderPanelSection} from '../../kit/reader/ReaderPanel';
-import styles from './annotations.module.css';
+import styles from '../../kit/reader/annotations.module.css';
 const t = defaultI18n.t;
 const blank: ReadingAnnotationState = Object.freeze({entries: [], nextCursor: '', loading: false, saving: false});
 const noSubscribe = () => () => {}, noSnapshot = () => blank;
@@ -128,7 +128,7 @@ export function useAnnotationLease(owner: object | undefined) {
   return lease&&lease.owner===owner&&!lease.retired?lease:undefined;
 }
 const live = (lease: AnnotationLease | undefined) => !!lease&&!lease.retired&&!lease.life.signal.aborted;
-type NoteOpening = Readonly<{id:string; owner:ReadingAnnotationService; life:AbortController; content:ReadingAnnotationContent}>;
+type NoteOpening = Readonly<{id:string; /** A note on words just selected, not a change to a saved one. */ added?:boolean; owner:ReadingAnnotationService; life:AbortController; content:ReadingAnnotationContent}>;
 function useNoteOpening() {
   const [opening,setOpening]=useState<NoteOpening>();
   const current=useRef<NoteOpening | undefined>(undefined);
@@ -143,9 +143,22 @@ export async function changeAnnotation(service: ReadingAnnotationService, ...wri
   return saved;
 }
 const holds = (service: ReadingAnnotationService, id: string) => service.getSnapshot().entries.find(entry => entry.id === id);
-function AnnotationNoteEditor({opening,service,state,signal,onClose}: {opening:NoteOpening;service:ReadingAnnotationService;state:ReadingAnnotationState;signal:AbortSignal;onClose:()=>void}) {
+/** An on-screen keyboard covers the lower part of the window without resizing it (iPad), so a centred dialog is
+ * centred in, and no taller than, the part still visible. The phone's sheet already follows the keyboard. */
+function useVisibleDialog(field: HTMLElement | null) {
+  useLayoutEffect(()=>{
+    const dialog=field?.closest<HTMLElement>('[role="dialog"]'),visual=dialog?window.visualViewport:null;
+    if(!visual||!dialog)return;
+    const place=()=>{dialog.style.setProperty('--visible-top',`${visual.offsetTop}px`);dialog.style.setProperty('--visible-height',`${visual.height}px`);};
+    place();visual.addEventListener('resize',place);visual.addEventListener('scroll',place);
+    return ()=>{visual.removeEventListener('resize',place);visual.removeEventListener('scroll',place);};
+  },[field]);
+}
+function AnnotationNoteEditor({opening,service,state,signal,onClose,onSaved}: {opening:NoteOpening;service:ReadingAnnotationService;state:ReadingAnnotationState;signal:AbortSignal;onClose:()=>void;onSaved?:()=>void}) {
   const lease=useAnnotationLease(opening);
-  const [note,setNote]=useState(opening.content.note);
+  const [note,setNote]=useState(opening.content.note),field=useRef<HTMLTextAreaElement>(null),[mounted,setMounted]=useState<HTMLTextAreaElement|null>(null);
+  const attach=useCallback((element:HTMLTextAreaElement|null)=>{field.current=element;setMounted(element);},[]);
+  useVisibleDialog(mounted);
   const open=()=>live(lease)&&!opening.life.signal.aborted&&!signal.aborted;
   const close=()=>{if(!live(lease))return;retire(lease);onClose();};
   const save=()=>{
@@ -155,19 +168,25 @@ function AnnotationNoteEditor({opening,service,state,signal,onClose}: {opening:N
     const {id,kind,location,text,colour,rects}=holds(service,opening.content.id)??opening.content;
     // What was typed stays here until it is saved, so a save that failed can simply be pressed again.
     void service.write({id,kind,location,text,colour,...(rects?{rects}:{}),note},{revision,signal:AbortSignal.any([signal,opening.life.signal,lease.life.signal]),isCurrent:open})
-      .then(saved=>{if(saved)close();});
+      .then(saved=>{if(saved){close();onSaved?.();}});
   };
-  return <Dialog footerDismisses open={open()} onOpenChange={next=>{if(!next)close();}} title={t('next.reader.annotationEdit')} size="sm"
-    footer={<><Button onClick={close}>{t('action.cancel')}</Button><Button disabled={state.loading||state.saving||state.revision===undefined} onClick={save}>{t('next.reader.annotationSave')}</Button></>}>
-    <blockquote>{opening.content.text}</blockquote><label>{t('next.reader.note')}<textarea value={note} maxLength={4096} disabled={state.saving} onChange={event=>setNote(event.currentTarget.value)}/></label>
-    {!!state.error&&<><p role="alert">{t('next.reader.annotationFailed')}</p><Button disabled={state.loading||state.saving} onClick={()=>{if(open())void service.load();}}>{t('next.reader.annotationReload')}</Button></>}
+  return <Dialog footerDismisses open={open()} onOpenChange={next=>{if(!next)close();}} title={t(opening.added?'next.reader.addNote':'next.reader.annotationEdit')} size="sm" initialFocusRef={field} className={styles.noteDialog}
+    footer={<><Button onClick={close}>{t('action.cancel')}</Button><Button variant="primary" disabled={state.loading||state.saving||state.revision===undefined} onClick={save}>{t('next.reader.annotationSave')}</Button></>}>
+    <blockquote className={styles.noteQuote} data-colour={opening.content.colour||'yellow'}>{opening.content.text}</blockquote>
+    <label className={styles.noteField}><span>{t('next.reader.note')}</span><textarea ref={attach} rows={4} value={note} maxLength={4096} disabled={state.saving} onChange={event=>setNote(event.currentTarget.value)}/></label>
+    {!!state.error&&<div className={styles.noteError}><p role="alert">{t('next.reader.annotationFailed')}</p><Button disabled={state.loading||state.saving} onClick={()=>{if(open())void service.load();}}>{t('next.reader.annotationReload')}</Button></div>}
   </Dialog>;
 }
+/** Where the selection's toolbar goes: centred on the words, above them where it fits and otherwise below, and always
+ * whole inside what can be seen. `viewport` may start away from the origin (a pinched or keyboard-panned window, or
+ * the room under the reader's bar). `below` puts it under the words first, clear of the selection handles: a touch
+ * system draws its own menu above them. */
 export function selectionToolbarAnchor(
   rects: readonly Readonly<{x: number; y: number; width: number; height: number}>[],
-  viewport: Readonly<{width: number; height: number}>,
+  viewport: Readonly<{width: number; height: number; x?: number; y?: number}>,
   toolbar: Readonly<{width: number; height: number}> = {width: 280, height: 52},
   surfaceOffset: Readonly<{x: number; y: number}> = {x: 0, y: 0},
+  below = false,
 ): Readonly<{left: number; top: number}> | undefined {
   const valid = rects.filter(r => Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.width) && Number.isFinite(r.height) && (r.width > 0 || r.height > 0));
   if (!valid.length || !(viewport.width > 0) || !(viewport.height > 0)) return undefined;
@@ -178,16 +197,19 @@ export function selectionToolbarAnchor(
     minY = Math.min(minY, r.y + surfaceOffset.y);
     maxY = Math.max(maxY, r.y + r.height + surfaceOffset.y);
   }
-  const margin = 12, gap = 10;
+  const margin = 12, gap = below ? 28 : 10, x = viewport.x ?? 0, y = viewport.y ?? 0;
   const halfW = Math.min(toolbar.width, Math.max(0, viewport.width - 2 * margin)) / 2;
-  const left = Math.max(margin + halfW, Math.min(viewport.width - margin - halfW, (minX + maxX) / 2));
-  const above = minY - toolbar.height - gap;
-  const below = maxY + gap;
-  const maxTop = Math.max(margin, viewport.height - toolbar.height - margin);
-  const top = above >= margin ? Math.min(above, maxTop) : Math.max(margin, Math.min(below, maxTop));
+  const left = Math.max(x + margin + halfW, Math.min(x + viewport.width - margin - halfW, (minX + maxX) / 2));
+  const minTop = y + margin, maxTop = Math.max(minTop, y + viewport.height - toolbar.height - margin);
+  const over = minY - toolbar.height - gap, under = maxY + gap;
+  const choice = below ? under <= maxTop || over < minTop ? under : over : over >= minTop ? over : under;
+  const top = Math.max(minTop, Math.min(choice, maxTop));
   return Object.freeze({left: Math.round(left), top: Math.round(top)});
 }
 
+const sameSelection = (left: ReaderSelection | null, right: ReaderSelection): boolean => left === right || !!left && left.text === right.text
+  && (left.location.format === 'epub' ? right.location.format === 'epub' && left.location.cfi === right.location.cfi
+    : right.location.format !== 'epub' && left.location.page === right.location.page && JSON.stringify(left.pageRects) === JSON.stringify(right.pageRects));
 export function ReaderAnnotationActions({service, snapshot, controller, onSearch, reportError}: {
   service?: ReadingAnnotationService; snapshot: ReaderSnapshot<ReadingPreferences>; controller: ReadingController; onSearch?: (text: string) => void; reportError: (error: unknown) => void;
 }) {
@@ -198,34 +220,48 @@ export function ReaderAnnotationActions({service, snapshot, controller, onSearch
   const [anchor,setAnchor]=useState<Readonly<{left:number;top:number}>>();
   const state=useSyncExternalStore(service?.subscribe??noSubscribe,service?.getSnapshot??noSnapshot,noSnapshot);
   const selection=snapshot.selection;
+  const noting=!!opening;
+  // The words, the window or the toolbar itself can change size while it is up (turning the device, a keyboard, a
+  // docked panel), so it is placed again on each, from where the page says the words are now.
   useLayoutEffect(()=>{
-    if(!selection||!selection.rects.length){setAnchor(undefined);return;}
-    const el=toolbarRef.current;
-    const surface=el?.ownerDocument?.querySelector<HTMLElement>('[data-reader-surface]')?.getBoundingClientRect();
-    const box=el?.getBoundingClientRect();
-    const vw=typeof window!=='undefined'?window.innerWidth:0,vh=typeof window!=='undefined'?window.innerHeight:0;
-    setAnchor(selectionToolbarAnchor(selection.rects,{width:vw,height:vh},
-      box&&box.width>0&&box.height>0?{width:box.width,height:box.height}:undefined,
-      surface?{x:surface.left,y:surface.top}:undefined));
-  },[selection]);
+    const el=toolbarRef.current,view=el?.ownerDocument?.defaultView;
+    if(!el||!view||!selection?.rects.length){setAnchor(undefined);return;}
+    const root=el.ownerDocument.querySelector<HTMLElement>('[data-reader-root]'),surface=root?.querySelector<HTMLElement>('[data-reader-surface] > *');
+    const visual=view.visualViewport,touch=view.matchMedia?.('(pointer: coarse)').matches===true;
+    const place=()=>{
+      const box=el.getBoundingClientRect(),origin=surface?.getBoundingClientRect();
+      const y=Math.max(visual?.offsetTop??0,root?parseFloat(root.style.getPropertyValue('--reader-bar-bottom'))||0:0);
+      const bottom=(visual?.offsetTop??0)+(visual?.height??view.innerHeight);
+      const next=selectionToolbarAnchor(selection.rects,{x:visual?.offsetLeft??0,y,width:visual?.width??view.innerWidth,height:Math.max(1,bottom-y)},
+        box.width>0&&box.height>0?{width:box.width,height:box.height}:undefined,origin?{x:origin.left,y:origin.top}:undefined,touch);
+      setAnchor(previous=>previous&&next&&previous.left===next.left&&previous.top===next.top?previous:next);
+    };
+    place();
+    const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(place);
+    observer?.observe(el);if(surface)observer?.observe(surface);
+    view.addEventListener('resize',place);visual?.addEventListener('resize',place);visual?.addEventListener('scroll',place);
+    return ()=>{observer?.disconnect();view.removeEventListener('resize',place);visual?.removeEventListener('resize',place);visual?.removeEventListener('scroll',place);};
+  },[selection,noting]);
   const current=()=>live(lease)&&!!service?.current()&&controller.getSnapshot().sourceId===snapshot.sourceId&&controller.getSnapshot().sourceRevision===snapshot.sourceRevision;
   if(!service?.current())return null;
   const busy=state.loading||state.saving||state.revision===undefined;
   const selectionSupported=!!selection?.text.trim()&&new TextEncoder().encode(selection.text).length<=8192&&!isReaderComicFormat(selection.location.format)&&(selection.location.format!=='pdf'||!!selection.pageRects?.length&&selection.rects.length<=128);
-  const capture=()=>current()&&controller.getSnapshot().selection===selection&&selection?selectedContent(selection,colour):undefined;
-  const ownsSelection=()=>current()&&controller.getSnapshot().selection===selection;
+  // The page reports the same words again as they move, so they are the same selection by their text and place.
+  const ownsSelection=()=>current()&&!!selection&&sameSelection(controller.getSnapshot().selection,selection);
+  const capture=()=>ownsSelection()&&selection?selectedContent(selection,colour):undefined;
+  const used=()=>{if(ownsSelection())controller.clearSelection();};
   return <>
-    {selection&&<div ref={toolbarRef} className={styles.selection} data-anchored={anchor?'true':undefined}
+    {selection&&!noting&&<div ref={toolbarRef} className={styles.selection} data-anchored={anchor?'true':undefined}
       style={anchor?{top:`${anchor.top}px`,bottom:'auto',left:`${anchor.left}px`}:undefined}
-      role="toolbar" aria-label={t('next.reader.selectionActions')}>
+      role="toolbar" aria-label={t('next.reader.selectionActions')} onContextMenu={event=>event.preventDefault()}>
       {!selectionSupported&&<span role="status">{t('next.reader.annotationUnsupportedSelection')}</span>}
       {colours.map(value=><button key={value} type="button" data-colour={value} aria-label={t(colourLabels[value])} aria-pressed={value===colour} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(current())setColour(value);}}/>)}
-      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&lease)void changeAnnotation(service,content,{revision:state.revision,signal:lease.life.signal,isCurrent:ownsSelection}).catch(error=>{if(live(lease))reportError(error);});}}>{t('next.reader.addHighlight')}</Button>
-      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&state.revision!==undefined)open({id:randomId(),owner:service,life:new AbortController(),content});}}>{t('next.reader.addNote')}</Button>
+      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&lease)void changeAnnotation(service,content,{revision:state.revision,signal:lease.life.signal,isCurrent:ownsSelection}).then(saved=>{if(saved)used();}).catch(error=>{if(live(lease))reportError(error);});}}>{t('next.reader.addHighlight')}</Button>
+      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&state.revision!==undefined)open({id:randomId(),added:true,owner:service,life:new AbortController(),content});}}>{t('next.reader.addNote')}</Button>
       {navigator.clipboard&&<Button onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(ownsSelection())void navigator.clipboard.writeText(selection.text).catch(reportError);}}>{t('next.reader.copySelection')}</Button>}
       {onSearch&&selection.text.length<=1024&&<Button onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(ownsSelection())onSearch(selection.text);}}>{t('next.reader.searchSelection')}</Button>}
     </div>}
-    {opening?.owner===service&&lease&&<AnnotationNoteEditor key={opening.id} opening={opening} service={service} state={state} signal={lease.life.signal} onClose={()=>close(opening)}/>}
+    {opening?.owner===service&&lease&&<AnnotationNoteEditor key={opening.id} opening={opening} service={service} state={state} signal={lease.life.signal} onClose={()=>close(opening)} onSaved={used}/>}
   </>;
 }
 /** Where a text-less bookmark is: its chapter's title from the book's contents, else its page, else

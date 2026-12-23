@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readWhenHostIsFree} from '../src/publication.ts';
 import {createReadingPublication,readerLocationFromReading,readingLocationFromReader} from '../src/index.ts';
 import type {ReaderSessionInput} from '../src/index.ts';
 import type {ReadingManifest,ReadingProgress} from '@portico/client-core';
@@ -188,4 +189,19 @@ test('a book downloaded to the device opens from its own file: EPUB and CBZ are 
   const pages=await openComicArchive(comic.publication.source,active());
   assert.equal(pages.pageCount,1);assert.deepEqual((await pages.page(0,{width:300,signal:active()})).bytes,png);
   assert.equal(comic.publication.resumeLocation({progress:{location:{format:'cbz',pageIndex:0,progression:0},observedAt:1,revision:1,sourceId:'version',sourceRevision:'0123456789abcdef',stale:false}})?.page,0);
+});
+
+test('a page asked for while the host lets go of a cancelled one is asked for again, not reported as a broken book',async()=>{
+  const f=fixture('cbz'),page=f.session.page.bind(f.session);let refused=0;
+  f.session.page=async(index,options)=>{if(refused<3){refused++;throw Object.assign(new Error('busy'),{code:'bridge_busy'});}return page(index,options);};
+  const publication=await createReadingPublication(f.session),provider=await publication.comicPages!(publication.source,active());
+  assert.equal((await provider.page(0,{width:300,signal:active()})).image.width,1);assert.equal(refused,3);
+  await provider.dispose();publication.dispose();
+});
+
+test('waiting for the host ends when the page is no longer wanted, and no other failure is retried',async()=>{
+  const life=new AbortController();let asked=0;
+  const waiting=readWhenHostIsFree(async()=>{asked++;throw Object.assign(new Error('busy'),{code:'bridge_busy'});},life.signal);
+  await new Promise(done=>setTimeout(done,20));life.abort();await assert.rejects(waiting,{code:'aborted'});assert.ok(asked>=1);
+  let failures=0;await assert.rejects(readWhenHostIsFree(async()=>{failures++;throw Object.assign(new Error('gone'),{code:'reading_unavailable'});},active()),{code:'reading_unavailable'});assert.equal(failures,1);
 });
