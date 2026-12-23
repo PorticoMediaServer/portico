@@ -1,9 +1,10 @@
-import {NativeEventEmitter, NativeModules} from 'react-native';
+import {NativeEventEmitter, NativeModules, Platform} from 'react-native';
 import {sameFence, type PlaybackFence} from '../../../../../packages/player-core/src/identity';
 import type {NativeShellBootstrapContext} from '../../shell/bootstrap';
 import {sameAuthority} from '../../shell/model';
 import {tvKeySource} from '../../platform/tv-key-source';
 import {playbackIdentity, type PlaybackSubject} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {defaultAudiobookPreferences} from '../../../../../packages/client-core/src/audiobook-preferences';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {admitTVPlayPause, tvPlayPauseTogglesPlayback} from '../../platform/tv-play-pause';
@@ -12,6 +13,9 @@ import {admitTVPlayPause, tvPlayPauseTogglesPlayback} from '../../platform/tv-pl
  * PorticoSystemMedia.kt `loadArtwork`/`describe`), bounded as they are. */
 type VideoMetadata = Readonly<{
   itemId: string; sourceToken: string; title: string; subtitle?: string;
+  /** Android only: music and audiobooks take the listening session, whose foreground service shows the
+   * media notification and keeps them playing with the app out of sight. */
+  kind?: 'video' | 'music' | 'audiobook'; album?: string;
   durationSeconds: number;
   live: boolean; canNext: boolean; canPrevious: boolean; skipBackSeconds: number; skipForwardSeconds: number;
   origin?: string; bearer?: string; posterPath?: string;
@@ -19,6 +23,8 @@ type VideoMetadata = Readonly<{
   markers?: readonly Readonly<{kind: string; startSeconds: number; endSeconds: number}>[];
 }>;
 export type NativeVideoSystemMediaPort = Readonly<{
+  /** The module also takes music and audiobooks. Apple's describes everything it is given as video. */
+  audio?: boolean;
   setVideo: (metadata: VideoMetadata) => void;
   clear: () => void;
   subscribe: (listener: (event: unknown) => void) => () => void;
@@ -38,6 +44,7 @@ export function bindNativeVideoSystemMedia(context: Context, reportError: (error
   let stop: () => void;
   try {
     stop = bindVideoSystemMedia(context, {
+      audio: Platform.OS === 'android',
       setVideo: metadata => {if (nativeOwner === owner) module.setVideo(metadata);}, clear: () => {if (nativeOwner === owner) module.clear();},
       subscribe: listener => {const subscription = emitter.addListener('PorticoSystemMediaCommand', event => {if (nativeOwner === owner) listener(event);}); return () => subscription.remove();},
     }, reportError);
@@ -45,10 +52,11 @@ export function bindNativeVideoSystemMedia(context: Context, reportError: (error
   return () => {try {stop();} finally {if (nativeOwner === owner) nativeOwner = undefined;}};
 }
 
-/** notes/system-copy.md §4: the OS's Now Playing shows the dock's two lines and nothing more.
+/** The system's Now Playing has room for two lines, so it shows the dock's and nothing more.
  * A film: its title over its year. An episode: the show over "S1 E1, Failure's Contagious". Live TV:
- * the programme over its channel (nothing twice). No fallback title: an empty line stays unset. */
-export function nowPlayingLines(subject: PlaybackSubject | undefined, entry: ContentEntry | undefined): Readonly<{title: string; subtitle?: string}> {
+ * the programme over its channel (nothing twice). A song: its title over the artist, with the album.
+ * An audiobook: its title over the author. No fallback title: an empty line stays unset. */
+export function nowPlayingLines(subject: PlaybackSubject | undefined, entry: ContentEntry | undefined): Readonly<{title: string; subtitle?: string; album?: string}> {
   if (!subject) return {title: entry?.displayTitle ?? entry?.title ?? ''};
   const identity = playbackIdentity(subject, 'dock', {t: defaultI18n.t}), part = (id: string) => identity.subtitle.find(value => value.id === id)?.text;
   if (subject.kind === 'channel') return {title: identity.title, ...(part('channel') ? {subtitle: part('channel')} : {})};
@@ -56,6 +64,10 @@ export function nowPlayingLines(subject: PlaybackSubject | undefined, entry: Con
     const label = identity.subtitle.find(value => value.id !== 'episode-title')?.text, own = part('episode-title');
     const subtitle = label && own ? defaultI18n.t('system.nowPlaying.episodeLine', {label, title: own}) : label ?? own;
     return {title: identity.title, ...(subtitle ? {subtitle} : {})};
+  }
+  if (subject.kind === 'music' || subject.kind === 'audiobook') {
+    const by = part(subject.kind === 'music' ? 'artist' : 'author'), album = subject.kind === 'music' ? subject.item.album : undefined;
+    return {title: identity.title, ...(by ? {subtitle: by} : {}), ...(album ? {album} : {})};
   }
   const year = subject.item.year;
   return {title: identity.title, ...(typeof year === 'number' && Number.isInteger(year) && year > 0 ? {subtitle: String(year)} : {})};
@@ -89,7 +101,7 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
     if (!current()) return;
     const state = playback.getSnapshot(), local = state.dock.local, fence = state.fence;
     if (state.retired || !sameAuthority(state.authority, authority) || !fence || !local || !sameFence(local.fence, fence)
-      || local.kind !== 'video' && local.kind !== 'live' || state.playback.nativeListening) return;
+      || !port.audio && local.kind !== 'video' && local.kind !== 'live' || state.playback.nativeListening) return;
     return state;
   };
   const clear = () => {
@@ -146,12 +158,15 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
     };
     const entry = state.entry, session = context.session?.(), origin = context.api ? artworkOrigin(context.api.baseUrl) : undefined;
     const options = state.options?.itemId === itemId ? state.options : undefined;
-    const skipBackSeconds = seconds('playback.skipBackMs', 10), skipForwardSeconds = seconds('playback.skipForwardMs', 30);
-    const live = fence.kind === 'channel';
+    const live = fence.kind === 'channel', localKind = state.dock.local?.kind;
+    const kind = localKind === 'music' || localKind === 'audiobook' ? localKind : 'video';
+    // A book has skip lengths of its own, the ones its player shows.
+    const skipBackSeconds = kind === 'audiobook' ? seconds('audiobooks.skipBackMs', defaultAudiobookPreferences.skipBackMs / 1000) : seconds('playback.skipBackMs', 10);
+    const skipForwardSeconds = kind === 'audiobook' ? seconds('audiobooks.skipForwardMs', defaultAudiobookPreferences.skipForwardMs / 1000) : seconds('playback.skipForwardMs', 30);
     // Gate chapter/marker projection and JSON serialization strictly on structural/metadata inputs,
     // never on high-frequency position ticks.
     const metaInputs = [
-      itemId, binding.sourceToken, state.subject, entry, origin, session?.accessToken,
+      itemId, kind, binding.sourceToken, state.subject, entry, origin, session?.accessToken,
       options, state.playback.duration, live, state.capabilities.next, state.capabilities.previous,
       skipBackSeconds, skipForwardSeconds,
     ] as const;
@@ -165,6 +180,7 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
     const metadata: VideoMetadata = {
       itemId, sourceToken: binding.sourceToken, title: lines.title,
       ...(lines.subtitle ? {subtitle: lines.subtitle} : {}),
+      ...(port.audio ? {kind, ...(lines.album ? {album: lines.album} : {})} : {}),
       ...(origin && posterPath && session?.accessToken ? {origin, bearer: session.accessToken, posterPath} : {}),
       ...(options && !live ? {
         chapters: options.chapters.slice(0, 500).filter(chapter => Number.isFinite(chapter.startMs) && chapter.startMs >= 0)

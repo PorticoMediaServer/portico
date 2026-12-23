@@ -1,3 +1,4 @@
+import {Platform} from 'react-native';
 import type {PlaybackService, PlaybackSnapshot} from '../../../../../packages/client-core/src/index';
 import type {Timers} from '../../../../../packages/client-core/src/playback-v1/sessions';
 import type {Session} from '../../../../../packages/client-core/src/playback-v1/types';
@@ -131,8 +132,9 @@ export class NativeExternalPresentation {
   }
 
   /** Same queue occurrence/session, then an actual native acknowledgement. The
-   * caller owns host/navigation lifetime; the accepted new generation is ours. */
-  prepare = async (fence: PlaybackFence, lifetime: NativeExternalPresentationLifetime): Promise<NativeBinding | undefined> => {
+   * caller owns host/navigation lifetime; the accepted new generation is ours.
+   * `drawsSubtitles`: the presentation shows this app's own subtitles, so the session stays as it is. */
+  prepare = async (fence: PlaybackFence, lifetime: NativeExternalPresentationLifetime, drawsSubtitles = false): Promise<NativeBinding | undefined> => {
     if (fence.kind !== 'queue' || !this.host.matches(fence) || lifetime.signal.aborted || !lifetime.isCurrent()) return;
     const original = this.host.currentSession(), playback = this.host.playback.getSnapshot(), controllerState = this.host.path.controller.getSnapshot();
     if (!original || original.kind !== 'vod' || original.id !== fence.sessionId || !original.queue || original.queue.entryId !== fence.entryId || playback.nativeListening
@@ -140,7 +142,8 @@ export class NativeExternalPresentation {
       || !controllerState.observation || controllerState.observation.generation !== original.presentation.generation
       || !Number.isFinite(controllerState.observation.positionMs) || controllerState.observation.state === 'idle' || controllerState.observation.state === 'error') return;
     const subtitles = this.host.subtitles();
-    const preparation = externalSubtitlePreparation(subtitles?.suppressed ? null : subtitles?.plan, original);
+    const preparation = drawsSubtitles ? {kind: 'carried'} as const
+      : externalSubtitlePreparation(subtitles?.suppressed ? null : subtitles?.plan, original);
     if (preparation.kind === 'unavailable') return;
     this.controller?.abort();
     const controller = this.controller = new AbortController(), epoch = ++this.epoch, start = this.host.startEpoch();
@@ -194,7 +197,9 @@ export class NativeExternalPresentation {
       if (!this.host.matches(fence) || lifetime.signal.aborted || !lifetime.isCurrent() || this.pictureRequests >= Number.MAX_SAFE_INTEGER) return false;
       this.pictureRequests++; this.pictureLeave = this.pictureRequests; this.host.publish(); return true;
     }
-    const pending = this.prepare(fence, lifetime), epoch = this.epoch;
+    // Android's window is the activity itself, player view and subtitles included. Burning them in
+    // would only cost a conversion, which also turns an HDR picture into SDR.
+    const pending = this.prepare(fence, lifetime, Platform.OS === 'android'), epoch = this.epoch;
     const binding = await pending, ready = this.host.snapshot().externalPresentationBinding;
     if (!binding || !ready || !this.host.active() || epoch !== this.epoch || lifetime.signal.aborted || !lifetime.isCurrent()
       || !sameNativePresentation(binding, ready) || this.pictureRequests >= Number.MAX_SAFE_INTEGER) return false;
