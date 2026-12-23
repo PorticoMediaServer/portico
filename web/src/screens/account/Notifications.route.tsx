@@ -136,7 +136,7 @@ function NotificationsFeed({captured, mode, limit, onDone, service: given, secti
     sectionRead.current = key;
     opening.run(state, () => {void service.load(section.audience, section.view);});
   }, [opening, state, section, service]);
-  // OW-5: an open page or panel follows the inbox. A change hint, or a stream resync, rereads
+  // An open page or panel follows the inbox. A change hint, or a stream resync, rereads
   // the view on screen quietly; the shell refreshes the badge on its own.
   useEffect(() => {
     if (!opening) return;

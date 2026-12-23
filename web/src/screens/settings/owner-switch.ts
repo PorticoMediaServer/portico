@@ -153,7 +153,7 @@ export class SettingsOwnerSwitch {
     } finally {operation.finish();}
   }
   /** The switch to Portico Accounts (or its Start over): the owner approves in another tab, this page waits for the
-   * approval, then confirms with it. Everyone is signed out, the owner too (rule 19); the sign-in the server answers is
+   * approval, then confirms with it. Everyone is signed out, the owner too; the sign-in the server answers is
    * ended here, and the owner signs in again with the Portico Account. */
   async confirmPortico(confirmation: string, proof: OwnerProof = {}, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<void> {
     const preview = this.state.preview;
@@ -187,7 +187,7 @@ export class SettingsOwnerSwitch {
     } finally {operation.finish();}
   }
   /** Waits for the new owner's approval in the other tab, then hands the server over. The previous owner becomes what
-   * they chose (rule 33); the server ends the sign-ins that no longer hold (rule 34), so the page reloads after. */
+   * they chose; the server ends the sign-ins that no longer hold, so the page reloads after. */
   async confirmChangeOwner(previousOwner: PreviousOwner, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<void> {
     const pending = this.state.ownerApproval;
     if (!pending || this.state.confirmed) throw new Error('A fresh owner change is required.');

@@ -4,7 +4,7 @@ import type {ProfileAPI} from '@core/profile-management.ts';
 import {LocalOwnerTransferSource} from '../src/screens/settings/local-owner-transfer.ts';
 import {guardedSettingsRequest, localOwnerTransferTransport} from '../src/screens/settings/settings-request.ts';
 
-// ACC-LEAF-09: the original-opening boundaries of the Web new-owner variant,
+// The original-opening boundaries of the Web new-owner variant,
 // authored UNRUN. Fixtures carry actual People envelopes and revisions, and the
 // transport is the production Settings/transfer boundary rather than a stand-in.
 

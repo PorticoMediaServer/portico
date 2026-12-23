@@ -137,7 +137,7 @@ test('queue save uses canonical progress and the rendered occurrence/revision wi
 test.after(() => loader.deregister());
 
 
-test('MU-2: with the whole book known, the player lists every part\'s chapters numbered through the book, and a row plays that chapter', () => {
+test('with the whole book known, the player lists every part\'s chapters numbered through the book, and a row plays that chapter', () => {
   const row = (id: string, itemId: string, number: number, title: string, start: number, end: number) => ({id, itemId, index: Number(id.split(':')[1]), number, title, startSeconds: start, endSeconds: end});
   const view = {bookId: 'book', itemId: 'part-b', phase: 'ready' as const, current: 2,
     chapters: [row('part-a:1', 'part-a', 1, 'One', 0, 600), row('part-a:2', 'part-a', 2, 'Two', 600, 1200), row('part-b:1', 'part-b', 3, 'Three', 0, 500)]};

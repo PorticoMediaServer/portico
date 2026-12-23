@@ -2,7 +2,7 @@ import {addressClass} from '@core/network-locality.ts';
 import type {DirectoryFallback} from '../../kit/accounts/DirectoryStatus';
 import type {DirectoryItem, DirectorySnapshot} from '../../services/directory-flow';
 
-/** The single way to the server's own page, worded for the case (D-4). Its address is
+/** The single way to the server's own page, worded for the case. Its address is
  * one this browser already proved, or the account's verified direct address. */
 export function fallbackFor(state: Pick<DirectorySnapshot, 'status'>, target: DirectoryItem, saved: ReadonlyMap<string, string>, open: (address: string) => void): DirectoryFallback | undefined {
   const lastGood = saved.get(target.id), local = lastGood && isLocalRoute(lastGood) ? lastGood : undefined;

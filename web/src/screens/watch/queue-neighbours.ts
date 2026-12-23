@@ -1,6 +1,6 @@
 import type {WebPlaybackRuntimeSnapshot} from '../../platform/playback';
 
-/** The queued titles either side of the playing entry (desktop-player f1 and its strip).
+/** The queued titles either side of the playing entry.
  * Only the real queue window names them: an entry the window does not carry, or a title it
  * has none for, stays unnamed rather than borrowing the playing title or an episode label. */
 export function watchQueueNeighbours(snapshot: WebPlaybackRuntimeSnapshot): Readonly<{previous?: string; next?: string}> {

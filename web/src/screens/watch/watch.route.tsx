@@ -75,10 +75,10 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
   const panels = useWatchPanels(binding, snapshot, owner?.context);
   const live = useLiveChromePort(owner?.context, runtime, snapshot, binding?.skips ?? {back: 10, forward: 30});
   const list = useSyncExternalStore(held?.binding.myList.subscribe ?? noSubscribe, held?.binding.myList.getSnapshot ?? noList, noList);
-  // desktop-player f4b: the retained title read is the only source of the film-end card.
+  // The retained title read is the only source of the film-end card.
   const detailBinding = held && held.binding.body.kind === 'title' ? held.binding.body.binding : undefined;
   const detail = useSyncExternalStore(detailBinding?.service.subscribe ?? noSubscribe, detailBinding?.service.getSnapshot ?? noSnapshot, noSnapshot);
-  // desktop-player f4b: the collection's own next member, read in its order while the film ends.
+  // The collection's own next member, read in its order while the film ends.
   const [collectionNext, setCollectionNext] = useState<WatchCollectionNext | undefined>(undefined);
   const collection = detail?.data?.collections?.[0], finishKey = snapshot?.presentation?.finished ? `${collection?.id ?? ''}:${detail?.data?.item.id ?? ''}` : '';
   const completedFence = snapshot?.presentation?.fence, completedFenceKey = completedFence ? fenceKey(completedFence) : '';
@@ -107,7 +107,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
     }, life.signal).then((value: WatchCollectionNext | undefined) => {if (current()) setCollectionNext(value);}).catch(() => {if (current()) setCollectionNext(undefined);});
     return () => life.abort();
   }, [held, runtime, collection?.id, detail?.data?.item.id, finishKey, completedFenceKey]);
-  // desktop-player f4b: one retained detail read for the exact next collection
+  // One retained detail read for the exact next collection
   // member. Its lease keeps the original completed-title context, runtime, full
   // playback fence, title and collection receipt; reads, draws and actions repeat
   // that tuple.
@@ -189,7 +189,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
   } : undefined;
   const collectionForCard = collectionNext && nextFacts && ('genres' in nextFacts || 'myList' in nextFacts) ? {...collectionNext, ...nextFacts} : collectionNext;
   const matches = !!held && !!target && held.key === watchBodyKey(target);
-  // desktop-player f6: the drawer reads the same retained title page the portrait body owns.
+  // The drawer reads the same retained title page the portrait body owns.
   const showBinding = held && held.binding.body.kind === 'show' ? held.binding.body.binding : undefined;
   const show = useSyncExternalStore(showBinding?.service.subscribe ?? noSubscribe, showBinding?.service.getSnapshot ?? noSnapshot, noSnapshot);
   const showData = showBinding && show?.phase === 'ready' ? show.data : null;
@@ -237,7 +237,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
     if (!showBinding || !showData) return Promise.reject(new DOMException('Title changed', 'AbortError'));
     return showBinding.select({libraryId: showData.scope.libraryId, showId: showData.show.id, ...(seasonId ? {selectedSeasonId: seasonId} : {})});
   };
-  // f1q: the queue list keeps the captured run's own port; shows keep the authored Episodes drawer.
+  // The queue list keeps the captured run's own port; shows keep the authored Episodes drawer.
   const renderPanel = (context: WatchPanelContext) => context.panel === 'queue' && panels?.queue
     ? <WatchQueueList port={panels.queue} context={context} />
     : context.panel === 'episodes' && hasEpisodes && showData && binding && context.snapshot.fence?.kind === 'queue'

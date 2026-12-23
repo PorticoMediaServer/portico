@@ -38,7 +38,7 @@ function SignInScreen() {
   return instance ? <AccountSignInView entry={instance.entry} form={instance.form} initialize={!instance.continuation} takeReturn={takeAccountReturn} takeMove={takeAccountMove} /> : null;
 }
 /** At web.getportico.tv /sign-in is the Portico Account sign-in, drawn by the account pages in
- * this same document (H14); a server is then opened from the chooser. This screen draws and does
+ * this same document; a server is then opened from the chooser. This screen draws and does
  * nothing there, even for the moment the router keeps it while leaving. */
 function HostedSignIn() {return null;}
 function SignInRoute() {return currentWebEnvironment().hostedWeb ? <HostedSignIn /> : <SignInScreen />;}

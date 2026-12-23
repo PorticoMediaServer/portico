@@ -20,7 +20,7 @@ type Witness = {
   readonly abort: AbortController;
 };
 
-/** auth 24h, local kind: the drawn dialog over the Sign-in page. It never calls the
+/** Change owner on a local sign-in server: the dialog over the Sign-in page. It never calls the
  * transfer itself; the supplied port owns that guarded request. */
 export function LocalChangeOwnerDialog({open, port, onClose, onError}: {
   open: boolean;

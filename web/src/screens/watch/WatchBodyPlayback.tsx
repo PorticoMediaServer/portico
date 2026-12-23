@@ -3,7 +3,7 @@ import type {WebShellPlaybackRuntime} from '../../platform/playback';
 import {WatchBodyPlaybackContext, type WatchBodyPlayback} from '../detail/watch-body-playback';
 import {fenceKey} from '../../shell/playback-model';
 
-/** phone-player 4: the watch page's title follows the video playing above it. Pause and Play go to
+/** The watch page's title follows the video playing above it. Pause and Play go to
  * this exact playback (its fence), never to whatever plays later. */
 export function WatchBodyPlaybackProvider({runtime, reportError, children}: {runtime: WebShellPlaybackRuntime; reportError: (error: unknown) => void; children: ReactNode}) {
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot);

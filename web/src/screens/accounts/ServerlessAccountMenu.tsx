@@ -17,7 +17,7 @@ export function ServerlessAccountMenu({username, name, t, onAccount, onJoin, onS
 }) {
   const [open, setOpen] = useState(false), phone = usePhone();
   // Frame 30 lists Get the apps and draws the group dividers; the phone sheet of
-  // frame 32c lists the five account entries without dividers, in one group.
+  // The five account entries have no dividers: they are one group.
   const divider = phone ? null : <MenuSeparator />;
   const initial = [...name][0]?.toLocaleUpperCase() ?? '';
   return <><ShellScrim open={open} context="account" />

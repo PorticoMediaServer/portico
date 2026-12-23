@@ -1,4 +1,4 @@
-/** Mobile web Settings is a full page with Done (owner-libraries 24, owner-dashboard 9, live-owner 18): Done leaves
+/** Mobile web Settings is a full page with Done: Done leaves
  * Settings for the page it was opened from. The router reports each resolved location; the shell reports the
  * authority it runs under (server, account, profile). A remembered page belongs to the authority it was seen under:
  * after a server or profile switch, or a sign-out, Done goes Home rather than to the old authority's page. */

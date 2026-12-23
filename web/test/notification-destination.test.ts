@@ -17,7 +17,7 @@ test('server notifications cannot promote a viewer into the management route', (
   assert.deepEqual(notificationDestination(action, [], true), {view: 'dashboard'});
 });
 
-test('J-32: "New device signed in" opens this account\'s security and devices, and the admin copy opens the server\'s people', () => {
+test('"New device signed in" opens this account\'s security and devices, and the admin copy opens the server\'s people', () => {
   assert.deepEqual(notificationDestination({kind: 'navigate', label: 'Review security', target: {view: 'settings-security'}}, [], false),
     {view: 'settings', scope: 'account', section: 'profile', row: 'profile.password'});
   assert.deepEqual(notificationDestination({kind: 'command', label: 'Review device', command: 'review-device', arguments: {deviceId: 'd1'}}, [], false),

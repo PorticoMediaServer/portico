@@ -51,7 +51,7 @@ export function ListeningQueue({snapshot, policy, policyBusy, onEdit, onPolicy, 
       </div>}
     </div>)}</div>}
     <footer className={styles.footer}>
-      {/* desktop-listen 4: "6 songs, 28 min". */}
+      {/* "6 songs, 28 min". */}
       {summary && <span className={styles.summary}>{summaryText(summary)}</span>}
       {!window && snapshot.more !== null && snapshot.more > 0 && <span>{t('player.queueMore', {count: snapshot.more})}</span>}
       {onMore && <Button size="small" variant="glass" disabled={busy} onClick={() => onMore(snapshot)}>{t('next.live.more')}</Button>}

@@ -6,7 +6,7 @@
 
 }
 
-/* Frame 4: the show's Details tab, its cast and crew, and the owner's Server panel. */
+/* The show's Details tab, its cast and crew, and the owner's Server panel. */
 .detailsTab { padding: 32px var(--shell-gutter) 74px; }
 
 .detailsGrid { display: grid; grid-template-columns: 360px minmax(0,1fr); gap: 64px; }
@@ -60,7 +60,7 @@
 .episodeCredits dt { color: var(--color-text-tertiary); }
 
 .episodeCredits dd { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; color: var(--color-text-secondary); }
-/* Names sit at the start of their column (desktop-detail f5), never stretched or centred across it. */
+/* Names sit at the start of their column, never stretched or centred across it. */
 .episodeCredits button { text-align: start; }
 
 .guestLine { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }

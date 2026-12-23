@@ -35,7 +35,7 @@ export type AlbumActions = (entry: ContentEntry) => Readonly<{onOpen: () => void
 export type AlbumScreenProps = Readonly<{context: ScreenContext; libraryId: string; albumId: string; actions: AlbumActions; onBack?: () => void;
   /** Opens the album artist's page (the hero's artist name is a link, desktop-listen#album). */
   onArtist?: (artistId: string) => void;
-  /** The song playing now (its item), when it is one of this page's: its row is marked (listen-2). */
+  /** The song playing now (its item), when it is one of this page's: its row is marked. */
   playingItemId?: string}>;
 type Page = Readonly<{context: ScreenContext; libraryId: string; albumId: string; life: ReturnType<typeof screenLifetime>; service: LibraryContentService; snapshot: LibraryContentSnapshot}>;
 type Similar = Readonly<{life: Page['life']; projection: ContentProjection; value: ListeningSimilarRead; scope: ListeningViewerScope}>;
@@ -48,7 +48,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   const width = useShellWidth(), phone = width < 1024, more = useRef<HTMLButtonElement>(null);
   const [page, setPage] = useState<Page>(), [retry, setRetry] = useState(0);
   const [similar, setSimilar] = useState<Similar>(), [menu, setMenu] = useState<OpenMenu>(), [fileInfo, setFileInfo] = useState(false);
-  /** listen-2: the album's artist's other albums, read once the album is (the artist page's own read). */
+  /** The album's artist's other albums, read once the album is (the artist page's own read). */
   const [moreBy, setMoreBy] = useState<Readonly<{life: Page['life']; projection: ContentProjection; artistId: string; albums: readonly ContentEntry[]}>>();
   /** The favourite as this page last set it, until the album is read again. */
   const [favourite, setFavourite] = useState<Readonly<{album: string; value: boolean}>>();
@@ -110,7 +110,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   const groups = albumTrackGroups(snapshot.appended), songs = groups.flatMap(group => group.entries);
   const discNumbers = new Set(groups.flatMap(group => group.discNumber === undefined ? [] : [group.discNumber]));
   const songSections = snapshot.appended.filter(section => section.entries.some(entry => entry.kind === 'song'));
-  // FX-P2 (J-23's rule): an album none of whose loaded tracks can be reached draws a disabled Play and
+  // An album none of whose loaded tracks can be reached draws a disabled Play and
   // Shuffle with the reason, never an enabled Play that fails. Only once every track page is loaded.
   const unplayable = songs.length > 0 && songSections.every(section => !section.nextCursor)
     && !songs.some(song => !!song.playback && song.available !== false && !song.missing);
@@ -212,7 +212,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   </TitleFrame>
     {menu && <Menu open={menuCurrent()} onOpenChange={open => {if (!open) setMenu(undefined);}} anchorRef={menuAnchor} returnFocusRef={menuAnchor} title={menu.seed.title} placement="bottom-end">
       <MusicEntryMenu context={context} seed={menu.seed} signal={menu.page.life.signal()} current={menuCurrent}>
-        {/* music-plus frame 7: the album's ⋯ offers File info with the format its songs share; a mixed or unknown album has none to show. */}
+        {/* The album's ⋯ offers File info with the format its songs share; a mixed or unknown album has none to show. */}
         {menu.seed === album && albumAudioRows(album.albumAudio, env) && <MenuItem icon="i-info" onSelect={() => {if (menuCurrent()) setFileInfo(true);}}>{t('next.overlays.fileInfo')}</MenuItem>}
       </MusicEntryMenu>
       <OwnerMetadataGroup separated={!!context.effects.playRadio} context={context} anchor={() => menu.anchor}

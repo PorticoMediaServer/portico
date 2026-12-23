@@ -15,7 +15,7 @@ function HelpScreen() {
 }
 /** Server-local account controls are the existing Profile & account section. */
 // At web.getportico.tv /account is the Portico Account itself, drawn by the account pages; this
-// alias never runs there, even for the moment the router keeps it while leaving (H14).
+// alias never runs there, even for the moment the router keeps it while leaving.
 function AccountScreen() {useEffect(() => {if (!currentWebEnvironment().hostedWeb) void router.navigate({to: '/settings/profile', replace: true});}, []); return null;}
 
 export default [defineWebScreen({id: 'help', component: HelpScreen, chrome: 'standalone'}), defineWebScreen({id: 'account', component: AccountScreen, chrome: 'standalone'})] as const;

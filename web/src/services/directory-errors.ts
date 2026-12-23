@@ -21,7 +21,7 @@ export function directoryFailurePhase(error: unknown, automatic: boolean): 'acco
   if (error instanceof DirectoryAccountUnavailable) return 'account-waiting';
   if (error instanceof ApiError && (error.status === 429 || error.status >= 500)) return automatic ? 'waiting' : 'unreachable';
   // A network failure that is not an identified Portico Accounts request is the server not
-  // answering (its name not resolving, the connection refused): never the account (H12).
+  // answering (its name not resolving, the connection refused): never the account.
   if (error instanceof Error && ['TypeError', 'NetworkError', 'TimeoutError'].includes(error.name)) return automatic ? 'waiting' : 'unreachable';
   if (!(error instanceof RouteError)) return;
   if (error.code === 'api_level_mismatch') return 'update';

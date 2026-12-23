@@ -26,7 +26,7 @@ import type {WebPlaybackAuthority, WebPlaybackSource, WebPlaybackStartDisplay, W
 
 /** How long a Play may wait for its playback to start before it is a reported failure. */
 export const START_DEADLINE_MS = 20_000;
-/** A failed options/offers read after the start is tried once more after this long (PB-5). */
+/** A failed options/offers read after the start is tried once more after this long. */
 export const METADATA_RETRY_MS = 2_000;
 /** How often a deadline waiting behind a drawn held failure checks whether it is still drawn. */
 export const START_HELD_POLL_MS = 500;
@@ -83,12 +83,12 @@ export type Stack = {
   subtitleRecorded?: Readonly<{id: string | null; path: 'text' | 'drawn'; key: string}>;
   /** A style change made in the options panel, for the one playback run it belongs to. */
   subtitleStyle?: Partial<Pick<SubtitlePreferences, 'size' | 'background'>> & Readonly<{run: number}>;
-  /** Belongs to the playback run: the queue moving on to its next track or part keeps it (MU-3). */
+  /** Belongs to the playback run: the queue moving on to its next track or part keeps it. */
   sleepTimer?: {readonly minutes: number; readonly endsAt: number; readonly timer: unknown; readonly run: number; readonly token: object; fadeTimer?: unknown; preFadeVolume?: number};
   /** Pause timestamp for progressive audiobook smart rewind on resume. */
   audiobookPausedAt?: Readonly<{run: number; sessionId?: string; at: number}>;
   sessionKey?: string; metadataAbort?: AbortController; options: PlaybackOptions | null;
-  /** Reads this session's options and offers again after both tries failed (PB-5). */
+  /** Reads this session's options and offers again after both tries failed. */
   metadataRetry?: () => void;
   offerBinding?: OfferBinding;
   itemId?: string; metadataItemId?: string; libraryId?: string; subject?: PlaybackSubject; showId?: string; seasonId?: string;

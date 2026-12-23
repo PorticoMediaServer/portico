@@ -165,7 +165,7 @@ function ArtistBody({context, libraryId, artistId, lease, retry, back}: {context
   if (artist.artistType) details.push([t('filter.field.entityKind'), artist.artistType === 'Person' ? t('title.kind', {kind: 'person'}) : artist.artistType]);
   if (artist.genres?.length) details.push([t('title.genres'), artist.genres.filter(Boolean).join(', ')]);
   const hasDetails = !!artist.overview || details.length > 0;
-  // The artist on the title frame (desktop-listen artist; phone-app r5): the round cover at the right, Artist, the facts,
+  // The artist on the title frame (desktop-listen artist): the round cover at the right, Artist, the facts,
   // Play, Shuffle, the favourite and More; the top songs are the panel, Albums and Details the side.
   const favorite = favourite?.artist === artist.id ? favourite.value : artist.favorite === true;
   const setFavorite = () => runScreenCommand(context, async () => {
@@ -286,7 +286,7 @@ function ArtistTopSongs({context, lease, libraryId, top, witness, phone, heading
     const song = rows.find(entry => entry.id === id), target = song?.playback;
     if (!song || !target || !currentRows.current.includes(song) || !playableSong(song, libraryId)) throw new DOMException('Song unavailable', 'AbortError');
     if (!witness()) throw new DOMException('Artist playback changed', 'AbortError');
-    // Plays on through the list it was pressed in (MU-1): the server's popular songs, or the
+    // Plays on through the list it was pressed in: the server's popular songs, or the
     // artist's songs in the server's order when those stand in for them.
     const popular = top.entries.flatMap(entry => entry.kind === 'song' && entry.playback && playableSong(entry, libraryId) ? [entry.playback.itemId] : []).slice(0, 500);
     const from = artistId ? {container: {kind: 'artist', id: artistId}} : popular.includes(target.itemId) ? {items: {ids: popular}} : undefined;

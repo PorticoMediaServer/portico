@@ -12,7 +12,7 @@ import type {CardProps} from '../../kit/cards/types';
 import styles from './saved.module.css';
 
 const t = defaultI18n.t;
-/** collections.html frame 4: ordered mixed-media rows retain the shared card's
+/** Ordered mixed-media rows retain the shared card's
  * selection, long-press, keyboard and action admission. Only the paint differs. */
 export function ResourceRow({entryId, media, artwork, ordinal, library, handle, ...props}: CardProps & {
   entryId: string; media: ContentEntry; artwork: ShellArtwork; ordinal?: number; library?: string; handle?: ReactNode;

@@ -149,7 +149,7 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
     && capabilitySnapshot.attempt.life === life && capabilitySnapshot.attempt.libraryId === library.id && capabilitySnapshot.attempt.kind === library.kind
     ? capabilitySnapshot : undefined;
   const capabilities = snapshot?.phase === 'ready' ? snapshot.data : undefined;
-  /** desktop-read 1b/2/2c draw the library's own wash and its classified count line. */
+  /** The library's own wash and its classified count line. */
   const {wash, counts} = useReadLibrarySummary({context: captured.context, libraryId: library.id, artwork: context.artwork,
     api: life.api, signal: life.signal, isCurrent: life.current, reportError: context.effects.reportError, enabled: true});
   useLayoutEffect(() => {
@@ -180,7 +180,7 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
     if (attempt.current !== null || !life.current() || attempt.current !== null) return;
     setCapabilities(undefined); setRetry(value => value + 1);
   };
-  /** Root §3: the server's published pivots decide the reading tabs; older servers keep the authored pair. */
+  /** The server's published pivots decide the reading tabs; older servers keep the authored pair. */
   const tabs = useMemo(() => readingTabs(capabilities, library.kind), [capabilities, library.kind]);
   const periodicalPivot = search.pivot === 'magazines' || search.pivot === 'newspapers' ? search.pivot : undefined;
   const selected = tabs.find(tab => tab.id === (periodicalPivot ?? search.view ?? 'discover')) ?? tabs[0]!;
@@ -199,7 +199,7 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
     if (selected.shows !== 'periodicals' || selected.id !== periodicalPivot || search.query || search.sort?.length || search.q) return <>{header}<StateView title={t('title.nothingHere')}/></>;
     return <>{header}<Suspense fallback={<Skeleton quiet height={320}/>}><LazyReadPeriodicalEntry captured={captured} libraryId={library.id} kind={selected.publicationType} seriesId={search.entityId}/></Suspense></>;
   }
-  // A series is its own page, as a book is (desktop-read 4): no library header, the wash behind the top bar.
+  // A series is its own page, as a book is: no library header, the wash behind the top bar.
   if (search.view === 'series' && search.entityId) return <Suspense fallback={<DetailLoading/>}><LazyReadSeriesEntry captured={captured} libraryId={library.id} seriesId={search.entityId}/></Suspense>;
   // A Reading library's Authors and Series are the shared browse grid; a series card opens its
   // page, and an author's card opens the books grid filtered to them, as their name on a book does.

@@ -24,7 +24,7 @@ export type ListeningOwnerInput = Readonly<{
   isCurrent(): boolean; lyricsEnabled: boolean; settings?: ListeningSettingsInput;
 }>;
 function stale(): never {throw new DOMException('Listening opening retired', 'AbortError');}
-/** Off (0), minutes, or an end (MU-6): the core's own choices for the kind (FACTS §5). */
+/** Off (0), minutes, or an end: the core's own choices for the kind. */
 export type ListeningSleepChoice = number | WebSleepEnd;
 const sleepMinuteChoices = Object.freeze([0, 15, 30, 45, 60, 90]);
 /** A choice as a control value, and back. */

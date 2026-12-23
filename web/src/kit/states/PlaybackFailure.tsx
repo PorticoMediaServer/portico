@@ -16,7 +16,7 @@ export function PlaybackFailure({error, onRetry, onVersions, onReport, onClose, 
   /** The upright phone player: only a strip of picture, so the words and buttons fit it without the icon. */ portrait?: boolean;
   /** The state's icon: a wait shows the clock (the busy conversion). */ icon?: IconName;
   /** The full player on a phone: the same words and buttons, sized for a thumb. */ phone?: boolean;
-  /** `compact`: a card for a start that failed before its first frame (J-27); `player` fills the full player. */ layout?: 'player' | 'compact';
+  /** `compact`: a card for a start that failed before its first frame; `player` fills the full player. */ layout?: 'player' | 'compact';
   error?: string; onRetry?: () => Promise<void>; onVersions?: () => void; onReport?: () => void; onClose: () => void; onError: (error: unknown) => void;
   /** The drawn owner variant names the setting this card closes to; absent keeps "Close". */ closeLabel?: string;
   /** The drawn action's own words, e.g. the busy-converting card's Try again now; absent keeps Try again. */ retryLabel?: string;

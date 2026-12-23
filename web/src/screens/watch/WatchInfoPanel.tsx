@@ -25,7 +25,7 @@ let nextLeaseId = 1;
 const sameTuple = (lease: InfoLease, tuple: InfoTuple) => lease.tuple.runtime === tuple.runtime && lease.tuple.fence === tuple.fence
   && lease.tuple.session === tuple.session && lease.tuple.title === tuple.title && lease.tuple.deviceName === tuple.deviceName && lease.tuple.i18n === tuple.i18n;
 
-/** The drawn Playback info panel. It opens from More (frame 1), reads the current
+/** The drawn Playback info panel. It opens from More, reads the current
  * committed comparison afresh once, and updates live when the route or track changes.
  * The media view stays mounted and playing underneath; no control is drawn over it. */
 export function WatchInfoPanel(props: Props) {

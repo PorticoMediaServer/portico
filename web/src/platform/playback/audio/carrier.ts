@@ -1,6 +1,6 @@
 import {configureDestination} from './output';
 /**
- * A media element keeps music attached to media keys and the lock screen (B-17.19).
+ * A media element keeps music attached to media keys and the lock screen.
  *
  * The element retains browser media ownership for the keyboard's media keys, headset buttons,
  * media hub and lock screen. It receives silence from a zero-gain branch of the same context. The music

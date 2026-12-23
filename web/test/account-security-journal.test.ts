@@ -3,7 +3,7 @@ import test from 'node:test';
 import {AccountSecurityJournal} from '../src/platform/account-security-journal.ts';
 import {clone, hostedFixture, iso} from './support/account-security-journal-fixture.ts';
 
-// ACC-LEAF-26: predecessor, immutable-original and CAS boundaries, authored UNRUN.
+// Predecessor, immutable-original and CAS boundaries, authored UNRUN.
 // Each held vector pauses at the real seam it targets (before the updater, before a
 // read, or after the updater but before the final commit) and mutates a caller-owned
 // clone; records the class returns are frozen.

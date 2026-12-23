@@ -62,7 +62,7 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
   const [acknowledgedMove, setAcknowledgedMove] = useState<ReturnType<BrowserAccountEntry['getSnapshot']>>();
   const [memberView, setMemberView] = useState<Readonly<{mode: 'old-password' | 'code'; target: RecoveryTarget}>>();
   const pageOrigin = initialOrigin ?? import.meta.env.VITE_SERVER_URL ?? location.origin;
-  // The host's Cancel, read when an ended sign-in sends the person back (AU-5); a new arrow each render isn't a new state.
+  // The host's Cancel, read when an ended sign-in sends the person back; a new arrow each render isn't a new state.
   const cancelled = useRef(onCancel); cancelled.current = onCancel;
   useEffect(() => {
     alive.current = true;
@@ -80,7 +80,7 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
       : openAfterProfile(!!(state.server && state.snapshot && hasTwoStepSetup(state.server.id, state.snapshot.account.id))));
     // A setup Return decides first whether its owner opens straight into setup; only then is it a profile choice.
     else if (state.phase === 'profiles' && !state.setupPending && state.snapshot && !state.snapshot.twoStepSetupRequired) void router.navigate({to: '/profiles', replace: true});
-    // AU-5: the saved sign-in this view held ended. On a server's own page, sign-in opens for the server at this
+    // The saved sign-in this view held ended. On a server's own page, sign-in opens for the server at this
     // address; elsewhere the person goes back to choosing a server. Never a blank page.
     else if (state.phase === 'welcome' && state.ended) {
       const destination = forgetDestination(currentServedServerOrigin());

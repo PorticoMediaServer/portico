@@ -8,7 +8,7 @@ import styles from './queue-list.module.css';
 
 const t = defaultI18n.t;
 
-/** desktop-player f1q: the rest of the real queue in its own order, from the captured run the rows
+/** The rest of the real queue in its own order, from the captured run the rows
  * were drawn for. Play now, Move up, Move down and Remove are the caption's four actions; the
  * port owns revision fencing, boundary checks and the failure line, so nothing here retries or
  * claims a local change. A hidden entry is a redacted row, never an invented title. */

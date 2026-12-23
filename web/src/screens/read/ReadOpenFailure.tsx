@@ -3,8 +3,8 @@ import {StateView} from '../../kit/states';
 import {publicationTooLarge, readingServerBusy, readingSessionEnded} from './open-failure';
 
 const {t} = defaultI18n;
-/** Why a book couldn't be opened or read on: the server is busy (RD-8), it ended the session
- * (RD-7), the book is too large to read (RD-5), or anything else. */
+/** Why a book couldn't be opened or read on: the server is busy, it ended the session,
+ * the book is too large to read, or anything else. */
 export type ReadFailureKind = 'failed' | 'busy' | 'ended' | 'tooLarge';
 export const readFailureKind = (error: unknown): ReadFailureKind =>
   readingSessionEnded(error) ? 'ended' : readingServerBusy(error) ? 'busy' : publicationTooLarge(error) ? 'tooLarge' : 'failed';

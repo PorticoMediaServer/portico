@@ -30,7 +30,7 @@ export function homeCardSubject(entry: ContentEntry): CardSubject {
 export function homeCardModel(entry: ContentEntry, continuing: boolean, env: TextEnvironment) {
   return curateCardModel(cardText(homeCardSubject(entry), continuing ? 'continuation' : 'ordinary', env), entry, env.locale);
 }
-/** A Saved card names what the title is: "1982 · Movie", "Show · 1 season" (W2-A13). */
+/** A Saved card names what the title is: "1982 · Movie", "Show · 1 season". */
 export function savedCardModel(entry: ContentEntry, env: TextEnvironment) {
   return curateCardModel(cardText(homeCardSubject(entry), 'saved', env), entry, env.locale);
 }

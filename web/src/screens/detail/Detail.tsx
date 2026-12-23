@@ -61,7 +61,7 @@ export function DetailScreen({binding, itemId, libraryId, kind, artworkClaim}: D
   return failure ? <ScreenProblem context={binding.context} error={failure} retry={() => setAttempt(value => value + 1)} /> : <TitleBody binding={binding} artworkClaim={artworkClaim} />;
 }
 
-/** phone-player 4: under the watch page's title, its year, genres and how long is left of it: the
+/** Under the watch page's title, its year, genres and how long is left of it: the
  * video's own position while it plays above, else the saved place. */
 function compactFacts(data: DetailProjection, leftSeconds: number | undefined): FactPart[] {
   const length = data.item.duration ?? 0, saved = length > 0 && data.personal.progressSeconds > 0 ? Math.max(0, length - data.personal.progressSeconds) : undefined;
@@ -70,7 +70,7 @@ function compactFacts(data: DetailProjection, leftSeconds: number | undefined): 
 /** Also mounted under the retained phone/tablet Watch surface. It owns no route or video. */
 export function TitleBody({binding, compact = false, artworkClaim}: {binding: DetailBindings; compact?: boolean; artworkClaim?: SourceArtClaim}) {
   const tabPanelId = useId();
-  // The watch page's header follows the video playing above it (phone-player 4); nothing else does.
+  // The watch page's header follows the video playing above it; nothing else does.
   const watch = useWatchBodyPlayback();
   const snapshot = useSyncExternalStore(binding.service.subscribe, binding.service.getSnapshot, binding.service.getSnapshot);
   const preferences = useSyncExternalStore(binding.context.preferences.subscribe, binding.context.preferences.getSnapshot, binding.context.preferences.getSnapshot);
@@ -82,7 +82,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
       void binding.readRecommendations(data);
     });
   }, [binding, data]);
-  // music-plus f7 (MC-9): an album's More like this is the server's own bounded ranking, read
+  // An album's More like this is the server's own bounded ranking, read
   // for this captured page and item; it ranks by sound once the album is analyzed.
   const [similar, setSimilar] = useState<Readonly<{data: DetailProjection} & Awaited<ReturnType<DetailBindings['readSimilar']>>>>();
   useEffect(() => {
@@ -101,7 +101,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
       : !!data.related?.rows.length;
   const tab = requestedTab === 'related' && !hasRelated ? 'details' : requestedTab;
   const tabs = [...(hasRelated ? [{value: 'related', label: t('next.controls.moreLikeThis')}] : []), {value: 'details', label: t('next.controls.details')}, ...(data.extras?.some(extra => extra.items.length) ? [{value: 'extras', label: t('next.controls.extras')}] : [])];
-  // A film's page is the title frame (frame 2): the screen hands it its parts and the frame places them on every form.
+  // A film's page is the title frame: the screen hands it its parts and the frame places them on every form.
   if (!compact && (data.item.kind === 'movie' || data.item.kind === 'episode' && !!data.item.episode)) return <div data-title-id={data.scope.itemId}><FilmTitle binding={binding} data={data} artworkClaim={artworkClaim}
     showBackdrops={preferenceValue<boolean>(preferences, 'appearance.showBackdrops')} tabs={tabs} tab={tab}>
     {snapshot.phase === 'error' && <ScreenFailure retry={() => { void binding.service.retry(); }} />}
@@ -128,7 +128,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
   </article>;
 }
 
-/** A film on the title frame (frame 2): its art, the collection it belongs to, its facts, Play or Resume with Start over,
+/** A film on the title frame: its art, the collection it belongs to, its facts, Play or Resume with Start over,
  * My List, Watched and More (the screen's own menu), the tagline, synopsis and credits, and the tabs; the frame places
  * them, collapses to its bar on scroll and draws them on every form. */
 function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, children}: {binding: DetailBindings; data: DetailProjection; artworkClaim?: SourceArtClaim; showBackdrops: boolean;
@@ -142,7 +142,7 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
   const length = item.duration ?? 0, fraction = length > 0 ? data.personal.progressSeconds / length : 0;
   const left = length > 0 ? titleFactParts({durationSeconds: Math.max(0, length - data.personal.progressSeconds)}, env).find(part => part.id === 'duration')?.text : undefined;
   const resume = shown?.id === 'resume' && !!playAction;
-  // A playable title whose file the server can't reach offers a disabled Play and says why (J-23).
+  // A playable title whose file the server can't reach offers a disabled Play and says why.
   const unplayable = !playAction && PLAYABLE_KINDS.has(item.kind) && item.available === false;
   const primary: TitlePrimary | undefined = shown && playAction ? {icon: 'i-play', label: t(resume ? 'next.controls.resume' : 'next.controls.play'), onPress: () => run(binding.play(data, playAction.id)),
     ...(resume ? {progress: fraction, remaining: left ? serviceText('duration.remaining', {duration: left}) : shown.caption,
@@ -179,7 +179,7 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
       onPress: command(() => binding.context.effects.openEntry({id: collection.id, libraryId: data.scope.libraryId, kind: 'collection', title: collection.name, navigation: {view: 'collection', entityId: collection.id}}))};
   const genres = <GenreNames names={metadata.genres.map(value => value.name)} limit={3} middot onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />;
   const phone = width < 1024;
-  // Up to 1024 the year and genres lead (phone-detail d1), as the page had them.
+  // Up to 1024 the year and genres lead, as the page had them.
   const parts = phone ? [...all.filter(part => part.id === 'year' || part.id === 'genres'), ...all.filter(part => part.id !== 'year' && part.id !== 'genres')] : all;
   const picture = realArtworkUrl(item, 'still') ?? realArtworkUrl(item, 'backdrop') ?? realArtworkUrl(item, 'poster'), foreground = art.foreground(picture, 1920, 16 / 9, {priority: 'high', tier: 'large'});
   const logo = item.logoUrl ? art.foreground(item.logoUrl, 500, 3, {priority: 'high', tier: 'small'}) : undefined;
@@ -251,7 +251,7 @@ export function CollectionLink({collection, onOpen}: {collection: NonNullable<De
 
 /** Kinds a detail page plays from its own Play button. */
 const PLAYABLE_KINDS: ReadonlySet<string> = new Set(['movie', 'episode', 'song', 'audiobook_file', 'video', 'extra']);
-/** `watch` is passed only by the watch page's own header (phone-player 4): there the white button
+/** `watch` is passed only by the watch page's own header: there the white button
  * follows the video above it. Every other TitleActions, an expanded episode under that page
  * included, keeps Play or Resume for its own title. */
 export function TitleActions({binding, data, small = false, topResult = false, watch}: {binding: DetailBindings; data: DetailProjection; small?: boolean; topResult?: boolean; watch?: WatchBodyPlayback}) {
@@ -267,7 +267,7 @@ export function TitleActions({binding, data, small = false, topResult = false, w
   const left = length > 0 ? titleFactParts({durationSeconds: Math.max(0, length - data.personal.progressSeconds)}, env).find(part => part.id === 'duration')?.text : undefined;
   const remaining = primary?.id === 'resume' && left ? serviceText('duration.remaining', {duration: left}) : primary?.caption;
   // A playable title whose file the server can't reach offers no play action; say so with a disabled
-  // Play and the reason instead of drawing no Play at all (J-23).
+  // Play and the reason instead of drawing no Play at all.
   const unplayable = !primaryAction && PLAYABLE_KINDS.has(data.item.kind) && data.item.available === false;
   return <><div className={styles.actions} data-phone-title={phone && !small || undefined}>
     {watch && <Button variant="primary" icon={watch.playing ? 'i-pause' : 'i-play'} size={size} disabled={!watch.enabled} onClick={watch.toggle}>{t(watch.playing ? 'next.dock.pause' : 'next.dock.play')}</Button>}
@@ -419,7 +419,7 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
   });
   return <>
     <Menu open={open} onOpenChange={setOpen} title={data.item.title} width={280} trigger={drawn ? cloneElement(drawn as ReactElement<{ref?: RefObject<HTMLButtonElement | null>}>, {ref: trigger}) : <Button ref={trigger} icon="i-more" iconOnly aria-label={t('next.controls.more')} className={open ? styles.moreOpen : undefined} />}>
-      {/* The drawn menu (desktop-detail 1 and 2, phone-detail 9): everyone's rows keep the frame's
+      {/* The drawn menu: everyone's rows keep the frame's
           order — personal first, then playlist, collection and Download — before the version and
           File info block and the owner's own section, with Delete last and destructive. The sheet
           draws each block as its own card, so its separators are the gaps the frame shows. */}
@@ -439,7 +439,7 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
         <MenuItem icon="i-info" onSelect={loadFiles}>{t('next.overlays.fileInfo')}</MenuItem>
         {/* Titles (a disc's title inventory) returns with disc playback: the rebuilt server sends no disc titles yet,
             so offering it would open an empty list on every title. */}
-        {/* The mock-ups have no share slot; the title's ⋯ menu carries its shareable link. */}
+        {/* There is no share button; the title's ⋯ menu carries its shareable link. */}
         <MenuItem icon="i-copy" onSelect={() => { void copyLink('item', {itemId: data.item.id}, trigger.current ?? undefined).then(() => setLinkToast({id: crypto.randomUUID(), icon: 'i-check', message: t('next.overlays.linkCopied')}), () => setLinkToast({id: crypto.randomUUID(), icon: 'i-warn', tone: 'warning', message: t('next.overlays.copyLinkFailed')})); }}>{t('next.overlays.copyLink')}</MenuItem>
       </MenuGroup>
       {ownerRows && <MenuGroup label={t(sheet ? 'next.overlays.ownerOnly' : 'next.overlays.owner')} ownerOnly>{canEditMetadata && <MenuItem icon="i-edit" onSelect={() => destination(binding.context.effects.editMetadata)}>{t('entry.editMetadata')}</MenuItem>}{refreshPath && <MenuItem icon="i-refresh" onSelect={refresh}>{t('entry.refreshMetadata')}</MenuItem>}{canDelete && <MenuItem icon="i-trash" destructive onSelect={() => destination(binding.context.effects.deleteTitle)}>{t('entry.delete')}</MenuItem>}</MenuGroup>}

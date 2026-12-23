@@ -25,7 +25,7 @@ const kindIcons: Readonly<Record<LibraryKind, IconName>> = {movie: 'i-film', tv:
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** owner-libraries.html frames 1 and 24a: each library is its covers, its name and its counts, with one state line
+/** Each library is its covers, its name and its counts, with one state line
  * (Scanning, or when the last scan finished) and one ⋯ menu (Edit, Scan now, Unmatched items, Move up, Move down).
  * The spec keeps the list to short facts: the folder is in the library panel's Folders tab, and removing a library
  * lives in that panel too. */
@@ -68,7 +68,7 @@ export function LibrariesPanel({api, service, onEdit, onError, serverName, artwo
     if (!job) {const never = t('next.ownerLibraries.neverScanned'); return {wide: never, narrow: never};}
     if ((job.status === 'complete' || job.status === 'complete_with_warnings') && job.finishedAt && Number.isFinite(Date.parse(job.finishedAt))) {
       const at = new Date(job.finishedAt), now = new Date(), yesterday = new Date(now.getTime() - 86_400_000);
-      // Wide (owner-libraries 1): "Scanned today at 3:12 PM". Narrow (24a): "Scanned today".
+      // Wide: "Scanned today at 3:12 PM". Narrow: "Scanned today".
       if (sameDay(at, now)) return {wide: t('next.ownerLibraries.scannedToday', {time: defaultI18n.time(at)}), narrow: t('next.ownerLibraries.scannedTodayShort')};
       if (sameDay(at, yesterday)) return {wide: t('next.ownerLibraries.scannedYesterday', {time: defaultI18n.time(at)}), narrow: t('next.ownerLibraries.scannedYesterdayShort')};
       const when = t('server.libraries.scanned', {when: defaultI18n.date(at, 'dayMonth')});

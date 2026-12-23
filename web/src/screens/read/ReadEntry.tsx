@@ -99,7 +99,7 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
     await progressWriter.current?.flush();
     return false;
   }, [])});
-  // RD-7: an ended session has its own page (Open again); the reads it cut short don't also toast.
+  // An ended session has its own page (Open again); the reads it cut short don't also toast.
   const reportError = useCallback((error: unknown) => {if (readFailureKind(error) !== 'ended') receiver.reportError(error);}, [receiver]);
   const guard = useLibraryRouteGuard(receiver.context, receiver, receiver.current, {itemId}, reportError,
     () => receiver.current() && router.state.location.pathname === '/read/' + encodeURIComponent(itemId));
@@ -160,7 +160,7 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
       const near = contentsTarget ? undefined : readerNear(saved);
       progress = bindReadingProgress({controller: reader.controller, session, initial: saved, authority: bindings.authority, reportError, held: near !== undefined});
       progressWriter.current = progress;
-      // RD-7: the client already reopened an ended session once, transparently; if the session ends
+      // The client already reopened an ended session once, transparently; if the session ends
       // anyway, leave the book for the ended page with Open again (which resumes at the saved place).
       session.signal.addEventListener('abort', () => {
         if (alive && !life.signal.aborted && currentReading() && readFailureKind(session.signal.reason) === 'ended') {setState({failed: 'ended'}); void dispose().catch(() => {});}
@@ -182,8 +182,8 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
     });
     return () => {if (progressWriter.current === progress) progressWriter.current = undefined;void dispose().catch(() => {});};
   }, [captured.context, itemId, sourceId, stagedContents, contentsTarget, reportError, retry, receiver, readingContext, currentReading]);
-  // No "Search all books": the app's Search does not look inside books (reading rule 34, ruling R3); search inside the
-  // open book stays (rules 32 and 33).
+  // No "Search all books": the app's Search does not look inside books; search inside the
+  // open book stays.
   if (state.book) return <ReaderBook key={state.book.session.manifest.sessionId} book={state.book} active={active} reportError={reportError} onOpenSettings={() => {if (!currentReading()) return;void router.navigate({to: '/settings', search: {scope: 'account', section: 'reading'}}).catch(reportError);}} onBack={() => {if (currentReading()) (onClose ?? (() => router.history.back()))();}}/>;
   /** The drawn way back stays available while a book is opening and when it cannot open. */
   const leave = () => {if (currentReading()) (onClose ?? (() => router.history.back()))();};

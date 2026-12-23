@@ -9,7 +9,7 @@ const browserEnvironment = (): SecurePendingEnvironment => ({protocol: location.
   // continuation shared by two tabs and must never satisfy this precondition.
   locks: typeof LockManager !== 'undefined' && navigator.locks instanceof LockManager});
 
-/** Ruling 17.5: network HTTP refuses before preview/pending/handoff. The
+/** Network HTTP refuses before preview/pending/handoff. The
  * explicit localhost exception still requires a real secure browser context. */
 export function ownerSwitchContextAllowed(env: Pick<SecurePendingEnvironment, 'protocol' | 'hostname' | 'secureContext'> = browserEnvironment()) {
   return env.secureContext && (env.protocol === 'https:' || env.protocol === 'http:' && env.hostname === 'localhost');

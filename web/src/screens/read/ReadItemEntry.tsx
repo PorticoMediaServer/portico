@@ -128,7 +128,7 @@ function BoundReadItem({captured, handoff, eligibility}: {captured: Captured; ha
     })().catch(error => {if (live()) {const failure = readFailureKind(error); if (readFailureReported(failure)) errorSink.current(error); original.ready = false; original.target = undefined; setDetail({attempt: original, failed: true, failure});} void bindings.close().catch(() => {});});
     return () => {active = false; original.ready = false; original.target = undefined; publication?.dispose(); off(); void bindings.dispose().catch(() => {});};
   }, [attempt, eligibility.itemId, current]);
-  /** The first lines are set in the reader's serif (desktop-read 3), which the app loads only for
+  /** The first lines are set in the reader's serif, which the app loads only for
    * a book; the page loads it while it shows them, and lets it go when it leaves. */
   const showsOpening = !!(detail.attempt === attempt && detail.manifest?.metadata.openingLines);
   useEffect(() => {
@@ -249,9 +249,9 @@ function BoundReadItem({captured, handoff, eligibility}: {captured: Captured; ha
   /** Manual selection is a recovery action, offered only from More or a failed read. */
   const chooseVersion = eligibility.versions.length > 1;
   const viewer = context.identity?.viewer, canEdit = viewer?.authority === 'local' && viewer.role === 'owner';
-  // The book on the title frame (desktop-read 3, phone-read 3): the cover, the series as the kicker, the author leading the facts,
+  // The book on the title frame: the cover, the series as the kicker, the author leading the facts,
   // Read or Continue reading with its played part, My List, Mark as read and More; Contents is the panel and About this book the
-  // side. Below 1024 the two are tabs (phone-read 3 frames 8 and 9).
+  // side. Below 1024 the two are tabs.
   const about: Readonly<{label: string; values: readonly AboutValue[]}>[] = [
     ...(author ? [{label: t('filter.field.author'), values: [{text: author, ...(openAuthor ? {onPress: openAuthor} : {})}]}] : []),
     ...(manifest.metadata.language ? [{label: t('next.selection.language'), values: [{text: manifest.metadata.language}]}] : []),
@@ -272,7 +272,7 @@ function BoundReadItem({captured, handoff, eligibility}: {captured: Captured; ha
     {icon: 'i-more', label: t('next.controls.more'), onPress: () => {}, wrap: (button: ReactElement) => <>
       {cloneElement(button as ReactElement<{ref?: Ref<HTMLButtonElement>; onClick?: () => void}>, {ref: editorAnchor, onClick: () => {if (factsCurrent()) setMore(value => !value);}})}
       <Menu open={more} onOpenChange={setMore} title={title} anchorRef={editorAnchor}>
-        {/* Below 1024 Mark as read is here, so Read keeps its label's room (phone-read 3). */}
+        {/* Below 1024 Mark as read is here, so Read keeps its label's room. */}
         {readMark && width < 1024 && <MenuItem icon="i-check" selected={readMark.read} disabled={readMark.busy} onSelect={readMark.press}>{readMark.label}</MenuItem>}
         {favorite && <MenuItem icon="i-heart" selected={favorite.selected} disabled={favorite.busy} onSelect={favorite.onSelect}>{favorite.label}</MenuItem>}
         {canSaveFile && <MenuItem disabled={saving} onSelect={() => {void saveFile();}}>{t('next.reader.saveFile')}</MenuItem>}

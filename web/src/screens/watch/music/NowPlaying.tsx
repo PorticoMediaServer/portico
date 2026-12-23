@@ -28,7 +28,7 @@ const t = defaultI18n.t;
 const noSubscribe = () => () => {};
 const noEqualizer = () => null;
 
-/** The drawn expanded Now playing host for music (listening-notices frames 2 and 3).
+/** The drawn expanded Now playing host for music.
  * It is the same authority-local runtime and the same retained media owner; this view
  * only presents facts, and the actionable DockNotice stays with the dock. */
 export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, phone, motion, isCurrent,listening,playOn,context}: Pick<WatchScreenProps, 'binding' | 'snapshot' | 'expanded' | 'onCollapse'> & {phone: boolean; motion?: MusicExpansion; isCurrent?: () => boolean;listening?:ListeningHost;playOn?:(anchor?:HTMLButtonElement)=>void;context?:WatchPlaybackContext}) {
@@ -178,7 +178,7 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
   const playOnHere = playOn && listenOwner && listenState ? (button: HTMLButtonElement) => {if (open) listenOwner.external(listenState, snapshot, () => playOn(button));} : undefined;
   const repeat = queue?.repeat ?? 'off';
   const scrub = bounds ? Math.min(bounds.end, Math.max(bounds.start, at)) : at;
-  // frame 8 (desktop-listen "now"): the kit's AudioPlayerFrame places every region. The screen keeps its own
+  // The kit's AudioPlayerFrame places every region. The screen keeps its own
   // cover view (the box the dock's artwork morphs into), the More menu and the equaliser, the signal path, and the phone's sheet.
   return <section ref={motion?.scope ? motion.frame : undefined} className={`portico-cover ${styles.frame}`} data-cover={glowSource ? 'audio' : undefined} data-music-motion-owned={!!motion?.scope || undefined} inert={!open || undefined} aria-hidden={!open || undefined} aria-label={t('next.music.nowPlaying')} tabIndex={-1} data-watch-music data-phone={phone || undefined}>
     <ArtworkGlow source={glowSource} phone={phone}/>
@@ -187,9 +187,9 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
       context={from ? t('web.player.playingFromLabel') : undefined} source={from}
       device={playOnHere ? {icon: 'i-cast', label: t('device.thisDevice'), onPress: playOnHere} : undefined}
       more={{icon: 'i-more', label: t('player.more'), disabled: !equalizer, active: moreOpen, onPress: openMore}}
-      // More holds the equaliser only; where this browser has none, the frame keeps More's place, disabled (frame 8's fixed region).
+      // More holds the equaliser only; where this browser has none, the frame keeps More's place, disabled.
       artwork={motion?.scope ? undefined : artworkSource} icon="i-music"
-      // The morph paints the dock's artwork into this box; a song with no picture keeps the placeholder in it (rule 12).
+      // The morph paints the dock's artwork into this box; a song with no picture keeps the placeholder in it.
       cover={motion?.scope ? <div ref={motion.cover} className={styles.cover}>{!artworkSource && <ArtPlaceholder icon="i-music" />}</div> : undefined}
       title={identity.title} byline={identity.subtitle.map(part => part.text)}
       favourite={favorite?.offered ? {icon: favorite.selected ? 'i-heart-f' : 'i-heart', label: t(favorite.selected ? 'entry.removeFromFavorites' : 'entry.addToFavorites'), active: favorite.selected,
@@ -221,7 +221,7 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
       queue={phone && listenOwner?.queueOffered() ? {icon: 'i-queue', label: t('next.music.upNext'), onPress: button => listenOwner.show(listenState!, 'queue', button)} : undefined}
       panel={phone ? undefined : <AudioPanelSurface label={eqOpen ? t('next.media.eq.title') : t('next.music.upNext')}><div className={styles.side}>{panel}
         {!eqOpen && listenOwner && listenState?.panel === 'lyrics' && <Button size="small" onClick={() => listenOwner.closePanel(listenState)}>{t('action.close')}</Button>}</div></AudioPanelSurface>} />
-    {/* The notice of what the player did (listening-notices frames 2 and 3): over the top bar from 600, under the player on a phone. */}
+    {/* The notice of what the player did: over the top bar from 600, under the player on a phone. */}
     <div className={phone ? styles.notice : styles.topNotice}>{listeningNotice}</div>
     {songItems.length > 0 && <Menu key={songKey} open={songOpen && open} onOpenChange={setSongOpen} title={identity.title} anchorRef={songAnchor} returnFocusRef={songAnchor} presentation="anchored" width={280} items={songItems}/>}
     {equalizer ? <Menu open={moreOpen && open} onOpenChange={value => {

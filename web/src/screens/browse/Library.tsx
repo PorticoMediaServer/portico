@@ -101,7 +101,7 @@ type LibraryHeaderInputs = Pick<LibraryBindings, 'library' | 'pivot' | 'tabs' | 
   wash?: ReactNode;
   /** The drawn count line under the library name; absent draws none. */
   counts?: readonly FactPart[];
-  /** A drawn header action before the ⋯ (Music Discover's Shuffle all); wide headers only, as phone-web 6 and phone-app draw none. */
+  /** A drawn header action before the ⋯ (Music Discover's Shuffle all); wide headers only: a phone has no room for one. */
   action?: ReactNode;
 }>;
 /** A library's header regions for `BrowseFrame`: its title, ‹ Libraries on a phone, ⋯, the tabs, the counts and

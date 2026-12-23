@@ -501,23 +501,23 @@
   .wide .play { width:36px; height:36px; min-width:36px; min-height:36px; left:8px; top:8px; right:auto; bottom:auto; margin:0; transform:none; background:rgba(7,16,24,.58); box-shadow:0 4px 14px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.22); }
 }
 /* A generated cover under the New badge starts its title below the badge, the badge taking the place of
-   its rule (W-1, as the native cover does). */
+   its rule (as the native cover does). */
 .art:has(.newBadge) :global([data-cover-copy]) { padding-top:calc(8px + 22px + 7px); }
 .art:has(.newBadge) :global([data-cover-copy])::before { display:none; }
 @media (max-width:599px) { .cover .art:has(.newBadge) :global([data-cover-copy]) { padding-top:calc(6px + 20px + 6px); } }
 @media (pointer:coarse) {
   .play, .notInterested { min-width:44px; min-height:44px; }
-  /* FX-S2: the touch ⋯ sits in the top-right corner; a generated title starts below it at full width
+  /* The touch ⋯ sits in the top-right corner; a generated title starts below it at full width
      (the rule stays at the top left, beside it), as the selection clearance does. */
   .card:has(.more) :global([data-cover-copy]) { padding-top:max(12cqw, 36px); }
-  /* J-28: on touch the ⋯ stays a small 28px glyph in the corner, so it doesn't crowd the poster; an invisible
+  /* On touch the ⋯ stays a small 28px glyph in the corner, so it doesn't crowd the poster; an invisible
      ring keeps the 44px touch target. */
   .more { width:28px; height:28px; top:4px; right:4px; }
   .more::after { content:''; position:absolute; inset:-8px; border-radius:50%; }
   .notInterestedPosition { right:60px; }
   .card:has(.more) .watched { right:60px; }
 }
-/* FX-S2: phone cards draw no Play over their art (phone-web.html Home rows, phone-read.html covers): a tap
+/* Phone cards draw no Play over their art (phone-web.html Home rows, phone-read.html covers): a tap
    opens the title, press and hold (or ⋯) its menu with Play, so the generated title is never covered.
    Wide Continue cards keep their Play. */
 @media (pointer:coarse) and (max-width:599px) {

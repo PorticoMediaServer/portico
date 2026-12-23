@@ -9,7 +9,7 @@ import {CoverMosaic} from '../../kit/artwork';
 import {CollectionPicker, PickerAddedToast, PlaylistPicker, pickerResultSucceeded, type PickerEntry} from '../../kit/selection';
 import {LibraryPickerProducer, type LibraryPickerTarget} from './selection-picker';
 export type LibraryPickerOptions = EntryActionPorts & Readonly<{signal: AbortSignal; canCreateCollection: boolean;
-  /** The screen's own artwork, for the picker's 2 by 2 mosaics (select.html 18). */
+  /** The screen's own artwork, for the picker's 2 by 2 mosaics. */
   artwork?: ShellArtwork;
   /** The destination page this surface can really open; absent leaves the toast without View. */
   onView?: (destination: EntryDestination, id: string) => void}>;
@@ -34,7 +34,7 @@ export function LibraryPickerSurface({destination, target, ports, artwork, onVie
     setError(undefined);
     void work(owned).catch(() => {if (producer.current === owned && ports.isCurrent()) setError(t('next.selection.pickerFailed'));});
   };
-  // select.html 18: each row and the result carry the destination's first four
+  // Each row and the result carry the destination's first four
   // covers as a 2 by 2 mosaic, from the screen's own artwork source only.
   const mosaic = (rows: HomeSelectionPicker['rows'][number]['artwork'] | undefined) => {
     const source = artwork; if (!source || !rows) return undefined;
@@ -47,8 +47,8 @@ export function LibraryPickerSurface({destination, target, ports, artwork, onVie
   const entries: readonly PickerEntry[] = picker?.rows.map(row => ({id: row.id, name: row.name, size: row.count, canAdd: row.canAdd, alreadyIn: row.alreadyIn, artwork: mosaic(row.artwork)})) ?? [];
   const resultView = picker && pickerResultView(picker, code => presentError({code}, 'home', {operation: 'action'}).body);
   const result = resultView && picker ? {...resultView, destination: {...resultView.destination, artwork: mosaic(picker.destination?.artwork)}} : undefined;
-  // select.html 18: a fully successful add closes the sheet, ends the selection and
-  // leaves one toast with View; a partial result keeps the sheet open (frame 19).
+  // A fully successful add closes the sheet, ends the selection and
+  // leaves one toast with View; a partial result keeps the sheet open.
   const succeeded = picker?.phase === 'added' && !!result && pickerResultSucceeded(result);
   const selectionCount = 'mode' in target ? {count: target.total, kind: target.summary.types[0]?.kind} : {count: target.length};
   const Picker = destination === 'playlist' ? PlaylistPicker : CollectionPicker;

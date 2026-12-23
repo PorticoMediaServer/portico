@@ -20,11 +20,11 @@ import {SourceWizard} from './SourceWizard';
 import {SourceDone} from './SourceDone';
 
 /**
- * Server › Remote sources, on the new server. Only the owner reaches it (rule 7).
+ * Server › Remote sources, on the new server. Only the owner reaches it.
  * A source is WebDAV, an rclone remote pasted from rclone's configuration, OneDrive or Dropbox with a token pasted
- * from rclone, a new rclone remote, or Google Drive with the owner's own key or OAuth client (rules 8, 9). Nothing is
+ * from rclone, a new rclone remote, or Google Drive with the owner's own key or OAuth client. Nothing is
  * saved until Test connection succeeds; a source left before a folder of it is in a library is "Setup not finished"
- * with Continue setup (rule 10). A source has one of four presets and its own limits (rules 11, 12).
+ * with Continue setup. A source has one of four presets and its own limits.
  */
 const t = defaultI18n.t;
 export type RemoteSourcesPageProps = Readonly<{
@@ -126,7 +126,7 @@ export function AddSourceDialog({api, open, returnFocusRef, isCurrent, onClose, 
     setBusy(true); setError('');
     void work().catch(failure => {if (isCurrent()) setError(remoteErrorText(failure));}).finally(() => {if (isCurrent()) setBusy(false);});
   };
-  // Test connection and save are one step: the server saves only a source that works (rule 10).
+  // Test connection and save are one step: the server saves only a source that works.
   const testAndSave = () => run(async () => {
     let source: RemoteSource;
     if (kind === 'cloud') source = await addCloudTokenSource(api, {name: fields.name.trim(), provider: fields.provider, token: fields.token, path: fields.path, preset});
@@ -208,7 +208,7 @@ export function AddSourceDialog({api, open, returnFocusRef, isCurrent, onClose, 
   </SourceWizard>;
 }
 
-/** The preset and its limits (rules 11, 12): choosing a preset starts its limits, which stay editable. */
+/** The preset and its limits: choosing a preset starts its limits, which stay editable. */
 function ReadingFields({name, preset, limits, disabled, onPreset, onLimits}: Readonly<{name: string; preset: RemotePreset; limits: RemoteLimits; disabled: boolean;
   onPreset: (preset: RemotePreset) => void; onLimits: (limits: RemoteLimits) => void}>) {
   const [connectionsDraft, setConnectionsDraft] = useState(String(limits.connections));

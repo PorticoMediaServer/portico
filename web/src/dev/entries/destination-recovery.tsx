@@ -12,7 +12,7 @@ import {LastResortBoundary} from '../../shell/Errors';
 import {DestinationErrorBoundary, destinationErrorActions, type DestinationErrorActions, type DestinationRecoveryWitness} from '../../shell/DestinationError';
 
 /**
- * FX-156 specimen: the real router, real ShellRoot and real Shell chrome with finite fixture data.
+ * Destination recovery specimen: the real router, real ShellRoot and real Shell chrome with finite fixture data.
  * The destination fault is installed through the actual route's public options update and the exact
  * original options are restored on teardown. No production session, network or credentials exist here.
  */

@@ -1,5 +1,5 @@
 /**
- * Pure paint geometry for the Web music Now playing expansion (motion 2.1–2.5).
+ * Pure paint geometry for the Web music Now playing expansion.
  *
  * This module owns no media, session, controller, subscription, queue, seek,
  * notice or clock. It takes the rectangles the owner actually measured — the dock
@@ -7,8 +7,8 @@
  * frame. When the owner has no admitted rectangle, it returns nothing and the
  * caller keeps its existing fallback: no source rectangle is invented here.
  *
- * Authored motion (`design/ui-v1/notes/motion.md`):
- * - 2.5 "Music bar to Now playing": cover on player; contents in three steps,
+ * Authored motion:
+ * - Music bar to Now playing: cover on player; contents in three steps,
  *   60 ms apart, 180 each.
  * - Reduce motion: a 160 ms cross-fade, movement removed.
  */

@@ -48,7 +48,7 @@ function useQueueSelectionLife(context:ShellAssemblyContext|undefined,runtime:We
  },[context,runtime,location]);
  return held&&held.context===context&&held.runtime===runtime&&held.location===location&&held.life.isCurrent()?held.life:undefined;
 }
-/** W1-A2 (PB-2 on TV): the playing video's preview sheets. The set is read when the screen first asks for a frame,
+/** The playing video's preview sheets. The set is read when the screen first asks for a frame,
  * never at start, and kept for that session; none, or a failed read, leaves the time bubble alone. */
 function useWatchTrickplay(binding:WatchBindings|undefined,snapshot:WebPlaybackRuntimeSnapshot|undefined):WatchTrickplay|undefined {
  const fence=snapshot&&!snapshot.disposed&&snapshot.presentation?.kind==='video'&&snapshot.fence?.kind==='queue'?snapshot.fence:undefined;
@@ -85,13 +85,13 @@ export function useWatchPanels(binding:WatchBindings|undefined,snapshot:WebPlayb
  const together=useTogetherBindings(context),model=useMemo(()=>binding&&snapshot?watchPanelModel(binding.runtime,snapshot,i18n):null,[binding,snapshot,i18n]);
  const [startRoom,setStartRoom]=useState(false),room=together?.getSnapshot().room;
  const trickplay=useWatchTrickplay(binding,snapshot);
- // f1q: one port per captured queue run, so a replacement fence never inherits an old list.
+ // One port per captured queue run, so a replacement fence never inherits an old list.
  const selectionLife=useQueueSelectionLife(context,binding?.runtime);
  const ports=useRef<{key?:string;life?:WebQueueListLifetime;port?:WebQueueListPort}>({});
  const fence=snapshot?.fence,key=fence?fenceKey(fence):undefined;
  if(!key||key!==ports.current.key||selectionLife!==ports.current.life||!ports.current.port?.isCurrent())ports.current={key,life:selectionLife,port:fence&&binding&&typeof binding.runtime.queueList==='function'?binding.runtime.queueList(fence,selectionLife):undefined};
  const queue=ports.current.port?.isCurrent()?ports.current.port:undefined;
- // states f9: an owner who can manage this server gets the drawn way to the real setting. The
+ // An owner who can manage this server gets the drawn way to the real setting. The
  // action belongs to the exact failed attempt it was drawn for; the click re-checks that attempt
  // and the same owner/main-profile/manage-server gate before it goes anywhere.
  const identity=context?.facts.identity,viewer=identity?.viewer,ownerContext=context?.isCurrent()?context:undefined;
@@ -106,7 +106,7 @@ export function useWatchPanels(binding:WatchBindings|undefined,snapshot:WebPlayb
     ||!live.fence||!failedFence||live.fence.kind!=='queue'||!sameFence(live.fence,failedFence))return;
    void router.navigate({to:'/settings',search:()=>({scope:'server' as const,section:'streaming'})});
   }:undefined;
- // states f9: the stream-limit list belongs to this exact failed attempt, never to a later one.
+ // The stream-limit list belongs to this exact failed attempt, never to a later one.
  const failedCurrent=useMemo(()=>()=>{
   if(!binding||!context?.isCurrent()||!failedKey)return false;
   const live=binding.runtime.getSnapshot();
@@ -117,7 +117,7 @@ export function useWatchPanels(binding:WatchBindings|undefined,snapshot:WebPlayb
    &&!!live.fence&&live.fence.kind==='queue'&&failedKey===fenceKey(live.fence)
    &&live.playback.intentId===failedIntent&&live.playback.playbackRun===failedRun;
  },[binding,context,failedKey,failedIntent,failedRun]);
- // desktop-player f1: Watch Together is listed only when this playback has no room yet.
+ // Watch Together is listed only when this playback has no room yet.
  const canStartRoom=!!together&&!!snapshot&&!snapshot.disposed&&snapshot.fence?.kind==='queue'&&snapshot.presentation?.kind==='video'
   &&!(room?.group&&(room.phase==='live'||room.phase==='reconnecting'));
  useEffect(()=>{if(!canStartRoom)setStartRoom(false);},[canStartRoom]);
@@ -131,11 +131,11 @@ export function useWatchPanels(binding:WatchBindings|undefined,snapshot:WebPlayb
  const controls=available.length>0,remaining=snapshot.queueView?.remainingCount;
  if(queue&&(remaining===undefined||remaining>0))available.push('queue');
  if(controls)available.push('options');
- // Playback info f1: offered only when the server committed its own comparison for
+ // Playback info: offered only when the server committed its own comparison for
  // this presentation; the panel draws those facts and this browser's observations.
  const infoReady=!!snapshot&&!snapshot.disposed&&snapshot.fence?.kind==='queue'&&!!snapshot.session?.playbackInfo&&!!snapshot.subject;
  if(infoReady)available.push('info');
- // Frame 6: one note per playback for Dolby Vision, HDR or Atmos lost here, unless
+ // One note per playback for Dolby Vision, HDR or Atmos lost here, unless
  // this device's own "Picture and sound notices" setting is off.
  // A film split into parts that cannot be joined plays its first part only: the server says so, and the note is
  // shown even with those notices off, because the viewer would otherwise see the film stop part-way without a word.

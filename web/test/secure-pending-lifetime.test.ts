@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {SecurePendingStorage} from '../src/platform/secure-pending.ts';
 
-// ACC-LEAF-25: the final-commit lifetime of SecurePendingStorage, authored UNRUN.
+// The final-commit lifetime of SecurePendingStorage, authored UNRUN.
 // The underlying port deliberately holds its commit after the update callback, so
 // the wrapper's forwarded guard is exercised at the real seam. This tests guard
 // forwarding and lifetime, not an encryption implementation.

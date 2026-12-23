@@ -85,8 +85,8 @@ function withinDeadline<T>(work: Promise<T>, fallback: T): Promise<T> {
   return Promise.race([work.catch(() => fallback), new Promise<T>(resolve => { setTimeout(() => resolve(fallback), decoderCheckMs); })]);
 }
 /** The capability document for this browser. Asked once, and again when the screen or the audio device changes.
- * It carries what the music engine decodes on the device (`audioDecode`, §18.1): pairs that passed
- * the §18.8 fixtures on this engine and that `AudioDecoder` confirms here. */
+ * It carries what the music engine decodes on the device (`audioDecode`): pairs that passed
+ * the conformance fixtures on this engine and that `AudioDecoder` confirms here. */
 export function browserClientProfile(fresh = false): Promise<CapabilityDocument> {
   // The viewer's own switches for when detection is wrong travel with the document.
   return probedProfile(fresh).then(profile => withViewerSettings(profile, {overrides: currentPlaybackFixes()}));

@@ -108,7 +108,7 @@ function SettingsOwner() {
   return <Page current="settings"><SettingsListFrame bar={{title: t('next.shell.settings'), action: {label: t('next.overlays.done'), onPress: none}}}
     list={<Index selected="people" onOpen={setPage} />} page={page || !phone ? <OwnerPage back={() => setPage(undefined)} /> : undefined} /></Page>;
 }
-/** A settings page shown alone (tablets SC-8): Back, the gutter and the page's column limit. */
+/** A settings page shown alone: Back, the gutter and the page's column limit. */
 const SettingsAlone = () => <Page current="settings"><OwnerPage back={none} /></Page>;
 
 /** The server owner's Integrations page with its two switches (client-core `IntegrationSwitchesSource`): the

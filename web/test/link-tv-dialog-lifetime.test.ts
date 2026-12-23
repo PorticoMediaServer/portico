@@ -1,5 +1,5 @@
 /**
- * FX-160 / BLK-WEB-005: Link a TV keeps one lifecycle owner for each committed open.
+ * Link a TV keeps one lifecycle owner for each committed open.
  *
  * The actual LinkTvDialog is run through the interaction harness with its link service stubbed:
  * closing, an external close, an api replacement and unmount retire the opening (aborting its

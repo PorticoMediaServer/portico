@@ -21,22 +21,22 @@ export type CastRemoteView = CastRemoteToken & Readonly<{
   source?: WebPlaybackPresentation; metadata?: CastMetadata;
   /** A Portico device of the account rather than a Cast device. */
   kind?: 'portico';
-  /** A Portico device's next title and tracks (rule 27). */
+  /** A Portico device's next title and tracks. */
   next?: Readonly<{title: string}>; tracks?: RemoteTracks;
   /** What a command to a Portico device that failed says (a stop it refused), until it is stopped or dismissed. */
   problem?: string;
 }>;
 /** One of the account's other open devices; `playing` is what it plays now (no title when this
- * profile may not see it), which this browser can take control of (rule 28). */
+ * profile may not see it), which this browser can take control of. */
 export type PlayOnReceiver = Readonly<{id: string; name: string; detail?: string; playing?: Readonly<{title?: string}>}>;
 /** What a Portico device this browser sent to or controls is playing, for the dock's bar. */
 export type PlayOnPorticoRemote = Readonly<{sessionId: string; deviceName: string; itemId?: string; title?: string;
   positionKnown: boolean; positionSeconds: number; durationSeconds: number; paused: boolean; stopped: boolean;
-  /** What its queue plays next, for Next on the bar; and the tracks it can switch between (rule 27). */
+  /** What its queue plays next, for Next on the bar; and the tracks it can switch between. */
   next?: Readonly<{title: string}>; tracks?: RemoteTracks; problem?: string}>;
 /** The receiver directory and one proven handoff. `send` resolves true only after the
  * television has proved it is playing; the caller then stops only the fenced run. */
-/** AU-1: whether Play on can do anything, so the button and the panel agree (desktop-player.html: "With neither, the
+/** Whether Play on can do anything, so the button and the panel agree (desktop-player.html: "With neither, the
  * button isn't shown"). AirPlay lifts any picture; Cast and the server's Portico televisions take a queue run. */
 export function playOnOffered(state: Readonly<{castAvailable: boolean; airPlayAvailable: boolean; queueRun: boolean; receivers: number}>): boolean {
   return state.airPlayAvailable || state.queueRun && (state.castAvailable || state.receivers > 0);
@@ -49,7 +49,7 @@ export type PlayOnReceiversPort = Readonly<{
   subscribe(listener: () => void): () => void;
   refresh(): void;
   send(id: string): Promise<boolean>;
-  /** Takes control of what the device plays, after its yes (rule 28). */
+  /** Takes control of what the device plays, after its yes. */
   control?(id: string): Promise<boolean>;
   /** The bar's commands for the device being controlled. */
   toggle?(): void;
@@ -60,7 +60,7 @@ export type PlayOnReceiversPort = Readonly<{
   stop?(): void;
   /** Lets the bar go; the device carries on as it is. */
   dismiss?(): void;
-  /** Play here (rule 27): stops the device, then lets the bar go, once this browser plays it. False when the device
+  /** Play here: stops the device, then lets the bar go, once this browser plays it. False when the device
    * could not be stopped: its bar stays, saying what failed. */
   handBack?(): Promise<boolean>;
 }>;
@@ -329,7 +329,7 @@ export class PlayOnController {
     if (this.portico(remote)) {if (id === null || typeof id === 'string' && remote.tracks?.subtitles.some(track => track.id === id)) this.options.receivers?.subtitles?.(id as string | null); return;}
     if (id === null || typeof id === 'number' && this.state.cast.textTracks.some(track => track.id === id)) this.options.sender.setSubtitleTrack(id as number | null);
   }
-  /** Next on a Portico device's bar: its own queue moves on (rule 27). */
+  /** Next on a Portico device's bar: its own queue moves on. */
   next(token: CastRemoteToken): void { const remote = this.requireRemote(token); if (remote?.phase === 'playing' && this.portico(remote) && remote.next) this.options.receivers?.next?.(); }
   stop(token: CastRemoteToken): void {
     const remote = this.requireRemote(token); if (!remote) return;
@@ -346,7 +346,7 @@ export class PlayOnController {
     ++this.serial; this.attempt = undefined; this.describedItem = undefined; this.clearExpiry(); this.dismissing = true;
     try { this.options.sender.dismiss(); } finally { this.dismissing = false; }
     this.publish({cast: this.options.sender.getSnapshot(), remote: undefined, panel: null}); }
-  /** Rule 27's Play here while one of the account's Portico devices still plays: this browser plays the title from the
+  /** Play here while one of the account's Portico devices still plays: this browser plays the title from the
    * place the device had reached, and only then is the device stopped, so it never stops in both places. */
   async playHere(token: CastRemoteToken): Promise<void> {
     const remote = this.requireRemote(token);

@@ -43,7 +43,7 @@ export type ShellIdentity = Readonly<{
   /** The library directory did not answer (a timeout, a busy server). `libraries` is then not known
    * to be empty: no screen may treat it as "no libraries". Cleared when the directory answers. */
   librariesUnavailable?: true;
-  /** PR-1: the server's `managePinRequired`: this remembered main profile must enter its PIN before it manages the account. */
+  /** The server's `managePinRequired`: this remembered main profile must enter its PIN before it manages the account. */
   manageLocked?: true;
 }>;
 export type ShellProps = Readonly<{
@@ -59,7 +59,7 @@ export type ShellProps = Readonly<{
    * A browser draws the same quiet line from it; the desktop host keeps its own `serverAway`. */
   reachability?: Readonly<{getSnapshot: () => 'reachable' | 'unreachable'; subscribe: (listener: () => void) => () => void}>;
   onSignOut: () => void; onSwitchProfile?:(profileId:string,pin:string,signal:AbortSignal)=>Promise<void>;
-  /** PR-1: management refusals for this sign-in; each one asks for the open profile's PIN (choosing it again unlocks management). */
+  /** Management refusals for this sign-in; each one asks for the open profile's PIN (choosing it again unlocks management). */
   manageGate?: ManageGate; onSwitchServer?:(serverId:string,expectedRevision?:number)=>Promise<void>; savedServers?:readonly {id:string;label:string;detail?:string}[];
   onFeedback?: () => void;
   /** The edits kept on this device while the server is out of reach; the shell shows how many are waiting. */
@@ -117,7 +117,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   };
   const profileDisplay = profileChoice && identity.profiles.find(profile => profile.id === profileChoice.id) || profileChoice;
   useEffect(()=>()=>profileRequest.current?.abort(),[]);
-  // PR-1: a management refusal asks for the open profile's PIN in the same dialog; choosing it again opens management for the hour.
+  // A management refusal asks for the open profile's PIN in the same dialog; choosing it again opens management for the hour.
   const refusals = useSyncExternalStore(manageGate?.subscribe ?? noSubscription, () => manageGate?.getSnapshot() ?? 0, () => 0);
   const manageLocked = identity.manageLocked === true || refusals > 0, heardRefusals = useRef(refusals);
   useEffect(() => {

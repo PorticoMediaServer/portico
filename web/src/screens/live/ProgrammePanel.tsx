@@ -128,7 +128,7 @@ export function ProgrammePanelView({channel, programme, now, timezone, snapshot,
     <p className={styles.programmeDescription}>{programme?.description || (programme ? t('guide.programNoDescription') : t('guide.noInformation'))}</p>
     {snapshot.error && <Banner className={styles.programmeBanner}>{snapshot.error}</Banner>}
     {notice && <Banner className={styles.programmeBanner}>{notice}</Banner>}
-    {/* Spec §10: an unavailable channel says why beside its disabled Watch (LT-4). */}
+    {/* An unavailable channel says why beside its disabled Watch. */}
     {!channel.tuneAvailable && unavailable && <Banner className={styles.programmeBanner}>{t(unavailable)}</Banner>}
     <div className={styles.programmeActions}>
       {onWatch && !future && <Button className={styles.programmeAction} variant="primary" icon="i-play" onClick={onWatch} disabled={!channel.tuneAvailable}>{watchLabel}</Button>}
@@ -178,7 +178,7 @@ export function ProgrammePanelView({channel, programme, now, timezone, snapshot,
       })}
       {snapshot.preview.airings.some(item => !isSyntheticPreviewAiring(item.id) && reminders.includes(item.id)) && <p className={styles.airingsNote}>{t('guide.reminderSet')}</p>}
     </section>}
-    {/* A recording in progress is stopped and what was captured is kept (rule 50); a booking is cancelled. */}
+    {/* A recording in progress is stopped and what was captured is kept; a booking is cancelled. */}
     <Dialog footerDismisses open={cancelOpen} onOpenChange={setCancelOpen} title={stopping ? t('next.live.stopTitle', {title: programme?.title ?? channel.name}) : t('recordings.cancelTitle', {title: programme?.title ?? channel.name})}
       description={stopping ? t('next.live.stopBody') : t('recordings.cancelNotRecorded')} width={440}
       footer={<><Button variant="glass" onClick={() => setCancelOpen(false)}>{t('action.cancel')}</Button>

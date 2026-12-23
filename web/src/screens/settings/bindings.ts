@@ -40,7 +40,7 @@ export function createSettingsBindings(controller: SettingsController, options: 
     const running = sections.signIn?.ownerSwitch?.getMove();
     if (running && ['signin.changeOwner', 'signin.changeOwnerLocal', 'signin.switchToPortico', 'signin.startOverPortico', 'signin.switchToLocal', 'signin.startOverLocal'].includes(rowId)) return {present: false};
     // The local row exists only with the owner-supplied guarded source, and only
-    // on a server whose current kind is local. Its help is Root 63's sentence.
+    // on a server whose current kind is local.
     if (rowId === 'signin.changeOwnerLocal') {
       if (!sections.signIn?.localOwnerTransfer) return {present: false};
       const snapshot = sections.signIn.getSnapshot();

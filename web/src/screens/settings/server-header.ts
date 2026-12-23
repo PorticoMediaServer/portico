@@ -21,7 +21,7 @@ export function settingsServerHeader(health?: Measurement, storage?: Measurement
 
 /**
  * The header on the rebuilt server: free space and the database's size from its storage answer, and the
- * health word from the Dashboard's alerts (console rules 4 and 10): "Needs attention" while any alert is
+ * health word from the Dashboard's alerts: "Needs attention" while any alert is
  * major, "Running normally" when none is, and no word when the alerts could not be read.
  */
 export function storageServerHeader(storage?: ServerStorage, alerts?: readonly Readonly<{major: boolean}>[], i18n: I18n = defaultI18n): Readonly<{health?: 'normal' | 'attention'; facts: readonly FactPart[]}> {

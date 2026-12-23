@@ -77,7 +77,7 @@ export function createSelectionActions({api, events, requestId, isCurrent, repor
   const run = async (operation: AnyOperation, args: JobArgs, signal: AbortSignal, guard?: () => boolean, command: 'personal-state' | 'refresh' = 'personal-state'): Promise<SelectionActionResult> => {
     const target = operation.target as SelectionTarget;
     const current = () => !routeSignal.aborted && isCurrent() && (guard?.() ?? true);
-    // Walk J-14: the job's own write re-reads the page, which ends the selection and its source. A job already sent
+    // The job's own write re-reads the page, which ends the selection and its source. A job already sent
     // is followed to its end while the screen lives and its outcome said; it is never dropped as cancelled while the
     // server finishes it. Nothing is sent once the selection has ended.
     const follow = (tasks: readonly HomeJobTask[]) => () => !routeSignal.aborted && !signal.aborted && (current() || (tasks.length > 0 && tasks.every(task => task.attempted)));

@@ -112,7 +112,7 @@ export function createDetailBindings(context: ScreenContext) {
     const item = await readTitleIdentity(context.queries, itemId, signal); life.assert();
     return validateContentEntry({id: item.id, libraryId: item.libraryId, kind: item.kind, title: item.title, posterUrl: item.posterUrl, backdropUrl: item.backdropUrl, navigation: {view: 'item', entityId: item.id}});
   };
-  /** music-plus f7 (MC-9): the album's own More like this, ranked by sound when the server has
+  /** The album's own More like this, ranked by sound when the server has
    * analyzed it and by today's rule otherwise. The same captured page, api and revisions. */
   const similar = async (data: DetailProjection, signal?: AbortSignal) => {
     current(data);

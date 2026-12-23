@@ -17,7 +17,7 @@ import styles from './saved.module.css';
 import directory from './saved-phone-directory.module.css';
 
 const t = defaultI18n.t;
-/** phone-web frame 6: Saved is a list of rows on a phone (under BrowseFrame's title), each opening its own
+/** Saved is a list of rows on a phone (under BrowseFrame's title), each opening its own
  * pushed page. Counts are the summary's published fields only; no row is offered
  * that the runtime cannot open, and there is no selection or write here. */
 export function SavedPhoneDirectory({runtime, downloadsOffered, artwork, select, openEntry, pins}: {

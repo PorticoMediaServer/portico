@@ -5,7 +5,7 @@ import styles from './settings.module.css';
 
 /** Why the server refused a page's read, when it did:
  * - `owner`: this sign-in may no longer manage the server (its role or capability changed). States frame 13c.
- * - `pin`: a remembered main profile past its management hour (PR-1, `profile_pin_manage`). The shell already
+ * - `pin`: a remembered main profile past its management hour (`profile_pin_manage`). The shell already
  *   asks for the PIN; entering it reopens the page, and Try again reads once more, which asks again. */
 export type SettingsRefusal = 'owner' | 'pin';
 const ownerCodes = new Set(['forbidden', 'not_permitted', 'owner_required']);

@@ -13,7 +13,7 @@ export type WatchCollectionNext = Readonly<{
 type Api = Readonly<{request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>}>;
 
 /**
- * desktop-player f4b's next-in-collection card. The members are read in the server's own
+ * The next-in-collection card. The members are read in the server's own
  * `order_key, item_id` order (`sort=groupOrder`), page by page and bounded, so the named
  * title is the collection's actual successor and never an unordered neighbour. A member
  * that is missing or unavailable is skipped; the walk gives up rather than guessing.

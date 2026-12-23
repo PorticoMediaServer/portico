@@ -15,7 +15,7 @@ function safariHomeScreen() {
   return (navigator as Navigator & {standalone?: boolean}).standalone === false
     && /Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
 }
-/** phone-read 12: browser installation guidance only, never offline-reading authority. */
+/** Browser installation guidance only, never offline-reading authority. */
 export function ReaderBrowserHint({visible}: Readonly<{visible: boolean}>) {
   const [kind, setKind] = useState<'safari' | 'install'>(), [busy, setBusy] = useState(false);
   const offer = useRef<InstallOffer | undefined>(undefined);

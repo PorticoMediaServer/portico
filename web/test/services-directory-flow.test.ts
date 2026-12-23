@@ -40,7 +40,7 @@ test('old rendered actions cannot start after a fresh directory publication',asy
  const f=fixture(),old=f.flow.getSnapshot();await f.flow.refresh(old);await f.flow.open(server,old);assert.deepEqual(f.admissions,[]);f.flow.dispose();
 });
 // H01/H11 (28 Oct): an idle tab must never wander to another server or to a server's sign-in page.
-test('H01/H11 idle tab: waiting retries only the chosen server and lands it in place',async()=>{
+test('idle tab: waiting retries only the chosen server and lands it in place',async()=>{
  const f=fixture([server,other]);let down=true;
  f.admit(async chosen=>{if(down)throw new RouteError('route_unavailable','The server did not answer.');return {id:chosen.id,dispose:()=>{}};});
  await f.flow.open(server,f.flow.getSnapshot());

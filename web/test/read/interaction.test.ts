@@ -40,7 +40,7 @@ test('missing or malformed position never turns into fabricated progress', () =>
   assert.equal(observedProgress(1), 1);
 });
 
-test('RD-9: a comic keeps its chosen direction, vertical included; other books follow their file', () => {
+test('a comic keeps its chosen direction, vertical included; other books follow their file', () => {
   assert.equal(readingDirection(true, 'vertical', 'ltr'), 'vertical', 'a vertical default is not read as a left-to-right paged comic');
   assert.equal(readingDirection(true, 'rtl', 'ltr'), 'rtl');
   assert.equal(readingDirection(true, 'file', 'rtl'), 'rtl');

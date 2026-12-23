@@ -8,7 +8,7 @@ const t = defaultI18n.t;
 
 type Opening = {readonly offer: SecureAddressOffer | null; live: boolean; spent: boolean};
 
-/** auth 24j: the one secure-context refusal all three sign-in changes show. The
+/** The one secure-context refusal all three sign-in changes show. The
  * forward link appears only while the sign-in holder publishes an exact own-address
  * receipt, and every open gets its own witness (with a null offer when no address is
  * admitted). A retained Cancel or Open from an earlier opening can neither close nor

@@ -16,7 +16,7 @@
 @media (max-width: 1100px) { .side { position: relative; inset: auto; width: calc(100% - 32px); max-width: 660px; margin: 16px auto; }
 }
 
-/* phone-app f15: same facts, one-tap panels and device volume keys. */
+/* Same facts, one-tap panels and device volume keys. */
 /* "Playing from" centred over its source between bare ⌄ and …; the chapter line leads with its icon. */
 
 /* Local authored transport beats the shared control's variant/size geometry. */

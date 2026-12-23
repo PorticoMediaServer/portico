@@ -1,4 +1,4 @@
-/* states f9: the account's other playbacks inside the failure card, above its actions. */
+/* The account's other playbacks inside the failure card, above its actions. */
 .sessions { margin: 18px 0 0; max-width: 460px; }
 .sessions.sessions { display:block; }
 .heading { margin: 0 0 8px; font-size: var(--type-caption-size); line-height: var(--type-caption-line); font-weight: var(--type-caption-strong-weight); color: var(--color-text-secondary); }

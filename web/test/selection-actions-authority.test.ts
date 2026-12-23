@@ -8,7 +8,7 @@ import {rebuiltMetadata} from '../../packages/client-core/test/fixtures/rebuilt-
 import {createSelectionActions} from '../src/screens/browse/selection-actions.ts';
 import {testQueries} from '../../packages/client-core/test/fixtures/viewer-queries.ts';
 
-// Walk J-11 to J-14 (2 Nov): every selection action answers against the fence its own domain issues and sends
+// Every selection action answers against the fence its own domain issues and sends
 // picked titles as their own IDs. The detail, Home and destination reads each carry a different fence; checking
 // one domain's answer against another's made Add to playlist and Add to collection say "That list could not be
 // updated." and Edit fail before it asked the server.
@@ -30,7 +30,7 @@ const ports = (requests: {path: string; method?: string; body?: any}[]) => {cons
   isCurrent: () => true, requestId: async () => 'request-1', pickerIdentity: identity};};
 assert.notEqual(detailFence, destinationFence, 'the fixture must exercise two different fences');
 
-test('J-12 Edit of picked titles: the preview reads each picked title as itself and the save is the edit_items job for them', async () => {
+test('Edit of picked titles: the preview reads each picked title as itself and the save is the edit_items job for them', async () => {
   const server = rebuiltMetadata({'movie-1': {title: 'Film', fields: {studio: ''}}});
   const editor = createSelectionEditor({api: {request: async (path: string, method?: string, body?: unknown) => server.answer(path, method, body)} as never,
     events: {on: () => () => {}}, requestId: async () => 'operation-1', isCurrent: () => true, serverId});

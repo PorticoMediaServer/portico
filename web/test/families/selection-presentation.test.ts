@@ -152,7 +152,7 @@ test('a shared preview with an absent value cannot claim a known prior differenc
   assert.equal(bulkSummary(schema, {year: unknown}, {...empty, fields: {year: '2020'}}, 4)[0]!.changedCount, undefined);
 });
 
-test('What will change names the titles a change touches when the preview names every one (OW-6)', () => {
+test('What will change names the titles a change touches when the preview names every one', () => {
   const named: BulkFieldValues = {state: 'mixed', distinctCount: 2, truncated: false, entries: [],
     values: [{value: '2019', count: 1, titles: ['Please Hold to My Hand']}, {value: '2020', count: 11, titles: ['A', 'B', 'C', 'D', 'E']}]};
   const row = bulkSummary(schema, {year: named}, {...empty, fields: {year: '2020'}}, 12)[0]!;

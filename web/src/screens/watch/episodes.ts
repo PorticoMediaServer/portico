@@ -3,7 +3,7 @@ import type {QueuePlaybackView} from '@core/queue-controller.ts';
 import type {ShowWorkspaceData} from '@core/show-workspace.ts';
 
 /**
- * desktop-player f6: the drawer lists the season the title page has open, from that page's own
+ * The drawer lists the season the title page has open, from that page's own
  * workspace read. Rows carry only catalogue facts; the playing row's clock is the live session's,
  * and every other row keeps the catalogue's saved progress. A row without a real playback target
  * is not drawn, and "Up next" comes from the queue's own next entry, never from adjacency.

@@ -84,7 +84,7 @@ export async function checkArtworkStability(page, origin) {
   assert.equal(await page.evaluate(() => window.artworkStability.sameImage()), true);
   assert.equal((await snapshot()).decodes, restored.decodes);
 
-  // A paint-order hint is not identity (J-21): a card whose row gains or loses a neighbour is
+  // A paint-order hint is not identity: a card whose row gains or loses a neighbour is
   // handed a new order, and it must keep the picture it already shows rather than mount a blank
   // node until the replacement decodes.
   await page.evaluate(() => window.artworkStability.capture());

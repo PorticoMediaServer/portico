@@ -1,5 +1,5 @@
 /**
- * The on-device music decoder (spec §18.1 version 2; Plan §9.6): the web engine direct-plays the
+ * The on-device music decoder: the web engine direct-plays the
  * original file and decodes it here, with the server's exact trim and gains.
  *
  * A container is read through a `ByteReader` (Range requests behind a bounded cache, or a file in

@@ -1,7 +1,7 @@
 import {randomId} from '@core/random-id.ts';
 import {setRouteCryptoFallback} from '@core/route-identity.ts';
 /**
- * PERF-27: older TV browsers (Chromium < 116, Safari < 17.4) lack `AbortSignal.any`, and some
+ * Older TV browsers (Chromium < 116, Safari < 17.4) lack `AbortSignal.any`, and some
  * lack `AbortSignal.timeout`; without them every artwork and account request throws before it is
  * sent. Installed once, before anything else runs.
  */

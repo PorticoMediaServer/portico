@@ -4,7 +4,7 @@ import type {ShowWorkspaceData} from '@core/show-workspace.ts';
 /** A show can name only the episode whose current detail offer it will play. The episode's detail
  * and the show workspace are different server documents with their own viewer fences (an item's
  * fence includes its content restrictions), so they are matched by server, library and item, never
- * by fence: comparing fences hid Play/Resume on every show (W-5). Each document still guards its
+ * by fence: comparing fences hid Play/Resume on every show. Each document still guards its
  * own fence; the detail binding refuses a stale answer on its own. */
 export function showPrimary(data: ShowWorkspaceData, snapshot: Pick<DetailSnapshot, 'phase' | 'data'>) {
   const next = data.nextUp, detail = snapshot.data;

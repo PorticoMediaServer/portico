@@ -54,7 +54,7 @@ function DashboardView({bindings: b, embedded = false, initialSection, phone = f
   const sessions = useDashboardRead(b, sessionsLoad, allowed, b.role === 'owner' ? 30000 : 10000, undefined, b.role === 'owner');
   const liveLoad = useCallback((signal: AbortSignal) => b.read.telemetry('live', signal), [b]);
   const live = useDashboardRead(b, liveLoad, allowed && b.role === 'owner' && !phone, 2000);
-  // The wide Load section's last 24 hours (rule 12), read only while it is shown.
+  // The wide Load section's last 24 hours, read only while it is shown.
   const [loadRange, setLoadRange] = useState<'live' | '24h'>('live');
   const dayLoad = useCallback((signal: AbortSignal) => b.read.telemetry('24h', signal), [b]);
   const day = useDashboardRead(b, dayLoad, allowed && b.role === 'owner' && !phone && loadRange === '24h', 60000);
@@ -95,7 +95,7 @@ type SessionListProps = Readonly<{
 /** Presentation only: the shared list presence keeps the drawn session rows and their
  * departure paint. It owns no session authority and calls no command. */
 function SessionList({sessions, bindings: b, phone: destination, empty, onRefresh}: SessionListProps) {
-  // At phone width every Now playing card is the drawn phone card (owner-dashboard 2), also on the desktop page that
+  // At phone width every Now playing card is the drawn phone card, also on the desktop page that
   // Settings shows: the desktop card squeezes its title behind Stop there (W2, 16 Nov).
   const narrow = usePhone(), phone = destination || narrow;
   const motion = useLayoutMotion();
@@ -123,7 +123,7 @@ function NowPlaying({bindings: b, state, phone = false}: {bindings: DashboardBin
   };
   const empty = phone
     ? <div className={styles.phoneCalm}><span className={styles.phoneCalmLead}><Icon name="i-play" size={18} /></span><b>{t('next.dashboard.nobody')}</b>{b.role === 'owner' && <button type="button" className={styles.phoneCalmLink} onClick={b.effects.openHistory}>{t('next.dashboard.history')}</button>}</div>
-    // owner-dashboard 11: the quiet Now playing is one card across the page, its help line, and Play history at its end.
+    // The quiet Now playing is one card across the page, its help line, and Play history at its end.
     : <div className={styles.calmStreams}><span className={styles.phoneCalmLead}><Icon name="i-play" size={18} /></span><span className={styles.calmText}><b>{t('next.dashboard.nobody')}</b><small>{t('next.dashboard.calmStreamsBody')}</small></span>{b.role === 'owner' && <button type="button" className={styles.phoneCalmLink} onClick={b.effects.openHistory}>{t('next.dashboard.history')}</button>}</div>;
   const count = totals && (phone
     ? totals.streams > 0

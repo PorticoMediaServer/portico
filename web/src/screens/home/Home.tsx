@@ -213,7 +213,7 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
     const target = homePlaybackTarget(entry, resume);
     if (target) void effects.play(entry, resume).catch(effects.reportError);
   };
-  // J-22: a Home whose rows all came back empty (none deferred, no hero, no mixes) says so plainly, above
+  // A Home whose rows all came back empty (none deferred, no hero, no mixes) says so plainly, above
   // Customize Home, instead of leaving the customize button alone on a blank page.
   const anyContent = (list: readonly HomeRow[]): boolean => list.some(row => row.deferred || hasHomeRowContent(row) || anyContent(row.children ?? []));
   const mixesState = useSyncExternalStore(musicMixes?.subscribe ?? noSubscription, musicMixes?.getSnapshot ?? noMixes, musicMixes?.getSnapshot ?? noMixes);
@@ -260,7 +260,7 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
         onHeroHoverEnter={onHeroHoverEnter} onHeroHoverLeave={onHeroHoverLeave} onHeroFocus={onHeroFocus}
         artwork={artwork} effects={effects} selection={selection} time={time} appearance={appearance} reducedMotion={appearance?.reducedMotion ?? reducedMotion} />{index === mixesAfter && mixes}</Fragment>)}
       {mixesAfter < 0 && mixes}
-      {/* J-22 review: an empty Home is one block, icon, title, sentence and Customize Home right under it. */}
+      {/* An empty Home is one block, icon, title, sentence and Customize Home right under it. */}
       {empty ? <div className={styles.emptyHome}>
         <StateView variant="page" className={styles.emptyState} icon="i-home" title={t('next.home.emptyTitle')} body={t('next.home.emptyBody')}/>
         {customization && <HomeCustomizeEntry service={service} binding={customization} inline/>}
@@ -354,7 +354,7 @@ function VisibleCard({entry, row, rowIndex, index, layout, artwork, effects, sel
   const resume = row.resumes?.find(value => value.entryId === entry.id)?.target ?? entry;
   const target = homePlaybackTarget(entry, resume);
   // A continuing listen or book draws the bar under its art and its continuation where the
-  // author/artist line otherwise sits (HM-4: Continue Listening and Continue your books alike).
+  // author/artist line otherwise sits (Continue Listening and Continue your books alike).
   const ordinary = homeCardModel(wide ? resume : entry, wide, {t, locale});
   const model = square ? homeContinuationCard(row.id, ordinary, homeCardModel(homeContinuationSource(entry, resume), true, {t, locale})) : ordinary, continuing = model !== ordinary;
   const source = wide ? entry.backdropUrl ?? entry.posterUrl : entry.posterUrl;
@@ -362,8 +362,8 @@ function VisibleCard({entry, row, rowIndex, index, layout, artwork, effects, sel
   const ranked = row.id === 'community_watching' && !!row.period;
   const props = {model: ranked ? {...model, caption: []} : model, visible: interest.visible, arrivalDurationMs: 240, watched: entry.watched, isNew: entry.new, style: {width: '100%'},
     artwork: artwork.foreground(source, width * artworkDpr(), wide ? 16 / 9 : square ? 1 : 2 / 3, {order: rowIndex * 1000 + index, group: row.id}),
-    // FX-S1: a title without artwork draws the generated cover with its title (
-    // as browse cards and the native W-1 cover do), never a bare initial.
+    // A title without artwork draws the generated cover with its title,
+    // as browse cards do, never a bare initial.
     fallback: <GeneratedCover title={coverTitle(entry)} glyph={Array.from(coverTitle(entry).trim())[0] ?? ''} tint={generatedCoverTint(coverTitle(entry))} />,
     onNavigate: () => effects.openEntry(entry),
     onPlay: target ? () => { void effects.play(entry, resume).catch(effects.reportError); } : undefined,
@@ -375,13 +375,13 @@ function VisibleCard({entry, row, rowIndex, index, layout, artwork, effects, sel
     onPointerLeave={event => { if (event.pointerType === 'mouse') onHeroHoverLeave?.(entry.id); }}>{ranked ? <RankedCard {...props} rank={row.start + index + 1} /> : wide ? <WideCard {...props} /> : square ? <SquareCard {...props} progressPlacement={continuing ? 'below' : 'edge'} variant={entry.kind === 'book' || entry.kind === 'audiobook_file' ? 'audiobook' : 'music'} /> : <PosterCard {...props} />}</div>;
 }
 
-/** Continue your books (Q24, tablet-read.html frame 11): every card is the Read lane's resume
+/** Continue your books: every card is the Read lane's resume
  * card. A book, comic or magazine opens the reader at its saved place; an audiobook resumes in the
  * player. Tapping the card is the action, so it draws no play button. */
 function VisibleBookCard({entry, row, rowIndex, index, artwork, effects, selection, time, onHeroHoverEnter, onHeroHoverLeave}: HomePresentation & HomeHeroLinks & {entry: ContentEntry; row: HomeRow; rowIndex: number; index: number}) {
   const i18n = useI18n() ?? defaultI18n, t = i18n.t, locale = i18n === defaultI18n ? time.locale : i18n.region.formatLocale;
   const resume = row.resumes?.find(value => value.entryId === entry.id)?.target ?? entry;
-  // An audiobook's chapter and time left follow the shared Home continuation rule (HM-4).
+  // An audiobook's chapter and time left follow the shared Home continuation rule.
   const interest = useVisible(), facts = continueBookFacts(entry, t, homeCardModel(homeContinuationSource(entry, resume), true, {t, locale})), rawTitle = entry.displayTitle ?? entry.title;
   const author = entry.author ?? (facts.reading ? undefined : entry.subtitle);
   const curated = curateCardModel({id: entry.id, title: rawTitle, caption: author ? [{id: 'author', text: author, role: 'identity' as const}] : [], detail: [], ...(facts.progress === undefined ? {} : {progress: facts.progress})}, entry, locale);

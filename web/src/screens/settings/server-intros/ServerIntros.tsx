@@ -47,7 +47,7 @@ type DetectOpening = Readonly<{title: SegmentTitleReview; source: SegmentIntrosS
  * source, title, library or season refuses before creating a successor. */
 type ReviewAdmission = Readonly<{source: SegmentIntrosSource; title: SegmentTitleReview; libraryId: string; titleId: string; season: number | undefined}>;
 
-/** desktop-settings 8: Find, then the stats strip, then Review, with Advanced last (as every settings page ends). */
+/** Find, then the stats strip, then Review, with Advanced last (as every settings page ends). */
 export function ServerIntros({source, modeRows, advancedRows, onPreview, artwork}: {source: SegmentIntrosSource;
   /** Draws a title's poster beside its name; without it the list is names only. */ artwork?: (path: string | undefined, width: number, ratio: number) => ArtworkSource | null | undefined; modeRows: ReactNode; advancedRows?: ReactNode; onPreview: (libraryId: string, itemId: string, start: number) => void}) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);

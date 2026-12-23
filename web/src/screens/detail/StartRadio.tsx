@@ -5,7 +5,7 @@ import {runScreenCommand, type ScreenContext} from './context';
 /** The exact row a radio queue is seeded from: its stable id and the title it was drawn with. */
 export type StartRadioSeed = Readonly<{id: string; title: string}>;
 
-/** music-plus frames 7 and 8: a song's or album's menu starts with Start radio. The server builds
+/** A song's or album's menu starts with Start radio. The server builds
  * and refills the queue from the seed's sound — never a loaded page or a client ranking — and this
  * action carries the caller's original seed witness unchanged through admission. */
 export function StartRadioMenuItem({context, seed, signal, current}: {

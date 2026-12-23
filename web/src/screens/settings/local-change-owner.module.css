@@ -1,4 +1,4 @@
-/* auth 24h, local kind: the drawn Change owner dialog's body. */
+/* The Change owner dialog's body on a local sign-in server. */
 .body { display: flex; flex-direction: column; gap: 18px; }
 .lede { margin: 0; font-size: var(--type-fixed-size-15px); line-height: var(--type-fixed-line-1point-55); color: var(--color-text-secondary); }
 .empty { margin: -8px 0 0; font-size: var(--type-fixed-size-14px); line-height: var(--type-fixed-line-1point-45); color: var(--color-text-tertiary); }

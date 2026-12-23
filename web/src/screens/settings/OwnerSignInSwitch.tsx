@@ -40,8 +40,8 @@ export function OwnerSignInSwitch({source, isCurrent, onError, startOver = false
   const proceed = () => {
     const approvalUrl = source.approvalUrl();
     if (!state.preview || state.busy || state.confirmed || !approvalUrl || state.preview.startOver !== startOver || startOver && confirmation !== state.preview.serverName || proofNeeded && !currentPassword) return;
-    // Opened from the click itself so the browser allows it; this page keeps the typed password and waits (
-    // rule 21: the owner approves with a Portico Account as in setup).
+    // Opened from the click itself so the browser allows it; this page keeps the typed password and waits.
+    // The owner approves with a Portico Account as in setup.
     window.open(approvalUrl, '_blank', 'noopener');
     const proof = proofNeeded ? {currentPassword, ...(code.trim() ? {code: code.trim()} : {})} : {};
     void run(async () => {

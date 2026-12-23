@@ -4,7 +4,7 @@ import type {DashboardSession} from './bindings';
 import type {Track} from './model';
 
 const t = defaultI18n.t;
-/** What a chart draws: the load (rule 12) or hours played (Play history, rule 86). */
+/** What a chart draws: the load or hours played (Play history). */
 export type DashboardLoadKind = 'bandwidth' | 'processor' | 'memory' | 'conversions' | 'played';
 export type ChartScale = Readonly<{top: number; ticks: readonly number[]}>;
 /** settings/dashboard.js:169–176, copied with TypeScript annotations only. */
@@ -33,7 +33,7 @@ export function fmtDur(h: number): string {
   return t('next.dashboard.format.hoursMinutes', {hours: String(Math.floor(m / 60)), minutes: String(m % 60).padStart(2, '0')});
 }
 export const fmtHrs = (h: number): string => t('next.dashboard.hours', {value: String(h >= 10 ? Math.round(h) : defaultI18n.number(h, {maximumFractionDigits: 1}))});
-/** History's human lengths: whole-minute labels follow ruling 7, short exact totals retain their seconds. */
+/** History's human lengths: long labels are whole minutes, short exact totals retain their seconds. */
 export function formatHistoryDuration(seconds: number, exactShort = false): string {
   const total = Math.max(0, Math.floor(seconds)), minutes = Math.round(total / 60);
   if (exactShort && total < 300 && total % 60) return t('next.dashboard.format.minutesSeconds', {minutes: Math.floor(total / 60), seconds: total % 60});

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserFeedEnvironment} from '../src/platform/event-feed.ts';
 
-test('WEB002 browser feed forwards optional real retention unchanged and preserves omitted defaults', t => {
+test('browser feed forwards optional real retention unchanged and preserves omitted defaults', t => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const page = new EventTarget() as EventTarget & {visibilityState: string};page.visibilityState = 'hidden';
   Object.defineProperty(globalThis, 'document', {configurable: true, value: page});

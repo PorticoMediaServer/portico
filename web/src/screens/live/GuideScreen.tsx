@@ -86,7 +86,7 @@ export type GuideScreenProps = Readonly<{
   onSelect(channel: GuideChannelRow, programme?: GuideProgram, witness?: RowWitness): void;
   onPlay?(channel: GuideChannelRow, witness?: RowWitness): void;
   onRecord?(channel: GuideChannelRow, programme?: GuideProgram, witness?: RowWitness): void;
-  /** A drawn row's channel menu (desktop-live List view, tablet-play 6). */
+  /** A drawn row's channel menu (desktop-live List view). */
   channelMenu?(channel: GuideChannelRow, witness?: RowWitness): readonly MenuEntry[];
   onVisibleWindow?(first: number, last: number): void;
   onRetry?(): void;
@@ -300,7 +300,7 @@ function GuideRowFrame({channel, onMenu, className, style, children}: Readonly<{
   channel?: GuideChannelRow; onMenu?: () => void; className: string; style: CSSProperties; children: ReactNode;
 }>) {
   const gestures = useChannelMenuGestures(() => onMenu?.());
-  // Spec §10: an unavailable channel is dimmed and says why on hover, focus and in its label (LT-4).
+  // An unavailable channel is dimmed and says why on hover, focus and in its label.
   const reason = channel && !channel.tuneAvailable ? channelUnavailableMessage(channel.tuneUnavailableReason ?? '') : undefined;
   return <div className={className} style={style} data-guide-row={channel ? channelKey(channel) : undefined} data-hidden={channel && legacyChannel(channel)?.serverHidden || undefined}
     data-unavailable={channel && !channel.tuneAvailable || undefined} title={reason ? t(reason) : undefined}
@@ -490,7 +490,7 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
     handleGuideGridKeyDown(event, {rows, onPlay, onRecord, onSelect, onNow: time.onNow});
   }, [rows, onPlay, onRecord, onSelect, time.onNow]);
 
-  // desktop-live live-guide, phone-guide g1, final3-phone-07: the guide on the Live TV frame. The frame draws the head (the
+  // The guide on the Live TV frame. The frame draws the head (the
   // library header from 600 with Guide | Recordings under it; at phone width the title with List | Guide and Recordings), the
   // channel groups, On now, the time row and the keyboard line; the guide below is the frame's one flexible region.
   const facts = summary && <span className={styles.guideSource}>

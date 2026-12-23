@@ -137,7 +137,7 @@ function RecordingCopy({recording}: {recording: Recording}) {
 }
 function RecordingRow({recording, now, onCancel, onDetails, refusal}: {recording: Recording; now: number; onCancel?: () => void; onDetails?: () => void; refusal?: string}) {
   const [menuOpen, setMenuOpen] = useState(false);
-  // A recording in progress is stopped, and what was captured is kept (rule 50); a booking is cancelled.
+  // A recording in progress is stopped, and what was captured is kept; a booking is cancelled.
   const items: readonly MenuEntry[] = [
     ...(onCancel ? [{id: 'cancel', label: recording.state === 'recording' ? t('next.live.stopAction') : t('recordings.cancelAction'), icon: 'i-close' as const, destructive: true, onSelect: onCancel}] : []),
     ...(onDetails ? [{id: 'details', label: t('next.live.details'), icon: 'i-info' as const, onSelect: onDetails}] : [])];
@@ -170,7 +170,7 @@ function ConflictBox({context, recording, detail: supplied, onResolve, onCancel,
     <div className={styles.conflictHead}><Icon name="i-warn" size={22}/><div>
       <h3>{t('recordings.conflictTitle', {title: recording.programme.title})}</h3>
       {/* The server sends no tuner count to a viewer: the box says only what it knows. */}
-      {/* How many tuners there are and what holds them, when the server says (rule 42); otherwise the plain sentence. */}
+      {/* How many tuners there are and what holds them, when the server says; otherwise the plain sentence. */}
       <p>{tuners !== undefined ? t('next.live.conflictBody', {count: tuners, range: rangeOf(recording)}) : t('recordings.conflictsBody')}</p>
     </div></div>
     <div className={styles.conflictRow}>
@@ -264,7 +264,7 @@ export function RecordingsPager({controller, snapshot}: {controller: RecordingsC
 }
 
 export function UpcomingView({context, controller, snapshot, now, onResolve, conflictDetails, canChange = true, onGuide}: {context: ScreenContext; controller: RecordingsController; snapshot: ReturnType<RecordingsController['getSnapshot']>; now: number; onResolve: (recording: Recording, detail?: RecordingDetail) => void; conflictDetails?: Readonly<Record<string, RecordingDetail>>; canChange?: boolean;
-  /** The empty state's way on (states-17b: Open the guide). */ onGuide?: () => void}) {
+  /** The empty state's way on (Open the guide). */ onGuide?: () => void}) {
   const refusal = (recording: Recording) => snapshot.commandRecordingId === recording.id ? snapshot.commandError : undefined;
   const cancel = (recording: Recording) => mayCancel(recording, canChange) ? () => {void controller.cancel(recording);} : undefined;
   const recordings = snapshot.page?.recordings ?? [];
@@ -455,7 +455,7 @@ function Boundary({context, view, everyone, routeCurrent, onView, onScope, onGui
     storage={snapshot.storage && <button type="button" className={styles.storageButton} aria-label={t('recordings.storage')} onClick={() => goView('storage')}>
       <span>{t('next.live.storageFree', {amount: Math.round(snapshot.storage.freeBytes / 1e9)})} · {t('recordings.hoursLeft', {count: snapshot.storage.hoursLeft})}</span>
     </button>}
-    toolbar={/* Recordings open on this profile's own, with everyone's one tap away for a profile that may see them (rule 48). */
+    toolbar={/* Recordings open on this profile's own, with everyone's one tap away for a profile that may see them. */
       onScope && summary?.everyonesRecordings !== false && (view === 'upcoming' || view === 'recorded' || view === 'history') && <Segmented aria-label={t('next.live.whose')} value={everyone ? 'everyone' : 'mine'}
         onValueChange={value => {if (lease.current() && (value === 'mine' || value === 'everyone')) onScope(value === 'everyone');}}
         items={[{value: 'mine', label: t('next.live.mine')}, {value: 'everyone', label: t('next.live.everyones')}]}/>}>

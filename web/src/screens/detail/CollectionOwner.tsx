@@ -9,7 +9,7 @@ import {t} from './text';
 import styles from './collection-owner.module.css';
 
 type Api = Parameters<typeof editLibraryCollection>[0];
-/** desktop-detail f8: the owner's edits to a library's collection: rename it, add titles, and put titles in order. Each
+/** The owner's edits to a library's collection: rename it, add titles, and put titles in order. Each
  * is safe to send twice; the page reads the collection again after it lands. */
 export const editCollection = editLibraryCollection;
 

@@ -77,14 +77,14 @@ type ReaderSearchScope = Readonly<{query: string; active: boolean; abort: AbortC
 export type ReaderBookState = Readonly<{publication: ReadingPublication; controller: ReadingController; authority: ReaderMountAuthority; location?: ReaderLocation; contentsTarget?: ReaderContentsTarget; annotations?: ReadingAnnotationPort;
   /** The book behind the reader, for its ⋯ More. */
   title?: ReaderTitle;
-  /** The whole book's reading time at one ordinary pace (10-reading rule 40), for the time left in it. */
+  /** The whole book's reading time at one ordinary pace, for the time left in it. */
   estimatedSeconds?: number;
   /** How far through the person was in another file of this book (a replaced file, another version). */
   near?: number;
   /** Told when the book has landed near that place, so moving on from there is saved. */
   landed?: () => void}>;
 /** A place saved in another file of this book cannot be used exactly; the book opens as far
- * through as it was instead (10-reading rule 14). */
+ * through as it was instead. */
 export const readerNear = (saved: ReadingProgress): number | undefined => saved.progress?.stale ? saved.progress.location.progression : undefined;
 
 export function ReaderBook({book, active, reportError, onBack, onOpenSettings, environment = 'web', crease, saveHighlights, hintSeen, onHintSeen}: {/** The app's own memory of the first-run hint, where this page's storage is off. */ hintSeen?: boolean; onHintSeen?: () => void; saveHighlights?: (revision: number, signal: AbortSignal) => Promise<'saved' | 'cancelled'>; environment?: ReaderEnvironment; book: ReaderBookState; active: boolean; reportError: (error: unknown) => void; onBack: () => void; onOpenSettings: () => void; /** Actual vertical book fold for this window, or absent. */ crease?: Readonly<{left: number; right: number}>}) {
@@ -104,9 +104,9 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
   const fixed = publication.format !== 'epub', comic = isReaderComicFormat(publication.format);
   const notes = useReaderAnnotations(book.annotations, controller, authority, active, snapshot.status === 'ready');
   const annotationLease=useAnnotationLease(notes.service);
-  // 10-reading rule 27: earlier-copy highlights whose words are found in this copy, for this open.
+  // Earlier-copy highlights whose words are found in this copy, for this open.
   const placed = usePlaceEarlierCopies(notes.service, controller, active && snapshot.status === 'ready', publication.source.id + ':' + publication.source.revision);
-  // 10-reading rules 22 and 27: the profile's highlights made in this file are drawn in the page, and
+  // The profile's highlights made in this file are drawn in the page, and
   // those from an earlier copy where their words were found.
   useEffect(() => {
     controller.setMarks(notes.state.entries.flatMap(entry => {
@@ -120,7 +120,7 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
   if(!active)annotationPanel.current.abort();
   useLayoutEffect(()=>{const original=annotationPanel.current;return()=>original.abort();},[]);
   const [hits, setHits] = useState<readonly ReaderSearchResult[]>([]), [searching, setSearching] = useState(false), [currentHit, setCurrentHit] = useState<string>();
-  // phone-read 14: taught once per browser, never re-shown after Got it.
+  // Taught once per browser, never re-shown after Got it.
   const hintKey = 'portico.reader.tapZonesHint.v1';
   const [hint, setHint] = useState(() => {if (hintSeen !== undefined) return !hintSeen; try {return !globalThis.localStorage?.getItem(hintKey);} catch {return true;}});
   const hintDone = useRef(onHintSeen); hintDone.current = onHintSeen;
@@ -224,7 +224,7 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
     const off = controller.subscribe(apply); apply();
     return () => {operation.abort(); off();};
   }, [book.contentsTarget, publication, authority, controller]);
-  // 10-reading rule 14: a place from another file of this book opens as far through this one, and says so.
+  // A place from another file of this book opens as far through this one, and says so.
   const [nearNotice, setNearNotice] = useState<ToastData | null>(null);
   const {near, landed} = book;
   useEffect(() => {

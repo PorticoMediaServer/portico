@@ -1,6 +1,6 @@
 import type {SearchEntry, SearchGroupResult} from '@core/search.ts';
 
-/** Frame 4 (phone-web): an artist with no portrait is drawn as a circle cut from one of
+/** An artist with no portrait is drawn as a circle cut from one of
  * their own albums. The album comes from this answer's server projection and matches the
  * album's explicit artist link by id in the artist's own library, so nothing is inferred
  * from a name. Artists that do have a portrait, or answers without one of their albums,

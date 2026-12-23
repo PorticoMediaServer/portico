@@ -31,7 +31,7 @@ export function WatchStartFailure({failure, authority, context, reportError}: {f
     return viewer.serverId === authority.serverId && viewer.authority === authority.authority && viewer.accountId === authority.accountId && viewer.profileId === authority.profileId
       && viewer.authority === 'local' && viewer.role === 'owner' && identity?.primaryProfile === true && identity.capabilities?.manageServer === true;
   };
-  // states f8/f10: the owner of a server they manage also sees what was refused, behind the owner's mark.
+  // The owner of a server they manage also sees what was refused, behind the owner's mark.
   const owner = mayConfigure() ? startFailureOwner(failure.code, defaultI18n) : undefined;
   const configure = ['transcode_not_allowed', 'transcoding_disabled'].includes(failure.code) && mayConfigure() ? () => {
     if (!mayConfigure()) return;
@@ -42,7 +42,7 @@ export function WatchStartFailure({failure, authority, context, reportError}: {f
     ? limit ? t('next.states.streamLimitBody', {count: limit.limit})
       : playbackUserMessage(failure.scope === 'account' ? 'owner_account_cap' : failure.scope === 'server' ? 'owner_server_cap' : undefined)
     : undefined;
-  // J-27: a start refused before its first frame is a compact card where the person was, never a full screen.
+  // A start refused before its first frame is a compact card where the person was, never a full screen.
   return <div ref={root} className={compact.card} role="alertdialog" aria-modal="true" aria-label={t('next.states.playbackStopped')}
     onKeyDown={event => {
       if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();failure.cancel();return;}

@@ -4,7 +4,7 @@ import {commitTitleArtwork, isTitleArtworkIntent, whenTitleArtworkIdle} from '..
 import {SOURCE_ART_PREFIX, setSourceArtTransitionClass, type SourceArtClaim} from '../../kit/cards/source-art-transition';
 export {whenTitleArtworkIdle};
 
-/** The destination half of motion 3.3. The one claim (and its exact minted name)
+/** The destination half of the artwork move between pages. The one claim (and its exact minted name)
  * comes from the original navigation owner; this module never mints a name or
  * keeps a render-time registry of its own. */
 export const TITLE_ARTWORK_MORPH_MS = 420;

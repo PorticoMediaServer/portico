@@ -1,4 +1,4 @@
-/* Phone-web frame 7: the Music library's Recently played row is the app's two-column
+/* The Music library's Recently played row is the app's two-column
    quick grid — 52px art, 13px title, 11.5px artist — with the playing one marked. */
 /* Editorial Discover Hero sits between the library header/tabs and the Discover rows. */
 .discoverHero { position: relative; }
@@ -8,7 +8,7 @@
 @media (min-width:1024px) { .rows { padding-top:32px; } }
 /* When the Discover hero leads, the first row adopts the shared hero-to-row overlap/offset rhythm. */
 .rows[data-has-hero] { position: relative; margin-top: var(--frame-hero-home-row-offset); padding-top: 0; }
-/* J-29: the Discover empty state (nothing in this library yet) keeps the page's standard gutter,
+/* The Discover empty state (nothing in this library yet) keeps the page's standard gutter,
    like the library toolbar and every row inside the tab. */
 .emptyState { padding: 20px var(--shell-gutter) 0; }
 .section { width: 100%; }

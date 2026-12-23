@@ -148,7 +148,7 @@ export function captureListening(host: ListeningRuntimeHost, fence: PlaybackFenc
 }
 
 /** On a book part with known chapters, Previous and Next move by chapter: a seek within the
- * part, else a jump to the chapter's part at the chapter's start (MU-7). False: not a book
+ * part, else a jump to the chapter's part at the chapter's start. False: not a book
  * with chapters here, so the queue moves as for any other item. */
 export async function chapterMove(host: ListeningRuntimeHost, stack: Stack, fence: PlaybackFence, direction: 'previous' | 'next'): Promise<boolean> {
   if (fence.kind !== 'queue') return false;
@@ -159,7 +159,7 @@ export async function chapterMove(host: ListeningRuntimeHost, stack: Stack, fenc
   return true;
 }
 
-/** A row of the book's chapter list (MU-2): a seek within the playing part, else that
+/** A row of the book's chapter list: a seek within the playing part, else that
  * chapter's part from the chapter's start, in this run's queue. */
 export async function playBookChapter(host: ListeningRuntimeHost, fence: PlaybackFence, chapterId: string): Promise<void> {
   if (fence.kind !== 'queue' || host.group()?.matches(fence)) problem('playback_command_unavailable');
@@ -172,17 +172,17 @@ export async function playBookChapter(host: ListeningRuntimeHost, fence: Playbac
   } finally {finishRetention();}
 }
 
-/** desktop-player f3: the drawn sleep timer. Only this stack's own local playback is
+/** The drawn sleep timer. Only this stack's own local playback is
  * paused when the time is up; a group is never paused on a member's behalf. */
 export function sleepTimer(host: ListeningRuntimeHost, fence: PlaybackFence): Readonly<{minutes: number; endsAt: number}> | Readonly<{end: WebSleepEnd}> | undefined {
   if (fence.kind !== 'queue' || !host.matches(fence)) return undefined;
   const stack = host.stack(), timer = stack.sleepTimer;
   if (!timer) {
-    // "End of this title, chapter or book" is the listening service's own timer (MU-6).
+    // "End of this title, chapter or book" is the listening service's own timer.
     const end = stack.queue.listening.getSnapshot().timer?.choice;
     return end === 'item' || end === 'chapter' || end === 'book' ? Object.freeze({end}) : undefined;
   }
-  // It lasts the whole run, across the queue's next tracks and parts (MU-3). A new playback is
+  // It lasts the whole run, across the queue's next tracks and parts. A new playback is
   // a new run: retire the armed record rather than show a timer that no longer applies.
   if (timer.run !== host.playbackRun()) { clearSleepTimer(host, stack); return undefined; }
   return Object.freeze({minutes: timer.minutes, endsAt: timer.endsAt});
@@ -196,7 +196,7 @@ export async function setSleepTimer(host: ListeningRuntimeHost, fence: PlaybackF
     if (!['item', 'chapter', 'book'].includes(choice)) problem('playback_sleep_unavailable');
     clearSleepTimer(host, stack);
     host.sync();
-    // The core verifies the chapter's timing or the book's order before it arms (MU-6).
+    // The core verifies the chapter's timing or the book's order before it arms.
     await stack.queue.listening.setTimer(choice);
     if (host.current(stack)) host.sync();
     return;

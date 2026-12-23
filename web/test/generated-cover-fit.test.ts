@@ -7,7 +7,7 @@ import {COVER_MAX_LINES, coverTitleLines} from '../src/kit/artwork/cover-fit.ts'
 const w = 200, cq = (value: number) => value * w / 100;
 const base = {paddingTop: cq(12), paddingBottom: cq(11), rule: cq(1.2 + 6.5), lineHeight: cq(12.6) * 1.03};
 
-test('a poster keeps the authored five lines; a square cover with an author holds fewer, never cut mid-line (FX-P3)', () => {
+test('a poster keeps the authored five lines; a square cover with an author holds fewer, never cut mid-line', () => {
   assert.equal(coverTitleLines({...base, copyHeight: w * 1.5, author: 0}), COVER_MAX_LINES);
   const square = coverTitleLines({...base, copyHeight: w, author: 17});
   assert.equal(square, 4);

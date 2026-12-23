@@ -16,7 +16,7 @@ type Opening = {
 };
 type Pending = Readonly<{opening: Opening; op: Readonly<{kind: Action}>}>;
 
-/** phone-player f6e. One committed opening for one exact held occurrence, drawn by the kit's
+/** One committed opening for one exact held occurrence, drawn by the kit's
  * `PlayerStillWatching`; its modal owns the scrim, focus trap and input, so the live chrome
  * underneath is neither visible through it nor able to take a click or shortcut. */
 export function WatchStillWatchingPrompt({binding, snapshot, environment, expanded, layout}: {

@@ -4,7 +4,7 @@ import {gainAt, rebuildGain, type GainKnot} from './mix-gain';
 import type {Planar} from './decoder';
 
 /**
- * The two-deck scheduler (§9.6 rules 1, 4, 7, 8). Every deck plays one track's exact frames on the
+ * The two-deck scheduler. Every deck plays one track's exact frames on the
  * context's sample clock, from an integer start frame, in fixed-size buffers scheduled back to
  * back; nothing is timed by timers. A gapless successor starts at the frame after the current
  * track's last frame; a crossfade overlaps them with equal-power curves. Each deck decodes at most
@@ -252,7 +252,7 @@ export class Deck {
     return this.sourceComplete && this.held.length === 0 && handed >= this.decoded;
   }
 
-  /** Ramps the normalization gain (20 ms, §9.6 rule 7). */
+  /** Ramps the normalization gain (20 ms). */
   private gainValue?: number;
   private gainInitial = 1;
   private gainKnots: GainKnot[] = [];
@@ -324,7 +324,7 @@ export function equalPower(n = 64): {fadeIn: Float32Array; fadeOut: Float32Array
 }
 
 /**
- * Where the next track starts (context frames), gapless or crossfaded (§9.6 rule 4). The fade is
+ * Where the next track starts (context frames), gapless or crossfaded. The fade is
  * clamped to half the shorter track; same-album neighbors join gaplessly.
  */
 export function edgeFrames(current: {endFrame: number; outFrames: number}, next: {outFrames: number}, o: {crossfadeSeconds: number; sameAlbum: boolean; rate: number}): {start: number; fade: number} {

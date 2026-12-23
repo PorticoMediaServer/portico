@@ -1,4 +1,4 @@
-/* desktop-read 9/10: the file's own pages above the reader's progress line. */
+/* The file's own pages above the reader's progress line. */
 .strip { display: flex; align-items: flex-end; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-block: 8px; margin-block: -8px; }
 .page { position: relative; flex: none; width: 62px; padding: 0; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--color-text) 8%, transparent);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 12%, transparent); opacity: .72; transition: opacity 140ms var(--ease-out); }

@@ -1,5 +1,5 @@
 /**
- * PR-1: the server refused this tab's sign-in with profile_pin_manage (a remembered main profile past its
+ * The server refused this tab's sign-in with profile_pin_manage (a remembered main profile past its
  * management hour). The shell hears it once per refusal, from whichever screen asked, and asks for the PIN.
  * Viewing is untouched; entering the PIN chooses the same profile again, which opens management for the hour.
  */

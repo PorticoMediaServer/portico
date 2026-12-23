@@ -28,7 +28,7 @@ test('mobile data uses the independent cellular preference rather than a reach l
 });
 
 test('Download quality saves the key the server reads, only where downloads are made', () => {
-  // FB-10: the row writes `downloads.quality` (api/downloads.go savedChoice), never the
+  // The row writes `downloads.quality` (api/downloads.go savedChoice), never the
   // `downloadQuality` spec label the server doesn't know. A browser makes no downloads, so the row is
   // drawn for the desktop app only (the spec's phone/desktop platforms); Automatic is no download quality.
   const download = row('quality.downloadQuality'), binding = settingsBinding('quality.downloadQuality')!;

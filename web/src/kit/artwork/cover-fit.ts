@@ -1,4 +1,4 @@
-/** How many whole title lines a generated cover can draw (FX-P3). The copy box's height, less its
+/** How many whole title lines a generated cover can draw. The copy box's height, less its
  *  padding, the rule above the title and the author below it, holds this many lines; the title is
  *  clamped there, so it ends on a whole line with an ellipsis instead of being cut by the cover's
  *  edge. Never more than the authored five, and always one. */
@@ -15,7 +15,7 @@ export function coverTitleLines({copyHeight, paddingTop, paddingBottom, rule, au
 type CoverFrameMetrics = Readonly<{paddingTop: number; paddingBottom: number; rule: number; lineHeight: number}>;
 const px = (value: string) => Number.parseFloat(value) || 0;
 /** A grid of generated covers shares a handful of sizes, so the computed-style reads are made
- *  once per size and scale, not once per cover (FX-P3 follow-up). Bounded; oldest out first. */
+ *  once per size and scale, not once per cover. Bounded; oldest out first. */
 const frames = new Map<string, CoverFrameMetrics>();
 const FRAME_CACHE_LIMIT = 64;
 function frameMetrics(view: Window, copy: HTMLElement, title: HTMLElement, key: string): CoverFrameMetrics {

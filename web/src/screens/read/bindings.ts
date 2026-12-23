@@ -52,7 +52,7 @@ export function createReadBindings(context: ReadBindingContext): ReadBindings {
     return opened.close(cleanup.signal).catch(() => {}).finally(() => {clearTimeout(deadline); releasing--;});
   };
   let opening: Promise<void> = Promise.resolve();
-  // RD-8: the busy wait between a refused open and its one retry holds no session, so leaving stops it
+  // The busy wait between a refused open and its one retry holds no session, so leaving stops it
   // (the timer and the retry it would send). An open already on the wire is still released on arrival.
   let pendingWait: AbortController | undefined;
   const close = () => {

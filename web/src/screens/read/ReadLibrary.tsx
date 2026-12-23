@@ -17,7 +17,7 @@ export type ReadLibraryHeaderProps = Readonly<{
   wash?: ReactNode;
 }>;
 
-/** desktop-read 1/1b/2/2c; phone-read 1/2; tablet-read 1/1b. Shell stays Settings-owned. */
+/** The reading library's page body; the shell around it belongs to its caller. */
 export function ReadLibraryHeader({name, counts, pivots, selectedPivot, onPivot, onBack, onMore, moreExpanded, copy, wash}: ReadLibraryHeaderProps) {
   const id = useId();
   return <div className={styles.heading}>

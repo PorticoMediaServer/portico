@@ -44,12 +44,12 @@ export function watchPanelModel(runtime:WebShellPlaybackRuntime,snapshot:WebPlay
   for(const resource of plan.resources.filter(r=>r.sourceId===fence.sourceId&&!r.retired)){
    const facts={...resource,sdh:resource.hearingImpaired,source:resource.origin==='embedded'?'embedded' as const:resource.origin==='sidecar'?'sidecar' as const:'downloaded' as const};
    const name=videoTrackName(facts,words);
-   // desktop-player f3: a track from outside the file names where it came from on its second line.
+   // A track from outside the file names where it came from on its second line.
    const origin=resource.origin==='provider'||resource.origin==='upload'?t('player.opt.origin',{origin:resource.origin}):undefined;
    const secondary=[name.rest,origin].filter(Boolean).join(', ')||undefined;
    const id='resource:'+resource.id;subtitleIds.set(id,resource.id);
    const selected=plan.mode==='track'&&plan.selected?.id===resource.id, unavailable=!resource.enabled||!Number.isSafeInteger(Number(resource.offsetUs)/1000);
-   // f3b: a track the file carries but the session has not taken stays under the list with Add.
+   // A track the file carries but the session has not taken stays under the list with Add.
    if(resource.discoveryId!==undefined&&!selected)subtitleAdditions.push({id,primary:name.first,secondary,fullName:name.label,selected:false,
     addable:!unavailable,unavailable,...(unavailable?{reason:subtitleReason(resource.reason,t)}:{})});
    else subtitleRows.push({id,primary:name.first,secondary,fullName:name.label,selected,unavailable});
@@ -60,15 +60,15 @@ export function watchPanelModel(runtime:WebShellPlaybackRuntime,snapshot:WebPlay
  const actualId=session.presentation.quality.id??current.qualityId,actualStep=fixedQuality(actualId);
  const qualityLabel=actualStep?heightLabel(actualStep.height,t):actualId==='original'?t('next.kit.quality.original'):undefined;
  const action=session.presentation.decision?.video?.action;
- // desktop-player f3: each quality footer fact keeps its own line, the network limit then the route.
+ // Each quality footer fact keeps its own line, the network limit then the route.
  const limit=offers.deliveryPolicy&&offers.deliveryPolicy.maxVideoHeight>0?heightLabel(offers.deliveryPolicy.maxVideoHeight,t):undefined;
  const networkNote=limit?(offers.deliveryPolicy!.networkClass==='local'?t('next.kit.quality.home',{quality:limit})
   :offers.deliveryPolicy!.networkClass==='remote'?t('next.kit.quality.away',{quality:limit}):undefined):undefined;
  const routeNote=action==='transcode'?(qualityLabel?t('player.quality.converting',{quality:qualityLabel}):undefined):action?t('player.quality.playingOriginal'):undefined;
- // f3b: while the owner has conversion off, only the original can play and the footer says why.
+ // While the owner has conversion off, only the original can play and the footer says why.
  const conversionOff=offers.transcodingEnabled===false;
  const qualityNotes=Object.freeze([networkNote,routeNote,...(conversionOff?[t('player.quality.conversionOff')]:[])].filter((note):note is string=>!!note));
- // f3b: a version with one audio track says so in place of a choice. Frame 7: the
+ // A version with one audio track says so in place of a choice. The
  // audio footer also says what this device does with the chosen track when something
  // is lost, in the notice's own words.
  const audioLoss=session.playbackInfo?lossSentences(i18n,session.playbackInfo,session.observedPlayback,'sound'):undefined;
@@ -80,7 +80,7 @@ export function watchPanelModel(runtime:WebShellPlaybackRuntime,snapshot:WebPlay
   const step=fixedQuality(choice),label=choice==='automatic'?t('next.kit.quality.automatic'):choice==='original'?t('next.kit.quality.original'):step?qualityPresentation(step.id,offer.sameAsOriginal===true,i18n).label:undefined;
   if(!label)continue;
   const enabled=offer.enabled&&options.qualities.some(option=>option.applicable!==false&&qualityChoiceOf(option)===choice);
-  // f3b: with conversion off every converted step says who turned it off, not a bit rate.
+  // With conversion off every converted step says who turned it off, not a bit rate.
   const mbps=typeof offer.maxVideoBitrateBps==='number'?offer.maxVideoBitrateBps/1e6:step?.videoKbps?step.videoKbps/1000:undefined;
   const detail=conversionOff&&choice!=='original'?t('player.ownerOff'):choice==='automatic'&&qualityLabel?t('next.kit.quality.adjusts',{quality:qualityLabel}):choice==='original'?t('next.kit.quality.originalDetail'):
    mbps!==undefined?t('web.player.quality.rate',{mbps}):undefined;
@@ -106,7 +106,7 @@ export function watchPanelModel(runtime:WebShellPlaybackRuntime,snapshot:WebPlay
    await writeTiming(fence,next);}}):undefined;
  const readProvider=typeof runtime.subtitleProvider==='function'?runtime.subtitleProvider.bind(runtime):undefined;
  const readSearch=typeof runtime.subtitleSearch==='function'?runtime.subtitleSearch.bind(runtime):undefined;
- // desktop-player f3: a search that cannot run stays visible with the server's own reason.
+ // A search that cannot run stays visible with the server's own reason.
  const style=matched?readStyle?.(fence):undefined;
  const sleep=matched?readSleep?.(fence):undefined;
  const safeCall=<T,>(run:()=>T):T=>{const result=run();if(result&&typeof (result as unknown as PromiseLike<unknown>).then==='function')void Promise.resolve(result).catch(()=>{});return result;};

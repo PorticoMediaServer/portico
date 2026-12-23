@@ -42,7 +42,7 @@ export function DashboardPhoneEntry() {
   // Before the protected context exists this route draws nothing, exactly like SettingsEntry.
   if (!protectedContext) return null;
   const chrome: DashboardPhoneChrome = {serverName: identity?.serverName ?? '', audience: permittedRole === 'owner' ? 'owner' : 'administrators'};
-  // States frame 13c: a member (or a profile that may not manage the server) at an owner page.
+  // A member (or a profile that may not manage the server) at an owner page.
   if (!permitted) return <PhonePage chrome={chrome} onBack={home}>
     <SettingsOwnerOnly serverName={identity?.serverName ?? ''} openMySettings={mySettings} home={home} />
   </PhonePage>;

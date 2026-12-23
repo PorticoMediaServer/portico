@@ -18,7 +18,7 @@ function About() {
   const [licenses, setLicenses] = useState(false);
   if (!captured) return null;
   const identity = captured.context.facts.identity;
-  // O-169 (C7): the web bundle carries no build id. The server version comes
+  // The web bundle carries no build id. The server version comes
   // from the signed-in system read (it is never served before sign-in).
   const {appVersion: version} = currentWebEnvironment();
   const link = (href: string, label: string) => <SettingsRow label={label}><a className={styles.link} href={href} target="_blank" rel="noopener noreferrer">{href.replace(/^https:\/\//, '').replace(/\/$/, '')}</a></SettingsRow>;

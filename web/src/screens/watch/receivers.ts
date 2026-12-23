@@ -12,8 +12,8 @@ const PLATFORMS: Readonly<Record<string, string>> = {appletv: 'Apple TV', tvos: 
 export type WatchReceiverApi = Pick<HttpLocalApi, 'request'>;
 
 /** The account's other open devices, one move of this browser's playback to one of them, and the
- * bar that follows what that device plays afterwards (rule 27) or what another device plays when
- * this browser takes control of it (rule 28). The move counts only once the other device plays
+ * bar that follows what that device plays afterwards or what another device plays when
+ * this browser takes control of it. The move counts only once the other device plays
  * the title; this browser keeps playing until then, and stops only the playback run the move
  * started from. */
 export class WatchReceivers implements PlayOnReceiversPort {
@@ -70,7 +70,7 @@ export class WatchReceivers implements PlayOnReceiversPort {
     this.readTracks();
     for (const listener of [...this.listeners]) listener();
   };
-  /** The followed device's tracks, read once per title it plays (rule 27): what the bar's Subtitles & audio offers. */
+  /** The followed device's tracks, read once per title it plays: what the bar's Subtitles & audio offers. */
   private tracks?: Readonly<{key: string; value: RemoteTracks}>;
   private tracksFor?: string;
   /** A title whose tracks could not be read (this profile may not see it): not asked again until the title changes. */
@@ -130,7 +130,7 @@ export class WatchReceivers implements PlayOnReceiversPort {
     return true;
   }
 
-  /** Takes control of what another device plays (rule 28), after its yes; this browser's own
+  /** Takes control of what another device plays, after its yes; this browser's own
    * playback carries on. */
   async control(id: string): Promise<boolean> {
     const target = this.handoff.getSnapshot().receivers.find(receiver => receiver.id === id);
@@ -167,7 +167,7 @@ export class WatchReceivers implements PlayOnReceiversPort {
     });
   };
   dismiss = (): void => {this.remote = undefined; this.problem = undefined; this.handoff.release(); this.publish();};
-  /** Play here, once this browser plays (rule 27): stops the device and lets the bar go. False when the device could not
+  /** Play here, once this browser plays: stops the device and lets the bar go. False when the device could not
    * be stopped: the bar stays, playing there, with what failed, so it can still be stopped. */
   handBack = async (): Promise<boolean> => {
     const remote = this.remote;

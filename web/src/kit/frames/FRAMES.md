@@ -280,7 +280,7 @@ the counted rules had put the synopsis under the picture on the show page's list
 
 Moved onto the frame (19 Nov): the film page (`screens/detail/Detail.tsx` `FilmTitle`). For it the frame gained: `back`
 optional (no way back, no disc); `TitleAction.wrap` (the screen's own menu around the frame's More button);
-`TitlePrimary.note` (why a disabled Play can't play, under the row, J-23); the synopsis draws the server's inline bold,
+`TitlePrimary.note` (why a disabled Play can't play, under the row); the synopsis draws the server's inline bold,
 italic and line breaks; the tabs and their panel are linked (tab ids, `role="tabpanel"`).
 
 Gallery: `dev/families/frames-title.tsx` (family `frames-title`): the same cases as native, with versions, file-info
@@ -418,11 +418,11 @@ kit `TwoStepCode`, shared with the sign-in step).
   draws the frame's profile and tiles under it.
 - `SettingsPageFrame`: `status?` ('saving' | 'saved', "✓ Saved"), `actions?` (header buttons), `server?` (the kit
   `ServerHeader`: the strip over the title wide, the card under the bar on a phone), `tabs?` (kit `Tabs`). A page
-  shown alone (not beside the list) keeps Back, the gutter and the page's column limit (tablets SC-8).
+  shown alone (not beside the list) keeps Back, the gutter and the page's column limit.
 - `SectionCard`: `help?`, the section's help paragraph under its label.
 - `SignInFrame`: `kicker?` ("Sign in to" over the server's name).
 - `PageStateFrame`: `downloads?` (kit `DownloadsStillPlay`, moved from the restored shell on native) and `help?`.
-  On a tablet the block sits at the gutter with buttons at their own width (SC-11); on a wide web window it starts
+  On a tablet the block sits at the gutter with buttons at their own width; on a wide web window it starts
   high under the bar and grows downwards.
 
 Gallery: `frames-settings` (web `dev/families/frames-settings.tsx`; native `dev/families/frames/settings.gallery.tsx`):
@@ -455,7 +455,7 @@ Rules this round (frames.ts `player` and `audio` blocks):
 - **The screen may choose the form** (`PlayerChromeFrame form`: `upright`, `sideways` or `wide`; a `data-form` attribute the
   forms' CSS reads). Left out, it is the window's, as above. The watch screen passes it because a phone's Full screen makes
   an upright phone the full-window player.
-- **SC-10: beside an open panel the bar drops its spare parts** (`PlayerBeside`; a `PlayerPill` or `PlayerControl`
+- **Beside an open panel the bar drops its spare parts** (`PlayerBeside`; a `PlayerPill` or `PlayerControl`
   marked `spare`, the speed pill on a tablet), so nothing overlaps.
 - **The button whose panel is open shows it** (`open`): a raised disc with a dot (a control), the raised fill (a pill).
 - **TV playback options open in place under their headings:** `PlayerPanelGroup heading` (the list's

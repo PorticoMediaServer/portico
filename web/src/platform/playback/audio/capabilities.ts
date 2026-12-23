@@ -3,8 +3,8 @@ import {qualifyBrowserDecoders, qualifiedConfigs} from './qualification';
 import {WEBCODECS_SKIP, browserEngine, type BrowserEngine} from './track';
 
 /**
- * What this browser's music engine decodes (§9.6 rule 10, spec §3 `audioDecode`): only the
- * (container, codec) pairs and limits that passed the §18.8 fixtures on this engine
+ * What this browser's music engine decodes (`audioDecode`): only the
+ * (container, codec) pairs and limits that passed the conformance fixtures on this engine
  * (`WEBCODECS_SKIP`), confirmed by `AudioDecoder.isConfigSupported` at startup. The server plays
  * those files as they are and converts the rest to FLAC or Opus.
  */

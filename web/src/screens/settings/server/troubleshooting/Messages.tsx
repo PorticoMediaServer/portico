@@ -19,7 +19,7 @@ export function MessagesPanel({source, options, canDetail = true}: Readonly<{sou
   const [now, setNow] = useState(serverNow());
   useEffect(() => {void source.load();return source.pause;}, [source]);
   useEffect(() => {const timer = setInterval(() => setNow(serverNow()), 30000);return () => clearInterval(timer);}, []);
-  // Newest first (rule 66): at the top a new line arrives live; further down, new lines wait behind "N new lines" so
+  // Newest first: at the top a new line arrives live; further down, new lines wait behind "N new lines" so
   // what the person reads stays in place on every browser.
   const atTop = () => {const top = (box.current?.scrollTop ?? 0) < 48; source.setAtTop(top);};
   const until = state.detailUntil, detailed = !!until && Date.parse(until) > now;

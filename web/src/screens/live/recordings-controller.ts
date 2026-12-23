@@ -47,7 +47,7 @@ export type RecordingsControllerOptions = Readonly<{
   signal: AbortSignal;
   /** The borrowed family/profile/role/navigation epoch that owns this screen. */
   isCurrent: () => boolean;
-  /** Everyone's recordings rather than this profile's own (rule 48). */
+  /** Everyone's recordings rather than this profile's own. */
   everyone?: boolean;
 }>;
 
@@ -475,7 +475,7 @@ export function createRecordingsController(input: RecordingsControllerOptions) {
       if (!keepable.includes(target.state)) throw notOffered();
       return command(() => client.keep(target), target.id);
     },
-    /** A conflict's choice (rule 42): Record this instead, or Skip this one. The server's answer
+    /** A conflict's choice: Record this instead, or Skip this one. The server's answer
      * comes back with the outcome, so the dialog can say when the airing still clashes. */
     async choose(recording: Recording, choice: 'record' | 'skip'): Promise<RecordingsCommandOutcome & Readonly<{recording?: Recording}>> {
       const target = commandTarget(recording);

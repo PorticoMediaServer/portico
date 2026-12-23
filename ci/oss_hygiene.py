@@ -80,6 +80,36 @@ COMMENT_RULES: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
+# Comment/doc rules that hold only under the listed path prefixes. Case-sensitive: "J-12" is a
+# private finding code, "utf-8" is not. A tree joins a rule once its own comments are clean.
+SCOPED_COMMENT_RULES: list[tuple[tuple[str, ...], str, re.Pattern[str]]] = [
+    (
+        ('web/', 'apps/desktop/'),
+        'private-finding-code',
+        re.compile(
+            r"\b(?:J|FX|MU|PR|AU|RD|LT|PB|HM|MC|OW|VS|ST|HW|SC|SRV|CDATA|SEC|PERF|PERF-WEB|WEB"
+            r"|BLK-WEB|ACC-LEAF|FB|O|W\d?|P\d)-[A-Z]?\d+[a-z]?\b"
+            r"|\bRoot\s+(?:§|ruling\b)"
+            r"|\bJustin\b(?!\s+Ehler\b)"
+        ),
+    ),
+    (
+        (
+            'web/src/screens/', 'web/src/platform/', 'web/src/services/', 'web/src/shell/',
+            'apps/desktop/src/', 'apps/desktop/src-tauri/src/',
+        ),
+        'private-design-reference',
+        re.compile(
+            r"\b(?:desktop|phone|tablet|mobile|owner|live|music|listening|collections|server|account)"
+            r"-[a-z]+\s+(?:frames?\s+)?f?\d+[a-z]?\b"
+            r"|\bfinal3?-[a-z]+-\d+"
+            r"|\bdesign/ui-v1\b"
+            r"|\b[Rr]ul(?:e|es|ing|ings)\s+\d+"
+            r"|(?<!RFC \d{4} )§\s*\d"
+        ),
+    ),
+]
+
 # Full-file rules (checked across both comments and string literals).
 INFRA_RULES: list[tuple[str, re.Pattern[str]]] = [
     (
@@ -296,9 +326,13 @@ def scan_text(path: str, text: str) -> list[tuple[str, int, str, str]]:
         return findings
 
     # 1. Comment & documentation hygiene rules (skip files whose extension has no comment syntax).
-    if Path(path).suffix.lower() in COMMENT_SCANNED_EXTS and ANY_COMMENT_PATTERN.search(text):
+    scoped = [
+        (rule, pattern) for prefixes, rule, pattern in SCOPED_COMMENT_RULES
+        if path.startswith(prefixes) and pattern.search(text)
+    ]
+    if Path(path).suffix.lower() in COMMENT_SCANNED_EXTS and (scoped or ANY_COMMENT_PATTERN.search(text)):
         for lineno, segment in comment_lines_for(path, text):
-            for rule, pattern in COMMENT_RULES:
+            for rule, pattern in [*COMMENT_RULES, *scoped]:
                 if is_exempt(path, rule):
                     continue
                 if pattern.search(segment):

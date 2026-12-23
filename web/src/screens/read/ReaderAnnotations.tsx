@@ -49,7 +49,7 @@ type Remembered = Record<string, ReadingAnnotation['location'] | null>;
 const remembered = (key: string): Remembered => {try {const value = JSON.parse(globalThis.localStorage?.getItem(key) ?? '{}'); return value && typeof value === 'object' ? value : {};} catch {return {};}};
 const remember = (key: string, value: Remembered) => {try {globalThis.localStorage?.setItem(key, JSON.stringify(value));} catch { /* without storage the next open searches again */ }};
 /**
- * 10-reading rule 27: a highlight from an earlier copy of this book is looked for by its words in
+ * A highlight from an earlier copy of this book is looked for by its words in
  * this copy. It is placed only when the search returned every match (fewer than 200), at the one
  * nearest where it was. While the copy it was made on is still kept (another version), it is drawn
  * here for this open only, never saved, so it stays where it was in that copy. When that copy is
@@ -213,7 +213,7 @@ export function ReaderAnnotationActions({service, snapshot, controller, onSearch
 }
 /** Where a text-less bookmark is: its chapter's title from the book's contents, else its page, else
  * how far through the book it is. An EPUB's saved section is a package path (OEBPS/chapter3.xhtml),
- * never shown (SRV-A2). */
+ * never shown. */
 /** The chapter a mark is in, when the contents name it. */
 function bookmarkChapter(location:ReadingAnnotation['location'],toc:readonly ReaderTocItem[]):string|undefined {
   if(location.format!=='epub')return typeof location.pageIndex==='number'?t('next.reader.pageLabel',{page:defaultI18n.number(location.pageIndex+1)}):undefined;
@@ -244,7 +244,7 @@ export function ReaderAnnotationList({kind,service,state,controller,reportError,
     {!state.loading&&!state.error&&state.revision!==undefined&&!all.length&&<ReaderPanelEmpty>{t('next.reader.annotationEmpty')}</ReaderPanelEmpty>}
     {kind==='bookmark'?<ReaderBookmarks entries={entries.map(entry=>({id:entry.id,place:bookmarkPlace(entry.location,toc),excerpt:entry.note||undefined,date:when(entry),onNavigate:()=>go(entry),...more(entry)}))}/>
       :<ReaderAnnotations entries={entries.map(entry=>highlight(entry,true))}/>}
-    {/* 10-reading rule 27: one from an earlier copy whose words are not found in this one is kept here, with its words and note, and can only be removed. */}
+    {/* One from an earlier copy whose words are not found in this one is kept here, with its words and note, and can only be removed. */}
     {earlier.length>0&&<ReaderPanelSection>{t('next.reader.earlierCopy')}</ReaderPanelSection>}
     {earlier.length>0&&<ReaderAnnotations entries={earlier.map(entry=>highlight(entry,false))}/>}
     {state.nextCursor&&<Button disabled={busy} onClick={()=>{if(live(lease)&&!signal.aborted)void service.load(true);}}>{t('next.reader.annotationMore')}</Button>}

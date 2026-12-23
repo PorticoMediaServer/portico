@@ -147,7 +147,7 @@ export function HomeCustomizeDialog({controller, createSavedViews, isCurrent, co
         {draft && <ol ref={root} className={styles.rows} aria-label={t('home.customize.action')}>{draft.order.map((id, index) => <li key={id} data-home-layout-row={id} className={styles.row} data-hidden={draft.hidden.has(id) || undefined} data-slot={moving?.pointer !== undefined && moving.id === id || undefined}
           data-drop={moving?.pointer !== undefined && moving.target === index && moving.id !== id ? moving.original.order.indexOf(moving.id) < index ? 'after' : 'before' : undefined}>
           {showRow(id, index)}</li>)}</ol>}
-        {/* 05-browse rule 44: at most 20 saved views on one Home; the 21st is not offered, and the line says why. */}
+        {/* At most 20 saved views on one Home; the 21st is not offered, and the line says why. */}
         {draft && (homeDraftViewsFull(draft) ? <p className={styles.add} role="status">{t('home.customize.viewsFull', {count: HOME_SAVED_VIEWS_MAX})}</p>
           : <div className={styles.add}><Button variant="glass" icon="i-plus" size="small" disabled={busy} onClick={() => {finish(false);setPicking(true);}}>{t('home.customize.addView')}</Button></div>)}
         {moving && moving.pointer === undefined && draft && <div className={styles.announcement} role="status"><b>{copy.picked(label(draft, moving.id), draft.order.indexOf(moving.id) + 1, draft.order.length)}</b>{' '}{copy.moveHint}</div>}

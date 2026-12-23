@@ -10,7 +10,7 @@ export type NoticeDestination = Readonly<{view: 'home'}> | Readonly<{view: 'sett
   | Readonly<{view: 'own-report'; reportId: string}>;
 
 /**
- * Where a notice action goes on web (OW-1): the shared intent (`@core/notification-actions`) mapped to a real web surface.
+ * Where a notice action goes on web: the shared intent (`@core/notification-actions`) mapped to a real web surface.
  * Server-only surfaces need the server's management capability; a library must be one this profile can see. Undefined only
  * when web has no surface for it, and the action is then drawn disabled. Opening Downloads confers no transfer authority.
  */

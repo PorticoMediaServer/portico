@@ -46,7 +46,7 @@ export function knownCapabilities(entry: ContentEntry | HomeEntry, ports: TitleM
 }
 
 /**
- * The state behind the one title action menu for every screen that is not Home (FX-S3, FX-S4). A card's ⋯ or a hold
+ * The state behind the one title action menu for every screen that is not Home. A card's ⋯ or a hold
  * opens the same rows the model gives Home. An entry the server sent grants for builds its menu at once; any other
  * title reads its Detail when the menu opens (cancelled with the menu), with Play, Select and Details there meanwhile.
  * A failed read leaves just those. Every row runs an effect the screen already owns.

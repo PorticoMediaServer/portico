@@ -48,8 +48,8 @@ export function OwnerRemotePage({source, groups, advanced, onConfirmed}: {source
  </div>;
 }
 
-/** All three certificate fields save together: one file without its key is invalid. The block draws its own rows
- * (desktop-settings remote f2): the switch at the end of its row, the address and files as its dependent rows with their
+/** All three certificate fields save together: one file without its key is invalid. The block draws its own rows:
+ * the switch at the end of its row, the address and files as its dependent rows with their
  * fields at the end, then the certificate's status (with Save while there are changes) and the identity code. */
 export function OwnAddressControl({source}: {source: OwnerRemoteSettings}) {
  const state = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);

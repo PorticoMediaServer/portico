@@ -4,7 +4,7 @@ import {releaseThenRethrow} from '@core/cleanup.ts';
 
 const buffered = 64 << 20;
 
-/** Saves the book's own file, of any size (10-reading rule 45), and never replaces the reader
+/** Saves the book's own file, of any size, and never replaces the reader
  * page. The browser downloads the file itself from the server's checked save address on the
  * connection's verified route: with a download link where the server serves this app, and in a
  * new tab from anywhere else, so a failed download shows there. An HTTPS page reaching the server

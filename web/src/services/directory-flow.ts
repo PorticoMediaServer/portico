@@ -5,14 +5,14 @@ import {DirectoryAccountUnavailable, accountDirectoryFailure, directoryFailurePh
 export type DirectoryItem = ListedServerRow;
 export type DirectorySnapshot<A = unknown> = Readonly<{items: readonly DirectoryItem[]; phase: 'idle'|'reading'|'opening'|'opened'; target?: DirectoryItem; showTarget?: boolean; status?: ReturnType<typeof directoryFailurePhase>; checkedAt: number; pendingId?: string; error?: unknown; errorSource?: 'account' | 'server'; waitingId?: string; seconds: number; admitted?: A}>;
 /** Where an error came from. Only a failure of Portico Accounts' own requests is an account
- * error; a server that does not answer, or cannot prove itself, is that server's (H12). */
+ * error; a server that does not answer, or cannot prove itself, is that server's. */
 export type DirectoryErrorSource = NonNullable<DirectorySnapshot['errorSource']>;
 /** An admission is the server's own sign-in state, owned by the caller once it is published. */
 type Admission = Readonly<{dispose: () => void}>;
 type Ports<A extends Admission> = Readonly<{current: () => boolean; read: (signal: AbortSignal) => Promise<ListedServers>; admit: (server: DirectoryItem, signal: AbortSignal) => Promise<A>; empty: () => void; now?: () => number; openTimeoutMs?: number}>;
 const DEFAULT_OPEN_TIMEOUT_MS = 15_000;
 
-/** The account's server chooser at web.getportico.tv (connect 1-31). Opening a server signs in
+/** The account's server chooser at web.getportico.tv. Opening a server signs in
  * to it here, on this page's own address: the browser is never sent to the server. Waiting and
  * retrying belong only to the server the person asked to open; no other server is ever tried
  * in its place. */

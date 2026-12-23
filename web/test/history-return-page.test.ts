@@ -6,7 +6,7 @@ import {ShowWorkspaceService, type ShowWorkspaceRoute} from '@core/show-workspac
 import {testQueries} from '../../packages/client-core/test/fixtures/viewer-queries.ts';
 import {queryKeys} from '@core/query/keys.ts';
 
-// J-15: a route left and opened again (browser Back and Forward, a cover, a card tapped
+// A route left and opened again (browser Back and Forward, a cover, a card tapped
 // twice) must draw the page it had at once and read it again in place. The viewer's page
 // memory is the route's own last page; the service adopts it as its state, so every
 // command still runs against what is on screen.

@@ -6,7 +6,7 @@ import styles from './reader-hint.module.css';
 
 const {t} = defaultI18n;
 
-/** phone-read 14: presentation only; the current engine supplies direction and gesture availability. */
+/** Presentation only; the current engine supplies direction and gesture availability. */
 export function ReaderFirstRunHint({onDone, direction = 'ltr', swipe = false}: {onDone: () => void; direction?: 'ltr' | 'rtl'; swipe?: boolean}) {
   const done = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {

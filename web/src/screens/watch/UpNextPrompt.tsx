@@ -12,7 +12,7 @@ import motion from './prompt-motion.module.css';
 import {promptScope, promptSnapStyle, usePromptMotion, usePromptPresence, usePromptReducedMotion} from './prompt-motion';
 import {WatchPromptRetirement, useWatchPromptControls} from './prompt-focus';
 
-/** desktop-player f4/f4s. Actual policy ticks and queue-window facts are the only inputs. */
+/** Actual policy ticks and queue-window facts are the only inputs. */
 export function WatchUpNextPrompt({binding, snapshot, artwork, environment, expanded, controlsVisible, layout}: {
   binding: WatchNextBinding; snapshot: WebPlaybackRuntimeSnapshot; artwork: WatchBindings['artwork']; environment: WatchBindings['environment'];
   expanded: boolean; controlsVisible: boolean; layout: 'desktop' | 'tablet' | 'phone';
@@ -27,7 +27,7 @@ export function WatchUpNextPrompt({binding, snapshot, artwork, environment, expa
   const motionRef = usePromptMotion(presence.phase, presence.paintKey, reduced);
   const shown = presence.present, next = shown?.offer.next;
   // A missing still stays unknown. No backdrop, trickplay or fixture image stands in for it.
-  // desktop-player f4/f4s and phone-player f6: the same offer, compact on a phone.
+  // The same offer, compact on a phone.
   if (!shown || !next) return null;
   const {offer: currentOffer, snapshot: shownSnapshot, binding: shownBinding, artwork: source, environment: shownEnvironment} = shown;
   // The end of an episode (prompt null) offers the next one after the countdown; there are no credits left to watch.

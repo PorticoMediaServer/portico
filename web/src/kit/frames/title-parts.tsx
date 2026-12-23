@@ -104,7 +104,7 @@ export function SeasonMenu({open, onOpenChange, label, title, heading, rows, sel
 }
 
 /** A show's episodes: the kit `EpisodeTile`s as a list (picture beside the words; from 600 the synopsis beside the
- * picture under the title, tablets.md SC-5) or as tiles in rows of `columns` (desktop-detail f5, f6). Each tile takes
+ * picture under the title) or as tiles in rows of `columns` (desktop-detail f5, f6). Each tile takes
  * `episodeRowClass`; an episode opened in place is `EpisodeListOpened`, after the last tile of its row. Moved from the
  * show page (`show.module.css` `.tiles`, `.episodeRow`, `.expanded`). */
 export function EpisodeList({layout, columns = 4, children}: Readonly<{layout: 'list' | 'grid'; columns?: number; children: ReactNode}>) {

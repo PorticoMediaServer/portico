@@ -108,7 +108,7 @@ export type BulkSummaryLine = Readonly<{id: string; text: string; fieldLabel?: s
 export function bulkFieldDisplayValue(field: string, value: string): string {
   return field === 'metadataLanguage' ? value ? defaultI18n.languageName(value) : selectionText('next.selection.libraryLanguage') : value;
 }
-/** OW-6: the titles a scalar change touches, only when the preview names every one of them (up to five). The
+/** The titles a scalar change touches, only when the preview names every one of them (up to five). The
  * titles that already hold the new value don't matter; a value whose list is short of its count does. */
 function changedTitles(original: BulkFieldValues | undefined, value: string): readonly string[] | undefined {
   if (!original || original.state === 'many' || original.truncated) return undefined;

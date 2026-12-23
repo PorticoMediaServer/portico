@@ -1,7 +1,7 @@
 import {accountReturnPath} from '../route-registry-return';
 
 /**
- * The page a tab asked for before sign-in or Who's watching came first (C-DESIGN §2, the web half).
+ * The page a tab asked for before sign-in or Who's watching came first (the web half).
  * Kept per tab in sessionStorage, so a reload in the middle of signing in keeps it and no other tab
  * sees it. Used once: the first profile opened afterwards goes there instead of Home.
  */

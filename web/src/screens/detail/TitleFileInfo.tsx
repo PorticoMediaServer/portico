@@ -85,7 +85,7 @@ function Opened({session, binding, data, surface, phone, returnFocusRef, onClose
     locationsMore: id => flat ? undefined : more(snapshot.members.get(id), () => { void session.members(id, snapshot.members.get(id)?.rows?.more ? 'next' : 'open'); }),
   }, [entries, byId, flat, lane, manage, read, session, snapshot]);
 
-  // Web lists a version head's raw tracks; Merge is drawn in the phone sheet only (phone-detail 12).
+  // Web lists a version head's raw tracks; Merge is drawn in the phone sheet only.
   const model = useMemo(() => fileInfoPanelModel(snapshot, {tracks: 'raw', context: phone ? 'phone' : 'desktop', manageSurface: phone ? 'phone' : 'desktop', split: true, merge: phone, delete: true}, environment), [phone, snapshot]);
 
   // The disc block names the entry whose file it was read from.

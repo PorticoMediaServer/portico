@@ -2,7 +2,7 @@ import {memberUnreadable} from '@portico/reader-core';
 import type {ReadingSession} from '@portico/client-core';
 
 /** One page tile in the owner's "choose cover from pages" picker. `url` is absent for a page
- * the server rejected as content (RD-2, 422 `reading_member_unreadable`): it draws as a plain
+ * the server rejected as content (422 `reading_member_unreadable`): it draws as a plain
  * tile that can't be chosen, and the picker carries on with the other pages. */
 export type CoverPagePreview = Readonly<{index: number; url?: string}>;
 

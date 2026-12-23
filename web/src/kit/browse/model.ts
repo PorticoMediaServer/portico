@@ -20,7 +20,7 @@ export function trackWindow(scrollTop: number, height: number, rowHeight: number
   return {start: Math.min(count, Math.max(0, Math.floor(top / rowHeight) - extra)), end: Math.min(count, Math.ceil((top + height) / rowHeight) + extra)};
 }
 
-/** CDATA-A2: a surface's own name for the row's order (`groupOrder`; See all reads "Best match") replaces only that
+/** A surface's own name for the row's order (`groupOrder`; See all reads "Best match") replaces only that
  * sort's label, wherever it is listed. Every other sort, chosen or not, keeps its own name. */
 export function surfaceSortLabels(labels: BrowseLabels, sortLabel: string | undefined): BrowseLabels {
   return sortLabel === undefined ? labels : {...labels, sort: (value: BrowseSortCapability) => value.id === groupOrderSort ? sortLabel : labels.sort(value)};

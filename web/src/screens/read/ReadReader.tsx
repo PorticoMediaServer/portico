@@ -16,7 +16,7 @@ export type ReadReaderProps<P extends object> = ReaderSurfaceProps<P> & Readonly
   onBeforeSeek?: (from: ReaderLocation) => void;
 }>;
 
-/** The page arrows sit 40-92 px from each edge (reader.module.css); text starts at the mock-up's 120 px inset.
+/** The page arrows sit 40-92 px from each edge (reader.module.css); text starts at a 120 px inset.
  * A coarse pointer never draws them. */
 const turnClearance = (shown: boolean) => shown && !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) ? 120 : undefined;
 /** The checked main controller is the single state and navigation owner for all formats. */

@@ -14,13 +14,13 @@
 .host { position: fixed; inset: 0; z-index: var(--layer-menu); background: var(--color-ink); }
 .host[hidden] { display: none; }
 
-/* desktop-read 1/1b: the library's own rows and its bounded content share the
+/* The library's own rows and its bounded content share the
    drawn row rhythm (the kit owns .rows/.row; only the grid's gutter is ours). */
 .library { position: relative; min-height: 100%; }
 /* A page's first grid sits below the tabs with room, as the series heading gives its grid. */
 .library > .books:first-child { padding-top: 24px; }
 .books { position: relative; margin: 0 var(--shell-gutter); }
-/* J-29: a Reading library with nothing in it still starts at the page's gutter. */
+/* A Reading library with nothing in it still starts at the page's gutter. */
 .emptyLibrary { margin: 0 var(--shell-gutter); padding-top: 20px; }
 
 

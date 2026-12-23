@@ -13,8 +13,8 @@ const spec = 'next.settingsSpec.server.people.panels.invite.';
  * stream limits and a named Portico Account is not kept on an invitation, so those two rows stay out. */
 const notOnInvitation = false;
 
-/** The drawn Invite someone form (owner-people frames 2/23b/11, server-people
- * invite panel): role, libraries, streams at once, away from home, expiry,
+/** The drawn Invite someone
+ * form: role, libraries, streams at once, away from home, expiry,
  * optional Portico Account username, private notes, and in Advanced access
  * tokens and highest rating. It writes nothing
  * until Create. While an uncertain create is being reconciled it shows that

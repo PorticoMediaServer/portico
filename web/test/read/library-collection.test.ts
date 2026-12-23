@@ -16,7 +16,7 @@ function fixture(total = 480, wrongLibrary = false, budget = Infinity) {
   const api = new HttpLocalApi('http://127.0.0.1:39117', 'unit-token', async input => {
     const url = new URL(String(input)); calls.push(url);
     const start = Number(url.searchParams.get('cursor') ?? 0), limit = Number(url.searchParams.get('limit'));
-    // RD-6: the server's byte budget can stop a page early, with a cursor from the last item kept.
+    // The server's byte budget can stop a page early, with a cursor from the last item kept.
     const items = Array.from({length: Math.max(0, Math.min(limit, budget, total - start))}, (_, offset) => wire(`unit-${start + offset}`, wrongLibrary ? 'another-library' : 'unit-library'));
     return json({items, ...(start + items.length < total ? {nextCursor: String(start + items.length)} : {})});
   });
@@ -40,7 +40,7 @@ test('actual cursor pages feed the existing sparse collection without fabricated
   assert.ok(f.calls.length <= 10);
 });
 
-test('RD-6: a page the server stopped early is read on from its cursor, so every item has its place and none is skipped', async t => {
+test('a page the server stopped early is read on from its cursor, so every item has its place and none is skipped', async t => {
   const f = fixture(130, false, 7); t.after(() => f.dispose());
   const collection = f.rows.collection;
   collection.ensureRange(0, 70); await settle(() => collection.itemAt(69) !== undefined);

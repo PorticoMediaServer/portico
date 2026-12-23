@@ -127,7 +127,7 @@ export type WebPlaybackRuntimeSnapshot = Readonly<{
   fence?: PlaybackFence; subject?: PlaybackSubject; presentation?: WebPlaybackPresentation;
   presentations: readonly WebPlaybackPresentation[];
   queueView: QueuePlaybackView | null;
-  /** The playing book's chapters across its parts (MU-2); absent when no book part plays. */
+  /** The playing book's chapters across its parts; absent when no book part plays. */
   bookChapters?: BookChaptersView | null;
   session?: Session; offers: PlayerOffersData | null; options: PlaybackOptions | null;
   problem?: string; disposed: boolean;

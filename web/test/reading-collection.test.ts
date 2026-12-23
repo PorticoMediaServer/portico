@@ -54,7 +54,7 @@ test('web picker executes the rendered choice and presents the real partial rece
 });
 
 test('members keep Reading Select and their own collection creation; only the owner edits details', () => {
-  // Justin: members retain Select and add the drawn bulk Collection; no owner mark, no metadata editor.
+  // Select and Collection are personal, so members keep both; the metadata editor stays the owner's.
   assert.deepEqual(readingSelectionAuthority({authority: 'local', role: 'member'}), {select: true, create: true, edit: false});
   assert.deepEqual(readingSelectionAuthority({authority: 'local', role: 'owner'}), {select: true, create: true, edit: true});
   assert.deepEqual(readingSelectionAuthority({authority: 'server', role: 'owner'}), {select: false, create: false, edit: false});

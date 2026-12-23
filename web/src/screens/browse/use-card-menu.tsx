@@ -10,8 +10,8 @@ import type {BrowseItemActions} from './EntryCard';
 export type CardMenuAdmission = Readonly<{getSnapshot(): Readonly<{queryRevision: number}>; contains(entry: ContentEntry): boolean}>;
 export type CardMenuInput = Readonly<{admission: CardMenuAdmission; queryRevision: number; context: ScreenContext}>;
 
-/** The drawn card menu (select.html 17): its ⋯ button or a hold on an unselected card opens the one
- * shared title menu at that exact card (FX-S3) - the same actions Home offers, with Select when the card
+/** The drawn card menu: its ⋯ button or a hold on an unselected card opens the one
+ * shared title menu at that exact card - the same actions Home offers, with Select when the card
  * belongs to the surface's explicit selection. The opening is bound to the card, its entry, the admission it
  * was drawn from and that admission's query revision; a new applied query retires it at once. Everything
  * here is presentation over the surface's own fenced actions. */

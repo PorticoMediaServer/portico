@@ -101,7 +101,7 @@ export function shellArtworkAuthorityKey(session: LocalSession, epoch: number): 
   return JSON.stringify([session.viewer.serverId, session.sessionFamilyId, viewerId(session), session.viewer.role, epoch]);
 }
 /** A renewal that finds a different sign-in saved (another tab chose a profile, or signed out)
- * restarts on what is saved instead of signing this tab out (C-DESIGN §2, multi-tab rule): the
+ * restarts on what is saved instead of signing this tab out (multi-tab rule): the
  * same profile opens; a different one asks Who's watching first (the launch gate). */
 export const followsStoredSignIn = (error: {code?: string}) => error.code === 'session_replaced';
 
@@ -392,7 +392,7 @@ export class ShellBootstrap {
     const {api} = restored;
     let session = selectedViewerRecord(api.baseUrl, restored.session).session;
     if (session.viewer.role === 'account') { this.publish({phase: 'signed-out'}); api.getRouteConnection()?.dispose(); return; }
-    // Launch gate (C-DESIGN §2): a profile remembered on this device, or already opened in this page
+    // Launch gate: a profile remembered on this device, or already opened in this page
     // load, opens; so does an account's only profile with no PIN, and the profile this tab had open
     // before a reload when it has no PIN. Otherwise Who's watching first.
     const held = {serverId: session.viewer.serverId, familyId: session.sessionFamilyId, profileId: session.viewer.profileId};
@@ -447,7 +447,7 @@ export class ShellBootstrap {
         this.clearWait(); this.fence(); this.publish({phase: 'choose-profile', focus: held.profileId});
       });
     }));
-    // PR-1: a management request refused for the main profile's PIN (its hour ended) asks for that PIN; the tab keeps watching.
+    // A management request refused for the main profile's PIN (its hour ended) asks for that PIN; the tab keeps watching.
     const manageGate = createManageGate();
     cleanups.push(api.subscribeManageGate(({accessToken}) => {
       if (!accessToken || !ownTokens.has(accessToken)) return;
@@ -528,7 +528,7 @@ export class ShellBootstrap {
     const authorityKey = shellArtworkAuthorityKey(session, epoch);
     const artwork = authenticatedArtwork({api, auth, identity: {serverId: session.viewer.serverId, viewerId: viewerId(session), authorityKey}, currentToken: () => session.accessToken, isCurrent});
     cleanups.push(() => artwork.dispose());
-    // Choosing the open profile again is the management unlock (PR-1): only a remembered sign-in is ever locked, so it stays remembered.
+    // Choosing the open profile again is the management unlock: only a remembered sign-in is ever locked, so it stays remembered.
     const switchProfile=async(profileId:string,pin:string,signal:AbortSignal)=>{if(!isCurrent())throw new Error('The viewer changed.');await (this.environment.actions?.()??browserAppSessionActions()).switchProfile(api,session,profileId,pin,signal,isCurrent,profileId===session.viewer.profileId);if(isCurrent())this.restart();};
     const display=browserServerDisplay();display.remember(api,facts().serverName);
     const saved=(await (this.environment.actions?.()??browserAppSessionActions()).store.read()).servers;

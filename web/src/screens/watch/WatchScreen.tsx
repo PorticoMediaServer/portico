@@ -145,10 +145,10 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const mobile = width < 1024;
   const bodyVisible = mode !== 'full';
   const externalPanel = surfaces?.playOn?.active === true;
-  // Playback info f1: the film keeps playing with no player controls under the panel.
+  // Playback info: the film keeps playing with no player controls under the panel.
   const infoHidesChrome = panel === 'info' && !mobile;
   const open = expanded && valid && presentation.kind === 'video' && snapshot.dock.remote?.phase !== 'playing';
-  // A-05: a closed panel (options, episodes, queue, playback info) keeps painting while it leaves.
+  // A closed panel (options, episodes, queue, playback info) keeps painting while it leaves.
   const panelPresence = useLeavingPresence(open ? panel : null);
   const openedBefore = useRef(open), leavingNow = useRef(false); leavingNow.current = leaving;
   const gesturePreview = !!videoGesture?.preview;
@@ -158,7 +158,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const closing = leaving || (!open && openedBefore.current);
   // The commit that shows the root already holds the controls back: the landing state below is
   // set after that commit, and a style read in between would paint them at full opacity and fade
-  // them out (A-03). A closed root carries no visible controls either (a gesture preview keeps its own).
+  // them out. A closed root carries no visible controls either (a gesture preview keeps its own).
   const landingPending = open && !openedBefore.current && !leaving && !gesturePreview;
   const chromeVisible = (visible || permanent || liveGuideOpen) && (open || gesturePreview) && !infoHidesChrome && !landing && !landingPending && !leaving;
   useLayoutEffect(() => {
@@ -214,7 +214,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   useEffect(() => {
     const layout = `${width}:${height}:${geometry?.revision ?? ''}`, changed = lastLayout.current !== null && lastLayout.current !== layout;
     lastLayout.current = layout;
-    // Q7 window/posture changes reveal for 3s; ordinary touch activity uses 4s.
+    // Window or posture changes reveal the controls for 3s; ordinary touch activity uses 4s.
     revealFor(changed ? 3000 : coarsePointer ? 4000 : 3000);
     return clearTimer;
   }, [revealFor, clearTimer, coarsePointer, width, height, geometry?.revision, sourceKey]);
@@ -373,14 +373,14 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const activeScrub = scrub && fence && sameFence(scrub.fence, fence) && scrub.snapshot.authority === snapshot.authority ? scrub : null;
   const activeQueuedScrub = queuedScrub && fence && sameFence(queuedScrub.fence, fence) && queuedScrub.authority === snapshot.authority ? queuedScrub : null;
   const drawnPosition = activeScrub?.seconds ?? activeQueuedScrub?.seconds ?? position;
-  // Every title's chapters are ticks on the line; only one without episodes also gets the Chapters drawer (INTEGRATION.md §7).
+  // Every title's chapters are ticks on the line; only one without episodes also gets the Chapters drawer.
   const chapters = videoChapters(snapshot.options?.chapters, duration, position, number => t('next.watch.chapterNumber', {number}));
   const chapterOffer = videoChapterOffer(chapters, !!surfaces?.available.includes('episodes'), duration);
   const previewSeconds = activeScrub?.seconds ?? hoverSeconds;
   const buffered = bufferedSegments(fence ? binding.runtime.bufferedRanges(fence) : [], bounds);
   const hoverPercent = bounds && previewSeconds !== null ? Math.min(100, Math.max(0, (previewSeconds - bounds.start) / (bounds.end - bounds.start) * 100)) : null;
   const trickplay = surfaces?.trickplay;
-  // W1-A2: the preview sheets are read when a scrub or hover first asks for a frame, never at start.
+  // The preview sheets are read when a scrub or hover first asks for a frame, never at start.
   const asking = previewSeconds !== null && open && chromeVisible;
   useEffect(() => {if (asking) trickplay?.prepare?.();}, [asking, trickplay]);
   const preview = open && chromeVisible && !panel && !more && !shortcuts ? watchPreviewFrame(snapshot, trickplay, previewSeconds) : null;
@@ -388,7 +388,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
     ? endClock(i18n === defaultI18n ? (binding.environment.locale ?? 'en-US') : i18n.region.formatLocale).format(new Date(Date.now() + (duration - position) / presentation.rate * 1000)) : undefined;
   const mainKind = presentation?.finished ? 'replay' : presentation?.playing ? 'pause' : 'play';
   const episode = identity?.subtitle.some(part => part.id === 'episode-label');
-  // desktop-player f1: Previous and Next follow the queue and name the title they would play.
+  // Previous and Next follow the queue and name the title they would play.
   const neighbours = watchQueueNeighbours(snapshot);
   const neighbourLabel = (kind: 'previous' | 'next') => {
     if (episode) return t(kind === 'previous' ? 'next.dock.previousEpisode' : 'next.dock.nextEpisode');
@@ -405,14 +405,14 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
     <PlayerControl icon={mobile ? 'i-ffw' : 'i-fwd'} label={t('next.dock.forward', {seconds: binding.skips.forward})} skip={binding.skips.forward} disabled={!can('seek') || presentation?.finished} onPress={() => skip(binding.skips.forward)} />
     <PlayerControl icon="i-next" label={neighbourLabel('next')} disabled={!can('next')} onPress={() => send({kind: 'next'})} />
   </>;
-  // The three drawn forms (frame 7): an upright phone's strip, a short or full-window phone with the transport in the
+  // The three drawn forms: an upright phone's strip, a short or full-window phone with the transport in the
   // picture, and the wide player. The player's own geometry decides the strip; the frame draws inside it.
   const form: PlayerForm = portrait ? 'upright' : mobile && (height <= 500 || width < 600) ? 'sideways' : 'wide';
   // The title's second line: the episode's number said first and brighter, then the rest (desktop-player: "S1 E2  Infected").
   const episodeLead = identity?.subtitle.find(part => part.id === 'episode-label')?.text;
   const subtitleRest = identity?.subtitle.filter(part => part.id !== 'episode-label').map(part => part.text).join('  ') || undefined;
   const quality = surfaces?.quality && fence && sameFence(surfaces.quality.fence, fence) ? surfaces.quality : undefined;
-  // desktop-player f4b: the end card stands in for the transport once playback has finished (a film or a finished episode).
+  // The end card stands in for the transport once playback has finished (a film or a finished episode).
   const endCard = surfaces?.end && presentation?.finished && (snapshot.queueView?.next.available !== true || surfaces.end.upNext !== undefined) ? surfaces.end : undefined;
   const [endBackdropFailed, setEndBackdropFailed] = useState(false);
   const endBackdropKey = endCard?.backdrop?.key;
@@ -541,7 +541,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
           right={liveRight} onMiniGuideOpenChange={setLiveGuideOpen}
           onDragChange={dragging => {liveDrag.current = dragging; if (dragging) {clearTimer(); setVisible(true);} else reveal();}} canPlayPause={can(mainKind)} canSeek={can('seek')} reportError={binding.reportError}/>
       </div> : <>
-        {/* desktop-player f4b: the end card stands on Portico's standard ambient backdrop, with the film's blurred backdrop
+        {/* The end card stands on Portico's standard ambient backdrop, with the film's blurred backdrop
             and readability veil layered over it when artwork exists; the frame's own scrim gives way while a card covers the stage. */}
         {endCard && <>
           <div className={`portico-cover ${styles.endCover}`} aria-hidden="true" />
@@ -550,7 +550,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
             <div className={styles.endVeil} aria-hidden="true" />
           </>}
         </>}
-        {/* frame 7: the chrome is the kit's PlayerChromeFrame over the retained video (the picture and the watch page under an
+        {/* The chrome is the kit's PlayerChromeFrame over the retained video (the picture and the watch page under an
             upright phone's strip stay where the player's geometry puts them; the frame fills the chrome's box). */}
         <PlayerChromeFrame fill form={form} picture={null} chromeVisible={chromeVisible && !stillWatching && !videoGesture?.active} scrubbing={!!activeScrub && mobile}
           close={<PlayerControl onPicture icon="i-down" label={t('player.minimize')} onPress={onCollapse} />}

@@ -1,4 +1,4 @@
-/* f1q's queue list, lifted onto the current kit: compact scrolling rows, the playing row marked,
+/* The queue list: compact scrolling rows, the playing row marked,
    and its actions beside each row. No frame draws a panel, so every value is a kit token. */
 .list { display: flex; flex-direction: column; gap: 2px; max-height: min(52vh, 480px); overflow-y: auto; scrollbar-width: thin; }
 .row { display: flex; align-items: center; gap: 4px; }

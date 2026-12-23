@@ -9,7 +9,7 @@ import motion from './prompt-motion.module.css';
 import {promptScope, promptSnapStyle, usePromptMotion, usePromptPresence, usePromptReducedMotion} from './prompt-motion';
 import {WatchPromptRetirement, useWatchPromptControls} from './prompt-focus';
 
-/** desktop-player f2 automatic skip / phone-player 2b. The real policy supplies every tick. */
+/** Undo after an automatic skip. The real policy supplies every tick. */
 export function WatchUndoPrompt({binding, snapshot, expanded, controlsVisible, layout, style}: {
   binding: WatchPolicyBinding; snapshot: WebPlaybackRuntimeSnapshot; expanded: boolean; controlsVisible: boolean;
   layout: 'desktop' | 'tablet' | 'phone'; style?: CSSProperties;

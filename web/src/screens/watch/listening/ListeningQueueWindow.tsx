@@ -25,7 +25,7 @@ export function ListeningQueueWindow({snapshot, retained, anchor, error, busy, a
     {(error || snapshot?.phase === 'retired' || snapshot?.phase === 'error') && <Banner action={{label: t('next.states.tryAgain'), onAction: onRetry}}>{t('next.states.pageFailedBody')}</Banner>}
     {!page && !error && snapshot?.phase !== 'retired' && <p role="status">{t('next.states.loading')}</p>}
     {page && !page.rows.length && <StateView title={t('player.queueEmpty')}/>}
-    {/* desktop-listen 4: "Now playing" heads the playing row; its row still says so to a screen reader. */}
+    {/* "Now playing" heads the playing row; its row still says so to a screen reader. */}
     {page && <div role="list" aria-busy={snapshot?.busy || busy}>{page.rows.map((row, index) => <Fragment key={row.entryId}>
       {row.current && <div className={styles.section} aria-hidden="true">{t('player.queueNowPlaying')}</div>}
       <div role="listitem" className={styles.queueRow} data-current={row.current || undefined}>

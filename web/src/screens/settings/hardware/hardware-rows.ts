@@ -27,7 +27,7 @@ export function hardwareMethodName(method: string | undefined): string | undefin
 
 export {hardwareDeviceStatus};
 
-/** What went wrong in one plain sentence, then the server's own remedy for this kind of install (HW-7);
+/** What went wrong in one plain sentence, then the server's own remedy for this kind of install;
  * a screen never keeps a second copy of the remedy. */
 function faultText(snapshot: HardwareSnapshot): string | undefined {
   const fault = snapshot.hardware?.lastError;

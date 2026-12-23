@@ -70,7 +70,7 @@ export class ProfileRestrictionsSource {
       if (document.profileId !== captured.profileId) throw new CodedError('invalid_response', 'The profile limits could not be read.');
       this.publish({loading: false, busy: false, document, systems: state.systems, tags: state.tags});
     } catch (error) {
-      // PR-1: refused before anything changed: keep the limits on screen; the shell asks for the PIN.
+      // Refused before anything changed: keep the limits on screen; the shell asks for the PIN.
       if (epoch === this.epoch) this.publish(managementPinRefused(error) ? {...state, busy: false} : {loading: false, busy: false, error});
       throw error;
     }

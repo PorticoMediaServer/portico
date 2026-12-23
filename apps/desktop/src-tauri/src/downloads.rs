@@ -1,4 +1,4 @@
-//! Downloads kept inside the app (downloads rule 3): each title's files in a folder of its own
+//! Downloads kept inside the app: each title's files in a folder of its own
 //! under the app's data folder, and one index of what is there. Files are fetched here, by byte
 //! range, so a lost connection or a restart carries on where it stopped; the page never handles
 //! the bytes. What to fetch, and when to remove, comes from the server (`/v1/downloads/sync`).
@@ -227,7 +227,7 @@ pub struct Ask {
     #[serde(default)]
     pub artwork: Option<String>,
     /// The subtitles that are files of their own (beside the title's file, or downloaded for it),
-    /// kept beside it so they play with no server (downloads rule 26).
+    /// kept beside it so they play with no server.
     #[serde(default)]
     pub subtitles: Vec<Subtitle>,
     #[serde(default)]
@@ -257,7 +257,7 @@ pub struct Storage {
     pub free_bytes: u64,
     /// Everything Portico has fetched here, for every server, account and profile.
     pub used_bytes: u64,
-    /// What other profiles of this account on this server have here (downloads rule 27).
+    /// What other profiles of this account on this server have here.
     pub other_downloads_bytes: u64,
 }
 
@@ -4231,7 +4231,7 @@ mod tests {
             play_id: "../bad".into(), position_ms: 10, played_ms: 10, made_at_ms: 1,
         }, false).is_err());
 
-        // Missing/removed entry cannot record plays (P1-4 gate).
+        // Missing/removed entry cannot record plays.
         let mk_play = |pid_str: &str, pos: u64| Play {
             server_id: "srv_1".into(), profile_id: "prf_1".into(), item_id: "itm_1".into(),
             play_id: pid_str.into(), position_ms: pos, played_ms: 10, made_at_ms: 1,
@@ -4312,7 +4312,7 @@ mod tests {
         idx.clock_floor_ms
     }
 
-    /// P0-2: 1-second UI polling of `list()` must persist `clock_floor_ms` every 60s so rolling
+    /// 1-second UI polling of `list()` must persist `clock_floor_ms` every 60s so rolling
     /// the OS clock backward and relaunching can never resurrect expired offline downloads.
     #[test]
     fn clock_floor_persists_under_periodic_1s_polling_and_blocks_rollback_after_restart() {
@@ -4365,7 +4365,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// P1-2 Sub-case A: symlinked/aliased `custom_folder` pointing to `self.root` (or another
+    /// Symlinked/aliased `custom_folder` pointing to `self.root` (or another
     /// storage root) must never wipe live indexed downloads on startup.
     #[cfg(unix)]
     #[test]
@@ -4427,7 +4427,7 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
-    /// P1-2 Sub-case B: unrecoverable corrupt index must quarantine persistently so subsequent
+    /// Unrecoverable corrupt index must quarantine persistently so subsequent
     /// saves and restarts never trigger a delayed wipe of existing media on disk.
     #[test]
     fn corrupt_index_quarantine_prevents_delayed_wipe_across_saves_and_restarts() {
@@ -4473,7 +4473,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// P1-3: `remove()`, `remove_scope()`, and `remove_others()` must never wipe a concurrently
+    /// `remove()`, `remove_scope()`, and `remove_others()` must never wipe a concurrently
     /// re-added download while waiting on a slow/blocked worker.
     #[test]
     fn remove_and_remove_scope_never_wipe_concurrently_readded_download() {
@@ -4654,7 +4654,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// P1-4: `remove_scope` must purge forgotten server/profile metadata from `index.json.bak` as
+    /// `remove_scope` must purge forgotten server/profile metadata from `index.json.bak` as
     /// well as `index.json`, and `record_play` must reject play re-injection for forgotten scopes.
     #[test]
     fn remove_scope_purges_backup_and_record_play_rejects_forgotten_scope() {
@@ -4738,7 +4738,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// P1-5: Disk quota (`limit_bytes`) must include sidecar subtitles + artwork, and `has_room`
+    /// Disk quota (`limit_bytes`) must include sidecar subtitles + artwork, and `has_room`
     /// must check `free()` on the entry's actual destination volume (`storage_root` vs `self.root`).
     #[test]
     fn quota_includes_sidecars_and_has_room_checks_entry_destination_volume() {

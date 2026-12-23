@@ -26,7 +26,7 @@ const backed = {
   'audioSubtitles.subtitleBackground': 'playback.subtitleBackground',
   'audioSubtitles.subtitlePosition': 'playback.subtitlePosition',
 };
-// ST-2: Advanced, every row with a server or web-player consumer.
+// Advanced, every row with a server or web-player consumer.
 const advanced = ['playback.audioDescription', 'playback.audioTrackChoice', 'playback.preferSdhSubtitles', 'playback.forcedSubtitleFallback',
   'playback.useUntaggedForced', 'playback.subtitleFont', 'playback.keepSubtitleStyling', 'playback.useSystemCaptionStyle'];
 

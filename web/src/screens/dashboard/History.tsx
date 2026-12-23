@@ -43,7 +43,7 @@ function HistoryTable({bindings: b}: {bindings: DashboardBindings}) {
   const tableRows = useMemo(() => rows.map((entry): SettingsTableRow => {
     const artwork = b.artwork(entry.image, 400, entry.kind === 'song' || entry.kind === 'audiobook_file' ? 1 : 2 / 3);
     return {id: entry.id, label: entry.title, cells: {
-      // The library, or "Removed" once it is (console rules 16 and 19).
+      // The library, or "Removed" once it is.
       title: {title: (entry.kind === 'episode' || entry.kind === 'audiobook_file') && entry.parentTitle ? entry.parentTitle : entry.title, meta: [entry.kind === 'episode' ? [entry.episode !== undefined && (entry.season === undefined ? t('title.episodeOnly', {episode: entry.episode}) : t('title.episodeCode', {season: entry.season, episode: entry.episode})), entry.title].filter(Boolean).join(' ') : entry.kind === 'audiobook_file' ? undefined : entry.parentTitle, entry.libraryName ?? t('next.dashboard.removed')].filter(Boolean).join(' · '), artwork},
       // A removed person's or library's play stays, reading "removed".
       person: {title: entry.user, avatar: entry.user.slice(0, 1).toUpperCase(), avatarKey: entry.user, meta: !entry.accountId ? t('next.dashboard.removed') : entry.profile !== entry.user ? entry.profile : undefined},

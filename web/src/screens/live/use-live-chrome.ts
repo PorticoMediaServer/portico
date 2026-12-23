@@ -23,7 +23,7 @@ import type {LiveChromeChannel, LiveChromeGuideChannel, LiveChromeGuideTarget, L
 
 const asChromeChannel = (channel: GuideChannel): LiveChromeChannel => ({id: channel.id, sourceId: channel.sourceId, kind: channel.provenance,
   generation: channel.generation, number: channel.number, name: channel.name,
-  // A channel the server gives no mark is drawn by its initials, as the guide and the programme panel draw it (live-7).
+  // A channel the server gives no mark is drawn by its initials, as the guide and the programme panel draw it.
   mark: channel.mark ? {text: channel.mark.text, seed: channel.mark.seed} : {text: nameInitials(channel.name) || channel.number, seed: `${channel.sourceId ?? ''}:${channel.id}`},
   favorite: channel.favorite, recordAvailable: channel.recordAvailable, tuneAvailable: channel.tuneAvailable});
 const asChromeProgramme = (programme: GuideProgram): LiveChromeProgramme => ({id: programme.id, title: programme.title,
@@ -193,7 +193,7 @@ export function useLiveChromePort(context: ShellAssemblyContext | undefined, run
   };
   const guideRowTarget = (row: LiveChromeGuideChannel): LiveChromeGuideTarget => ({sourceId: row.channel.sourceId, channelId: row.channel.id,
     generation: row.channel.generation, kind: row.channel.kind});
-  // Record books what is on now (rule 33); a booking made from here is cancelled, or stopped once it is recording (rule 50).
+  // Record books what is on now; a booking made from here is cancelled, or stopped once it is recording.
   const record = async (): Promise<void> => {
     const programme = guideProgramme;
     if (!isCurrent() || !programme || !liveFacts) return;

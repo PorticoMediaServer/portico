@@ -6,7 +6,7 @@ import {DemuxError, u16le, type ByteReader, type Demuxer, type Packet, type Seek
 import type {SeekIndex} from '@core/playback-v1/audio-render.ts';
 
 /**
- * One track, decoded and trimmed exactly (§18.1, §9.6 rule 2): `read()` returns the track's frames
+ * One track, decoded and trimmed exactly: `read()` returns the track's frames
  * [fromFrame, durationFrames) at the file's own rate, and nothing else. The raw decoded output is
  * counted from the packets fed; a platform decoder that drops leading frames by itself (Safari's
  * MP3 decoder drops its 529-frame delay; every Opus decoder applies the pre-skip) is accounted for
@@ -24,7 +24,7 @@ export function browserEngine(ua = typeof navigator === 'undefined' ? '' : navig
 
 /**
  * Leading frames each engine's WebCodecs decoder drops by itself, per codec family, as measured on
- * the §18.8 fixtures (Chrome 152, Safari 27; `src/dev/audio-conformance.ts`). `preskip` means the
+ * the conformance fixtures (Chrome 152, Safari 27; `src/dev/audio-conformance.ts`). `preskip` means the
  * Opus header's pre-skip. A family missing here isn't used through WebCodecs on that engine.
  */
 export const WEBCODECS_SKIP: Readonly<Record<BrowserEngine, Readonly<Record<string, number | 'preskip'>>>> = {

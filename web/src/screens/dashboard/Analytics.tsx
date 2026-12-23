@@ -22,7 +22,7 @@ const duration = (ms: number) => fmtHrs(hours(ms));
 const watchedDuration = (ms: number) => fmtDur(hours(ms));
 type TopKind = keyof typeof SUMMARY_KINDS;
 
-/** One summary read (Top people, Top played, Busiest times) for its own range and filters (rule 13). */
+/** One summary read (Top people, Top played, Busiest times) for its own range and filters. */
 export function useSummary(b: DashboardBindings, range: StatisticsRange, kind?: TopKind, person?: string) {
   const load = useCallback((signal: AbortSignal) => b.read.summary({range, kind, person}, signal), [b, range, kind, person]);
   return useDashboardRead<PlaySummary>(b, load, true, 0, statisticsChanges);
@@ -67,7 +67,7 @@ export function Analytics({bindings: b, accounts}: {bindings: DashboardBindings;
   </>;
 }
 
-/** Time played over the range from the totals per day, stacked by kind, and the range's totals (rule 86). */
+/** Time played over the range from the totals per day, stacked by kind, and the range's totals. */
 function PlaysOverTime({statistics: s, media}: {statistics: ServerStatistics; media: string}) {
   const kinds = STATISTICS_KINDS.filter(kind => (media === 'all' || media === kind) && s.points.some(p => p.playedMs[kind] > 0));
   const series = kinds.map(kind => ({key: statisticsMedia[kind], label: mediaLabel(statisticsMedia[kind]), points: s.points.map(p => ({t: Date.parse(p.start), v: hours(p.playedMs[kind])}))}));
@@ -77,7 +77,7 @@ function PlaysOverTime({statistics: s, media}: {statistics: ServerStatistics; me
   </div>;
 }
 
-/** Plays by weekday and hour, counted from Play history (rule 13). */
+/** Plays by weekday and hour, counted from Play history. */
 export function Busiest({summary}: {summary: PlaySummary}) {
   const [cell, setCell] = useState<{day: number; hour: number; point: TipPoint} | undefined>();
   const [active, setActive] = useState<{day: number; hour: number}>({day: 0, hour: 0});

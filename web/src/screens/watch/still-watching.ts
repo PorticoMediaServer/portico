@@ -24,7 +24,7 @@ export type WatchStillWatchingOffer = Readonly<{
   replayOffered: boolean;
 }>;
 
-/** phone-player f6e. The server's own passout check holds the end of this exact
+/** The server's own passout check holds the end of this exact
  * occurrence; the dialog may only speak for that occurrence while both the painted
  * and live snapshots still describe it. */
 export function watchStillWatching(binding: WatchStillWatchingBinding, shown: WebPlaybackRuntimeSnapshot): WatchStillWatchingOffer | null {
@@ -40,7 +40,7 @@ export function watchStillWatching(binding: WatchStillWatchingBinding, shown: We
   const next = playbackPolicyNext(shown, fence), liveNext = playbackPolicyNext(live, fence);
   if (!next || !liveNext || next.entryId !== liveNext.entryId || next.itemId !== liveNext.itemId
     || next.queueId !== liveNext.queueId || next.queueRevision !== liveNext.queueRevision) return null;
-  // f6e draws Replay as an ordinary command; it is shown only while both admissions
+  // Replay is drawn as an ordinary command; it is shown only while both admissions
   // really carry it, never as a placeholder for a command the runtime would refuse.
   const replayOffered = painted.controls.includes('replay') && current.controls.includes('replay');
   return Object.freeze({fence, next, replayOffered, key: `${fenceKey(fence)}\u0000${next.queueRevision}\u0000${next.entryId}\u0000${replayOffered ? 'replay' : ''}`});

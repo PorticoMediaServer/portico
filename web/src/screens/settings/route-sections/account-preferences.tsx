@@ -23,7 +23,7 @@ export function createAccountPreferencesSection(env: SettingsRouteEnv): Settings
     linkTvAvailable: !!api,
     get serverVersion() {return buildContext.facts.identity.serverVersion;},
   };
-  // ST-7: the owner's away-from-home server limit, named as the server Streaming row names it.
+  // The owner's away-from-home server limit, named as the server Streaming row names it.
   const awayLimit = (controller: SettingsController, selected?: SettingsContext): string | undefined => {
     const shown = settingsRowIndex.get('quality.awayLimit')?.row, away = settingsRowIndex.get('streaming.awayQuality')?.row;
     if (!current() || role !== 'owner' || !shown || !away) return undefined;

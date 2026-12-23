@@ -48,9 +48,9 @@ function manageGuard(binding: ShowBindings, data: ShowWorkspaceData) {
   if (!binding.canManage()) throw new DOMException('Show management changed', 'AbortError');
 }
 
-/** Root §14: complete-season actions; the display editor remains show-scoped. */
+/** Complete-season actions; the display editor remains show-scoped. */
 export function SeasonOptions({binding, data, label, extra}: {binding: ShowBindings; data: ShowWorkspaceData; label: string;
-  /** The season's view choices (episode order, which episodes, list or tiles), folded into this one menu (desktop-detail f4, f5 draw Season, the count and Hide watched only). */
+  /** The season's view choices (episode order, which episodes, list or tiles), folded into this one menu (the bar itself holds only Season, the count and Hide watched). */
   extra?: ReactNode}) {
   const [open, setOpen] = useState(false), [state, setState] = useState<ContainerState>();
   const anchor = useRef<HTMLButtonElement>(null), owner = binding.canManage();
@@ -104,7 +104,7 @@ function ShowMore({binding, data, personal, busy, watchedInMenu = false, trigger
 export function ShowBody({binding, compact = false, selection}: {binding: ShowBindings; compact?: boolean; selection?: CatalogueDocumentSelection}) {
   const tabPanelId = useId();
   const selecting = useCatalogueSelectionActive(selection);
-  // On the watch page the show's own header button follows the video playing above it (phone-player 4).
+  // On the watch page the show's own header button follows the video playing above it.
   // Only that button: an expanded episode's actions below keep Play or Resume for that episode.
   const watchPlayback = useWatchBodyPlayback(), watch = compact ? watchPlayback : undefined;
   const snapshot = useSyncExternalStore(binding.service.subscribe, binding.service.getSnapshot, binding.service.getSnapshot);
@@ -140,12 +140,12 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
   };
   const episodes = data.episodes.sections[0]?.entries ?? [], art = binding.context.artwork;
   const offer = showPrimary(data, primary), code = offer ? episodeCode(offer.next, t) : undefined;
-  // Phone width draws the mock-up's three controls (phone-web.html #w2: Play S1 E1, My List, More): the
+  // Phone width draws three controls (Play S1 E1, My List, More): the
   // watched toggle moves into More so the episode code in Play is never cut off.
   const threeControls = width < 600;
   const primaryLabel = offer ? code ? t(offer.resume ? 'title.resumeEpisode' : 'title.playEpisode', {code}) : t(offer.resume ? 'next.controls.resume' : 'next.controls.play') : undefined;
   const playPrimary = () => runScreenCommand(binding.context, () => { binding.current(data); if (offer) return binding.primary.play(offer.detail, offer.action.id); });
-  // J-23: the next-up episode exists but its file can't be reached: a disabled Play with the reason, never nothing.
+  // The next-up episode exists but its file can't be reached: a disabled Play with the reason, never nothing.
   const nextUnplayable = !!data.nextUp && (data.nextUp.available === false || !!data.nextUp.missing || !data.nextUp.playback);
   // Nothing next because everything is watched: Watch again plays the selected season from its start (second audit: a fully
   // watched show offered no Play). Only where the season can be played and has episodes.
@@ -161,13 +161,13 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     <ShowMore binding={binding} data={data} personal={personal} busy={busy} watchedInMenu={threeControls} />
   </div>;
   const facts = titlePageFacts({year: show.year, seasonCount: data.seasonTotalCount, genres: show.genres, contentRating: show.contentRating}, env);
-  // phone-player 4: under the playing video, the episode stays on one line.
+  // Under the playing video, the episode stays on one line.
   const episodeLine = compact ? watchEpisodeLine(watch?.subject, env) : [];
   const starring = showPeople(show.credits).cast.slice(0, 4), [starringBefore] = t('title.starring', {names: '\uFFF0'}).split('\uFFF0');
   const titleFacts = <TitleFactsLine parts={facts} genres={<GenreNames names={show.genres ?? []} limit={3} middot onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />} />;
   // Phone frames always list episodes; retain the desktop choice across rotation.
   const episodeLayout = phone ? 'list' : layout, columns = 4;
-  // The season's view choices, in its ⋯ (desktop-detail f4, f5: the bar itself is Season, the count and Hide watched).
+  // The season's view choices, in its ⋯ (the bar itself is Season, the count and Hide watched).
   const playState = snapshot.route?.playState;
   const viewChoices = <>
     <MenuGroup label={t('next.detail.episodeOrder')}>
@@ -226,7 +226,7 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     {tab === 'related' && (recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.recommendations.select(data, () => binding.service.getSnapshot().data === data); }} /> : recommendations.phase !== 'ready' ? <DetailLoading shape="panel" /> : <div className={styles.relatedRows}>{relatedRows.map(row => <TitleRecommendationRow key={row.id} binding={binding} row={row} owner={{kind: 'show', id: data.show.id}} guard={() => binding.current(data)} />)}</div>)}
   </>;
   if (!compact) {
-    // The show on the title frame (desktop-detail f4, f5; phone-detail d2): the frame places the art, words, actions and
+    // The show on the title frame: the frame places the art, words, actions and
     // tabs on every form and collapses to its bar on scroll; the screen hands it the parts.
     const showBackdrops = preferenceValue<boolean>(preferences, 'appearance.showBackdrops');
     const run = (task: Promise<unknown>) => { void task.catch(binding.context.effects.reportError); };

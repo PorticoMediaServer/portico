@@ -7,7 +7,7 @@ export type AlphabetRailProps = {anchors: readonly PositionAnchor[]; visibleRang
 export function AlphabetRail({anchors, visibleRange, onJump, platform = 'desktop', className, style}: AlphabetRailProps) {
   const keys = alphabetKeys(anchors), band = railBand(keys, anchors, visibleRange), available = new Map(anchors.map(anchor => [anchor.key, anchor]));
   const [bubble, setBubble] = useState<string | null>(null), dragging = useRef(false), root = useRef<HTMLElement>(null), buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  // J-4: desktop-browse draws 21px rows for # and A–Z. A library that also files titles under other
+  // The rail's rows are 21px for # and A–Z. A library that also files titles under other
   // letters (Cyrillic, Greek, Arabic…) appends those keys, so the column tightens to stay in the
   // window instead of running its last letters off the bottom edge.
   const [desktopPitch, setDesktopPitch] = useState(21);

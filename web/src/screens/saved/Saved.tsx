@@ -126,7 +126,7 @@ export function SavedScreen(bindings: SavedBindings) {
   }, [runtime, localUsable, effects.saveReadyPreparation, effects.reportError]);
   if (!runtime.operations.current) return null;
   if (route.view === 'playlist' || route.view === 'resource') return <SavedResourceScreen key={viewKey} bindings={viewBindings} />;
-  // At phone width the home route is the drawn directory (phone-web frame 6);
+  // At phone width the home route is the drawn directory;
   // desktop and tablet keep today's tabbed page with My List active.
   if (phone && route.view === 'home') return <div className={styles.page}><BrowseFrame header={{title: t('saved.title')}}>
     <SavedPhoneDirectory runtime={runtime} downloadsOffered={bindings.downloadsOffered || localUsable} artwork={bindings.artwork} select={effects.selectRoute} openEntry={effects.openEntry} pins={bindings.pins} />
@@ -294,7 +294,7 @@ function savedSortName(sort: Readonly<{id: string; labelKey: string}>, i18n: I18
   return key ? i18n.t(key) : i18n.has(sort.labelKey) ? i18n.t(sort.labelKey) : i18n.t('web.saved.sort.other');
 }
 /** The playlist directory's own orders are the catalogue's playlist words: Name,
- * Date created, Last changed and Number of items (collections.html 1 and 14a). */
+ * Date created, Last changed and Number of items. */
 const playlistSortFields = {title: 'title', created: 'created', updated: 'updated', count: 'count'} as const;
 function playlistSortName(sort: Readonly<{id: string; labelKey: string}>, i18n: I18n): string {
   const field = playlistSortFields[sort.id as keyof typeof playlistSortFields];
@@ -354,7 +354,7 @@ export function SavedSection(bindings: SavedViewBindings & {service: SavedServic
   useEffect(() => () => { cleanup.current?.(); cleanup.current = undefined; }, [collection]);
   const onVisibleRange = useCallback((first: number, last: number) => { cleanup.current?.(); cleanup.current = selection?.registerWindow(service, section.id, first, last); }, [selection, service, section.id]);
   const first = section.entries[0], media = first && mediaEntry(first), square = first?.kind === 'playlist' || media && shapeFor(media.kind) === 'square';
-  // collections.html 14a: at phone width the playlist directory is the frame's
+  // At phone width the playlist directory is the frame's
   // list of rows, not the tile grid. The selection's own live mode decides: while
   // it is active the tiles stay, because its circles and range previews live there.
   const selecting = useCatalogueSelectionActive(bindings.catalogueSelection);
@@ -418,7 +418,7 @@ function playlistChangedLabel(value: string | undefined, i18n: I18n): string | u
   const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()), day = new Date(changed.getFullYear(), changed.getMonth(), changed.getDate());
   return day.getTime() === today.getTime() ? i18n.t('saved.today') : playlistChangedDayFor(i18n.region.uiLocale).format(day);
 }
-/** collections.html 14a: a playlist at phone width is one row, its 2 by 2 mosaic
+/** A playlist at phone width is one row, its 2 by 2 mosaic
  * on the left, the name, its count, its own last change and this viewer's pin
  * beside it, and the chevron on the right. The rows sit in individual virtual
  * cells, so each draws its own inset divider and the first one leaves it out. */
@@ -454,7 +454,7 @@ function PersonalResources(bindings: SavedViewBindings & {onCreate: () => void})
     {snapshot.nextCursor && <Button className={styles.showMore} size="small" loading={snapshot.loading} onClick={() => { void service.next(); }}>{t('action.showMore')}</Button>}
   </>;
 }
-/** collections.html 10 and 14: at phone width a collection or saved view is a row.
+/** At phone width a collection or saved view is a row.
  * A collection names who can see it: everyone on the server, only you, or the
  * owner's share. A saved view marks its place on Home. */
 function PersonalResourceRow({resource, bindings}: {resource: PersonalResource; bindings: SavedViewBindings}) {
