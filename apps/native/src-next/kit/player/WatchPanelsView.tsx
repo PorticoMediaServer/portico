@@ -384,7 +384,7 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   const well = (panel: NativeWatchPanel, content: React.ReactNode) => theme.isTV && state.panel === panel
     ? <View style={{backgroundColor: 'rgba(237,245,250,.05)', borderBottomLeftRadius: 14, borderBottomRightRadius: 14, paddingTop: 4, paddingHorizontal: 10, paddingBottom: 14}}>{content}</View>
     : content;
-  const expandedBody = body;
+  const expandedBody = body, qualityInForce = rows?.qualities.find(row => row.selected);
   // Read in the same render as the row: a retained copy of it opens for its own page
   // or for nothing, never for whatever page happens to follow.
   const reportOpening = context.runtime.reportPlaybackProblem && context.runtime.navigation
@@ -395,7 +395,7 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     {style && style.fields.length > 0 && theme.isTV && option('style', 'i-subs', styleSummary)}
     {option('audio', 'i-audio', rows?.audio.find(row => row.selected)?.primary)}
     {state.panel === 'audio' && well('audio', expandedBody)}
-    {fence.kind !== 'local' && option('quality', 'i-quality', rows?.qualities.find(row => row.selected)?.primary)}
+    {fence.kind !== 'local' && option('quality', 'i-quality', qualityInForce?.inForce ?? qualityInForce?.primary)}
     {state.panel === 'quality' && well('quality', expandedBody)}
     {canChangeSpeed && option('speed', 'i-gauge', rateLabel(source.effectiveRate))}
     {canChangeSpeed && state.panel === 'speed' && well('speed', expandedBody)}

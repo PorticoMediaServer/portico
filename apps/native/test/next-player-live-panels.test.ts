@@ -74,13 +74,15 @@ test('the handheld guide renders actual now/next rows and rejects retained actio
   });
   const expand = (value: any): any => Array.isArray(value) ? value.map(expand) : !value?.props ? value
     : typeof value.type === 'function' ? expand(value.type(value.props)) : {...value, props: {...value.props, children: expand(value.props.children)}};
-  const context = {layout: resolvePlayerPresentation({window, posture, docked: false, panelOpen: true}), renderer: {...window}, runtime: {text: {t, locale: 'en-CA'}, artwork: () => undefined, reportError: assert.fail}};
+  const context: any = {layout: resolvePlayerPresentation({window, posture, docked: false, panelOpen: true}), renderer: {...window}, runtime: {text: {t, locale: 'en-CA'}, artwork: () => undefined, reportError: assert.fail}};
   const render = () => expand(h.render(() => NativeHandheldMiniGuide({context, guide, snapshot})));
   const tree = render(), all = nodes(tree), row = all.find(node => node.props.testID === 'watch-mini-guide-live/source/channel'), unavailable = all.find(node => node.props.testID === 'watch-mini-guide-live/source/unavailable');
   assert.equal(tree.props.accessibilityViewIsModal, true);assert.equal(lifecycle.at(-1)![0], true);assert.equal(lifecycle.at(-1)![6], 'watch-mini-guide');
   assert.match(strings(row), /Mountain Stage/);assert.match(strings(row), /The Locker Room/);assert.match(strings(row), /SSE/);assert.match(strings(row), /202/);assert.match(strings(row), /next.live.watching/);
   assert.equal(row.props.accessibilityState.selected, true);assert.equal(unavailable.props.disabled, true);assert.match(strings(unavailable), /guide.noInformation/);
   const progress = all.find(node => node.props.testID === 'watch-mini-guide-progress-live/source/channel');assert.ok(parseFloat(progress.props.children[0].props.style.width) >= 50 && parseFloat(progress.props.children[0].props.style.width) < 55);
+  context.runtime.text.region = {formatLocale: 'en-CA', hour12: false};
+  assert.match(strings(nodes(render()).find(node => node.props.testID === row.props.testID)), /\d{2}:\d{2}(?! ?[ap]\.?m)/i, 'the next programme\'s time follows the viewer\'s 24-hour choice, as in the guide');
   row.props.onPress();assert.deepEqual(calls.at(-1), ['tune', snapshot.rows[0], snapshot]);
   const full = all.find(node => node.props.testID === 'watch-mini-guide-all');full.props.onPress();assert.deepEqual(calls.at(-1), ['all', snapshot]);
   unavailable.props.onPress();assert.equal(calls.length, 2);

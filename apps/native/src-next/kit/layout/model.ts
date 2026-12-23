@@ -42,12 +42,14 @@ export function gridWindow(total: number, columns: number, rowHeight: number, of
 
 export type GridAnchor = Readonly<{index: number; offset: number}>;
 
-/** The first visible slot and its position below the sticky edge, O(1). */
+/** The first slot that is mostly in view and its position below the sticky edge, O(1). A row more than half scrolled away
+ * is not what is being looked at: keeping its few remaining pixels in rows of another height could hide it altogether. */
 export function captureGridAnchor(scroll: number, columns: number, stride: number, paddingTop: number, stickyOffset: number, total: number): GridAnchor | undefined {
   const local = scroll + stickyOffset - paddingTop;
   if (local < 0 || total <= 0) return undefined;
-  const row = Math.floor(local / stride), index = Math.min(total - 1, row * columns);
-  return {index, offset: row * stride - local};
+  const top = Math.floor(local / stride), last = Math.floor((total - 1) / columns);
+  const row = Math.min(last, local - top * stride > stride / 2 ? top + 1 : top);
+  return {index: row * columns, offset: row * stride - local};
 }
 
 /** Restore the same slot's top relative to that edge after columns/size change. */

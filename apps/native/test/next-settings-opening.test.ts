@@ -10,7 +10,9 @@ const find = (tree: any, id: string) => nodes(tree).find(node => node.props?.tes
 const search = {matches: [] as any[], covered: false, tv: false, entries: [] as {activation: any; address: any}[],
   /** Where TV focus is, and who listens: Settings opens search only on a move onto the field once focus has settled in it. */
   capture: undefined as {regionId: string; childId: string} | undefined, listeners: new Set<() => void>(), back: undefined as (() => boolean) | undefined,
-  focusAsks: undefined as unknown[] | undefined};
+  focusAsks: undefined as unknown[] | undefined, refused: undefined as {key: string; from: any; move: () => boolean} | undefined,
+  /** The control a region's entry stands for, once it is there to take focus. */
+  entry: undefined as string | undefined};
 async function fixture(initialRoute: any = {kind: 'shell', destination: {kind: 'settings'}}, initialWidth = 390, role = 'owner', initialPage?: 'live' | 'profile') {
   const host = hooks(), pending: (() => void)[] = [], effects = new Set<{cleanup?: () => void}>();
   const useLayoutEffect = (fn: () => void | (() => void), deps: any[]) => {
@@ -39,7 +41,7 @@ async function fixture(initialRoute: any = {kind: 'shell', destination: {kind: '
     '../../../../../packages/client-core/src/presentation/settings-structure': {settingsStructure: () => structure, searchSettings: () => search.matches, findSettingsPage: (searchable: any, address: string) => {for (const heading of searchable.headings) {const found = heading.pages.find((value: any) => value.id === address); if (found) return {heading, page: found};} return undefined;}},
     '../../../../../packages/client-core/src/presentation/language-list': {}, '../../../../../packages/client-core/src/presentation/region-choices': {},
     '../../../../../packages/i18n/src': {defaultI18n: {number: String}}, '../../../../../packages/client-core/src/recommendation-feedback': {}, './settings-icon': await import('../src-next/screens/settings-live/settings-icon.ts'), '../../../../../packages/design/src/next-icons': {nextIcons: {}},
-    '../../kit/controls': {Button: 'Button', Focusable: 'Focusable', Select: 'Select', Switch: 'Switch', TextField: 'TextField'}, '../../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => ({capture: () => search.capture, focus: (address: unknown) => {search.focusAsks?.push(address); return true;}, child: () => undefined, entryAddress: () => undefined, subscribe: (listener: () => void) => {search.listeners.add(listener); return () => {search.listeners.delete(listener);};}, getSnapshot: () => 0}), useCovered: () => search.covered},
+    '../../kit/controls': {Button: 'Button', Focusable: 'Focusable', Select: 'Select', Switch: 'Switch', TextField: 'TextField'}, '../../kit/focus': {FocusRegion: 'FocusRegion', useRefusedMove: (key: string, from: any, move: () => boolean) => {search.refused = {key, from, move};}, useFocusRegistry: () => ({capture: () => search.capture, focus: (address: unknown) => {search.focusAsks?.push(address); return true;}, child: () => undefined, entryAddress: (regionId: string) => search.entry ? {regionId, childId: search.entry} : undefined, subscribe: (listener: () => void) => {search.listeners.add(listener); return () => {search.listeners.delete(listener);};}, getSnapshot: () => 0}), useCovered: () => search.covered},
     '../../kit/Icon': {Icon: 'Icon'}, '../../kit/shell': {SettingsRowTargetContext: {Provider: 'TargetProvider'}, SettingsRow: 'SettingsRow', SettingsSheet: 'SettingsSheet', SettingsSearchResults: 'SettingsSearchResults', LanguageList: 'LanguageList', ShortcutTiles: 'ShortcutTiles', SettingsSectionLabel: 'SettingsSectionLabel'},
     '../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfileFace: 'ProfileFace'}, '../../kit/shell/visual': {shellType: () => ({}), alpha: (value: string) => value}, '../../kit/theme': {useTheme: () => theme}, '../../kit/states': {StateView: 'StateView'}, '../../kit/states/sentence-parts': {}, '../../kit/overlays': {Dialog: 'Dialog', Menu: 'Menu'},
     '../../shell/tv-focus': {tvFocusIds: () => ({surface: (id: string) => id, rail: 'rail'})}, '../destinations': {NativeTVKeyboard: 'NativeTVKeyboard'}, '../destinations/useEntryFocus': {useDestinationEntryFocus: (activation: any, address: any) => {search.entries.push({activation, address});}},
@@ -276,4 +278,20 @@ test('Native Settings omits Search settings on phone, tablet, and TV', async () 
       assert.equal(f.find('settings-search'), undefined, `no settings-search field at width=${width} tv=${tv}`);
     } finally {f.unmount(); search.tv = false;}
   }
+});
+
+test('TV: OK and a refused Right on a page already open in the list go into its rows, as soon as they are there', async () => {
+  search.tv = true; search.focusAsks = [];
+  const f = await fixture(undefined, 1920);
+  try {
+    const page = () => f.find('settings-page-playback').props;
+    page().onPress(); f.render(); search.focusAsks!.length = 0;
+    page().onPress(); assert.deepEqual(search.focusAsks, [], 'its rows are not drawn yet: focus stays on the list');
+    search.entry = 'first-row';
+    assert.equal(search.refused?.key, 'right'); assert.equal(search.refused?.from.childId, 'playback');
+    page().onPress(); search.refused!.move();
+    assert.equal(search.focusAsks!.length, 2);
+    for (const ask of search.focusAsks as any[]) assert.equal(ask.childId, 'first-row');
+    assert.notEqual((search.focusAsks as any[])[0].regionId, search.refused?.from.regionId, 'in the page, not the list');
+  } finally {f.unmount(); search.tv = false; search.entry = undefined; search.focusAsks = undefined; search.refused = undefined;}
 });

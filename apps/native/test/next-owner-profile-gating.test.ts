@@ -89,7 +89,7 @@ async function renderSettings(accountRole: 'owner' | 'admin' | 'member', isPrima
     './settings-icon': settingsIcon,
     '../../../../../packages/design/src/next-icons': {nextIcons: {}},
     '../../kit/controls': {Button: 'Button', Focusable: 'Focusable', Select: 'Select', Switch: 'Switch', TextField: 'TextField'},
-    '../../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => ({capture: () => undefined, focus: () => true, child: () => undefined, entryAddress: () => undefined, subscribe: () => () => {}, getSnapshot: () => 0}), useCovered: () => false},
+    '../../kit/focus': {FocusRegion: 'FocusRegion', useRefusedMove: () => {}, useFocusRegistry: () => ({capture: () => undefined, focus: () => true, child: () => undefined, entryAddress: () => undefined, subscribe: () => () => {}, getSnapshot: () => 0}), useCovered: () => false},
     '../../kit/Icon': {Icon: 'Icon'},
     '../../kit/shell': {SettingsRowTargetContext: {Provider: 'TargetProvider'}, SettingsRow: 'SettingsRow', SettingsSheet: 'SettingsSheet', SettingsSearchResults: 'SettingsSearchResults', LanguageList: 'LanguageList', ShortcutTiles: 'ShortcutTiles', SettingsSectionLabel: 'SettingsSectionLabel'},
     '../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfileFace: 'ProfileFace'},

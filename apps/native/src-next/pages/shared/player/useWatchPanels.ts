@@ -186,19 +186,22 @@ export function useWatchPanels({context, options, playback, reportError}: Native
     return () => {commandEpoch.current = epoch + 1;};}, [fenceKey, state.panel]);
   useEffect(() => {scroll.current?.scrollTo({y: state.panelOffset, animated: false});}, [state.panel, state.panelOffset]);
   useEffect(() => {
-    const inPanel = () => {
-      const at = registry.capture()?.regionId;
-      return !!at && !['watch-surface', 'watch-controls', 'watch-transport', 'watch-seek-region', 'watch-live-actions', 'watch-live-edge', 'watch-group'].includes(at);
-    };
     if (!panelInteractive || !current() || entered.current?.key === entryKey && entered.current.target === state.returnTarget) return;
+    const hostAt = () => {const at = registry.capture(); return at ? registry.child?.(at) : undefined;};
+    // The panel's native guides may take focus to their first row as the slide lands, before or after the ask below, so
+    // only the row that was asked for ends it. The entry can move once, from the panel's own row to the choice in force
+    // when the choices arrive, and the ask follows it.
+    const settle = (wanted: () => {requestTVFocus?: () => void} | null | undefined) => {
+      if (!theme.isTV) return;
+      settling.current?.();
+      settling.current = settleWatchFocus({live: current, watch: registry.subscribe, landed: () => {const host = wanted(); return !!host && hostAt() === host;},
+        ask: () => {const host = wanted(); if (host && hostAt() !== host) host.requestTVFocus?.();}});
+    };
     if (state.returnTarget) {
       const target = state.returnTarget, targetHost = registry.child?.(target);
       if (targetHost && targetHost === registry.preferredAsk?.()?.host || registry.focus(target)) {
         entered.current = {key: entryKey, target};
-        if (theme.isTV) {
-          settling.current?.();
-          settling.current = settleWatchFocus({live: current, landed: inPanel, ask: () => {if (!inPanel()) registry.focus(target);}});
-        }
+        settle(() => registry.child?.(target));
         return;
       }
     }
@@ -206,14 +209,7 @@ export function useWatchPanels({context, options, playback, reportError}: Native
       const target = first.current;
       if (registry.preferredAsk?.()?.host !== target) target.requestTVFocus?.();
       entered.current = {key: entryKey, target: state.returnTarget};
-      if (theme.isTV) {
-        // Until focus is inside the panel every key would still act on the control that opened it.
-        settling.current?.();
-        settling.current = settleWatchFocus({live: current, landed: inPanel, ask: () => {
-          const focused = registry.capture(), wanted = first.current ?? target;
-          if ((focused ? registry.child?.(focused) : undefined) !== wanted) wanted.requestTVFocus?.();
-        }});
-      }
+      settle(() => first.current ?? target);
     }
   }, [entryKey, state.returnTarget, choices.phase, panelInteractive, current, registry, theme.isTV]);
   useEffect(() => {setReportSent(false);}, [fenceKey]);

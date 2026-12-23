@@ -60,14 +60,14 @@ async function mount(component: any, initial: Record<string, any>) {
     native() {const found = elements(tree).filter(node => node.type === 'Pressable'); assert.equal(found.length, 1); return found[0]!;}};
 }
 
-async function controls(isTV = false, reduce = false, interactive = true, covered: boolean | 'signal' = false) {
+async function controls(isTV = false, reduce = false, interactive = true, covered: boolean | 'signal' = false, os?: string) {
   const paintState = {interactive};
   const PropsFilter = await installedFilter();
   const theme = createTheme({isTV, width: isTV ? 1920 : 390, reduceMotion: reduce});
   const motion = {transforms: !reduce, timing: () => ({duration: reduce ? 160 : 120})};
   const handles: {read: () => any}[] = [], timings: {value: number; duration: number}[] = [];
   const animatedInputs: Record<string, any>[] = [];
-  const native = {Pressable: 'Pressable', View: 'View', Text: 'Text', ActivityIndicator: 'ActivityIndicator', useWindowDimensions: () => ({width: 390, height: 844}),
+  const native = {...(os ? {Platform: {OS: os, isTV}} : {}), Pressable: 'Pressable', View: 'View', Text: 'Text', ActivityIndicator: 'ActivityIndicator', useWindowDimensions: () => ({width: 390, height: 844}),
     StyleSheet: {create: (styles: unknown) => styles, flatten, absoluteFill: {position: 'absolute', inset: 0}}};
   const animated = {
     default: {View: 'AnimatedView', createAnimatedComponent: (Component: any) => React.forwardRef(function Filtered(props: any, ref) {
@@ -416,4 +416,47 @@ test('TV field focus keeps the outer ring without glow or scale', async () => {
     assert.equal(fieldGapRing.inset, undefined);
     assert.deepEqual(handles[0]!.read().transform, [{scale: 1}]);
   } finally {await control.host.unmount();}
+});
+
+test('focus never reorders native siblings on Android: a view that is moved loses the focus it holds', async () => {
+  const event = {nativeEvent: {target: 7}};
+  const focusedStyle = async (os: string, props: Record<string, unknown>) => {
+    const {Focusable} = await controls(true, false, true, false, os);
+    const control = await mount(Focusable, {focusId: 'one', children: 'One', ...props});
+    try {
+      const before = nativeStyle(control.native());
+      assert.equal(before.zIndex, undefined); assert.equal(before.elevation, undefined);
+      await act(() => control.native().props.onFocus(event));
+      return nativeStyle(control.native());
+    } finally {await control.host.unmount();}
+  };
+  const button = await focusedStyle('android', {});
+  assert.equal(button.zIndex, undefined);
+  assert.ok(button.elevation > 0, 'the ring still draws over the neighbours');
+  assert.equal(button.shadowColor, 'transparent');
+  assert.ok((await focusedStyle('ios', {})).zIndex > 0);
+  // A row's ring is drawn inside it, so nothing is raised anywhere.
+  for (const os of ['android', 'ios', 'kepler']) {
+    const row = await focusedStyle(os, {focusKind: 'row'});
+    assert.equal(row.zIndex, undefined); assert.equal(row.elevation, undefined);
+  }
+});
+
+test('Android TV: a focus event delivered after the blur that ended it draws no ring; a real one later does', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: 1000});
+  for (const [os, drawn] of [['android', 0], ['ios', 1]] as const) {
+    const {Focusable, handles} = await controls(true, false, true, false, os);
+    const heard: string[] = [], control = await mount(Focusable, {onPress() {}, onFocus: () => heard.push('focus')});
+    try {
+      await act(() => {control.native().props.onBlur({}); control.native().props.onFocus({});});
+      assert.equal(handles[1]!.read().opacity, drawn, os); assert.equal(heard.length, drawn);
+      if (os !== 'android') continue;
+      await act(() => control.native().props.onFocus({}));
+      assert.equal(handles[1]!.read().opacity, 1, 'only that one event is passed over');
+      await act(() => control.native().props.onBlur({})); assert.equal(handles[1]!.read().opacity, 0);
+      await act(() => control.native().props.onFocus({})); assert.equal(handles[1]!.read().opacity, 1, 'an ordinary blur owes nothing');
+      await act(() => {control.native().props.onBlur({}); control.native().props.onBlur({});}); t.mock.timers.tick(300);
+      await act(() => control.native().props.onFocus({})); assert.equal(handles[1]!.read().opacity, 1, 'nor does an old one');
+    } finally {await control.host.unmount();}
+  }
 });

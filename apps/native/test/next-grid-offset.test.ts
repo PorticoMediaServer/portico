@@ -120,5 +120,23 @@ test('unfolding keeps the title at the top of a scrolled grid through every chan
     render().props.onScroll({contentOffset: {x: 0, y: settled - 300}}); moved.length = 0;
     for (let at = 0; at < 200; at += 20) t.mock.timers.tick(20);
     assert.ok(moved.length > 0 && moved.every(value => value === settled), 'asked for again once the new rows are laid out');
+    // A fold redraws the app over a second or two, and the platform can put the scroll back at any point in it.
+    for (let at = 0; at < 1500; at += 20) t.mock.timers.tick(20);
+    render().props.onScroll({contentOffset: {x: 0, y: 0}}); moved.length = 0;
+    for (let at = 0; at < 600; at += 20) t.mock.timers.tick(20);
+    assert.equal(moved.at(-1), settled, 'a late reset is put right too');
+    // Folding and unfolding again and again keeps the same title, not the start of whichever row it was in.
+    for (let at = 0; at < 4000; at += 20) t.mock.timers.tick(20);
+    render().props.onScroll({contentOffset: {x: 0, y: settled}}); render();
+    for (let fold = 0; fold < 4; fold++) {
+      itemWidth = 100; itemHeight = 200; render(); layout(390);
+      for (let at = 0; at < 4000; at += 20) t.mock.timers.tick(20);
+      render().props.onScroll({contentOffset: {x: 0, y: moved.at(-1)!}}); render();
+      assert.ok(Math.abs(moved.at(-1)! - row * stride) < stride, `fold ${fold}: item ${first} is still in the top row (${moved.at(-1)} for ${row * stride})`);
+      itemWidth = 130; itemHeight = 250; render(); layout(850);
+      for (let at = 0; at < 4000; at += 20) t.mock.timers.tick(20);
+      render().props.onScroll({contentOffset: {x: 0, y: moved.at(-1)!}}); render();
+      assert.equal(moved.at(-1), settled, `unfold ${fold}: the same place as the first time`);
+    }
   } finally {collection.dispose(); g.requestAnimationFrame = priorRaf; g.cancelAnimationFrame = priorCancel;}
 });

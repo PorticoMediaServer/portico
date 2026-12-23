@@ -14,17 +14,22 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPowerManager
 
 /** The screen stays on across the moment a fold takes the player's view away and gives it back. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
 class PorticoWatchWindowTest {
+  private lateinit var controller: ActivityController<Activity>
   private lateinit var activity: Activity
   private lateinit var view: View
 
   @Before fun setUp() {
-    activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    ShadowPowerManager.reset()
+    controller = Robolectric.buildActivity(Activity::class.java).setup()
+    activity = controller.get()
     view = View(activity)
   }
 
@@ -35,6 +40,8 @@ class PorticoWatchWindowTest {
 
   private fun after(milliseconds: Long) = Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(milliseconds))
   private fun awake() = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+  /** The hold that does not end when the system stops drawing the window. */
+  private fun held() = ShadowPowerManager.getLatestWakeLock()?.isHeld == true
   @Suppress("DEPRECATION")
   private fun barHidden() = activity.window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
 
@@ -44,11 +51,38 @@ class PorticoWatchWindowTest {
       PorticoWatchWindow.update(view, null, awake = false, filling = false)
       after(1_500)
       assertTrue(awake())
+      assertTrue(held())
       view = View(activity)
       PorticoWatchWindow.update(view, activity, awake = true, filling = false)
     }
     after(60_000)
     assertTrue(awake())
+    assertTrue(held())
+  }
+
+  @Test fun aFoldThatStopsAndStartsTheActivityLeavesTheScreenHeld() {
+    PorticoWatchWindow.update(view, activity, awake = true, filling = false)
+    controller.pause().stop()
+    after(1_500)
+    assertTrue(held())
+    controller.restart().start().resume()
+    after(60_000)
+    assertTrue(held())
+  }
+
+  @Test fun aHiddenActivityLetsTheScreenSleepAndHoldsItAgainWhenItIsBack() {
+    PorticoWatchWindow.update(view, activity, awake = true, filling = false)
+    controller.pause().stop()
+    after(PorticoWatchWindow.SCREEN_GRACE_MS)
+    assertFalse(held())
+    controller.restart().start().resume()
+    assertTrue(held())
+  }
+
+  @Test fun aDestroyedActivityHoldsNothing() {
+    PorticoWatchWindow.update(view, activity, awake = true, filling = false)
+    controller.pause().stop().destroy()
+    assertFalse(held())
   }
 
   @Test fun theScreenMaySleepOnceNothingPlays() {
@@ -56,6 +90,7 @@ class PorticoWatchWindowTest {
     PorticoWatchWindow.update(view, activity, awake = false, filling = false)
     after(PorticoWatchWindow.SCREEN_GRACE_MS)
     assertFalse(awake())
+    assertFalse(held())
   }
 
   @Test fun theNavigationBarHidesOnlyWhileThePictureFillsTheWindow() {

@@ -1,5 +1,6 @@
 export {FocusProvider, FocusRegion, FocusItem, FocusScrollRowScope, FocusWithin, StartFocusScope, useFocusRegistry, useIsStartFocus, useOptionalFocusRegistry, useFocusTarget, useFocusWaiting, PageRailScope, usePageRail, useRegionOpen} from './FocusRegion';
 export {TVLoadingFocusHold} from './TVLoadingFocusHold';
+export {useRefusedMove} from './useRefusedMove';
 export {CoveredLayer, CoveredSignal, UncoveredWindow, useCovered, useLayerCovered} from './CoveredLayer';
 export type {FocusRegionProps, FocusTargetOptions} from './FocusRegion';
 export {createFocusRegistry, focusTestID, requestNativeFocus, TV_MINI_PLAYER_REGION} from './registry';

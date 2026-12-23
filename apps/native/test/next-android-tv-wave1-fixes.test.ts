@@ -90,7 +90,7 @@ test('TV Settings Search reactively binds matchRegions and ignores spurious righ
       '../../../../../../packages/client-core/src/presentation/settings-structure': settingsStructure,
       '../../../../../../packages/i18n/src': {defaultI18n},
       '../../../kit/theme': {useTheme: () => theme},
-      '../../../kit/focus': {...registryModule, useCovered: () => false, useFocusRegistry: () => registry},
+      '../../../kit/focus': {...registryModule, useCovered: () => false, useRefusedMove: () => {}, useFocusRegistry: () => registry},
       '../../../shell/tv-focus': focusModel,
       '../../../screens/destinations/useEntryFocus': {useDestinationEntryFocus: () => {}},
       '../../../shell/chrome': {setNativeScreenChromeHidden: () => {}},
