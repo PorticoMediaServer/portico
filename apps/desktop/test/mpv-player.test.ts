@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {capabilityDocumentProblem, webDeclaredProfile} from '../../../packages/client-core/src/client-profile.ts';
 import {MpvPlayer, withDesktopMpv} from '../src/mpv-player.ts';
+import {fragmentedTracks, readText} from '../src/fragmented-stream.ts';
 import type {WebPlayerNotice} from '../../../web/src/platform/playback/web-media-player.ts';
 
 /** Records the app commands and answers `mpv_observe` with the reading set last. */
@@ -467,4 +468,17 @@ test('a web view without H.264 is sent none, and mpv keeps it', () => {
   assert.deepEqual(cannot.engines.native.video, []);
   assert.deepEqual(cannot.engines.native.transports?.map(way => [way.transport, way.video]), [['direct', []]], 'music files still play in the web view');
   assert.deepEqual(cannot.engines.mpv, plays.engines.mpv);
+});
+
+test('a playlist is read without cookies, and one the server refuses leaves mpv to open the address', async () => {
+  const real = globalThis.fetch, asked: (RequestInit | undefined)[] = [];
+  let status = 200;
+  globalThis.fetch = async (_url, init) => { asked.push(init); return new Response(media('init.mp4', 'segment'), {status}); };
+  try {
+    const signal = new AbortController().signal, address = at + 'video.m3u8';
+    assert.equal((await fragmentedTracks(address, readText, signal))?.[0]?.init, at + 'init.mp4');
+    assert.equal(asked[0]?.credentials, 'omit');
+    status = 403;
+    assert.equal(await fragmentedTracks(address, readText, signal), undefined);
+  } finally { globalThis.fetch = real; }
 });

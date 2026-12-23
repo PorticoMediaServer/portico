@@ -26,9 +26,11 @@ function tab() {
     if (request.path.includes('/entries')) return {...answer, body: {...body, revision: String((((await inner.send({method: 'GET', path: request.path.split('/entries')[0]!})).body as {revision: string}).revision))}};
     return body?.presentation ? {...answer, body: {...body, presentation: {...body.presentation, mode: 'direct', url: `/v1/media/${body.id}`}}} : answer;
   }};
-  const web = new WebPlayback({http, mediaUrl: path => 'http://server.test' + path, timers: {setTimer: () => 0, clearTimer: () => {}}, createPlayer: () => own.player});
+  const ownStarts: OwnStarts = new OwnStarts(() => [web.controller.getSnapshot().session?.id, service.getSnapshot().session?.id]);
+  const watched: V1Http = {send: request => ownStarts.watch(request, http.send(request))};
+  const web = new WebPlayback({http: watched, ownStarts, mediaUrl: path => 'http://server.test' + path, timers: {setTimer: () => 0, clearTimer: () => {}}, createPlayer: () => own.player});
   const service = new PlaybackService(web.transport, () => 'req');
-  const queue = new V1QueuePlayer({http: web.http, api: web.transport, playback: service, viewer: {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile'}});
+  const queue = new V1QueuePlayer({http: watched, api: web.transport, playback: service, viewer: {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile'}});
   const offs = [web.bind(service, queue), queue.connect(), web.mount({} as never)];
   return {server, own, web, service, queue,
     next: () => { const {id, revision} = queue.getSnapshot().view!.queue; return queue.next(id, revision); },
@@ -91,19 +93,16 @@ test('a takeover that arrives while this tab\'s own move is refused is told once
 });
 
 test('only commands that start a session on this device count as its own start', async () => {
-  const sent: string[] = [];
-  let answer!: () => void;
-  const starts = new OwnStarts({send: async request => { sent.push(request.path); await new Promise<void>(resolve => { answer = resolve; }); return {status: 200, headers: {}}; }}, () => ['held']);
   for (const [method, path, own] of [
     ['POST', '/v1/playback/sessions', true], ['POST', '/v1/queues/q1/advance', true], ['POST', '/v1/queues/q1:commit-next', true],
     ['GET', '/v1/playback/sessions', false], ['PATCH', '/v1/playback/sessions/held', false], ['POST', '/v1/queues', false], ['POST', '/v1/playback/sessions/held/progress', false],
   ] as const) {
-    const fresh = new OwnStarts({send: starts.http.send}, () => ['held']);
-    const done = fresh.http.send({method, path} as V1Request);
-    assert.equal(fresh.replacing('held', () => {}), own, `${method} ${path}`);
-    answer();
-    await done;
-    assert.equal(fresh.replacing('held', () => {}), own, `${method} ${path} after its answer`);
+    const starts = new OwnStarts(() => ['held']), answered = {status: 200, headers: {}};
+    let answer!: (response: typeof answered) => void;
+    const done = starts.watch({method, path}, new Promise(resolve => { answer = resolve; }));
+    assert.equal(starts.replacing('held', () => {}), own, `${method} ${path}`);
+    answer(answered);
+    assert.equal(await done, answered, 'the answer is passed on as it is');
+    assert.equal(starts.replacing('held', () => {}), own, `${method} ${path} after its answer`);
   }
-  assert.equal(sent.length, 7);
 });

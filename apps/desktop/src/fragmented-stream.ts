@@ -1,13 +1,17 @@
+import {readSubtitleFile} from '../../../packages/client-core/src/subtitle-originals.ts';
+
 /** One picture or sound track of a fragmented MP4 stream, as `mpv_load` takes it
  * (src-tauri/src/mpv.rs `FragmentedTrack`): its header file, then its parts and their seconds. */
 export type FragmentedTrack = Readonly<{init: string; segments: readonly (readonly [url: string, seconds: number])[]}>;
 
 export type ReadText = (url: string, signal: AbortSignal) => Promise<string | undefined>;
 
-export const readText: ReadText = async (url, signal) => {
-  const response = await fetch(url, {signal, credentials: 'omit'});
-  return response.ok ? response.text() : undefined;
-};
+/** Far beyond the list of a day-long title's parts. */
+const PLAYLIST_BYTES = 8 * 1024 * 1024;
+
+/** A playlist is read as the server's other small files are: whole, without cookies, by the grant in its address. */
+export const readText: ReadText = async (url, signal) =>
+  new TextDecoder().decode((await readSubtitleFile(fetch, url, PLAYLIST_BYTES, signal)).bytes);
 
 /** An `NAME=value` or `NAME="value"` attribute of a playlist tag. */
 function attribute(line: string, name: string): string | undefined {

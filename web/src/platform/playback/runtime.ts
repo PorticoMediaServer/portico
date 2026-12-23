@@ -22,6 +22,7 @@ import type {GuideChannel} from '@core/channel-guide.ts';
 import type {RoomSessionService as GroupSessionService} from '@core/room-session.ts';
 import {localPlaybackScope, sameLocalScope, type LocalPlaybackFence, type SkipMode} from '../../../../packages/player-core/src/index.ts';
 import {WebLocalQueue, captureLocalQueue, type WebLocalQueueResource} from './local-queue.ts';
+import {OwnStarts} from './own-starts.ts';
 import type {V1Http} from '@core/playback-v1/http.ts';
 import {CapabilityPublisher, PlaybackOptionsClient} from '@core/playback-v1/options.ts';
 import {audioStreamIndex, qualityChoiceOf, qualityRequest, offeredQualities, type QualityChoice} from '@core/playback-v1/choices.ts';
@@ -262,7 +263,8 @@ export class WebShellPlaybackRuntime {
     const life = new AbortController(), inner = localV1Http(this.source.api);
     // A stale successful start is returned to the retired core owner so it can abandon the
     // actual server session. DELETE cleanup still uses its original viewer-bound API.
-    const bound: V1Http = {send: request => inner.send(request.method === 'DELETE' ? request : {...request, signal: request.signal ? AbortSignal.any([request.signal, life.signal]) : life.signal})};
+    const ownStarts = new OwnStarts(() => [stackReference.web.controller.getSnapshot().session?.id, stackReference.service.getSnapshot().session?.id]);
+    const bound: V1Http = {send: request => ownStarts.watch(request, inner.send(request.method === 'DELETE' ? request : {...request, signal: request.signal ? AbortSignal.any([request.signal, life.signal]) : life.signal}))};
     const page = this.env.page ?? (typeof document === 'undefined' ? undefined : document);
     const visibility = page ? {hidden: () => page.visibilityState !== 'visible', onVisible(listener: () => void) {
       const changed = () => {if (page.visibilityState === 'visible') listener();};
@@ -291,7 +293,7 @@ export class WebShellPlaybackRuntime {
           stackReference.queue.getSnapshot().view?.queue === queue && (originalCurrent?.() ?? true);
       },
       recordDiagnostic: this.recordDiagnostic,
-      http, mediaUrl: this.mediaUrl,
+      http, ownStarts, mediaUrl: this.mediaUrl,
       subscribeRoute: this.source.api.subscribeRoute, getRouteSnapshot: this.source.api.getRouteSnapshot,
       recoverRoute: () => this.source.api.getRouteConnection() ? this.source.api.recoverRoute() : undefined,
       farewell: (path, method, body) => this.source.api.farewell(path, method, body),
@@ -336,7 +338,7 @@ export class WebShellPlaybackRuntime {
         if (published === 'failed') problem('capability_rejected');
       } catch (error) {stackReference.capabilityRejected = true;throw error;}
     }});
-    const queue = new V1QueuePlayer({http: web.http, api: web.transport, playback: service, viewer: this.source.authority, events: this.source.events, transitions: () => this.queueTransitions, key: this.env.key, musicDefaults: this.source.settings.musicDefaults, audiobookPreferences: this.source.settings.audiobookPreferences, quality: this.source.settings.defaultQuality, retainQueueIds: () => this.retainedQueueIds(stackReference),
+    const queue = new V1QueuePlayer({http, api: web.transport, playback: service, viewer: this.source.authority, events: this.source.events, transitions: () => this.queueTransitions, key: this.env.key, musicDefaults: this.source.settings.musicDefaults, audiobookPreferences: this.source.settings.audiobookPreferences, quality: this.source.settings.defaultQuality, retainQueueIds: () => this.retainedQueueIds(stackReference),
       retireQueuedSelection: async (session, isUnowned) => {
         // Use this stack's original viewer-bound API, never a latest transport or
         // raw stop fallback. The private registration guard survives every await.

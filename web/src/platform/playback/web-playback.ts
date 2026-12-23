@@ -46,7 +46,7 @@ import type {QueueSessionTransport} from '@core/playback-v1/v1-queue-player.ts';
 import {QueueSelectionRegistrations, type QueueSelectionRegistration} from '@core/playback-v1/selection-registration.ts';
 import type {AirPlaySource} from './airplay.ts';
 import {EngineSwitch} from './engine-switch.ts';
-import {OwnStarts} from './own-starts.ts';
+import type {OwnStarts} from './own-starts.ts';
 import {WebMediaPlayer, type HlsModule, type SubtitleTimeline, type VideoLike, type WebPlayerNotice, type WebPlayerTimers, type WebMediaPlayerOptions} from './web-media-player.ts';
 import type {WebPreparingStarts, WebStartRegistration} from './preparing-start';
 
@@ -102,6 +102,8 @@ export type WebPlaybackHost = Readonly<{
   captureStartCurrent?(): () => boolean;
   recordDiagnostic?: import('../app-log').AppLogRecorder;
   http: V1Http;
+  /** Watches what `http` sends, for this tab and its queue alike. Without it every `replaced` is taken for another tab's. */
+  ownStarts?: OwnStarts;
   /** Makes a capability path absolute on the selected server's current route. */
   mediaUrl(path: string): string;
   subscribeRoute?(listener: () => void): () => void;
@@ -296,9 +298,6 @@ export class WebPlayback implements PlaybackAdapter {
   readonly slot = new PlayerSlot();
   readonly controller: PlaybackSessionController;
   readonly transport: PlaybackApi & QueueSessionTransport & {sessionUpdated(sessionId: string, revision?: string, data?: unknown): void; sessionChanged(sessionId: string): Promise<void>; session(id: string): Session | undefined};
-  /** The transport the queue must also send its moves through, so an end they cause is known as this tab's own. */
-  readonly http: V1Http;
-  private readonly ownStarts: OwnStarts;
   private readonly host: WebPlaybackHost;
   private readonly client: SessionsClient;
   private readonly options: PlaybackOptionsClient;
@@ -351,12 +350,10 @@ export class WebPlayback implements PlaybackAdapter {
 
   constructor(host: WebPlaybackHost) {
     this.host = host;
-    this.ownStarts = new OwnStarts(host.http, () => [this.controller.getSnapshot().session?.id, this.service?.getSnapshot().session?.id]);
-    this.http = this.ownStarts.http;
-    this.client = new SessionsClient(this.http, host.timers);
-    this.options = new PlaybackOptionsClient(this.http);
+    this.client = new SessionsClient(host.http, host.timers);
+    this.options = new PlaybackOptionsClient(host.http);
     this.controller = new PlaybackSessionController({
-      http: this.http, player: this.slot, timers: host.timers, key: host.key,
+      http: host.http, player: this.slot, timers: host.timers, key: host.key,
       // The server publishes the whole timeline and follows segment requests: a seek is local.
       serverSeek: () => false,
       wantsPlaying: () => this.service?.getSnapshot().intent === 'playing',
@@ -945,7 +942,7 @@ export class WebPlayback implements PlaybackAdapter {
   }
 
   private ownEnd(sessionId: string, reason: string, tell: () => void): boolean {
-    return OWN_ENDS.includes(reason) || reason === 'replaced' && this.ownStarts.replacing(sessionId, () => {if (!this.disposed) tell();});
+    return OWN_ENDS.includes(reason) || reason === 'replaced' && !!this.host.ownStarts?.replacing(sessionId, () => {if (!this.disposed) tell();});
   }
 
   /** The lease lapsed while this device could not report (a sleeping laptop): the queue starts
