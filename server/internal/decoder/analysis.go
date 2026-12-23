@@ -326,7 +326,7 @@ func analysisPreviewTone(video PreviewVideoFacts, preview bool) (string, bool, e
 	case "", "sdr":
 		return "", false, nil
 	case "hdr10", "hlg":
-		return "," + SoftwareToneMap(DefaultToneMapAlgorithm), false, nil
+		return "," + SoftwareToneMapFor(DefaultToneMapAlgorithm, dynamic), false, nil
 	default:
 		return "", false, ErrInvalidConfiguration
 	}

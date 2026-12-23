@@ -32,6 +32,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/diskspace"
 	"github.com/PorticoMediaServer/portico/server/internal/inputbridge"
 	"github.com/PorticoMediaServer/portico/server/internal/libraryfile"
+	"github.com/PorticoMediaServer/portico/server/internal/mediafacts"
 	"github.com/PorticoMediaServer/portico/server/internal/mediatools"
 	"github.com/PorticoMediaServer/portico/server/internal/processpool"
 	"github.com/PorticoMediaServer/portico/server/internal/remote"
@@ -53,6 +54,8 @@ type Options struct {
 	Settings *settings.Settings
 	// FFmpeg is the encoder; empty finds the bundled or installed one.
 	FFmpeg string
+	// FFprobe reads what the scan did not record; empty finds the one beside the encoder.
+	FFprobe string
 	// Remote opens a remote source by id, for a version kept on remote storage.
 	Remote func(ctx context.Context, sourceID int64) (remote.Storage, time.Duration, error)
 	Log    *slog.Logger
@@ -89,6 +92,9 @@ type making struct {
 func New(o Options) (*Service, error) {
 	if o.FFmpeg == "" {
 		o.FFmpeg = mediatools.Resolve("ffmpeg")
+	}
+	if o.FFprobe == "" {
+		o.FFprobe = mediatools.Resolve("ffprobe")
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -417,6 +423,15 @@ func (s *Service) convertPart(ctx context.Context, p db.Prepared, part db.Part, 
 		return "", 0, err
 	}
 	defer source.Close()
+	if recipe.Source.DolbyVision {
+		facts, err := inputbridge.Inspect(ctx, s.processes, s.FFprobe, source, size)
+		if err != nil {
+			return "", 0, fmt.Errorf("the film's Dolby Vision profile could not be read: %w", err)
+		}
+		if recipe.Source.DynamicRange, err = dolbyVisionBase(facts); err != nil {
+			return "", 0, err
+		}
+	}
 	bridge, err := inputbridge.Open(ctx, source, size)
 	if err != nil {
 		return "", 0, errSource
@@ -452,6 +467,13 @@ func (s *Service) convertPart(ctx context.Context, p db.Prepared, part db.Part, 
 	}
 	if err == nil && counter.n == 0 {
 		err = errors.New("the encoder wrote nothing")
+	}
+	if want := partLength(part, recipe); err == nil && want > 0 {
+		var facts mediafacts.Facts
+		facts, err = inputbridge.Inspect(ctx, s.processes, s.FFprobe, held, counter.n)
+		if got := time.Duration(facts.Duration * float64(time.Second)); err == nil && tooShort(got, want) {
+			err = fmt.Errorf("the copy ends after %s of %s: the file for this title may be cut short", got.Round(time.Second), want.Round(time.Second))
+		}
 	}
 	return hex.EncodeToString(sum.Sum(nil)), counter.n, err
 }

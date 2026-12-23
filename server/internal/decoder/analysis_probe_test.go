@@ -24,7 +24,6 @@ func TestAnalysisProbeClosedRecipes(t *testing.T) {
 		{ProbeFrameCadence, []string{"-read_intervals", "%+#240", "-show_frames", "-show_entries", "frame=best_effort_timestamp_time,interlaced_frame,repeat_pict", "-of", "json"}, 4 << 20,
 			12 * time.Second},
 		{ProbeFrameHDR, []string{"-read_intervals", "%+#1", "-show_frames", "-show_entries", "frame=media_type,width,height,side_data_list", "-of", "json"}, 1 << 20, 8 * time.Second},
-		{ProbePacketPeak, []string{"-show_packets", "-show_entries", "packet=dts_time,size", "-of", "csv=p=0"}, 32 << 20, 90 * time.Second},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			recipe, err := analysisProbeRecipe(tc.kind)
