@@ -143,13 +143,15 @@ export async function changeAnnotation(service: ReadingAnnotationService, ...wri
   return saved;
 }
 const holds = (service: ReadingAnnotationService, id: string) => service.getSnapshot().entries.find(entry => entry.id === id);
-/** An on-screen keyboard covers the lower part of the window without resizing it (iPad), so a centred dialog is
- * centred in, and no taller than, the part still visible. The phone's sheet already follows the keyboard. */
+/** An on-screen keyboard covers the lower part of the window without resizing it, so a centred dialog is centred in, and no
+ * taller than, the part still visible. The phone's sheet already follows it. Android's web view may not report the
+ * keyboard at all: there the app hands its height over as --native-keyboard, which the styles take into account. */
 function useVisibleDialog(field: HTMLElement | null) {
   useLayoutEffect(()=>{
     const dialog=field?.closest<HTMLElement>('[role="dialog"]'),visual=dialog?window.visualViewport:null;
     if(!visual||!dialog)return;
-    const place=()=>{dialog.style.setProperty('--visible-top',`${visual.offsetTop}px`);dialog.style.setProperty('--visible-height',`${visual.height}px`);};
+    const place=()=>{dialog.style.setProperty('--visible-top',`${visual.offsetTop}px`);dialog.style.setProperty('--visible-height',`${visual.height}px`);
+      dialog.style.setProperty('--visible-inset',`${Math.max(0,window.innerHeight-visual.offsetTop-visual.height)}px`);};
     place();visual.addEventListener('resize',place);visual.addEventListener('scroll',place);
     return ()=>{visual.removeEventListener('resize',place);visual.removeEventListener('scroll',place);};
   },[field]);
@@ -177,10 +179,13 @@ function AnnotationNoteEditor({opening,service,state,signal,onClose,onSaved}: {o
     {!!state.error&&<div className={styles.noteError}><p role="alert">{t('next.reader.annotationFailed')}</p><Button disabled={state.loading||state.saving} onClick={()=>{if(open())void service.load();}}>{t('next.reader.annotationReload')}</Button></div>}
   </Dialog>;
 }
+/** iOS's selection menu with its gap to the words, in px. */
+const SYSTEM_MENU_ROOM = 68;
 /** Where the selection's toolbar goes: centred on the words, above them where it fits and otherwise below, and always
  * whole inside what can be seen. `viewport` may start away from the origin (a pinched or keyboard-panned window, or
- * the room under the reader's bar). `below` puts it under the words first, clear of the selection handles: a touch
- * system draws its own menu above them. */
+ * the room under the reader's bar). `below` puts it under the words first, and leaves room on either side of them for
+ * the selection handles and the menu a touch system draws there: a browser's cannot be turned off, and iOS puts it
+ * under the words as readily as over them. */
 export function selectionToolbarAnchor(
   rects: readonly Readonly<{x: number; y: number; width: number; height: number}>[],
   viewport: Readonly<{width: number; height: number; x?: number; y?: number}>,
@@ -197,7 +202,7 @@ export function selectionToolbarAnchor(
     minY = Math.min(minY, r.y + surfaceOffset.y);
     maxY = Math.max(maxY, r.y + r.height + surfaceOffset.y);
   }
-  const margin = 12, gap = below ? 28 : 10, x = viewport.x ?? 0, y = viewport.y ?? 0;
+  const margin = 12, gap = below ? SYSTEM_MENU_ROOM : 10, x = viewport.x ?? 0, y = viewport.y ?? 0;
   const halfW = Math.min(toolbar.width, Math.max(0, viewport.width - 2 * margin)) / 2;
   const left = Math.max(x + margin + halfW, Math.min(x + viewport.width - margin - halfW, (minX + maxX) / 2));
   const minTop = y + margin, maxTop = Math.max(minTop, y + viewport.height - toolbar.height - margin);

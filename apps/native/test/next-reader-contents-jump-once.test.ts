@@ -8,7 +8,8 @@ test('a chapter chosen on the book page is opened once; a page built again goes 
   const fabric = await fabricHost(), react = {...React, default: React}; t.after(() => fabric.unmount());
   const built: any[] = []; let saves = true, hook: any;
   const {useReaderGuest} = await screenModule(new URL('../src-next/pages/shared/reading/useReaderGuest.ts', import.meta.url), {
-    react, 'react-native': {NativeModules: {PorticoReaderAssets: {bundle: async () => ({url: 'reader'})}}, useWindowDimensions: () => ({width: 390, height: 844})},
+    react, 'react-native': {NativeModules: {PorticoReaderAssets: {bundle: async () => ({url: 'reader'})}}, useWindowDimensions: () => ({width: 390, height: 844}), Platform: {OS: 'ios'}},
+    '../../../platform/keyboard': {useKeyboardHeight: () => 0},
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0})}, '../../../platform/platformPosture': {usePlatformPosture: () => ({status: 'unavailable'})},
     '../../../screens/read/asset-origin': {readerAssetEntry: () => true},
     '../../../kit/reading/ReadingGuestView': {nativeSafeTop: () => '', readingPageIsLight: () => false, createReadingGuestBridge: (options: any) => {built.push(options); return {dispose() {}, setActive() {}, setCrease() {}, confirm() {}};}},

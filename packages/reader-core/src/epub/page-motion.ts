@@ -1,11 +1,29 @@
 import {motion, reducedMotion, springs, springPosition} from '../../../design/src/index.ts';
 
-/** A quarter of the width, or a physical flick, turns the page; RTL mirrors the intent. */
+export type DragSample = Readonly<{at: number; position: number}>;
+/** The stretch of a drag its release speed is taken over, in ms. */
+const VELOCITY_WINDOW = 100;
+/** Adds where the finger is now, letting go of what is older than the window. */
+export function sampleDrag(samples: DragSample[], at: number, position: number): void {
+  samples.push({at, position});
+  while (samples.length > 2 && at - samples[0].at > VELOCITY_WINDOW) samples.shift();
+}
+/** The finger's speed over the window, in px/s. The last two touch points alone are too close together to give one: a
+ * finger lifting, or a resampled touch, steps back a few pixels and would read as a fast swipe the other way. */
+export function dragVelocity(samples: readonly DragSample[]): number {
+  const first = samples[0], last = samples[samples.length - 1];
+  return first && last.at > first.at ? (last.position - first.position) / (last.at - first.at) * 1000 : 0;
+}
+
+/** A quarter of the width, or a physical flick, turns the page; RTL mirrors the intent. A flick only ever turns the way
+ * the page was dragged: flung back, a page stays, unless the drag was too long for the fling to bring it home. */
 export function pageGesture(width: number, displacement: number, velocity: number, rtl = false): -1 | 0 | 1 {
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(displacement) || !Number.isFinite(velocity)) return 0;
   const distance = displacement * (rtl ? -1 : 1), speed = velocity * (rtl ? -1 : 1);
   if (Math.abs(distance) < width / 4 && Math.abs(speed) < 600) return 0;
-  const direction = Math.abs(speed) >= 600 ? speed : distance;
+  const carried = (distance + speed * VELOCITY_WINDOW / 1000) * Math.sign(distance);
+  if (distance * speed < 0 && Math.abs(speed) >= 600 && carried < width / 4) return 0;
+  const direction = distance || speed;
   return direction < 0 ? 1 : -1;
 }
 

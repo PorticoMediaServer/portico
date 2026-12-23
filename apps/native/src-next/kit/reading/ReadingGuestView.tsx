@@ -1,7 +1,7 @@
 import React, {useEffect, useRef} from 'react';
 import {registerBack} from '../navigation/back';
 import {createReaderBack} from './reader-back';
-import {copySelection, hiddenSelectionMenu, readerSelectionMessage, readerSelectionScript} from './reader-selection';
+import {copySelection, hiddenSelectionMenu, readerPageMessage, readerSelectionScript, type ReaderTheme} from './reader-selection';
 import WebView from 'react-native-webview';
 import {createReadingHost, readingPreferences, type PreferenceSnapshot} from '../../../../../packages/client-core/src';
 import {routeBase64} from '../../../../../packages/client-core/src/route-identity';
@@ -24,7 +24,10 @@ export function readingThemeBackground(snapshot?: PreferenceSnapshot): string {
   }
 }
 
-/** Whether an open book's page is a light one, which the system's status icons must be dark to show on. */
+/** Whether a page in this theme is a light one, which the system's status icons must be dark to show on. */
+export const readingThemeIsLight = (theme: ReaderTheme): boolean => theme === 'light' || theme === 'sepia';
+
+/** The same for the viewer's saved theme, which a book opens in. */
 export function readingPageIsLight(snapshot: PreferenceSnapshot): boolean {
   const background = readingThemeBackground(snapshot);
   return background === READER_THEME_BACKGROUNDS.light || background === READER_THEME_BACKGROUNDS.sepia;
@@ -39,7 +42,8 @@ function readingThemeInk(backgroundColor: string): string {
 
 type Reader = ReturnType<typeof createReadingHost> & Readonly<{themeBackground?: string;
   /** The page offers its own bar for marked words: colours, a note, Copy and Search. */ marksWords?: boolean;
-  /** The page is drawn in the viewer's reading theme. A PDF's or a comic's stays dark around its pages. */ themed?: boolean}>;
+  /** The page is drawn in the viewer's reading theme. A PDF's or a comic's stays dark around its pages. */ themed?: boolean;
+  /** Told the theme the page is drawn in, at its start and whenever it changes there. */ onTheme?: (theme: ReaderTheme) => void}>;
 
 /** Sets the guest document's initial background and ink before first paint so WebView never flashes white. */
 export function nativeThemeStyle(backgroundColor: string) {
@@ -88,9 +92,10 @@ export function ReadingGuestView({url, view, reader, currentReader, backgroundCo
       if (__DEV__) {const diagnostic = readerStartupDiagnostic(event.nativeEvent.url, event.nativeEvent.data);
         if (diagnostic) {console.warn('portico_reader_startup', JSON.stringify(diagnostic)); return;}}
       if (hardwareBack.current?.receive(event.nativeEvent.url, event.nativeEvent.data)) return;
-      const selection = readerSelectionMessage(event.nativeEvent.url, event.nativeEvent.data);
-      if (selection?.kind === 'reader-typing') {onTyping?.(selection.typing); return;}
-      if (selection) {if (shown.current) copySelection(selection.text); return;}
+      const said = readerPageMessage(event.nativeEvent.url, event.nativeEvent.data);
+      if (said?.kind === 'reader-typing') {onTyping?.(said.typing); return;}
+      if (said?.kind === 'reader-theme') {reader.onTheme?.(said.theme); return;}
+      if (said) {if (shown.current) copySelection(said.text); return;}
       observeBridge('guest-to-host', event.nativeEvent.data); reader.receive(event.nativeEvent.data);
     }}}
     renderError={() => <></>} incognito cacheEnabled={false} sharedCookiesEnabled={false} thirdPartyCookiesEnabled={false} domStorageEnabled={false}
@@ -104,9 +109,14 @@ export function nativeSafeTop(top: number) {
   return `document.documentElement&&document.documentElement.style.setProperty('--native-safe-top','${Math.max(0, Math.round(top))}px');true;`;
 }
 
+/** Sets the page's --native-keyboard to the height of the on-screen keyboard over it, in whole points. */
+export function nativeKeyboard(height: number) {
+  return `document.documentElement&&document.documentElement.style.setProperty('--native-keyboard','${Math.max(0, Math.round(height))}px');true;`;
+}
+
 /** Build the credential-free bridge for the exact session supplied by its owner.
  * The owner retains admission, authority, activity and session close. */
-export function createReadingGuestBridge(options: Omit<Parameters<typeof createReadingHost>[0], 'channel' | 'send' | 'saveHighlights'>,
+export function createReadingGuestBridge({onTheme, ...options}: Omit<Parameters<typeof createReadingHost>[0], 'channel' | 'send' | 'saveHighlights'> & Pick<Reader, 'onTheme'>,
   view: React.RefObject<WebView | null>, observe: (direction: 'host-to-guest', message: string) => void): Reader {
   const host = createReadingHost({...options, channel: routeBase64(nativeRouteCrypto.random(24)), saveHighlights: readingHighlightsSavePort(),
     send: message => {observe('host-to-guest', message); view.current?.injectJavaScript(readerDelivery(message));}});
@@ -114,5 +124,5 @@ export function createReadingGuestBridge(options: Omit<Parameters<typeof createR
   try {themeBackground = readingThemeBackground(options.preferences());} catch {themeBackground = READER_THEME_BACKGROUNDS.dark;}
   const {manifest, annotations, mutateAnnotation} = options.session, themed = manifest.format === 'epub';
   const marksWords = manifest.canAnnotate === true && !!annotations && !!mutateAnnotation && (themed || manifest.format === 'pdf');
-  return Object.freeze({...host, themeBackground, marksWords, themed});
+  return Object.freeze({...host, themeBackground, marksWords, themed, onTheme});
 }

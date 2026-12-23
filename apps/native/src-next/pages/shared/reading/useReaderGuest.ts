@@ -1,13 +1,15 @@
 import {useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {NativeModules, useWindowDimensions} from 'react-native';
+import {NativeModules, Platform, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type WebView from 'react-native-webview';
 import type {PreferenceSnapshot} from '../../../../../../packages/client-core/src/preferences';
 import type {ReadingHostContentsTarget} from '../../../../../../packages/client-core/src/reading-host';
+import {useKeyboardHeight} from '../../../platform/keyboard';
 import {usePlatformPosture} from '../../../platform/platformPosture';
 import type {ReaderHintMemory} from '../../../platform/reader-hint-memory';
 import {readerAssetEntry} from '../../../screens/read/asset-origin';
-import {createReadingGuestBridge, nativeSafeTop, readingPageIsLight} from '../../../kit/reading/ReadingGuestView';
+import {createReadingGuestBridge, nativeKeyboard, nativeSafeTop, readingPageIsLight, readingThemeIsLight} from '../../../kit/reading/ReadingGuestView';
+import type {ReaderTheme} from '../../../kit/reading/reader-selection';
 import type {createReadingSessionOwner} from '../../../screens/read/reading-session-owner';
 
 type Owner = ReturnType<typeof createReadingSessionOwner>;
@@ -36,6 +38,8 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
   const callbacks = useRef({active, onBack, onSettings, hint}); callbacks.current = {active, onBack, onSettings, hint};
   const [state, setState] = useState<Readonly<{url?: string; reader?: Reader; failed?: boolean}>>({});
   const [attempt, setAttempt] = useState(0);
+  // The theme the open page last said it is drawn in; a page built again starts from the saved one.
+  const [shown, setShown] = useState<Readonly<{reader?: Reader; theme?: ReaderTheme}>>({});
   const mounted = useRef(false);
   const latest = useRef({owner, state, attempt, active, activeCurrent}); latest.current = {owner, state, attempt, active, activeCurrent};
   const retryTicket = useMemo(() => ({owner, state, attempt, spent: false}), [owner, state, attempt]);
@@ -84,6 +88,7 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
         ...(creaseRef.current ? {crease: {left: creaseRef.current.left, right: creaseRef.current.right}} : {}),
         onBack: () => {if (current() && callbacks.current.active) callbacks.current.onBack();},
         onSettings: () => {if (current() && callbacks.current.active) callbacks.current.onSettings();},
+        onTheme: theme => {if (current()) setShown({reader: owned, theme});},
         onUnavailable: () => {if (current()) setState({failed: true}); dispose();},
         ...(callbacks.current.hint ? {hintSeen: callbacks.current.hint.seen(), onHintSeen: () => {if (current()) callbacks.current.hint?.markSeen();}} : {}),
       }, view, () => {});
@@ -104,9 +109,15 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
   // The inset can change while the page is open (split screen, a fold's posture): the open page is told again.
   const toldTop = useRef(safeTop);
   useLayoutEffect(() => {if (toldTop.current === safeTop) return; toldTop.current = safeTop; view.current?.injectJavaScript(nativeSafeTop(safeTop));}, [safeTop, view]);
-  // The theme can change while the book is open, and only the book on screen speaks for the status bar.
+  // Android's window is edge to edge and is not resized for the keyboard, and its WebView need not report one, so the page is
+  // told how much of it is covered. Apple's web view moves its own visual viewport.
+  const keyboard = useKeyboardHeight(Platform.OS === 'android' && active), toldKeyboard = useRef(keyboard);
+  useLayoutEffect(() => {if (toldKeyboard.current === keyboard) return; toldKeyboard.current = keyboard; view.current?.injectJavaScript(nativeKeyboard(keyboard));}, [keyboard, view]);
+  // The theme can change while the book is open, and only the book on screen speaks for the status bar. The page's own word
+  // goes first: a theme chosen inside the book is for this opening, and the saved one never hears of it.
   // Preferences refuse to be read once their viewer has left, a moment before this page is taken down.
-  const lightTheme = useSyncExternalStore(preferences.subscribe, () => {try {return readingPageIsLight(preferences.getSnapshot());} catch {return false;}});
+  const savedLight = useSyncExternalStore(preferences.subscribe, () => {try {return readingPageIsLight(preferences.getSnapshot());} catch {return false;}});
+  const lightTheme = shown.theme && shown.reader === state.reader ? readingThemeIsLight(shown.theme) : savedLight;
   const lightPage = lightTheme && active && !!state.reader?.themed;
   // What the open page last said about its fields; a page built again starts with none in use.
   const [typed, setTyped] = useState<Readonly<{reader?: Reader; typing: boolean}>>({typing: false});

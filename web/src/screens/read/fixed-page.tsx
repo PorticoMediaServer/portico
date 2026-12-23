@@ -178,6 +178,8 @@ export function ComicPageFooter({controller, authority, reportError, format, onJ
   </div>;
 }
 
+/** One slim column of pages, as a document reader lists them, however wide the panel is. */
+const THUMB_WIDTH = 132;
 /** The actual document page count supplies ordinals; only visible previews mount. */
 export function FixedPagesPanel(props: Fixed & Readonly<{crease?: ReaderCrease; onNavigate?: () => void}>) {
   const snapshot = useSyncExternalStore(props.controller.subscribe, props.controller.getSnapshot, props.controller.getSnapshot);
@@ -236,8 +238,8 @@ function FixedPagesWindow({controller, authority, reportError, format, onJump, c
   };
   return <div className={styles.panel}>
     <p className={styles.panelCount}>{t('next.reader.pageOf', {page: onScreen.map(page => defaultI18n.number(page + 1)).join('–'), count: defaultI18n.number(count)})}</p>
-    <div ref={viewport} className={styles.panelWindow}>{height > 0 && pages && <WindowedGrid initialIndex={current} collection={pages}
-      label={t('next.reader.pagesStrip')} height={height} cardWidth={96} fill rowHeight={width => Math.round(width * 1.5)} gap={12} rowGap={12} overscanRows={1}
+    <div ref={viewport} className={styles.panelWindow}>{height > 0 && pages && <WindowedGrid initialIndex={Math.min(current, ...onScreen)} collection={pages}
+      label={t('next.reader.pagesStrip')} height={height} cardWidth={THUMB_WIDTH} fullWidth rowHeight={THUMB_WIDTH * 1.5} rowGap={14} overscanRows={1}
       renderPlaceholder={() => <span className={styles.blank} aria-hidden="true"/>}
       renderItem={index => <PageThumb controller={controller} authority={authority} reportError={reportError} format={format} index={index} count={count}
         current={index === current} visible={onScreen.includes(index)} signal={life?.signal} pageLabel={t('next.reader.pageLabel', {page: defaultI18n.number(index + 1)})} onSelect={() => navigate(index)}/>}/>}</div>

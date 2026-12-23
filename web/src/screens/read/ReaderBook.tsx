@@ -53,7 +53,9 @@ export function readerChapterMarks(items: readonly ReaderTocItem[], location?: R
 export function readerPagePosition(location: ReaderLocation | null, count: number | undefined): string | undefined {
   if (!location) return;
   if (location.format !== 'epub' && count !== undefined && Number.isSafeInteger(count) && count > 0) {
-    return t('next.reader.pageOf', {page: location.pageLabel ?? defaultI18n.number(location.page + 1), count: defaultI18n.number(count)});
+    const page = location.spread ? (location.spreadLabels ?? location.spread.map(at => defaultI18n.number(at + 1))).join('–')
+      : location.pageLabel ?? defaultI18n.number(location.page + 1);
+    return t('next.reader.pageOf', {page, count: defaultI18n.number(count)});
   }
   return location.pageLabel ? t('next.reader.pageLabel', {page: location.pageLabel}) : undefined;
 }

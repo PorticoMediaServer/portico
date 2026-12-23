@@ -1,7 +1,7 @@
 // Foliate paginator, MIT, Copyright (c) 2022 John Factotum.
 // Pinned upstream and scoped adaptations: see SOURCES.md and LICENSE.
 import { unprefixEpubCss, lastLinearIndex } from './compat.js'
-import { createPageTurnAnimation, pageGesture } from '../page-motion.ts'
+import { createPageTurnAnimation, dragVelocity, pageGesture, sampleDrag } from '../page-motion.ts'
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 // Renderer-owned styles receive the trusted app document's nonce. A book's own
@@ -1068,7 +1068,8 @@ export class Paginator extends HTMLElement {
             const box = this.getBoundingClientRect(), frame = e.target?.ownerDocument?.defaultView?.frameElement?.getBoundingClientRect?.()
             if (touch.clientX + (frame && e.target?.ownerDocument !== document ? frame.left || 0 : 0) - (box.left || 0) <= 20) return
             this.#touchState = {identifier: touch.identifier, x: touch.screenX, y: touch.screenY,
-                startX: touch.screenX, startY: touch.screenY, t: e.timeStamp, vx: 0, vy: 0,
+                startX: touch.screenX, startY: touch.screenY, t: e.timeStamp,
+                samples: [{at: e.timeStamp, position: this.#vertical ? touch.screenY : touch.screenX}],
                 view: this.#view?.element, page: this.page, dragging: false}
             this.#gestureTranslation = 0;this.#gestureDisplacement = 0;this.#gestureVelocity = 0
             return
@@ -1091,12 +1092,12 @@ export class Paginator extends HTMLElement {
             }
             const touch = Array.from(e.changedTouches).find(value => value.identifier === state.identifier)
             if (!touch) return
+            sampleDrag(state.samples, e.timeStamp, this.#vertical ? touch.screenY : touch.screenX)
             const totalX = touch.screenX - state.startX, totalY = touch.screenY - state.startY
             const primary = this.#vertical ? totalY : totalX, cross = this.#vertical ? totalX : totalY
             if (!state.dragging && (Math.abs(primary) <= 10 || Math.abs(primary) <= Math.abs(cross) * 1.5)) return
             state.dragging = true;e.preventDefault();this.#touchScrolled = true
-            const elapsed = e.timeStamp - state.t, delta = this.#vertical ? touch.screenY - state.y : touch.screenX - state.x
-            this.#gestureVelocity = elapsed > 0 ? delta / elapsed * 1000 : 0
+            this.#gestureVelocity = dragVelocity(state.samples)
             state.x = touch.screenX;state.y = touch.screenY;state.t = e.timeStamp
             const logical = primary * (this.#rtl ? -1 : 1)
             const permitted = logical > 0 ? !this.atStart : !this.atEnd

@@ -13,10 +13,16 @@
 @media (max-width: 599px) { .selection > button:not([data-colour]) { padding-inline:12px; font-size:14px; } .selection > button[data-colour] { margin-inline:0; } }
 
 /* The note being written: the words it belongs to, then the note. Centred in what an on-screen keyboard leaves visible,
-   with the words and note scrolling between a title and buttons that always show. */
-.noteDialog.noteDialog[data-size] { top:calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2); max-height:calc(var(--visible-height, 100dvh) - 32px); display:flex; flex-direction:column; overflow:hidden; }
+   between a title and buttons that always show. Where that is little, the field and the quoted words give way, never to less than two lines and one. */
+.noteDialog.noteDialog[data-size] { --note-top:max(var(--visible-top, 0px), var(--native-safe-top, 0px)); --note-gap:16px; --note-bottom:min(var(--visible-top, 0px) + var(--visible-height, 100dvh), 100dvh - var(--native-keyboard, 0px));
+  top:calc((var(--note-top) + var(--note-bottom)) / 2); max-height:calc(var(--note-bottom) - var(--note-top) - 2 * var(--note-gap)); display:flex; flex-direction:column; overflow:hidden; }
+/* The phone's sheet stands on whatever the browser says is covered; this is the part of the keyboard it did not mention. */
+.noteDialog.noteDialog:not([data-size]) { margin-bottom:max(0px, var(--native-keyboard, 0px) - var(--visible-inset, 0px)); max-height:calc(100dvh - max(var(--native-keyboard, 0px), var(--visible-inset, 0px)) - 20px); }
 .noteDialog[data-size] > :not(:has(textarea)) { flex:none; }
-.noteDialog[data-size] > :has(textarea) { flex:0 1 auto; min-height:0; overflow-y:auto; margin-inline:-6px; padding:0 6px 6px; }
+.noteDialog[data-size] > :has(textarea) { flex:0 1 auto; min-height:0; overflow-y:auto; margin-inline:-6px; padding:0 6px 6px; display:flex; flex-direction:column; }
+.noteDialog[data-size] .noteQuote { flex:0 1 auto; min-height:calc(1.5em + 4px); }
+.noteDialog[data-size] .noteField { flex:0 1 auto; min-height:84px; display:flex; flex-direction:column; }
+.noteDialog[data-size] .noteField textarea { flex:0 1 auto; min-height:54px; }
 .noteQuote { margin:4px 0 16px; padding:2px 0 2px 14px; max-height:7.5em; overflow-y:auto; border-left:3px solid var(--color-amber); font-family:Literata, serif; font-size:15.5px; line-height:1.5; color:var(--color-text); overflow-wrap:anywhere; }
 .noteQuote[data-colour='green'] { border-color:var(--color-healthy); }
 .noteQuote[data-colour='blue'] { border-color:var(--color-accent-strong); }
@@ -26,7 +32,9 @@
 /* 16px or more: iOS zooms the page into any smaller field and does not zoom back out. */
 .noteField textarea { display:block; box-sizing:border-box; width:100%; min-height:96px; padding:12px 14px; border:0; border-radius:12px; resize:vertical; background:color-mix(in srgb, var(--color-ink) 70%, transparent); box-shadow:inset 0 0 0 1px var(--color-line-strong); color:var(--color-text); font-family:var(--font); font-size:16px; font-weight:500; line-height:1.5; }
 .noteField textarea:focus-visible { outline:0; box-shadow:inset 0 0 0 1px var(--color-line-strong), 0 0 0 3px var(--color-focus); }
-.noteError { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:14px; color:var(--color-danger); font-size:14px; }
+/* A small tablet on its side has under 300px left above its keyboard. */
+@media (max-height: 640px) { .noteDialog.noteDialog[data-size] { --note-gap:8px; --overlay-dialog-padding:16px 22px 14px; } .noteDialog[data-size] > footer { margin-top:12px; } .noteDialog[data-size] > header { margin-bottom:0; } .noteDialog[data-size] .noteQuote { margin:0 0 8px; } }
+.noteError { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:14px; color:var(--color-danger); font-size:14px; }
 
 /* The marks lists draw the kit's rows; this only spaces the list. */
 .list { display: flex; flex-direction: column; padding: 0 0 16px; }

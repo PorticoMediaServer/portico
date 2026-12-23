@@ -38,6 +38,19 @@ test('exact WebView Apple hook preserves all unrelated bytes and is idempotent w
   assert.deepEqual(patch.files.map(file => statSync(join(dependency, file.path)).mtimeMs), times);
 });
 
+test('an install patched by an earlier version of the hook is brought up to date, and the selection menu is emptied whole', t => {
+  const {root, dependency} = fixture(t);const file = patch.files[0], path = join(dependency, file.path);
+  patchAppleReaderWebView(root);
+  const patched = readFileSync(path, 'utf8'), menu = file.replacements.at(-1);
+  const earlier = patched.replace(menu.after, menu.before);
+  assert.deepEqual(file.earlierSHA256, [hash(earlier)]);
+  writeFileSync(path, earlier);
+  assert.equal(patchAppleReaderWebView(root), 1);assert.equal(readFileSync(path, 'utf8'), patched);
+  assert.equal(patchAppleReaderWebView(root), 0);
+  // The builder is changed after WebKit has filled it, and only while the page asked for entries to be hidden.
+  assert.match(menu.after, /super buildMenuWithBuilder:builder\];[^]*suppressMenuItems\.count > 0[^]*replaceChildrenOfMenuForIdentifier:UIMenuRoot/);
+});
+
 test('modified upstream source is rejected without a write', t => {
   const {root, dependency} = fixture(t);const path = join(dependency, patch.files[0].path);
   writeFileSync(path, readFileSync(path, 'utf8') + '\n');const before = snapshot(dependency);

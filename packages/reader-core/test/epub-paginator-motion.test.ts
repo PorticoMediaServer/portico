@@ -6,7 +6,7 @@ import {stripTypeScriptTypes} from 'node:module';
 import {abortScope} from '../src/abort.ts';
 import {ReaderError, throwIfAborted} from '../src/errors.ts';
 import {watchReaderMotion} from '../src/motion-policy.ts';
-import {createPageTurnAnimation, pageGesture} from '../src/epub/page-motion.ts';
+import {createPageTurnAnimation, dragVelocity, pageGesture, sampleDrag} from '../src/epub/page-motion.ts';
 import {chapterAt, findFragmentNode} from '../src/epub/chapter.ts';
 
 /** Execute the production paginator's real private turn/touch/scroll/cleanup
@@ -47,7 +47,7 @@ function fixture({rtl = false, reduced = false, offset = 100, sections = 1, scre
     ResizeObserver: class {observe() {}disconnect() {}}, matchMedia: () => ({addEventListener() {}, removeEventListener() {}}),
     customElements: {define(_name: string, value: any) {Constructor = value;}},
     requestAnimationFrame(callback: (now: number) => void) {const id = ++next;frames.set(id, callback);return id;}, cancelAnimationFrame(id: number) {frames.delete(id);},
-    setTimeout, clearTimeout, queueMicrotask, createPageTurnAnimation, pageGesture,
+    setTimeout, clearTimeout, queueMicrotask, createPageTurnAnimation, dragVelocity, pageGesture, sampleDrag,
     unprefixEpubCss: (s: string) => s, lastLinearIndex: () => 0, __fixtureRange: visibleRange, __fixtureOffset: offset, __fixtureSections: sections, __fixtureDocument: {...document, body: {}, hasFocus: () => false},
     visualViewport: {scale: 1}};
   runInNewContext(source + '\nglobalThis.__getVisibleRange=getVisibleRange;globalThis.__pagesHolding=pagesHolding;', context);
@@ -113,6 +113,15 @@ test('ignored external goTo during a locked turn does not strand its lock; reflo
   const next = f.paginator.next();await f.step(400);await f.step(500);f.paginator.__fixtureReflow();await next;
   assert.equal(f.paginator.__fixtureRead().offset, 200);assert.equal(f.paginator.__fixtureRead().locked, false);assert.equal(f.view.style.transform, '');
   assert.equal(f.frames.size, 0);f.paginator.destroy();
+});
+
+for (const rtl of [false, true]) test(`a fast ${rtl ? 'RTL' : 'LTR'} swipe whose last touch steps back still turns the way it was dragged`, async () => {
+  const f = fixture({rtl, offset: 200}), away = rtl ? 1 : -1;
+  f.touch('touchstart', 50, 0);
+  for (const [at, distance] of [[16, 12], [32, 40], [48, 80], [50, 76]]) f.touch('touchmove', 50 + away * distance, at);
+  f.touch('touchend', 50 + away * 76, 52);
+  for (let at = 0; at <= 3200; at += 16) await f.step(at);
+  assert.equal(f.paginator.__fixtureRead().offset, rtl ? -300 : 300);assert.equal(f.turns, 1);f.paginator.destroy();
 });
 
 test('a flick past the first real page never lands on its empty padding', async () => {

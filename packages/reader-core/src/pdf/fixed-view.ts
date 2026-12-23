@@ -4,7 +4,7 @@ import {abortScope,abortReason} from '../abort.ts';
 import {createNonceStyle} from '../style-nonce.ts';
 import type {ReaderDocument,ReaderFixedViewport,ReaderLocation,ReaderView} from '../ports.ts';
 import {planFixedLayout, fixedVisualPanes, validReaderCrease} from '../layout.ts';
-import {pageGesture,settleFrames} from '../epub/page-motion.ts';
+import {dragVelocity,pageGesture,sampleDrag,settleFrames,type DragSample} from '../epub/page-motion.ts';
 
 /** Adapter-private projection of the canonical Reading facade, never a store. */
 export type FixedPreferences={twoPages:boolean;firstPageAlone:boolean;comicFit:'auto'|'width'|'height';comicDirection:'file'|'ltr'|'rtl'|'vertical';pdfView:'automatic'|'spread'|'width'|'page'};
@@ -72,7 +72,8 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     &&left.page===right.page&&left.pageWidth===right.pageWidth&&left.pageHeight===right.pageHeight&&left.scale===right.scale
     &&left.x===right.x&&left.y===right.y&&left.width===right.width&&left.height===right.height;
   const locate=(next=currentViewport())=>{reportedViewport=next;
-    return location={format,page,progression:pageCount===1?0:page/(pageCount-1),atEnd:reachedEnd(),...(next?{viewport:next}:{})};};
+    return location={format,page,progression:pageCount===1?0:page/(pageCount-1),atEnd:reachedEnd(),...spreadOnScreen(),...(next?{viewport:next}:{})};};
+  const spreadOnScreen=()=>{const {pages}=plan();return pages.length===2?{spread:[pages[0]!,pages[1]!] as const}:{};};
   // Pan geometry changes at pointer/scroll rate; one publish per frame at most.
   const scheduleViewport=()=>{if(viewportFrame!==undefined||closed)return;
     viewportFrame=requestAnimationFrame(()=>{viewportFrame=undefined;publishViewport();});};
@@ -194,11 +195,17 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   // slide ends, and a new turn first finishes the running one. Zoom, resize and continuous scrolling
   // keep the immediate swap. A released swipe instead continues from the finger: both spreads settle
   // on the settle spring at the finger's speed (reduced motion: the same 160 ms cross-fade).
-  let turning:{finish:()=>void;defer:(fn:()=>void)=>void}|undefined;
+  let turning:{finish:()=>void;hold:()=>void;defer:(fn:()=>void)=>void}|undefined;
   // Lite (the host's data-motion-tier, a performance tier) takes the reduced path for now, behind its
   // own test so it can diverge. The finger is tracked in every tier.
   const liteMotion=()=>document.documentElement.dataset.motionTier==='lite';
   const reducedMotion=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.reduceMotion==='true'||liteMotion();}catch{return true;}};
+  /** How far across a spread wider than the screen a turn lands: at the edge it is read from. */
+  const landing=(width:number)=>direction()==='rtl'?Math.max(0,width-host.clientWidth):0;
+  // A spread wider than the screen shows only the part it lands on while it moves; the rest would cover the one beside it.
+  const landingClip=(width:number)=>{const over=width-host.clientWidth,left=landing(width);return over>1?`inset(0 ${over-left}px 0 ${left}px)`:'';};
+  /** How much wider than the screen the spread is, by its own width: a spread moving beside it makes the host scroll further. */
+  const overhang=()=>Math.max(0,(parseFloat((host.firstElementChild as HTMLElement|null)?.style.width??'')||0)-host.clientWidth);
   // Moving spreads sit outside the host; it clips them instead of growing scrollbars mid-motion.
   const moving=(on:boolean)=>{if(on)host.style.overflow='hidden';else if(!gesture&&!turning&&!settling)host.style.overflow='auto';};
   const swap=(next:HTMLDivElement,releases:(()=>void)[],turn:number)=>{
@@ -209,8 +216,10 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     const outgoing=cleanup.splice(0);cleanup=releases;moving(true);
     previous.style.transform='';
     const from=previous.getBoundingClientRect(),box=host.getBoundingClientRect();
-    Object.assign(previous.style,{position:'absolute',left:`${from.left-box.left+host.scrollLeft}px`,top:`${from.top-box.top+host.scrollTop}px`,margin:'0',pointerEvents:'none'});
-    host.append(next);
+    // The outgoing spread stays where it is on screen when the scroll position moves to the incoming one's.
+    const hold=()=>{Object.assign(previous.style,{left:`${from.left-box.left+host.scrollLeft}px`,top:`${from.top-box.top+host.scrollTop}px`});};
+    Object.assign(previous.style,{position:'absolute',margin:'0',pointerEvents:'none'});hold();
+    next.style.clipPath=landingClip(parseFloat(next.style.width)||0);host.append(next);
     const reduce=reducedMotion(),width=host.clientWidth||box.width,offset=swiped?.offset??0;
     let leaving:Animation|undefined,arriving:Animation|undefined,done=false,timer:ReturnType<typeof setTimeout>|undefined,armed:number|undefined;
     // The incoming spread sits at its first keyframe and is painted (two frames: raster, then upload of its
@@ -230,7 +239,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       }
       arriving.onfinish=handle.finish;
     };
-    const handle={finish:()=>{if(done)return;done=true;if(armed!==undefined)cancelAnimationFrame(armed);clearTimeout(timer);leaving?.cancel();arriving?.cancel();next.style.transform='';next.style.opacity='';previous.remove();for(const fn of outgoing)fn();if(turning===handle)turning=undefined;moving(false);},defer:(fn:()=>void)=>{if(done)fn();else outgoing.push(fn);}};
+    const handle={hold,finish:()=>{if(done)return;done=true;if(armed!==undefined)cancelAnimationFrame(armed);clearTimeout(timer);leaving?.cancel();arriving?.cancel();next.style.transform='';next.style.opacity='';next.style.clipPath='';previous.remove();for(const fn of outgoing)fn();if(turning===handle)turning=undefined;moving(false);},defer:(fn:()=>void)=>{if(done)fn();else outgoing.push(fn);}};
     if(swiped&&!reduce)start();
     else{
       if(reduce)next.style.opacity='0';else next.style.transform=`translateX(${offset+turn*width}px)`;
@@ -466,9 +475,10 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       evictSurfaces(keepSet(visualPages));
       updateTouchAction();
       if(foldPanes){for(const {clip} of foldPanes.values()){clip.scrollLeft=0;clip.scrollTop=0;}}
-      else{host.scrollLeft=direction()==='rtl'?host.scrollWidth-host.clientWidth:0;host.scrollTop=vertical?(next.querySelector<HTMLElement>(`[data-reader-page="${at}"]`)!.offsetTop+(anchorOffset??(held?held.top*(verticalState?.slots.get(at)?.height??0):0))):0;}
+      else{host.scrollLeft=landing(parseFloat(next.style.width)||0);host.scrollTop=vertical?(next.querySelector<HTMLElement>(`[data-reader-page="${at}"]`)!.offsetTop+(anchorOffset??(held?held.top*(verticalState?.slots.get(at)?.height??0):0))):0;}
       if(held&&!vertical){const box=foldPanes?.get(at)?.clip??host;box.scrollTop=held.top*box.scrollHeight;
         if(held.left!==undefined&&box.scrollWidth>box.clientWidth+1)box.scrollLeft=held.left*box.scrollWidth;}
+      turning?.hold();
       location=locate();options.onLocation(location);
       preloadAdjacent(at,layout);
     }catch(error){if(built&&!swapped)discard(built);throw error;}finally{rendering--;task.dispose();if(!rendering&&gesture?.released)settleBack();}
@@ -477,7 +487,10 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   // finger (also under reduced motion: finger tracking stays) while the neighbouring spread is built
   // beside it. Past a quarter of the width or a flick it asks the chrome for the turn, and swap() settles
   // from the release; otherwise, at a book edge, or when nothing turns, it springs back.
-  let gesture:{id:number;element:HTMLElement;x:number;base:number;offset:number;velocity:number;samples:{t:number;x:number}[];released:boolean;claimed:boolean;timer?:ReturnType<typeof setTimeout>}|undefined;
+  // A spread wider than the screen is panned first: a drag turns the page only from the edge it is already at. One that
+  // reaches the edge on the way carries on into the turn, but only by distance (`panned`), so a quick pan to see the
+  // rest of a spread does not leave it; `wide` holds the way it went, and coming back the other way pans again.
+  let gesture:{id:number;element:HTMLElement;x:number;base:number;offset:number;velocity:number;samples:DragSample[];panned:boolean;wide?:number;released:boolean;claimed:boolean;timer?:ReturnType<typeof setTimeout>}|undefined;
   let peek:{at:number;side:1|-1;controller:AbortController;scope:ReturnType<typeof abortScope>;ready:Promise<Composed|undefined>;built?:Composed;restore?:Partial<CSSStyleDeclaration>;taken:boolean}|undefined;
   let settling:{finish:()=>void}|undefined;
   const settled=()=>{const running=settling;settling=undefined;running?.finish();};
@@ -493,9 +506,9 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     entry.ready=compose(at,scope.signal).then(built=>{
       if(entry.taken)return built;
       if(peek!==entry||closed){discard(built);return undefined;}
-      const next=built.next,{position,left,top,margin,pointerEvents,transform}=next.style;entry.restore={position,left,top,margin,pointerEvents,transform};
+      const next=built.next,{position,left,top,margin,pointerEvents,transform,clipPath}=next.style;entry.restore={position,left,top,margin,pointerEvents,transform,clipPath};
       const w=parseFloat(next.style.width)||0,h=parseFloat(next.style.height)||0;
-      Object.assign(next.style,{position:'absolute',left:`${host.scrollLeft+Math.max(0,(host.clientWidth-w)/2)}px`,top:`${host.scrollTop+Math.max(0,(host.clientHeight-h)/2)}px`,margin:'0',pointerEvents:'none'});
+      Object.assign(next.style,{position:'absolute',left:`${host.scrollLeft+Math.max(0,(host.clientWidth-w)/2)-landing(w)}px`,top:`${host.scrollTop+Math.max(0,(host.clientHeight-h)/2)}px`,margin:'0',pointerEvents:'none',clipPath:landingClip(w)});
       next.setAttribute('aria-hidden','true');entry.built=built;host.append(next);paint();return built;
     },()=>undefined);
     peek=entry;
@@ -514,24 +527,24 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     settling=run;animations[0].onfinish=run.finish;
   };
   const currentShift=(element:Element)=>{try{const value=getComputedStyle(element).transform;return value&&value!=='none'?new DOMMatrixReadOnly(value).m41:0;}catch{return 0;}};
-  const startSwipe=(event:PointerEvent,origin:number)=>{
+  const startSwipe=(event:PointerEvent,origin:number,panned=false)=>{
     turning?.finish();const element=host.firstElementChild as HTMLElement|null;if(!element)return false;
     const base=settling?currentShift(element):0;settled();
-    gesture={id:event.pointerId,element,x:origin,base,offset:base,velocity:0,samples:[],released:false,claimed:false};moving(true);return true;
+    gesture={id:event.pointerId,element,x:origin,base,offset:base,velocity:0,samples:[],panned,wide:overhang()>1?Math.sign(event.clientX-origin):undefined,released:false,claimed:false};moving(true);return true;
   };
   const trackSwipe=(event:PointerEvent)=>{
     const held=gesture!;let offset=held.base+event.clientX-held.x;const side:1|-1=offset<0?1:-1,at=neighbour(side);
     // A book edge resists instead of revealing nothing.
     if(at===undefined)offset=held.base+(event.clientX-held.x)/3;
-    held.offset=offset;held.samples.push({t:event.timeStamp,x:event.clientX});while(held.samples.length>2&&event.timeStamp-held.samples[0].t>100)held.samples.shift();
+    held.offset=offset;sampleDrag(held.samples,event.timeStamp,event.clientX);
     if(peek&&(peek.side!==side||peek.at!==at))dropPeek();
     if(!peek&&at!==undefined)showPeek(at,side);
     paint();
   };
   const releaseSwipe=(event:PointerEvent)=>{
     const held=gesture!;held.released=true;
-    const first=held.samples[0],span=first?event.timeStamp-first.t:0;held.velocity=first&&span>0?(event.clientX-first.x)/span*1000:0;
-    const rtl=direction()==='rtl',intent=event.type==='pointerup'&&view.canTurnAtFit!()?pageGesture(host.clientWidth,held.offset,held.velocity,rtl):0;
+    sampleDrag(held.samples,event.timeStamp,event.clientX);held.velocity=dragVelocity(held.samples);
+    const rtl=direction()==='rtl',intent=event.type==='pointerup'&&view.canTurnAtFit!()?pageGesture(host.clientWidth,held.offset,held.panned?0:held.velocity,rtl):0;
     const target=(intent===1?plan().nextPage:intent===-1?plan().previousPage:undefined)??undefined;
     if(target===undefined){settleBack();return;}
     // Nothing claims the turn (an open panel, turns disabled): spring back rather than hold.
@@ -585,9 +598,22 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     else if(drag&&tap?.moved){
       // In vertical webtoon mode at fit, let touch scrolling run natively on the compositor.
       if(event.pointerType==='touch'&&direction()==='vertical'&&view.canTurnAtFit!())return;
-      if(!drag.mode){const dx=event.clientX-drag.x,dy=event.clientY-drag.y,scroller=dragPane??host;
-        drag.mode=event.pointerType!=='mouse'&&Math.abs(dx)>Math.abs(dy)&&direction()!=='vertical'&&view.canTurnAtFit!()&&scroller.scrollWidth-scroller.clientWidth<=1&&startSwipe(event,drag.x)?'swipe':'pan';}
-      if(drag.mode==='swipe'){if(gesture?.id===event.pointerId&&!gesture.released)trackSwipe(event);return;}
+      const dx=event.clientX-drag.x,scroller=dragPane??host;
+      const turns=event.pointerType!=='mouse'&&Math.abs(dx)>Math.abs(event.clientY-drag.y)&&direction()!=='vertical'&&view.canTurnAtFit!();
+      if(!drag.mode&&turns)turning?.finish();
+      const reach=dragPane?dragPane.scrollWidth-dragPane.clientWidth:overhang();
+      if(!drag.mode)drag.mode=turns&&(dx<0?reach-scroller.scrollLeft:scroller.scrollLeft)<=1&&startSwipe(event,drag.x)?'swipe':'pan';
+      if(drag.mode==='swipe'){
+        if(gesture?.id!==event.pointerId||gesture.released)return;
+        if(!gesture.wide||gesture.base||Math.sign(event.clientX-gesture.x)!==-gesture.wide){trackSwipe(event);return;}
+        forgetGesture();dropPeek();moving(false);
+        drag={x:event.clientX,y:event.clientY,left:scroller.scrollLeft,top:scroller.scrollTop,mode:'pan'};return;
+      }
+      const wanted=drag.left-dx,past=wanted<0?wanted:Math.max(0,wanted-reach);
+      if(turns&&reach>1&&Math.abs(past)>=8){
+        scroller.scrollLeft=past<0?0:reach;
+        if(startSwipe(event,event.clientX+past,true)){drag.mode='swipe';trackSwipe(event);return;}
+      }
       if(dragPane){dragPane.scrollLeft=Math.max(0,drag.left+drag.x-event.clientX);dragPane.scrollTop=Math.max(0,drag.top+drag.y-event.clientY);}else scrollTo(drag.left+drag.x-event.clientX,drag.top+drag.y-event.clientY);scheduleViewport();}
   };
   const onUp=(event:PointerEvent)=>{if(gesture&&!gesture.released&&gesture.id===event.pointerId)releaseSwipe(event);dragPane=undefined;
@@ -709,5 +735,8 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   host.addEventListener('keydown',onKey,{signal});host.addEventListener('focusin',()=>options.onSurfaceInput?.({kind:'activity'}),{signal});
   host.addEventListener('scroll',onScroll,{passive:true,signal});
   signal.addEventListener('abort',()=>{void view.dispose();},{once:true});
-  try{await render(0,signal);throwIfAborted(signal);options.container.append(host);return view;}catch(error){await releaseQuietlyAsync('pdf view dispose',()=>view.dispose());throw error;}
+  try{await render(0,signal);throwIfAborted(signal);options.container.append(host);
+    // Nothing scrolls before it is in the page.
+    if(direction()==='rtl')host.scrollLeft=overhang();
+    return view;}catch(error){await releaseQuietlyAsync('pdf view dispose',()=>view.dispose());throw error;}
 }
