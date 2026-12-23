@@ -143,7 +143,7 @@ test('BrowseFrame traps vertical focus on Android TV rows viewport, useTVHome ea
     new URL('../src-next/kit/frames/BrowseFrame.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(browseFrameSource, /Platform\.OS === 'android'[\s\S]*<TVFocusGuideView testID=\{testID \? `\$\{testID\}-rows-viewport` : undefined\} trapFocusUp=\{!header\} trapFocusDown/);
+  assert.match(browseFrameSource, /Platform\.OS === 'android'[\s\S]*<TVFocusGuideView testID=\{testID \? `\$\{testID\}-rows-viewport` : undefined\} trapFocusUp=\{!header && !miniPlayerUp\} trapFocusDown/);
 
   const useTVHomeSource = fs.readFileSync(
     new URL('../src-next/pages/shared/home/useTVHome.ts', import.meta.url),

@@ -17,6 +17,7 @@ import * as tvPlayPause from '../src-next/platform/tv-play-pause.ts';
 import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
 import {loadWatchChrome} from './helpers/load-watch-chrome.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
+import * as tvProfileReturn from '../src-next/shell/tv-profile-return.ts';
 
 const descendants = (node: any): any[] =>
   Array.isArray(node) ? node.flatMap(descendants) : node?.props ? [node, ...descendants(node.props.children)] : [];
@@ -47,7 +48,7 @@ test('lite CardFrame sets collapsable=false so Fabric never flattens and re-pare
     '../selection/index': {SelectionHoldFeedback: 'SelectionHoldFeedback'},
     '../theme': {nativeType: () => ({}), useTheme: () => theme},
     '../useMotion': {useMotion: () => ({lite: true, transforms: true, reduce: false, timing: () => ({})})},
-    '../focus': {
+    '../focus': {usePageRail: () => undefined,
       useCovered: () => false,
       useLayerCovered: () => false,
       useFocusWaiting: () => false,
@@ -275,7 +276,7 @@ test('tvRouteLayerCovered keeps native-shell-routes uncovered on pushed routes a
     './model': {authorityKey: () => 'k', canOpenLibrary: () => true, mediumRailMetrics: {width: 80}, sameAuthority: () => true, shellLayout: () => ({left: 0, top: 0, width: 1920, height: 1080, scale: 1})},
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'},
     './UnreachableLine': {ShellUnreachableLine: 'ShellUnreachableLine'},
     './tv-backdrop': {createTVBackdropStore: () => ({subscribe: () => () => {}, hasLayer: () => false}), TVBackdropStageContext: React.createContext(null), TVRouteBackdropTransparentContext: React.createContext(false)},
@@ -351,7 +352,7 @@ test('TV TitleFrame omits passive Tabs, starts focus on Play, wires Down from ac
     '../states/SkeletonBlock': {SkeletonBlock: 'SkeletonBlock'},
     '../controls/control-model': {buttonGeometry: () => ({height: 44})},
     '../theme': {useTheme: () => createTheme({isTV: form === 'tv', width: form === 'tv' ? 1920 : 390}), textLines: (n: number) => ({numberOfLines: n})},
-    '../focus': {
+    '../focus': {usePageRail: () => undefined,
       FocusRegion: 'FocusRegion',
       FocusWithin: 'FocusWithin',
       StartFocusScope: ({id, children}: any) => {
@@ -562,7 +563,7 @@ test('TV TitleFrame reserves bottom scroll breathing room and reveals bottom Cas
     '../states/SkeletonBlock': {SkeletonBlock: 'SkeletonBlock'},
     '../controls/control-model': {buttonGeometry: () => ({height: 44})},
     '../theme': {useTheme: () => tvTheme, textLines: (n: number) => ({numberOfLines: n})},
-    '../focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold'},
+    '../focus': {usePageRail: () => undefined, FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold'},
     '../useMotion': {useMotion: () => ({reduce: false, lite: true, transforms: true, timing: () => ({duration: 180})})},
     './metrics': {FrameReveal: React.createContext(() => {}), useFrameMetrics: () => frameMetrics},
     './loading': {useFrameLoading: () => ({showSkeleton: false, arrivalStyle: {}})},
@@ -671,7 +672,7 @@ test('TV Home Back opens left rail before exiting on Android TV / Vega OS and pr
       './model': shellModel,
       './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
       './TVRail': {TVRail: 'TVRail'},
-      './TVProfileMenu': {TVProfileMenu: () => null},
+      './TVProfileMenu': {TVProfileMenu: () => null}, './tv-profile-return': tvProfileReturn,
       './NativePlaybackLayer': {NativePlaybackLayer: () => null},
       './UnreachableLine': {ShellUnreachableLine: () => null},
       './tv-backdrop': {createTVBackdropStore: () => ({subscribe: () => () => {}, hasLayer: () => false}), TVBackdropStageContext: React.createContext(null), TVRouteBackdropTransparentContext: React.createContext(false)},
@@ -803,7 +804,7 @@ test('TVShell never exits on fast double Back after returning to Home before com
       './model': shellModel,
       './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
       './TVRail': {TVRail: 'TVRail'},
-      './TVProfileMenu': {TVProfileMenu: () => null},
+      './TVProfileMenu': {TVProfileMenu: () => null}, './tv-profile-return': tvProfileReturn,
       './NativePlaybackLayer': {NativePlaybackLayer: () => null},
       './UnreachableLine': {ShellUnreachableLine: () => null},
       './tv-backdrop': {createTVBackdropStore: () => ({subscribe: () => () => {}, hasLayer: () => false}), TVBackdropStageContext: React.createContext(null), TVRouteBackdropTransparentContext: React.createContext(false)},
@@ -902,6 +903,7 @@ test('TVShell never exits on fast double Back after returning to Home before com
       await act(async () => {
         registry.configure({id: rowId, orientation: 'horizontal', entry: 'c0', order: ['c0'], edges: {left: ids.rail}, enabled: true});
       });
+      await act(async () => {await shellHost.flush();});
       await act(async () => {await shellHost.flush();});
       assert.equal(latestRailProps.expanded, true, `${os}: deferred Back opens rail once settle clears`);
       assert.equal(registry.capture()?.regionId, ids.rail, `${os}: focus lands in rail once settle clears`);
@@ -1023,7 +1025,7 @@ test('LiteFocusable forwards preferredFocus cleanly without emitting disallowed 
     './useFocusedMenu': {useFocusedMenu() {}},
     '../overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({visible: true, interactive: true, root: true})},
     '../overlays/OverlayHost': {useInTopLayer: () => true},
-    '../focus': {
+    '../focus': {usePageRail: () => undefined,
       useCovered: () => false,
       useLayerCovered: () => false,
       useFocusTarget: ({preferred, preferredBlocked}: {preferred?: boolean; preferredBlocked?: boolean}) => ({

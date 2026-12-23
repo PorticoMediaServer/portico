@@ -142,11 +142,17 @@ export function PlayerFilmstrip({frames}: {frames: readonly Readonly<{time: stri
     const large = index === middle, box = large ? film.large : film.small;
     return <View key={index} style={{...box, borderRadius: film.radius, overflow: 'hidden', backgroundColor: theme.colors.raisedSoft, opacity: large ? 1 : film.dim, borderWidth: theme.space.hairline * 1.5, borderColor: alpha(theme.colors.text, large ? tint.buffered : tint.track)}}>
       {frame.picture}
-      <View style={{position: 'absolute', bottom: large ? theme.space.sm : theme.space.controlGap, alignSelf: 'center', paddingHorizontal: theme.space.controlGap, paddingVertical: theme.space.hairline * 3, borderRadius: theme.baseRadii.control, backgroundColor: alpha(theme.colors.ink, tint.previewRing)}}>
-        <Text style={[large ? theme.type.playerPrompt : theme.type.playerTime, {color: theme.colors.text, fontFamily: theme.type.pageTitle.fontFamily, fontVariant: ['tabular-nums']}]}>{frame.time}</Text>
-      </View>
+      <View style={{position: 'absolute', bottom: large ? theme.space.sm : theme.space.controlGap, alignSelf: 'center'}}><PlayerFrameTime time={frame.time} large={large}/></View>
     </View>;
   })}</View>;
+}
+
+/** A scrub's time on its dark plate: over a preview picture, or alone where there is no picture to show. */
+export function PlayerFrameTime({time, large = true}: {time: string; large?: boolean}) {
+  const theme = useTheme();
+  return <View style={{paddingHorizontal: theme.space.controlGap, paddingVertical: theme.space.hairline * 3, borderRadius: theme.baseRadii.control, backgroundColor: alpha(theme.colors.ink, tint.previewRing)}}>
+    <Text style={[large ? theme.type.playerPrompt : theme.type.playerTime, {color: theme.colors.text, fontFamily: theme.type.pageTitle.fontFamily, fontVariant: ['tabular-nums']}]}>{time}</Text>
+  </View>;
 }
 
 /** The frame at the finger or the focused time while scrubbing: the picture there and its time under it. */

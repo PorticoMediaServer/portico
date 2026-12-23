@@ -124,7 +124,7 @@ test('BrowseFrame pins TVFocusHero outside the clipped ScrollView viewport with 
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})},
     '@portico/design': {frameSpec},
     '../../../../../packages/i18n/src': {defaultI18n},
-    '../focus': {FocusRegion: 'FocusRegion', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold', useOptionalFocusRegistry: () => registry},
+    '../focus': {FocusRegion: 'FocusRegion', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold', useOptionalFocusRegistry: () => registry, useRegionOpen: () => false, TV_MINI_PLAYER_REGION: 'tv.mini-player'},
     '../browse': {FiltersDock: 'FiltersDock', FiltersOver: 'FiltersOver', FiltersPane: 'FiltersPane', LibraryExpandedHeader: 'LibraryExpandedHeader',
       LibraryHeader: 'LibraryHeader', LibraryMediumHeader: 'LibraryMediumHeader', StickyBrowseHeader: 'StickyBrowseHeader', libraryFiltersTabletPane: {}},
     '../controls': {Button: 'Button', Tabs: 'Tabs'},

@@ -313,13 +313,14 @@ test('Episodes is contained by the held watch panel and an absent remembered opt
       if (panel === 'episodes') assert.equal(region.props.entryRegion, 'watch-episodes');
       else {
         assert.equal(find(tree, 'watch-option-sleep'), undefined); assert.ok(find(tree, 'watch-option-subtitles').props.ref);
-        assert.deepEqual(h.focused, ['watch-option-subtitles']);
+        // Asked again until the panel reports focus inside it, which these atoms never do.
+        assert.deepEqual([...new Set(h.focused)], ['watch-option-subtitles']);
       }
     } finally {h.unmount();}
   }
 });
 
-test('W-16: an options row keeps its label beside a long value, and Subtitle style reads its size and background', async () => {
+test('an options row keeps its label beside a long value, and Subtitle style reads its size and background', async () => {
   const h = watchHooks(), registry = createFocusRegistry();
     const {WatchPanelsPage} = await screenModule(new URL('../src-next/pages/shared/player/WatchPanelsPage.tsx', import.meta.url), stubsFrom('screens/watch', 'pages/shared/player', {'../../kit/states': {Quiet: ({children}: any) => children}, 
       react: h.react, 'react-native': nativeAtoms, '../../../../../packages/i18n/src': i18n, '../../../../../packages/player-core/src': playerCore,
@@ -464,7 +465,7 @@ test('failure bar edges follow real recovery actions and no invented alternate i
   } finally {f.close();}
 });
 
-test('WEBFIX-A1: while a phone or tablet drags, the card above the knob shows the picture there and its time; with no picture the time bubble stays', async () => {
+test('while a phone or tablet drags, the card above the knob shows the picture there and its time; with no picture the time bubble stays', async () => {
   const h = watchHooks();
   const {NativeScrubPreview} = await screenModule(new URL('../src-next/kit/player/TrickplayStrip.tsx', import.meta.url), {
     react: h.react, 'react-native': {...nativeAtoms, Image: 'Image', StyleSheet: {absoluteFill: {}, create: (value: unknown) => value}}, 'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'Gradient', Rect: 'Rect', Stop: 'Stop'},
@@ -478,19 +479,20 @@ test('WEBFIX-A1: while a phone or tablet drags, the card above the knob shows th
     const card = draw({set, artwork: (path: string) => ({uri: `https://server${path}`, cacheKey: path, headers: {Authorization: 'Bearer x'}})});
     assert.equal(card.props.testID, 'scrub-preview');
     assert.equal(flattenStyle(card.props.style).width, 178); assert.equal(flattenStyle(card.props.style).height, 100);
-    const image = descendants(card).find((node: any) => node.type === 'Image');
+    const imageOf = (tree: any) => {const picture = descendants(tree).find((node: any) => typeof node.type === 'function'); return descendants(picture.type(picture.props)).find((node: any) => node.type === 'Image');};
+    const image = imageOf(card);
     assert.equal(image.props.source.uri, 'https://server/v1/items/i/trickplay/s/tiles/0.jpg');
     assert.deepEqual(image.props.source.headers, {Authorization: 'Bearer x'}, 'the sheet is read with the authority\'s own headers');
     assert.ok(descendants(card).some((node: any) => node.type === 'Text' && node.props.children === 't125'), 'its time sits on the picture');
     const local = draw({set: {...set, tileUrls: ['file:///d/extras/trickplay-0']}, artwork: () => assert.fail('a downloaded sheet never goes through the server resolver')});
-    assert.equal(descendants(local).find((node: any) => node.type === 'Image').props.source.uri, 'file:///d/extras/trickplay-0');
+    assert.equal(imageOf(local).props.source.uri, 'file:///d/extras/trickplay-0');
     assert.equal(draw({set: null}), 'Bubble', 'no preview set: the plain time bubble');
     assert.equal(draw({set, artwork: undefined}), 'Bubble', 'no artwork resolver for a server sheet: the time bubble, never a broken picture');
     assert.equal(flattenStyle(card.props.style).left, 160); assert.equal(flattenStyle(card.props.style).marginLeft, -89, 'centred on the point it is given');
   } finally {h.unmount();}
 });
 
-test('#598 r2: the phone scrub card stays whole inside a 390-wide timeline at both ends', async () => {
+test('the phone scrub card stays whole inside a 390-wide timeline at both ends', async () => {
   const {scrubCardCentre} = await import('../src-next/screens/watch/trickplay-frame.ts');
   for (const fraction of [0, 0.01, 0.5, 0.99, 1]) {
     const centre = scrubCardCentre(fraction, 390);
@@ -502,7 +504,7 @@ test('#598 r2: the phone scrub card stays whole inside a 390-wide timeline at bo
   assert.equal(scrubCardCentre(0.3, 150), 75, 'a timeline narrower than the card centres it');
 });
 
-test('#598 r2: a phone drag gives the scrub card the session\'s preview set, clamped to the timeline; with no set it falls back to the time bubble', async () => {
+test('a phone drag gives the scrub card the session\'s preview set, clamped to the timeline; with no set it falls back to the time bubble', async () => {
   for (const offered of [true, false]) {
     const f = await timelineFixture();
     const handlers: Record<string, (event: any, success?: boolean) => void> = {};

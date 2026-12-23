@@ -67,7 +67,7 @@ export type ChoiceChip = Readonly<{id: string; label: string; selected?: boolean
 export function ChoiceChips({items}: Readonly<{items: readonly ChoiceChip[]}>) {
   const theme = useTheme();
   return <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.xs}}>
-    {items.map(item => <Chip key={item.id} testID={item.testID} icon={item.icon} selected={item.selected} onPress={item.onPress}>{item.label}</Chip>)}
+    {items.map(item => <Chip key={item.id} focusId={item.testID ?? item.id} testID={item.testID} icon={item.icon} selected={item.selected} onPress={item.onPress}>{item.label}</Chip>)}
   </View>;
 }
 
@@ -325,7 +325,10 @@ export type TitleDetailsProps = Readonly<{
  * (detail-tv-4) About is the words beside the facts and Cast & crew one full-width row under it, so Down from a row of
  * posters lands on a person on every TV. The frame spaces the blocks; the page passes words and people only. */
 export function TitleDetails({about, people, collection}: TitleDetailsProps) {
-  const theme = useTheme(), frame = useFrameMetrics(), stacked = frame.form === 'phone' || frame.form === 'medium';
+  const theme = useTheme(), frame = useFrameMetrics(), columns = frame.width - frame.gutter - frame.rightGutter - frame.sectionGap;
+  // Side by side only while About's share still holds its label column and a readable value: beside an open sidebar, or on an
+  // unfolded phone, the facts would wrap a word a line.
+  const stacked = frame.form === 'phone' || frame.form === 'medium' || columns / (1 + sizes.detailsCastShare) < sizes.detailsAboutMin;
   if (frame.form === 'tv') return <TVTitleDetails about={about} people={people} collection={collection}/>;
   const cast = people && (people.groups.some(group => group.length > 0) || people.lines?.length) ? <View style={{flex: stacked ? undefined : sizes.detailsCastShare, minWidth: 0}}>
     <PanelHeading title={people.title} trailing={people.seeAll && <SeeAllLink label={people.seeAll.label} onPress={people.seeAll.onPress}/>}/>

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {afterLayerChange, createFocusRegistry, deferStartFocus, requestStartFocus} from '../src-next/kit/focus/registry.ts';
-import {createTVLayerStack, tvLayerSpecs, tvRouteLayerKeys} from '../src-next/kit/focus/layer-stack.ts';
+import {createTVLayerStack, LAYER_FOCUS_CONFIRM_MS, tvLayerSpecs, tvRouteLayerKeys} from '../src-next/kit/focus/layer-stack.ts';
 import {holdTVPageModal, provideTVPage, tvPageModal} from '../src-next/kit/focus/tv-page-modal.ts';
 import {tvFocusKit} from './helpers/tv-focus-kit.mjs';
 import {tvRefusedPage} from './helpers/tv-refused-page.mjs';
 
-// TV-FOCUS-REVIEW §5 step 2: one stack owns which full-screen TV layer is on top, what it covers, and where
+// One stack owns which full-screen TV layer is on top, what it covers, and where
 // focus goes when a layer opens over another or closes. Pure behaviour first, then D-pad sequences through the
 // fake native focus engine with the real CoveredLayer, registry and Focusable.
 
@@ -209,7 +209,7 @@ test('the shell derives one layer per route occurrence above the page, then the 
   assert.equal(specs[3]!.claim!(), false, 'no listening screen provides its claim: nothing is asked');
 });
 
-test('TVF-A1: the listening screen says which control it opens on; the stack asks it when the layer goes on top, then as elements attach, then stops', async () => {
+test('the listening screen says which control it opens on; the stack asks it when the layer goes on top, then as elements attach, then stops', async () => {
   const {provideTVLayerClaim} = await import('../src-next/kit/focus/layer-stack.ts');
   const registry = createFocusRegistry(), time = clock(), log: string[] = [];
   const stack = createTVLayerStack(registry, time);
@@ -238,7 +238,7 @@ test('TVF-A1: the listening screen says which control it opens on; the stack ask
   assert.equal(tvLayerSpecs([], false, true, () => null, () => null)[1]!.claim!(), false, 'a released claim is gone');
 });
 
-test('TVF-A1 (#577 review): a listening screen still moving in declines; the stack asks again when its transport region turns enabled, and then it lands', async () => {
+test('a listening screen still moving in declines; the stack asks again when its transport region turns enabled, and then it lands', async () => {
   const {provideTVLayerClaim} = await import('../src-next/kit/focus/layer-stack.ts');
   const registry = createFocusRegistry(), time = clock(), log: string[] = [];
   const stack = createTVLayerStack(registry, time);
@@ -322,7 +322,7 @@ async function layered(platform: 'android' | 'tvos' = 'android') {
   return {...kit, Scene, stack, claims, landing, home, dispose: () => {offPage(); stack.dispose();}};
 }
 
-test('W-9 through the stack: a route opened from a card takes focus; nothing under it is reachable; Back returns to the card', async () => {
+test('a route opened from a card takes focus; nothing under it is reachable; Back returns to the card', async () => {
   const s = await layered(), {engine, e, Scene} = s;
   await engine.render(e(Scene, {}));
   await engine.focus('slot-2');
@@ -335,7 +335,7 @@ test('W-9 through the stack: a route opened from a card takes focus; nothing und
   assert.equal(engine.focused, 'slot-2', 'Back lands on the card the title was opened from');
 });
 
-test('W-12 through the stack: route over route returns to the exact element; the windowed grid return follows the title', async () => {
+test('route over route returns to the exact element; the windowed grid return follows the title', async () => {
   const s = await layered(), {engine, e, Scene} = s;
   await engine.render(e(Scene, {}));
   await engine.focus('slot-2');
@@ -410,7 +410,7 @@ test('a TV page Modal hold: the shell sees it held while it is, and a page that 
   } finally {off(); offPage();}
 });
 
-// Prior art (Plezy covered_route_focus_boundary case 3, lead's TV-FOCUS-PRIOR-ART note): a screen that mounts while
+// A screen that mounts while
 // covered has no focus of its own to be given back. When the cover goes it must get its entry focus (the control it
 // opens on, else its first), at once, on both platforms; never nothing, never a stale element from before it mounted.
 test('mounted while covered: a route opened under the refused-link page gets its entry focus when the page closes', async () => {
@@ -641,4 +641,57 @@ test('a focus from a page that is gone is never owed: the covered layer gets no 
   await Promise.resolve();
   stack.sync([page, {key: 'route:1', host: () => host(log, 'route-layer')}]);
   assert.equal(stack.opener('page'), undefined, 'the dead Home card is not the opener');
+});
+
+/** A clock that runs what is due, in order. */
+function timedClock() {
+  const timers = new Map<number, {at: number; run: () => void}>(); let next = 0, now = 0;
+  return {later: (run: () => void, wait = 0) => {timers.set(++next, {at: now + wait, run}); return next;}, cancel: (id: unknown) => {timers.delete(id as number);},
+    pass(milliseconds: number) {
+      const end = now + milliseconds;
+      for (;;) {
+        const due = [...timers].filter(([, timer]) => timer.at <= end).sort(([, a], [, b]) => a.at - b.at)[0];
+        if (!due) break;
+        timers.delete(due[0]); now = due[1].at; due[1].run();
+      }
+      now = end;
+    }, size: () => timers.size};
+}
+
+test('a return to the control the platform already focused is over soon, so Left reaches the rail and focus is not pulled back', () => {
+  const registry = createFocusRegistry(), time = timedClock(), log: string[] = [];
+  const stack = createTVLayerStack(registry, time);
+  const card = {regionId: 'grid', childId: 'album'}, rail = {regionId: 'rail', childId: 'music'};
+  registry.configure({id: 'rail', order: ['music']}); registry.attach(rail, host(log, 'rail', () => registry.didFocus(rail)));
+  registry.configure({id: 'grid', order: ['album']}); registry.attach(card, host(log, 'album'));
+  registry.didFocus(card);
+  const page = {key: 'page', host: () => host(log, 'page-layer')};
+  stack.sync([page]); stack.sync([page, {key: 'route:1'}]); log.length = 0;
+  stack.sync([page]);
+  assert.equal(stack.isSettling(), true);
+  time.pass(LAYER_FOCUS_CONFIRM_MS);
+  assert.equal(stack.isSettling(), false, 'no focus event ever comes for a control that already has focus: the return is over');
+  assert.equal(registry.capture()?.childId, 'album');
+  registry.didFocus(rail); log.length = 0;
+  time.pass(5000);
+  assert.deepEqual(log, [], 'the person moved on to the rail: the album is not asked for again');
+  assert.equal(time.size(), 0);
+});
+
+test('Back from a channel returns to the same row when the programme it was played from has ended', () => {
+  const registry = createFocusRegistry(), time = timedClock(), log: string[] = [];
+  const stack = createTVLayerStack(registry, time);
+  const cell = (row: number, start: number, end: number) => ({kind: 'programme' as const, row, start, end});
+  const grid = {id: 'guide', order: ['news', 'film'], timeGrid: {initialTime: 10, start: 0, end: 60}};
+  const old = {regionId: 'guide', childId: 'news'}, now = {regionId: 'guide', childId: 'film'};
+  registry.configure(grid);
+  registry.attach(old, host(log, 'news', () => registry.didFocus(old)), undefined, cell(1, 0, 30));
+  registry.didFocus(old);
+  const page = {key: 'page', host: () => host(log, 'page-layer')};
+  stack.sync([page]); stack.sync([page, {key: 'player'}]);
+  registry.attach(old, null); registry.configure({...grid, order: ['film']}); registry.attach(now, host(log, 'film', () => registry.didFocus(now)), undefined, cell(1, 30, 60));
+  log.length = 0; stack.sync([page]); time.pass(400);
+  assert.deepEqual([...new Set(log)], ['film'], 'the programme now on that channel, not the guide\'s first control');
+  assert.equal(registry.capture()?.childId, 'film');
+  assert.equal(stack.isSettling(), false);
 });

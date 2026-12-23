@@ -155,12 +155,15 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
     }, () => undefined), 150);
   };
   if (!present || !paint.visible) return null;
-  // R1: a TV side sheet's rows grow on focus and draw the ring and its glow outside them (detail-tv 5c); the scroll box
+  // A TV side sheet's rows grow on focus and draw the ring and its glow outside them; the scroll box
   // gives a focused row that room (`tvFocusRoom`), as far as the sheet's own inset allows, and takes it back.
   const focusRoom = theme.isTV && side ? tvFocusRoom(sideWidth - tvPadding.left - tvPadding.right, menuSpec.row.minHeight.tv, 'button') : undefined;
   const tvRing = focusRoom ? focusRoom.side : 0;
   // The first row keeps its place: the ring's gap it always had under the header stays; the rest is taken back.
   const room = {left: Math.min(tvRing, tvPadding.left), right: Math.min(tvRing, tvPadding.right), top: focusRoom?.top ?? 0}, ringGap = focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv;
+  // The room at the top lies under the header, so a list scrolled away from its start would draw its lines over the title.
+  // The header covers them then; at the start it stays clear, for the first row's ring.
+  const headerCovers = tvRing > 0 && edges.edges.top;
   // A TV side sheet's list that runs past the sheet fades into it at that edge, as the player panel's does (tv-focus 36).
   const body = <View style={[styles.body, !tvRing ? styles.bodyClip : undefined, contentInset && !side && !page ? styles.bodyInset : undefined, contentStyle]}>{scrollable ? <ScrollView ref={scrollRef} onLayout={event => {revealFocusedInput(); if (tvRing) {scrollViewport.current = event.nativeEvent.layout.height; edges.scroll.onLayout?.(event);}}} onScroll={event => {scrollOffset.current = event.nativeEvent.contentOffset.y; if (tvRing) edges.scroll.onScroll?.(event);}} scrollEventThrottle={16} onContentSizeChange={(width, height) => {setBodyHeight(Math.max(0, height - contentPadding)); if (tvRing) {edges.scroll.onContentSizeChange?.(width, height); revealFocused(true, focusedNode.current);}}} scrollEnabled={page || side || settled === heights.length - 1 || effectiveIndex === heights.length - 1} keyboardShouldPersistTaps="handled" style={tvRing ? {marginLeft: -room.left, marginRight: -room.right, marginTop: ringGap - room.top} : undefined} contentContainerStyle={{paddingBottom: page ? 0 : contentPadding, ...(tvRing ? {paddingLeft: room.left, paddingRight: room.right, paddingTop: room.top} : {})}}>{tvRing ? <FocusWithin onChange={revealFocused}><View ref={scrollContent} collapsable={false}>{children}</View></FocusWithin> : children}</ScrollView> : <View style={fitContent ? undefined : [styles.body, {paddingBottom: page || side || contentClearsBottom ? 0 : contentPadding}]} onLayout={event => setBodyHeight(event.nativeEvent.layout.height)}>{children}</View>}
     {tvRing > 0 && edges.edges.top && <ListEdgeFade edge="top" length={spacing.xl} opacity={1} color={theme.colors.raised}/>}
@@ -176,7 +179,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
         {backgroundColor: theme.colors.raised}, page ? undefined : side ? tvStyle : sheetStyle, style]}>
         {theme.isTV && <PanelBackground/>}
         <FocusBoundary modal={!page} testID={region} layer={layer} style={styles.root}>
-          <GestureDetector gesture={pan}><Animated.View style={page ? {display: 'none'} : undefined} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
+          <GestureDetector gesture={pan}><Animated.View style={page ? {display: 'none'} : headerCovers ? {zIndex: 1, backgroundColor: theme.colors.raised} : undefined} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
             <View style={side ? {display: 'none'} : undefined} accessible={!side} accessibilityRole="adjustable" accessibilityLabel={accessibilityLabel ?? (typeof title === 'string' ? title : undefined)} accessibilityValue={{min: 1, max: heights.length, now: index + 1, text: defaultI18n.t('next.overlays.native.sheetPosition', {position: index + 1, count: heights.length})}}
               accessibilityActions={[{name: 'increment', label: defaultI18n.t('next.overlays.native.expandSheet')}, {name: 'decrement', label: defaultI18n.t('next.overlays.native.collapseSheet')}, ...(dismissOnGesture ? [{name: 'dismiss' as const, label: defaultI18n.t('action.close')}] : [])]}
               onAccessibilityAction={event => {if (event.nativeEvent.actionName === 'dismiss') {if (dismissOnGesture) dismiss('gesture');} else choose(index + (event.nativeEvent.actionName === 'increment' ? 1 : -1));}}>
@@ -189,7 +192,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
             style={[side ? {paddingTop: 20} : styles.footer,
               side ? undefined : {backgroundColor: theme.colors.raised, paddingTop: footerPadding?.top ?? 14, paddingBottom: footerPadding ? keyboardTop !== undefined ? footerPadding.keyboardBottom : Math.max(insets.bottom, footerPadding.bottom) : (keyboardTop !== undefined ? 0 : insets.bottom) + 16,
                 borderTopWidth: showFooterSeparator ? 1 : 0, borderTopColor: alpha(theme.colors.text, 0.08)}, footerStyle]}>
-              {/* R9: a touch sheet's foot buttons take equal halves or the full width, never hugging the left. */}
+              {/* A touch sheet's foot buttons take equal halves or the full width, never hugging the left. */}
               {side || theme.isTV ? footer ?? close : <OverlayFootRow layout="halves">{footer}</OverlayFootRow>}</Animated.View>}
         </FocusBoundary>
       </Animated.View>

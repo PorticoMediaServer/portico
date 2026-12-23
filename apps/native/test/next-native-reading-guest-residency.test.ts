@@ -31,7 +31,9 @@ function find(value: unknown, type: unknown): Node | undefined {
  * not a device or a signed-publication enrollment test. */
 test('twenty original sessions can evict and restore real guest components without reopening', async () => {
   const {ReadingGuestView, createReadingGuestBridge} = await screenModule(new URL('../src-next/kit/reading/ReadingGuestView.tsx', import.meta.url), {
-    react: {...React, default: React}, 'react-native-webview': {default: 'WebView'},
+    './reader-back': await import('../src-next/kit/reading/reader-back.ts'),
+    // These tests call the view as a function, outside a render, so its Back effect does not run here.
+    react: {...React, default: React, useRef: (current: unknown) => ({current}), useEffect: () => {}}, 'react-native-webview': {default: 'WebView'},
     '../../../../../packages/client-core/src': {createReadingHost}, '../../../../../packages/client-core/src/route-identity': {routeBase64},
     '../../platform/server-connections': {nativeRouteCrypto: {random: () => new Uint8Array(24).fill(7)}},
     '../../platform/reading-highlights-save': {readingHighlightsSavePort: () => async () => 'cancelled'},

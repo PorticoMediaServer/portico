@@ -25,9 +25,12 @@ export async function readerFixtureModule(name, previous) {
   const hook = await load(`pages/shared/reading/useReader${isGuest ? 'Guest' : 'Session'}.ts`, {
     ...bindings, '../../../kit/reading/ReadingGuestView': lookup('./ReadingGuestView'),
   });
+  const copy = isGuest ? undefined : await load('pages/touch/reading/useDownloadedCopy.ts', bindings);
   const page = await load(`pages/touch/reading/Reader${isGuest ? 'Guest' : ''}Page.tsx`, {
     ...bindings, '../../../kit/frames/ReaderFrame': frame, '../../../kit/reading/ReadingGuestView': lookup('./ReadingGuestView'),
     '../../../kit/overlays': {ToastHost: 'ToastHost'},
+    '../../../../../../packages/client-core/src/presentation/errors': await import('../../../../packages/client-core/src/presentation/errors.ts'),
+    './useDownloadedCopy': copy,
     './ReaderGuestPage': {ReaderGuestPage: lookup('./NativeReadingGuestHost')?.NativeReadingGuestHost},
     '../../shared/reading/useReaderGuest': hook, '../../shared/reading/useReaderSession': hook,
   });

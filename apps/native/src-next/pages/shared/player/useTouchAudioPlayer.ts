@@ -12,7 +12,8 @@ import {registerBack} from '../../../kit/navigation/back';
 import {useTheme} from '../../../kit/theme';
 import {GestureCommitScope} from '../../../kit/controls/gesture-commit';
 import {useListeningScrubberPublication, useListeningPageActive, useListeningPaintPermit} from '../../../kit/dock/ListeningCoverBridge';
-import {commandAllowed, dockCommand, playbackPosition, seekBounds, seekTo} from '../../../kit/dock/model';
+import {commandAllowed, dockCommand, seekBounds, seekTo} from '../../../kit/dock/model';
+import {useLivePosition} from '../../../kit/dock/live-position';
 import type {DockCommand, DockOccupant} from '../../../kit/dock/types';
 import {nowPlayingQueueEntry, nowPlayingQueueWindow, nowPlayingSource} from './useNowPlayingQueue';
 import {listeningSongFavorite} from '../../../kit/player/ListeningSongActions';
@@ -26,7 +27,7 @@ export function sleepLabel(choice: NativeSleepChoice): string {
   return choice === 'item' ? t('player.opt.sleepEndOfTitle') : choice === 'chapter' ? t('player.opt.sleepEndOfChapter') : choice === 'book' ? t('player.opt.sleepEndOfBook')
     : choice === null ? t('player.opt.off') : t('player.opt.minutes', {count: choice});
 }
-export function useTouchAudioPlayer({occupant, queue, width, height, onAction, queuePolicy, policyLifetime, queueEdit, song, reportError = () => {}, lyrics, audiobook, sleepAtMs = null, sleepEnd}: NowPlayingScreenProps) {
+export function useTouchAudioPlayer({occupant, progressSource, queue, width, height, onAction, queuePolicy, policyLifetime, queueEdit, song, reportError = () => {}, lyrics, audiobook, sleepAtMs = null, sleepEnd}: NowPlayingScreenProps) {
   const theme = useTheme(), {presentation: p, playback} = occupant, book = occupant.mode === 'audiobook';
   const playOnButton = useRef<View>(null);
   const paintPermit = useListeningPaintPermit(playback.fence), paintActive = useListeningPageActive(playback.fence);
@@ -52,7 +53,13 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
   const focus = useId();
   const paneOwner = useMemo(() => Object.freeze({}), []);
   const wide = theme.form !== 'phone', canShowSide = wide && width >= height;
-  const [sheet, setSheet] = useState<'queue' | 'lyrics' | 'chapters' | null>(() => !canShowSide ? null : book ? 'chapters' : queue ? 'queue' : lyrics ? 'lyrics' : null);
+  // The wide layout's pane is part of the page and starts open; the narrow layout's sheet covers the page and opens
+  // only when asked for. They are separate, so turning or folding the device never puts a sheet over the player.
+  type Pane = 'queue' | 'lyrics' | 'chapters' | null;
+  const [sidePane, setSidePane] = useState<Pane>(() => book ? 'chapters' : queue ? 'queue' : lyrics ? 'lyrics' : null);
+  const [modalPane, setModalPane] = useState<Pane>(null);
+  const sheet = canShowSide ? sidePane : modalPane, setSheet = canShowSide ? setSidePane : setModalPane;
+  useEffect(() => {if (canShowSide) setModalPane(null);}, [canShowSide]);
   const [panel, setPanel] = useState<'signal' | 'eq' | 'speed' | 'sleep' | 'more' | null>(null);
   const moreRef = useRef<View | null>(null);
   const {reader: bookReader, snapshot: bookSnapshot} = useAudiobookRead(book && paintActive ? audiobook?.read : undefined, playback.fence, reportError, audiobook?.subscribe);
@@ -62,8 +69,8 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
   useEffect(() => {chapterRead.current = undefined; setChapterBusy(false); setBrowsingChapters(false);}, [bookReader]);
   useEffect(() => {
     setPanel(null);
-    setSheet(open => book ? open && open !== 'chapters' ? wide ? 'chapters' : null : open
-      : open === 'chapters' ? wide ? queue ? 'queue' : lyrics ? 'lyrics' : null : null : open);
+    setSidePane(open => book ? open && 'chapters' : open === 'chapters' ? queue ? 'queue' : lyrics ? 'lyrics' : null : open);
+    setModalPane(open => book === (open === 'chapters') ? open : null);
     // Only a change of listening mode replaces a pane, not every queue update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book]);
@@ -82,7 +89,7 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
     return () => {releaseBack(); release();};
   }, [panel, closePanel, theme.isTV]);
   const equalizer = useSyncExternalStore(nativeEqualizer.subscribe, nativeEqualizer.getSnapshot);
-  const side = canShowSide && sheet !== null, position = playbackPosition(occupant);
+  const side = canShowSide && sheet !== null, {position, now: positionNow} = useLivePosition(occupant, progressSource);
   const bookFacts = bookSnapshot.phase === 'current' ? bookSnapshot : undefined;
   const chapterData = bookFacts?.chapters.data;
   // The whole book's chapters when known (every part, numbered through the book); the
@@ -114,6 +121,7 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
     if (!bookReader?.current() || paintPermit && !paintPermit.current()) return;
     const command = seekTo(occupant, seconds); if (command) onAction(command);
   };
+  const skipBook = (seconds: number) => seekBook(positionNow() + seconds);
   const sleepMinutes = sleepAtMs === null ? null : Math.max(0, Math.ceil((sleepAtMs - Date.now()) / 60_000));
   // A book's timer: off, minutes, or the end of this chapter or the book.
   const sleepSelected = (choice: NativeSleepChoice) => typeof choice === 'string' ? sleepEnd === choice : !sleepEnd && sleepMinutes === choice;
@@ -165,7 +173,7 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
     // A retained callback cannot borrow the successor's activated seek scope.
     const ticket = scopeTicket.value, run = ++dragRun.value;
     bindSeek(true, ticket, run);
-    commitSeek((position + direction * step - bounds.start) / span, true, ticket, run);
+    commitSeek((positionNow() + direction * step - bounds.start) / span, true, ticket, run);
   };
   const scrub = Gesture.Pan().enabled(inputActive).minDistance(0)
     .onBegin(event => {
@@ -197,6 +205,6 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
   return {p, playback, book, playOnButton, paintPermit, paintActive, drawnQueue, playingFrom, policyReady, shuffled, repeat,
     queueEditPort, changePolicy, focus, paneOwner, wide, sheet, setSheet, panel, setPanel, moreRef, bookReader, bookSnapshot,
     reportBookError, setBrowsingChapters, chapterBusy, signalRef, closePanel, equalizer, side, position, bookFacts, chapterData,
-    wholeBook, byChapter, chapter, chapterTotal, bounds, span, inputActive, seekBook, sleepMinutes, sleepSelected, skipBack,
+    wholeBook, byChapter, chapter, chapterTotal, bounds, span, inputActive, seekBook, skipBook, sleepMinutes, sleepSelected, skipBack,
     skipForward, fraction, act, fenceKey, scrub, hostedScrubber, adjustSeek, favoritePaint, facts, album, bookRemaining};
 }

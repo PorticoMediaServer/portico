@@ -10,6 +10,7 @@ import {useTVKeyEvent} from '../../../platform/tv-keys';
 import {admitTVPlayPause, tvPlayPauseTogglesPlayback} from '../../../platform/tv-play-pause';
 import {useTVPlayPauseOwner} from '../../../platform/tv-play-pause-owner';
 import {useFocusRegistry} from '../../../kit/focus';
+import {settleWatchFocus} from '../../../kit/player/watch-focus';
 import {useTheme} from '../../../kit/theme';
 import {useMotion} from '../../../kit/useMotion';
 import {useScreenReader} from '../../../kit/useScreenReader';
@@ -338,27 +339,23 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     if (visible && state.returnTarget && state.returnTarget !== returnedPanelTarget.current) {
       const target = state.returnTarget;
       const beforeEpoch = registry.focusEpoch?.();
-      if (registry.focus(target)) returnedPanelTarget.current = target;
-      else toggle.current?.requestTVFocus?.();
+      const giveBack = () => {
+        if (registry.focus(target)) returnedPanelTarget.current = target;
+        else toggle.current?.requestTVFocus?.();
+      };
+      giveBack();
       // On Android TV, TVFocusGuideView flips FOCUS_BLOCK_DESCENDANTS -> FOCUS_AFTER_DESCENDANTS
-      // in this same commit, so confirm on the next frame that focus landed on an interactive
-      // watch control (never parked on watch-picture after closing Quality/Subtitles/Audio).
-      if (typeof requestAnimationFrame === 'function') {
-        let cancelled = false;
-        const frame = requestAnimationFrame(() => {
-          if (cancelled || !current()) return;
-          const snap = controls.getSnapshot();
-          if (!snap.visible || snap.panel || snap.panelReturning) return;
-          const nowFocused = registry.capture();
-          const epochAdvanced = beforeEpoch !== undefined && registry.focusEpoch?.() !== beforeEpoch;
-          if (!nowFocused || nowFocused.regionId === 'watch-surface' || (!epochAdvanced && nowFocused.regionId !== target.regionId)) {
-            if (registry.focus(target)) returnedPanelTarget.current = target;
-            else toggle.current?.requestTVFocus?.();
-          }
-        });
-        return () => {cancelled = true; if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);};
-      }
-      return;
+      // in this same commit, so confirm that focus landed on an interactive watch control
+      // (never parked on watch-picture after closing Quality/Subtitles/Audio) and ask until it has.
+      const landed = () => {
+        const nowFocused = registry.capture();
+        const epochAdvanced = beforeEpoch !== undefined && registry.focusEpoch?.() !== beforeEpoch;
+        return !!nowFocused && nowFocused.regionId !== 'watch-surface' && (epochAdvanced || nowFocused.regionId === target.regionId);
+      };
+      return settleWatchFocus({landed, ask: () => {if (!landed()) giveBack();}, live: () => {
+        const snap = controls.getSnapshot();
+        return current() && snap.visible && !snap.panel && !snap.panelReturning;
+      }});
     }
     // F-PLAYER-60: a direction key on a prompt with the controls hidden raises them on Play/Pause.
     if (visible && promptRevealToToggle.current) {promptRevealToToggle.current = false; toggle.current?.requestTVFocus?.(); return;}
@@ -367,11 +364,21 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     if (visible && !raised && active && ['watch-controls', 'watch-transport', 'watch-seek-region', 'watch-group', 'watch-live-actions', 'watch-live-edge', 'watch-skip', 'watch-failed'].includes(active.regionId)) return;
     if (!visible && props.failureAction) return;
     if (!visible && promptLive.current.entry) {registry.focus({regionId: 'watch-skip', childId: promptLive.current.entry}); return;}
-    const node = visible ? toggle.current : picture.current;
-    if (visible && !raised) {node?.requestTVFocus?.(); return;}
-    // Wait for the new target to become focusable before Android chooses the nearest control.
-    const frame = requestAnimationFrame(() => node?.requestTVFocus?.());
-    return () => {if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);};
+    if (visible && !raised) {toggle.current?.requestTVFocus?.(); return;}
+    // Wait for the new target to become focusable before Android chooses the nearest control. The controls that had focus
+    // go as the picture is only now allowed to take it, so an ask that was refused is made again: with nothing focused no
+    // key would reach the player, and the controls could never be raised.
+    return settleWatchFocus({
+      ask: () => (visible ? toggle.current : picture.current)?.requestTVFocus?.(),
+      landed: () => {
+        const at = registry.capture()?.regionId;
+        return !!at && (visible ? at !== 'watch-surface' : at === 'watch-surface' || at === 'watch-skip');
+      },
+      live: () => {
+        const snap = controls.getSnapshot();
+        return current() && snap.visible === visible && !snap.panel && !snap.panelReturning;
+      },
+    });
   }, [visible, fence, theme.isTV, current, state.panel, state.panelReturning, state.returnTarget, liveOverlayOpen, miniPaintPresent, groupSheetOpen, registry, controls, props.failureAction]); // The native focus engine owns movement inside the region.
   // If Android TV focus ever lands on watch-surface while TV chrome is visible (e.g. after a scrub seek commit
   // or transient seek capability flicker), immediately reclaim focus onto the transport control.

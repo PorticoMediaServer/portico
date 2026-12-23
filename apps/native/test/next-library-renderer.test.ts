@@ -30,7 +30,7 @@ test('the Library descriptor requires the actual authorized ID and never supplie
     '../pages/touch/library/LibraryPage': {}, '../pages/tv/library/LibraryPage': {}, '../kit/browse/LibraryCard': {}, '../kit/music/MusicMixesRow': {},
     '../screens/library/first-scan': {observeFirstScan: () => () => {}},
     react: {default: React}, 'react-native': {Platform: platform}, '../screens/library/types': {}, '../screens/library/model': {NativeLibraryDestination}, '../screens/library/directory': {NativeLibraryDirectory},
-    './model': {sameAuthority},
+    './model': {sameAuthority}, '../screens/native-screen-services': {nativeScreenServices: () => ({})}, '../screens/saved/view-model': {NativeSavedViewDestination: class {}},
     '../screens/read/platform': readPlatform,
     '../pages/touch/reading/BooksPage': {BooksPage: 'BooksPage'},
     '../../../../packages/client-core/src/presentation/library-tabs': libraryTabs,

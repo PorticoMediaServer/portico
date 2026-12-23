@@ -2,7 +2,8 @@ import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyn
 import type {View} from 'react-native';
 import {sameFence} from '../../../../../../packages/player-core/src';
 import {provideTVLayerClaim, requestNativeFocus} from '../../../kit/focus';
-import {commandAllowed, dockCommand, playbackPosition, seekBounds} from '../../../kit/dock/model';
+import {commandAllowed, dockCommand, seekBounds} from '../../../kit/dock/model';
+import {useLivePosition} from '../../../kit/dock/live-position';
 import {shellLayout} from '../../../shell/model';
 import {nativeEqualizer} from '../../../platform/playback/equalizer';
 import {registerOverlayKeys} from '../../../platform/overlay-keys';
@@ -16,7 +17,7 @@ import {registerBack} from '../../../kit/navigation/back';
 
 export type TVAudioPlayerProps = NowPlayingScreenProps & {equalizerCopy: NativeEqualizerCopy};
 
-export function useTVAudioPlayer({occupant, queue, width, height, onAction, onAddToPlaylist, queuePolicy, song, signal,
+export function useTVAudioPlayer({occupant, progressSource, queue, width, height, onAction, onAddToPlaylist, queuePolicy, song, signal,
   reportError = () => {}, testID = 'now-playing', lyrics}: TVAudioPlayerProps) {
   const id = useId(), canvas = shellLayout(width, height, true);
   const page = useTVPageMotion();
@@ -42,7 +43,7 @@ export function useTVAudioPlayer({occupant, queue, width, height, onAction, onAd
     return () => {releaseBack(); release();};
   }, [panel, close]);
   const {presentation: p, playback} = occupant;
-  const position = playbackPosition(occupant), bounds = seekBounds(occupant), span = bounds ? bounds.end - bounds.start : p.durationSeconds;
+  const {position} = useLivePosition(occupant, progressSource), bounds = seekBounds(occupant), span = bounds ? bounds.end - bounds.start : p.durationSeconds;
   const artist = p.identity.subtitle.filter(part => !!part.text);
   const album = (p.album ?? []).filter(part => !!part.text);
   // Right names a queue containing a real readable native focus stop.

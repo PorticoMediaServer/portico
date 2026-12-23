@@ -5,7 +5,7 @@ import Animated, {type AnimatedRef} from 'react-native-reanimated';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {frameSpec} from '@portico/design';
 import type {FactPart} from '../../../../../packages/client-core/src/presentation/kit-model';
-import {FocusRegion, StartFocusScope, TVLoadingFocusHold, useOptionalFocusRegistry, type FocusRegionProps} from '../focus';
+import {FocusRegion, StartFocusScope, TVLoadingFocusHold, TV_MINI_PLAYER_REGION, useOptionalFocusRegistry, useRegionOpen, type FocusRegionProps} from '../focus';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {FiltersDock, FiltersOver, FiltersPane, LibraryExpandedHeader, LibraryHeader, LibraryMediumHeader, StickyBrowseHeader, libraryFiltersTabletPane} from '../browse';
 import {Button, Tabs, type TabsProps} from '../controls';
@@ -141,6 +141,7 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
   const isLibrary = !!(header?.library || header?.switcher);
   const pinned = !!header && (isLibrary || !!toolbar || !!grid);
   // TV Home and TV Library Discover pin a fixed-height Focus-Stage Hero above a cleanly clipped active-row viewport.
+  const miniPlayerUp = useRegionOpen(form === 'tv' ? TV_MINI_PLAYER_REGION : undefined);
   const pinnedStage = form === 'tv' && !!pinnedHero && !grid && !failure && !loading;
   // The hero's words start a header gap under the status bar and, on a phone and an upright tablet, the wordmark bar over it.
   const wordsTop = insets.top + (form === 'phone' || form === 'medium' ? frameSpec.header.wordmarkBar : 0) + frame.headerGap;
@@ -176,10 +177,10 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
     ? <TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/> : null;
   // On Android TV pinned-stage pages, trap vertical focus searches inside the rows viewport so
   // Down from any Home/Discover shelf can never escape sideways into the full-height TVRail guide.
-  // Keep Up untrapped when a BrowseHeader (e.g. Library Discover tabs) sits above the rows viewport.
+  // Keep Up untrapped when a BrowseHeader (e.g. Library Discover tabs) or the mini player sits above the rows viewport.
   const rowsViewport = pinnedStage
     ? Platform.OS === 'android'
-      ? <TVFocusGuideView testID={testID ? `${testID}-rows-viewport` : undefined} trapFocusUp={!header} trapFocusDown onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</TVFocusGuideView>
+      ? <TVFocusGuideView testID={testID ? `${testID}-rows-viewport` : undefined} trapFocusUp={!header && !miniPlayerUp} trapFocusDown onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</TVFocusGuideView>
       : <View testID={testID ? `${testID}-rows-viewport` : undefined} onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</View>
     : tabsUpGuide ? <View style={{flex: 1}}>{body}{tabsUpGuide}</View> : body;
   const page = <View style={{flex: 1}}>
@@ -194,7 +195,7 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
     {form === 'tv' && loading && !!header?.back && <TVLoadingFocusHold id={`browse.loading.${testID ?? 'page'}`}/>}
     {/* Docked filters take their width from the page, so the page is told (as a sidebar's width is): otherwise the grid sized
         its cards for the whole room and drew fewer columns, leaving a gap before the letters (iPad, 21 Nov). */}
-    <View style={{flex: 1, flexDirection: 'row'}}>{pageInsetElement(docked ? pageInset + frameSpec.browse.filtersWidth.expanded : pageInset, page)}{docked && <FiltersDock testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>
+    <View style={{flex: 1, flexDirection: 'row'}}>{pageInsetElement(docked ? pageInset + frameSpec.browse.filtersWidth.expanded : pageInset, page)}{docked && <FiltersDock onDismiss={filters.onClose} testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>
     {filters && <FiltersSurface filters={filters} testID={testID && `${testID}-filters`}/>}
   </View>;
 }

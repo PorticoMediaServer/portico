@@ -150,7 +150,7 @@ test('TouchShell hides MediumRail on profiles/servers, hides it during expanded 
     const runtime = {getSnapshot: () => snapshot, subscribe: () => () => {}, home: {getSnapshot: () => ({})}, stacks,
       renderWatch: () => null, renderRoutes: () => null, renderSelection: () => null};
     const registry = {subscribe: () => () => {}, getSnapshot: () => ({}), capture: () => undefined, hasRetainedFocus: () => false};
-    const {NativeShell} = await screenModule(new URL('../src-next/shell/NativeShell.tsx', import.meta.url), {...stackSlotFixture,
+    const {NativeShell} = await screenModule(new URL('../src-next/shell/NativeShell.tsx', import.meta.url), {...stackSlotFixture, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
       react: {...react, default: react}, 'react-native': {View: 'View', useWindowDimensions: () => ({width: 1180, height: 820})},
       'react-native-reanimated': {default: {View: 'AnimatedView'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: unknown) => ({value}), withTiming: (value: unknown) => value},
       'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0})},

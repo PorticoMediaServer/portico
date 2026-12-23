@@ -29,8 +29,9 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
   const {p, playback, book, playOnButton, paintPermit, paintActive, drawnQueue, playingFrom, policyReady, shuffled, repeat,
     queueEditPort, changePolicy, focus, paneOwner, wide, sheet, setSheet, panel, setPanel, moreRef, bookReader, bookSnapshot,
     reportBookError, setBrowsingChapters, chapterBusy, signalRef, closePanel, equalizer, side, position, bookFacts, chapterData,
-    wholeBook, byChapter, chapter, chapterTotal, bounds, span, inputActive, seekBook, sleepMinutes, sleepSelected, skipBack,
+    wholeBook, byChapter, chapter, chapterTotal, bounds, span, inputActive, seekBook, skipBook, sleepMinutes, sleepSelected, skipBack,
     skipForward, fraction, act, fenceKey, scrub, hostedScrubber, adjustSeek, favoritePaint, facts, album, bookRemaining} = useTouchAudioPlayer(props);
+  const leaveRowActions = React.useRef<(() => boolean) | undefined>(undefined);
   const knownLyrics = React.isValidElement<NowPlayingLyricsProps>(lyrics) && lyrics.type === NowPlayingLyrics ? lyrics : undefined;
   const lyricPaint = knownLyrics ? <ListeningLyricsPaint owner={paneOwner} scope={fenceKey} testID={knownLyrics.props.testID}/> : lyrics;
   const queuePaint = queue ? <ListeningQueuePaint owner={paneOwner} scope={fenceKey} testID={`${testID}-queue`}/> : null;
@@ -111,10 +112,10 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
     transport={[
       book ? {icon: 'i-prev', label: t(byChapter ? 'next.dock.previousChapter' : 'player.previous'), testID: `${testID}-previous-chapter`, disabled: !p.capabilities.previous, onPress: () => act('previous')}
         : {icon: 'i-shuffle', label: t('next.dock.shuffle'), testID: `${testID}-shuffle`, disabled: !policyReady || !!drawnQueue?.radio, active: shuffled, onPress: () => changePolicy({action: 'shuffle', shuffled: !shuffled})},
-      book ? {icon: 'i-rew', label: t('player.skipBackSeconds', {seconds: skipBack}), testID: `${testID}-skip-back`, skip: skipBack, disabled: !p.capabilities.seek || !bookReader, onPress: () => seekBook(position - skipBack)}
+      book ? {icon: 'i-rew', label: t('player.skipBackSeconds', {seconds: skipBack}), testID: `${testID}-skip-back`, skip: skipBack, disabled: !p.capabilities.seek || !bookReader, onPress: () => skipBook(-skipBack)}
         : {icon: 'i-prev', label: t('player.previous'), testID: `${testID}-previous`, disabled: !p.capabilities.previous, onPress: () => act('previous')},
       {icon: playback.playing ? 'i-pause' : 'i-play', label: t(playback.playing ? 'action.pause' : 'action.play'), testID: `${testID}-toggle`, disabled: playback.playing ? !p.capabilities.pause : !p.capabilities.play, onPress: () => act(playback.playing ? 'pause' : 'play')},
-      book ? {icon: 'i-ffw', label: t('player.skipForwardSeconds', {seconds: skipForward}), testID: `${testID}-skip-forward`, skip: skipForward, disabled: !p.capabilities.seek || !bookReader, onPress: () => seekBook(position + skipForward)}
+      book ? {icon: 'i-ffw', label: t('player.skipForwardSeconds', {seconds: skipForward}), testID: `${testID}-skip-forward`, skip: skipForward, disabled: !p.capabilities.seek || !bookReader, onPress: () => skipBook(skipForward)}
         : {icon: 'i-next', label: t('player.next'), testID: `${testID}-next`, disabled: !p.capabilities.next, onPress: () => act('next')},
       book ? {icon: 'i-next', label: t(byChapter ? 'next.dock.nextChapter' : 'player.next'), testID: `${testID}-next-chapter`, disabled: !p.capabilities.next, onPress: () => act('next')}
         : {icon: 'i-repeat', label: t(repeat === 'off' ? 'next.dock.repeatOff' : repeat === 'all' ? 'next.dock.repeatAll' : 'next.dock.repeatOne'), testID: `${testID}-repeat`, disabled: !policyReady, active: repeat !== 'off', repeatOne: repeat === 'one',
@@ -134,7 +135,7 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
       active: sheet === 'chapters', onPress: () => setSheet(open => open === 'chapters' ? null : 'chapters')} : undefined}
   />;
   return <>
-    {paintActive && showingQueue && queue && <NowPlayingQueue paintOwner={paneOwner} paintScope={fenceKey} testID={`${testID}-queue`} view={queue} onPlay={onQueuePlay} artwork={artwork} queueEdit={queueEditPort}/>}
+    {paintActive && showingQueue && queue && <NowPlayingQueue rowActionsInPlace={!side} leaveRowActions={leaveRowActions} paintOwner={paneOwner} paintScope={fenceKey} testID={`${testID}-queue`} view={queue} onPlay={onQueuePlay} artwork={artwork} queueEdit={queueEditPort}/>}
     {paintActive && showingLyrics && knownLyrics && React.cloneElement(knownLyrics, {paintOwner: paneOwner, paintScope: fenceKey})}
     <TVMusicFocus id={focus} visible={!panel} entry="toggle" onClose={onClose}><RetainedOverlay permit={panel ? undefined : paintPermit} allowedTypes={retainedListeningParts} omitTypes={omittedPlayerParts}><ListeningSurface fence={playback.fence} testID={testID} blocked={!!panel || !side && !!sheet}>
       {!backgroundHosted && <ListeningPageBackground fence={playback.fence} height={height} ambient={p.ambient}/>}
@@ -142,7 +143,10 @@ export function AudioPlayerPage(props: NowPlayingScreenProps) {
       {column}
     </ListeningSurface></RetainedOverlay></TVMusicFocus>
     {signal && <SignalSheet path={signal.path} open={paintActive && panel === 'signal'} onClose={closePanel} returnFocusRef={signalRef}/>}
-    <BottomSheet open={paintActive && !side && !!sheet} onOpenChange={open => {if (!open) setSheet(null);}}
+    <BottomSheet open={paintActive && !side && !!sheet} onOpenChange={(open, reason) => {
+      // Back leaves a row's actions for the queue they belong to before it closes the sheet.
+      if (!open && !((reason === 'back' || reason === 'escape') && leaveRowActions.current?.())) setSheet(null);
+    }}
       title={t(sheet === 'chapters' ? 'player.opt.chapters' : sheet === 'lyrics' ? 'player.lyrics' : 'player.queue')} scrollable={false}
       testID={`${testID}-sheet`} detents={[Math.round(height * .5), Math.round(height * .94)]}>
       {sheet === 'chapters' ? chapterPane : sheet === 'lyrics' ? lyricPaint : queuePaint}

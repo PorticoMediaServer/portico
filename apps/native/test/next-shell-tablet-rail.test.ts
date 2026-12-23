@@ -32,7 +32,7 @@ async function shell(width: number, height: number, top: unknown, railHeld?: boo
     '../kit/overlays/SurfacePaintHost': {SurfacePaintHost: 'SurfacePaintHost'}, '../kit/shell': {AccountMenu: 'AccountMenu'}, '../kit/artwork': {StandardBackdrop: 'AccountMenu'},
     '../kit/theme': {useTheme: () => ({isTV: false, colors: {ink: '#071018'}, layers: {navigation: 3, sticky: 4, player: 8}})},
     '../kit/useMotion': {useMotion: () => ({transforms: false})}, '../platform/menu-key': {}, '../platform/tv-menu': {useTVMenuCapture() {}},
-    '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, useFocusRegistry: () => registry}, './tv-focus': {tvFocusIds: () => ({rail: 'rail'}), sameDestination: (a: unknown, b: unknown) => a === b},
+    '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, useFocusRegistry: () => registry}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'), './tv-focus': {tvFocusIds: () => ({rail: 'rail'}), sameDestination: (a: unknown, b: unknown) => a === b},
     './HomeScreen': {HomeScreen: 'HomeScreen'},
     '../screens/home/home-start': {homeStartModel: () => ({}), resolveTVHomeStart: () => undefined, canYieldTVHomeMenu: () => false},
     './model': model, './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
@@ -66,7 +66,7 @@ test('N2-3: the reader stays full screen on a tablet, and a phone has no rail', 
   assert.equal(phone.provider.props.value, 0);
 });
 
-// tablet-play6: while a page's side panel is open the expanded sidebar folds to the rail (no toggle; every rail draws the
+// While a page's side panel is open the expanded sidebar folds to the rail (no toggle; every rail draws the
 // Portico mark itself, so the shell passes nothing for it),
 // and the page starts where that rail ends; it opens again when the panel closes. A medium window's rail is unchanged.
 test('an expanded tablet\'s sidebar folds to the rail while a page holds it, and the page moves to the rail\'s edge', async () => {

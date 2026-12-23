@@ -15,7 +15,7 @@ import {nativeShellBackTransition} from '../src-next/shell/playback.ts';
 import {authorityKey, sameAuthority} from '../src-next/shell/model.ts';
 import * as watchSlotLayout from '../src-next/shell/watch-slot-layout.ts';
 import {NativeWatchOutlet, type NativeExpandedVideoSlot, type NativeWatchReader} from '../src-next/shell/watch-outlet.ts';
-import {resolvePlayerPresentation, playerControlsRevealDeadline} from '../src-next/platform/layout/player-presentation.ts';
+import {resolvePlayerPresentation, playerSurround, playerControlsRevealDeadline} from '../src-next/platform/layout/player-presentation.ts';
 import {NativeWatchControls} from '../src-next/screens/watch/controls.ts';
 import {nativeWatchTVPresentation} from '../src-next/screens/watch/tv-presentation.ts';
 import {showsOwnEnd} from '../src-next/screens/watch/post-play-gate.ts';
@@ -196,7 +196,7 @@ test('actual WatchHost panel/control geometry reaches the persistent layer throu
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}, react: {...React, default: React}, 'react-native': {View: 'View', useWindowDimensions: () => wide, Dimensions: {get: () => wide},
       StatusBar: {pushStackEntry: () => ({}), popStackEntry() {}}},
     '../../../../../packages/player-core/src': {sameFence}, '../../shell/model': {sameAuthority},
-    '../../platform/layout/player-presentation': {resolvePlayerPresentation, playerControlsRevealDeadline, playerPostureCrossFadeMs: 250},
+    '../../platform/layout/player-presentation': {resolvePlayerPresentation, playerSurround, playerControlsRevealDeadline, playerPostureCrossFadeMs: 250},
     '../../platform/platformPosture': {usePlatformPosture: () => posture},
     '../../pages/shared/player/WatchChromePage': {WatchChromePage: 'Chrome'}, '../../shell/watch-picture': {NativeWatchPicture: 'Picture'},
     '../../kit/player/HandheldMiniGuide': {NativeHandheldMiniGuide: 'HandheldMiniGuide'},
@@ -205,6 +205,7 @@ test('actual WatchHost panel/control geometry reaches the persistent layer throu
     './post-play-gate': {showsOwnEnd},
     'react-native-reanimated': {default: {View: 'AnimatedView'}, useSharedValue: (value: any) => React.useRef({value}).current, useAnimatedStyle: (run: any) => run(),
       withTiming: (value: any) => value, cancelAnimation: () => {}},
+    '../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}},
     '../../kit/useMotion': {useMotion: () => ({reduce: false, timing: () => ({duration: 0})})},
     '../settings-live/group-port': {groupPort, subscribeGroupPort}, '../../kit/focus': {useOptionalFocusRegistry: () => undefined},
     '../../kit/useScreenReader': {useScreenReader: () => false},

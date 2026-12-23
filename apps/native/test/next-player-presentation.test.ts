@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {letterboxPlayerPicture, playerControlsRevealDeadline, resolvePlayerPresentation, type PlayerFold, type PlayerPresentationInput} from '../src-next/platform/layout/player-presentation.ts';
+import {letterboxPlayerPicture, playerControlsRevealDeadline, playerSurround, resolvePlayerPresentation, type PlayerFold, type PlayerPresentationInput} from '../src-next/platform/layout/player-presentation.ts';
 import {createPlatformPostureStore, type PlatformPostureSnapshot} from '../src-next/platform/platformPostureStore.ts';
 
 // Geometry assertions do not establish device continuity or frame fidelity.
@@ -9,7 +9,7 @@ const input = (width: number, height: number, folds: readonly PlayerFold[] = [])
 });
 const vertical: PlayerFold = {bounds: {left: 445, right: 445, top: 0, bottom: 626}, orientation: 'vertical', state: 'flat'};
 
-test('Q7 flat-wide Duo uses the whole window across the faint crease and letterboxes16:9', () => {
+test('flat-wide Duo uses the whole window across the faint crease and letterboxes 16:9', () => {
   const p = resolvePlayerPresentation(input(890, 626, [vertical]))!;
   assert.equal(p.mode, 'full-window');
   assert.deepEqual(p.surface, {x: 0, y: 0, width: 890, height: 626});
@@ -19,7 +19,7 @@ test('Q7 flat-wide Duo uses the whole window across the faint crease and letterb
   assert.equal(p.hingeBand, undefined);
 });
 
-test('Q7 flat-tall and closed return the full-width watch picture without splitting on a crease', () => {
+test('flat-tall and closed return the full-width watch picture without splitting on a crease', () => {
   const fold: PlayerFold = {...vertical, bounds: {left: 420, right: 420, top: 0, bottom: 880}};
   for (const next of [input(840, 880, [fold]), input(466, 678)]) {
     const p = resolvePlayerPresentation(next)!;
@@ -80,7 +80,7 @@ test('foldable5 splits the wide tabletop into the controls column and the episod
   assert.deepEqual(short.controls, {x: 0, y: 444, width: 626, height: 416});
 });
 
-test('full-window panels take the exact right page or tablet-play380pt beside the picture', () => {
+test('full-window panels take the exact right page or 380 pt beside the picture', () => {
   const duo = resolvePlayerPresentation({...input(890, 626, [vertical]), panelOpen: true})!;
   assert.deepEqual(duo.panel, {x: 445, y: 0, width: 445, height: 626});
   assert.equal(duo.surface!.width, 445);
@@ -180,4 +180,24 @@ test('a renewed posture observation cannot restore the previous attachment split
     callbacks[1]!(report(1));
     assert.equal(current().mode, 'book');
   } finally {second();}
+});
+
+test('the panes beside the picture leave no part of the window for the page underneath to show through', () => {
+  const covers = (window: {width: number; height: number}, surface: {x: number; y: number; width: number; height: number}) => {
+    const boxes = [surface, ...playerSurround(window, surface)];
+    assert.equal(boxes.reduce((sum, box) => sum + box.width * box.height, 0), window.width * window.height, 'the picture and its surround fill the window without overlapping');
+    return boxes.length - 1;
+  };
+  // A half-open book: the picture is on the left page's upper part, so the rest of that page, the crease and the far page are around it.
+  const book = {...input(890, 626, [{...vertical, state: 'half-opened'}])}, p = resolvePlayerPresentation(book)!;
+  assert.equal(p.mode, 'book');
+  assert.ok(covers(book.window, p.surface!) >= 2);
+  // A flat crease with a panel on the far page: the picture keeps the near one.
+  const panel = {...input(890, 626, [vertical]), panelOpen: true}, paged = resolvePlayerPresentation(panel)!;
+  assert.equal(paged.panelPaged, true);
+  assert.deepEqual(playerSurround(panel.window, paged.surface!), [{x: 445, y: 0, width: 445, height: 626}]);
+  // Half open the other way: the picture is the upper half, everything under it is surround.
+  const table = input(626, 890, [{bounds: {left: 0, right: 626, top: 445, bottom: 445}, orientation: 'horizontal', state: 'half-opened'}]), top = resolvePlayerPresentation(table)!;
+  assert.equal(covers(table.window, top.surface!), 1);
+  assert.deepEqual(playerSurround({width: 890, height: 626}, {x: 0, y: 0, width: 890, height: 626}), [], 'a picture over the whole window has none');
 });

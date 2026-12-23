@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {HomeDocument, HomeEntry, HomeRow} from '../../../packages/client-core/src/home';
-import {createFocusRegistry, type FocusAddress} from '../src-next/kit/focus/registry';
+import {TV_MINI_PLAYER_REGION, createFocusRegistry, type FocusAddress} from '../src-next/kit/focus/registry';
 import {createInitialRegionEntry} from '../src-next/kit/focus/initial-entry';
 import {createTVPageBack} from '../src-next/screens/destinations/tv-page-back';
 import {canYieldTVHomeMenu, homeMixesFocusRow, homeSpotlightFocusActions, homeStartModel, resolveTVHomeStart, type HomeMenuState} from '../src-next/screens/home/home-start';
@@ -144,10 +144,10 @@ test('initial Home entry uses the same deferred resolver and requests its actual
   assert.equal(request(), 'finished'); assert.equal(f.requests(), 1, 'later data/render cannot reclaim the starting row');
 });
 
-test('a hero without buttons makes Up on the first row a stop instead of leaving to the rail (E-tv-08)', () => {
+test('a hero without buttons makes Up on the first row reach the mini player, and a stop without one', () => {
   const withHero = tvHomeRegionMap(authority, ['a', 'b']), noHero = tvHomeRegionMap(authority, ['a', 'b'], {spotlightFocusable: false});
   assert.equal(withHero.rows.get('a')!.edges.up, ids.spotlight);
-  assert.equal(noHero.rows.get('a')!.edges.up, undefined);
+  assert.equal(noHero.rows.get('a')!.edges.up, TV_MINI_PLAYER_REGION);
   assert.deepEqual(noHero.rows.get('a')!.stops, {up: true});
   assert.equal(noHero.rows.get('a')!.neighbors.previous, ids.spotlight, 'the focus-restore chain is unchanged');
   assert.equal(noHero.rows.get('b')!.edges.up, ids.row('a'));

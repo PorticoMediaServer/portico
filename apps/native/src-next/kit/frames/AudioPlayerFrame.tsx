@@ -1,5 +1,5 @@
 import React, {useState, type ReactNode} from 'react';
-import {ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextProps} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {frameSpec} from '@portico/design';
 import {defaultI18n} from '../../../../../packages/i18n/src';
@@ -74,7 +74,7 @@ export type AudioPlayerFrameProps = Readonly<{
   startFocus?: string;
 }>;
 
-type AudioFocus = Pick<FocusRegionProps, 'id' | 'entry' | 'order' | 'edges' | 'orientation' | 'enabled'>;
+type AudioFocus = Pick<FocusRegionProps, 'id' | 'entry' | 'order' | 'edges' | 'stops' | 'orientation' | 'enabled'>;
 
 const spec = frameSpec.audio, wideSpec = spec.wide, icons = spec.icons, tvSpec = spec.tv;
 
@@ -126,6 +126,8 @@ function Art({artwork, cover, icon, title, size, loading}: {artwork?: ArtworkSou
   const theme = useTheme();
   return <View style={{width: size, height: size, borderRadius: theme.radii.artwork, ...shadow}}>{loading ? <SkeletonBlock width={size} height={size} radius={theme.radii.artwork} shine/> : cover ?? <ArtBox kind="square" source={artwork} icon={icon} width={size} alt={title}/>}</View>;
 }
+/** Words held to a number of lines, so a long name never pushes the controls under it off the page. */
+function Clamped({lines, ...text}: TextProps & {lines: number}) {return <Text numberOfLines={lines} {...text}/>;}
 const shadow = {shadowColor: '#000', shadowOpacity: .6, shadowRadius: 30, shadowOffset: {width: 0, height: 24}, elevation: 12} as const;
 
 function Times({times, loading, ends}: {times: AudioTimes; loading: boolean; ends?: ReactNode}) {
@@ -147,7 +149,7 @@ function ChapterLine({chapter, loading, wide}: {chapter: NonNullable<AudioPlayer
   const theme = useTheme(), hasChapter = !loading && Boolean(chapter.label || chapter.of);
   return <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, minHeight: theme.type.rowLabel.lineHeight}}>
     {!wide && hasChapter && <Icon name="i-list" size={frameSpec.player.pillIcon} color={theme.colors.textSecondary}/>}
-    <Text numberOfLines={1} style={[theme.type.rowLabel, {flex: 1, color: wide ? theme.colors.text : theme.colors.textSecondary, fontFamily: wide ? theme.type.groupLabel.fontFamily : theme.type.rowLabel.fontFamily}]}>{loading ? '' : chapter.label}</Text>
+    <Clamped lines={1} style={[theme.type.rowLabel, {flex: 1, color: wide ? theme.colors.text : theme.colors.textSecondary, fontFamily: wide ? theme.type.groupLabel.fontFamily : theme.type.rowLabel.fontFamily}]}>{loading ? '' : chapter.label}</Clamped>
     <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>{loading ? '' : chapter.of}</Text>
   </View>;
 }
@@ -230,24 +232,26 @@ function WideAudio({close, more, context, source, device, notice, artwork, cover
     {device && (!upright || book) && <Button ref={device.anchorRef} testID={device.testID} variant="glass" size="small" icon={device.icon} disabled={device.disabled || loading} onPress={device.onPress}>{device.label}</Button>}
     {more && <Glyph item={more} loading={loading} disc/>}
   </View>;
-  // The column is as wide as the cover, which is the spec's size or the largest that leaves the column's fixed rows their room.
-  const rows = spec.titleSlot[form] + wideSpec.scrubberGap[form] + spec.scrubber[form] + wideSpec.transportGap[form] + icons.primary[form] + (tabsInPanel && !book ? 0 : wideSpec.belowGap[form] + theme.targets.touch);
+  // The cover is the spec's size or the largest that leaves the column's fixed rows their room, and the column is as wide.
+  const rows = (signal !== undefined && !loading ? wideSpec.signal : 0) + spec.titleSlot[form] + wideSpec.scrubberGap[form] + spec.scrubber[form] + wideSpec.transportGap[form] + icons.primary[form] + (tabsInPanel && !book ? 0 : wideSpec.belowGap[form] + theme.targets.touch);
   const room = window.height - insets.top - insets.bottom - spec.topBar[form] - wideSpec.titleGap[form] - rows - theme.space.lg;
-  const artRoom = Math.max(wideSpec.bookArt[form], room);
-  const column = Math.max(0, Math.min(frame.width - panelWidth - 3 * edge, book ? wideSpec.bookColumn[form] : Math.min(spec.artwork[form], artRoom)));
-  // R2: the title is the form scale's `audioTitle`, a song's and an audiobook's alike.
+  // A short window makes the cover smaller, never the controls: the column stays at least as wide as its transport.
+  const available = Math.max(0, frame.width - panelWidth - 3 * edge), transportWidth = icons.primary[form] + 4 * (icons.control[form] + wideSpec.transportSpacing[form]);
+  const art = Math.min(available, spec.artwork[form], Math.max(wideSpec.artMin, room));
+  const column = Math.min(available, book ? wideSpec.bookColumn[form] : Math.max(art, transportWidth));
+  // The title is the form scale's `audioTitle`, a song's and an audiobook's alike.
   const titleSize = theme.type.audioTitle.fontSize;
   const words = (size: 'title' | 'pageTitle') => <View style={{flex: 1, minWidth: 0, gap: theme.space.xs}}>{loading ? <><SkeletonBlock width="64%" height={titleSize}/><SkeletonBlock width="40%" height={theme.type.intro.fontSize}/></> : <>
     <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: theme.space.sm, rowGap: theme.space.xs}}>
-      <Text accessibilityRole="header" style={[theme.type[size], theme.type.audioTitle, {color: theme.colors.text, includeFontPadding: false}]}>{title}</Text>
+      <Clamped accessibilityRole="header" lines={book ? wideSpec.bookTitleLines : wideSpec.titleLines} style={[theme.type[size], theme.type.audioTitle, {flexShrink: 1, color: theme.colors.text, includeFontPadding: false}]}>{title}</Clamped>
       {badge !== undefined && <View style={{paddingHorizontal: theme.space.xs, paddingVertical: theme.space.hairline * 2, borderRadius: theme.baseRadii.control, backgroundColor: alpha(theme.colors.text, frameSpec.player.tint.pill)}}><Text style={[theme.type.rowHelp, {color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily}]}>{badge}</Text></View>}
     </View>
-    {/* The album after the artist (desktop-listen "now"); "Read by" the narrator after the author. */}
-    <Text style={[theme.type.intro, {color: theme.colors.textSecondary}]}>{byline.join('   ')}</Text>
+    {/* The album after the artist; "Read by" the narrator after the author. */}
+    <Clamped lines={book ? wideSpec.titleLines : wideSpec.bylineLines} style={[theme.type.intro, {color: theme.colors.textSecondary}]}>{byline.join('   ')}</Clamped>
   </>}</View>;
   const marks = !book && !loading && (favourite || titleMore) && <View style={{flexDirection: 'row', alignSelf: 'flex-end'}}>{favourite && <Glyph item={favourite} loading={loading} size={icons.inlineIcon[form]}/>}{titleMore && <Glyph item={titleMore} loading={loading} size={icons.inlineIcon[form]}/>}</View>;
   const head = book ? <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: wideSpec.bookArtGap}}><Art artwork={artwork} cover={cover} icon={icon} title={title} size={wideSpec.bookArt[form]} loading={loading}/>{words('pageTitle')}</View>
-    : <><Art artwork={artwork} cover={cover} icon={icon} title={title} size={column} loading={loading}/><View style={{marginTop: wideSpec.titleGap[form], flexDirection: 'row', alignItems: 'flex-end', gap: theme.space.sm}}>{words('pageTitle')}{marks}</View></>;
+    : <><View style={{alignItems: 'center'}}><Art artwork={artwork} cover={cover} icon={icon} title={title} size={art} loading={loading}/></View><View style={{marginTop: wideSpec.titleGap[form], flexDirection: 'row', alignItems: 'flex-end', gap: theme.space.sm}}>{words('pageTitle')}{marks}</View></>;
   const actions = (tabsInPanel ? [] : [lyrics, upright ? device : undefined, queue]).filter((item): item is AudioControl => item !== undefined);
   const pills = !book && actions.length > 0 && <View style={{flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: theme.space.controlGap}}>
     {actions.map(item => <Button key={item.focusId ?? item.label} ref={item.anchorRef} focusId={item.focusId} testID={item.testID} variant="glass" size="small" icon={item.icon} disabled={item.disabled || loading} onPress={item.onPress}

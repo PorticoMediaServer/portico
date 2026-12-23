@@ -7,13 +7,17 @@ import {Platform} from 'react-native';
  * media session, which already toggles, so JS must never toggle there as well. */
 export function tvPlayPauseTogglesPlayback(): boolean {return Platform.OS === 'ios' && Platform.isTV === true;}
 
+/** Music and audiobooks. Android TV's listening service owns a media session that answers the key itself. Vega's system
+ * commands reach a video only, so there, as on Apple TV, a listening key that the app ignores does nothing at all. */
+export function tvPlayPauseTogglesListening(): boolean {return Platform.OS !== 'android' && Platform.isTV === true;}
+
 /**
- * One owner for the remote's Play/Pause (TV-FOCUS-REVIEW step 6). Every screen that gives the key a meaning
+ * One owner for the remote's Play/Pause. Every screen that gives the key a meaning
  * registers a scope and when it applies; on a press only the topmost applicable registration acts:
  *
- *   overlay  a PIN pad over anything (Play/Pause deletes a digit there, F-PROFILE-30)
- *   surface  the full video player (raise controls, then the transport key, F-PLAYER-1)
- *   shell    listening playback from any screen (tv-player 8)
+ *   overlay  a PIN pad over anything (Play/Pause deletes a digit there)
+ *   surface  the full video player (raise controls, then the transport key)
+ *   shell    listening playback from any screen
  *
  * Newest first inside a scope. It replaces the claim set the PIN pads held and the checks each listener made.
  */

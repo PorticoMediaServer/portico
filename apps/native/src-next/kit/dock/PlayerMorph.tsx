@@ -201,6 +201,8 @@ export type PlayerMorphProps = {
   controller: PlayerMorphController;
   fence?: PlaybackFence;
   docked: boolean;
+  /** Picture in Picture shows the picture outside the app. */
+  away?: boolean;
   fullFrame: DockRect;
   dockFrame: DockRect;
   /** The SAME child/native surface stays under this parent across every layout state. */
@@ -213,7 +215,7 @@ export type PlayerSurfaceContext = Readonly<{active: boolean; bounds: DockRect; 
 const sameRect = (a: DockRect, b: DockRect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** Only transforms/opacity move. Native SurfaceView bounds change once on settlement. */
-export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, children, onPresentationChange, testID}: PlayerMorphProps) {
+export function PlayerMorph({controller, fence, docked, away = false, fullFrame, dockFrame, children, onPresentationChange, testID}: PlayerMorphProps) {
   const theme = useTheme(), motion = useMotion();
   const {progress, dragging, velocity} = controller;
   const [frame, setFrame] = useState(docked && validRect(dockFrame) ? dockFrame : fullFrame);
@@ -331,9 +333,11 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
       transform: transform ? [{translateX: rect.x - base.value.x + (rect.width - base.value.width) / 2}, {translateY: rect.y - base.value.y + (rect.height - base.value.height) / 2}, {scale}] : [],
     };
   });
+  // Picture in Picture has taken the picture out of the app and the dock with it: the tile it left would be a black box that
+  // answers nothing. It is only made invisible, so the player keeps its view and the picture has a place to return to.
   // Android SurfaceView punches a native composition hole even beneath an alpha-zero
   // ancestor. Hide the idle host from native layout while retaining the SAME child.
-  return <View testID={testID} pointerEvents="none" accessibilityElementsHidden={!fence} importantForAccessibility={fence ? 'auto' : 'no-hide-descendants'} style={[dockStyles.fill, {zIndex: theme.layers.player + 1, display: fence ? 'flex' : 'none'}]}>
+  return <View testID={testID} pointerEvents="none" accessibilityElementsHidden={!fence} importantForAccessibility={fence ? 'auto' : 'no-hide-descendants'} style={[dockStyles.fill, {zIndex: theme.layers.player + 1, display: fence ? 'flex' : 'none', opacity: away && docked ? 0 : 1}]}>
     <Animated.View style={[{position: 'absolute', left: frame.x, top: frame.y, width: frame.width, height: frame.height, overflow: 'hidden', borderRadius: docked && !moving ? 7 : 0, backgroundColor: theme.colors.shadow}, surfaceStyle]}>
       {typeof children === 'function' ? children({active: fence !== undefined, bounds: {x: 0, y: 0, width: frame.width, height: frame.height}, docked, moving,
         subtitlesVisible: fence !== undefined && !docked && !moving, surfaceActive: fence !== undefined}) : children}

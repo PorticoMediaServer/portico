@@ -137,7 +137,8 @@ function Stack({id, presentations, modal, tabActive, active, port, slots, tier, 
       const content = tier === 'reduced' ? <FadeIn run={index === presentations.length - 1} appear={index > 0} ms={swiped.current ? 0 : NATIVE_PUSH_FADE_MS}>{page}</FadeIn> : page;
       const paintMode = top ? parentPaint : {visible: parentPaint.visible, interactive: false, root: parentPaint.root};
       return <ScreenStackItem key={key} screenId={key} headerConfig={{hidden: true}} stackPresentation="push" stackAnimation={animation}
-        gestureEnabled={index > 0} onDismissed={index > 0 ? event => dismissed(presentation.occurrence, event.nativeEvent.dismissCount) : undefined}
+        // A page turn in a book is a swipe from the same edge, so there it never also leaves the book.
+        gestureEnabled={index > 0 && presentation.route.kind !== 'read'} onDismissed={index > 0 ? event => dismissed(presentation.occurrence, event.nativeEvent.dismissCount) : undefined}
         style={StyleSheet.absoluteFill} contentStyle={{flex: 1, backgroundColor: modal && index === 0 ? 'transparent' : background}}>
         {/* Each stack screen is a layer: it covers the screen under it and draws the backdrop once. Settings' modal
             root is the exception: the shell decides whether it is a sheet over the live page or a page of its own. */}

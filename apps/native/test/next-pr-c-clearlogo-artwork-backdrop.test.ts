@@ -435,7 +435,7 @@ test('TV TitleFrame tightens clearlogo maxHeight to 160px, keeps actionsId stabl
     '../states/SkeletonBlock': {SkeletonBlock: 'SkeletonBlock'},
     '../controls/control-model': {buttonGeometry: () => ({height: 44})},
     '../theme': {useTheme: () => theme, textLines},
-    '../focus': {FocusRegion: 'FocusRegion', FocusWithin: ({children}: any) => children, StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold'},
+    '../focus': {usePageRail: () => undefined, FocusRegion: 'FocusRegion', FocusWithin: ({children}: any) => children, StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold'},
     '../useMotion': {useMotion: () => ({reduce: false, lite: true, transforms: true, timing: () => ({duration: 180})})},
     './metrics': {FrameReveal: React.createContext(() => {}), useFrameMetrics: () => ({form: 'tv', width: 1920, gutter: 200, rightGutter: 96, headerGap: 28, titleTop: 64, headingGap: 16, sectionGap: 44, bottomClear: 56, cardRadius: 14})},
     './loading': {useFrameLoading: () => ({showSkeleton: false, arrivalStyle: {}})},

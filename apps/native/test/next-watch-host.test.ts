@@ -9,7 +9,7 @@ import {playbackFence, sameFence} from '../../../packages/player-core/src/index.
 import {sameAuthority} from '../src-next/shell/model.ts';
 import {NativeWatchOutlet} from '../src-next/shell/watch-outlet.ts';
 import {NativeWatchControls} from '../src-next/screens/watch/controls.ts';
-import {resolvePlayerPresentation, playerControlsRevealDeadline} from '../src-next/platform/layout/player-presentation.ts';
+import {resolvePlayerPresentation, playerSurround, playerControlsRevealDeadline} from '../src-next/platform/layout/player-presentation.ts';
 import {nativeWatchTVPresentation} from '../src-next/screens/watch/tv-presentation.ts';
 import {showsOwnEnd} from '../src-next/screens/watch/post-play-gate.ts';
 const authority = {serverId: 's', accountId: 'a', profileId: 'p', epoch: 'e', viewerFence: 'v'};
@@ -22,11 +22,12 @@ const {WatchHostPage} = await screenModule(new URL('../src-next/pages/shared/pla
   '../settings-live/group-port': {groupPort: () => undefined, subscribeGroupPort: () => () => {}},
   './post-play-gate': {showsOwnEnd},
   '../../kit/focus': {useOptionalFocusRegistry: () => undefined},
+  '../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}},
   '../../kit/useScreenReader': {useScreenReader: () => false},
   'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: safeTop, bottom: 0, left: 0, right: 0})},
   react: {...React, default: React}, 'react-native': {StatusBar: {pushStackEntry: () => ({}), popStackEntry() {}}, View: 'View', useWindowDimensions: () => window, Dimensions: {get: () => window}},
   '../../../../../packages/player-core/src': {sameFence}, '../../shell/model': {sameAuthority},
-  '../../platform/layout/player-presentation': {resolvePlayerPresentation, playerControlsRevealDeadline, playerPostureCrossFadeMs: 250},
+  '../../platform/layout/player-presentation': {resolvePlayerPresentation, playerSurround, playerControlsRevealDeadline, playerPostureCrossFadeMs: 250},
   '../../platform/platformPosture': {usePlatformPosture: () => posture},
   '../../pages/shared/player/WatchChromePage': {WatchChromePage: 'Chrome'}, '../../shell/watch-picture': {NativeWatchPicture: 'Picture'},
   '../../kit/player/HandheldMiniGuide': {NativeHandheldMiniGuide: 'HandheldMiniGuide'},
@@ -222,12 +223,12 @@ for (const scenario of [
     assert.equal(child(d.tree(), 'watch-failed-pane'), undefined);
   } finally {await d.dispose();}
 });
-test('the native player draws the waiting line over its picture: Getting ready while the server converts, the connection line on a stall (definition 07, rule 3)', async () => {
+test('the native player draws the waiting line over its picture: Getting ready while the server converts, the connection line on a stall', async () => {
   for (const isTV of [false, true]) {
     const d = await fixture(isTV);
     try {
       await act(() => {});
-      const waitingProps = () => child(d.tree(), 'watch-waiting-pane').props.children.props;
+      const waitingProps = () => [child(d.tree(), 'watch-waiting-pane').props.children].flat().at(-1).props;
       const waiting = () => {const {bottomInset, ...facts} = waitingProps(); return facts;};
       assert.deepEqual(waiting(), {waiting: false, preparing: false}, 'playing normally: nothing');
       await act(() => d.source({playback: {intent: 'playing', phase: 'starting', session: {converting: true}}}));

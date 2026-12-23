@@ -3,6 +3,7 @@ import {activeLyricLine, lyricSeekPosition, type LyricsService, type LyricsSnaps
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {repeat} from '../../../../../../packages/client-core/src/timer';
 import {committedPaintScope, useCommittedPaintPublication} from '../../../kit/overlays/CommittedPaint';
+import type {DockProgressSource} from '../../../kit/dock/types';
 import type {ListeningLyricsPaintData} from '../../../kit/player/ListeningPanePaint';
 
 const t = defaultI18n.t;
@@ -18,7 +19,9 @@ const noSubscription = () => () => {};
 export type NowPlayingLyricsProps = Readonly<{
   read: (target: LyricsTarget) => Readonly<{enabled: boolean; service: LyricsService}> | undefined;
   target: LyricsTarget;
+  /** Where playback stood when this was drawn; `progressSource` is the live clock the highlighted line follows. */
   positionSeconds: number;
+  progressSource?: DockProgressSource;
   playing: boolean;
   onSeek: (seconds: number) => void;
   /** Touch publisher only; its pure display leaf lives in the retained page. */
@@ -27,7 +30,7 @@ export type NowPlayingLyricsProps = Readonly<{
   testID?: string;
 }>;
 
-export function useNowPlayingLyrics({read, target, positionSeconds, playing, onSeek, paintOwner, paintScope = ''}: NowPlayingLyricsProps) {
+export function useNowPlayingLyrics({read, target, positionSeconds, progressSource, playing, onSeek, paintOwner, paintScope = ''}: NowPlayingLyricsProps) {
   const owned = useMemo(() => {try {return read(target) ?? undefined;} catch {return undefined;}}, [read, target]);
   const service = owned?.service;
   const snapshot = useSyncExternalStore(service?.subscribe ?? noSubscription, service?.getSnapshot ?? noService);
@@ -42,7 +45,9 @@ export function useNowPlayingLyrics({read, target, positionSeconds, playing, onS
     return () => {timer.stop(); service.dispose();};
   }, [service]);
   const selected = snapshot.data?.selection.resource, document = selected?.document, source = snapshot.data?.source;
-  const current = document ? activeLyricLine(document, positionSeconds, selected?.offsetMs ?? 0, source?.startSeconds ?? 0) : -1;
+  // The snapshot is the line itself, so a clock tick inside a line draws nothing.
+  const readLine = () => document ? activeLyricLine(document, progressSource?.getPositionSeconds() ?? positionSeconds, selected?.offsetMs ?? 0, source?.startSeconds ?? 0) : -1;
+  const current = useSyncExternalStore(document && progressSource ? progressSource.subscribe : noSubscription, readLine);
   const paintSemantic = useMemo(() => committedPaintScope(paintOwner, paintScope, service, document, selected, source), [paintOwner, paintScope, service, document, selected, source]);
   const resources = useMemo(() => !document ? snapshot.data?.resources.filter(resource => !resource.deleted) ?? [] : [], [document, snapshot.data?.resources]);
   const resourceLabels = useMemo(() => resources.map(resource => ({id: resource.id, label: resource.provenance.label || resource.language})), [resources]);

@@ -6,7 +6,7 @@ import {playbackIdentity} from '../../../packages/client-core/src/presentation/k
 import {defaultI18n} from '../../../packages/i18n/src/index.ts';
 import {currentOccupant, listeningPlayPauseCommand} from '../src-next/kit/dock/model.ts';
 import type {DockPresentation} from '../src-next/kit/dock/types.ts';
-import {admitTVPlayPause, registerTVPlayPause, resetTVPlayPauseForTest, tvPlayPauseTogglesPlayback} from '../src-next/platform/tv-play-pause.ts';
+import {admitTVPlayPause, registerTVPlayPause, resetTVPlayPauseForTest, tvPlayPauseTogglesListening, tvPlayPauseTogglesPlayback} from '../src-next/platform/tv-play-pause.ts';
 
 const platform = Platform as {OS: string; isTV: boolean};
 
@@ -19,7 +19,16 @@ test('only Apple TV toggles from the key; Android TV leaves it to its media sess
   } finally {Object.assign(platform, before);}
 });
 
-test('TV focus step 6: one owner for Play/Pause — a PIN pad over the player, the player over listening, newest first', () => {
+test('music and audiobooks take the key wherever nothing else answers it: Apple TV and Vega, never Android TV', () => {
+  const before = {...platform};
+  try {
+    for (const [OS, isTV, answers] of [['ios', true, true], ['kepler', true, true], ['android', true, false], ['android', false, false], ['ios', false, false]] as const) {
+      Object.assign(platform, {OS, isTV}); assert.equal(tvPlayPauseTogglesListening(), answers, `${OS} ${isTV ? 'TV' : 'phone'}`);
+    }
+  } finally {Object.assign(platform, before);}
+});
+
+test('one owner for Play/Pause — a PIN pad over the player, the player over listening, newest first', () => {
   resetTVPlayPauseForTest();
   let playerUp = true;
   const listening = registerTVPlayPause('shell'), player = registerTVPlayPause('surface', () => playerUp);

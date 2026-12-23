@@ -9,7 +9,8 @@ import {trickplayFrameAt, type TrickplaySet} from '../../../../../packages/clien
 export function nativeTrickplayWindow(set: TrickplaySet | null | undefined, seconds: number, box: Readonly<{width: number; height: number}>) {
   if (!set || !(box.width > 0 && box.height > 0) || !Number.isFinite(seconds)) return undefined;
   const frame = trickplayFrameAt(set, Math.max(0, seconds));
-  if (!frame) return undefined;
+  // A frame with no sheet or no size would draw an empty box: the caller shows the time alone.
+  if (!frame?.tileUrl || !(frame.width > 0 && frame.height > 0)) return undefined;
   return {
     tileUrl: frame.tileUrl,
     window: {width: frame.width, height: frame.height},

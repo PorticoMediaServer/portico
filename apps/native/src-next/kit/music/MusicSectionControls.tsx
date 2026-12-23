@@ -11,6 +11,11 @@ export function musicNearEnd(event: NativeScrollEvent, horizontal = false): bool
   return horizontal ? event.contentOffset.x + event.layoutMeasurement.width >= event.contentSize.width - 240
     : event.contentOffset.y + event.layoutMeasurement.height >= event.contentSize.height - 320;
 }
+/** Whether a section's controls draw anything. A TV page skips the block otherwise: an empty focus section between two
+ * lists is a dead stop for Up and Down. */
+export function hasMusicSectionControls<T>(section: MusicSection<T>): boolean {
+  return section.phase === 'error' || section.phase === 'refresh-required' || !!section.canPrevious || !!section.canNext || !!section.nextCursor;
+}
 export function MusicSectionControls<T>({section, next, previous, retry, refresh, id}: {
   section: MusicSection<T>; next: () => void; previous: () => void; retry: () => void; refresh: () => void; id: string;
 }) {

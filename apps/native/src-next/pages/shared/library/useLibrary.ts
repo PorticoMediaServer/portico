@@ -18,10 +18,11 @@ import {libraryAlphabetRail} from '../../../screens/library/jump';
 import {createDestinationEntryFocus, nativeDestinationFocusIds} from '../../../screens/destinations/focus';
 import {useTVPageBack} from '../../../screens/destinations/useTVPageBack';
 import {useDestinationEntryFocus} from '../../../kit/focus/useDestinationEntryFocus';
-import {useFocusRegistry} from '../../../kit/focus';
+import {TV_MINI_PLAYER_REGION, useFocusRegistry} from '../../../kit/focus';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeLibraryFilterDraft} from '../../../screens/library/filters';
 import type {HomeSeeAll} from '../../../../../../packages/client-core/src/home';
+import type {NativeSavedViewDestination} from '../../../screens/saved/view-model';
 import type {NativeLibraryScreenProps} from '../../../screens/library/types';
 import type {PageStateProps} from '../../../kit/frames';
 import type {StateViewProps} from '../../../kit/states';
@@ -34,7 +35,17 @@ export {nativeLibraryEntryKey};
 export type LibraryProps = NativeLibraryScreenProps & {
   onSeeAll: (target: HomeSeeAll, title: string) => void;
   mixes?: (events: Pick<ComponentProps<typeof MusicMixesRow>, 'onReady' | 'onLayout'>) => ReactNode;
+  /** The viewer's own playlists, for a music library's Playlists tab. They belong to the profile, not to a library, so
+   * the library's own browse has no list to read for that tab. */
+  playlists?: NativeLibraryPlaylists;
 };
+export type NativeLibraryPlaylists = Readonly<{
+  /** Reads the same directory as Saved's Playlists tab; made when first shown. */
+  source: () => NativeSavedViewDestination;
+  /** Open Saved's own Playlists page. */
+  openDirectory: () => void;
+  openPlaylist: (id: string) => void;
+}>;
 
 const t = defaultI18n.t;
 const subscribeEmpty = () => () => {};
@@ -76,9 +87,14 @@ export function useLibrary(props: LibraryProps, tv = false) {
   const saveControl = useMemo(() => ({canSave, onSave: save}), [canSave, save]);
   const retrySummaries = useCallback(() => {void directory.load().catch(runtime.reportError);}, [directory, runtime]);
   const tabItems = useMemo(() => libraryTabs(state.library.kind).map(tab => ({value: tab.id, label: t(tab.label)})), [state.library.kind]);
+  const playlistsPort = props.playlists;
+  // On TV the tab shows the playlists in place (tabs open as focus moves along them); elsewhere it opens Saved's page.
+  const playlists = tv && state.tab.shows === 'playlists' ? playlistsPort : undefined;
   const onTabChange = useCallback((id: string) => {
-    if (activation.getSnapshot().visible) void destination.load(id as LibraryTabId).catch(runtime.reportError);
-  }, [activation, destination, runtime]);
+    if (!activation.getSnapshot().visible) return;
+    if (!tv && id === 'playlists' && playlistsPort) {playlistsPort.openDirectory(); return;}
+    void destination.load(id as LibraryTabId).catch(runtime.reportError);
+  }, [activation, destination, playlistsPort, runtime, tv]);
   const tabs = useMemo(() => ({items: tabItems, value: state.tab.id, onValueChange: onTabChange}), [onTabChange, state.tab.id, tabItems]);
   const onSeeAllProp = props.onSeeAll;
   const rows = useMemo(() => state.discover.appended.filter(section => section.entries.length).map(section => {
@@ -120,8 +136,9 @@ export function useLibrary(props: LibraryProps, tv = false) {
     primaryAction: {id: 'browse-home', label: t('saved.browseHome'), onPress: () => runtime.onDestination({kind: 'home'})}} : undefined;
 
   return {t, state, active, ambient: artwork && ['music', 'audiobook'].includes(state.library.kind) ? runtime.ambient(artwork) : undefined,
-    filters, generation, openFilters, emptyState,
-    failure: state.phase === 'error' ? browseFailure(runtime.error(state.error, destination.retry, 'library')) : undefined,
+    filters, generation, openFilters, emptyState, playlists,
+    // The library has no list of its own for Playlists, so its refusal says nothing about the playlists drawn there.
+    failure: state.phase === 'error' && !playlists ? browseFailure(runtime.error(state.error, destination.retry, 'library')) : undefined,
     summaryError: summaries.phase === 'error',
     retrySummaries,
     tabs,
@@ -386,6 +403,14 @@ function libraryCounts(counts: Parameters<typeof visibleLibraryCounts>[0]) {
     text: t(part.atLeast ? 'lib.countAtLeast' : 'lib.count', {count: part.count, pivot: part.pivot})}));
 }
 
+/** The Playlists tab's source, read as the tab is shown. */
+export function useLibraryPlaylists(port: NativeLibraryPlaylists, runtime: NativeShellRuntime) {
+  const source = port.source();
+  const select = useCallback((route: Parameters<NativeSavedViewDestination['select']>[0]) => {void source.select(route).catch(runtime.reportError);}, [runtime, source]);
+  useEffect(() => select({view: 'playlists'}), [select]);
+  return {source, select};
+}
+
 const rememberedMusicShelf = new WeakMap<LibraryProps['destination'], {regionId: string; childId: string}>();
 
 export function useTVLibrary(props: LibraryProps) {
@@ -640,11 +665,11 @@ export function useTVLibrary(props: LibraryProps) {
     onScrollBeginDrag: vertical.stop,
     onContentHeight: onDiscoverContentHeight,
   } : undefined, [hasDiscoverMedia, onDiscoverContentHeight, vertical.onScroll, vertical.scrollRef, vertical.scrollStyle, vertical.stop]);
-  return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, tabChosen: tabChosen.current === active.revision,
+  return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, rail: ids.rail, tabChosen: tabChosen.current === active.revision,
     tabs: {...view.tabs, region: {id: tabsId, entry: state.tab.id, enabled: active.visible,
       screenStart: allowShelfFocus && startRegion && startChild ? shelfEntry : undefined,
-      edges: {left: ids.rail,
-      down: firstAction ? stateId : state.collection ? toolbarId : regions[0]}},
+      edges: {left: ids.rail, up: TV_MINI_PLAYER_REGION,
+      down: firstAction ? stateId : view.playlists ? `${gridId}.cards` : state.collection ? toolbarId : regions[0]}},
       itemProps: (item: {value: string}) => ({focusId: item.value, preferredFocus: refocusTab === item.value, onFocus: () => {
         if (state.tab.id !== item.value) {
           if (restoreTabGuard.current) return;

@@ -16,7 +16,7 @@ import {DockHost, PlayerMorph, bindNativeDock, usePlayerMorph, type DockPresenta
 import {commandIsCurrent, currentOccupant, dockBarFrame, dockVideoArtEstimate, expandedVideoFrameEstimate, listeningPlayPauseCommand, liveWaitingIdentity, playbackPosition, sameDockStateStructure} from '../kit/dock/model';
 import type {DockHostProps} from '../kit/dock/types';
 import {useTVKeyEvent} from '../platform/tv-keys';
-import {tvPlayPauseTogglesPlayback} from '../platform/tv-play-pause';
+import {tvPlayPauseTogglesListening} from '../platform/tv-play-pause';
 import {useTVPlayPauseOwner} from '../platform/tv-play-pause-owner';
 import {StartingDock} from '../kit/dock/StartingDock';
 import {StartTimedOut} from './StartTimedOut';
@@ -358,10 +358,10 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     return {itemId, libraryId, sessionId, sessionGeneration, ...(sourceId ? {sourceId} : {})};
   }, [lyricsKeys]);
   const lyricsOffered = !!lyricsTarget && !!runtime.lyrics && runtime.lyricsEnabled?.() === true;
-  // tv-player 8: on Apple TV the remote's Play/Pause pauses and resumes music or an
-  // audiobook from any screen. The read happens at the press, from the dock itself.
+  // The remote's Play/Pause pauses and resumes music or an audiobook from any screen, on
+  // every TV whose system does not already do it. The read happens at the press, from the dock itself.
   const listeningPresentation = useRef<DockHostProps['presentation']>({});
-  const ownsPlayPause = useTVPlayPauseOwner('shell', () => theme.isTV && tvPlayPauseTogglesPlayback());
+  const ownsPlayPause = useTVPlayPauseOwner('shell', () => theme.isTV && tvPlayPauseTogglesListening());
   useTVKeyEvent(event => {
     if (event.key !== 'playPause' || event.phase !== 'press' || !ownsPlayPause()) return;
     if (!sameAuthority(adapter.getSnapshot().authority, authority)) return;
@@ -419,7 +419,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   const nowPlaying = expandedListeningOccupant(adapter.dock, dockSnapshot, presentation);
   const previewListening = !nowPlaying ? listeningPaint : null;
   const listeningView: NowPlayingScreenProps | undefined = nowPlaying && (nowPlaying.mode === 'music' || nowPlaying.mode === 'audiobook') ? {
-    occupant: nowPlaying, queue: snapshot.queue?.view ?? undefined, artwork: runtime.artwork,
+    occupant: nowPlaying, progressSource, queue: snapshot.queue?.view ?? undefined, artwork: runtime.artwork,
     width, height, topInset: insets.top, bottomInset: insets.bottom, backgroundHosted: !theme.isTV,
     onAction: command => {void action(command).catch(runtime.reportError);},
     onQueuePlay: adapter.queuePlay ? (queueId, entryId, revision) => {
@@ -437,7 +437,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     sleepEnd: adapter.sleepEnd?.(nowPlaying.playback.fence),
     notice: snapshot.playback.listeningNotice ? listeningNoticeKey(snapshot.playback.listeningNotice) : undefined, reportError: runtime.reportError,
     lyrics: lyricsOffered && lyricsTarget && runtime.lyrics ? <NowPlayingLyrics read={runtime.lyrics} target={lyricsTarget}
-      positionSeconds={playbackPosition(nowPlaying)} playing={nowPlaying.playback.playing}
+      positionSeconds={playbackPosition(nowPlaying)} progressSource={progressSource} playing={nowPlaying.playback.playing}
       onSeek={seconds => {const current = adapter.getSnapshot(); if (current.fence && sameFence(current.fence, nowPlaying.playback.fence)) void adapter.seek(current.fence, seconds).catch(runtime.reportError);}}/> : undefined,
     onClose: () => {
       const current = adapter.getSnapshot();
@@ -458,7 +458,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   }} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player}}>
     <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, dockMotion]}>
       {theme.isTV && isVideo && !docked && <View testID="native-tv-player-backdrop" pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000'}}/>}
-      <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={effectiveDockFrame}>
+      <PlayerMorph controller={morph} fence={pictureFence} docked={docked} away={snapshot.pictureInPicture?.active === true && snapshot.pictureInPicture.state !== 'restore'} fullFrame={fullFrame} dockFrame={effectiveDockFrame}>
         {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} subtitleBottomInset={!context.docked && expandedReady ? subtitleBottomInset : 0} subtitleTopInset={!context.docked && expandedReady ? subtitleTopInset : 0} surfaceActive={!!pictureFence && context.surfaceActive}/>}
       </PlayerMorph>
       {pictureFence && local?.expanded && !theme.isTV && expandedReady && <GestureDetector gesture={morph.gesture}>

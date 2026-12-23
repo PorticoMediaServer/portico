@@ -14,6 +14,7 @@ import {NativeShellNavigation} from '../src-next/shell/routes';
 import {NativeShellRouteRegistry} from '../src-next/shell/route-registry';
 import * as homeStart from '../src-next/screens/home/home-start';
 import {createTVPageBack} from '../src-next/screens/destinations/tv-page-back.ts';
+import * as tvProfileReturn from '../src-next/shell/tv-profile-return.ts';
 
 const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 const authority = {serverId: 's', accountId: 'a', profileId: 'p', epoch: 'e', viewerFence: 'v'};
@@ -175,7 +176,7 @@ test('TVShell mounts with zero Touch hooks or Touch modules', async () => {
     './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'},
     './UnreachableLine': {ShellUnreachableLine: () => null},
   });
@@ -394,7 +395,7 @@ test('unified dispatchBack() preserves exact precedence: Home overlays -> Watch 
     '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, useFocusRegistry: () => registry, requestNativeFocus: () => false},
     './tv-focus': focusModel, './HomeScreen': {HomeScreen: 'HomeScreen'}, '../screens/home/home-start': homeStart,
     './model': shellModel, './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
-    './TVRail': {TVRail: 'TVRail'}, './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVRail': {TVRail: 'TVRail'}, './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'}, './UnreachableLine': {ShellUnreachableLine: () => null},
   });
   const {useTVPageBack} = await screenModule(new URL('../src-next/screens/destinations/useTVPageBack.ts', import.meta.url), {

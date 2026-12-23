@@ -60,6 +60,9 @@ export function createFocusHandleResolver(resolve: (host: FocusHost) => number |
     return handle;
   };
 }
+/** The TV mini player's region: the pill a song or audiobook leaves at the top of a page. A page names it above its first
+ * row (`edges.up` with `stops.up`), so Up reaches it while something plays and stays put while nothing does. */
+export const TV_MINI_PLAYER_REGION = 'tv.mini-player';
 const startAddress = (start: FocusStart | undefined) => typeof start === 'function' ? start() : start;
 const namedStart = (start: FocusStart | undefined) => typeof start === 'function' ? undefined : start;
 const configKey = (c: FocusRegionConfig) => JSON.stringify([c.entry, c.entryRegion, c.parent, c.entryPolicy, c.order, c.neighbors?.next, c.neighbors?.previous,
@@ -375,29 +378,34 @@ export function createFocusRegistry() {
     if (requestNativeFocus(entryTarget(id)) || requestNativeFocus(r?.host)) {requestSeq++; return true;}
     return false;
   };
+  /** The cell that stands where a saved grid cell was, once that cell is gone: the title that took a placeholder's place,
+   * the same channel's row, or the programme now showing at the same time in the same row (one can end while its channel
+   * is watched). Undefined while the saved cell is still mounted, or where nothing replaces it. */
+  const cellReplacement = (saved: FocusSnapshot): FocusAddress | undefined => {
+    const currentRegion = regions.get(saved.regionId);
+    if (!currentRegion || !saved.cell || currentRegion.children.has(saved.childId)) return undefined;
+    let childId: string | undefined;
+    if (saved.cell.pending && saved.cell.index !== undefined && currentRegion.config.grid) {
+      childId = [...currentRegion.children.keys()].find(id => {const cell = cellOf(currentRegion, id);
+        return cell !== undefined && cell.index === saved.cell!.index && !cell.pending
+          && (saved.cell!.generation === undefined || cell.generation === saved.cell!.generation);});
+    } else if (saved.cell.kind === 'channel' && currentRegion.config.timeGrid) {
+      childId = [...currentRegion.children].find(([, child]) => child.cell?.row === saved.cell?.row && child.cell?.kind === 'channel')?.[0];
+    } else if (saved.cell.kind === 'programme' && currentRegion.config.timeGrid) {
+      const time = currentRegion.cellMemory?.time ?? saved.cell.start ?? currentRegion.config.timeGrid.initialTime;
+      const row = [...currentRegion.children].filter(([, child]) => child.cell?.row === saved.cell?.row && child.cell?.kind === 'programme')
+        .sort(([, a], [, b]) => a.cell!.start! - b.cell!.start!);
+      childId = (row.find(([, child]) => child.cell!.start! <= time && child.cell!.end! > time)
+        ?? row.find(([, child]) => child.cell!.end! > time) ?? row.at(-1))?.[0];
+    }
+    return childId === undefined ? undefined : {regionId: saved.regionId, childId};
+  };
   const restore = (saved: FocusSnapshot | undefined, visited = new Set<string>()): boolean => {
     if (!saved || visited.has(saved.regionId)) return false;
     visited.add(saved.regionId);
     if (focus(saved)) return true;
-    const currentRegion = regions.get(saved.regionId);
-    if (saved.cell?.pending && saved.cell.index !== undefined && currentRegion?.config.grid) {
-      const replacement = [...currentRegion.children.keys()].find(id => {const cell = cellOf(currentRegion, id);
-        return cell !== undefined && cell.index === saved.cell!.index && !cell.pending
-          && (saved.cell!.generation === undefined || cell.generation === saved.cell!.generation);});
-      if (replacement && focus({regionId: saved.regionId, childId: replacement})) return true;
-    }
-    if (saved.cell?.kind === 'channel' && currentRegion?.config.timeGrid) {
-      const replacement = [...currentRegion.children].find(([, child]) => child.cell?.row === saved.cell?.row && child.cell?.kind === 'channel');
-      if (replacement && focus({regionId: saved.regionId, childId: replacement[0]})) return true;
-    }
-    if (saved.cell?.kind === 'programme' && currentRegion?.config.timeGrid) {
-      const time = currentRegion.cellMemory?.time ?? saved.cell.start ?? currentRegion.config.timeGrid.initialTime;
-      const row = [...currentRegion.children].filter(([, child]) => child.cell?.row === saved.cell?.row && child.cell?.kind === 'programme')
-        .sort(([, a], [, b]) => a.cell!.start! - b.cell!.start!);
-      const replacement = row.find(([, child]) => child.cell!.start! <= time && child.cell!.end! > time)
-        ?? row.find(([, child]) => child.cell!.end! > time) ?? row.at(-1);
-      if (replacement && focus({regionId: saved.regionId, childId: replacement[0]})) return true;
-    }
+    const replacement = cellReplacement(saved);
+    if (replacement && focus(replacement)) return true;
     const at = saved.order.indexOf(saved.childId);
     for (const childId of [...saved.order.slice(at + 1), ...saved.order.slice(0, Math.max(0, at)).reverse()]) {
       if (focus({regionId: saved.regionId, childId})) return true;
@@ -490,7 +498,7 @@ export function createFocusRegistry() {
     focusEpoch: (): number => epoch,
     /** Counts native focus requests dispatched through focus() or focusRegion(). */
     requestCount: (): number => requestSeq,
-    focus, focusRegion, entryTarget, entryAddress, restore,
+    focus, focusRegion, entryTarget, entryAddress, restore, cellReplacement,
     /** capture() also retains historical return proof; this requires a still-attached enabled leaf. */
     attachedFocus: (): FocusSnapshot | undefined => active && enabledPath(active.regionId) && activeAttached() ? snapshot(active) : undefined,
     hasRetainedFocus: () => retained.size > 0,

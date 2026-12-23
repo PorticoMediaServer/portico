@@ -131,6 +131,8 @@ export const frame = {
         neighbour: {height: 50, radius: 12, chevron: 20, gap: 4}, choiceLabel: 120, choiceMin: 200,
         /** Details beside About from a tablet on its side: Cast & crew takes 1.6 shares to About's 1 (desktop-detail f3). */
         detailsCastShare: 1.6,
+        /** The narrowest About goes beside Cast & crew (its 140 label column, a 24 gap and about 200 of value); under this the two stack. */
+        detailsAboutMin: 360,
         /** TV Details (detail-tv-4): About's words in a column 860 wide, the facts 88 beside them; Cast & crew is one row under both. */
         tvAboutWidth: 860, tvAboutGap: 88},
     },
@@ -214,6 +216,9 @@ export const frame = {
       bookColumn: {...forms(0, 600, 600, 0), web: 660}, bookArt: {...forms(0, 250, 250, 0), web: 300}, bookArtGap: 30, chapterGap: 34, rowsGap: 22, rowLabel: 132,
       /** The panel's corners and inset from the window, a queue row and its artwork, a group label's padding. */
       panelRadius: 20, panelInset: {...forms(0, 20, 20, 0), web: 32}, row: 60, rowArt: 44, rowArtRadius: 6, handle: 22, foot: 70,
+      /** The lines a song's or an audiobook's title may take, and its byline: the transport and the pill row under them keep
+       * their place in a short window. `artMin` is the smallest cover before the column scrolls; `signal` the quality line's room. */
+      titleLines: 2, bookTitleLines: 4, bylineLines: 1, artMin: 140, signal: 40,
     },
     /** R4 interim: the music transport's classes. Play or Pause's disc, Previous and Next (primary, white), shuffle and
      * repeat (secondary: smaller and dimmer), on each form (76pt primary disc on phone). */

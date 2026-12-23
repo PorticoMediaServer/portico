@@ -22,7 +22,7 @@ import {alpha} from '../shell/visual';
 import {SkeletonBlock} from '../states/SkeletonBlock';
 import {buttonGeometry} from '../controls/control-model';
 import {textLines, useTheme} from '../theme';
-import {FocusRegion, FocusWithin, StartFocusScope, TVLoadingFocusHold} from '../focus';
+import {FocusRegion, FocusWithin, StartFocusScope, TVLoadingFocusHold, usePageRail} from '../focus';
 import {useMotion} from '../useMotion';
 import {FrameReveal, useFrameMetrics} from './metrics';
 import {useFrameLoading} from './loading';
@@ -202,8 +202,8 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const latchedScope = useRef<string | undefined>(undefined);
   if (focusScope) latchedScope.current = focusScope;
   else if (latchedScope.current === undefined) latchedScope.current = title || fallbackScopeId;
-  const regionScope = focusScope ?? latchedScope.current;
-  const headFocusedRef = useRef(false);
+  const regionScope = focusScope ?? latchedScope.current, rail = usePageRail();
+  const headFocusedRef = useRef(false), besideFocused = useRef(false);
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
   const pageView = useRef<View>(null), scrollY = useRef(0), targetScrollY = useRef(0), focusedHost = useRef<unknown>(null), whereNow = useRef(where), tabsHeight = useRef(0);
   useEffect(() => {
@@ -392,8 +392,11 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // Right from the side menu returns to it, and Down always steps into the first content section (Seasons/Episodes
   // on a show) rather than relying on spatial geometry that can skip straight to Details/Cast & Crew.
   const actionsId = `title.actions.${testID ?? 'page'}.${regionScope}`;
+  // What the page sets beside its cover (an album's songs) lies between the buttons and the first section, so neither names
+  // the other as its edge: the native engine walks through it.
+  const besideTV = tv && !loading && !!beside && (cover?.shape === 'square' || cover?.shape === 'circle' && !cover.large);
   const actionsEntry = primary ? (primary.testID ?? titlePrimaryId) : undefined;
-  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" entry={actionsEntry} edges={hasTVSections ? {down: sectionRegionId(0)} : undefined} loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
+  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" entry={actionsEntry} edges={{left: rail, ...(hasTVSections && !besideTV ? {down: sectionRegionId(0)} : {})}} loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
   const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 100, now: Math.round(primary!.progress! * 100)}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
@@ -440,7 +443,8 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     : <View onLayout={tv ? undefined : event => setHeroEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={{paddingTop: mosaicTV ? saved.top : artistTV || besideCoverTV ? ring.top : tv ? frame.titleTop : discRow, paddingLeft: frame.gutter, paddingRight: frame.rightGutter, flexDirection: cover.shape === 'circle' && (!tv || artistTV) ? 'row-reverse' : 'row', alignItems: (cover.shape === 'circle' || besideCoverTV) && tv ? 'flex-start' : 'center', gap: spec.coverGap}}>
       {/* Where the name starts (a page offset: the head is the page's first part): the bar takes over as it reaches the bar. */}
       {split && discs}{coverBox}<View onLayout={tv ? undefined : event => setWordsTop(event.nativeEvent.layout.y)} style={{flex: 1, minWidth: 0}}>{identity}<View style={{marginTop: theme.space.sm}}>{body}</View>
-        {besideCoverTV && beside && <View style={{marginTop: frame.sectionGap}}>{beside}</View>}</View></View>
+        {besideCoverTV && beside && <FocusWithin onChange={focused => {besideFocused.current = focused;}}>
+          <View style={{marginTop: frame.sectionGap}}>{beside}</View></FocusWithin>}</View></View>
     // A tablet on its side and TV: the art box is at least its drawn height and grows with its words, so a long title or a
     // second line of buttons pushes the panel down rather than rising under Back (the words never overlap the discs).
     : <><View onLayout={tv ? undefined : event => setHeroEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={stacked ? {height} : {minHeight: height, justifyContent: 'flex-end', paddingTop: tv ? frame.titleTop : discRow, paddingBottom: spec.copyBottom[form]}}>
@@ -467,7 +471,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       {selectionBar}
       {tv && !scroller && !loading && <TVFocusGuideView destinations={upDestinations} autoFocus={!!upTarget} focusable={!!upTarget} style={{position: 'absolute', left: 0, right: 0, top: 0, height: 1}}/>}
       {tv && !scroller && !loading ? sections.map((section, index) => {
-        const upEdge = index === 0 ? actionsId : sectionRegionId(index - 1);
+        const upEdge = index === 0 ? besideTV ? undefined : actionsId : sectionRegionId(index - 1);
         const downEdge = index < sections.length - 1 ? sectionRegionId(index + 1) : undefined;
         const sectionNode = <FocusRegion key={index} id={sectionRegionId(index)} orientation="free" edges={{up: upEdge, down: downEdge}}>
           <FocusWithin onChange={(focused, host) => {
@@ -545,7 +549,12 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   </View>;
   const strip = showTabs && !held && <View onLayout={event => {setTabsY(event.nativeEvent.layout.y); tabsHeight.current = event.nativeEvent.layout.height;}}>{tabBar({marginTop: stacked ? theme.space.sm : 0})}</View>;
   const page = tv ? <View ref={pageView} collapsable={false}>
-    <FocusWithin onChange={focused => {if (!focused) return; headFocusedRef.current = true; focusedHost.current = null; setWhere('head'); if (tv && cover) scrollToY(0);}}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}</Animated.View></FocusWithin>
+    <FocusWithin onChange={(focused, host) => {
+      if (!focused) return;
+      headFocusedRef.current = true; focusedHost.current = null; setWhere('head');
+      // The buttons sit at the top; a song far down the list beside the cover is brought on screen instead.
+      if (cover) {if (besideFocused.current) reveal(host); else scrollToY(0);}
+    }}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}</Animated.View></FocusWithin>
     {content}
   </View> : <>
     {!held && (cover && art ? <View>

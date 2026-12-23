@@ -369,7 +369,7 @@ test('Bug 2 & Bug 3: TVShell keeps routeRailLayer at layers.navigation above sta
     './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': profileReturnModule,
     './NativePlaybackLayer': {NativePlaybackLayer: 'PlaybackLayer'},
     './UnreachableLine': {ShellUnreachableLine: () => null},
     '../kit/overlays/SurfacePaintHost': surfacePaintFixture,

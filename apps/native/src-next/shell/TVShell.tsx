@@ -7,7 +7,7 @@ import {useMotion} from '../kit/useMotion';
 import {registerBack} from '../kit/navigation/back';
 import {registerTVMenuFallback} from '../platform/menu-key';
 import {useTVMenuCapture} from '../platform/tv-menu';
-import {CoveredLayer, CoveredSignal, createTVLayerStack, provideTVPage, requestNativeFocus, tvLayerSpecs, tvPageModal, tvRouteLayerKeys, useFocusRegistry, type FocusSnapshot} from '../kit/focus';
+import {CoveredLayer, CoveredSignal, createTVLayerStack, PageRailScope, provideTVPage, requestNativeFocus, TV_MINI_PLAYER_REGION, tvLayerSpecs, tvPageModal, tvRouteLayerKeys, useFocusRegistry, type FocusSnapshot} from '../kit/focus';
 import {resolveTVHomeBackAction, sameDestination, tvFocusIds, tvRouteKeepsRail} from './tv-focus';
 import {HomeScreen} from './HomeScreen';
 import {canYieldTVHomeMenu, homeStartModel, resolveTVHomeStart} from '../screens/home/home-start';
@@ -16,11 +16,16 @@ import {nativeScreenChromeHidden, subscribeNativeScreenChrome} from './chrome';
 import type {NativeShellRuntime, NativeShellSnapshot} from './runtime';
 import {TVRail} from './TVRail';
 import {TVProfileMenu} from './TVProfileMenu';
+import {profileReturn} from './tv-profile-return';
 import {NativePlaybackLayer} from './NativePlaybackLayer';
 import {ShellUnreachableLine} from './UnreachableLine';
 import {createTVBackdropStore, TVBackdropStageContext, TVRouteBackdropTransparentContext} from './tv-backdrop';
 import {KeplerRailScrim, TVBackdropStage} from './TVBackdropStage';
 
+/** How long the rail's focus has to land after it opens, and again after the one retry, before it closes. */
+export const TV_RAIL_FOCUS_CHECK_MS = 250;
+/** Longer than a TV window's own exit: focus has settled after the profile page has gone. */
+const TV_PROFILE_RETURN_MS = 350;
 const noNavigation = () => () => {};
 const fullFlex = {flex: 1} as const;
 const hiddenHomeStyle = {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'none'} as const;
@@ -101,7 +106,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       const owner = pageOwner.current();
       if (!owner || now.mediaExpanded || tvListeningPresent || !owner.startsWith('route:') && (now.contentVisible === false || now.homeObscured
         || now.destination.kind === 'home' && !now.homeVisible)) return;
-      if (saved && saved.regionId !== ids.rail && registry.config?.(saved.regionId)?.hold !== true) {
+      // The mini player lies over every page and opens as it takes focus: it is no page's element.
+      if (saved && saved.regionId !== ids.rail && saved.regionId !== TV_MINI_PLAYER_REGION && registry.config?.(saved.regionId)?.hold !== true) {
         const pages = pageFocus.current;
         pages.delete(owner); pages.set(owner, saved);
         if (pages.size > 16) pages.delete(pages.keys().next().value!);
@@ -306,6 +312,56 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     shift.value = motion.transforms ? withTiming(value ? 270 : 0, motion.timing('standard')) : value ? 270 : 0;
     opened.value = withTiming(value ? 1 : 0, motion.timing('standard'));
   }, [motion, opened, registry, shift]);
+  /** Sends focus to the rail and opens it. A request can be lost while a page is still taking its own focus, and an open
+   * rail over a page that kept focus would let OK open a card nobody can see: asked again once, then closed. */
+  const railCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(railCheck.current), []);
+  const openRail = useCallback((childId?: string): boolean => {
+    const ask = () => childId === undefined ? registry.focusRegion(ids.rail) : registry.focus({regionId: ids.rail, childId});
+    if (!ask()) return false;
+    expanded(true);
+    clearTimeout(railCheck.current);
+    const missed = () => railExpandedRef.current && !runtime.retirementSignal?.aborted && registry.capture()?.regionId !== ids.rail;
+    railCheck.current = setTimeout(() => {
+      if (!missed()) return;
+      ask();
+      railCheck.current = setTimeout(() => {if (missed()) expanded(false);}, TV_RAIL_FOCUS_CHECK_MS);
+    }, TV_RAIL_FOCUS_CHECK_MS);
+    return true;
+  }, [expanded, ids.rail, registry, runtime]);
+  // The rail is open exactly while it holds focus. Focus can move in or out without the rail's own report (a region kept
+  // alive under a dialog never "loses" focus), so each move is checked here as well.
+  useEffect(() => {
+    const original = runtime.retirementSignal;
+    let last: string | undefined;
+    const check = () => {
+      if (original?.aborted) return;
+      const at = registry.capture(), key = at && JSON.stringify([at.regionId, at.childId]);
+      if (key === last) return;
+      last = key;
+      if (!at || !railVisibleRef.current || accountOpenRef.current || pageModalOpenRef.current) return;
+      if (at.regionId === ids.rail) {if (!railExpandedRef.current && !railGuardedRef.current) expanded(true);}
+      else if (railExpandedRef.current && !railHandoffRef.current) expanded(false);
+    };
+    return registry.subscribe(check);
+  }, [expanded, ids.rail, registry, runtime]);
+  // Closing the profile page gives focus back to the rail's Profile item. Its window can go before that request lands, or
+  // the item can already have focus and report nothing: either way the rail must be open under it, never shut with focus in it.
+  const accountWasOpen = useRef(false);
+  useEffect(() => {
+    const closed = accountWasOpen.current && !accountOpen;
+    accountWasOpen.current = accountOpen;
+    if (!closed) return;
+    const settledTop = topLayerRef.current;
+    const settle = () => {
+      if (runtime.retirementSignal?.aborted || profileReturn.chose || !railVisibleRef.current || pageModalOpenRef.current || topLayerRef.current !== settledTop) return;
+      const at = registry.capture();
+      if (at?.regionId === ids.rail) expanded(true);
+      else if (!at) openRail(ids.profile);
+    };
+    const frame = requestAnimationFrame(settle), later = setTimeout(settle, TV_PROFILE_RETURN_MS);
+    return () => {cancelAnimationFrame(frame); clearTimeout(later);};
+  }, [accountOpen, expanded, ids.profile, ids.rail, openRail, registry, runtime]);
   const isLiveTopHome = useCallback(() => {
     if (runtime.retirementSignal?.aborted) return false;
     const now = runtime.getSnapshot();
@@ -337,8 +393,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     }
     if (!openRailAfterSettleRef.current || railGuarded || layerSettling || topLayer !== 'page' || !railVisible || !railEnabled) return;
     openRailAfterSettleRef.current = false;
-    if (registry.focusRegion(ids.rail)) expanded(true);
-  }, [accountOpen, destinationKey, expanded, focusedInContent, ids.rail, isLiveTopHome, layerSettling, onPushedRoute, pageModalOpen, railEnabled, railExpanded, railGuarded, railRouteLoading, railVisible, registry, settledLayer, snapshot.homeObscured, snapshot.mediaExpanded, snapshot.selectionActive, topLayer, tvListeningPresent]);
+    openRail();
+  }, [accountOpen, destinationKey, expanded, focusedInContent, ids.rail, isLiveTopHome, layerSettling, onPushedRoute, openRail, pageModalOpen, railEnabled, railExpanded, railGuarded, railRouteLoading, railVisible, registry, settledLayer, snapshot.homeObscured, snapshot.mediaExpanded, snapshot.selectionActive, topLayer, tvListeningPresent]);
   useEffect(() => {
     if (!navigationPort) return;
     const original = runtime.retirementSignal;
@@ -381,11 +437,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           && railRegionEnabled;
         if (canFocusRailNow) {
           openRailAfterSettleRef.current = false;
-          if (registry.focusRegion(ids.rail)) {
-            expanded(true);
-            return true;
-          }
-          return false;
+          return openRail();
         }
         // Never allow a first Home Back to fall through to OS exit while the layer stack is settling,
         // before TVShell commits the return to Home, or before TVRail's effect re-enables the rail
@@ -436,7 +488,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     original?.addEventListener('abort', off, {once: true});
     if (original?.aborted) off();
     return () => {original?.removeEventListener('abort', off); off();};
-  }, [clearRailHandoff, expanded, homeStartNow, ids, isLiveTopHome, layers, registry, runtime]);
+  }, [clearRailHandoff, expanded, homeStartNow, ids, isLiveTopHome, layers, openRail, registry, runtime]);
   useEffect(() => {
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
@@ -448,12 +500,12 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         || now.homeObscured || now.destination.kind === 'home' && !now.homeVisible || accountOpen || chromeHidden) return;
       // Context Menu on an open rail is consumed without closing or navigating it.
       if (registry.capture()?.regionId === ids.rail) return;
-      if (registry.focusRegion(ids.rail)) expanded(true);
+      openRail();
     });
     original?.addEventListener('abort', off, {once: true});
     if (original?.aborted) off();
     return () => {original?.removeEventListener('abort', off); off();};
-  }, [accountOpen, chromeHidden, current, expanded, ids.rail, registry, runtime, tvListeningPresent]);
+  }, [accountOpen, chromeHidden, current, ids.rail, openRail, registry, runtime, tvListeningPresent]);
   useEffect(() => {if (!motion.transforms) shift.value = railExpanded ? 270 : 0;}, [motion.transforms, railExpanded, shift]);
   const shiftsRoutePages = tvRoutePagesShift(routeRail, topLayer, pageInRouteLayer.current);
   const routeShifts = useSharedValue(shiftsRoutePages ? 1 : 0);
@@ -522,15 +574,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         runtime.scrollToTop(destination);
         if (registry.capture()?.regionId === ids.rail && (registry.requestCount?.() ?? 0) === beforeRequests) {
           const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
-          if (!registry.restore(saved)) {
-            if (destination.kind === 'home') {
-              const start = homeStartNow();
-              if (start.kind === 'ready') registry.focus(start.address);
-            } else {
-              const fallback = fallbackPageReturn();
-              if (!fallback || !registry.focus(fallback)) {
-                requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
-              }
+          // Home goes back to its top, so focus goes to its start with it. Returning to the element last used there
+          // (Customize Home, at the foot) would scroll straight back down, as if the press had done nothing.
+          const start = destination.kind === 'home' ? homeStartNow() : undefined;
+          if (!(start?.kind === 'ready' && registry.focus(start.address)) && !registry.restore(saved) && destination.kind !== 'home') {
+            const fallback = fallbackPageReturn();
+            if (!fallback || !registry.focus(fallback)) {
+              requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
             }
           }
         }
@@ -593,7 +643,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
       </View>}
       <TVRouteBackdropTransparentContext.Provider value={routeUsesStage}>
-        <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: tvRouteLayerCovered(topLayer, pageInRouteLayer.current), hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</CoveredSignal>
+        <CoveredSignal covered={pageModalOpen}><PageRailScope rail={routeRail ? ids.rail : undefined}>{runtime.renderRoutes({covered: tvRouteLayerCovered(topLayer, pageInRouteLayer.current), hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</PageRailScope></CoveredSignal>
       </TVRouteBackdropTransparentContext.Provider>
       <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
         hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>

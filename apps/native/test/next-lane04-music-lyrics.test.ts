@@ -67,5 +67,5 @@ test('a missing or throwing lyrics service retains one frozen empty snapshot', a
   assert.equal(f.render(), undefined); assert.equal(f.render(), undefined);
   f.props.read = () => {throw new Error('unavailable');};
   assert.equal(f.render(), undefined); assert.equal(f.render(), undefined);
-  assert.equal(f.publication(), undefined); assert.equal(f.snapshots(), 4);
+  assert.equal(f.publication(), undefined); assert.equal(f.snapshots(), 8, 'each draw reads the service and the current line once');
 });

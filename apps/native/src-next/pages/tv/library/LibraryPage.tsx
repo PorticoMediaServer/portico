@@ -16,7 +16,8 @@ import {FocusItem} from '../../../kit/focus';
 import {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
 import {homeCardText} from '../../../screens/home/model';
 import {useTVBackdropStage} from '../../../shell/tv-backdrop';
-import {nativeLibraryEntryKey, useTVLibrary, useTVLibraryGrid, type LibraryProps} from '../../shared/library/useLibrary';
+import {nativeLibraryEntryKey, useLibraryPlaylists, useTVLibrary, useTVLibraryGrid, type LibraryProps, type NativeLibraryPlaylists} from '../../shared/library/useLibrary';
+import {SavedTVDirectory} from '../saved/SavedDirectoryPage';
 
 type TVShelfEntry = Parameters<typeof nativeLibraryEntryKey>[0];
 type TVShelfRenderItem = React.ComponentProps<typeof LibraryShelf<TVShelfEntry>>['renderItem'];
@@ -60,6 +61,8 @@ export function LibraryPage(props: LibraryProps) {
   const header: BrowseHeaderProps = {title: state.library.name, library: true, tabs: view.tabs};
   const notice = view.summaryError && <Banner placement="inline" variant="notice" tone="warning" icon="i-alert"
     message={t('next.browse.librarySummariesUnavailable')} action={{label: t('next.states.tryAgain'), onPress: view.retrySummaries}}/>;
+  if (view.playlists) return <BrowseFrame testID="library-frame" header={header}
+    grid={<LibraryPlaylists {...props} port={view.playlists} regionId={view.gridId} tabsId={view.tabsId} rail={view.rail} visible={active.visible}/>}/>;
   if (state.collection && !view.failure) return <TVCatalogue {...props} view={view} header={header} filters={filters} notice={notice}/>;
   const loading = state.phase === 'loading' || state.phase === 'idle';
   const pageState = view.failure ?? view.emptyState;
@@ -76,9 +79,8 @@ export function LibraryPage(props: LibraryProps) {
   const renderMetadata = (candidate: TVFocusHeroCandidate) => (
     <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
   );
-  const renderHint = (candidate: TVFocusHeroCandidate) => (
-    <HomeRemoteHint resume={!!candidate.target?.progressSeconds} text={runtime.text}/>
-  );
+  // OK on a library's card always opens its page; only Home's Continue Watching plays from the card.
+  const renderHint = () => <HomeRemoteHint resume={false} action="details" text={runtime.text}/>;
   const backdrop = !usesShellBackdrop && discoverHero && stagedHero ? (
     <TVFocusHeroBackdrop testID="tv-library-discover-hero-backdrop" entry={stagedHero} visible={active.visible} topScrim
       renderArtwork={renderArtwork} onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>
@@ -132,6 +134,15 @@ export function LibraryPage(props: LibraryProps) {
       </React.Fragment>;
     })}
   </BrowseFrame>;
+}
+
+/** A music library's Playlists tab: the viewer's own playlists, the same directory Saved shows. */
+function LibraryPlaylists({port, regionId, tabsId, rail, visible, runtime, libraries, activation}: LibraryProps & {
+  port: NativeLibraryPlaylists; regionId: string; tabsId: string; rail: string; visible: boolean;
+}) {
+  const {source, select} = useLibraryPlaylists(port, runtime);
+  return <SavedTVDirectory view="playlists" destination={source} runtime={runtime} libraries={libraries} enabled={visible} activation={activation}
+    regionId={regionId} edges={{up: tabsId, left: rail}} select={select} openPlaylist={card => port.openPlaylist(card.id)} openResource={() => {}}/>;
 }
 
 function TVCatalogue(props: LibraryProps & {

@@ -19,7 +19,7 @@ export function TVAudioPlayerPage(props: TVAudioPlayerProps) {
 }
 
 function TVAudioPlayerContent(props: TVAudioPlayerProps) {
-  const {occupant, queue, artwork, onAction, onQueuePlay, onAddToPlaylist, policyLifetime, queueEdit, song, onClose, signal, notice,
+  const {occupant, progressSource, queue, artwork, onAction, onQueuePlay, onAddToPlaylist, policyLifetime, queueEdit, song, onClose, signal, notice,
     reportError = () => {}, testID = 'now-playing', lyrics, equalizerCopy} = props;
   const t = defaultI18n.t, {presentation: p, playback} = occupant;
   const {id, canvas, page, panel, setPanel, more, setMore, signalRef, moreRef, lyricsRef, equalizer, policy,
@@ -35,7 +35,7 @@ function TVAudioPlayerContent(props: TVAudioPlayerProps) {
         more={{icon: 'i-more', label: t('next.controls.more'), focusId: 'more', testID: `${testID}-more`,
           anchorRef: moreRef, onPress: () => setMore(true)}}
         signal={signal && <SignalLine path={signal.path} focusRef={signalRef} onPress={() => setPanel('signal')}/>}
-        scrubber={<TVMusicSeek occupant={occupant} onAction={onAction} enabled={enabled} testID={`${testID}-scrubber`}/>}
+        scrubber={<TVMusicSeek occupant={occupant} progressSource={progressSource} onAction={onAction} enabled={enabled} testID={`${testID}-scrubber`}/>}
         times={{position: clockText(Math.max(0, position - (bounds?.start ?? 0))) ?? '', end: clockText(span) ?? ''}}
         transport={[
           policy.shuffle,
@@ -58,7 +58,8 @@ function TVAudioPlayerContent(props: TVAudioPlayerProps) {
           onPress: () => {if (enabled && song?.token) song.favorite(song.token, !favourite.favorite);}} : undefined}
         tvFocus={{
           signal: {id: `${id}.signal`, entry: 'music-signal-line', enabled, edges: {down: `${id}.progress`, right: queueRegion}},
-          seek: {id: `${id}.progress`, entry: 'seek', enabled, edges: {up: signal ? `${id}.signal` : undefined, down: `${id}.transport`, right: queueRegion}},
+          // Left and Right move the place in the song, so neither leaves the bar.
+          seek: {id: `${id}.progress`, entry: 'seek', enabled, edges: {up: signal ? `${id}.signal` : undefined, down: `${id}.transport`}, stops: {left: true, right: true}},
           transport: {id: `${id}.transport`, entry: 'toggle', enabled, orientation: 'horizontal', edges: {up: `${id}.progress`, down: actionsRegion, right: queueRegion}},
           // Drawn left to right; More is always last, so Right from it goes on to the queue.
           actions: {id: actionsRegion, entry: lyrics ? 'lyrics' : onAddToPlaylist ? 'playlist' : favourite ? 'favorite' : 'more',

@@ -4,7 +4,7 @@ import {AmbientArt, Artwork} from '../../../kit/artwork';
 import {ChoiceChips, PanelBlock, StateRow, TitleFrame} from '../../../kit/frames';
 import {HeroMetadata, PosterRow} from '../../../kit/layout';
 import {MusicFormatBadges} from '../../../kit/music/MusicFormatBadges';
-import {MusicSectionControls} from '../../../kit/music/MusicSectionControls';
+import {MusicSectionControls, hasMusicSectionControls} from '../../../kit/music/MusicSectionControls';
 import {TrackWindow} from '../../../kit/music/TrackWindow';
 import {useAlbum, type AlbumPageProps} from '../../shared/music/useAlbum';
 import {useOpenedReturn} from '../../shared/music/useOpenedReturn';
@@ -39,8 +39,8 @@ export function AlbumPage(props: TVAlbumPageProps) {
       {icon: 'i-more', label: t('card.more', {title: view.title}), onPress: view.more, testID: 'album-menu'}]}
     beside={<>
       {view.discs && <ChoiceChips items={view.discs}/>}
-      <TrackWindow inset={false} rows={songs.rows} variant="album" select={songs.select} onPlay={songs.onPlay} onMore={songs.onMore} onFocusRow={songs.onFocusRow} onBlurRow={songs.onBlurRow}/>
-      {!view.state && <MusicSectionControls id="album-songs" section={songs.section} next={songs.next} previous={songs.previous} retry={songs.retry} refresh={songs.refresh}/>}
+      <TrackWindow inset={false} rows={songs.rows} variant="album" focusKey={`album-songs.${pageKey}`} select={songs.select} onPlay={songs.onPlay} onMore={songs.onMore} onFocusRow={songs.onFocusRow} onBlurRow={songs.onBlurRow}/>
+      {!view.state && hasMusicSectionControls(songs.section) && <MusicSectionControls id="album-songs" section={songs.section} next={songs.next} previous={songs.previous} retry={songs.retry} refresh={songs.refresh}/>}
     </>}>
     {view.state && <PanelBlock><StateRow {...view.state}/></PanelBlock>}
     {view.similar && <PosterRow {...view.similar} focusKey={`${view.similar.testID}.${pageKey}`}/>}

@@ -5,6 +5,7 @@ import {programmeFactParts} from '../../../../../packages/client-core/src/presen
 import type {NativeShellRuntime} from '../../shell/runtime';
 import {alpha} from '../shell/visual';
 import {useTheme} from '../theme';
+import {guideTimeText} from './guide-time';
 
 export function ProgrammeFlags({programme, flags = programme?.flags, grid = false, text}: {programme?: GuideProgram; flags?: GuideProgram['flags']; grid?: boolean; text: NativeShellRuntime['text']}) {
   const theme = useTheme(), t = text.t;
@@ -27,7 +28,7 @@ export function ProgrammeDetails({programme, now, runtime}: {programme: GuidePro
   // TV keeps its single wrapped fact line; the touch panel follows tablet-play6 and the
   // phone sheet: one identity line, the frame's meta row, then the bar with what is left.
   if (theme.isTV) {
-    const facts = programmeFactParts({startMs: programme.start, endMs: programme.end, subtitle: programme.subtitle, episode, year: programme.year, categories, rating: programme.rating}, runtime.text, now);
+    const facts = programmeFactParts({startMs: programme.start, endMs: programme.end, subtitle: programme.subtitle, episode, year: programme.year, categories, rating: programme.rating}, guideTimeText(runtime.text), now);
     const tags = facts.filter(fact => fact.id === 'content-rating' || fact.id.startsWith('category-')), row = facts.filter(fact => !tags.includes(fact) && fact.id !== 'started');
     return <View style={{gap: 22}}>
       <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 20}}>{[...row, ...tags].map(fact => <Text key={fact.id} style={[fact.id === 'remaining' ? theme.type.bodyStrong : theme.type.body, {color: theme.colors.textSecondary}]}>{fact.text}</Text>)}</View>
@@ -37,7 +38,7 @@ export function ProgrammeDetails({programme, now, runtime}: {programme: GuidePro
   }
   const identity = programmeFactParts({episode, subtitle: programme.subtitle}, runtime.text);
   const facts = programmeFactParts({startMs: programme.start, endMs: programme.end, year: programme.year, categories, rating: programme.rating,
-    flags: {new: programme.flags?.new === true, premiere: programme.flags?.premiere === true}}, runtime.text, now);
+    flags: {new: programme.flags?.new === true, premiere: programme.flags?.premiere === true}}, guideTimeText(runtime.text), now);
   const when = facts.find(fact => fact.id === 'time-range'), year = facts.find(fact => fact.id === 'year'), rating = facts.find(fact => fact.id === 'content-rating');
   const categoryFacts = facts.filter(fact => fact.id.startsWith('category-'));
   const genres = categoryFacts.length ? categoryFacts.slice(1).reduce((list, fact) => t('next.kit.genres.append', {list, genre: fact.text}), categoryFacts[0]!.text) : '';

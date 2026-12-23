@@ -11,8 +11,8 @@ import {defaultI18n as realI18n} from '../../../packages/i18n/src/index.ts';
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
 const text = (value: any): string => Array.isArray(value) ? value.map(text).join('') : value?.props ? text(value.props.children) : value == null || typeof value === 'boolean' ? '' : String(value);
 async function fixture(book = false, width = 390) {
-  const ui = hooks();
-  const react: any = {...ui.react, useId: () => 'player', useLayoutEffect: () => {}, createContext: (value: unknown) => ({value, Provider: 'Provider'}),
+  const ui = hooks(); let effects: (() => unknown)[] = [];
+  const react: any = {...ui.react, useId: () => 'player', useLayoutEffect: () => {}, useEffect: (run: () => unknown) => {effects.push(run);}, createContext: (value: unknown) => ({value, Provider: 'Provider'}),
     isValidElement: (value: any) => !!value?.props, cloneElement: (value: any, patch: any) => ({...value, props: {...value.props, ...patch}})};
   react.default = react;
   const theme = {isTV: false, form: width < 700 ? 'phone' : 'expanded', platform: width < 700 ? 'phone' : 'tablet', layers: {player: 10}, colors: {ink: '#071018', text: '#edf5fa', textSecondary: '#aaa', textTertiary: '#888', accent: '#409fd4', accentStrong: '#5cb3e2'}};
@@ -69,9 +69,9 @@ async function fixture(book = false, width = 390) {
     width, height: 844, onAction: (command: any) => commands.push(command), onClose() {}, reportError: (error: unknown) => {throw error;},
     audiobook: {read: () => reader, setRate: (_fence: unknown, rate: number) => rates.push(rate), setSleepTimer: async (_fence: unknown, minutes: number | null) => {sleeps.push(minutes);}}};
   let tree: any;
-  const render = () => tree = ui.render(() => AudioPlayerPage(props)); render();
+  const render = () => {effects = []; return tree = ui.render(() => AudioPlayerPage(props));}; render();
   const page = () => nodes(tree).find(node => node.type === 'AudioPlayerPage');
-  return {render, props, commands, rates, sleeps, retire: () => {active = false;}, nodes: () => nodes(tree), tree: () => tree,
+  return {render, /** The last drawing's effects, run once: only a test about them asks. */ runEffects: () => {for (const run of effects) run();}, props, commands, rates, sleeps, retire: () => {active = false;}, nodes: () => nodes(tree), tree: () => tree,
     page,
     button: (id: string) => {
       const testID = `now-playing-${id}`;
@@ -169,7 +169,7 @@ test('with the whole book known, the Chapters pane lists every part\'s chapters 
   assert.match(f.page().props.chapter.of, /\d+:\d\d of 1:00$/);
 });
 
-test('phone-app 15: on a phone the chapter line ends with the book\'s chapter count, "of N", never a bare or unknown total', async () => {
+test('on a phone the chapter line ends with the book\'s chapter count, "of N", never a bare or unknown total', async () => {
   const f = await fixture(true), row = (id: string, itemId: string, number: number, title: string, start: number, end: number) => ({id, itemId, index: 1, number, title, startSeconds: start, endSeconds: end});
   f.props.audiobook = {...f.props.audiobook, bookChapters: () => ({bookId: 'book', itemId: 'item', phase: 'ready', current: 2,
     chapters: [row('part-a:1', 'part-a', 1, 'One', 0, 600), row('part-a:2', 'part-a', 2, 'Two', 600, 1200), row('item:1', 'item', 3, 'Three', 0, 7200)]}), playBookChapter: async () => {}};
@@ -192,4 +192,27 @@ test('tablet audiobook ticks mark actual chapter boundaries within the full-book
   const f = await fixture(true, 1180), ticks = f.page().props.scrubber;
   assert.deepEqual(ticks.props.ticks, [60 / 180, 120 / 180]);
   assert.equal(ticks.props.children[0].props.span, 180);
+});
+
+test('turning or folding the device never puts a sheet over the player, and the wide pane keeps its own state', async () => {
+  const f = await fixture(false, 1180);
+  const sheetOpen = () => f.nodes().find(node => node.type === 'BottomSheet')?.props.open ?? false;
+  const turn = (width: number, height: number) => {f.props.width = width; f.props.height = height; f.render(); f.runEffects(); f.render();};
+  assert.ok(f.page().props.panel, 'the wide page starts with its queue');
+  turn(390, 844);
+  assert.equal(sheetOpen(), false, 'narrow: the player shows, with no queue over it');
+  f.button('queue-toggle').props.onPress(); f.render();
+  assert.equal(sheetOpen(), true, 'a sheet opens only when asked for');
+  turn(1180, 844);
+  assert.equal(sheetOpen(), false); assert.ok(f.page().props.panel);
+  turn(390, 844);
+  assert.equal(sheetOpen(), false, 'and it does not come back by turning again');
+});
+
+test('a book\'s skips and its clock follow the live position, not the last published one', async () => {
+  const f = await fixture(true); let at = 70;
+  f.props.progressSource = {getPositionSeconds: () => at, subscribe: () => () => {}};
+  f.render(); at = 100;
+  f.button('skip-back').props.onPress(); f.button('skip-forward').props.onPress();
+  assert.deepEqual(f.commands.map(command => command.seconds), [85, 130], 'fifteen back and thirty on from 100, not from 70');
 });

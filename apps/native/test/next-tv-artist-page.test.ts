@@ -20,7 +20,7 @@ const load = (async () => screenModule(new URL('../src-next/pages/tv/music/Artis
   '../../../kit/frames': {AboutNote: 'AboutNote', AboutTable: 'AboutTable', ArtistCover: 'ArtistCover', AsideSection: 'AsideSection', PanelBlock: 'PanelBlock', StateRow: 'StateRow', TitleFrame: 'TitleFrame'},
   '../../shared/music/useOpenedReturn': await screenModule(new URL('../src-next/pages/shared/music/useOpenedReturn.ts', import.meta.url), {react: react.default ? {...react, ...react.default} : react}),
   '../../../kit/layout': {HeroMetadata: 'HeroMetadata', PosterColumn: 'PosterColumn', PosterRow: 'PosterRow'},
-  '../../../kit/music/MusicSectionControls': {MusicSectionControls: 'MusicSectionControls'}, '../../../kit/music/TrackWindow': {TrackWindow: 'TrackWindow'},
+  '../../../kit/music/MusicSectionControls': {MusicSectionControls: 'MusicSectionControls', hasMusicSectionControls: (section: {nextCursor?: string}) => !!section.nextCursor}, '../../../kit/music/TrackWindow': {TrackWindow: 'TrackWindow'},
   '../../shared/music/useArtist': {useArtist: (props: typeof given) => {given = props; return current;}},
 }))();
 const songs = {rows: [], select: () => undefined, onPlay: () => {}, onMore: () => {}};
@@ -58,7 +58,7 @@ test('the heart says and toggles whether this viewer favourites the artist', asy
 });
 
 test('Top songs, then the other releases, their paging, similar artists and All songs; Albums and Details beside them', async () => {
-  const {parts, aside} = await page({similar: {testID: 'similar'}});
+  const {parts, aside} = await page({similar: {testID: 'similar'}, releasePages: {section: {phase: 'ready', nextCursor: 'more'}}});
   assert.deepEqual(parts.map(part => part.type), ['TrackWindow', 'PosterRow', 'PanelBlock', 'PosterRow', 'PanelBlock']);
   assert.equal(parts[1]!.props.testID, 'music-releases-singles', 'Albums is not repeated as a row');
   assert.equal(((parts[4]!.props.children as Node[])[0]!).props.testID, 'music-all-songs', 'All songs is read when asked for');
@@ -78,7 +78,9 @@ test('All songs once read: their rows, paged by the server, the focused row kept
   const all = parts.filter(part => part.type === 'TrackWindow')[1]!;
   assert.deepEqual(all.props.heading, {title: t('music.allSongs'), trailing: '40 songs'});
   assert.equal(all.props.onFocusRow, focus);
-  assert.equal(parts.at(-1)!.type, 'PanelBlock');
+  assert.equal(parts.at(-1)!.type, 'TrackWindow', 'all read: no empty block under the last song');
+  const more = await page({allSongs: {list: songs, total: '40 songs', loading: false, section: {nextCursor: 'more'}, focus, next: () => {}}});
+  assert.equal(more.parts.at(-1)!.type, 'PanelBlock');
 });
 
 test('Back to the artist starts on the album card it opened, once; a later visit starts on Play', async () => {

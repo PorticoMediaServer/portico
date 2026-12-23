@@ -205,7 +205,7 @@ test('Android producer admission is not sent to the Apple bridge', async () => {
   } finally {await surface.unmount();}
 });
 
-test('Q7 bounds-only changes preserve the actual Surface host/ref/owner/tag/subscription and lease', async () => {
+test('bounds-only changes preserve the actual Surface host/ref/owner/tag/subscription and lease', async () => {
   const d = await surfaceFixture();
   d.publish({engine: 'native', lease: 'retained-lease', fence});
   const props = {expandedBounds: frame, dockBounds: dockFrame, docked: false, subtitlesVisible: true, surfaceActive: true};
@@ -291,6 +291,21 @@ test('Apple posture geometry change cross-fades cleanly once at playerPostureCro
     assert.equal(d.fades[0]!.value, 1);
     await d.morph.update({...d.props, fullFrame: {...next}});
     assert.equal(d.fades.length, 1, 'equal geometry cannot re-arm the consumed cross-fade');
+  } finally {await d.morph.unmount();}
+});
+
+test('while Picture in Picture holds the picture the docked tile is not drawn, and the same surface comes back with it', async () => {
+  const d = await postureMorphFixture('ios'), opacity = () => flatten(d.morph.tree.props.style).opacity;
+  try {
+    assert.equal(opacity(), 1);
+    await d.morph.update({...d.props, docked: true, away: true});
+    assert.equal(opacity(), 0, 'no black tile over the page');
+    assertChild(d);
+    await d.morph.update({...d.props, docked: true, away: false});
+    assert.equal(opacity(), 1);
+    await d.morph.update({...d.props, docked: false, away: true});
+    assert.equal(opacity(), 1, 'the full player keeps its own surface drawn');
+    assertChild(d);
   } finally {await d.morph.unmount();}
 });
 

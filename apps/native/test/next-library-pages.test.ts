@@ -73,6 +73,7 @@ test('TV Library connects Filters to its grid and jumps from the letter rail bes
     region: {id: 'grid', edges: {up: 'toolbar', right: 'grid.alphabet'}}, alphabet: {id: 'grid.alphabet', edges: {left: 'grid'}},
     onJump: (index: number) => actions.push(`jump ${index}`)};
   const {LibraryPage} = await screenModule(new URL('../src-next/pages/tv/library/LibraryPage.tsx', import.meta.url), {
+    '../saved/SavedDirectoryPage': {SavedTVDirectory: 'SavedTVDirectory'},
     ...modules, 'react-native': {View: 'View'}, '@portico/design': {heroSpec: {tvHome: {canvasWidth: 1920, artwork: 900}}},
     '../../../kit/layout': {AlphabetRail: 'Alphabet', TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop',
       tvFocusHeroSpec: {backdropHeight: 900, discover: {height: 320}}, useTVFocusHero: ({focusedEntry}: any) => focusedEntry},
@@ -110,6 +111,7 @@ test('TV Library Discover renders the pinned Focus-Stage Hero and backdrop above
       setRowsTop: () => {}, setViewportHeight: () => {}, showBackdrops: true},
   };
   const {LibraryPage} = await screenModule(new URL('../src-next/pages/tv/library/LibraryPage.tsx', import.meta.url), {
+    '../saved/SavedDirectoryPage': {SavedTVDirectory: 'SavedTVDirectory'},
     ...modules, 'react-native': {View: 'View'}, '@portico/design': {heroSpec: {tvHome: {canvasWidth: 1920, artwork: 900}}},
     '../../../kit/layout': {AlphabetRail: 'Alphabet', TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop',
       tvFocusHeroSpec: {backdropHeight: 900, discover: {height: 320}}, useTVFocusHero: ({focusedEntry}: any) => focusedEntry},

@@ -338,9 +338,15 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   const handheldHudTopInset = expanded && !isTV && state.visible && !state.panelReturning
     && source.playback.phase !== 'error' && (layout?.mode === 'watch' || !panelOpen)
     ? (layout?.mode === 'watch' ? 52 : 56) : 0;
+  // The seek bar and buttons at the picture's foot are taller than any subtitle's own margin, so a phone or tablet lifts
+  // bottom cues over them as TV does, for as long as they show. Folded controls stand on their own half, clear of the picture.
+  const handheldHudBottomInset = expanded && !isTV && state.visible && !state.panelReturning && waitingBottomInset > 0
+    && source.playback.phase !== 'error' && layout?.mode !== 'tabletop' && (layout?.mode === 'watch' || !panelOpen)
+    ? Math.round(waitingBottomInset) : 0;
+  const hudSubtitleInset = isTV ? tvHudSubtitleInset : handheldHudBottomInset;
   useEffect(() => {
-    outlet.setSubtitleInset?.(tvHudSubtitleInset);
-  }, [outlet, tvHudSubtitleInset]);
+    outlet.setSubtitleInset?.(hudSubtitleInset);
+  }, [outlet, hudSubtitleInset]);
   useEffect(() => {
     outlet.setSubtitleTopInset?.(handheldHudTopInset);
   }, [outlet, handheldHudTopInset]);
@@ -379,7 +385,9 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   const failed = bindings.failed && !panelOpen && failureRef.current
     ? bindings.failed(context, failureRef.current.failure, state.visible) : undefined;
   const waiting = playbackWaiting(true, {playback: source.playback, problem: failed});
+  // A channel has no picture until its stream arrives, which takes seconds on a tuner: it says so from the first moment.
+  const tuning = fence.kind === 'channel' && source.playback.phase === 'starting' && source.playback.intent === 'playing' && !failed;
   // The surface this render draws over, narrowed by the return above.
   const surface = layout.surface;
-  return {surface, noticesEnabled, source, liveGuide, window, safeTop, fence, expanded, guideOpen, panelOpen, lossNotice, waitingBottomInset, setWaitingBottomInset, noticeKey, television, layout, fullWindow, fullWindowRequest, measuredCurrent, ink, initialPlayer, paneFadeStyle, statusBandStyle, context, chromePane, postPlay, failureAction, failed, waiting};
+  return {surface, tuning, noticesEnabled, source, liveGuide, window, safeTop, fence, expanded, guideOpen, panelOpen, lossNotice, waitingBottomInset, setWaitingBottomInset, noticeKey, television, layout, fullWindow, fullWindowRequest, measuredCurrent, ink, initialPlayer, paneFadeStyle, statusBandStyle, context, chromePane, postPlay, failureAction, failed, waiting};
 }

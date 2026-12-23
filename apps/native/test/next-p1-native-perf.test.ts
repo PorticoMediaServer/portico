@@ -209,7 +209,7 @@ test('P2.1: SkeletonBlock, NativeScrubPreview, NativeGuideGrid, ProfileFace, Cov
     '../theme': {useTheme: () => theme},
     '../shell/visual': {shellType: () => ({})},
     '@portico/design': {frameSpec},
-    './parts': {PlayerFilmstrip: 'PlayerFilmstrip'},
+    './parts': {PlayerFilmstrip: 'PlayerFilmstrip', PlayerFrameTime: 'PlayerFrameTime'},
     '../../screens/watch/trickplay-frame': trickplayFrame,
   });
   const sheet = {
@@ -221,7 +221,9 @@ test('P2.1: SkeletonBlock, NativeScrubPreview, NativeGuideGrid, ProfileFace, Cov
   const stableArt = (path?: string) => path ? {uri: `https://srv.test${path}`, cacheKey: path, headers: sharedHeaders} : undefined;
   let scrubSec = 10, scrubTree: any;
   const scrubHost = createFabricHookHost(() => {
-    scrubTree = NativeScrubPreview({set: sheet, artwork: stableArt, seconds: scrubSec, left: 160});
+    const card: any = NativeScrubPreview({set: sheet, artwork: stableArt, seconds: scrubSec, left: 160});
+    const picture = nodes(card).find(n => n.type?.name === 'Picture')!;
+    scrubTree = [card, picture.type(picture.props)];
     return scrubTree;
   });
   try {

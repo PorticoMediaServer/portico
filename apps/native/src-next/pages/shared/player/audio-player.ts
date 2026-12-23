@@ -4,7 +4,7 @@ import type {QueuePlaybackView} from '../../../../../../packages/client-core/src
 import type {V1QueueEditIntent} from '../../../../../../packages/client-core/src/playback-v1/v1-queue-player';
 import type {PlaybackFence} from '../../../../../../packages/player-core/src';
 import type {MessageId} from '../../../../../../packages/i18n/src';
-import type {DockCommand, DockOccupant} from '../../../kit/dock/types';
+import type {DockCommand, DockOccupant, DockProgressSource} from '../../../kit/dock/types';
 import type {NowPlayingQueueProps} from './useNowPlayingQueue';
 import type {MusicSignalView} from '../../../screens/destinations/music/signal-path-model';
 import type {AudiobookRead} from '../../../screens/destinations/music/use-audiobook-read';
@@ -25,6 +25,8 @@ export type NowPlayingScreenProps = Readonly<{
   backgroundHosted?: boolean;
   onTVExited?: () => void;
   occupant: DockOccupant;
+  /** The live playback clock. The occupant's own position only moves with structural changes. */
+  progressSource?: DockProgressSource;
   queue?: QueuePlaybackView;
   artwork?: NowPlayingQueueProps['artwork'];
   /** The song's own synced lyrics body (the caller owns its reader); drawn as a

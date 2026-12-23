@@ -232,7 +232,7 @@ test('History draws rebuilt play history and loads more with the server cursor',
   let form: 'phone' | 'expanded' = 'phone';
   const list = await screenModule(new URL('../src-next/kit/settings/SettingsHistoryList.tsx', import.meta.url), {
     react: host.react, 'react-native': {FlatList: 'FlatList', ScrollView: 'ScrollView', Text: 'Text', View: 'View'},
-    '../frames/metrics': {useFrameMetrics: () => ({form, bottomClear: 0})},
+    '../frames/metrics': {useFrameMetrics: () => ({form, bottomClear: 0, cardInset: 16})},
     '../layout/TVRow': {TVRow: ({children}: any) => children},
     '../shell': {SettingsRow: 'SettingsRow'},
     '../theme': {useTheme: () => ({colors: {}, type: {}, space: {xs: 4, sm: 8, hairline: 1}})},
@@ -299,6 +299,15 @@ test('History draws rebuilt play history and loads more with the server cursor',
   assert.ok(tabletNodes.some((node: any) => node.props.testID === 'server-history-search'));
   assert.equal(nodes(columnHeader).filter((node: any) => node.props.accessibilityRole === 'header').length, 6);
   assert.match(content(table.props.renderItem({item: table.props.data[0], index: 0})), /Film.*sam_k[\s\S]*Kids.*Living room.*42s/);
+  // A tablet beside an open sidebar has room for a list, not for six columns: the page measures itself.
+  const measured = (width: number) => {
+    nodes(render()).find((node: any) => node.props.onLayout).props.onLayout({nativeEvent: {layout: {width}}});
+    const drawn = nodes(render()), rows = drawn.find((node: any) => node.props.testID === 'server-history-list');
+    return {columns: drawn.some((node: any) => node.props.testID === 'server-history-column-header'), row: rows.props.renderItem({item: rows.props.data[0], index: 0}).type,
+      toolbar: drawn.some((node: any) => node.props.testID === 'server-history-search')};
+  };
+  assert.deepEqual(measured(600), {columns: false, row: 'SettingsRow', toolbar: true});
+  assert.deepEqual(measured(1000), {columns: true, row: 'View', toolbar: true});
   form = 'phone';
 
   const {readTVServerPage} = await import('../src-next/screens/settings-live/server/tv-server-page-data.ts');

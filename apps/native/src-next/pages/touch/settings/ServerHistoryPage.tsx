@@ -21,7 +21,7 @@ export function ServerHistoryPage({ports, runtime, retry, ...frame}: Frame & {
     onChangeText={history.setSearch} maxLength={160} returnKeyType="search" onSubmitEditing={submitSearch}/>}
     actions={<OverlayFootRow layout="halves">
       <Button variant="glass" size="compact" onPress={submitSearch}>{history.searchLabel}</Button>
-      <Button variant="glass" size="compact" disabled={state.phase === 'loading'} onPress={() => source.refresh()}>{t('action.tryAgain')}</Button>
+      <Button variant="glass" size="compact" disabled={state.phase === 'loading'} onPress={() => source.refresh()}>{t('action.refresh')}</Button>
     </OverlayFootRow>}
     filters={[
       <Select key="media" testID="server-history-media" rowLabel={labels.media} accessibilityLabel={labels.media}

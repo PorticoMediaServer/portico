@@ -84,7 +84,8 @@ const TVTrackRow = React.memo(function TVTrackRow({row, onPress, onMenu, selecti
 }) {
   const theme = useTheme(), duration = row.duration ?? row.text.detail.find(part => part.id === 'duration');
   const grow = theme.fontScale > 1 || theme.textScale > 1;
-  return <Focusable {...focus} accessibilityRole={selectionMode ? 'checkbox' : 'button'} focusKind="row" focusScale={1.015} focusRadius={16} onPress={onPress} onLongPressAction={onMenu} accessibilityLabel={t(selectionMode ? 'card.select' : 'next.browse.native.play', {title: trackLabel(row)})} accessibilityState={selectionMode ? {checked: selected} : {selected}} style={{minHeight: 84, borderRadius: 16}}>
+  // A focus region refuses a control it cannot name, so a row whose caller names it neither way is named by its song.
+  return <Focusable {...focus} focusId={focus.focusId ?? focus.testID ?? `track.${row.id}`} accessibilityRole={selectionMode ? 'checkbox' : 'button'} focusKind="row" focusScale={1.015} focusRadius={16} onPress={onPress} onLongPressAction={onMenu} accessibilityLabel={t(selectionMode ? 'card.select' : 'next.browse.native.play', {title: trackLabel(row)})} accessibilityState={selectionMode ? {checked: selected} : {selected}} style={{minHeight: 84, borderRadius: 16}}>
     {/* No cut text on TV (r7 S9): a title takes a second line and the row grows, never cut by the row's height. */}
     {({focused}) => <View style={{minHeight: 84, paddingVertical: 6, paddingLeft: 18, paddingRight: 28, flexDirection: 'row', gap: 22, alignItems: 'center', borderRadius: 16, borderTopWidth: index === 0 || focused || previousFocused ? 0 : 1, borderTopColor: alpha(theme.colors.line, .6), backgroundColor: focused ? theme.colors.raisedHigh : selected ? alpha(theme.colors.accent, .18) : row.playing ? alpha(theme.colors.text, .07) : undefined}}>
       {selection}
@@ -133,6 +134,20 @@ function columnStyle(column: TrackColumn, variant: TrackVariant) {
   if (column === 'artist') return {flex: 1.25, minWidth: 0};
   if (column === 'album') return {flex: 1.7, minWidth: 0};
   return {width: column === 'number' ? 44 : column === 'duration' ? variant === 'songs' ? 86 : variant === 'chapters' ? 90 : 80 : column === 'plays' ? variant === 'songs' ? 64 : 90 : 124};
+}
+
+/** The columns that fit a table `width` wide: Plays goes first, then the length, until the title keeps room to be read. A
+ * table beside a side column on an unfolded phone otherwise gave every point to its numbers and none to the songs' names. */
+export function fittingTrackColumns(columns: readonly TrackColumn[], variant: TrackVariant, width: number, scale = 1): readonly TrackColumn[] {
+  if (!(width > 0)) return columns;
+  let shown = columns;
+  for (const [column, titleMin] of [['plays', 200], ['duration', 120]] as const) {
+    const fixed = shown.reduce((sum, item) => sum + ((columnStyle(item, variant) as {width?: number}).width ?? 0), 0);
+    // The row's own padding (20), its actions (84) and a 16 gap before each part after the first.
+    if (width - fixed - 104 - 16 * shown.length >= titleMin * scale) break;
+    shown = shown.filter(item => item !== column);
+  }
+  return shown;
 }
 
 /** A track row's resting height, at the system text size: a list that windows its rows (`TrackWindow`) steps by it. */

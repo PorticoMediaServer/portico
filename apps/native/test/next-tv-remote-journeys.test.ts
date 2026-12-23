@@ -37,6 +37,7 @@ import {loadWatchChrome} from './helpers/load-watch-chrome.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
 import {stubsFrom} from './helpers/stubs-from.mjs';
 import {tvFocusKit} from './helpers/tv-focus-kit.mjs';
+import * as tvProfileReturn from '../src-next/shell/tv-profile-return.ts';
 
 const descendants = (node: any): any[] =>
   Array.isArray(node)
@@ -703,7 +704,7 @@ test('TVShell renders parked lite Home with active=false before parking during W
     './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: () => null},
+    './TVProfileMenu': {TVProfileMenu: () => null}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: () => null},
     './UnreachableLine': {ShellUnreachableLine: () => null},
     './tv-backdrop': {createTVBackdropStore: () => ({subscribe: () => () => {}, hasLayer: () => false}), TVBackdropStageContext: React.createContext(null), TVRouteBackdropTransparentContext: React.createContext(false)},

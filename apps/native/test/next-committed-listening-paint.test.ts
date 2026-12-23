@@ -40,7 +40,7 @@ async function fixture() {
       type: {rowLabel: {}, rowHelp: {}, bodyStrong: {}, body: {}}, targets: {touch: 44}})},
     '../browse/presentation': common['../../../kit/browse/presentation'], '../../../../../packages/i18n/src': {defaultI18n},
     '../../../../../packages/client-core/src/presentation/kit-model/text': {clockText},
-    './QueueRow': {QueueRow: 'Focusable', QueueGroupLabel: 'Text'},
+    './QueueRow': {QueueRow: 'Focusable', QueueGroupLabel: 'Text'}, '../overlays/Menu': {MenuPanel: 'MenuPanel'},
   });
   return {hooks, panes, common, provider, publish: () => tree.props.value, store: () => tree.props.children.props.value,
     inert() {mode = {...mode, interactive: false};}, hidden() {mode = {...mode, visible: false, interactive: false};},
