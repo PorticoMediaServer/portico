@@ -191,8 +191,9 @@ function supports(type: string, cache?: Map<string, boolean>): boolean {
  * Yields a macrotask turn before every native `decodingInfo` call so Kepler's `JSReactThread`
  * watchdog always drains its heartbeat queue between synchronous MediaTransform JSON parses.
  */
-async function decoding(question: VideoDecodingQuestion, yieldSlice: () => Promise<void> = yieldProbeSlice): Promise<DecodingAnswer> {
+async function decoding(question: VideoDecodingQuestion, yieldSlice: () => Promise<void>, stopped: () => boolean): Promise<DecodingAnswer> {
   await yieldSlice();
+  if (stopped()) return {supported: false, smooth: false, powerEfficient: false};
   const {contentType, width, height, bitrate, framerate, transferFunction, colorGamut, hdrMetadataType} = question;
   const answer = await boundedVegaProbe(decodingInfo({
     type: 'media-source',
@@ -203,7 +204,7 @@ async function decoding(question: VideoDecodingQuestion, yieldSlice: () => Promi
 }
 
 /**
- * Tracks foreground resume transitions so output capabilities re-probe only after returning from
+ * Tracks foreground resume transitions so the display is asked again only after returning from
  * background/inactive, never on cold-launch `'unknown' | 'inactive' | 'background' -> 'active'`
  * or redundant `'active'` events.
  */
@@ -230,21 +231,25 @@ const DEFERRED_PROBE_DELAY_MS = 5000;
 const CACHED_DEFERRED_PROBE_DELAY_MS = 35_000;
 
 /**
- * Coordinates cached cold-boot capability loading, deferred probing, and non-destructive
- * foreground-resume re-probing without blocking `JSReactThread` during app startup:
- * - Warm/cold starts hydrate the last valid probed profile from `/data` immediately while
- *   scheduling one deferred background re-probe after startup settles.
- * - First-ever boot (no cache) serves `null` (which maps to the safe 1080p60 8-bit SDR floor)
- *   until the deferred probe completes and persists to `/data`.
- * - `refreshOnResume()` NEVER blanks the cached profile back to `null`; it re-probes in the
- *   background and emits `portico.capabilities` only when the resulting document actually changed.
+ * Keeps what this device can play. The decoders are asked once per start of the app, after it has
+ * settled; the television can change at any time and is asked whenever it might have:
+ * - A start serves the last profile kept in `/data` at once and asks the decoders again later.
+ * - The first start of all (nothing kept) serves `null`, which maps to the safe 1080p60 8-bit SDR
+ *   floor, until that first answer arrives and is kept.
+ * - Asking the decoders is thirty or more native questions to the same service that is playing the
+ *   title, so it waits while something plays (`busy`), and is given up and done later when
+ *   something starts to play halfway.
+ * - Coming back to the app or a change of display asks for the display's facts only
+ *   (`withDisplay`). `portico.capabilities` is sent only when the document really changed, and a
+ *   profile in hand never goes back to `null`.
  */
 export function createCapabilityController(
-  runProbe: (refresh: boolean) => Promise<CapabilityDocument | null>,
+  runProbe: (stopped: () => boolean) => Promise<CapabilityDocument | null>,
   emitChange: () => void,
   deferMs = DEFERRED_PROBE_DELAY_MS,
   cache?: CapabilityProfileCache,
-  intersectLiveDisplay?: (cached: CapabilityDocument) => CapabilityDocument,
+  withDisplay: (document: CapabilityDocument) => CapabilityDocument = document => document,
+  busy: () => boolean = () => false,
 ) {
   let playerProfile: CapabilityDocument | null = null;
   let lastEmittedJson: string | null = null;
@@ -254,24 +259,14 @@ export function createCapabilityController(
   let deferredTimer: ReturnType<typeof setTimeout> | undefined;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let probedFresh = false;
-  let pendingRefresh = false;
   let hydrateTimedOut = false;
-  let capabilityGeneration = 0;
+  let disposed = false;
 
-  const clearDeferred = () => {
-    if (!deferredTimer) return;
-    clearTimeout(deferredTimer);
-    deferredTimer = undefined;
-  };
-
-  const clearDebounce = () => {
-    if (!debounceTimer) return;
-    clearTimeout(debounceTimer);
-    debounceTimer = undefined;
-  };
+  const clearDeferred = () => { clearTimeout(deferredTimer); deferredTimer = undefined; };
+  const clearDebounce = () => { clearTimeout(debounceTimer); debounceTimer = undefined; };
 
   const scheduleDeferred = () => {
-    if (probedFresh || probing || deferredTimer) return;
+    if (probedFresh || probing || deferredTimer || disposed) return;
     // When a cached profile already hydrated on boot, defer background re-probing well past
     // cold-boot Home mount so 30+ decoder queries cannot contend with startup on busy sticks.
     const effectiveDelay = playerProfile && deferMs >= DEFERRED_PROBE_DELAY_MS
@@ -279,7 +274,8 @@ export function createCapabilityController(
       : deferMs;
     deferredTimer = setTimeout(() => {
       deferredTimer = undefined;
-      void startProbe(false);
+      if (busy()) scheduleDeferred();
+      else void startProbe();
     }, effectiveDelay);
     (deferredTimer as {unref?: () => void}).unref?.();
   };
@@ -287,15 +283,12 @@ export function createCapabilityController(
   const hydrate = (): Promise<CapabilityDocument | null> => {
     if (!cache) return Promise.resolve(playerProfile);
     if (hydrating) return hydrating;
-    const generation = capabilityGeneration;
     let settledBeforeTimeout = false;
-    const loadPromise = cache.load().then(rawCached => {
-      if (generation !== capabilityGeneration) return playerProfile;
-      const cached = rawCached && intersectLiveDisplay ? intersectLiveDisplay(rawCached) : rawCached;
-      if (cached && !playerProfile) {
-        const cachedJson = JSON.stringify(cached);
+    const loadPromise = cache.load().then(kept => {
+      if (kept && !playerProfile && !disposed) {
+        const cached = withDisplay(kept), cachedJson = JSON.stringify(cached);
         playerProfile = cached;
-        lastSavedJson = JSON.stringify(rawCached);
+        lastSavedJson = JSON.stringify(kept);
         if (hydrateTimedOut && cachedJson !== lastEmittedJson) {
           lastEmittedJson = cachedJson;
           emitChange();
@@ -313,35 +306,30 @@ export function createCapabilityController(
     return hydrating;
   };
 
-  const startProbe = (refresh = false): Promise<CapabilityDocument | null> => {
-    clearDeferred();
-    clearDebounce();
-    if (probing) {
-      if (refresh) pendingRefresh = true;
-      return probing;
+  const accept = (profile: CapabilityDocument): void => {
+    const nextJson = JSON.stringify(profile), changed = nextJson !== lastEmittedJson;
+    playerProfile = profile;
+    lastEmittedJson = nextJson;
+    if (cache && nextJson !== lastSavedJson) {
+      lastSavedJson = nextJson;
+      void cache.save(profile).catch(() => {});
     }
-    if (refresh) ++capabilityGeneration;
-    const generation = capabilityGeneration;
-    probing = runProbe(refresh).then(profile => {
+    if (changed) emitChange();
+  };
+
+  const startProbe = (): Promise<CapabilityDocument | null> => {
+    if (probing) return probing;
+    clearDeferred();
+    let cut = false;
+    probing = runProbe(() => cut ||= busy()).then(profile => {
       probing = undefined;
-      if (generation !== capabilityGeneration) return null;
+      if (disposed) return null;
+      // An answer cut short says nothing of the decoders.
+      if (cut) { scheduleDeferred(); return playerProfile; }
       probedFresh = true;
-      if (profile) {
-        const nextJson = JSON.stringify(profile);
-        const changed = nextJson !== lastEmittedJson;
-        playerProfile = profile;
-        lastEmittedJson = nextJson;
-        if (cache && nextJson !== lastSavedJson) {
-          lastSavedJson = nextJson;
-          void cache.save(profile).catch(() => {});
-        }
-        if (changed) emitChange();
-      }
-      if (pendingRefresh) {
-        pendingRefresh = false;
-        void startProbe(true);
-      }
-      return profile ?? playerProfile;
+      // The display may have changed since the probe asked it.
+      if (profile) accept(withDisplay(profile));
+      return playerProfile;
     });
     return probing;
   };
@@ -352,59 +340,65 @@ export function createCapabilityController(
     return playerProfile;
   };
 
-  const refreshOnResume = (): void => {
-    // Keep serving the current cached/probed profile while re-probing in the background;
-    // single-flight coalesces concurrent resume/display triggers without blanking playerProfile.
-    void startProbe(true);
+  const refreshDisplay = (): void => {
+    if (disposed) return;
+    if (playerProfile) { accept(withDisplay(playerProfile)); return; }
+    // Nothing in hand to refresh: the decoders gave no answer yet, or none last time.
+    probedFresh = false;
+    scheduleDeferred();
   };
 
   const scheduleRefresh = (delayMs = 1000): void => {
     clearDebounce();
-    debounceTimer = setTimeout(() => {
-      debounceTimer = undefined;
-      refreshOnResume();
-    }, delayMs);
+    debounceTimer = setTimeout(refreshDisplay, delayMs);
     (debounceTimer as {unref?: () => void}).unref?.();
   };
 
   const dispose = (): void => {
+    disposed = true;
     clearDeferred();
     clearDebounce();
-    pendingRefresh = false;
-    ++capabilityGeneration;
-    probing = undefined;
   };
 
-  return {hydrate, readImmediate, startProbe, refreshOnResume, scheduleRefresh, dispose};
+  return {hydrate, readImmediate, startProbe, refreshDisplay, scheduleRefresh, dispose};
 }
 
 let asked: Promise<CapabilityDocument | null> | undefined;
 
 export function probeVegaPlayer(
   refresh = false,
-  options?: Readonly<{yieldSlice?: () => Promise<void>; displayProbe?: OutputProbeOptions['displayProbe']}>,
+  options?: Readonly<{
+    yieldSlice?: () => Promise<void>;
+    displayProbe?: OutputProbeOptions['displayProbe'];
+    /** Asked before every native question: once true, no more are put and the probe answers `null`. */
+    stopped?: () => boolean;
+  }>,
 ): Promise<CapabilityDocument | null> {
   if (refresh) asked = undefined;
   const yieldSlice = options?.yieldSlice ?? yieldProbeSlice;
+  const stopped = options?.stopped ?? (() => false);
   asked ??= (async () => {
     try {
       const supportCache = new Map<string, boolean>();
       const cachedSupports = (type: string) => (isH264TenBitCodec(type) ? false : supports(type, supportCache));
       await yieldSlice();
       if (!cachedSupports(H264)) { trace('capability probe: the device did not answer; using the declared floor'); return null; }
-      const askDecoding = (question: VideoDecodingQuestion) => decoding(question, yieldSlice);
+      const askDecoding = (question: VideoDecodingQuestion) => decoding(question, yieldSlice, stopped);
       const document = await probeWebProfile({
         canPlayType: type => (type === 'application/vnd.apple.mpegurl' ? '' : cachedSupports(type) ? 'probably' : ''),
         mediaSourceSupports: cachedSupports,
         decodingInfo: askDecoding,
         identity: {engine: 'w3cmedia'},
       });
+      if (stopped()) return null;
       const native = document.engines.native;
-      const outputs = await probeVegaOutputs(document, undefined, {
+      const askOutput: Parameters<typeof probeVegaOutputs>[1] = async configuration => stopped() ? {supported: false} : decodingInfo(configuration as Parameters<typeof decodingInfo>[0]);
+      const outputs = await probeVegaOutputs(document, askOutput, {
         yieldSlice,
         mediaSourceSupports: cachedSupports,
         displayProbe: options?.displayProbe,
       });
+      if (stopped()) return null;
       trace(`capability probe: video ${native.video?.map(codec => `${codec.codec} ${codec.maxHeight ?? '?'}p ${codec.bitDepths?.join('/') ?? ''}`).join(', ')}; audio ${native.audio?.map(codec => codec.codec).join(', ')}; display ${outputs.display?.dynamicRanges?.join('/') ?? 'sdr'}`);
       return native.evidence === 'probed' ? outputs : null;
     } catch (error) {

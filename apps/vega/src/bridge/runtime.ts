@@ -1,3 +1,4 @@
+import {utf8Exceeds} from './encoding';
 import {cancelNetworkStream, openNetworkStream, readNetworkStream} from './event-stream';
 import {failure} from './events';
 import {onCredentialExposure, originOf, rememberCredentials, jsonValue} from './credential-boundary';
@@ -7,7 +8,7 @@ import {profileTrust} from './profile-trust';
 import {userMutationTransaction} from './user-mutations';
 import {randomBytes, uuid} from './random';
 import {readRecord, serialized, writeRecord, type Service} from './storage';
-import {cancel, submit, utf8Length, type WireResponse} from './transport';
+import {cancel, submit, type WireResponse} from './transport';
 
 const settings = require('../../app.json') as {portico?: {hostedUrl?: string}};
 
@@ -36,7 +37,7 @@ function bounded(identifier: string, url: string, method: string, headers: unkno
   const allowedPath = fullAPI ? path.startsWith('/v1/') || path.startsWith('/v2/') : path.startsWith('/v2/') || subtitlesPath.test(path);
   const methods = fullAPI ? ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] : ['GET', 'POST', 'PUT'];
   const text = typeof body === 'string' ? body : null;
-  if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || !allowedPath || !methods.includes(method) || (text !== null && utf8Length(text) > MEGABYTE) || typeof identifier !== 'string' || identifier.length > 128) {
+  if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || !allowedPath || !methods.includes(method) || (text !== null && utf8Exceeds(text, MEGABYTE)) || typeof identifier !== 'string' || identifier.length > 128) {
     return Promise.reject(failure('queue_transport', 'Invalid queue request.'));
   }
   // API reads that grow with the library (Home rows, queue views) get 8 MB; writes and the narrow
@@ -50,7 +51,7 @@ async function load(service: Service, account: string, missing: string | null, p
 }
 
 async function save(service: Service, account: string, json: string, full: [string, string], problem: string): Promise<boolean> {
-  if (typeof json !== 'string' || utf8Length(json) > RECORD_LIMIT) throw failure(full[0], full[1]);
+  if (typeof json !== 'string' || utf8Exceeds(json, RECORD_LIMIT)) throw failure(full[0], full[1]);
   try { await writeRecord(service, account, json); } catch { throw failure('secure_storage', problem); }
   return true;
 }
@@ -77,7 +78,7 @@ export const PorticoRuntime = {
     const parsed = target(url);
     const text = typeof body === 'string' ? body : null;
     const secure = parsed && ['http:', 'https:'].includes(parsed.protocol);
-    if (!parsed || !secure || !parsed.pathname.startsWith('/v1/') || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || (text !== null && utf8Length(text) > 65536) || typeof identifier !== 'string' || identifier.length > 128) {
+    if (!parsed || !secure || !parsed.pathname.startsWith('/v1/') || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || (text !== null && utf8Exceeds(text, 65536)) || typeof identifier !== 'string' || identifier.length > 128) {
       return Promise.reject(failure('profile_transport', 'A secure, bounded profile request is required.'));
     }
     return submit({identifier, url, method, headers, body: text, limit: MEGABYTE, domain: 'profile_transport', busy: 'Too many requests are in progress.'});
@@ -121,7 +122,7 @@ export const PorticoRuntime = {
       const removing = json === 'null';
       const quarantine = () => writeRecord('credentials', QUARANTINE, '1').catch(() => {});
       if (removing) await quarantine();
-      if (typeof json !== 'string' || utf8Length(json) > 65536) throw failure('secure_storage', 'The server credential record is invalid.');
+      if (typeof json !== 'string' || utf8Exceeds(json, 65536)) throw failure('secure_storage', 'The server credential record is invalid.');
       try {
         if (!removing) rememberSelection(json);
         await writeRecord('credentials', VIEWER, removing ? null : json);
@@ -142,7 +143,7 @@ export const PorticoRuntime = {
     return json;
   },
   saveCredentials: async (origin: string, json: string) => {
-    if (typeof json !== 'string' || utf8Length(json) > RECORD_LIMIT) throw failure('credential_size', 'Account credential storage is full.');
+    if (typeof json !== 'string' || utf8Exceeds(json, RECORD_LIMIT)) throw failure('credential_size', 'Account credential storage is full.');
     rememberCredentials(origin, jsonValue(json));
     return save('credentials', origin, json, ['credential_size', 'Account credential storage is full.'], 'Account credentials could not be saved.');
   },

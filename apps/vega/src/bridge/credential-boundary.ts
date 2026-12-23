@@ -11,6 +11,13 @@ const retired = new Set<string>();
 const sessions = new Map<string, Map<string, Session>>();
 const listeners = new Set<(exposure: Exposure) => void>();
 const MAX_BINDINGS = 2048;
+/**
+ * The grants in media addresses, the one used longest ago first. Every title, subtitle and
+ * channel opened brings new ones and each lives for one playback, so they are kept apart from the
+ * sign-ins: a television left on for weeks forgets old grants instead of refusing new requests.
+ */
+const grants = new Map<string, Set<string>>();
+const MAX_GRANTS = 256;
 const verified = new Map<string, string>();
 const verifiedAt = new Map<string, number>();
 const proofs = new Map<string, {nonce: string; at: number}>();
@@ -56,12 +63,19 @@ function secrets(value: unknown, found: string[] = [], depth = 0): string[] {
 export function jsonValue(body: string | null): unknown {
   try { return body ? JSON.parse(body) : undefined; } catch { return undefined; }
 }
-function bind(origin: string, token: string): void {
-  const key = hash(token), existing = bindings.get(key);
+function bind(origin: string, token: string, grant = false): void {
+  const key = hash(token), existing = bindings.get(key) ?? grants.get(key);
   if (existing && !existing.has(origin) && Date.now() - (verifiedAt.get(origin) ?? 0) <= 120000 && verified.get(origin) && [...existing].some(issuer => verified.get(issuer) === verified.get(origin))) existing.add(origin);
   if (retired.has(key) || (existing && !existing.has(origin))) throw failure('credential_origin', 'The credential belongs to another connection.');
-  if (!existing && bindings.size >= MAX_BINDINGS) throw failure('credential_limit', 'Too many credentials are held by this connection.');
+  if (grant && !bindings.has(key)) {
+    grants.delete(key); // set again below, as the newest
+    if (grants.size >= MAX_GRANTS) grants.delete(grants.keys().next().value!);
+    grants.set(key, existing ?? new Set([origin]));
+    return;
+  }
+  if (!bindings.has(key) && bindings.size >= MAX_BINDINGS) throw failure('credential_limit', 'Too many credentials are held by this connection.');
   bindings.set(key, existing ?? new Set([origin]));
+  grants.delete(key);
 }
 
 /** Called on an accepted issuer response or a remembered record, never a redirected response. */
@@ -89,8 +103,8 @@ export function rememberCredentials(url: string, value: unknown): void {
 export function requestCredentials(url: string, headers: unknown, body: string | null): boolean {
   const origin = originOf(url);
   const parsedBody = jsonValue(body);
-  const tokens = secrets(parsedBody);
-  const parsed = new URL(url);
+  const tokens = secrets(parsedBody), mediaGrants: string[] = [];
+  const parsed = new URL(url), media = parsed.pathname.startsWith('/v1/media/');
   const proofNonce = identityProofNonce(parsed, origin, body, parsedBody);
   let sensitive = body !== null && proofNonce === undefined;
   if (headers && typeof headers === 'object') for (const [name, value] of Object.entries(headers)) {
@@ -106,14 +120,15 @@ export function requestCredentials(url: string, headers: unknown, body: string |
     }
   }
   // Media URLs already carry short-lived playback/resource grants, never the account bearer.
-  if (parsed.pathname.startsWith('/v1/media/')) {
+  if (media) {
     sensitive = true;
     const parts = parsed.pathname.split('/');
     const grant = parts[3] === 'subtitles' ? parts[4] : parts[3] === 'linear' ? parts[6] : parts[3];
-    if (grant) tokens.push(grant);
+    if (grant) mediaGrants.push(grant);
   }
-  for (const [name, value] of parsed.searchParams) if (/token|grant|proof|key/i.test(name)) { sensitive = true; if (value) tokens.push(value); }
+  for (const [name, value] of parsed.searchParams) if (/token|grant|proof|key/i.test(name)) { sensitive = true; if (value) (media ? mediaGrants : tokens).push(value); }
   for (const token of tokens) bind(origin, token);
+  for (const grant of mediaGrants) bind(origin, grant, true);
   if (proofNonce !== undefined && !sensitive) {
     if (proofs.size >= 64) proofs.delete(proofs.keys().next().value!);
     proofs.set(origin, {nonce: proofNonce, at: Date.now()});
@@ -133,9 +148,9 @@ export function exposeCredentials(url: string): void {
   const held = [...new Map([...origins].flatMap(address => [...(sessions.get(address)?.values() ?? [])]).map(session => [session.accessToken, session])).values()];
   for (const address of origins) sessions.delete(address);
   let changed = false;
-  for (const [key, issuers] of bindings) if ([...issuers].some(address => origins.has(address))) {
+  for (const ledger of [bindings, grants]) for (const [key, issuers] of ledger) if ([...issuers].some(address => origins.has(address))) {
     if (!retired.has(key)) { retired.add(key); changed = true; }
-    bindings.delete(key);
+    ledger.delete(key);
   }
   // Also notify for password/pairing/media-only requests, which may not have issued a session.
   if (!changed && !held.length && exposed.has(origin)) return;

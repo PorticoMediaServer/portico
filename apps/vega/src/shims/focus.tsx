@@ -1,6 +1,6 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {keyboardHasBack} from './typing';
+import {afterTyping, keyboardHasBack} from './typing';
 
 /**
  * `TVFocusGuideView` as the Apple TV build means it, in the three respects where the SDK's differs.
@@ -1012,7 +1012,12 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
           let fired = false;
           const cancel = scheduleAfterCommit(() => {
             fired = true;
-            setRearming(true);
+            // Focus may have landed in here since: blocking this guide now would throw it out.
+            if (!containsFocusedDescendant()) { setRearming(true); return; }
+            propagateAfterRearm.current = false;
+            settledRef.current = true;
+            setChildWave(w => w + 1);
+            endRearmWave(token);
           });
           return () => {
             cancel();
@@ -1021,11 +1026,9 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
         }
       }
       wasBlocked.current = false;
+      // The wave goes out even with no control in here yet: a guide inside this one has none
+      // either while it waits for this very wave, and would never let its controls be reached.
       settledRef.current = true;
-      if (descendantTags.current.size === 0 && members.current.size === 0) {
-        endRearmWave(token);
-        return undefined;
-      }
       beginRearmWave(token);
       return scheduleAfterCommit(() => {
         setChildWave(w => w + 1);
@@ -1076,7 +1079,8 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   const decide = useCallback(() => {
     pending.current = false;
     // Never while a field is being typed into: the keyboard has focus then.
-    if (!state.current.mounted || !state.current.front || inner.current > 0 || seeking.current || keyboardHasBack()) return;
+    if (!state.current.mounted || !state.current.front || inner.current > 0 || seeking.current) return;
+    if (keyboardHasBack()) { afterTyping(decide); return; }
     // Anything already holding focus stays where it is. A landing inside this region is the
     // viewer's or the native guide's, and there is no window in which it is "put right": that
     // window was a second manager, and it could take a valid in-region landing away.
@@ -1084,10 +1088,13 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     const intended = chosen();
     // No reachable control mounted yet: wait for the first member to join and claim focus.
     if (!intended) return;
-    const settled = () => holderLive() && !isNativeFocusStale();
+    const settled = () => keyboardHasBack() || (holderLive() && !isNativeFocusStale());
     // Ask with bounded retries while focus is nowhere (e.g., while a Modal closes or layout settles);
     // seekFocus stops immediately via `watchers` as soon as any control takes focus.
-    seeking.current = seekFocus(chosen, settled, FRONT_FOCUS_TRIES, () => { seeking.current = undefined; });
+    seeking.current = seekFocus(chosen, settled, FRONT_FOCUS_TRIES, () => {
+      seeking.current = undefined;
+      if (keyboardHasBack()) afterTyping(decide); // a field was opened meanwhile
+    });
   }, [chosen]);
   // Decided once everything that changed together has said so: a screen's controls arrive, and
   // another screen's leave, in one go.
@@ -1214,14 +1221,16 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     props.destinations,
     imperativeDestinations as GuideProps['destinations'] | null,
   );
+  // Asked again as the block is about to be drawn, for focus that landed after it was decided.
+  const block = rearming && !containsFocusedDescendant();
   return (
     <RearmScopeContext.Provider value={rearmScope}>
       <ScopeContext.Provider value={managing ? scope : parent}>
         <Vega.TVFocusGuideView
           ref={setGuideRef}
           {...props}
-          focusable={rearming ? false : props.focusable}
-          destinations={rearming ? undefined : effectiveDestinations}
+          focusable={block ? false : props.focusable}
+          destinations={block ? undefined : effectiveDestinations}
         />
       </ScopeContext.Provider>
     </RearmScopeContext.Provider>

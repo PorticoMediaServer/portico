@@ -9,7 +9,7 @@
  */
 import {trace} from '../debug';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
-import {utf8Length} from './transport';
+import {utf8Exceeds} from './encoding';
 import {detachXhr, safeAbortXhr} from './xhr';
 import {BYTE_LIMIT, NOTHING, defaultCaptionStyle, displayAt, parseCueDocument, selectionOf, type CaptionStyle, type CueList, type Selection, type SubtitleCommand, type SubtitleDisplay} from './subtitle-cues';
 
@@ -161,7 +161,7 @@ function fetchDocument(): void {
     const json = String(fetching.getResponseHeader('Content-Type') ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
     if (status !== 200 || !json) { failed(UNAVAILABLE, false); return; }
     const body = String(fetching.responseText ?? '');
-    if (utf8Length(body) > BYTE_LIMIT) { failed(TOO_LARGE, false); return; }
+    if (utf8Exceeds(body, BYTE_LIMIT)) { failed(TOO_LARGE, false); return; }
     const parsed = parseCueDocument(body);
     if (!parsed) { failed(INVALID, false); return; }
     request = undefined;

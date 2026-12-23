@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -98,4 +99,13 @@ test('touch reader pages resolve to Vega fail-closed overrides so Metro never tr
       name,
     );
   }
+});
+
+test('a build in a copy of the checkout has every directory of the shared app that Metro reads', () => {
+  const read = (file: string) => readFileSync(path.join(app, file), 'utf8');
+  const needed = new Set([...read('metro.config.js').matchAll(/path\.join\(shared, '([^'/]+)/g)].map(match => match[1]!));
+  const list = /for \(const part of \[([^\]]+)\]\) mirror\(path\.join\(shared, part\)/.exec(read('scripts/vega.mjs'));
+  const copied = new Set([...(list?.[1] ?? '').matchAll(/'([^']+)'/g)].map(match => match[1]!));
+  assert.ok(needed.has('src-next') && needed.has('metro'), 'the directories are found in the configuration');
+  assert.deepEqual([...needed].filter(part => !copied.has(part)), []);
 });

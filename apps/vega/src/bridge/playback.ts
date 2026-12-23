@@ -70,7 +70,10 @@ const inBinding = (value: unknown, binding: Binding): boolean => {
 };
 
 const PROGRESS_MS = 500, SUBTITLE_MS = 100;
+/** Counted from the start of a seek, or from the server's last word that it is still preparing. */
 const SEEK_LIMIT_MS = 10000;
+/** A new player waits this long at most for the one before it to give its decoder back. */
+export const TEARDOWN_LIMIT_MS = 3000;
 export const STARTUP_DECODE_STALL_MS = 8000;
 export const MID_PLAY_FREEZE_MS = 6000;
 
@@ -203,6 +206,14 @@ let kept: {binding: Binding; position: number} | undefined;
 let away = false;
 /** The surface the mounted `PorticoPlayer` view draws on. */
 let surface: Readonly<{owner: object; lease: string; handle: string}> | null = null;
+/**
+ * Settled once every player so far has given its decoder back, or had its time to. A stick has
+ * few hardware decoders, and one that is still being released makes the next player's start fail,
+ * which reads as a title the device cannot play.
+ */
+let teardown: Promise<void> = Promise.resolve();
+/** Whether a player is open. Work that would compete with it for the decoders waits. */
+export const playbackActive = (): boolean => engine !== undefined && !engine.stopped;
 /** The app's component, which the system addresses transport keys to. */
 let component: unknown;
 
@@ -212,6 +223,10 @@ class Engine {
   private readonly player = new VideoPlayer();
   private opened = false;
   private closed = false;
+  private initializing?: Promise<void>;
+  private released = false;
+  /** Where the media stopped for good: the element is not asked once it has been let go. */
+  private stoppedAt?: number;
   private ready = false;
   private shown = false;
   private waiting = false;
@@ -250,6 +265,8 @@ class Engine {
   private freezeWatchdogArmedLogged = false;
   private lastObservedFrames = 0;
   private frameIncrements = 0;
+  /** Frames were counted before the last seek, so they are due after it. */
+  private expectingFrames = false;
   private lastProgress = '';
   private lastPosition = NaN;
   /** The viewer has been told the video was paused because the app left the screen. */
@@ -270,15 +287,21 @@ class Engine {
     this.player.addEventListener(type, wrapped);
   }
 
+  get stopped(): boolean { return this.closed || this.failed; }
+
   private async open(): Promise<void> {
+    // The engine before this one was closed in the same turn. Another may close while waiting.
+    for (let waited: Promise<void> | undefined; waited !== teardown;) { waited = teardown; await waited; }
+    if (this.closed) return;
     try {
-      await this.player.initialize();
+      this.initializing = this.player.initialize();
+      await this.initializing;
     } catch (error) {
       trace(`player initialize failed: ${String((error as Error)?.message ?? error)}`, true);
       this.fail({uncertain: true}, 'initialize');
       return;
     }
-    if (this.closed) { void this.player.deinitialize().catch(() => {}); return; }
+    if (this.closed) return; // closing has already arranged the release
     this.opened = true;
     this.on('loadedmetadata', () => { this.described = true; this.loaded(); });
     this.on('playing', () => {
@@ -366,10 +389,15 @@ class Engine {
     return typeof info.bufferedSeconds === 'number' && Number.isFinite(info.bufferedSeconds) ? info.bufferedSeconds : 0;
   }
 
+  /**
+   * A seek starts the count of flat time again but keeps the last frame count to compare with. A
+   * decoder that died at the seek reports that same count for ever, which from zero would read as
+   * a first new frame. One that is alive counts on, or starts over from a lower number.
+   */
   private resetFreezeTracking(): void {
     this.midPlayFreeze = undefined;
     this.freezeWatchdogArmedLogged = false;
-    this.lastObservedFrames = 0;
+    this.expectingFrames ||= this.frameIncrements > 0;
     this.frameIncrements = 0;
   }
 
@@ -426,7 +454,7 @@ class Engine {
         return;
       }
     } else if (activePlayback) {
-      const seenPositiveFrames = this.frameIncrements >= 2;
+      const seenPositiveFrames = this.expectingFrames || this.frameIncrements >= 2;
       if (this.pictured() && seenPositiveFrames && !this.freezeWatchdogArmedLogged) {
         this.freezeWatchdogArmedLogged = true;
         console.warn(`[portico.vega] mid-play freeze watchdog armed frames=${totalVideoFrames ?? this.lastObservedFrames} pos=${Number.isFinite(position) ? position.toFixed(1) : 'nan'}`);
@@ -488,7 +516,7 @@ class Engine {
   attach(): void {
     this.takeKeys();
     const wanted = surface?.lease === this.binding.lease ? surface.handle : null;
-    if (!this.opened || this.closed || this.attached === wanted) return;
+    if (!this.opened || this.closed || this.released || this.attached === wanted) return;
     try {
       if (this.attached) { this.player.clearSurfaceHandle(this.attached); this.attached = null; }
       if (wanted) { this.player.setSurfaceHandle(wanted); this.attached = wanted; }
@@ -519,8 +547,31 @@ class Engine {
     if (!this.seek) this.hls?.settled();
   }
 
+  /** Milliseconds a seek may still take, from what the server last said of the media it waits for. */
+  private preparingFor(): number {
+    return (this.hls?.lastPreparingAt() ?? -Infinity) + SEEK_LIMIT_MS - Date.now();
+  }
+
+  private limitRestore(ms: number): ReturnType<typeof setTimeout> {
+    return setTimeout(() => {
+      const left = this.preparingFor();
+      if (this.restoring && left > 0) this.restoring.timer = this.limitRestore(left);
+      else this.restored(false, true);
+    }, ms);
+  }
+
+  /** A server still converting the place sought answers that it is preparing it. The shared player
+   * goes on waiting then, and ends the wait itself when it has had enough; so does this limit. */
+  private limitSeek(ms: number): ReturnType<typeof setTimeout> {
+    return setTimeout(() => {
+      const left = this.preparingFor();
+      if (this.seek && left > 0) this.seek.timer = this.limitSeek(left);
+      else this.sought(false);
+    }, ms);
+  }
+
   private restorePosition(target: number): void {
-    this.restoring = {target, started: false, timer: setTimeout(() => this.restored(false, true), SEEK_LIMIT_MS)};
+    this.restoring = {target, started: false, timer: this.limitRestore(SEEK_LIMIT_MS)};
     const go = (elementTime: number) => {
       if (!this.restoring || this.closed || this.failed) return;
       if (!Number.isFinite(elementTime)) { this.restored(false); return; }
@@ -555,7 +606,7 @@ class Engine {
       this.seekRevision = pending.revision;
       if (this.seek) clearTimeout(this.seek.timer);
       if (this.seekCommitTimer) { clearTimeout(this.seekCommitTimer); this.seekCommitTimer = undefined; }
-      this.seek = {revision: pending.revision, target: pending.positionSeconds, timer: setTimeout(() => this.sought(false), SEEK_LIMIT_MS)};
+      this.seek = {revision: pending.revision, target: pending.positionSeconds, timer: this.limitSeek(SEEK_LIMIT_MS)};
       this.resetFreezeTracking();
       this.over = false;
       // A channel's timeline has no beginning at zero; a title's does.
@@ -766,6 +817,7 @@ class Engine {
    */
   private fail(failure: Failure, detail: string): void {
     if (this.closed || this.failed) return;
+    this.stoppedAt = this.position();
     this.failed = true;
     this.retireAudioRequest();
     this.transportKeys?.retire(); this.transportKeys = undefined;
@@ -787,6 +839,29 @@ class Engine {
       paused: true, networkError: network, deliveryError: status > 0, httpStatus: status, ...(httpCode ? {httpCode} : {}), hasPlayed: this.played, uncertain: !status && !network && !engineCode && failure.uncertain !== false,
       engineCode, errorDetail: detail.slice(0, 200), error: failure.message ?? (network ? NETWORK_ERROR : MEDIA_ERROR),
     });
+    // The server's fallback opens next, and needs the decoder this player still holds.
+    this.release();
+  }
+
+  /** Lets the element go, once. The next engine waits for it (see `teardown`). */
+  private release(): void {
+    if (this.released) return;
+    this.released = true;
+    if (this.opened) {
+      for (const [type, listener] of this.listeners) this.player.removeEventListener(type, listener);
+      this.listeners.length = 0;
+      try { this.player.pause(); } catch { /* not playing */ }
+      try { if (this.attached) this.player.clearSurfaceHandle(this.attached); } catch { /* the view went first */ }
+      this.attached = null;
+    }
+    if (!this.initializing) return;
+    const player = this.player;
+    // A player is let go only once it has finished starting: the element is not there to destroy before.
+    const gone = this.opened ? player.deinitialize() : this.initializing.then(() => player.deinitialize());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>(resolve => { timer = setTimeout(resolve, TEARDOWN_LIMIT_MS); });
+    const done = Promise.race([gone.catch(() => {}), limit]).finally(() => clearTimeout(timer));
+    teardown = Promise.all([teardown, done]).then(() => {});
   }
 
   /** The stream stopped (`hls.ts`): what the server answered, a lost connection, a working-set
@@ -809,6 +884,7 @@ class Engine {
   /** Where playback is: seconds into the item, or on the channel's timeline. NaN while a
    * channel's place is not known yet. */
   position(): number {
+    if (this.stoppedAt !== undefined) return this.stoppedAt;
     if (!this.opened || (this.hls && !this.filled)) return Number.isFinite(this.start) ? this.start : this.originMs === undefined ? 0 : NaN;
     const position = this.hls ? this.hls.position() : Number(this.player.currentTime);
     return Number.isFinite(position) ? position : this.originMs === undefined ? 0 : NaN;
@@ -848,12 +924,7 @@ class Engine {
     this.hls = undefined;
     this.audioMap.clear();
     this.audioCommand = undefined;
-    if (!this.opened) return;
-    for (const [type, listener] of this.listeners) this.player.removeEventListener(type, listener);
-    this.listeners.length = 0;
-    try { this.player.pause(); } catch { /* not playing */ }
-    try { if (this.attached) this.player.clearSurfaceHandle(this.attached); } catch { /* the view went first */ }
-    void this.player.deinitialize().catch(() => {});
+    this.release();
   }
 }
 

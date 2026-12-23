@@ -3,12 +3,12 @@
  * address to what is answered for it (text, a segment description, a status, or a function of
  * the request). `log` is every address asked for, in order.
  *
- * An answer takes `delay` milliseconds to arrive. A test that needs to time the answer itself
+ * An answer takes `delay` milliseconds to arrive (a number, or a function of its address). A test that needs to time the answer itself
  * sets `hold` to the addresses it will time: those stays open until `releaseResponse` gives its
  * status and headers and `finishResponse` gives its body, so nothing is left to the machine.
  */
 import {mp4Init} from './mp4.mjs';
-/** @type {{routes: Map<string, any>, log: string[], offline: boolean, delay: number, hold: false | ((url: string) => boolean), held: Request[]}} */
+/** @type {{routes: Map<string, any>, log: string[], offline: boolean, delay: number | ((url: string) => number), hold: false | ((url: string) => boolean), held: Request[]}} */
 export const server = {routes: new Map(), log: [], offline: false, delay: 0, hold: false, held: []};
 export function resetServer() { server.routes = new Map(); server.log = []; server.offline = false; server.delay = 0; server.hold = false; server.held = []; }
 /** @param {{init?: boolean, pts?: number, duration?: number, bytes?: number}} description */
@@ -68,7 +68,7 @@ class Request {
     server.log.push(this.url);
     this.#answer = server.offline ? null : this.#route();
     if (server.hold && server.hold(this.url)) { server.held.push(this); return; }
-    this.#timer = setTimeout(() => this.finish(), server.delay);
+    this.#timer = setTimeout(() => this.finish(), typeof server.delay === 'function' ? server.delay(this.url) : server.delay);
   }
   abort() {
     if (this.#done) return;

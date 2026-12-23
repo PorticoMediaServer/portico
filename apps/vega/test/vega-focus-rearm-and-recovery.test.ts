@@ -1,11 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {createRequire} from 'node:module';
-import {dirname, join} from 'node:path';
-import {compileFunction} from 'node:vm';
-import {fileURLToPath} from 'node:url';
-import ts from 'typescript';
 import {
   beginRearmWave,
   createSettledFocusRecovery,
@@ -20,234 +14,7 @@ import {
   SETTLED_RECOVERY_SECOND_DELAY_MS,
   type KeplerFocusManagerLike,
 } from '../src/shims/focus.tsx';
-
-const require = createRequire(import.meta.url);
-const ProdReact = require(join(dirname(require.resolve('react')), 'cjs/react.production.js')) as typeof import('react');
-
-interface FakeHost {
-  tag: number;
-  _nativeTag: number;
-  type: string;
-  props: Record<string, any>;
-  setDestinations?: (destinations: unknown[]) => void;
-  requestTVFocus?: () => void;
-}
-
-/**
- * Loads `focus.tsx` and `pressable.tsx` against the production React Fabric reconciler so tests
- * run real `useContext`, `useState`, `useEffect`, `useLayoutEffect`, and ref commits while
- * recording every native `focusable` prop write in exact commit order.
- */
-async function createVegaFabricHarness(manager: KeplerFocusManagerLike) {
-  const focusPath = fileURLToPath(new URL('../src/shims/focus.tsx', import.meta.url));
-  const pressablePath = fileURLToPath(new URL('../src/shims/pressable.tsx', import.meta.url));
-  const [focusSrc, pressableSrc] = await Promise.all([readFile(focusPath, 'utf8'), readFile(pressablePath, 'utf8')]);
-
-  const transpile = (source: string, fileName: string) =>
-    ts.transpileModule(source, {
-      compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true},
-      fileName,
-    }).outputText;
-
-  const hostsByTag = new Map<number, FakeHost>();
-  const tagByTestId = new Map<string, number>();
-  const pressablePropsByTestId = new Map<string, Record<string, any>>();
-  const propWrites: Array<{commit: number; id: string; tag: number; kind: 'guide' | 'pressable'; focusable: boolean | undefined}> = [];
-  let commitIndex = 0;
-
-  const PressableStub = ProdReact.forwardRef((props: Record<string, any>, ref: unknown) => {
-    if (typeof props.testID === 'string') pressablePropsByTestId.set(props.testID, props);
-    return ProdReact.createElement('Pressable', {...props, ref});
-  });
-
-  const keplerStub = {
-    TVFocusGuideView: 'TVFocusGuideView',
-    Pressable: PressableStub,
-    FocusManager: manager,
-    findNodeHandle: (node: unknown) => {
-      if (typeof node === 'number') return node;
-      if (node && typeof node === 'object' && typeof (node as {_nativeTag?: unknown})._nativeTag === 'number') {
-        return (node as {_nativeTag: number})._nativeTag;
-      }
-      return null;
-    },
-  };
-
-  const loadModule = (code: string, filename: string, deps: Record<string, unknown>) => {
-    const mod = {exports: {} as Record<string, any>};
-    compileFunction(code, ['require', 'exports', 'module'], {filename})(
-      (specifier: string) => {
-        if (specifier in deps) return deps[specifier];
-        throw new Error(`Unexpected import in Vega focus harness (${filename}): ${specifier}`);
-      },
-      mod.exports,
-      mod,
-    );
-    return mod.exports;
-  };
-
-  const focusMod = loadModule(transpile(focusSrc, focusPath), focusPath, {
-    react: {...ProdReact, default: ProdReact},
-    '@amazon-devices/react-native-kepler': keplerStub,
-    './typing': {keyboardHasBack: () => false},
-  });
-
-  const pressableMod = loadModule(transpile(pressableSrc, pressablePath), pressablePath, {
-    react: {...ProdReact, default: ProdReact},
-    '@amazon-devices/react-native-kepler': keplerStub,
-    './focus': focusMod,
-    './canvas': {wrapCanvasMeasure: <T,>(value: T) => value},
-    './snap': {useSnap: () => undefined},
-    './typing': {isTyping: () => false, preferAfterTyping: () => {}},
-  });
-
-  const errors: unknown[] = [];
-  const attributes = (props: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(props).filter(([key]) => key !== 'children' && key !== 'ref'));
-  const recordWrite = (node: {tag: number; type: string; props: Record<string, any>}) => {
-    if (node.type !== 'TVFocusGuideView' && node.type !== 'Pressable') return;
-    const id = String(node.props.testID ?? node.tag);
-    propWrites.push({
-      commit: commitIndex,
-      id,
-      tag: node.tag,
-      kind: node.type === 'TVFocusGuideView' ? 'guide' : 'pressable',
-      focusable: node.props.focusable,
-    });
-  };
-  const privateInterface = {
-    ReactNativeViewConfigRegistry: {get: (name: string) => ({uiViewClassName: name, validAttributes: {}})},
-    createAttributePayload: attributes,
-    diffAttributePayloads: (oldProps: Record<string, unknown>, props: Record<string, unknown>) =>
-      Object.keys({...oldProps, ...props}).some(key => !Object.is(oldProps[key], props[key])) ? attributes(props) : null,
-    createPublicRootInstance: () => ({}),
-    createPublicInstance: (tag: number, type: string, _root: unknown, props: Record<string, any>) => {
-      const host: FakeHost = {
-        tag,
-        _nativeTag: tag,
-        type,
-        props,
-        ...(type === 'TVFocusGuideView' ? {setDestinations() {}} : {}),
-        ...(type === 'Pressable' ? {requestTVFocus() {}} : {}),
-      };
-      hostsByTag.set(tag, host);
-      return host;
-    },
-    createPublicTextInstance: (tag: number) => ({tag}),
-    RawEventEmitter: {emit() {}},
-    ReactFiberErrorDialog: {showErrorDialog: () => true},
-  };
-  const fabric = {
-    createNode: (tag: number, type: string, _root: unknown, props: Record<string, any>) => {
-      const node = {tag, type, props, children: [] as unknown[]};
-      if (typeof props.testID === 'string') tagByTestId.set(props.testID, tag);
-      recordWrite(node);
-      return node;
-    },
-    cloneNodeWithNewChildren: (node: any) => ({...node, children: []}),
-    cloneNodeWithNewChildrenAndProps: (node: any, props: Record<string, any>) => {
-      const next = {...node, props: {...node.props, ...props}, children: []};
-      if (!Object.is(node.props.focusable, next.props.focusable)) recordWrite(next);
-      return next;
-    },
-    cloneNodeWithNewProps: (node: any, props: Record<string, any>) => {
-      const next = {...node, props: {...node.props, ...props}};
-      if (!Object.is(node.props.focusable, next.props.focusable)) recordWrite(next);
-      return next;
-    },
-    appendChild: (node: any, child: any) => node.children.push(child),
-    createChildSet: () => [],
-    appendChildToSet: (set: any[], node: any) => set.push(node),
-    completeRoot: () => { commitIndex++; },
-    unstable_getCurrentEventPriority: () => 32,
-  };
-
-  const renderer: Record<string, any> = {};
-  const rendererPath = require.resolve('react-native/Libraries/Renderer/implementations/ReactFabric-prod.js');
-  compileFunction(await readFile(rendererPath, 'utf8'), ['require', 'exports', 'nativeFabricUIManager'])(
-    (name: string) =>
-      name.endsWith('ReactNativePrivateInitializeCore')
-        ? {}
-        : name.endsWith('ReactNativePrivateInterface')
-          ? privateInterface
-          : name === 'react'
-            ? ProdReact
-            : require(name),
-    renderer,
-    fabric,
-  );
-
-  // Controllable rAF queue so tests can step frame-by-frame and verify strict parent-before-child order.
-  const prevRaf = globalThis.requestAnimationFrame;
-  const prevCancelRaf = globalThis.cancelAnimationFrame;
-  let nextFrameId = 1;
-  const frameQueue = new Map<number, FrameRequestCallback>();
-  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
-    const id = nextFrameId++;
-    frameQueue.set(id, cb);
-    return id;
-  };
-  globalThis.cancelAnimationFrame = (id: number) => {
-    frameQueue.delete(id);
-  };
-
-  const settleMicrotasks = async () => {
-    for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
-    if (errors.length) throw errors[0];
-  };
-  const stepFrame = async () => {
-    const pending = [...frameQueue.entries()];
-    frameQueue.clear();
-    for (const [, cb] of pending) cb(0);
-    await settleMicrotasks();
-    return pending.length;
-  };
-  const drainFrames = async (max = 20) => {
-    let steps = 0;
-    while (steps < max && frameQueue.size > 0) {
-      await stepFrame();
-      steps++;
-    }
-    return steps;
-  };
-
-  const options = {
-    onUncaughtError: (error: unknown) => errors.push(error),
-    onCaughtError: (error: unknown) => errors.push(error),
-    onRecoverableError: (error: unknown) => errors.push(error),
-  };
-  let mounted = false;
-
-  return {
-    React: ProdReact,
-    TVFocusGuideView: focusMod.TVFocusGuideView,
-    Pressable: pressableMod.Pressable,
-    propWrites,
-    hostsByTag,
-    tagByTestId,
-    pressablePropsByTestId,
-    get commitCount() { return commitIndex; },
-    get pendingFrames() { return frameQueue.size; },
-    async render(element: React.ReactElement) {
-      mounted = true;
-      renderer.render(element, 11, undefined, true, options);
-      await settleMicrotasks();
-    },
-    stepFrame,
-    drainFrames,
-    async dispose() {
-      if (mounted) {
-        mounted = false;
-        renderer.stopSurface(11);
-        await settleMicrotasks();
-      }
-      globalThis.requestAnimationFrame = prevRaf;
-      globalThis.cancelAnimationFrame = prevCancelRaf;
-      focusMod.resetFocusRecoveryState();
-      pressableMod.resetPressableTagTracking();
-    },
-  };
-}
+import {createVegaFabricHarness, type FakeHost} from './fabric-harness.ts';
 
 test('settled key focus recovery never runs synchronously mid-move and recovers only after two consecutive empty/stale reads', () => {
   type TimerEntry = {id: number; at: number; fn: () => void; cancelled: boolean};
@@ -407,6 +174,58 @@ test('nested guides (parent guide -> child guide -> Pressable) re-arm strictly p
     assert.equal(h.pendingFrames, 0, 'no residual loop after nested wave settles');
   } finally {
     await h.dispose();
+  }
+});
+
+test('guides that settle while they are still empty let a control that arrives later be reached', async () => {
+  const manager: KeplerFocusManagerLike = {getFocused: () => undefined, focus() {}, blur() {}};
+  const h = await createVegaFabricHarness(manager);
+  try {
+    // A page and a list inside it, both on screen while the list is still loading.
+    const Tree = ({row}: {row?: 'loading' | 'ready'}) =>
+      h.React.createElement(h.TVFocusGuideView, {testID: 'page', focusable: true, autoFocus: true},
+        h.React.createElement(h.TVFocusGuideView, {testID: 'list', focusable: true, autoFocus: true},
+          row ? h.React.createElement(h.Pressable, {testID: 'row', focusable: row === 'ready'}) : null));
+    await h.render(h.React.createElement(Tree, {}));
+    await h.drainFrames();
+    await h.render(h.React.createElement(Tree, {row: 'loading'}));
+    await h.drainFrames();
+    h.propWrites.length = 0;
+    await h.render(h.React.createElement(Tree, {row: 'ready'}));
+    const steps = await h.drainFrames();
+    // The system looks at whether a view can be focused only when that is written again.
+    assert.deepEqual(h.propWrites.filter(write => write.id === 'row').map(write => write.focusable), [true, false, true]);
+    assert.ok(steps < 12 && h.pendingFrames === 0, 'and it settles');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('a guide about to be re-armed is left alone when focus lands inside it first', async () => {
+  for (const landing of ['before the pulse is asked for', 'before the pulse is drawn'] as const) {
+    let focused: number | undefined;
+    const manager: KeplerFocusManagerLike = {getFocused: () => focused, focus() {}, blur() {}};
+    const h = await createVegaFabricHarness(manager);
+    try {
+      const Tree = ({open}: {open: boolean}) =>
+        h.React.createElement(h.TVFocusGuideView, {testID: 'page', focusable: open, autoFocus: true},
+          h.React.createElement(h.Pressable, {testID: 'play', focusable: true}));
+      await h.render(h.React.createElement(Tree, {open: false}));
+      await h.drainFrames();
+      await h.render(h.React.createElement(Tree, {open: true}));
+      h.propWrites.length = 0;
+      const land = () => { focused = h.tagByTestId.get('play'); };
+      if (landing === 'before the pulse is asked for') land();
+      else {
+        // Queued behind the guide's own frame: after its decision and before React draws it.
+        globalThis.requestAnimationFrame(land);
+      }
+      const steps = await h.drainFrames();
+      assert.deepEqual(h.propWrites.filter(write => write.focusable === false), [], `focus landed ${landing}`);
+      assert.ok(steps < 12 && h.pendingFrames === 0, 'and it settles');
+    } finally {
+      await h.dispose();
+    }
   }
 });
 

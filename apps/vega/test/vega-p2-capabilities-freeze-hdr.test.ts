@@ -2,7 +2,7 @@ import test, {afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {capabilityDocumentProblem, type CapabilityDocument} from '../../../packages/client-core/src/client-profile.ts';
 import {probeVegaDisplay, subscribeVegaDisplayChanges, VEGA_HDR_MODE, VEGA_HDR_TYPE, type KeplerDisplayListenerLike, type KeplerGraphicsLike} from '../src/bridge/display-hdr.ts';
-import {probeVegaOutputs} from '../src/bridge/capability-output.ts';
+import {probeVegaOutputs, withDisplayFacts} from '../src/bridge/capability-output.ts';
 import {createCapabilityController, probeVegaPlayer, readCachedVegaProfile, writeCachedVegaProfile} from '../src/bridge/capability-probe.ts';
 import {hasProbedTenBitPqDecode, vegaCapabilityDocument, VEGA_MAX_BITRATE_BPS, withDeclaredOutputs} from '../src/bridge/capability-profile.ts';
 import {evaluateMidPlayFreeze, evaluateStartupDecodeStall, MID_PLAY_FREEZE_MS, playbackEvents, PorticoPlaybackModule} from '../src/bridge/playback.ts';
@@ -66,7 +66,7 @@ afterEach(() => {
 
 // ── V-2: Unprobed 1080p SDR floor, /data cache, non-destructive resume ─────────
 
-test('V-2: unprobed Vega fallback floor is strictly 1080p60 8-bit SDR with realistic bitrate ceiling', () => {
+test('the unprobed Vega fallback floor is strictly 1080p60 8-bit SDR with realistic bitrate ceiling', () => {
   const doc = vegaCapabilityDocument({model: 'AFTSS', osVersion: '1.2', appVersion: '0.1.0'});
   assert.equal(capabilityDocumentProblem(doc), null);
   assert.equal(doc.engines.native.evidence, 'declared');
@@ -112,59 +112,107 @@ test('V-2: /data probed capability cache round-trips and invalidates on OS or ap
   assert.equal(await readCachedVegaProfile(key), null);
 });
 
-test('V-2: capability controller hydrates /data cache on boot and never blanks cached profile on refreshOnResume', async () => {
-  const cached1080p = makeProbedDoc({display: {width: 1920, height: 1080, dynamicRanges: ['sdr']}});
-  const upgradedHdr = makeProbedDoc({display: {width: 3840, height: 2160, dynamicRanges: ['sdr', 'hdr10']}});
+test('the bitrate ceiling is what the reader can hold, whatever the decoders answered', () => {
+  const ceiling = (probed: CapabilityDocument | null) => {
+    const document = vegaCapabilityDocument({model: 'AFTKRT', osVersion: '1.2', appVersion: '0.1.0'}, null, {}, probed);
+    assert.equal(capabilityDocumentProblem(document), null);
+    assert.equal(document.engines.native.evidence, probed ? 'probed' : 'declared');
+    return document.maxBitrateBps;
+  };
+  assert.equal(ceiling(null), VEGA_MAX_BITRATE_BPS);
+  assert.equal(ceiling(makeProbedDoc({maxBitrateBps: undefined})), VEGA_MAX_BITRATE_BPS);
+  assert.equal(ceiling(makeProbedDoc({maxBitrateBps: 120_000_000})), VEGA_MAX_BITRATE_BPS);
+  assert.equal(ceiling(makeProbedDoc({maxBitrateBps: 20_000_000})), 20_000_000);
+  // Disc rips of 25 to 40 Mbps play as they are; those of 60 and more are converted.
+  assert.ok(VEGA_MAX_BITRATE_BPS > 40_000_000 && VEGA_MAX_BITRATE_BPS < 60_000_000);
+});
+
+/** A controller over a device of the test's own: its television, its decoders and whether it plays. */
+async function device(cached: CapabilityDocument | null) {
   const key = {osVersion: '1.2', appVersion: '0.1.0'};
-  await writeCachedVegaProfile(key, cached1080p);
-
-  let probeIndex = 0;
-  let releaseResumeProbe!: (doc: CapabilityDocument | null) => void;
-  let emitted = 0;
+  if (cached) await writeCachedVegaProfile(key, cached);
+  const state = {
+    probes: 0, emitted: 0, playing: false,
+    tv: null as ReturnType<typeof probeVegaDisplay>,
+    probe: async (_stopped: () => boolean): Promise<CapabilityDocument | null> => cached,
+  };
   const controller = createCapabilityController(
-    async () => {
-      probeIndex++;
-      if (probeIndex === 1) return cached1080p; // unchanged on deferred cold-boot re-probe
-      return new Promise<CapabilityDocument | null>(resolve => { releaseResumeProbe = resolve; });
-    },
-    () => { emitted++; },
+    stopped => { state.probes++; return state.probe(stopped); },
+    () => { state.emitted++; },
     20,
-    {
-      load: () => readCachedVegaProfile(key),
-      save: doc => writeCachedVegaProfile(key, doc),
-    },
+    {load: () => readCachedVegaProfile(key), save: doc => writeCachedVegaProfile(key, doc)},
+    doc => withDisplayFacts(doc, state.tv),
+    () => state.playing,
   );
+  await controller.hydrate();
+  return {state, controller, kept: () => readCachedVegaProfile(key)};
+}
+const hdrTv = {width: 3840, height: 2160, dynamicRanges: ['sdr', 'hdr10', 'dolby_vision'], hdrDisabledBySystem: false} as const;
+
+test('the kept profile is served at once, and coming back to the app asks only the television again', async () => {
+  const cached = makeProbedDoc();
+  const {state, controller, kept} = await device(cached);
   try {
-    // Hydrating immediately serves the cached /data profile with zero 4K/fallback window.
-    await controller.hydrate();
-    assert.deepEqual(controller.readImmediate(), cached1080p);
-
-    // Deferred re-probe finishes with identical doc -> zero redundant portico.capabilities emission.
+    assert.deepEqual(controller.readImmediate(), cached);
     await wait(50);
-    assert.equal(probeIndex, 1);
-    assert.equal(emitted, 0);
+    assert.deepEqual([state.probes, state.emitted], [1, 0], 'the decoders are asked once, and the same answer is no news');
 
-    // Foreground resume starts background re-probe WITHOUT blanking cached profile back to null!
-    controller.refreshOnResume();
-    assert.deepEqual(controller.readImmediate(), cached1080p, 'refreshOnResume must NOT blank profile to null');
-    assert.equal(emitted, 0, 'refreshOnResume must NOT eagerly emit before re-probe settles');
+    // The same television, or one that does not answer while it changes modes.
+    controller.refreshDisplay();
+    assert.deepEqual([state.probes, state.emitted], [1, 0]);
+    assert.deepEqual(controller.readImmediate(), cached);
 
-    // When background re-probe detects changed display HDR, it persists and emits once.
-    releaseResumeProbe(upgradedHdr);
-    await wait(20);
-    assert.deepEqual(controller.readImmediate(), upgradedHdr);
-    assert.equal(emitted, 1);
-    assert.deepEqual(await readCachedVegaProfile(key), upgradedHdr);
-
-    // If a subsequent resume probe fails (returns null), cached profile is preserved!
-    controller.refreshOnResume();
-    releaseResumeProbe(null);
-    await wait(20);
-    assert.deepEqual(controller.readImmediate(), upgradedHdr);
-    assert.equal(emitted, 1);
+    // Another one: what it shows of what this device decodes is told and kept.
+    state.tv = hdrTv;
+    controller.refreshDisplay();
+    assert.deepEqual(controller.readImmediate()?.display, {width: 3840, height: 2160, dynamicRanges: ['sdr', 'hdr10']});
+    assert.deepEqual(controller.readImmediate()?.engines, cached.engines);
+    controller.scheduleRefresh(5);
+    await wait(30);
+    assert.deepEqual([state.probes, state.emitted], [1, 1]);
+    assert.deepEqual(await kept(), controller.readImmediate());
   } finally {
     controller.dispose();
   }
+});
+
+test('the decoders are not asked while something plays, and an answer cut short by playback is not believed', async () => {
+  const {state, controller, kept} = await device(null);
+  const whole = makeProbedDoc();
+  try {
+    state.playing = true;
+    assert.equal(controller.readImmediate(), null);
+    controller.refreshDisplay();
+    await wait(80);
+    assert.equal(state.probes, 0);
+
+    // A title is started halfway through the questions.
+    state.probe = async stopped => {
+      state.playing = true;
+      assert.equal(stopped(), true);
+      state.playing = false;
+      assert.equal(stopped(), true, 'a probe that was stopped stays stopped');
+      state.probe = async () => whole;
+      return makeProbedDoc({engines: {native: {...whole.engines.native, video: []}}});
+    };
+    state.playing = false;
+    await until(() => state.probes === 1);
+    await wait(5);
+    assert.deepEqual([controller.readImmediate(), await kept(), state.emitted], [null, null, 0]);
+    await until(() => state.probes === 2);
+    await wait(5);
+    assert.deepEqual(controller.readImmediate(), whole);
+    assert.equal(state.emitted, 1);
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('a stopped probe puts no more questions to the decoders and gives no answer', async () => {
+  let turns = 0;
+  const answer = await probeVegaPlayer(true, {yieldSlice: async () => { turns++; }, displayProbe: () => null, stopped: () => turns > 3});
+  assert.equal(answer, null);
+  assert.ok(await probeVegaPlayer(true, {yieldSlice: async () => {}, displayProbe: () => null}), 'the next one asks anew');
 });
 
 // ── D10 + V-1: Native Kepler Graphics HDR probe + graceful fallback + Settings ──

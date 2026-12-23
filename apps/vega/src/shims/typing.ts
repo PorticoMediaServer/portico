@@ -20,6 +20,7 @@ type Control = {node(): unknown; live: boolean};
 const BACK_GUARD_MS = 500;
 let typing = 0, until = 0, guard: {remove(): void} | undefined, guardTimer: ReturnType<typeof setTimeout> | undefined;
 let preferred: Control | null = null;
+const afterwards = new Set<() => void>();
 
 export const isTyping = (): boolean => typing > 0;
 export const keyboardHasBack = (): boolean => typing > 0 || Date.now() < until;
@@ -44,9 +45,18 @@ export function typingEnded(): void {
         guard?.remove();
         guard = undefined;
         preferred = null;
+        const waiting = [...afterwards];
+        afterwards.clear();
+        for (const run of waiting) run();
       }
     }, BACK_GUARD_MS + 10);
   }
+}
+
+/** Runs once when the keyboard has neither focus nor Back any more. For a decision that was put off
+ * while `keyboardHasBack()`: nothing else happens at that moment to have it made again. */
+export function afterTyping(run: () => void): void {
+  afterwards.add(run);
 }
 
 /** A control asked for focus while the keyboard was up. */

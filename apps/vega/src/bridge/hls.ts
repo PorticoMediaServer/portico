@@ -1,5 +1,6 @@
 import {MediaSource, type SourceBuffer, type VideoPlayer} from '@amazon-devices/react-native-w3cmedia';
 import {debugConsole, trace} from '../debug';
+import {utf8Exceeds} from './encoding';
 import {mp4Codecs} from './mp4-codecs';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
 import {detachXhr, markXhrAborted, safeAbortXhr} from './xhr';
@@ -46,6 +47,11 @@ export class SourceError extends Error {
   ) { super(detail); }
 }
 
+/** The element had no memory for the bytes. That says nothing about the codec, so it is a budget refusal. */
+class BufferFull extends SourceError {
+  constructor(detail: string) { super(false, detail, 0, 'unsupported', true); }
+}
+
 /** Only a refused rendition playlist (422) requests the contract's default fallback. */
 export class AudioRenditionUnavailable extends SourceError {}
 export type AudioSelectionOwner = Readonly<{current: () => boolean; sourceCurrent: () => boolean; willMutate: () => void}>;
@@ -54,6 +60,20 @@ type AudioOperation = {owner: AudioSelectionOwner; controller: AbortController; 
   cancelled: boolean; completed: boolean; mutated: boolean; writing: boolean; clock?: () => boolean; current: () => boolean};
 
 const AHEAD_S = 30, BEHIND_S = 30, RELOAD_MS = 4000, IDLE_MS = 400;
+/** Played media kept behind the playhead when room is needed for what comes next. */
+const PRESSURE_BEHIND_S = 3;
+/** With less than this ahead and still no room, only clearing the whole buffer can help. */
+const LAST_RESORT_AHEAD_S = 1;
+/** A segment expected not to fit is not downloaded until this little is left ahead. */
+const ESTIMATE_RESERVE_S = 6;
+/**
+ * `SourceBuffer.remove` also drops the frames that depend on what it removed, up to the next
+ * keyframe. A removal close to the playhead therefore stops this far short of a segment's end, so
+ * that the keyframe it runs on to is the next segment's first one and never a later one.
+ */
+const REMOVE_EDGE_S = 0.25;
+/** A failed playlist reload is tried again this often, while more than the reserve is buffered. */
+const RELOAD_RETRY_MS = 1000, RELOAD_RESERVE_S = 3;
 /**
  * Rapid FF/REW seek-burst coalescing parameters: consecutive seeks within `SEEK_BURST_WINDOW_MS`
  * abort in-flight fetches immediately and wait `SEEK_COALESCE_MS` before flushing SourceBuffers
@@ -140,20 +160,6 @@ const MAX_PLACED_ENTRIES = 128;
 /** Hardware decoders on Vega/MSE can stall ~0.1-0.25s before buffered.end when no successor is appended. */
 const COHORT_FRONTIER_STALL_S = 0.5, COHORT_FRONTIER_STALL_MS = 2000;
 
-/** Bound UTF-8 response bytes without allocating a second copy of an oversized playlist. */
-function textExceedsBytes(text: string, limit: number): boolean {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index++) {
-    const unit = text.charCodeAt(index);
-    if (unit <= 0x7f) bytes++;
-    else if (unit <= 0x7ff) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) { bytes += 4; index++; }
-    else bytes += 3;
-    if (bytes > limit) return true;
-  }
-  return false;
-}
-
 const wait = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve => {
   if (signal?.aborted) { resolve(); return; }
   const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
@@ -188,6 +194,10 @@ export class HlsSource {
   private readonly cohorts = new Map<SourceBuffer, RetainedCohort>();
   private cohortRemoving?: RetainedCohort;
   private cohortControl = 0;
+  /** Bytes of media the element is trusted to hold: the budget, or less once it has refused some. */
+  private capacity = MEDIA_BUDGET;
+  /** When the server last answered that it is still writing what was asked for. */
+  private preparingAt = -Infinity;
 
   private audioOperation?: AudioOperation;
   private audioDirty = false;
@@ -278,10 +288,13 @@ export class HlsSource {
     return Math.max(1, Math.min(1000000, Math.round((bytes * 8) / ms)));
   }
 
+  /** When the server last said it is still preparing media (on this source's clock), or -Infinity. */
+  lastPreparingAt(): number { return this.preparingAt; }
+
   /** Measured compressed rate across active tracks constrains the speculative window. */
   private aheadTarget(): number {
     const rate = this.tracks.reduce((sum, track) => sum + (track.bytesPerSecond ?? 0), 0);
-    return rate > 0 ? Math.min(AHEAD_S, MEDIA_BUDGET / rate) : AHEAD_S;
+    return rate > 0 ? Math.min(AHEAD_S, this.capacity / rate) : AHEAD_S;
   }
 
   private measureSegment(track: Track, bytes: number, duration: number): void {
@@ -323,12 +336,14 @@ export class HlsSource {
     return entry;
   }
 
-  /** Refund unsealed placed media segments proven absent from the native buffer's leading range. */
+  /** Refund unsealed placed media segments proven absent from the native buffer's leading range.
+   * The buffer itself is the proof, so media an earlier generation appended (a seek that stayed
+   * inside the buffer keeps it) is refunded like any other. */
   private refundEvictedPrefix(buffer: SourceBuffer, generation: number, captured?: readonly RetainedSegment[], removedTo?: number): void {
     if (this.closed || generation !== this.generation || this.cohorts.has(buffer)) return;
     let ranges: [number, number][];
     try { ranges = this.cohortRanges(buffer); } catch { return; }
-    const candidates = captured ?? [...this.retained].filter(entry => entry.kind === 'media' && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end !== undefined);
+    const candidates = captured ?? this.placedEntries(buffer);
     if (!candidates.length) return;
     if (ranges.length === 0) {
       if (removedTo === undefined) return;
@@ -339,23 +354,25 @@ export class HlsSource {
     }
     const minStart = ranges[0]![0];
     for (const entry of candidates) {
-      if (!entry.sealed && entry.end !== undefined && entry.end <= minStart) this.retained.delete(entry);
+      if (!entry.sealed && entry.end !== undefined && entry.end <= minStart + REMOVE_EDGE_S + 0.05) this.retained.delete(entry);
     }
   }
 
-  private hasEvictableBehind(buffer: SourceBuffer, generation: number, trimTo: number): boolean {
+  private placedEntries(buffer: SourceBuffer): RetainedSegment[] {
+    return [...this.retained].filter(entry => entry.kind === 'media' && entry.buffer === buffer && !entry.sealed && entry.end !== undefined);
+  }
+
+  private hasEvictableBehind(buffer: SourceBuffer, trimTo: number): boolean {
     if (!(trimTo > 0)) return false;
-    for (const entry of this.retained) {
-      if (entry.kind === 'media' && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end !== undefined && entry.end <= trimTo) {
-        return true;
-      }
-    }
+    if (this.placedEntries(buffer).some(entry => entry.end! <= trimTo)) return true;
     const first = this.spans(buffer)[0];
     return !!first && first[0] < trimTo - 6;
   }
 
+  /** Gives back what was played more than `behindSeconds` ago. */
   private async evictPlayedPrefix(generation: number, behindSeconds = BEHIND_S): Promise<void> {
-    if (this.live) return;
+    // A channel's routine trim runs in the pump, by the order its segments landed in.
+    if (this.live) { if (behindSeconds < BEHIND_S) await this.trim(generation, behindSeconds); return; }
     const position = this.target ?? this.position();
     if (!Number.isFinite(position) || position <= behindSeconds) return;
     const trimTo = position - behindSeconds + this.offset;
@@ -364,9 +381,45 @@ export class HlsSource {
       if (this.audioHold) return;
       if (this.cohorts.has(track.buffer)) continue;
       this.refundEvictedPrefix(track.buffer, generation);
-      if (!this.hasEvictableBehind(track.buffer, generation, trimTo)) continue;
-      await this.remove(track.buffer, 0, trimTo, generation);
+      if (behindSeconds >= BEHIND_S) {
+        if (this.hasEvictableBehind(track.buffer, trimTo)) await this.remove(track.buffer, 0, trimTo, generation);
+        continue;
+      }
+      // Close to the playhead only whole segments go (see REMOVE_EDGE_S).
+      const boundary = Math.max(0, ...this.placedEntries(track.buffer).map(entry => entry.end!).filter(end => end <= trimTo));
+      if (boundary > REMOVE_EDGE_S) await this.remove(track.buffer, 0, boundary - REMOVE_EDGE_S, generation);
     }
+  }
+
+  private fits(bytes: number): boolean { return this.retainedBytes() + bytes <= this.capacity; }
+
+  /** Gives back played media until `bytes` more fit, first beyond the usual distance behind the
+   * playhead, then up to a few seconds from it. */
+  private async makeRoom(bytes: number, generation: number): Promise<boolean> {
+    for (const behind of [BEHIND_S, PRESSURE_BEHIND_S]) {
+      if (this.fits(bytes)) return true;
+      await this.evictPlayedPrefix(generation, behind);
+      this.assertCurrent(generation);
+    }
+    return this.fits(bytes);
+  }
+
+  /**
+   * Whether `bytes` more may be appended to `track` now. A segment that does not fit waits while
+   * media is still ahead of the playhead: playing on is what frees room. Clearing the whole buffer
+   * interrupts the picture, so it is kept for when the buffer is about to run dry anyway (segments
+   * so large that two of them do not fit together).
+   */
+  private async admit(track: Track, bytes: number, generation: number): Promise<boolean> {
+    if (await this.makeRoom(bytes, generation)) return !this.cohorts.has(track.buffer);
+    if (this.aheadOf(track) > LAST_RESORT_AHEAD_S) return false;
+    await this.sealCohorts(generation, track);
+    await this.retirePlayedCohorts(generation);
+    this.assertCurrent(generation);
+    if (this.cohorts.has(track.buffer)) return false;
+    if (this.fits(bytes)) return true;
+    if (!this.coversCurrent(track)) throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
+    return false;
   }
 
   /** Fresh native ranges prove a whole cohort's frontier, never an appended segment's interval. */
@@ -382,8 +435,8 @@ export class HlsSource {
   }
 
   /** Freeze bounded exact charge tokens before waiting for their original frontier. */
-  private async sealCohorts(generation: number): Promise<void> {
-    for (const track of this.tracks) {
+  private async sealCohorts(generation: number, only?: Track): Promise<void> {
+    for (const track of only ? [only] : [...this.tracks]) {
       const buffer = track.buffer;
       if (this.cohorts.has(buffer)) continue;
       await this.free(buffer, this.generationController.signal);
@@ -455,7 +508,7 @@ export class HlsSource {
       this.assertCurrent(generation);
       if (!this.cohortPlayed(cohort)) continue;
       const beforeNow = Number(this.player.currentTime);
-      const stalledBeforeFrontier = !this.live && !this.player.paused && Number.isFinite(beforeNow) && beforeNow < cohort.frontier;
+      const stalledBeforeFrontier = !this.player.paused && Number.isFinite(beforeNow) && beforeNow < cohort.frontier;
       this.cohortRemoving = cohort;
       try {
         await this.remove(cohort.buffer, 0, Number.MAX_SAFE_INTEGER, generation, undefined, cohort);
@@ -496,9 +549,22 @@ export class HlsSource {
     return true;
   }
 
+  /** Where the element is, or is being sent, on its own clock. */
+  private demandedTime(): number {
+    return this.target !== undefined && !this.live ? this.elementTime(this.target) : Number(this.player.currentTime);
+  }
+
+  /** Seconds `track` can play on from where playback is or is headed. */
+  private aheadOf(track: Track): number {
+    if (this.arrival) return 0;
+    const at = this.demandedTime();
+    const span = Number.isFinite(at) ? this.spans(track.buffer).find(([start, end]) => start <= at + 0.05 && end > at) : undefined;
+    return span ? span[1] - at : 0;
+  }
+
   private coversCurrent(track: Track): boolean {
     if (this.arrival) return false;
-    const at = this.target !== undefined && !this.live ? this.elementTime(this.target) : Number(this.player.currentTime);
+    const at = this.demandedTime();
     return Number.isFinite(at) && this.spans(track.buffer).some(([start, end]) => start <= at + 0.05 && end > at + 0.05);
   }
 
@@ -670,10 +736,10 @@ export class HlsSource {
           if (settled || active !== request) return;
           done();
           if (invalid(true)) return;
-          if (type === 'text' && textExceedsBytes(request.responseText, limit)) { refuse(tooLarge()); return; }
+          if (type === 'text' && utf8Exceeds(request.responseText, limit)) { refuse(tooLarge()); return; }
           const status = request.status;
           if (signal?.aborted) {refuse(new SourceError(false, 'superseded')); return;}
-          if (status === 503 && left > 0) { retry = setTimeout(() => attempt(left - 1), PREPARING_MS); return; }
+          if (status === 503 && left > 0) { this.preparingAt = this.now(); retry = setTimeout(() => attempt(left - 1), PREPARING_MS); return; }
           if (status < 200 || status >= 300) {
             let httpCode = '';
             try { httpCode = parseHttpErrorCode(type === 'text' ? request.responseText : request.response); } catch { httpCode = ''; }
@@ -761,8 +827,11 @@ export class HlsSource {
       if (first) {
         const firstMedia = await this.fetchSegmentMedia(first.url, this.generationController.signal);
         try {
-          this.charge(video0.buffer, generation, firstMedia.data.byteLength, 'media');
+          const charged = this.charge(video0.buffer, generation, firstMedia.data.byteLength, 'media');
           await this.append(video0.buffer, firstMedia.data, generation);
+          // Where it ends is known, so it can be given back once played like every later segment.
+          const landed = this.spans(video0.buffer);
+          if (landed.length) charged.end = landed[landed.length - 1]![1];
         }
         finally { firstMedia.release(); }
         this.assertCurrent(generation);
@@ -931,7 +1000,11 @@ export class HlsSource {
       try { this.audioMutation(generation, operation, () => {
         if (admit && !admit()) { off(); resolve(false); return; }
         buffer.appendBuffer(data);
-      }); } catch (error) { off(); reject(new SourceError(false, String((error as Error)?.message ?? error), 0, 'decode')); }
+      }); } catch (error) {
+        off();
+        const detail = String((error as Error)?.message ?? error);
+        reject((error as Error)?.name === 'QuotaExceededError' ? new BufferFull(detail) : new SourceError(false, detail, 0, 'decode'));
+      }
     });
   }
 
@@ -965,7 +1038,7 @@ export class HlsSource {
     if (!(nativeTo > from)) return;
     const removed = cohort ? cohort.entries : wholeBuffer ? [...this.retained].filter(entry => entry.buffer === buffer && entry.kind !== 'staging' &&
       (entry.kind !== 'init' || !!operation)) : [];
-    const placedBefore = !wholeBuffer && !cohort ? [...this.retained].filter(entry => entry.kind === 'media' && entry.buffer === buffer && entry.generation === generation && !entry.sealed && entry.end !== undefined) : undefined;
+    const placedBefore = !wholeBuffer && !cohort ? this.placedEntries(buffer) : undefined;
     // Never add a newer append to a charge captured by this asynchronous removal.
     for (const entry of removed) entry.sealed = true;
     return new Promise((resolve, reject) => {
@@ -1321,7 +1394,9 @@ export class HlsSource {
       media.entry.kind = 'media';
       requireCurrent();
       const clock = Number(this.player.currentTime);
-      if (!this.audioRanges(track.buffer).some(([from, to]) => from <= clock && to > clock)) throw new SourceError(false, 'selected audio did not cover the playback clock');
+      const audible = this.audioRanges(track.buffer);
+      media.entry.end = audible[audible.length - 1]?.[1];
+      if (!audible.some(([from, to]) => from <= clock && to > clock)) throw new SourceError(false, 'selected audio did not cover the playback clock');
       track.url = rendition.url; track.playlist = playlist; track.loaded = this.now(); track.next = segment.number + 1;
       track.bytesPerSecond = undefined;
       this.measureSegment(track, media.data.byteLength, segment.duration);
@@ -1367,44 +1442,41 @@ export class HlsSource {
     if (this.cohorts.has(track.buffer)) return 'deferred';
     const media = await this.fetchSegmentMedia(segment.url, signal);
     const clock = this.live && track === this.tracks[0];
-    const before = this.spans(track.buffer);
+    let before: [number, number][] = [];
     let charged: RetainedSegment | undefined;
     try {
       if (!current()) return undefined;
-      if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
-        await this.evictPlayedPrefix(generation);
-        this.assertCurrent(generation);
-        if (!current()) return undefined;
-      }
-      if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
-        // Under high-bitrate pressure where 30s behind + 30s ahead exceeds 128 MiB,
-        // tighten behind-playhead retention to 18s before sealing cohorts.
-        await this.evictPlayedPrefix(generation, 18);
-        this.assertCurrent(generation);
-        if (!current()) return undefined;
-      }
-      if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
-        await this.sealCohorts(generation);
-        await this.retirePlayedCohorts(generation);
-        this.assertCurrent(generation);
-        if (!current()) return undefined;
-        if (this.cohorts.has(buffer)) return 'deferred';
-        if (this.retainedBytes() + media.data.byteLength > MEDIA_BUDGET) {
-          if (!this.coversCurrent(track)) throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
-          track.deferred = {number: segment.number, bytes: media.data.byteLength};
-          return 'deferred';
-        }
-      }
-      // Another track may have freed enough bytes. That cannot unseal/adopt this buffer.
-      if (this.cohorts.has(track.buffer)) return 'deferred';
-      this.assertCurrent(generation);
-      const appended = await this.append(buffer, media.data, generation, undefined, () => {
+      const bytes = media.data.byteLength;
+      const later = () => { track.deferred = {number: segment.number, bytes}; return 'deferred' as const; };
+      if (!(await this.admit(track, bytes, generation))) return current() ? later() : undefined;
+      if (!current()) return undefined;
+      const put = () => this.append(buffer, media.data, generation, undefined, () => {
         // free() and native listeners can yield/reenter. Reprove the freeze at
         // the final admission point, before either charging or native append.
         if (!current() || this.cohorts.has(buffer)) return false;
-        charged = this.charge(buffer, generation, media.data.byteLength, 'media', true);
+        charged = this.charge(buffer, generation, bytes, 'media', true);
+        before = this.spans(buffer);
         return true;
       });
+      /** The element took none of it. From here on it is trusted with what it held, no more. */
+      const refused = (error: unknown) => {
+        if (!(error instanceof BufferFull)) throw error;
+        if (charged) this.retained.delete(charged);
+        charged = undefined;
+        const fixed = [...this.retained].reduce((sum, entry) => sum + (entry.kind === 'media' ? 0 : entry.bytes), 0);
+        this.capacity = Math.min(this.capacity, Math.max(this.retainedBytes(), fixed + bytes));
+      };
+      let appended: boolean;
+      try { appended = await put(); } catch (error) {
+        refused(error);
+        await this.evictPlayedPrefix(generation, PRESSURE_BEHIND_S);
+        this.assertCurrent(generation);
+        try { appended = await put(); } catch (again) {
+          refused(again);
+          if (this.aheadOf(track) <= LAST_RESORT_AHEAD_S) throw again;
+          return later();
+        }
+      }
       if (!appended) return 'deferred';
       track.deferred = undefined;
     } finally { media.release(); }
@@ -1460,16 +1532,19 @@ export class HlsSource {
   }
 
   /** A channel: what has been played and left behind is given back. */
-  private async trim(generation: number): Promise<void> {
-    const here = this.placedAt(Number(this.player.currentTime));
-    if (!here) return;
-    let kept = 0;
-    for (let index = this.placed.indexOf(here) - 1; index >= 0; index--) {
-      const entry = this.placed[index];
-      if (kept < BEHIND_S) { kept += entry.end - entry.start; continue; }
-      for (const track of this.tracks) if (!this.cohorts.has(track.buffer)) await this.remove(track.buffer, entry.start, entry.end, generation);
+  private async trim(generation: number, behindSeconds = BEHIND_S): Promise<void> {
+    const now = Number(this.player.currentTime), here = this.placedAt(now);
+    if (!here || this.arrival) return;
+    const pressed = behindSeconds < BEHIND_S;
+    let kept = pressed ? Math.max(0, now - here.start) : 0, index = this.placed.indexOf(here) - 1;
+    for (; index >= 0 && kept < behindSeconds; index--) kept += this.placed[index]!.end - this.placed[index]!.start;
+    // Oldest first, so that what is left always starts later than what has gone.
+    for (const entry of this.placed.slice(0, index + 1)) {
+      const from = this.placed.every(other => other.start >= entry.start) ? 0 : entry.start;
+      const to = pressed ? entry.end - REMOVE_EDGE_S : entry.end;
+      for (const track of this.tracks) if (!this.cohorts.has(track.buffer)) await this.remove(track.buffer, from, to, generation);
       this.assertCurrent(generation);
-      this.placed.splice(index, 1);
+      this.placed.splice(this.placed.indexOf(entry), 1);
     }
   }
 
@@ -1506,10 +1581,18 @@ export class HlsSource {
           // A playlist that is still growing (or sliding) is read again for its new segments.
           const reload = this.live ? Math.min(RELOAD_MS, Math.max(1000, track.playlist.targetDuration * 500)) : RELOAD_MS;
           if (!track.playlist.ended && track.next >= track.playlist.sequence + track.playlist.segments.length && this.now() - track.loaded > reload) {
-            const playlist = this.read(await this.get(track.url, 'text', signal), track.url);
-            if (generation !== this.generation) return;
+            let playlist: Playlist | undefined;
+            try { playlist = this.read(await this.get(track.url, 'text', signal), track.url); } catch (error) {
+              // A dropped connection costs nothing while there is media to play: the list held
+              // still stands, and it is asked for again until the buffer is nearly empty.
+              const passing = error instanceof SourceError && error.network && !signal.aborted;
+              if (!passing || this.bufferedSeconds() <= RELOAD_RESERVE_S) throw error;
+              trace(`hls playlist reload failed, retrying: ${error.message}`);
+            }
+            if (generation !== this.generation || this.closed) return;
             if (this.audioHold) return 'held';
-            track.playlist = playlist; track.loaded = this.now();
+            if (playlist) { track.playlist = playlist; track.loaded = this.now(); }
+            else track.loaded = this.now() - reload + RELOAD_RETRY_MS;
           }
           const segment = segmentNumbered(track.playlist, track.next);
           if (!segment) { if (!track.playlist.ended) finished = false; continue; }
@@ -1521,10 +1604,13 @@ export class HlsSource {
           } else if (segment.start > position + this.aheadTarget()) continue;
           // A sealed buffer admits no new media until its exact old cohort is gone.
           if (this.waitForCohort(track, generation)) continue;
-          if (track.deferred?.number === segment.number && this.retainedBytes() + track.deferred.bytes > MEDIA_BUDGET) {
-            if (this.coversCurrent(track)) continue;
-            throw new SourceError(false, 'media working set too large', 0, 'unsupported', true);
-          }
+          // Room is made before the download, so that a segment is not fetched to be thrown away.
+          // Its size is known when it was refused before, and expected from the track's rate if not.
+          const size = track.deferred?.number === segment.number ? track.deferred.bytes : undefined;
+          const ready = size !== undefined ? await this.admit(track, size, generation)
+            : await this.makeRoom((track.bytesPerSecond ?? 0) * segment.duration, generation) || this.aheadOf(track) <= ESTIMATE_RESERVE_S;
+          if (this.audioHold) return 'held';
+          if (!ready) continue;
           try {
             const outcome = await this.feed(track, segment, generation, signal);
             if (outcome === 'deferred') continue;
@@ -1545,10 +1631,6 @@ export class HlsSource {
           if (this.audioHold) return 'held';
           fed = true;
           if (debugConsole) trace(`hls ${track.kind} segment ${segment.number} (${segment.start.toFixed(2)}+${segment.duration.toFixed(2)}) buffered ${this.ranges(track)} at ${Number(this.player.currentTime).toFixed(2)}`);
-          if (!this.live && !this.cohorts.has(track.buffer) && position > BEHIND_S) {
-            const trimTo = position - BEHIND_S + this.offset;
-            if (this.hasEvictableBehind(track.buffer, generation, trimTo)) await this.remove(track.buffer, 0, trimTo, generation);
-          }
         }
         if (this.audioHold) return 'held';
         if (this.live && fed) await this.trim(generation);

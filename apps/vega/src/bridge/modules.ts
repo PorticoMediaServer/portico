@@ -2,11 +2,13 @@ import {SystemInfoModule} from '@amazon-devices/kepler-system-info';
 import DeviceInfo from '@amazon-devices/react-native-device-info';
 import {AppState, Platform} from '@amazon-devices/react-native-kepler';
 import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer, readCachedVegaProfile, resolveVegaOsVersion, writeCachedVegaProfile, type VegaOsVersionSources} from './capability-probe';
+import {withDisplayFacts} from './capability-output';
 import {normalizeVegaOsVersion, VEGA_FALLBACK_OS_VERSION} from './capability-profile';
 import {probeVegaDisplay, subscribeVegaDisplayChanges} from './display-hdr';
 import type {CapabilityDocument} from '../../../../packages/client-core/src/client-profile';
 import {base64Url} from './encoding';
 import {ModuleEvents, failure, withEvents} from './events';
+import {playbackActive} from './playback';
 import {randomBytes, uuid} from './random';
 import {readRecord, serialized, writeRecord} from './storage';
 
@@ -85,40 +87,25 @@ function deviceName(): Promise<string> {
  */
 export const capabilityEvents = new ModuleEvents();
 const capabilityCacheKey = () => ({osVersion: currentOsVersion(), appVersion});
-const intersectCachedDisplay = (cached: CapabilityDocument): CapabilityDocument => {
-  const live = probeVegaDisplay();
-  if (!live) return cached;
-  const cachedRanges = cached.display?.dynamicRanges ?? ['sdr'];
-  const allowed = new Set(live.dynamicRanges);
-  const intersected = cachedRanges.filter(range => allowed.has(range));
-  const dynamicRanges = intersected.includes('sdr') ? intersected : (['sdr', ...intersected] as CapabilityDocument['display'] extends infer D ? D extends {dynamicRanges?: infer R} ? R : never : never);
-  return {
-    ...cached,
-    display: {
-      ...cached.display,
-      ...(live.width !== undefined ? {width: live.width} : {}),
-      ...(live.height !== undefined ? {height: live.height} : {}),
-      dynamicRanges,
-    },
-  };
-};
 const capabilities = createCapabilityController(
-  refresh => probeVegaPlayer(refresh),
+  stopped => probeVegaPlayer(true, {stopped}),
   () => capabilityEvents.emit('portico.capabilities'),
   undefined,
   {
     load: () => readCachedVegaProfile(capabilityCacheKey()),
     save: document => writeCachedVegaProfile(capabilityCacheKey(), document),
   },
-  intersectCachedDisplay,
+  document => withDisplayFacts(document, probeVegaDisplay()),
+  playbackActive,
 );
-// Output facts must be asked again after the television/receiver could have changed (returning from
-// background/inactive or receiving a native display config/HDR mode change). Ignore cold-launch
+// The display is asked again after the television could have changed (returning from
+// background/inactive or receiving a native display config/HDR mode change). A title restarts at
+// just those moments, so the decoders are left alone. Ignore cold-launch
 // 'unknown' -> 'active' and redundant 'active' emissions so startup never double-probes.
 const shouldRefreshCapabilities = createForegroundRefreshGuard(AppState.currentState);
 AppState.addEventListener('change', state => {
   if (!shouldRefreshCapabilities(state)) return;
-  capabilities.refreshOnResume();
+  capabilities.refreshDisplay();
 });
 subscribeVegaDisplayChanges(() => {
   capabilities.scheduleRefresh(1000);

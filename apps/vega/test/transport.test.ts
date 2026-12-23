@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cancel, submit, utf8Length} from '../src/bridge/transport.ts';
-import {onCredentialExposure, rememberCredentials, requestCredentials, verifiedCredentialOrigin} from '../src/bridge/credential-boundary.ts';
+import {cancel, submit} from '../src/bridge/transport.ts';
+import {utf8Exceeds} from '../src/bridge/encoding.ts';
+import {exposeCredentials, onCredentialExposure, rememberCredentials, requestCredentials, verifiedCredentialOrigin} from '../src/bridge/credential-boundary.ts';
 import {revokeExposedSessions} from '../src/bridge/exposure-revocation.ts';
 
 class Request {
@@ -259,10 +260,19 @@ test('empty secret query params and blank bearer headers stay sensitive without 
   assert.equal(requestCredentials('https://empty-b.test/v1/items?key=&token=', {Authorization: 'Bearer '}, null), true);
 });
 
-test('utf8Length counts lone high surrogates as 3 bytes without skipping the following character', () => {
-  assert.equal(utf8Length('\ud800a'), 4);
-  assert.equal(utf8Length('🎬'), 4);
-  assert.equal(utf8Length('\ud800'), 3);
+test('a body is measured as UTF-8, and read only when its length does not settle it', () => {
+  // A lone surrogate is three bytes and does not swallow the character after it.
+  for (const [text, bytes] of [['\ud800a', 4], ['🎬', 4], ['\ud800', 3], ['aé€🎬', 10], ['', 0]] as const) {
+    assert.equal(utf8Exceeds(text, bytes), false, `${bytes} bytes fit in ${bytes}`);
+    if (bytes) assert.equal(utf8Exceeds(text, bytes - 1), true, `${bytes} bytes do not fit in ${bytes - 1}`);
+  }
+  let read = 0;
+  const watched = (length: number) => ({length, charCodeAt: () => { read++; return 0x61; }}) as unknown as string;
+  assert.equal(utf8Exceeds(watched(1000), 3000), false);
+  assert.equal(utf8Exceeds(watched(3001), 3000), true);
+  assert.equal(read, 0, 'the length alone settles both');
+  assert.equal(utf8Exceeds(watched(1001), 3000), false);
+  assert.equal(read, 1001);
 });
 
 test('P0-2: GET v2, GET v1, and legacy POST v1 identity proofs admit LAN promotion while forged/mismatched proofs throw credential_origin', async () => {
@@ -409,4 +419,26 @@ test('P0-2: GET v2, GET v1, and legacy POST v1 identity proofs admit LAN promoti
     assert.equal(await PorticoNetwork.verify(attacker.publicKey, spoofed.signature, spoofed.payload), true);
     assert.throws(() => requestCredentials(`${spoofedFpLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
   }
+});
+
+test('an app left on for weeks forgets old media grants, and still tells whose the newest are', () => {
+  const origin = 'http://grants.test', other = 'http://elsewhere.test';
+  const media = (n: number, at = origin) => requestCredentials(`${at}/v1/media/grant-${n}/s1.m4s`, {}, null);
+  // More titles, subtitles and channels than the whole ledger of sign-ins holds.
+  for (let n = 0; n < 3000; n++) {
+    assert.equal(media(n), true);
+    media(0); // one that stays in use is not the one forgotten
+  }
+  assert.equal(requestCredentials(`${origin}/v1/media/subtitles/cue-grant/1/1?token=query-grant`, {}, null), true);
+  // Signing in is not crowded out by them.
+  rememberCredentials(origin + '/v1/auth/login', {accessToken: 'grants-access', refreshToken: 'grants-refresh', sessionFamilyId: 'grants'});
+  assert.equal(requestCredentials(origin + '/v1/me', {Authorization: 'Bearer grants-access'}, null), true);
+  for (const held of [0, 2999]) assert.throws(() => media(held, other), {code: 'credential_origin'});
+  assert.throws(() => requestCredentials(`${other}/v1/media/x/s1.m4s?token=query-grant`, {}, null), {code: 'credential_origin'});
+  // A sign-in's own token in a media address is still held to the strict ledger.
+  assert.throws(() => requestCredentials(`${other}/v1/media/x/s1.m4s?token=grants-access`, {}, null), {code: 'credential_origin'});
+  // Exposed with everything else of this server, a grant is not used again.
+  exposeCredentials(origin + '/v1/media/grant-2999/s1.m4s');
+  assert.throws(() => media(2999), {code: 'credential_origin'});
+  assert.throws(() => requestCredentials(origin + '/v1/me', {Authorization: 'Bearer grants-access'}, null), {code: 'credential_origin'});
 });
