@@ -98,7 +98,7 @@ test(`actual live host with its presentation binding fences original close on ${
     './reading-session-owner': {createReadingSessionOwner, closeReadingResource},
     './annotation-journal': {NativeAnnotationJournal: class {unbind() {}}, nativeAnnotationIdentity: () => ({}), nativeAnnotationLeaseOf: () => undefined},
     './annotation-session': {nativeAnnotationBridge: (value: any) => value.session},
-    './annotation-sync': {NativeAnnotationSync: class {dispose() {} flush() {return Promise.resolve();}}},
+    './annotation-sync': {NativeAnnotationSync: class {dispose() {} flush() {return Promise.resolve();} subscribe() {return () => {};} getSnapshot() {return {unresolved: 0};}}},
     './annotation-authoring': {NATIVE_OFFLINE_ANNOTATION_AUTHORING: false}, '../../platform/reader-hint-memory': {nativeReaderHintMemory: () => ({seen: () => false, markSeen() {}})},
   });
   let tree: unknown; const source = {getSnapshot: () => preferences, subscribe: () => () => {}};

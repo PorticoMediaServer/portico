@@ -59,10 +59,11 @@ async function harness(fixture: Fixture) {
     progress: async () => {if (at === 'progress') throw new Error('progress_rejected'); return {progress: null};},
     close: async () => {disposals.push('session');}});
   let session = fresh();
+  let unresolved = 0; const syncListeners = new Set<() => void>();
   const client = {
     versions: () => {versionCalls++; return at === 'pending' ? new Promise(() => {}) : at === 'versions' ? Promise.reject(new Error('versions_rejected')) : Promise.resolve({chosenSourceId: 'source', versions: [{sourceId: 'source', inventoryAvailable: true}]});},
     open: async () => {if (at === 'open') throw new Error('open_rejected');
-      // The reading client already waited Retry-After once (RD-8); a second busy answer reaches the host.
+      // The reading client already waited Retry-After once; a second busy answer reaches the host.
       if (at === 'busy') throw Object.assign(new Error('reading_sessions_busy'), {name: 'ReadingError', code: 'reading_sessions_busy', status: 503, retryAfterSeconds: 2});
       if (at === 'tooLarge') throw Object.assign(new Error('reading_publication_too_large'), {name: 'ReadingError', code: 'reading_publication_too_large', status: 422});
       openCalls++; sessionLife = new AbortController(); session = fresh(); return session;},
@@ -126,12 +127,12 @@ async function harness(fixture: Fixture) {
     '../../screens/read/startup-diagnostics': {readerBridgeDiagnostic: () => undefined, readerStartupDiagnostic: () => undefined, readerStartupProbe: ''},
     './annotation-journal': {NativeAnnotationJournal: class {bind() {} unbind() {} dispose() {}}, nativeAnnotationIdentity: () => ({}), nativeAnnotationLeaseOf: () => ({})},
     './annotation-session': {nativeAnnotationBridge: (value: any) => value.session},
-    './annotation-sync': {NativeAnnotationSync: class {flush() {return Promise.resolve();} subscribe() {return () => {};} getSnapshot() {return {};} dispose() {}}},
+    './annotation-sync': {NativeAnnotationSync: class {flush() {return Promise.resolve();} subscribe(listener: () => void) {syncListeners.add(listener); return () => {syncListeners.delete(listener);};} getSnapshot() {return {unresolved};} dispose() {}}},
     './annotation-authoring': {NATIVE_OFFLINE_ANNOTATION_AUTHORING: false}, '../../platform/reader-hint-memory': {nativeReaderHintMemory: () => ({seen: () => false, markSeen() {}})},
   });
   return {ReadNativeHost, NativeReadingGuestHost, ReadingGuestView, context, reader, received, get hostCalls() {return hostCalls;}, get versionCalls() {return versionCalls;}, get openCalls() {return openCalls;},
-    /** The server ended the session and the client's one transparent reopen didn't hold (RD-7). */
-    endSession(code = 'reading_session_expired') {sessionLife.abort(Object.assign(new Error(code), {name: 'ReadingError', code, status: 410}));}, setFailureAt(value: Failure) {at = value;}, setCurrent(value: boolean) {current = value; for (const listener of [...listeners]) listener();}, disposals};
+    /** The server ended the session and the client's one transparent reopen didn't hold. */
+    endSession(code = 'reading_session_expired') {sessionLife.abort(Object.assign(new Error(code), {name: 'ReadingError', code, status: 410}));}, setFailureAt(value: Failure) {at = value;}, setUnresolved(value: number) {unresolved = value; for (const listener of [...syncListeners]) listener();}, setCurrent(value: boolean) {current = value; for (const listener of [...listeners]) listener();}, disposals};
 }
 
 function mount(component: (props: any) => unknown, props: any) {
@@ -421,7 +422,7 @@ test('a covered acquisition failure cannot Retry until its same original render 
   } finally {await view.host.unmount();}
 });
 
-test('RD-8 (W-19): a busy server says so in the catalogue\'s words and keeps Retry; any other open failure keeps the generic page failure', async () => {
+test('a busy server says so in the catalogue\'s words and keeps Retry; any other open failure keeps the generic page failure', async () => {
   for (const at of ['busy', 'open'] as const) {
     const fixture = await harness({at});
     const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {}}));
@@ -434,7 +435,7 @@ test('RD-8 (W-19): a busy server says so in the catalogue\'s words and keeps Ret
   }
 });
 
-test('RD-5: a book the server refuses as too large says so plainly, with no Try again, and Back stays reachable', async () => {
+test('a book the server refuses as too large says so plainly, with no Try again, and Back stays reachable', async () => {
   const fixture = await harness({at: 'tooLarge'});
   let backs = 0;
   const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {backs++;}}));
@@ -447,7 +448,7 @@ test('RD-5: a book the server refuses as too large says so plainly, with no Try 
   byTestID(view.tree, 'native-read-host-back')!.props.onPress(); assert.equal(backs, 1);
 });
 
-test('RD-7: when the server ends the session mid-read, the reader says so with Open again, which opens the book anew once', async () => {
+test('when the server ends the session mid-read, the reader says so with Open again, which opens the book anew once', async () => {
   const fixture = await harness({at: 'none'});
   const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {}}));
   await act(async () => {await view.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
@@ -467,7 +468,7 @@ test('RD-7: when the server ends the session mid-read, the reader says so with O
   await view.host.unmount();
 });
 
-test('RD-7: a session retired for any other reason keeps the plain failed page (no Open again) and lets Retry reopen once while authority holds', async () => {
+test('a session retired for any other reason keeps the plain failed page (no Open again) and lets Retry reopen once while authority holds', async () => {
   const fixture = await harness({at: 'none'});
   const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {}}));
   await act(async () => {await view.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
@@ -515,5 +516,38 @@ test('revoking viewer authority disables Retry and prevents reopening', async ()
     assert.equal(state!.props.primaryAction.disabled, true, 'revoked viewer authority disables Try again');
     await act(async () => {state!.props.primaryAction.onPress(); await new Promise<void>(resolve => setImmediate(resolve));});
     assert.equal(fixture.openCalls, 1, 'revoked authority cannot reopen a session');
+  } finally {await view.host.unmount();}
+});
+
+test('the open book says once that notes could not sync, and again only when another one is held back', async () => {
+  const fixture = await harness({at: 'none'});
+  const view = mount(fixture.ReadNativeHost, propsFor(fixture.context));
+  await act(async () => {await view.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
+  const notice = (tree: unknown) => (byType(tree, 'NativeReadingGuestHost')!.props.notice as Node).props;
+  const held = async (value: number) => {await act(async () => {fixture.setUnresolved(value);});};
+  try {
+    assert.equal(notice(view.tree).toast, null, 'every note synced: nothing is said');
+    await held(1);
+    assert.equal(notice(view.tree).toast.message, defaultI18n.t('next.reader.annotationsUnsynced', {count: 1}));
+    await held(2);
+    assert.equal(notice(view.tree).toast.message, defaultI18n.t('next.reader.annotationsUnsynced', {count: 2}));
+    assert.notEqual(notice(view.tree).toast.message, defaultI18n.t('next.reader.annotationsUnsynced', {count: 1}));
+    await view.update(propsFor(fixture.context, {active: false}));
+    assert.equal(notice(view.tree).toast, null, 'a covered reader says nothing');
+    await view.update(propsFor(fixture.context));
+    await act(async () => {notice(view.tree).onDismiss();});
+    assert.equal(notice(view.tree).toast, null);
+
+    const later = mount(fixture.ReadNativeHost, propsFor(fixture.context));
+    await act(async () => {await later.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
+    assert.equal(notice(later.tree).toast, null, 'the next book opened does not say it again');
+    await held(3);
+    assert.equal(notice(later.tree).toast.message, defaultI18n.t('next.reader.annotationsUnsynced', {count: 3}));
+
+    const drawn = mount(fixture.NativeReadingGuestHost, byType(later.tree, 'NativeReadingGuestHost')!.props);
+    await act(async () => {await drawn.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
+    assert.ok(byType(drawn.tree, 'ReadingGuestView'), 'the book stays on screen');
+    assert.ok(byTestID(drawn.tree, 'native-read-unsynced-notes'), 'with the notice over it');
+    await drawn.host.unmount(); await later.host.unmount();
   } finally {await view.host.unmount();}
 });

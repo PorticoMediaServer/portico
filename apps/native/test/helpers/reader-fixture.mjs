@@ -27,6 +27,7 @@ export async function readerFixtureModule(name, previous) {
   });
   const page = await load(`pages/touch/reading/Reader${isGuest ? 'Guest' : ''}Page.tsx`, {
     ...bindings, '../../../kit/frames/ReaderFrame': frame, '../../../kit/reading/ReadingGuestView': lookup('./ReadingGuestView'),
+    '../../../kit/overlays': {ToastHost: 'ToastHost'},
     './ReaderGuestPage': {ReaderGuestPage: lookup('./NativeReadingGuestHost')?.NativeReadingGuestHost},
     '../../shared/reading/useReaderGuest': hook, '../../shared/reading/useReaderSession': hook,
   });

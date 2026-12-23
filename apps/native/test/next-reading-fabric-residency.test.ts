@@ -109,7 +109,7 @@ test(`actual retained Read components cap guest residency and restore original s
     '../../kit/controls/Button': {Button: 'Button'}, '../../kit/shell/Layer': {Layer: 'Layer'}, '../../kit/theme': {useTheme: () => ({colors: {ink: '#000'}})},
     './NativeReadingGuestHost': {NativeReadingGuestHost}, './reading-session-owner': {createReadingSessionOwner, closeReadingResource},
     './annotation-journal': {NativeAnnotationJournal: class {unbind() {}}, nativeAnnotationIdentity: () => ({}), nativeAnnotationLeaseOf: () => undefined},
-    './annotation-session': {nativeAnnotationBridge: (value: any) => value.session}, './annotation-sync': {NativeAnnotationSync: class {dispose() {} flush() {return Promise.resolve();}}},
+    './annotation-session': {nativeAnnotationBridge: (value: any) => value.session}, './annotation-sync': {NativeAnnotationSync: class {dispose() {} flush() {return Promise.resolve();} subscribe() {return () => {};} getSnapshot() {return {unresolved: 0};}}},
     './annotation-authoring': {NATIVE_OFFLINE_ANNOTATION_AUTHORING: false}, '../../platform/reader-hint-memory': {nativeReaderHintMemory: () => ({seen: () => false, markSeen() {}})},
   });
   const {createNativeReadRenderer} = await screenModule(new URL('../src-next/shell/read-renderer.tsx', import.meta.url), {
