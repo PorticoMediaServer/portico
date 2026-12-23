@@ -119,7 +119,7 @@ test('runtime forwards sanitized fact.errorDetail into playback.engineFailed ins
   fakeRuntime.coordinator = {getBinding: () => undefined, getEngine: () => 'native', getInstanceId: () => 'i1'};
   fakeRuntime.path = {engineFact: () => {}};
   fakeRuntime.recovery = {clear: () => {}};
-  fakeRuntime.audioTrackSelection = {accept: () => false};
+  fakeRuntime.audioTrackSelection = {accept: () => false, getSnapshot: () => undefined};
   fakeRuntime.publish = () => {};
 
   fakeRuntime.applyFact({

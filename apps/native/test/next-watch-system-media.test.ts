@@ -111,3 +111,21 @@ test('N1-1: a film shows its year, Live TV its programme over the channel, and n
   assert.deepEqual(nowPlayingLines({kind: 'channel', id: 'c', sourceId: 's', channelName: 'Northwind News'} as any, undefined), {title: 'Northwind News'});
   assert.equal(artworkPath({posterUrl: 'https://elsewhere/x.jpg'} as any), undefined, 'only the protected path the natives accept');
 });
+
+test('the end of a call resumes only a video the call itself paused', () => {
+  const f = fixture();
+  const intent = (value: string) => f.replace({...f.state(), playback: {...f.state().playback, intent: value}});
+  try {
+    f.emit({itemId: 'item', command: 'play', reason: 'interruption'});
+    assert.deepEqual(f.commands, [], 'a video the viewer had paused stays paused');
+    intent('playing');
+    f.emit({itemId: 'item', command: 'pause', reason: 'interruption'}); intent('paused');
+    f.emit({itemId: 'item', command: 'play', reason: 'interruption'}); intent('playing');
+    assert.deepEqual(f.commands, [['toggle', fence], ['toggle', fence]]);
+    f.emit({itemId: 'item', command: 'pause', reason: 'interruption'}); intent('paused');
+    f.emit({itemId: 'item', command: 'play'}); intent('playing');
+    f.emit({itemId: 'item', command: 'pause'}); intent('paused');
+    f.emit({itemId: 'item', command: 'play', reason: 'interruption'});
+    assert.equal(f.commands.length, 5, 'the viewer took over during the call, so its end changes nothing');
+  } finally {f.stop();}
+});

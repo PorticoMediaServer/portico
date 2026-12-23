@@ -1,4 +1,4 @@
-import React, {useRef, type ReactNode} from 'react';
+import React, {useRef, useSyncExternalStore, type ReactNode} from 'react';
 import {SeasonBar as TitleSeasonBar} from '../layout/SeasonBar';
 import {Lockup} from '../layout/Lockup';
 import {ScrollView, Text, View} from 'react-native';
@@ -37,8 +37,22 @@ const episodeNumbering = (entry: ContentEntry) => entry.absoluteNumber !== undef
   : entry.dateBased && entry.airDate ? {mode: 'date' as const, day: entry.airDate}
     : entry.seasonNumber === 0 ? {mode: 'special' as const} : {mode: 'seasonal' as const, season: entry.seasonNumber, episode: entry.episodeNumber};
 
+const noTimeSubscribe = () => () => {};
+/** How much of the playing title is left. The page around it is cached between structural changes, so
+ * this follows time by itself and draws again only when the words change. */
+function useWatchTimeLeft(watch: NativeTitleScreenProps['watch'], t: Parameters<typeof durationText>[1]): string | undefined {
+  const playback = watch?.playback, source = watch?.source.playback;
+  const read = () => {
+    const position = playback?.getPositionSeconds?.() ?? source?.positionSeconds;
+    return source && position !== undefined && Number.isFinite(position) && position >= 0
+      ? durationText(Math.max(0, source.duration - position), t) : undefined;
+  };
+  return useSyncExternalStore(playback?.subscribeTime ?? playback?.subscribe ?? noTimeSubscribe, read, read);
+}
+
 /** The retained title route, from what `useTitleScreen` returns. Technical facts exist only in its separate File info surface. */
 export function TitleScreenView({props, controller, text, snapshot, openEpisode, menuIsOpen, theme, viewport, insets, t, titleArt, readyArt, artScrollRevision, drawnArt, artListeners, artMounted, registry, twoPane, tabletWatch, wide, centered, phoneTitle, headerHeight, titleOnly, episodesOnly, leftWidth, rightWidth, bodyWidth, scroll, titleMore, titlePlay, bodyTop, cells, tvBrowsing, tvTab, collapsed, setCollapsed, elapsed, pinnedWidth, setPinnedWidth, seasonsSheet, setSeasonsSheet, continueController, continueBusy, setContinueBusy, continueRemoved, setContinueRemoved, detail, workspace, relatedRows, regions, tvSection, alignTV, show, myList, loading, restore}: TitleScreenViewProps) {
+  const remaining = useWatchTimeLeft(props.watch, text.t);
   if (snapshot.retired) return null;
   const watching = props.watch?.source, watchIdentity = watching?.subject ? playbackIdentity(watching.subject, 'full', text) : undefined;
   const title = workspace?.show.title
@@ -52,8 +66,8 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
   const selectedTab = snapshot.place.tab;
   const tabItems = [...(show ? [{value: 'episodes', label: t('title.episodes')}] : []), {value: 'related', label: t('next.controls.moreLikeThis')}, {value: 'details', label: t('title.details')}];
   const focusedSection = tvSection?.tab ?? tvTab;
-  // W-17 (tv-detail frame captions: "Down from the buttons goes straight into the first row, with no stop on
-  // the strip"; "the strip is only a shortcut: press Up to reach it, then Left or Right to jump"). On TV the
+  // "Down from the buttons goes straight into the first row, with no stop on
+  // the strip"; "the strip is only a shortcut: press Up to reach it, then Left or Right to jump". On TV the
   // strip under the hero is a visible marker that takes no focus. The sticky header's copy, drawn once browsing
   // folds the hero, has the real tab stops: Up from the first row reaches it (it is the nearest stop above),
   // Left and Right move between tabs and OK enters that section. It takes focus only while it is drawn.
@@ -143,7 +157,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
   }
   const primary = detail?.actions.find(action => action.enabled && action.playback && action.id !== 'start_over');
   const playback = primary?.playback ?? workspace?.nextUp?.playback ?? snapshot.entry.playback;
-  // tv.html frame 3 names the episode the button starts: "Play S1 E1".
+  // Names the episode the button starts: "Play S1 E1".
   const primaryEpisode = theme.isTV && show && workspace?.nextUp && playback?.itemId === workspace.nextUp.id ? workspace.nextUp : undefined;
   const primaryCode = primaryEpisode ? episodeLabel(episodeNumbering(primaryEpisode), 'player', text) : undefined;
   const progress = detail?.personal.progressSeconds ?? snapshot.entry.progressSeconds;
@@ -178,8 +192,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
 
   const playMenu = theme.isTV ? () => props.more(snapshot.entry, titlePlay) : undefined;
   const contentRating = workspace?.show.contentRating ?? detail?.facts?.contentRating ?? snapshot.entry.contentRating;
-  // tv.html frame 3 and tv-detail frame 1 draw one comma genre group, and the
-  // same model context supplies a film's length or a show's real season total.
+  // One comma genre group; the same model context supplies a film's length or a show's real season total.
   const factsContext = theme.isTV ? show && !props.watch ? 'home-show' as const : 'home-movie' as const : 'home-movie' as const;
   const factSource = titleFactParts({year: workspace?.show.year ?? detail?.item.year ?? snapshot.entry.year, durationSeconds: show ? undefined : duration,
     genres: workspace?.show.genres ?? detail?.metadata.genres.map(genre => genre.name) ?? snapshot.entry.genres, contentRating,
@@ -190,11 +203,9 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
     ? [...factSource, ...(ratingFact && !factSource.some(fact => fact.id === 'content-rating') ? [ratingFact] : [])]
     : [...factSource.filter(fact => fact.id !== 'content-rating'), ...(ratingFact ? [ratingFact] : [])];
   const heroHeight = props.watch ? 0 : theme.isTV ? 660 : phoneTitle ? 396 : Math.min(660, viewport.height * .69), overview = workspace?.show.overview ?? detail?.item.overview ?? snapshot.entry.overview;
-  const remaining = watching && Number.isFinite(watching.playback.positionSeconds) && watching.playback.positionSeconds >= 0
-    ? durationText(Math.max(0, watching.playback.duration - watching.playback.positionSeconds), text.t) : undefined;
   const shownFacts = props.watch ? [...facts.filter(fact => fact.id !== 'duration'), ...(remaining ? [{id: 'remaining', text: text.t('next.kit.remaining', {time: remaining}), role: 'supplement' as const}] : [])] : facts;
   const shownRating = props.watch ? undefined : shownFacts.find(fact => fact.id === 'content-rating');
-  // tv.html frame 3 draws the show's season total as a tag at the end of the facts row.
+  // The show's season total is a tag at the end of the facts row.
   const seasonFact = theme.isTV && !props.watch ? shownFacts.find(fact => fact.id === 'season-count') : undefined;
   const metadataFacts = shownFacts.filter(fact => fact.id !== 'content-rating' && !(seasonFact && fact.id === 'season-count'));
   const studio = theme.isTV && !props.watch && show ? workspace?.show.studio : undefined;
@@ -314,7 +325,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
               <Text style={theme.isTV ? [theme.type.tag, {color: theme.colors.text}] : [phoneTitle ? shellType(13, 600, 'normal', 0, theme.textScale) : theme.type.meta, {color: theme.colors.textSecondary}]}>{shownRating.text}</Text></View> : null}
           </View>
           {wide && !props.watch && detail?.facts?.tagline ? <Text {...textLines(2)} style={[theme.type.body, {color: theme.colors.textSecondary, marginTop: 14}]}>{detail.facts.tagline}</Text> : null}
-          {/* tv.html frame 3 and tv-detail frame 1 draw the synopsis and credits above the buttons. */}
+          {/* The synopsis and credits sit above the buttons. */}
           {theme.isTV || wide ? copyBlock : null}
           </View>
           {!phoneTitle && actions}
@@ -391,7 +402,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
           })()}
         </>)}
         {(theme.isTV || selectedTab === 'related') && relatedRows.map(row => {
-          // MOB-054/TV-019: each related row continues to its end through the title's row route.
+          // Each related row continues to its end through the title's row route.
           const pages = snapshot.related?.[row.id], entries = pages?.entries ?? row.entries;
           const paging = pages ? {hasMore: pages.hasMore, loading: pages.loading, failed: pages.failed, waitingId: pages.waitingId, fulfilled: pages.fulfilled,
             ...(pages.replaced ? {refocus: {focusId: tvItemKey({id: pages.replaced.entryId}), serial: pages.replaced.serial}} : {}),

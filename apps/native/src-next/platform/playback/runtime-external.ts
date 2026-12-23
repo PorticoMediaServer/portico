@@ -40,9 +40,13 @@ export type NativeExternalPresentationHost = Readonly<{
 /** External video presentation (AirPlay caption burn-in) and Picture-in-Picture attempt state machine. */
 export class NativeExternalPresentation {
   private binding?: NativeBinding | null;
+  /** The last presentation that was ready, and the source the engine holds now, for a window the
+   * system opens while a seek leaves none ready. */
+  private lastReady?: NativeBinding;
+  private handed?: NativeBinding;
   private controller?: AbortController;
   private epoch = 0;
-  /** SUP-007: AirPlay video carries the picture only, so captions this app draws are burned in
+  /** AirPlay video carries the picture only, so captions this app draws are burned in
    * while it lasts, once per session (the next queue item is prepared again). */
   private airPlayActive = false;
   private airPlayController?: AbortController;
@@ -63,6 +67,7 @@ export class NativeExternalPresentation {
 
   resetForRouteUnready(): void {
     this.binding = null;
+    this.lastReady = undefined; this.handed = undefined;
     this.clearPicture();
     this.controller?.abort();
   }
@@ -74,6 +79,7 @@ export class NativeExternalPresentation {
 
   resetForSource(): void {
     this.binding = undefined;
+    this.lastReady = undefined; this.handed = undefined;
     this.clearPicture();
     this.airPlayController?.abort();
     this.airPlayController = undefined;
@@ -81,6 +87,7 @@ export class NativeExternalPresentation {
 
   retire(): void {
     this.binding = null;
+    this.lastReady = undefined; this.handed = undefined;
     this.controller?.abort();
     this.airPlayController?.abort();
     this.airPlayController = undefined;
@@ -88,8 +95,24 @@ export class NativeExternalPresentation {
   }
 
   acceptFact(fact: unknown, nativeBinding: NativeBinding | undefined): void {
-    this.binding = nativeExternalPresentationBinding(fact, nativeBinding);
+    const next = nativeExternalPresentationBinding(fact, nativeBinding);
+    // Every fact repeats it; the held object stays while it says the same.
+    if (!next || !this.binding || !sameNativePresentation(this.binding, next)) this.binding = next;
+    if (next) this.lastReady = this.binding ?? undefined;
+    this.handed = nativeBinding;
   }
+
+  /** The presentation an automatic start names. While one is ready it can only be that one. A seek
+   * leaves none ready for a moment, and the window may open right then: it is still this session's
+   * picture if it names the source the engine holds now or the last one that was ready. */
+  private automaticPresentation(fact: unknown, ready: NativeBinding | null | undefined): NativeBinding | undefined {
+    if (ready) return sameBindingFact(fact, ready) ? ready : undefined;
+    const sessionId = this.host.currentSession()?.id;
+    return [this.handed, this.lastReady].find(value => value && value.sessionId === sessionId && sameBindingFact(fact, value));
+  }
+
+  /** The presentation the native view last said is ready. */
+  acknowledgement(): NativeBinding | null | undefined {return this.binding;}
 
   /** The AirPlay route changed (`active`), or playback moved on while it lasts. */
   followAirPlay(active?: boolean): void {
@@ -164,7 +187,7 @@ export class NativeExternalPresentation {
     // serve is a true no-op: nothing is issued, published or handed to native, so a
     // starting attempt is never retagged by its counter.
     if (!this.pictureRequestAllowed()) return false;
-    // N1-6: a press while the OS's own window is up only asks it to come back. Nothing needs
+    // A press while the OS's own window is up only asks it to come back. Nothing needs
     // preparing (a re-plan would retire the window's attempt and strand the answer), so the
     // press is its leaving request at once, for this fence only.
     if (this.pictureAttempt?.request === 0 && this.pictureAttempt.state === 'active') {
@@ -205,20 +228,21 @@ export class NativeExternalPresentation {
       if (attempt?.state === 'active') return false;
       if (requested === 0 ? this.pictureAttempt !== undefined || this.pictureRequests > 0 : attempt?.request !== requested) return false;
     } else if (requested === 0 && (state === 'started' ? !attempt : attempt?.request === 0 && attempt.state === 'active')) {
-      // N1-6 (ENGINE-CONTRACT: "0 for an automatic OS start"): Apple starts Picture in Picture by
+      // The engine reports request 0 for an automatic OS start: Apple starts Picture in Picture by
       // itself when the app leaves with video playing. That window is an attempt of its own,
-      // fenced by the presentation that is ready now; it never acknowledges an explicit request,
+      // fenced by its own presentation; it never acknowledges an explicit request,
       // and only its own stop or restore (also 0) ends it. A later press is then its leaving
       // request, exactly as for an explicit window.
       const ready = this.host.snapshot().externalPresentationBinding;
       if (state === 'stopped') {
-        // L-3: terminal `stopped` clears the active attempt for the same lease/binding even when
+        // Terminal `stopped` clears the active attempt for the same lease/binding even when
         // externalPresentationBinding is temporarily null (e.g. during seek, replan, or handoff).
         const expected = this.pictureBinding ?? ready;
         if (!expected || !sameBindingFact(raw.binding, expected)) return false;
       } else {
-        if (!ready || !sameBindingFact(raw.binding, ready) || state === 'started' && this.pictureBinding && !sameNativePresentation(this.pictureBinding, ready)) return false;
-        if (state === 'started') {this.pictureBinding = ready; this.pictureAttempt = Object.freeze({request: 0, state: 'active'}); this.pictureLeave = undefined;}
+        const named = this.automaticPresentation(raw.binding, ready);
+        if (!named || state === 'started' && this.pictureBinding && !sameNativePresentation(this.pictureBinding, named)) return false;
+        if (state === 'started') {this.pictureBinding = named; this.pictureAttempt = Object.freeze({request: 0, state: 'active'}); this.pictureLeave = undefined;}
       }
     } else {
       // Started, restore and stopped must name this attempt (or the later request

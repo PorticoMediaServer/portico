@@ -80,7 +80,10 @@ export class NativeVideoPlaybackPolicy {
       this.policy.begin(frame.fence, markers, frame.durationSeconds > 0 ? frame.durationSeconds : undefined);
       const result = this.policy.update({...frame, nowMs: this.ports.now()});
       if (!result) return;
-      this.view = result.view; commands = result.commands;
+      // Every update answers with a new object. The held one stays while it says the same, so its
+      // identity tells the player when there is something new to draw.
+      if (!this.view || JSON.stringify(this.view) !== JSON.stringify(result.view)) this.view = result.view;
+      commands = result.commands;
       if (commands.some(command => command.kind === 'advance')) this.advancing = true;
       const prompt = this.view.prompt;
       const timed = !!this.view.undo || !this.advancing && (

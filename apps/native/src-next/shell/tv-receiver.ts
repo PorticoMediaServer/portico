@@ -75,8 +75,12 @@ export function useTVReceiver({context, runtime}: {context: NativeShellBootstrap
           },
           state: () => {
             const snapshot = context.playback.getSnapshot(), playback = snapshot.playback;
+            // Time moves between published snapshots. A seek in progress reports where it is going, which
+            // is no proof that anything has played yet: only the time reached before it is.
+            const positionSeconds = context.playback.getPositionSeconds?.() ?? playback.positionSeconds;
+            const reached = playback.pendingSeek ? playback.positionSeconds : positionSeconds;
             return {itemId: current() ? playback.itemId ?? '' : '', playbackId: current() ? snapshot.fence?.sessionId ?? '' : '',
-              playing: current() && playback.phase === 'ready' && playback.intent === 'playing' && playback.positionSeconds > 0, positionSeconds: playback.positionSeconds};
+              playing: current() && playback.phase === 'ready' && playback.intent === 'playing' && reached > 0, positionSeconds};
           },
           command: (sessionId, command) => {
             const fence = fenceFor(sessionId), adapter = context.playback;

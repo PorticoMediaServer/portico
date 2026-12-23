@@ -26,15 +26,13 @@ const {NativePlaybackCoordinator} = await sourceModule(new URL('../src-next/plat
   '../../../../../packages/client-core/src/presentation/service-text': {serviceText},
 });
 const runtimeOptions = await sourceModule(new URL('../src-next/platform/playback/runtime-options.ts', import.meta.url), {
-  '../../../../../packages/client-core/src/query/playback': {readPlaybackSubtitleFonts: unused, readPlaybackSubtitleLines: unused},
+  '../../../../../packages/client-core/src/query/playback': {readPlaybackSubtitleFonts: unused},
   '../../../../../packages/client-core/src/playback-v1/sidecar-subtitle': sidecarSubtitle,
-  '../../../../../packages/client-core/src/subtitle-originals': {forcedChoiceOf: unused, parseSubtitleLines: unused},
   '../../../../../packages/client-core/src/presentation/service-text': {serviceText},
   '../../../../../packages/player-core/src': {sameFence},
   './audio-track-selection': audio,
   './caption-style': captions,
   './engine-media': media,
-  './forced-image': {forcedImageLinesPath: unused},
   './native-playback': {automaticSteps: unused},
 });
 const {NativePlaybackRuntime} = await sourceModule(new URL('../src-next/platform/playback/runtime.ts', import.meta.url), {
@@ -47,7 +45,8 @@ const {NativePlaybackRuntime} = await sourceModule(new URL('../src-next/platform
   '../../../../../packages/client-core/src/playback-v1/sessions': {SessionsClient: unused}, '../../../../../packages/client-core/src/playback-v1/local-http': {localV1Http: unused},
   '../../../../../packages/client-core/src/playback-v1/http': {call: unused}, '../../../../../packages/client-core/src/playback-v1/options': {PlaybackOptionsClient: unused},
   '../../../../../packages/client-core/src/playback-v1/v1-queue-player': {V1QueuePlayer: unused, serverSupportsQueueTransitions: unused, queueVideoKind: unused},
-  '../../../../../packages/client-core/src/trickplay': {downloadTrickplaySet: unused, readScrubPreviews: unused, serverOffersScrubPreviews: unused},
+  '../../../../../packages/client-core/src/trickplay': {readScrubPreviews: unused, serverOffersScrubPreviews: unused},
+  '../../../../../packages/client-core/src/server-events': {playbackChangedEvent: 'playback.changed'},
   '../../../../../packages/client-core/src/playback/linear-protocol': {channelSeconds: unused},
   '../../../../../packages/client-core/src/guide/legacy-source': {legacyChannel: unused},
   '../../../../../packages/client-core/src/playback-v1/types': {parseDiscTitleRef: unused, parseSession: unused},

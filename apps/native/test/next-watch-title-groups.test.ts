@@ -71,7 +71,8 @@ test('phone/tablet: the season sheet offers every episode group, marks the open 
 });
 
 // ---- TV: the season side list lists the groups after the seasons; focusing one shows its episodes.
-test('TV: the side list offers every episode group; focusing one asks for it once and the row waits for its episodes', async () => {
+test('TV: the side list offers every episode group; focusing one asks for it once and the row waits for its episodes', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
   const tvTheme = {...theme, isTV: true, platform: 'tv'};
   const {TVEpisodeBrowser} = await screenModule(new URL('../src-next/kit/frames/TVEpisodeBrowser.tsx', import.meta.url), {
     react: {...React, default: React},
@@ -104,7 +105,7 @@ test('TV: the side list offers every episode group; focusing one asks for it onc
     const rows = nodes.filter(node => node.props.testID?.startsWith('tv-group-'));
     assert.deepEqual(rows.map(node => node.props.testID), ['tv-group-range:1', 'tv-group-range:101']);
     assert.deepEqual(rows.map(node => node.props.current), [true, false]);
-    rows[1].props.onFocus();
+    rows[1].props.onFocus(); t.mock.timers.tick(200);
     await host.rerender();
     assert.deepEqual(calls, ['season-focus', 'group:range:101']);
     nodes = descendants(tree);

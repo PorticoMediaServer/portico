@@ -1,6 +1,6 @@
 import {readScrubPreviewsEnabled} from '../../../../../packages/client-core/src/query/playback';
 import {entryFromItem, readItem} from '../../../../../packages/client-core/src/items';
-import {downloadTrickplaySet, readScrubPreviews, type TrickplaySet} from '../../../../../packages/client-core/src/trickplay';
+import {readScrubPreviews, type TrickplaySet} from '../../../../../packages/client-core/src/trickplay';
 import {AppState, NativeModules, type View} from 'react-native';
 import type {RefObject} from 'react';
 import {startFailureHttp, type NativePlaybackStartFailure} from './start-failure';
@@ -55,7 +55,8 @@ import {NativeExternalPresentation} from './runtime-external';
 import {reopenOfflineBookmark, restartOfflinePlayback, startOfflinePlayback, type NativeOfflineHost} from './runtime-offline';
 import {createRuntimeListeningRead, readPlaybackSession, type NativeListeningReadHost} from './runtime-listening';
 import {enqueueCatalogueSegments, enqueueSelection, playCatalogueSegmentsNow, playSelectionNow, startGroupNow, type NativeSelectionHost} from './runtime-selection';
-import {applyPlaybackOptions, clearForcedImage, forcedImageAvailable, type ForcedImageRead, type NativeOptionsHost} from './runtime-options';
+import {applyPlaybackOptions, type NativeOptionsHost} from './runtime-options';
+import {playbackChangedEvent} from '../../../../../packages/client-core/src/server-events';
 import {startItemPlayback, startVersionPlayback, type NativeStartHost} from './runtime-start';
 import {buildVideoPolicyFrame, editQueueAction, executeVideoPolicyCommand, retryFailedQueueAction, selectQueuedEntryAction, setQueuePolicyAction, videoPolicyCurrentFor, type NativeQueueActionsHost} from './runtime-queue-actions';
 import type {NativeExternalPresentationLifetime, NativePlaybackReadLifetime, NativeListeningReadPort, NativeOfflinePlaybackLifetime, NativePlaybackStart, NativeSleepChoice, NativeSleepEnd, NativePlaybackChannelStart, NativePlaybackVersionSelection, NativePlaybackRuntimeOptions, NativePlaybackRuntimeSnapshot, PlaybackAuthority} from './types';
@@ -130,7 +131,6 @@ export class NativePlaybackRuntime {
   private subtitleOff?: () => void;
   private fonts?: SubtitleFonts | 'pending';
   private fontsKey?: string;
-  private forcedImage?: ForcedImageRead;
   private detail?: SourceDetail;
   private detailOff?: () => void;
   private entry?: ContentEntry;
@@ -165,11 +165,11 @@ export class NativePlaybackRuntime {
   private initialPresentation?: NativeStartPresentationOwner;
   private initialPresentationTarget?: {owner: NativeStartPresentationOwner; epoch: number; itemId: string; session?: Session};
   private firstVideoFrame?: NativeFirstVideoFrame;
-  /** N1-4: the engine could not take up a streamed subtitle (ENGINE-CONTRACT §7 `subtitleStatus`).
+  /** The engine could not take up a streamed subtitle (its `subtitleStatus` event).
    * Kept with the exact subtitle plan object it was about: a new session, version or track is a new
    * plan, so a stale refusal can never mark a later track (no fence is compared). */
   private streamSubtitleFailure?: object;
-  /** N1-5: a first frame drawn while the opening seek is still pending is the media's 0:00, not
+  /** A first frame drawn while the opening seek is still pending is the media's 0:00, not
    * where it opens. It waits here, and lifts the poster only once that seek has settled. */
   private heldFirstVideoFrame?: NativeFirstVideoFrame;
   private failure?: Readonly<{intentId: number; run: number; reason: import('./playback-failure').NativePlaybackFailureReason}>;
@@ -308,7 +308,8 @@ export class NativePlaybackRuntime {
   }
 
   getSnapshot = () => this.snapshot;
-  getPositionSeconds = () => this.playback.getPositionSeconds();
+  /** Where the viewer has put playback: a seek's target from the moment it is asked, else the player's own reading. */
+  getPositionSeconds = () => this.playback.effectivePosition();
   /** File format facts only for this exact admitted local session. */
   localContainer(session: PlaybackSession): string | undefined {
     return this.offline?.mediaUrl(session) ? this.offlineSource?.media.extras?.bundle?.media.container : undefined;
@@ -374,7 +375,7 @@ export class NativePlaybackRuntime {
     this.offs.push(this.queue.connect());
     this.offs.push(this.coordinator.subscribe(() => {this.applyOptions(); this.publish();}));
     this.offs.push(this.o.subscribeAuthority(() => {if (!this.active()) return; void this.refreshAuthority();}));
-    // X-02: the profile's Sound settings are what the listening engine renders with, so the
+    // The profile's Sound settings are what the listening engine renders with, so the
     // same adopt path the web player uses runs here on start and on every settings change.
     const adoptAudioEffects = () => {
       const effects = this.o.settings().audioEffects;
@@ -395,7 +396,12 @@ export class NativePlaybackRuntime {
       this.applyOptions(); this.publish();
     }));
     this.offs.push(this.o.api.subscribeRoute(() => this.routeChanged()));
-    this.offs.push(this.o.events.on('session.updated', event => {if (this.active() && event.resource?.kind === 'session') this.path.transport.sessionUpdated(event.resource.id, event.revision, event.data);}));
+    // The server says one of the account's sessions moved, and nothing about how. Only this device's own
+    // live one is read again: its controller drops the answer once it has stopped the session itself.
+    this.offs.push(this.o.events.on(playbackChangedEvent, event => {
+      const id = event.resource?.id, state = this.playback.getSnapshot();
+      if (this.active() && id && !state.nativeListening && state.session?.id === id && state.session.mode !== 'local') this.path.transport.sessionUpdated(id);
+    }));
     if (this.o.events.onResyncRead) {
       // The queue registers its own bounded recovery (including native terminal
       // authority). Keep this runtime's detail read in the same dispatcher.
@@ -530,7 +536,6 @@ export class NativePlaybackRuntime {
       setChosenRate: rate => {this.chosenRate = rate;},
       getFonts: () => this.fonts, getFontsKey: () => this.fontsKey,
       setFonts: (key, fonts) => {this.fontsKey = key; this.fonts = fonts;},
-      getForcedImage: () => this.forcedImage, setForcedImage: read => {this.forcedImage = read;},
       fence: () => this.fence(), local: fence => this.local(fence), currentSession: () => this.currentSession(),
       active: () => this.active(), matches: fence => this.matches(fence), request: this.request,
       reapply: () => this.applyOptions(), publish: () => this.publish(),
@@ -744,7 +749,7 @@ export class NativePlaybackRuntime {
   }
   private local(fence: PlaybackFence): DockPlayback {
     const state = this.playback.getSnapshot(), queue = this.queue.getSnapshot().view?.queue;
-    const livePos = this.playback.getPositionSeconds();
+    const livePos = this.playback.effectivePosition();
     const positionSeconds = Number.isFinite(livePos) ? Math.min(1e9, Math.max(0, livePos)) : 0;
     const base = {positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended'};
     if (fence.kind === 'channel') return {...base, expanded: this.isTV ? true : this.expanded, fence, kind: 'live', queue: null};
@@ -821,7 +826,7 @@ export class NativePlaybackRuntime {
     const previous = this.bookmarks.get(playback.fence.sessionId);
     const state = this.playback.getSnapshot(), fence = playback.fence;
     const current = state.session?.id === fence.sessionId && (fence.kind === 'channel' || fence.kind === 'local' && this.offlineSource?.entryId === fence.entryId || this.entry?.id === fence.itemId);
-    const livePosition = current ? this.playback.getPositionSeconds() : playback.positionSeconds;
+    const livePosition = current ? this.playback.effectivePosition() : playback.positionSeconds;
     const savedPlayback = current && livePosition !== playback.positionSeconds ? {...playback, positionSeconds: livePosition} : playback;
     this.bookmarks.set(playback.fence.sessionId, {playback: savedPlayback, entry: current ? this.entry : previous?.entry, subject: current ? this.subject : previous?.subject,
       queueId: savedPlayback.queue?.id ?? (session?.id === savedPlayback.fence.sessionId ? session.queue?.queueId : previous?.queueId),
@@ -847,7 +852,6 @@ export class NativePlaybackRuntime {
     return Object.freeze(ids);
   }
   private selectSource(key: string): void {
-    clearForcedImage({getForcedImage: () => this.forcedImage, setForcedImage: read => {this.forcedImage = read;}});
     this.external?.resetForSource();
     this.sourceKey = key; const epoch = ++this.sourceEpoch;
     const playback = this.playback.getSnapshot();
@@ -908,7 +912,7 @@ export class NativePlaybackRuntime {
         && current.session?.id === state.session?.id && current.session?.generation === state.session?.generation;
     };
     this.sourceValid = valid;
-    // PB-5: a failed read keeps the options already shown and is tried once more after a moment.
+    // A failed read keeps the options already shown and is tried once more after a moment.
     const readOptions = (retried: boolean): void => {
       void this.optionsClient.options(itemId, session?.versionId ? {versionId: session.versionId, ...(session.discTitle ? {discTitle: session.discTitle} : {})} : {}, controller.signal).then(value => {
         if (!valid() || value.itemId !== itemId) return; this.options = value; this.subtitleSession = this.currentSession(); void this.subtitleService?.refresh(); this.applyOptions(); this.publish();
@@ -987,11 +991,6 @@ export class NativePlaybackRuntime {
     applyPlaybackOptions(this.optionsHost());
   }
 
-  setForcedOnly = (fence: PlaybackFence, on: boolean): boolean => {
-    if (typeof on !== 'boolean' || !this.matches(fence) || !forcedImageAvailable(this.optionsHost(), fence)) return false;
-    return this.choices.set('forcedOnly', fence.playback, on, fence);
-  };
-
   setSubtitleStyle = (fence: PlaybackFence, key: string, value: string): boolean => {
     if (!this.matches(fence) || fence.kind !== 'queue' || !this.subtitleStyles.set(fence, key, value)) return false;
     this.applyOptions(); this.publish(); return true;
@@ -1006,7 +1005,7 @@ export class NativePlaybackRuntime {
       && (nextFence.kind !== 'queue' || previousFence?.kind === 'queue' && previousFence.showId === nextFence.showId && previousFence.seasonId === nextFence.seasonId)
       ? previousFence : nextFence;
     const currentIndex = fence?.kind === 'queue' ? view?.items.findIndex(item => item.entryId === fence.entryId) ?? -1 : -1;
-    // A book part with known chapters moves by chapter, across parts (MU-7).
+    // A book part with known chapters moves by chapter, across parts.
     const chapterPrevious = fence?.kind === 'queue' ? this.queue.chapterTarget('previous') : undefined, chapterNext = fence?.kind === 'queue' ? this.queue.chapterTarget('next') : undefined;
     const ready = !!fence && !this.retired && (playback.phase === 'ready' || playback.phase === 'starting');
     const ended = !!fence && !this.retired && fence.kind !== 'channel' && playback.phase === 'ended';
@@ -1046,7 +1045,6 @@ export class NativePlaybackRuntime {
       ...(this.streamSubtitleFailure && this.streamSubtitleFailure === this.subtitleService?.getSnapshot().plan ? {subtitleUnavailable: true as const} : {}),
       startFailure: this.startFailure, capacityWait: this.capacityWait, firstVideoFrame, ...(this.startWatch?.fields(fence) ?? {}),
       initialPresentation: this.initialPresentation?.read(fence),
-      ...(fence && forcedImageAvailable(this.optionsHost(), fence) ? {forcedOnly: Object.freeze({on: this.choices.get('forcedOnly', fence.playback, false)})} : {}),
       options: this.options, subtitles: this.subtitleService?.getSnapshot(), ...(fence?.kind === 'queue' ? {subtitleStyle: this.subtitleStyles.read(fence, this.o.settings().subtitles)} : {}), localTracks, audioTrackSelection: this.audioTrackSelection.getSnapshot(), seekWindow, engine: 'native' as const, lease: this.coordinator.getSnapshot(), effectiveRate: playback.nativeListening?.effectiveRate ?? (this.effectiveRate > 0 ? this.effectiveRate : this.chosenRate), supportedRates: playback.nativeListening?.supportedRates ?? this.supportedRates, ...externalFields, retired: this.retired,
       bookChapters: fence?.kind === 'queue' ? this.queue.bookChaptersView() : null,
       capabilities: Object.freeze({queueSelection: queueSelectionReady, queueEdit: queueEditReady, queuePolicy: ready && fence?.kind === 'queue' && !!view && session?.queue?.queueId === view.queue.id && view.queue.currentEntryId === fence.entryId, retry: playback.phase === 'error' && !this.preparing && fence?.kind === 'queue' && session?.kind === 'vod' && session.presentation.subtitle?.delivery !== 'other' && view?.queue.currentEntryId === fence.entryId && view.queue.entries.some(entry => entry.id === fence.entryId && !entry.hidden && !entry.removed), play: ready && playback.intent === 'paused' || ended, pause: ready && playback.intent === 'playing', stop: !!fence, seek: (ready || ended) && (seekWindow ? seekWindow.endSeconds > seekWindow.startSeconds : playback.duration > 0),
@@ -1135,6 +1133,7 @@ export class NativePlaybackRuntime {
       if (binding && before.pendingSeek && !(this.firstVideoFrame && sameNativePresentation(this.firstVideoFrame, binding))) this.heldFirstVideoFrame = binding;
       else if (binding) {this.firstVideoFrame = binding; this.heldFirstVideoFrame = undefined;}
     }
+    const observed = this.observedFacts();
     this.external?.acceptFact(fact, this.coordinator.getBinding());
     const prematureEnded = fact.type === 'ended' && !before.channel && before.session?.protocol === 'v1' && isPrematureEnded({
       positionMs: Math.round((typeof fact.position === 'number' && Number.isFinite(fact.position) ? fact.position : before.positionSeconds) * 1000),
@@ -1180,7 +1179,10 @@ export class NativePlaybackRuntime {
     }
     // A paused player reports rate 0: the speed shown and chosen stays the one it plays at.
     if (typeof fact.effectiveRate === 'number' && fact.effectiveRate > 0) this.effectiveRate = fact.effectiveRate;
-    if (Array.isArray(fact.supportedRates)) this.supportedRates = Object.freeze(fact.supportedRates.filter((rate: unknown): rate is number => typeof rate === 'number' && Number.isFinite(rate) && rate >= .5 && rate <= 3));
+    if (Array.isArray(fact.supportedRates)) {
+      const rates = fact.supportedRates.filter((rate: unknown): rate is number => typeof rate === 'number' && Number.isFinite(rate) && rate >= .5 && rate <= 3);
+      if (JSON.stringify(rates) !== JSON.stringify(this.supportedRates)) this.supportedRates = Object.freeze(rates);
+    }
     if (fact.type === 'externalPlayback') this.external?.followAirPlay(fact.active === true);
     else if (fact.type === 'progress') this.external?.followAirPlay();
     if (fact.type === 'systemPaused') this.playback.pause();
@@ -1238,7 +1240,15 @@ export class NativePlaybackRuntime {
       else this.playback.fail(before.intentId, serviceText('queuePlayer.startFailed'));
     }
     if (fact.rateError && before.intent === 'playing') this.playback.pause();
-    this.publish();
+    // Progress arrives about twice a second and usually only moves the time, which the player state already sent to the
+    // time listeners. Building and comparing a whole snapshot for it is work on every screen for nothing.
+    if (fact.type !== 'progress' || this.observedFacts().some((value, index) => value !== observed[index])) this.publish();
+  }
+
+  /** What a snapshot takes straight from an engine fact, with no listener of its own to publish it. */
+  private observedFacts(): readonly unknown[] {
+    return [this.firstVideoFrame, this.effectiveRate, this.supportedRates, this.audioTrackSelection.getSnapshot(), this.localTracks?.getSnapshot(),
+      this.streamSubtitleFailure, this.failure, this.external?.acknowledgement()];
   }
 
   /** Losing the route can suspend the engine without an error fact. It has the same
@@ -1311,14 +1321,7 @@ export class NativePlaybackRuntime {
       session?.discTitle ? {versionId: session.versionId, discTitle: session.discTitle} : undefined);
   };
   trickplay = async (fence: PlaybackFence, signal: AbortSignal): Promise<TrickplaySet | null> => {
-    // A download plays from its own kept sheets, with no server in reach (queue 6).
-    if (fence.kind === 'local') {
-      const source = this.offlineSource;
-      // `matches` proves this fence is the one playing now, which is the current offline source's.
-      return source && source.current() && this.matches(fence)
-        ? downloadTrickplaySet(source.media.extras?.bundle?.trickplay, source.media.extras?.trickplayTiles) : null;
-    }
-    // `matches` proves this is the playing occurrence; its loaded queue entry names the library.
+    // Downloads come without scrubbing pictures. `matches` proves this is the playing occurrence.
     if (fence.kind !== 'queue' || !this.matches(fence)) return null;
     // Asked only from a server that says it makes scrub previews (read once), so a server without
     // them costs no failing read.
@@ -1345,11 +1348,11 @@ export class NativePlaybackRuntime {
     }
     this.playback.seek(seconds);
   };
-  skip = async (fence: PlaybackFence, seconds: number): Promise<void> => {if (this.matches(fence) && Number.isFinite(seconds)) await this.seek(fence, Math.max(0, this.playback.getSnapshot().positionSeconds + seconds));};
+  skip = async (fence: PlaybackFence, seconds: number): Promise<void> => {if (this.matches(fence) && Number.isFinite(seconds)) await this.seek(fence, Math.max(0, this.playback.effectivePosition() + seconds));};
   previous = async (fence: PlaybackFence): Promise<void> => {if (this.matches(fence) && this.snapshot.capabilities.previous && !await this.chapterMove(fence, 'previous')) await this.queue.previous();};
   next = async (fence: PlaybackFence): Promise<void> => {const view = this.queue.getSnapshot().view; if (this.matches(fence) && this.snapshot.capabilities.next && !await this.chapterMove(fence, 'next') && view) await this.queue.next(view.queue.id, view.queue.revision);};
   /** On a book part with known chapters, Previous and Next move by chapter: a seek within the
-   * part, else a jump to the chapter's part at the chapter's start (MU-7). False: the queue moves. */
+   * part, else a jump to the chapter's part at the chapter's start. False: the queue moves. */
   private async chapterMove(fence: PlaybackFence, direction: 'previous' | 'next'): Promise<boolean> {
     if (fence.kind !== 'queue') return false;
     const target = this.queue.chapterTarget(direction);
@@ -1383,7 +1386,7 @@ export class NativePlaybackRuntime {
     if (!this.matches(fence)) return;
     if (typeof choice === 'string') {
       // The end of this title, chapter or book: the listening service verifies chapter timing and
-      // the book's order before it arms (MU-6). A minutes deadline gives way to it.
+      // the book's order before it arms. A minutes deadline gives way to it.
       if (!['item', 'chapter', 'book'].includes(choice)) throw new Error(serviceText('queuePlayer.unsupported'));
       await this.playback.setListeningDeadline('sleep', null);
       await this.queue.listening.setTimer(choice);
@@ -1592,15 +1595,14 @@ export class NativePlaybackRuntime {
     this.startLife.abort(); this.startWatch.dispose();
     if (this.retired) return;
     const state = this.playback.getSnapshot();
-    // An ordinary shell unmount stops its exact server session at the settled position. On an
+    // An ordinary shell unmount stops its exact server session where the viewer left it, a seek still under way included. On an
     // authority change, no request is sent with the next viewer's credentials: the old lease
     // expires server-side, while the engine and every old request are torn down immediately.
     if (state.session && !this.playback.hasNativeOwner() && this.authorityMatches()) {
-      this.stopOwnedSession(state.session.id, Math.max(0, Math.round(state.positionSeconds * 1000)));
+      this.stopOwnedSession(state.session.id, Math.max(0, Math.round(this.playback.effectivePosition() * 1000)));
     }
     this.beginOperation(); this.retired = true; ++this.sourceEpoch; this.external.retire();
     this.startController?.abort(); this.sourceController?.abort();
-    clearForcedImage({getForcedImage: () => this.forcedImage, setForcedImage: read => {this.forcedImage = read;}});
     this.http.dispose(); this.videoPolicy.dispose();
     const identity = this.snapshot.fence?.playback; if (identity) this.choices.stop(identity); this.subtitleStyles.clear();
     this.recovery.clear(); this.audioTrackSelection.clear(); this.localTracks = undefined;

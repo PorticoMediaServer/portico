@@ -30,7 +30,6 @@ class FakeRuntime {
   change = () => {};
   chooseQuality = () => {};
   setRate = () => {};
-  setForcedOnly = () => {};
   setSubtitleStyle = (...args: unknown[]) => {calls.push({name: 'setSubtitleStyle', args, self: this}); return true;};
   subtitleControls = () => ({});
   readSession = () => {};

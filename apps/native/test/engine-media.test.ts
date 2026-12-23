@@ -99,6 +99,15 @@ test('a styled file\'s attached fonts are fetched before the track is given to t
   assert.equal(fontsUrlOf(plan(resource({format: 'pgs', deliveries: [{format: 'pgs', url: base + '/original.sup'}]}))), undefined);
 });
 
+test('an engine that skips fonts inside the file is handed the server\'s list, and one that reads them is not', () => {
+  const inside = resource({deliveries: [{format: 'ass', url: base + '/original.ass', fontsUrl: base + '/fonts'}]});
+  const p = plan(inside, {renderer: 'client'}), direct = session('direct');
+  const fonts = parseSubtitleFonts({fonts: [{name: 'Gandhi Sans', url: base + '/fonts/1'}]}, base + '/fonts');
+  assert.equal(engineSubtitleRender(p, direct, all, absolute, fonts)?.fonts, undefined, 'the player reads the attachments itself');
+  assert.equal(engineSubtitleRender(p, direct, all, absolute, 'pending', undefined, undefined, true), undefined, 'the track waits for the list, so it is added once');
+  assert.deepEqual(engineSubtitleRender(p, direct, all, absolute, fonts, undefined, undefined, true)?.fonts, [{name: 'Gandhi Sans', url: 'https://portico.test' + base + '/fonts/1'}]);
+});
+
 test('formats map to the kinds of the capability document, and chapters are bounded and ordered', () => {
   assert.deepEqual(['ass', 'ssa', 'pgs', 'sup', 'vobsub', 'idx', 'dvb', 'srt', 'vtt', undefined].map(kindOfFormat), ['ass', 'ass', 'pgs', 'pgs', 'vobsub', 'vobsub', 'dvb', 'text', 'text', 'text']);
   assert.deepEqual(chaptersOf([{startSeconds: 90, title: 'Two'}, {startMs: 0, title: 'One'}, {startSeconds: -1}, {title: 'no time'}, null, {startSeconds: 200}]), [{startSeconds: 0, title: 'One'}, {startSeconds: 90, title: 'Two'}, {startSeconds: 200, title: ''}]);
