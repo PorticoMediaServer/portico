@@ -73,6 +73,21 @@ async function pathChanged(state: NetInfoState): Promise<void> {
   events.emit('portico.network', {generation, online, transport});
 }
 
+/**
+ * The curve library multiplies by its base point through a table it builds on first use. The
+ * default table (8-bit windows, some 4,000 points) takes about 3.4 s of uninterrupted JavaScript
+ * on a Fire TV stick: every launch checks a signed server identity, so nothing was drawn and no key
+ * was answered for that long, and the system stops an app whose JavaScript thread is held. A 2-bit
+ * window needs 1/16 of the points: about 0.4 s for the first check, and 0.2 s for the next ones
+ * with either size. An app that checks a handful of signatures never earns the larger table back.
+ */
+const BASE_POINT_WINDOW = 2;
+let basePointSized = false;
+function signatureCurve(): typeof ed25519 {
+  if (!basePointSized) { basePointSized = true; ed25519.Point.BASE.precompute(BASE_POINT_WINDOW); }
+  return ed25519;
+}
+
 const codePattern = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/;
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -86,7 +101,7 @@ export const PorticoNetwork = withEvents({
     try {
       const key = fromBase64Url(publicKey, 32), tag = fromBase64Url(signature, 64), message = fromBase64Url(payload);
       let valid = false;
-      try { valid = ed25519.verify(tag, message, key); } catch { valid = false; }
+      try { valid = signatureCurve().verify(tag, message, key); } catch { valid = false; }
       if (valid) { try { verifiedCredentialOrigin(JSON.parse(fromUtf8(message) ?? 'null')); } catch { /* other signed documents */ } }
       return Promise.resolve(valid);
     } catch {
