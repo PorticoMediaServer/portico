@@ -73,6 +73,8 @@ test('picture naming retains actual scan and HDR facts while unknown stays omitt
  assert.equal(videoPictureName(video({height:1080,hdr:'hdr10'}),words),'HDR10');
  assert.equal(videoPictureName(video({height:1080}),words),'');
  assert.equal(videoPictureName(video({width:3840,height:2160,hdr:'dolbyvision'}),words),'4K Dolby Vision');
+ assert.equal(videoPictureName(video({width:3824,height:1600,interlaced:false}),words),'4K');
+ assert.equal(videoPictureName(video({width:2560,height:1440,interlaced:false}),words),'1440p');
  assert.equal(videoPictureName(video({height:1080,interlaced:false,hdr:'hdr10',hdr10Plus:true}),words),'1080p HDR10+');
 });
 test('word ports control localized phrasing and bytes retain the drawn precision',()=>{

@@ -17,13 +17,17 @@ export function hdrText(range: string | undefined, hdr10Plus: boolean | undefine
   return key ? t(key) : undefined;
 }
 export const heightText = (height: number | undefined, t: KitTranslate): string | undefined => integer(height) ? t('next.kit.height', {height}) : undefined;
+/** Whether a picture is of the class of a frame this wide. Trimming black edges takes a few columns
+ * off the sides too (3824×1600 is a 4K film), so a picture within a twentieth of it still is. */
+export const fillsFrameWidth = (width: number, frame: number) => width >= frame * 0.95;
 /** File info's horizontal source class, including cropped cinema. Never a delivered height. */
 export function fileDisplayResolutionPart(width: number | undefined, height: number | undefined, t: KitTranslate): FactPart | undefined {
-  const text = integer(width) && width >= 7680 ? t('next.kit.fileInfo.8k')
-    : integer(width) && width >= 3840 ? t('next.kit.4k')
-    : integer(width) && width >= 2560 ? heightText(1440, t)
-    : integer(width) && width >= 1920 ? heightText(1080, t)
-    : integer(width) && width >= 1280 ? heightText(720, t)
+  const fills = (frame: number) => integer(width) && fillsFrameWidth(width, frame);
+  const text = fills(7680) ? t('next.kit.fileInfo.8k')
+    : fills(3840) ? t('next.kit.4k')
+    : fills(2560) ? heightText(1440, t)
+    : fills(1920) ? heightText(1080, t)
+    : fills(1280) ? heightText(720, t)
     : heightText(height, t);
   return text ? part('resolution-class', text) : undefined;
 }
