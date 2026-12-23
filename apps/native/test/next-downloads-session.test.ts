@@ -148,7 +148,7 @@ const bootModules: Record<string, Record<string, unknown>> = {
   './account-binding': {createNativeShellAccountBinding: () => ({assertCurrent: async () => {}})},
   // Home freshness has its own suites; this shell test only needs it inert.
   './freshness': {NativeReadOrder: class {}, nativeQueuedRefresh: () => async () => {},
-    NativeShellFreshness: class {attach = noop; dispose = noop; setActive = noop; setHomeOpen = noop; setQueriesPaused = noop; invalidateHome = noop; loadAuxiliary = noop;}},
+    NativeShellFreshness: class {attach = noop; dispose = noop; setActive = noop; setHomeOpen = noop; setQueriesPaused = noop; invalidateHome = noop; loadAuxiliary = noop; hub = {getReachability: () => 'reachable', subscribeReachability: () => noop};}},
   '../platform/home-action-diagnostics': {homeActionDiagnostics: {libraryMenu: noop}},
 };
 const downloadsModule = await offlineModule(new URL('../src-next/screens/downloads/device.ts', import.meta.url), deviceModules) as typeof import('../src-next/screens/downloads/device');

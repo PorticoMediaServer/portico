@@ -13,6 +13,11 @@ import type {createReadingSessionOwner} from '../../../screens/read/reading-sess
 type Owner = ReturnType<typeof createReadingSessionOwner>;
 type Reader = ReturnType<typeof createReadingGuestBridge>;
 
+/** The chapter choices whose place the reader has already saved. A choice made on the book's page is
+ * one jump: a guest built again later (its web view was reclaimed, or the session was opened again)
+ * starts from the saved place, not from that chapter. Until a place is saved the choice still stands. */
+const spentContentsTargets = new WeakSet<ReadingHostContentsTarget>();
+
 /** One disposable rendering ticket over an already accepted logical session. */
 export type ReaderGuestProps = {
   owner: Owner; active: boolean; preferences: Readonly<{getSnapshot: () => PreferenceSnapshot; subscribe: (listener: () => void) => () => void}>;
@@ -68,8 +73,14 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
       const bundle: unknown = await NativeModules.PorticoReaderAssets?.bundle();
       const url = bundle && typeof bundle === 'object' && 'url' in bundle ? bundle.url : undefined;
       if (!readerAssetEntry(url) || !current()) throw new Error('reader_assets_unavailable');
-      owned = createReadingGuestBridge({session: ticket.session, initialProgress: ticket.initialProgress,
-        preferences: preferences.getSnapshot, current, initialContentsTarget: contentsTarget,
+      const jump = contentsTarget && !spentContentsTargets.has(contentsTarget) ? contentsTarget : undefined, attached = ticket.session;
+      const session = !jump ? attached : {...attached, saveProgress: async (...args: Parameters<typeof attached.saveProgress>) => {
+        const result = await attached.saveProgress(...args);
+        if (result.saved) spentContentsTargets.add(jump);
+        return result;
+      }};
+      owned = createReadingGuestBridge({session, initialProgress: ticket.initialProgress,
+        preferences: preferences.getSnapshot, current, initialContentsTarget: jump,
         ...(creaseRef.current ? {crease: {left: creaseRef.current.left, right: creaseRef.current.right}} : {}),
         onBack: () => {if (current() && callbacks.current.active) callbacks.current.onBack();},
         onSettings: () => {if (current() && callbacks.current.active) callbacks.current.onSettings();},

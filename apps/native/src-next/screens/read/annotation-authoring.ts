@@ -1,4 +1,4 @@
-/** Feature gate for the offline annotation authoring path (P1-READ-OFFLINE-ANNOTATION-SYNC).
+/** Feature gate for the offline annotation authoring path.
  *
  * Enabled: the reader uses the canonical server annotation port when online (queuing
  * transport failures in the private journal) and the offline authoring port for downloaded

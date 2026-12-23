@@ -3,7 +3,7 @@ import {ArtworkScheduler, artworkRenditionFor, type ArtworkScreenStats} from '..
 import {beginArtworkArrivalScreen} from './artwork-arrival';
 
 /**
- * PERF-03 / APL-SYS-11: one queue for every card image on Apple, driven by client-core's
+ * One queue for every card image on Apple, driven by client-core's
  * `ArtworkScheduler`.
  *
  * React Native's image pipeline does the network, decode and caching (it needs the
@@ -145,12 +145,16 @@ export function sizedUri(uri: string, pointWidth: number, pointHeight: number, s
   return url;
 }
 
-/** Drop in-memory URL/decode tracking caches under OS memory pressure without disrupting in-flight loads. */
+/**
+ * Drop in-memory URL/decode tracking caches under OS memory pressure without disrupting in-flight loads.
+ * An image a mounted card is drawing stays remembered: its card asks for a load only when it mounts, so
+ * forgetting the image would take the picture down with nothing left to bring it back.
+ */
 export function evictArtworkMemoryCaches(): void {
   sizedUriCache.clear();
-  shown.clear();
   tries.clear();
-  reloads.clear();
+  for (const key of [...shown]) if (!listeners.has(key)) shown.delete(key);
+  for (const key of [...reloads.keys()]) if (!listeners.has(key)) reloads.delete(key);
 }
 
 /**

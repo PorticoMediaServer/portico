@@ -33,3 +33,21 @@ test('copied image scheduler gates mounting, remembers decodes and cancels offsc
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(pipeline.shown.has('image-cancelled'), false);
 });
+
+test('a memory warning keeps the picture a mounted card is drawing, and forgets the rest', async () => {
+  (globalThis as {__DEV__?: boolean}).__DEV__ = false;
+  const effects: (() => (() => void) | void)[] = [];
+  const react = {createContext: (value: unknown) => ({value}), useContext: (context: {value: unknown}) => context.value, useState: (value: unknown) => [value, () => {}], useEffect: (effect: () => (() => void) | void) => {effects.push(effect);}};
+  const pipeline = await screenModule(new URL('../src-next/platform/ArtworkPipeline.ts', import.meta.url), {react: {...react, default: react}, '../../../../packages/client-core/src/artwork/index': artwork, './artwork-arrival': artworkArrival});
+  const mounted = 'on-screen', gone = 'off-screen';
+  pipeline.shown.add(mounted); pipeline.shown.add(gone);
+  const slot = pipeline.useArtworkSlot(mounted, null, false);
+  const cleanups = effects.splice(0).map(effect => effect());
+  assert.equal(slot.active, true);
+  pipeline.evictArtworkMemoryCaches();
+  assert.equal(pipeline.useArtworkSlot(mounted, null, false).active, true, 'the next draw still shows it');
+  assert.equal(pipeline.shown.has(gone), false);
+  cleanups.forEach(cleanup => cleanup?.());
+  pipeline.evictArtworkMemoryCaches();
+  assert.equal(pipeline.shown.has(mounted), false, 'once its card is gone it is let go too');
+});

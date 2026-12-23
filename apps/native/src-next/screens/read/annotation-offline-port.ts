@@ -3,7 +3,7 @@ import {captureReadingAnnotationMutation, type ReadingAnnotationContent, type Re
 import {validateReadingLocation} from '../../../../../packages/client-core/src/reading';
 import type {NativeAnnotationJournal, NativeAnnotationIdentity, NativeAnnotationSource} from './annotation-journal';
 
-/** Offline annotation authoring for one downloaded publication (P1-READ-OFFLINE-ANNOTATION-SYNC).
+/** Offline annotation authoring for one downloaded publication.
  *
  * The OfflineCore publication lease is the only source while the device is offline, and its
  * reader session has no network annotation port. This adapter gives the existing annotation
