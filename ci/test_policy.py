@@ -21,7 +21,7 @@ class PolicyTests(unittest.TestCase):
     def test_contracts_do_not_trigger_apikit_go_while_apikit_still_does(self):
         selected, go = components(['packages/contracts/src/schemas.ts'])
         self.assertFalse(go)
-        self.assertEqual(selected, ['apps/native', 'apps/vega', 'packages', 'web'])
+        self.assertEqual(selected, ['apps/native', 'apps/tv-web', 'apps/vega', 'packages', 'web'])
         self.assertEqual(components(['apikit/generate.go']), ([], True))
     def test_stream(self): self.assertEqual(decode_stream('{}\n{}'),[{},{}])
     def test_aggregate_absent_cancelled_skipped(self):

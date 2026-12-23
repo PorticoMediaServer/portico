@@ -1,0 +1,9 @@
+{
+  "name": "tv.getportico.tv-web",
+  "displayName": "Portico",
+  "portico": {
+    "hostedUrl": "",
+    "debugConsole": false,
+    "animations": true
+  }
+}

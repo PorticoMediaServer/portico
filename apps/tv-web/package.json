@@ -1,0 +1,44 @@
+{
+  "name": "portico-tv-web",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5180",
+    "build": "vite build",
+    "build:platform": "node scripts/build-platform.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 5181",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-transform-types --import ./test/register.mjs --test test/unit/*.test.ts",
+    "test:browser": "playwright test --config test/playwright.config.ts",
+    "lint:strings": "node ../../packages/i18n/scripts/lint-strings.mjs src ./strings-baseline.json --all --strict && node ../../packages/i18n/scripts/lint-raw-errors.mjs src"
+  },
+  "dependencies": {
+    "@noble/ciphers": "1.3.0",
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
+    "@tanstack/query-core": "5.104.5",
+    "hls.js": "file:../../third_party/hls.js/hls.js-1.7.2-portico.1.tgz",
+    "qrcode": "1.5.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "react-native-qrcode-svg": "6.3.22",
+    "react-native-svg": "15.15.5",
+    "react-native-web": "0.21.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^24.19.5",
+    "@types/react": "19.2.16",
+    "@types/react-dom": "19.2.6",
+    "@vitejs/plugin-legacy": "8.2.4",
+    "happy-dom": "21.0.4",
+    "terser": "5.51.4",
+    "typescript": "5.8.3",
+    "vite": "8.4.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

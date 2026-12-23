@@ -11,7 +11,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENTS = ['web', 'packages', 'apps/native', 'apps/vega', 'website']
+COMPONENTS = ['web', 'packages', 'apps/native', 'apps/vega', 'apps/tv-web', 'website']
 # Full (merge/nightly) Go shards are planned from measured parent weights so no
 # single `go test` batch approaches its -timeout. A shard runs one complete-package
 # command (-p=GO_PACKAGE_WORKERS) and then its split packages in a worker pool.
@@ -304,6 +304,9 @@ def components(paths, full=False):
         elif any(path.startswith(c+'/') for c in COMPONENTS):
             chosen.update(c for c in COMPONENTS if path.startswith(c+'/'))
         else: chosen.update(COMPONENTS); go=True
+        # The TV browser app builds the shared TV screens and Vega's bridge from their own folders,
+        # replacing some of their files: a change there must still build and pass beside it.
+        if path.startswith(('apps/native/src-next/', 'apps/native/App.tsx', 'apps/vega/src/')): chosen.add('apps/tv-web')
     if 'web' in chosen: chosen.add('packages')
     return sorted(chosen), go
 
