@@ -1,6 +1,5 @@
 package tv.getportico.portico.native
 
-import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -21,6 +20,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -79,7 +80,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   var bitmapSubtitleCues: List<Cue> = emptyList()
     private set
   /** Native `libass` styled ASS/SSA subtitle controller for [tv.getportico.portico.media.PorticoLibassSubtitleView]. */
-  val libass = PorticoLibassController()
+  val libass = PorticoLibassController(lowMemory = PorticoDeviceMemory.isLow(context))
   /** True while `libass` actively renders ASS/SSA subtitles (plain-text overlay MUST stay hidden). */
   val libassSubtitleActive: Boolean get() = libass.shouldSuppressPlainTextSubtitles
   /** Portico's caption style for the line the app draws ({scale, background}), from the subtitle command in force. */
@@ -187,6 +188,11 @@ internal class PorticoPlaybackController(private val context: Context) {
   var displaySurface: (() -> Surface?)? = null
   /** The app is off the screen with a video that is not in a Picture in Picture window: it waits. */
   private var backgroundHold = false
+  /** A paused video gave its memory back while the app was away: what it takes to prepare it again. */
+  private var heldVideo: HeldVideo? = null
+  /** A channel being prepared again: the place to go back to once its window is known. */
+  private var heldLivePosition: Double? = null
+  private val backgroundRelease = Runnable { releaseInBackground() }
   private val visibility: (Boolean) -> Unit = { visible -> if (visible) enteredForeground() else enteredBackground() }
   private var lastProgress = ""
   private var ticking = false
@@ -217,6 +223,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   private var incoming: ExoPlayer? = null
   private var fadeStartedAt = 0L
   private var fadeSeconds = 0.0
+
+  private class HeldVideo(val position: Double, val audio: PorticoLocalAudioSelection.Retained?)
 
   private class SeekWait(val revision: Long, val target: Double, val binding: Map<String, Any?>?, val intent: Long, val item: String)
 
@@ -583,7 +591,7 @@ internal class PorticoPlaybackController(private val context: Context) {
    */
   private fun build(music: Boolean, ownsFocus: Boolean, listening: Boolean = music): ExoPlayer {
     val http = OkHttpDataSource.Factory(mediaClient)
-    val load = configureLoadControl(DefaultLoadControl.Builder(), lowMemory(context))
+    val load = configureLoadControl(DefaultLoadControl.Builder(), PorticoDeviceMemory.isLow(context))
     // A transport stream is searched further for the time asked for, so a seek in one lands.
     // MP3 and ADTS files whose seek index has been read are placed by it (PorticoSeekIndex).
     val extractors = PorticoLibassExtractorFactory(
@@ -750,6 +758,9 @@ internal class PorticoPlaybackController(private val context: Context) {
   }
 
   private fun unload() {
+    main.removeCallbacks(backgroundRelease)
+    heldVideo = null
+    heldLivePosition = null
     seekCoalesce?.let { main.removeCallbacks(it) }
     seekCoalesce = null
     clearBitmapSubtitles()
@@ -882,6 +893,7 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private fun becameReady() {
     if (player?.playbackState != Player.STATE_READY || localAudioSelection.failed) return
+    restoreLivePosition()
     applyAudioTrack(command?.get("audioTrack"))
     applyPendingBitmapSubtitle()
     applyPendingAssSubtitle()
@@ -1099,7 +1111,8 @@ internal class PorticoPlaybackController(private val context: Context) {
       is PorticoMedia3AssSubtitles.Result.Matched -> {
         val (trackGroup, trackIndex, matchedFormat) = match.payload
         appliedAssSubtitleKey = request.key
-        val usingLibass = libass.isAvailable() && libass.activateEmbeddedTrack(matchedFormat, request.offsetMs)
+        val (fonts, fontReader) = attachedFonts(request)
+        val usingLibass = libass.isAvailable() && libass.activateEmbeddedTrack(matchedFormat, request.offsetMs, fonts, fontReader)
         assSsaFallbackActive = !usingLibass
         engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -1120,6 +1133,23 @@ internal class PorticoPlaybackController(private val context: Context) {
         emit("subtitleStatus", "Selected ASS subtitle track is unavailable.")
       }
     }
+  }
+
+  /**
+   * The fonts the title's styled subtitles are drawn in, and what reads them: beside the media on
+   * its own server for a stream, or beside the file for a download. An address anywhere else is
+   * left out.
+   */
+  private fun attachedFonts(request: PorticoMedia3AssSubtitles.Request): Pair<List<Pair<String, String>>, DataSource.Factory> {
+    val media = source?.let { parse(it) }
+    if (media?.scheme?.lowercase() == "file") {
+      val fonts = request.fonts.mapNotNull { ref -> parse(ref.url)?.takeIf { allowedLocalSource(it) }?.let { ref.name to it.toString() } }
+      return fonts to FileDataSource.Factory()
+    }
+    val fonts = if (media == null) emptyList() else request.fonts.mapNotNull { ref ->
+      PorticoPlaybackSupport.resolveUri(ref.url, media)?.takeIf { PorticoPlaybackSupport.subtitleFileBelongs(it, media) }?.let { ref.name to it.toString() }
+    }
+    return fonts to OkHttpDataSource.Factory(mediaClient)
   }
 
   /** Loads a sidecar `.ass`/`.ssa` URL (remote via authenticated OkHttp or local download file). */
@@ -1171,15 +1201,12 @@ internal class PorticoPlaybackController(private val context: Context) {
       emit("subtitleStatus", "The subtitle address does not belong to this playback session.")
       return
     }
-    val validatedFonts = request.fonts.mapNotNull { ref ->
-      val fUri = PorticoPlaybackSupport.resolveUri(ref.url, mediaUri)
-      if (fUri != null && PorticoPlaybackSupport.subtitleFileBelongs(fUri, mediaUri)) ref.name to fUri.toString() else null
-    }
+    val (fonts, reader) = attachedFonts(request)
     appliedAssSubtitleKey = request.key
     libass.loadSidecarUrl(
         url = targetUri.toString(),
-        dataSourceFactory = OkHttpDataSource.Factory(mediaClient),
-        fontUrls = validatedFonts,
+        dataSourceFactory = reader,
+        fontUrls = fonts,
         offsetMs = request.offsetMs,
         onStatus = { status -> emit("subtitleStatus", status) },
     )
@@ -1570,12 +1597,72 @@ internal class PorticoPlaybackController(private val context: Context) {
     val wasPlaying = !desiredPaused
     engine.playWhenReady = false
     if (wasPlaying) emit("systemPaused", null, mapOf("paused" to true, "reason" to "background"))
+    waitToRelease()
   }
 
   private fun enteredForeground() {
     if (!backgroundHold) return
     backgroundHold = false
-    if (lease != null) applyIntent()
+    main.removeCallbacks(backgroundRelease)
+    if (lease != null) { prepareHeldVideo(); applyIntent() }
+  }
+
+  private fun waitToRelease() {
+    main.removeCallbacks(backgroundRelease)
+    main.postDelayed(backgroundRelease, if (PorticoDeviceMemory.isLow(context)) LOW_MEMORY_BACKGROUND_GRACE_MS else BACKGROUND_GRACE_MS)
+  }
+
+  /**
+   * A video waiting behind another app gives back its buffer, its decoders and the subtitle
+   * renderer: after a while, or at once when the system asks for memory. Holding them makes this
+   * app the one the system ends first, and then the whole app starts again and not only the film.
+   * The item stays in the player at its place, so the position is still true and coming back
+   * prepares the same source ([prepareHeldVideo]). Main thread.
+   */
+  fun releaseInBackground() {
+    main.removeCallbacks(backgroundRelease)
+    val engine = player ?: return
+    if (!backgroundHold || heldVideo != null || lease == null || listeningOwner != null || engine.currentMediaItem == null) return
+    if (engine.playbackState == Player.STATE_IDLE || engine.playbackState == Player.STATE_ENDED) return
+    // A place still being sought, or a source still being opened, has no settled position to keep.
+    if (!readyAnnounced || seeking || routeSuspended || routeResume || routeSeeking || routeFailed || displayHold ||
+        localAudioSelection.holdsPlayback || localAudioSelection.failed || command?.get("pendingSeek") is Map<*, *>) { waitToRelease(); return }
+    @Suppress("UNCHECKED_CAST") val localAudio = command?.get("localAudioTrack") as? Map<String, Any?>
+    heldVideo = HeldVideo(sourcePosition(), if (source?.startsWith("file://") == true) localAudioSelection.retain(localAudio) else null)
+    engine.stop()
+    clearBitmapSubtitles()
+    clearAssSubtitles(releaseNativeHandle = true)
+    libass.clearEmbeddedTracks()
+  }
+
+  /** The app is back: the released video is prepared where it was, and stays paused until it is played. */
+  private fun prepareHeldVideo() {
+    val held = heldVideo ?: return
+    heldVideo = null
+    val engine = player ?: return
+    if (engine.currentMediaItem == null || engine.playbackState != Player.STATE_IDLE) return
+    held.audio?.let { localAudioSelection.restore(it, engine, itemInstanceId) }
+    if (timelineOriginMs != null) {
+      // The channel's window has moved on; its old place is looked for when the window is read.
+      heldLivePosition = held.position.takeIf { it.isFinite() }
+      engine.seekToDefaultPosition()
+    } else if (held.position.isFinite()) seekEngine(engine, held.position)
+    engine.prepare()
+    applySubtitles(scoped(command?.get("subtitles")))
+  }
+
+  /** Back to the place a channel was left at, when its window still has it; otherwise it goes on from the live edge. */
+  private fun restoreLivePosition() {
+    val position = heldLivePosition ?: return
+    heldLivePosition = null
+    if (timelineOriginMs == null) return
+    linearTarget(position)?.takeIf { it >= 0 }?.let { player?.seekTo(it) }
+  }
+
+  private fun seekEngine(engine: ExoPlayer, seconds: Double) {
+    val parts = localParts()
+    if (parts.isEmpty()) engine.seekTo((seconds * 1000).toLong())
+    else { val (item, at) = PorticoLocalParts.target(parts, seconds); engine.seekTo(item, at) }
   }
 
   // --- gapless and crossfade (the version 2 audio plan) ------------------------------------
@@ -2096,6 +2183,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun connectionFacts(fact: MutableMap<String, Any?>) {
     val engine = player ?: return
     if (timelineOriginMs != null || listeningOwner != null || source?.startsWith("file:") == true) return
+    // A released video holds nothing ahead by choice; that is no sign of a slow connection.
+    if (engine.playbackState == Player.STATE_IDLE) return
     if (measuredBitrate > 0 && SystemClock.elapsedRealtime() - measuredAt <= 15_000) fact["throughputKbps"] = Math.round(measuredBitrate / 1000.0).toDouble()
     val buffered = engine.totalBufferedDuration
     if (buffered >= 0) fact["bufferedSeconds"] = buffered / 1000.0
@@ -2254,14 +2343,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     android.util.Log.w("PorticoPlayback", "Media3 decoder resources reclaimed (${error.errorCode}); attempting 1-shot re-prepare at ${resumeAt ?: 0.0}s")
     engine.playWhenReady = false
     engine.stop()
-    if (resumeAt != null && timelineOriginMs == null) {
-      val parts = localParts()
-      if (parts.isEmpty()) engine.seekTo((resumeAt * 1000).toLong())
-      else {
-        val (item, at) = PorticoLocalParts.target(parts, resumeAt)
-        engine.seekTo(item, at)
-      }
-    }
+    if (resumeAt != null && timelineOriginMs == null) seekEngine(engine, resumeAt)
     engine.prepare()
     applyIntent()
   }
@@ -2341,6 +2423,10 @@ internal class PorticoPlaybackController(private val context: Context) {
           .filterNot { PorticoVideoCodecs.isBrokenHardwareDecoder(it.name, mimeType) }
     }
 
+    /** How long a paused video keeps its memory behind another app: long enough to answer a message and come back. */
+    internal const val BACKGROUND_GRACE_MS = 60_000L
+    internal const val LOW_MEMORY_BACKGROUND_GRACE_MS = 15_000L
+
     /** 32 MiB target buffer on <= 2.5 GiB devices: 75% below Media3's 131 MiB default while keeping headroom for 4K remuxes. */
     internal const val LOW_MEMORY_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
 
@@ -2404,12 +2490,6 @@ internal class PorticoPlaybackController(private val context: Context) {
     private fun positiveInteger(value: Any?): Boolean = wholeNumber(value) && number(value)!! >= 1
 
     private fun parse(value: String): Uri? = try { Uri.parse(value).takeIf { it.scheme != null } } catch (_: Exception) { null }
-
-    private fun lowMemory(context: Context): Boolean {
-      val info = ActivityManager.MemoryInfo()
-      (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(info)
-      return info.totalMem in 1..(2_684_354_560L)
-    }
 
     /** The panel's real size, long side first. */
     private fun screenSize(context: Context): Pair<Int, Int> {

@@ -72,4 +72,19 @@ class PorticoAndroidPerfTest {
         ticking = false, overlayActive = true, hasMediaItem = true, isPlaying = true, listeningActive = false, hasVideoOrUnknown = true,
     ))
   }
+
+  @Test
+  fun imageCacheIsLoweredOnlyOnDevicesWithLittleMemory() {
+    val gib = 1024L * 1024 * 1024
+    assertTrue(PorticoDeviceMemory.isLow(2 * gib))
+    assertFalse(PorticoDeviceMemory.isLow(3 * gib))
+    assertFalse("an unknown size is not a small one", PorticoDeviceMemory.isLow(0))
+    val usual = com.facebook.imagepipeline.cache.MemoryCacheParams(96 shl 20, 256, 90 shl 20, 128, 24 shl 20)
+    val lowered = PorticoDeviceMemory.lowImageCache(usual)
+    assertEquals(32 shl 20, lowered.maxCacheSize)
+    assertEquals(16 shl 20, lowered.maxEvictionQueueSize)
+    assertEquals(usual.maxCacheEntrySize, lowered.maxCacheEntrySize)
+    val small = com.facebook.imagepipeline.cache.MemoryCacheParams(8 shl 20, 256, 4 shl 20, 128, 1 shl 20)
+    assertEquals(8 shl 20, PorticoDeviceMemory.lowImageCache(small).maxCacheSize)
+  }
 }

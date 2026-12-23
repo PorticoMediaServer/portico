@@ -15,9 +15,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -33,14 +37,21 @@ import java.util.concurrent.atomic.AtomicLong
  * - Never scans `/system/fonts` into heap (which can exceed 90 MB on modern Android devices).
  *   Instead configures a single deliberate default font matched to the subtitle track's script
  *   (Latin/Cyrillic/Greek, CJK, Arabic, Hebrew, Devanagari, Thai) alongside attached fonts.
- * - Performs native handle initialization, font setup, and sidecar I/O on a dedicated background
- *   [workerExecutor] so the main UI thread is never blocked.
+ * - Every native call runs on the background [workerExecutor] or the view's render thread, under
+ *   [nativeLock]. A render or a large script can hold that lock for many milliseconds, so the main
+ *   thread and ExoPlayer's loader thread never take it: they touch only the state behind
+ *   [stateLock], which is held for a few field accesses, or read the volatile flags. The two locks
+ *   nest in one order, native then state.
+ * - On a [lowMemory] device the renderer's glyph caches are capped; `libass` otherwise lets them
+ *   grow to 192 MB, several times the media buffer such a device is given.
  */
 class PorticoLibassController(
   private val backend: PorticoLibassNative.Backend = PorticoLibassNative.nativeBackend,
   private val mainPoster: ((Runnable) -> Unit)? = null,
   workerExecutor: Executor? = null,
   private val fontFileExists: (String) -> Boolean = { path -> File(path).isFile },
+  private val readFontFile: (String) -> ByteArray? = ::readSystemFont,
+  private val lowMemory: Boolean = false,
 ) {
   data class FontAttachment(val name: String, val data: ByteArray)
 
@@ -110,9 +121,16 @@ class PorticoLibassController(
     }
   }
 
-  private val stateLock = Any()
+  /** Guards the native handle and what has been given to it: fonts, and the events of the current track. */
+  private val nativeLock = Any()
   private var nativeHandle: Long = 0L
   private var configuredFontPath: String? = null
+  /** System fonts added to the handle beside its default one. */
+  private val addedSystemFonts = HashSet<String>()
+  /** The attached fonts the handle was made with, or null when some of them could not be read. */
+  private var handleFontKey: List<Any>? = null
+
+  private val stateLock = Any()
   @Volatile private var released = false
   @Volatile private var active = false
   @Volatile private var loaded = false
@@ -124,7 +142,7 @@ class PorticoLibassController(
   private var storageWidth = 0
   private var storageHeight = 0
   private var fontScale = 1.0
-  private var subtitleOffsetMs = 0L
+  @Volatile private var subtitleOffsetMs = 0L
   private var defaultFontFamily: String = "sans-serif"
 
   private val embeddedTracks = LinkedHashMap<EmbeddedTrackKey, EmbeddedTrackBuffer>()
@@ -136,13 +154,21 @@ class PorticoLibassController(
   private val pendingCueChunks = LinkedHashMap<Long, PendingCueChunk>(256, 0.75f, false)
   private val nextCueChunkId = AtomicLong(1L)
 
-  // Per-active-track-epoch deduplication so overlapping cues never re-feed with shifted
+  // Guarded by nativeLock. Per-active-track-epoch deduplication so overlapping cues never re-feed with shifted
   // presentation times and MKVs with duplicate/zero ReadOrder never have cues dropped by libass.
   private val fedChunkIds = HashSet<Long>()
   private val usedReadOrders = HashMap<Int, String>()
   private val fedContentKeys = HashSet<String>()
   private var nextSyntheticReadOrder = 0
+
+  // Guarded by stateLock.
   private var activeCodecPrivateLoaded = false
+  private var activeFonts = NO_FONTS
+  /**
+   * The active track has taken the chunks extracted so far, so a later one is fed as it arrives.
+   * Set in the same step that copies the extracted chunks for replay: none falls between the two.
+   */
+  private var acceptsChunks = false
 
   // Thread-local staging queue connecting PorticoLibassSubtitleParser.parse() to the synchronous
   // delegate TrackOutput.sampleMetadata(sampleTimeUs, ...) call inside SubtitleTranscodingTrackOutput.
@@ -152,8 +178,23 @@ class PorticoLibassController(
 
   private val fetchGeneration = AtomicInteger(0)
 
-  /** Notified on the main thread whenever active state, track content, or offset changes. */
+  /** Existence of a system font file does not change while the app runs, and is asked for once per character. */
+  private val knownFontFiles = ConcurrentHashMap<String, Boolean>()
+
+  /** Notified on the main thread when a track becomes active, finishes loading, fails or is turned off. */
   @Volatile var onStateChanged: (() -> Unit)? = null
+
+  private val renderListeners = CopyOnWriteArraySet<() -> Unit>()
+  private val renderRequested = AtomicBoolean(false)
+
+  /**
+   * [listener] runs on the main thread after the picture for the current position may have changed
+   * without the state changing: dialogue arrived, or the offset, scale or size did. `libass`
+   * compares each frame with its last, so an ordinary render is enough. Requests are merged.
+   */
+  fun addRenderListener(listener: () -> Unit) { renderListeners.add(listener) }
+
+  fun removeRenderListener(listener: () -> Unit) { renderListeners.remove(listener) }
 
   private enum class Mode { NONE, SIDECAR, EMBEDDED }
 
@@ -169,24 +210,22 @@ class PorticoLibassController(
 
   /**
    * True when `libass` is active and available, so Media3's plain-text `SubtitleView` /
-   * `PorticoSubtitleSelection` MUST be suppressed to prevent double-rendered subtitles.
+   * `PorticoSubtitleSelection` MUST be suppressed to prevent double-rendered subtitles. Read on
+   * every subtitle and player-view update, so it takes no lock.
    */
   val shouldSuppressPlainTextSubtitles: Boolean
-    get() = synchronized(stateLock) { !released && active && backend.isAvailable() }
+    get() = !released && active && backend.isAvailable()
 
   val currentOffsetMs: Long
-    get() = synchronized(stateLock) { subtitleOffsetMs }
+    get() = subtitleOffsetMs
 
   fun setSubtitleOffsetMs(offsetMs: Long) {
     val clamped = offsetMs.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
-    val changed = synchronized(stateLock) {
-      if (subtitleOffsetMs == clamped) false
-      else {
-        subtitleOffsetMs = clamped
-        true
-      }
+    synchronized(stateLock) {
+      if (subtitleOffsetMs == clamped) return
+      subtitleOffsetMs = clamped
     }
-    if (changed) notifyStateChanged()
+    requestRender()
   }
 
   fun setFontScale(scale: Double) {
@@ -194,9 +233,8 @@ class PorticoLibassController(
     synchronized(stateLock) {
       if (fontScale == clamped) return
       fontScale = clamped
-      if (nativeHandle != 0L) backend.setFontScale(nativeHandle, clamped)
     }
-    notifyStateChanged()
+    applyGeometry()
   }
 
   fun setStorageSize(width: Int, height: Int) {
@@ -205,8 +243,8 @@ class PorticoLibassController(
       if (storageWidth == width && storageHeight == height) return
       storageWidth = width
       storageHeight = height
-      if (nativeHandle != 0L) backend.setStorageSize(nativeHandle, width, height)
     }
+    applyGeometry()
   }
 
   fun setFrameSize(width: Int, height: Int) {
@@ -215,8 +253,31 @@ class PorticoLibassController(
       if (frameWidth == width && frameHeight == height) return
       frameWidth = width
       frameHeight = height
-      if (nativeHandle != 0L) backend.setFrameSize(nativeHandle, width, height)
     }
+    applyGeometry()
+  }
+
+  /** Gives the current sizes and scale to the renderer. A handle made later is given them when it is made. */
+  private fun applyGeometry() = onWorker {
+    val applied = synchronized(nativeLock) {
+      if (nativeHandle != 0L) setGeometryNative(nativeHandle)
+      nativeHandle != 0L
+    }
+    if (applied) requestRender()
+  }
+
+  private fun setGeometryNative(handle: Long) {
+    val frame: Pair<Int, Int>
+    val storage: Pair<Int, Int>
+    val scale: Double
+    synchronized(stateLock) {
+      frame = frameWidth to frameHeight
+      storage = storageWidth to storageHeight
+      scale = fontScale
+    }
+    if (frame.first > 0 && frame.second > 0) backend.setFrameSize(handle, frame.first, frame.second)
+    if (storage.first > 0 && storage.second > 0) backend.setStorageSize(handle, storage.first, storage.second)
+    backend.setFontScale(handle, scale)
   }
 
   /**
@@ -236,32 +297,47 @@ class PorticoLibassController(
       activeMode = Mode.SIDECAR
       activeEmbeddedKey = null
       activeEmbeddedFormat = null
+      activeFonts = NO_FONTS
+      acceptsChunks = false
       active = true
       loaded = false
     }
-    val scriptSample = String(data, 0, minOf(data.size, 65_536), Charsets.UTF_8)
-    val fontPath = selectSystemFontForText(scriptSample)
-    worker.execute {
-      val ok = synchronized(stateLock) {
-        if (released || fetchGeneration.get() != generation || activeMode != Mode.SIDECAR || !backend.isAvailable()) {
-          return@synchronized false
-        }
-        val handle = ensureHandleLocked(fonts, fontPath)
-        if (handle == 0L) {
-          active = false
-          loaded = false
-          return@synchronized false
-        }
-        val parsed = backend.loadData(handle, data)
-        active = parsed
-        loaded = parsed
-        parsed
-      }
-      if (ok || fetchGeneration.get() == generation) {
+    onWorker {
+      if (loadSidecarOnWorker(generation, data, fonts, fonts.map { Triple(it.name, it.data.size, it.data.contentHashCode()) }) != null) {
         notifyStateChanged()
       }
     }
     return true
+  }
+
+  /**
+   * Gives a whole script to the renderer. Answers whether it is ready to draw, or null when
+   * another track was chosen meanwhile. A script that could not be loaded leaves nothing active,
+   * so the plain-text subtitles are no longer held back for it.
+   */
+  private fun loadSidecarOnWorker(generation: Int, data: ByteArray, fonts: List<FontAttachment>, fontKey: List<Any>?): Boolean? {
+    val sample = String(data, 0, minOf(data.size, 65_536), Charsets.UTF_8)
+    synchronized(nativeLock) {
+      if (!isCurrent(generation, Mode.SIDECAR)) return null
+      val handle = ensureHandleNative(fonts, fontKey, selectSystemFontForText(sample))
+      var parsed = false
+      if (handle != 0L) {
+        for (path in systemFontsForText(sample)) keepSystemFontNative(path)
+        resetTrackEpochNative()
+        parsed = backend.loadData(handle, data)
+      }
+      return synchronized(stateLock) {
+        if (!isCurrent(generation, Mode.SIDECAR)) return@synchronized null
+        active = parsed
+        loaded = parsed
+        parsed
+      }
+    }
+  }
+
+  /** Whether the load that took [generation] is still the one wanted. */
+  private fun isCurrent(generation: Int, mode: Mode): Boolean = synchronized(stateLock) {
+    !released && active && fetchGeneration.get() == generation && activeMode == mode && backend.isAvailable()
   }
 
   /**
@@ -298,14 +374,16 @@ class PorticoLibassController(
       activeMode = Mode.SIDECAR
       activeEmbeddedKey = null
       activeEmbeddedFormat = null
+      activeFonts = NO_FONTS
+      acceptsChunks = false
       active = true
       loaded = false
     }
     notifyStateChanged()
 
-    val cappedFonts = fontUrls.take(MAX_FONTS)
-    worker.execute {
-      if (fetchGeneration.get() != generation || released) return@execute
+    val fonts = FontRequest(fontUrls.take(MAX_FONTS), dataSourceFactory)
+    onWorker {
+      if (fetchGeneration.get() != generation || released) return@onWorker
       val subtitleBytes = readFromDataSource(
           dataSourceFactory = dataSourceFactory,
           uri = parsedUri,
@@ -313,7 +391,7 @@ class PorticoLibassController(
           headers = mapOf("Accept" to "text/x-ssa, text/plain, */*"),
           isCancelled = { fetchGeneration.get() != generation || released },
       )
-      if (fetchGeneration.get() != generation || released) return@execute
+      if (fetchGeneration.get() != generation || released) return@onWorker
       if (subtitleBytes == null || subtitleBytes.isEmpty()) {
         postMain {
           if (fetchGeneration.get() == generation && !released) {
@@ -321,46 +399,10 @@ class PorticoLibassController(
             onStatus?.invoke("Subtitles are unavailable or access was revoked.")
           }
         }
-        return@execute
+        return@onWorker
       }
-      val fetchedFonts = ArrayList<FontAttachment>(cappedFonts.size)
-      var totalFontBytes = 0L
-      for ((name, fontUrl) in cappedFonts) {
-        if (fetchGeneration.get() != generation || released) return@execute
-        val remainingBudget = (MAX_FONT_BYTES - totalFontBytes).coerceAtLeast(0L)
-        if (remainingBudget <= 0L) break
-        val fontUri = try {
-          Uri.parse(fontUrl).takeIf { !it.scheme.isNullOrBlank() }
-        } catch (_: Exception) {
-          null
-        } ?: continue
-        val bytes = readFromDataSource(
-            dataSourceFactory = dataSourceFactory,
-            uri = fontUri,
-            maxBytes = remainingBudget,
-            headers = emptyMap(),
-            isCancelled = { fetchGeneration.get() != generation || released },
-        )
-        if (bytes != null && bytes.isNotEmpty() && totalFontBytes + bytes.size <= MAX_FONT_BYTES) {
-          totalFontBytes += bytes.size
-          fetchedFonts.add(FontAttachment(name, bytes))
-        }
-      }
-      if (fetchGeneration.get() != generation || released) return@execute
-
-      val scriptSample = String(subtitleBytes, 0, minOf(subtitleBytes.size, 65_536), Charsets.UTF_8)
-      val fontPath = selectSystemFontForText(scriptSample)
-      val ok = synchronized(stateLock) {
-        if (released || fetchGeneration.get() != generation || activeMode != Mode.SIDECAR || !backend.isAvailable()) {
-          return@synchronized false
-        }
-        val handle = ensureHandleLocked(fetchedFonts, fontPath)
-        if (handle == 0L) return@synchronized false
-        val parsed = backend.loadData(handle, subtitleBytes)
-        active = parsed
-        loaded = parsed
-        parsed
-      }
+      val fetched = fetchFonts(fonts, generation) ?: return@onWorker
+      val ok = loadSidecarOnWorker(generation, subtitleBytes, fetched.fonts, fetched.key) ?: return@onWorker
       notifyStateChanged()
       postMain {
         if (fetchGeneration.get() == generation && !released) {
@@ -369,6 +411,40 @@ class PorticoLibassController(
       }
     }
     return true
+  }
+
+  private class FontRequest(val urls: List<Pair<String, String>>, val dataSourceFactory: DataSource.Factory?)
+
+  /** [key] names the fonts when every one of them was read, so a handle that is missing some is not kept for the next track. */
+  private class FetchedFonts(val fonts: List<FontAttachment>, val key: List<Any>?)
+
+  /**
+   * Reads a track's attached fonts on the worker thread, within [MAX_FONT_BYTES] in all. A font
+   * that cannot be read is left out: its text is drawn in another. Null when no longer wanted.
+   */
+  private fun fetchFonts(request: FontRequest, generation: Int): FetchedFonts? {
+    val factory = request.dataSourceFactory
+    if (request.urls.isEmpty() || factory == null) return FetchedFonts(emptyList(), emptyList())
+    val isCancelled = { fetchGeneration.get() != generation || released }
+    val fonts = ArrayList<FontAttachment>(request.urls.size)
+    var total = 0L
+    for ((name, fontUrl) in request.urls) {
+      if (isCancelled()) return null
+      val remaining = MAX_FONT_BYTES - total
+      if (remaining <= 0L) break
+      val uri = try {
+        Uri.parse(fontUrl).takeIf { !it.scheme.isNullOrBlank() }
+      } catch (_: Exception) {
+        null
+      } ?: continue
+      val bytes = readFromDataSource(factory, uri, remaining, emptyMap(), isCancelled)
+      if (bytes != null && bytes.isNotEmpty()) {
+        total += bytes.size
+        fonts.add(FontAttachment(name, bytes))
+      }
+    }
+    if (isCancelled()) return null
+    return FetchedFonts(fonts, request.urls.takeIf { fonts.size == it.size })
   }
 
   /**
@@ -402,7 +478,7 @@ class PorticoLibassController(
     }
     val (key, shouldInit) = result
     if (shouldInit) {
-      initializeEmbeddedTrackAsync(key, codecPrivate)
+      initializeEmbeddedTrackAsync()
     }
     return key
   }
@@ -456,6 +532,8 @@ class PorticoLibassController(
     if (sampleTimeUs == C.TIME_UNSET) return
     val startMs = (sampleTimeUs / 1000L).coerceAtLeast(0L)
 
+    // This runs on ExoPlayer's loader thread: only the metadata is touched here, and the native
+    // track is fed on the worker.
     val feedSpec: Pair<PendingCueChunk, Int>? = synchronized(stateLock) {
       if (released) return
       val pending = pendingCueChunks[chunkId] ?: return
@@ -480,7 +558,7 @@ class PorticoLibassController(
           val resolved = findEmbeddedBufferLocked(activeEmbeddedFormat!!)
           if (resolved != null) activeEmbeddedKey = resolved.key
         }
-        if ((activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey) && nativeHandle != 0L && loaded) {
+        if ((activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey) && acceptsChunks) {
           pending to fetchGeneration.get()
         } else {
           null
@@ -490,14 +568,11 @@ class PorticoLibassController(
 
     if (feedSpec != null) {
       val (pending, generation) = feedSpec
-      worker.execute {
-        val fed = synchronized(stateLock) {
-          if (released || fetchGeneration.get() != generation || !active || activeMode != Mode.EMBEDDED || nativeHandle == 0L || !loaded) {
-            return@synchronized false
-          }
-          feedChunkLocked(pending.id, pending.chunk, startMs, pending.durationMs)
+      onWorker {
+        val fed = synchronized(nativeLock) {
+          isCurrent(generation, Mode.EMBEDDED) && feedChunkNative(pending.id, pending.chunk, startMs, pending.durationMs)
         }
-        if (fed) notifyStateChanged()
+        if (fed) requestRender()
       }
     }
   }
@@ -505,76 +580,83 @@ class PorticoLibassController(
   /**
    * Activates an embedded MKV ASS/SSA subtitle track matching [format] and initializes `libass`
    * on the background worker thread using the track's `CodecPrivate` header.
+   *
+   * Media3's `MatroskaExtractor` does not read a file's attachments, so the fonts the track is
+   * styled with come from [fontUrls], fetched through [dataSourceFactory] before the renderer is
+   * made. Dialogue extracted meanwhile is kept and replayed.
    */
-  fun activateEmbeddedTrack(format: Format, offsetMs: Long = 0L): Boolean {
+  fun activateEmbeddedTrack(
+    format: Format,
+    offsetMs: Long = 0L,
+    fontUrls: List<Pair<String, String>> = emptyList(),
+    dataSourceFactory: DataSource.Factory? = null,
+  ): Boolean {
     fetchGeneration.incrementAndGet()
-    val initSpec: Pair<EmbeddedTrackKey?, ByteArray?> = synchronized(stateLock) {
+    synchronized(stateLock) {
       if (released || !backend.isAvailable()) return false
       subtitleOffsetMs = offsetMs.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
-      val buffer = findEmbeddedBufferLocked(format)
       activeMode = Mode.EMBEDDED
-      activeEmbeddedKey = buffer?.key
+      activeEmbeddedKey = findEmbeddedBufferLocked(format)?.key
       activeEmbeddedFormat = format
+      activeFonts = if (dataSourceFactory == null) NO_FONTS else FontRequest(fontUrls.take(MAX_FONTS), dataSourceFactory)
       active = true
       loaded = false
+      acceptsChunks = false
       activeCodecPrivateLoaded = false
-      resetTrackEpochLocked()
-      val codecPrivate = buffer?.codecPrivate ?: extractCodecPrivate(format.initializationData)
-      buffer?.key to codecPrivate
     }
-    initializeEmbeddedTrackAsync(initSpec.first, initSpec.second)
+    initializeEmbeddedTrackAsync()
     notifyStateChanged()
     return true
   }
 
-  private fun initializeEmbeddedTrackAsync(key: EmbeddedTrackKey?, codecPrivate: ByteArray?) {
+  private fun initializeEmbeddedTrackAsync() {
     val generation = fetchGeneration.get()
-    val fontPath = selectSystemFontForText(
-        codecPrivate?.let { String(it, 0, minOf(it.size, 8192), Charsets.UTF_8) } ?: "",
-        languageHint = key?.language ?: activeEmbeddedFormat?.language,
-    )
-    worker.execute {
-      val ok = synchronized(stateLock) {
-        if (released || fetchGeneration.get() != generation || !active || activeMode != Mode.EMBEDDED || !backend.isAvailable()) {
-          return@synchronized false
-        }
-        val handle = ensureHandleLocked(emptyList(), fontPath)
-        if (handle == 0L) {
-          active = false
-          loaded = false
-          return@synchronized false
-        }
-        if (!backend.createTrack(handle)) {
-          active = false
-          loaded = false
-          return@synchronized false
-        }
-        resetTrackEpochLocked()
-        val effectiveKey = key ?: activeEmbeddedKey ?: activeEmbeddedFormat?.let { findEmbeddedBufferLocked(it)?.key }
-        if (effectiveKey != null && activeEmbeddedKey == null) {
-          activeEmbeddedKey = effectiveKey
-        }
-        val effectiveCodecPrivate = codecPrivate
-            ?: effectiveKey?.let { embeddedTracks[it]?.codecPrivate }
-            ?: activeEmbeddedFormat?.let { extractCodecPrivate(it.initializationData) }
-        if (effectiveCodecPrivate != null && effectiveCodecPrivate.isNotEmpty()) {
-          backend.processCodecPrivate(handle, effectiveCodecPrivate)
-          activeCodecPrivateLoaded = true
-        }
-        // Replay any chunks already extracted ahead of activation so playback at t=0 or after
-        // track switching renders immediately without waiting for the next cue boundary.
-        val buffer = effectiveKey?.let { embeddedTracks[it] }
-        if (buffer != null) {
-          for (chunk in buffer.extractedChunks) {
-            feedChunkLocked(chunk.chunkId, chunk.chunk, chunk.startMs, chunk.durationMs)
-          }
-        }
-        loaded = true
-        true
+    onWorker {
+      val request = synchronized(stateLock) { if (isCurrent(generation, Mode.EMBEDDED)) activeFonts else null } ?: return@onWorker
+      // Turning a track off and on again finds its fonts still in the renderer.
+      val held = synchronized(nativeLock) { nativeHandle != 0L && handleFontKey == request.urls }
+      val fonts = if (held) FetchedFonts(emptyList(), request.urls) else fetchFonts(request, generation) ?: return@onWorker
+      val ready = synchronized(nativeLock) { initializeEmbeddedNative(generation, fonts) } ?: return@onWorker
+      synchronized(stateLock) {
+        if (!isCurrent(generation, Mode.EMBEDDED)) return@onWorker
+        active = ready
+        loaded = ready
       }
-      if (ok) notifyStateChanged()
+      notifyStateChanged()
     }
   }
+
+  /** Makes the track and replays what was extracted ahead of it. Null when another track was chosen meanwhile. */
+  private fun initializeEmbeddedNative(generation: Int, fonts: FetchedFonts): Boolean? {
+    val codecPrivate: ByteArray?
+    val language: String?
+    synchronized(stateLock) {
+      if (!isCurrent(generation, Mode.EMBEDDED)) return null
+      val format = activeEmbeddedFormat
+      val buffer = activeEmbeddedKey?.let { embeddedTracks[it] } ?: format?.let { findEmbeddedBufferLocked(it) }
+      if (activeEmbeddedKey == null) activeEmbeddedKey = buffer?.key
+      codecPrivate = buffer?.codecPrivate ?: format?.let { extractCodecPrivate(it.initializationData) }
+      language = buffer?.key?.language ?: format?.language
+    }
+    val header = codecPrivate?.let { String(it, 0, minOf(it.size, 8192), Charsets.UTF_8) } ?: ""
+    val handle = ensureHandleNative(fonts.fonts, fonts.key, selectSystemFontForText(header, languageHint = language))
+    if (handle == 0L || !backend.createTrack(handle)) return false
+    resetTrackEpochNative()
+    if (codecPrivate != null && codecPrivate.isNotEmpty()) backend.processCodecPrivate(handle, codecPrivate)
+    // Replay any chunks already extracted ahead of activation so playback at t=0 or after
+    // track switching renders immediately without waiting for the next cue boundary.
+    val extracted = synchronized(stateLock) {
+      if (!isCurrent(generation, Mode.EMBEDDED)) return null
+      activeCodecPrivateLoaded = codecPrivate != null && codecPrivate.isNotEmpty()
+      acceptsChunks = true
+      extractedChunksLocked()
+    }
+    for (chunk in extracted) feedChunkNative(chunk.chunkId, chunk.chunk, chunk.startMs, chunk.durationMs)
+    return true
+  }
+
+  private fun extractedChunksLocked(): List<ExtractedAssChunk> =
+      activeEmbeddedKey?.let { embeddedTracks[it]?.extractedChunks?.toList() } ?: emptyList()
 
   /**
    * Processes a Media3 [CueGroup] at playback time:
@@ -604,9 +686,8 @@ class PorticoLibassController(
     }
 
     val toFeed: List<PendingCueChunk>
-    val suppressPlainText: Boolean
+    val suppressPlainText = shouldSuppressPlainTextSubtitles
     synchronized(stateLock) {
-      suppressPlainText = !released && active && backend.isAvailable()
       if (!suppressPlainText || activeMode != Mode.EMBEDDED || markerIds.isEmpty()) {
         toFeed = emptyList()
       } else {
@@ -617,7 +698,7 @@ class PorticoLibassController(
             val resolved = findEmbeddedBufferLocked(activeEmbeddedFormat!!)
             if (resolved != null) activeEmbeddedKey = resolved.key
           }
-          if ((activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey) && !fedChunkIds.contains(pending.id)) {
+          if ((activeEmbeddedKey == null || activeEmbeddedKey == pending.trackKey)) {
             matched.add(pending)
           }
         }
@@ -627,22 +708,18 @@ class PorticoLibassController(
 
     if (toFeed.isNotEmpty()) {
       val generation = fetchGeneration.get()
-      worker.execute {
-        val fed = synchronized(stateLock) {
-          if (released || fetchGeneration.get() != generation || !active || activeMode != Mode.EMBEDDED || nativeHandle == 0L) {
-            return@synchronized false
-          }
+      onWorker {
+        val fed = synchronized(nativeLock) {
+          if (!isCurrent(generation, Mode.EMBEDDED)) return@synchronized false
           var any = false
           for (item in toFeed) {
             val startMs = if (item.extractedStartMs != C.TIME_UNSET) item.extractedStartMs else fallbackStartMs
-            if (feedChunkLocked(item.id, item.chunk, startMs, item.durationMs)) {
-              loaded = true
-              any = true
-            }
+            // One already fed when it was extracted is left alone.
+            if (feedChunkNative(item.id, item.chunk, startMs, item.durationMs)) any = true
           }
           any
         }
-        if (fed) notifyStateChanged()
+        if (fed) requestRender()
       }
     }
 
@@ -654,27 +731,20 @@ class PorticoLibassController(
     val shouldFlush = synchronized(stateLock) {
       if (released) return
       val matches = key == null || activeEmbeddedKey == null || activeEmbeddedKey == key
-      active && activeMode == Mode.EMBEDDED && matches && nativeHandle != 0L
+      active && activeMode == Mode.EMBEDDED && matches && acceptsChunks
     }
     if (shouldFlush) {
       val generation = fetchGeneration.get()
-      worker.execute {
-        val flushed = synchronized(stateLock) {
-          if (!released && fetchGeneration.get() == generation && active && activeMode == Mode.EMBEDDED && nativeHandle != 0L) {
-            backend.flushEvents(nativeHandle)
-            resetTrackEpochLocked()
-            val buffer = activeEmbeddedKey?.let { embeddedTracks[it] }
-            if (buffer != null) {
-              for (chunk in buffer.extractedChunks) {
-                feedChunkLocked(chunk.chunkId, chunk.chunk, chunk.startMs, chunk.durationMs)
-              }
-            }
-            true
-          } else {
-            false
-          }
+      onWorker {
+        val flushed = synchronized(nativeLock) {
+          val extracted = synchronized(stateLock) { if (isCurrent(generation, Mode.EMBEDDED)) extractedChunksLocked() else null }
+          if (extracted == null || nativeHandle == 0L) return@synchronized false
+          backend.flushEvents(nativeHandle)
+          resetTrackEpochNative()
+          for (chunk in extracted) feedChunkNative(chunk.chunkId, chunk.chunk, chunk.startMs, chunk.durationMs)
+          true
         }
-        if (flushed) notifyStateChanged()
+        if (flushed) requestRender()
       }
     }
   }
@@ -685,26 +755,26 @@ class PorticoLibassController(
       embeddedTracks.clear()
       embeddedOrdinalCounter = 0
       pendingCueChunks.clear()
-      resetTrackEpochLocked()
       activeEmbeddedKey = null
       activeEmbeddedFormat = null
       activeCodecPrivateLoaded = false
     }
+    onWorker { synchronized(nativeLock) { resetTrackEpochNative() } }
   }
 
-  private fun resetTrackEpochLocked() {
+  private fun resetTrackEpochNative() {
     fedChunkIds.clear()
     usedReadOrders.clear()
     fedContentKeys.clear()
     nextSyntheticReadOrder = 0
   }
 
-  private fun feedChunkLocked(chunkId: Long, chunk: ByteArray, startMs: Long, durationMs: Long): Boolean {
+  private fun feedChunkNative(chunkId: Long, chunk: ByteArray, startMs: Long, durationMs: Long): Boolean {
     if (chunk.isEmpty() || nativeHandle == 0L) return false
     if (!fedChunkIds.add(chunkId)) return false
     val chunkText = String(chunk, Charsets.UTF_8)
-    val prepared = deduplicateMatroskaReadOrderLocked(chunk, startMs, durationMs) ?: return false
-    maybeUpgradeFontForScriptLocked(chunkText)
+    val prepared = deduplicateMatroskaReadOrderNative(chunk, startMs, durationMs) ?: return false
+    for (path in systemFontsForText(chunkText)) keepSystemFontNative(path)
     backend.processChunk(nativeHandle, prepared, startMs, durationMs)
     return true
   }
@@ -715,7 +785,7 @@ class PorticoLibassController(
    * distinct events that collide on a duplicate/zero `ReadOrder`. Returns `null` when the exact
    * same timed event was already fed in the current track epoch so it is never drawn twice.
    */
-  private fun deduplicateMatroskaReadOrderLocked(chunk: ByteArray, startMs: Long, durationMs: Long): ByteArray? {
+  private fun deduplicateMatroskaReadOrderNative(chunk: ByteArray, startMs: Long, durationMs: Long): ByteArray? {
     var commaIndex = -1
     for (i in chunk.indices) {
       if (chunk[i] == ','.code.toByte()) {
@@ -756,12 +826,13 @@ class PorticoLibassController(
   /**
    * Composites subtitles for [playbackPositionMs] into [bitmap], applying `subtitleOffsetMs`.
    * Returns one of [PorticoLibassNative.RENDER_UNCHANGED], [PorticoLibassNative.RENDER_DRAWN],
-   * [PorticoLibassNative.RENDER_EMPTY], or [PorticoLibassNative.RENDER_ERROR].
+   * [PorticoLibassNative.RENDER_EMPTY], [PorticoLibassNative.RENDER_INACTIVE], or
+   * [PorticoLibassNative.RENDER_ERROR]. Called on the view's render thread, never on the main one.
    */
   fun renderFrame(playbackPositionMs: Long, bitmap: Bitmap, forceRender: Boolean = false): Int {
-    synchronized(stateLock) {
-      if (released || !active || !loaded || nativeHandle == 0L) {
-        return PorticoLibassNative.RENDER_EMPTY
+    synchronized(nativeLock) {
+      if (!hasContent || nativeHandle == 0L) {
+        return PorticoLibassNative.RENDER_INACTIVE
       }
       val effectiveMs = (playbackPositionMs - subtitleOffsetMs).coerceAtLeast(0L)
       return backend.renderFrame(nativeHandle, effectiveMs, bitmap, forceRender)
@@ -771,7 +842,8 @@ class PorticoLibassController(
   /**
    * Deactivates ASS/SSA rendering and flushes active events. When [releaseNativeHandle] is `true`,
    * frees the underlying native `libass` handle while keeping this controller reusable for future
-   * playback sessions.
+   * playback sessions. The state changes at once; the native half follows on the worker, ahead of
+   * whatever is loaded next.
    */
   fun disable(releaseNativeHandle: Boolean = false) {
     fetchGeneration.incrementAndGet()
@@ -783,23 +855,20 @@ class PorticoLibassController(
       activeEmbeddedKey = null
       activeEmbeddedFormat = null
       activeCodecPrivateLoaded = false
-      resetTrackEpochLocked()
-      if (nativeHandle != 0L) {
-        if (releaseNativeHandle) {
-          val handle = nativeHandle
-          nativeHandle = 0L
-          configuredFontPath = null
-          backend.release(handle)
-        } else {
-          backend.flushEvents(nativeHandle)
-        }
-      }
+      activeFonts = NO_FONTS
+      acceptsChunks = false
       prev
+    }
+    onWorker {
+      synchronized(nativeLock) {
+        resetTrackEpochNative()
+        if (releaseNativeHandle) releaseHandleNative() else if (nativeHandle != 0L) backend.flushEvents(nativeHandle)
+      }
     }
     if (wasActive) notifyStateChanged()
   }
 
-  /** Deterministically frees native `libass` handles and cancels any pending loads. */
+  /** Cancels any pending loads and frees the native `libass` handle on the worker, after a frame being drawn. */
   fun release() {
     fetchGeneration.incrementAndGet()
     synchronized(stateLock) {
@@ -812,30 +881,39 @@ class PorticoLibassController(
       embeddedTracks.clear()
       embeddedOrdinalCounter = 0
       pendingCueChunks.clear()
-      resetTrackEpochLocked()
       activeCodecPrivateLoaded = false
-      val handle = nativeHandle
-      nativeHandle = 0L
-      configuredFontPath = null
-      if (handle != 0L) {
-        backend.release(handle)
+      activeFonts = NO_FONTS
+      acceptsChunks = false
+    }
+    onWorker {
+      synchronized(nativeLock) {
+        resetTrackEpochNative()
+        releaseHandleNative()
       }
     }
-    ownedExecutor?.shutdownNow()
+    // Not shutdownNow(), which would drop the release that was just queued.
+    ownedExecutor?.shutdown()
     notifyStateChanged()
   }
 
-  private fun ensureHandleLocked(fonts: List<FontAttachment>, defaultFontPath: String?): Long {
-    // Re-create handle when new attached fonts arrive so libass picks up every font cleanly.
-    if (nativeHandle != 0L && fonts.isNotEmpty()) {
-      backend.release(nativeHandle)
-      nativeHandle = 0L
-      configuredFontPath = null
-    }
+  private fun releaseHandleNative() {
+    val handle = nativeHandle
+    nativeHandle = 0L
+    configuredFontPath = null
+    addedSystemFonts.clear()
+    handleFontKey = null
+    if (handle != 0L) backend.release(handle)
+  }
+
+  private fun ensureHandleNative(fonts: List<FontAttachment>, fontKey: List<Any>?, defaultFontPath: String?): Long {
+    // A font cannot be taken out of a handle: one made with other attached fonts is replaced, so
+    // no track is drawn in the fonts of another.
+    if (nativeHandle != 0L && (fontKey == null || handleFontKey != fontKey)) releaseHandleNative()
     if (nativeHandle == 0L) {
       val created = backend.create()
       if (created == 0L) return 0L
       nativeHandle = created
+      if (lowMemory) backend.setCacheLimits(created, LOW_MEMORY_GLYPHS, LOW_MEMORY_BITMAP_CACHE_MB)
       // Deliberately DO NOT pass "/system/fonts" to setFontsDir: libass's load_fonts_from_dir
       // reads every file in that directory into heap (65-95 MB on Android). Instead register
       // only explicit track font attachments and configure one deliberate script-matched font.
@@ -844,29 +922,40 @@ class PorticoLibassController(
           backend.addFont(created, font.name, font.data)
         }
       }
+      handleFontKey = fontKey
       backend.configureFonts(created, defaultFontPath, defaultFontFamily)
       configuredFontPath = defaultFontPath
-      if (frameWidth > 0 && frameHeight > 0) {
-        backend.setFrameSize(created, frameWidth, frameHeight)
-      }
-      if (storageWidth > 0 && storageHeight > 0) {
-        backend.setStorageSize(created, storageWidth, storageHeight)
-      }
-      backend.setFontScale(created, fontScale)
-    } else if (defaultFontPath != null && defaultFontPath != configuredFontPath) {
-      backend.configureFonts(nativeHandle, defaultFontPath, defaultFontFamily)
-      configuredFontPath = defaultFontPath
+      setGeometryNative(created)
+    } else if (defaultFontPath != null) {
+      keepSystemFontNative(defaultFontPath)
     }
     return nativeHandle
   }
 
-  private fun maybeUpgradeFontForScriptLocked(text: String) {
-    if (nativeHandle == 0L || text.isEmpty()) return
-    val needed = selectNonLatinFontForText(text) ?: return
-    if (needed != configuredFontPath) {
-      backend.configureFonts(nativeHandle, needed, defaultFontFamily)
-      configuredFontPath = needed
+  /**
+   * Adds a system font a script needs, once, beside the ones already there: `libass` falls back to
+   * any font it holds that has the character, so lines in different scripts keep their glyphs.
+   *
+   * The default font is read from its file as it is used, and an added one is copied into memory.
+   * The CJK file is tens of megabytes, so it takes the default's place and the smaller font it
+   * replaces is the one added.
+   */
+  private fun keepSystemFontNative(path: String) {
+    if (nativeHandle == 0L || path == configuredFontPath || path in addedSystemFonts) return
+    val previous = configuredFontPath
+    if (previous != null && path !in CJK_FONT_CANDIDATES) {
+      addSystemFontNative(path)
+      return
     }
+    if (previous != null) addSystemFontNative(previous)
+    backend.configureFonts(nativeHandle, path, defaultFontFamily)
+    configuredFontPath = path
+  }
+
+  private fun addSystemFontNative(path: String) {
+    if (!addedSystemFonts.add(path)) return
+    val data = try { readFontFile(path) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+    if (data != null && data.isNotEmpty()) backend.addFont(nativeHandle, File(path).name, data)
   }
 
   private fun findMatchingRegisteredTrackLocked(format: Format): EmbeddedTrackBuffer? {
@@ -893,17 +982,23 @@ class PorticoLibassController(
     return if (embeddedTracks.size == 1) embeddedTracks.values.first() else null
   }
 
+  private fun isFontFile(path: String): Boolean = knownFontFiles.getOrPut(path) { fontFileExists(path) }
+
   fun selectSystemFontForText(text: String, languageHint: String? = null): String? {
-    selectNonLatinFontForText(text)?.let { return it }
+    systemFontsForText(text).firstOrNull()?.let { return it }
     selectFontForLanguageHint(languageHint)?.let { return it }
-    return DEFAULT_LATIN_FONT_CANDIDATES.firstOrNull { fontFileExists(it) }
+    return DEFAULT_LATIN_FONT_CANDIDATES.firstOrNull { isFontFile(it) }
   }
 
-  private fun selectNonLatinFontForText(text: String): String? {
+  /** The system fonts for the non-Latin scripts in [text], in the order the scripts appear. */
+  private fun systemFontsForText(text: String): Set<String> {
+    var found: LinkedHashSet<String>? = null
+    var last: List<String>? = null
     var i = 0
     while (i < text.length) {
       val cp = text.codePointAt(i)
       i += Character.charCount(cp)
+      if (cp < 0x0590) continue
       val candidates = when {
         // CJK Unified Ideographs, Hiragana, Katakana, Hangul
         cp in 0x3040..0x30FF || cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF || cp in 0xAC00..0xD7AF ->
@@ -919,11 +1014,12 @@ class PorticoLibassController(
         cp in 0x0E00..0x0E7F -> THAI_FONT_CANDIDATES
         else -> null
       }
-      if (candidates != null) {
-        candidates.firstOrNull { fontFileExists(it) }?.let { return it }
-      }
+      if (candidates == null || candidates === last) continue
+      last = candidates
+      val path = candidates.firstOrNull { isFontFile(it) } ?: continue
+      (found ?: LinkedHashSet<String>().also { found = it }).add(path)
     }
-    return null
+    return found ?: emptySet()
   }
 
   private fun selectFontForLanguageHint(language: String?): String? {
@@ -936,12 +1032,28 @@ class PorticoLibassController(
       "th", "tha" -> THAI_FONT_CANDIDATES
       else -> null
     }
-    return candidates?.firstOrNull { fontFileExists(it) }
+    return candidates?.firstOrNull { isFontFile(it) }
   }
 
   private fun notifyStateChanged() {
     val listener = onStateChanged ?: return
     postMain { listener() }
+  }
+
+  private fun requestRender() {
+    if (!hasContent || !renderRequested.compareAndSet(false, true)) return
+    postMain {
+      renderRequested.set(false)
+      for (listener in renderListeners) listener()
+    }
+  }
+
+  private fun onWorker(task: () -> Unit) {
+    try {
+      worker.execute(task)
+    } catch (_: RejectedExecutionException) {
+      // Released: its last task has already freed the handle.
+    }
   }
 
   private fun postMain(action: () -> Unit) {
@@ -962,6 +1074,11 @@ class PorticoLibassController(
     private const val MAX_SUBTITLE_BYTES = 16L * 1024 * 1024
     private const val MAX_FONT_BYTES = 24L * 1024 * 1024
     private const val MAX_FONTS = 16
+    private const val MAX_SYSTEM_FONT_BYTES = 32L * 1024 * 1024
+    /** Matches the small media buffer of the same devices; `libass` splits it between its bitmap and composite caches. */
+    private const val LOW_MEMORY_BITMAP_CACHE_MB = 24
+    private const val LOW_MEMORY_GLYPHS = 2_000
+    private val NO_FONTS = FontRequest(emptyList(), null)
     private const val MAX_OFFSET_MS = 86_400_000L
     private const val MAX_PENDING_CUE_CHUNKS = 4096
     private const val EMBEDDED_CUE_PREFIX = "\u0000PORTICO_ASS:"
@@ -1077,6 +1194,9 @@ class PorticoLibassController(
       }
       return ((h * 3600L) + (m * 60L) + s) * 1000L + ms
     }
+
+    private fun readSystemFont(path: String): ByteArray? =
+        File(path).takeIf { it.isFile && it.length() <= MAX_SYSTEM_FONT_BYTES }?.readBytes()
 
     private fun readFromDataSource(
       dataSourceFactory: DataSource.Factory,

@@ -2,8 +2,9 @@
  * Native libass styled ASS/SSA subtitle renderer JNI bridge for Android Media3.
  *
  * Wraps libass's library, renderer, and track lifecycles with mutex protection so
- * embedded MKV subtitle chunks (fed from Media3's extractor thread) and frame
- * compositing (driven by Choreographer VSync on the UI thread) synchronize cleanly.
+ * loading and feeding a track (the controller's worker thread) and frame compositing
+ * (the subtitle view's render thread) synchronize cleanly. Nothing here is called on
+ * the UI thread: a render, or parsing a large script, can hold the mutex for long.
  *
  * Compositing composites ASS_Image glyph bitmaps directly into an Android ARGB_8888
  * premultiplied-alpha Bitmap via AndroidBitmap_lockPixels / unlockPixels and returns
@@ -167,6 +168,23 @@ Java_tv_getportico_portico_media_PorticoLibassNative_nativeCreate(JNIEnv *env, j
         return 0;
     }
     return (jlong)(intptr_t)ctx;
+}
+
+JNIEXPORT void JNICALL
+Java_tv_getportico_portico_media_PorticoLibassNative_nativeSetCacheLimits(
+    JNIEnv *env, jclass clazz, jlong handle, jint glyph_max, jint bitmap_max_mb) {
+    (void)env;
+    (void)clazz;
+    PorticoLibassContext *ctx = (PorticoLibassContext *)(intptr_t)handle;
+    /* Zero asks libass for its own defaults; a negative limit has no meaning. */
+    if (!ctx || glyph_max < 0 || bitmap_max_mb < 0) {
+        return;
+    }
+    pthread_mutex_lock(&ctx->lock);
+    if (ctx->renderer) {
+        ass_set_cache_limits(ctx->renderer, (int)glyph_max, (int)bitmap_max_mb);
+    }
+    pthread_mutex_unlock(&ctx->lock);
 }
 
 JNIEXPORT void JNICALL

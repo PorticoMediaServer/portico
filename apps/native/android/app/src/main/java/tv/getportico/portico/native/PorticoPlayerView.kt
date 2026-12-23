@@ -134,7 +134,6 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
       if (!wasLibassVisible || libassSubtitle.width != videoW || libassSubtitle.height != videoH) {
         place(controller)
       }
-      libassSubtitle.requestRender(force = true)
       return
     }
     if (libassSubtitle.visibility == View.VISIBLE || libassSubtitle.hasBackingBitmapForTest()) {
@@ -454,6 +453,8 @@ internal object PorticoPictureInPicture {
   private var overlay: PorticoVideoStage? = null
   private var eligible = false
   private var held: Attempt? = null
+  /** The player [refresh] was added to, which is not always the current one when the window closes. */
+  private var listening: PorticoPlaybackController? = null
   private val refresh: () -> Unit = { overlay?.update(PorticoPlaybackController.shared, true) }
 
   fun supported(activity: Activity?): Boolean =
@@ -549,27 +550,31 @@ internal object PorticoPictureInPicture {
 
   /** From the activity: the small window opened or closed. [visible] says the app came back to full size rather than being dismissed. */
   fun changed(activity: Activity, inPictureInPicture: Boolean, visible: Boolean) {
-    val controller = PorticoPlaybackController.shared ?: return
     if (inPictureInPicture == active) return
+    // The player can be gone by the time the window closes (React reloaded behind it). The window
+    // has still closed: the flag and the stage follow it, or every later view would wait for it.
+    val controller = PorticoPlaybackController.shared
     active = inPictureInPicture
     val content = activity.findViewById<ViewGroup>(android.R.id.content)
     if (inPictureInPicture) {
       val stage = PorticoVideoStage(activity)
       overlay = stage
       content.addView(stage, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-      controller.subtitleListeners.add(refresh)
-      controller.videoSizeListeners.add(refresh)
+      controller?.subtitleListeners?.add(refresh)
+      controller?.videoSizeListeners?.add(refresh)
+      listening = controller
       // The player view lets go of the picture; the stage takes it.
-      controller.attachmentListeners.toList().forEach { it() }
-      stage.show(controller.player)
+      controller?.attachmentListeners?.toList()?.forEach { it() }
+      stage.show(controller?.player)
       stage.update(controller, true)
       report(controller, "started")
     } else {
-      controller.subtitleListeners.remove(refresh)
-      controller.videoSizeListeners.remove(refresh)
-      overlay?.let { it.show(null); content.removeView(it) }
+      listening?.subtitleListeners?.remove(refresh)
+      listening?.videoSizeListeners?.remove(refresh)
+      listening = null
+      overlay?.let { it.show(null); (it.parent as? ViewGroup)?.removeView(it) }
       overlay = null
-      controller.attachmentListeners.toList().forEach { it() }
+      controller?.attachmentListeners?.toList()?.forEach { it() }
       if (visible) report(controller, "restore")
       report(controller, "stopped")
       // Dismissed, not expanded: the film stops with its window.
@@ -577,9 +582,9 @@ internal object PorticoPictureInPicture {
     }
   }
 
-  private fun report(controller: PorticoPlaybackController, state: String) {
+  private fun report(controller: PorticoPlaybackController?, state: String) {
     val attempt = held
-    controller.onPictureInPicture?.invoke(body(attempt, state).apply {
+    controller?.onPictureInPicture?.invoke(body(attempt, state).apply {
       // The stage draws the app's subtitles in the small window too.
       if (state == "started") putBoolean("subtitlesCarried", true)
     })
