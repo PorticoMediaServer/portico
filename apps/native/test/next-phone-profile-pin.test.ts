@@ -1,4 +1,4 @@
-// The phone's one profile PIN screen (design/ui-v1 final3-auth-05, frame 14) and the kit number pad it draws.
+// The phone's one profile PIN screen and the kit number pad it draws.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
@@ -92,7 +92,7 @@ test('the kit number pad: 1 to 9, then a blank, 0 and Delete, as the frame draws
 test('with the screen\'s own pad the field asks for no on-screen keyboard (inputMode none, or React Native ignores showSoftInputOnFocus); elsewhere it keeps the number pad', async () => {
   const host = hooks();
   const {PhonePINEntry} = await screenModule(new URL('../src-next/kit/accounts/PhonePINEntry.tsx', import.meta.url), {
-    react: host.react, 'react-native': {StyleSheet: {absoluteFill: {}}, TextInput: 'TextInput', View: 'View'},
+    react: host.react, 'react-native': {Platform: {OS: 'ios'}, StyleSheet: {absoluteFill: {}}, TextInput: 'TextInput', View: 'View'},
     '../../../../../packages/i18n/src': {defaultI18n: {t}}, '../theme': {useTheme: () => theme},
   });
   const field = (softKeyboard?: boolean) => nodes(host.render(() => PhonePINEntry({value: '', onChange: () => {}, ...(softKeyboard === undefined ? {} : {softKeyboard})}))).find(node => node.type === 'TextInput').props;
@@ -104,7 +104,7 @@ test('with the screen\'s own pad the field asks for no on-screen keyboard (input
 test('the shared four-box field sends a refused PIN again once a digit is retyped, and never twice on its own', async () => {
   const host = hooks(), completed: string[] = [];
   const {PhonePINEntry} = await screenModule(new URL('../src-next/kit/accounts/PhonePINEntry.tsx', import.meta.url), {
-    react: host.react, 'react-native': {StyleSheet: {absoluteFill: {}}, TextInput: 'TextInput', View: 'View'},
+    react: host.react, 'react-native': {Platform: {OS: 'ios'}, StyleSheet: {absoluteFill: {}}, TextInput: 'TextInput', View: 'View'},
     '../../../../../packages/i18n/src': {defaultI18n: {t}}, '../theme': {useTheme: () => theme},
   });
   const field = () => nodes(host.render(() => PhonePINEntry({value: '', onChange: () => {}, onComplete: (pin: string) => completed.push(pin)}))).find(node => node.type === 'TextInput').props;

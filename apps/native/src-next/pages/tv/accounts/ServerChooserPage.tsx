@@ -14,14 +14,14 @@ import {useTVServerChooser} from '../../shared/accounts/useTVServerChooser';
 /** The Switch server Settings page's chooser region: Settings' rows enter through it (SettingsPreferences names it). */
 export const TV_SERVER_SETTINGS_REGION = 'accounts.chooser';
 
-/** Connect24. Presence is omitted until a real directory observation exists. */
+/** Switch server, filling the screen. Presence is omitted until a real directory observation exists. */
 export function TVServerChooserPage(props: ChooserProps) {
   return <FocusProvider><TVAuthLayout testID="tv-server-chooser" title={defaultI18n.t('web.servers.switchServer')}
     body={defaultI18n.t('web.chooser.lede')} onAccessibilityEscape={props.onBack}>
     <TVAccountRowColumn><Chooser {...props}/></TVAccountRowColumn>
   </TVAuthLayout></FocusProvider>;
 }
-/** connect-24: a TV's Switch server Settings page draws the same chooser in Settings' page column, under the page's title
+/** A TV's Switch server Settings page draws the same chooser in Settings' page column, under the page's title
  * and line. Settings' list keeps focus when the page opens; Right enters the servers, Left from them returns to the list. */
 export function TVServerSettingsPanel(props: ChooserProps) {
   return <TVAccountRowColumn><Chooser {...props} embedded/></TVAccountRowColumn>;
@@ -32,12 +32,12 @@ type ChooserProps = {
   onRefresh: () => void; onAdd: () => void;
   /** Trusted certificates; given the chooser's binder and Refresh servers' handle, their links take part in its moves. */
   certificates?: React.ReactNode | ((bind: (id: string) => (view: View | null) => void, refresh?: number) => React.ReactNode);
-  /** The foot (Link a TV, Sign out of Portico Account); given a binder, its controls can be named by the chooser's moves. */
+  /** The foot (Sign out of Portico Account); given a binder, its controls can be named by the chooser's moves. */
   footer?: React.ReactNode | ((bind: (id: string) => (view: View | null) => void) => React.ReactNode);
 };
-/** Connect24 starts focus on the first server row; Down moves server to server, then Refresh
- * servers and Use a local server, then the footer's Link a TV. The two actions sit side by side as
- * drawn, so Down from Refresh is pointed at Use a local server (the caption's order); Up from
+/** Focus starts on the first server row; Down moves server to server, then Refresh
+ * servers and Use a local server, then the footer's Sign out of Portico Account. The two actions sit side by side,
+ * so Down from Refresh is pointed at Use a local server; Up from
  * either returns to the server rows. A server's Sign out (only while its sign-in is live) and Forget sit right
  * of its row (Right reaches them, Left returns) and are not on the vertical path. Back is the remote key. A pending switch,
  * sign-out or refresh detaches every control, so the chooser asks for that start again when the
@@ -119,13 +119,13 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
     icon="i-refresh" disabled={busy} loading={refreshing} nextFocusUp={actionsUp} nextFocusRight={addHandle}
     onPress={onRefresh} nextFocusDown={addHandle}>{t('accounts.servers.refresh')}</Button>;
   // Left from Use a local server goes to Refresh servers beside it (and never past it to Settings' list);
-  // Down reaches Link a TV when the footer binds it.
+  // Down reaches Sign out of Portico Account when the footer binds it.
   const add = <Button ref={bindAdd} focusId="add" variant="glass" disabled={busy} nextFocusLeft={refreshHandle}
-    nextFocusUp={actionsUp} nextFocusDown={handles['link-tv']} onPress={onAdd}>{t('accounts.signIn.local')}</Button>;
+    nextFocusUp={actionsUp} nextFocusDown={handles['sign-out-portico']} onPress={onAdd}>{t('accounts.signIn.local')}</Button>;
   if (embedded) {
     // In Settings every control is a stop of this one region, as This device's rows are: Right from the list enters the
     // first server (Refresh servers when there is none). Down runs server to server, then Refresh and Use a local server;
-    // Sign out and Forget sit right of their row; the certificates' Refresh and Link a TV are named by the moves above.
+    // Sign out and Forget sit right of their row; the certificates' Refresh and Sign out of Portico Account are named by the moves above.
     return <TVSettingsChooserRegion id={TV_SERVER_SETTINGS_REGION} entry={preferred ? `server:${preferred}` : 'refresh'}
       order={[...serverOrder, 'refresh', 'add']} orientation="vertical" enabled={!busy}>
       <AccountFields>

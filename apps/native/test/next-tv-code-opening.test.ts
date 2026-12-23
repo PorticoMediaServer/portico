@@ -171,6 +171,7 @@ async function accountEntry(f: Awaited<ReturnType<typeof fixture>>, prepare: () 
     '../../../../../../packages/client-core/src/join-link': joinLink,
     '../../../../../../packages/client-core/src/short-invitation-code': invitationCode,
     '../../../kit/theme': {useTheme: () => createTheme({isTV: true, width: 1920})}, '../../../kit/states': {StateLayout: 'Layout'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'FindServer'},
     '../../../kit/controls': {Button: 'Button', Focusable: 'Focusable', TextField: 'Field'}, '../../../kit/artwork': {ProfilePicker: 'Picker'},
     '../../../tv/auth/code-retry': await screenModule(new URL('../src-next/tv/auth/code-retry.ts', import.meta.url), {react: {...React, default: React},
       '../../../../../packages/client-core/src/timer': await import('../../../packages/client-core/src/timer.ts')}),
@@ -199,8 +200,8 @@ async function accountEntry(f: Awaited<ReturnType<typeof fixture>>, prepare: () 
         if (tree.type !== 'Code' || tree.props.mode !== 'portico') await act(() => {tree.props.onNewCode?.();});
       } else {
         await act(() => {tree.props.onLocal();});
-        await act(() => {nodes(tree.props.beforeActions).find(n => n.type === 'Field').props.onChangeText('https://local.example');});
-        await act(() => {tree.props.primaryAction.onPress();});
+        await act(() => {tree.props.onAddressChange('https://local.example');});
+        await act(() => {tree.props.onContinue();});
       }
       assert.equal(tree.type, 'Code');
     }};
@@ -314,9 +315,9 @@ for (const kind of ['local', 'portico'] as const) {
       let activeHold = porticoHold;
       if (kind === 'local') {
         await act(() => {entry.tree().props.onLocal();});
-        await act(() => {nodes(entry.tree().props.beforeActions).find(n => n.type === 'Field').props.onChangeText('https://local.example');});
+        await act(() => {entry.tree().props.onAddressChange('https://local.example');});
         activeHold = f.holdNext();
-        await act(() => {entry.tree().props.primaryAction.onPress();});
+        await act(() => {entry.tree().props.onContinue();});
         assert.equal(entry.tree().type, 'Code');
       } else {
         await entry.enter('portico');

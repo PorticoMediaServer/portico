@@ -9,7 +9,7 @@ import {StateActionButton} from '../states/StateActionButton';
 import {SignInFrame} from '../frames';
 
 export function AccountForm({title, body, kicker, beforeActions, primaryAction, secondaryAction, additionalActions,
-  detailsAction, details, help, children, visible = true, style, testID}: StateLayoutProps) {
+  detailsAction, details, help, avatar, children, visible = true, style, testID}: StateLayoutProps) {
   const theme = useTheme(), motion = useMotion();
   const opacity = useSharedValue(visible ? 1 : 0);
   useEffect(() => {opacity.value = withTiming(visible ? 1 : 0, motion.timing(visible ? 'standard' : 'quick'));}, [visible, opacity, motion]);
@@ -20,7 +20,7 @@ export function AccountForm({title, body, kicker, beforeActions, primaryAction, 
   return <View style={[{flex: 1}, style]}>
     <Animated.View pointerEvents={visible ? 'auto' : 'none'} accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{flex: 1}, animated]}>
-      <SignInFrame title={title} lede={body} kicker={kicker} testID={testID}
+      <SignInFrame avatar={avatar} title={title} lede={body} kicker={kicker} testID={testID}
         back={back && typeof back.label === 'string' ? {label: back.label, onPress: back.onPress as () => void, disabled: !visible || back.disabled,
           testID: back.testID ?? (testID ? `${testID}-back` : undefined)} : undefined}>
         {back && typeof back.label !== 'string' && <StateActionButton testID={testID}

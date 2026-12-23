@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import {FormError} from './helpers/form-error.mjs';
 import {HttpLocalApi} from '../../../packages/client-core/src';
 import {selectDirectProfile, type ProfileAPI} from '../../../packages/client-core/src/profile-management';
@@ -75,11 +77,14 @@ async function entry(canRemember: boolean, api?: ProfileAPI) {
     '../../../../../../packages/client-core/src/route-identity': {routeOrigin},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: (_: unknown, context: string) => {contexts.push(context); return presentError(_, context as 'profiles' | 'sign-in');}},
     '../../../kit/theme': {useTheme: () => theme}, '../../../kit/states': {StateLayout: 'Layout'},
     '../../../kit/controls': {FormError, Button: 'Button', Focusable: 'Focusable', TextField: 'Field'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
     '../../../kit/Icon': {Icon: 'Icon'},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
     '../../../platform/portico-sign-in': {}, '../../../platform/server-connections': {browseNearby: async () => []},
     '../../../platform/tv-sign-in': {}, '../../../platform/account-authority': {}, '../../../tv/auth/code-retry': {useCodeRetry: () => {}}, '../../../tv/auth': {},
     '../../../tv/auth/TVIdentityCodeForm': {TVIdentityCodeForm: 'IdentityCode'},

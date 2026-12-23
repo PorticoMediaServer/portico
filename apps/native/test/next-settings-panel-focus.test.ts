@@ -11,6 +11,7 @@ const {renderNativeSettingsPanel} = await screenModule(new URL('../src-next/page
   '../accounts/ProfilesRoutePage': {ProfilesRoutePage: 'ProfileRoute'}, '../accounts/ServersRoutePage': {ServersRoutePage: 'ServersRoute'},
   './AccountSecurityPanel': {AccountSecurityPanel: 'AccountSecurityPanel'},
   '../../touch/settings/AccessTokensPanel': {AccessTokensPanel: 'AccessTokensPanel'},
+  './HostedSignInPanel': {NativeHostedAccountDeletion: 'HostedAccountDeletion'}, './AboutLegalRows': {AboutLegalRows: 'AboutLegalRows'},
   '../../touch/settings/DeviceAboutRows': {DeviceAboutRows: 'DeviceAboutRows'},
   '../../tv/settings/AllowedDevicesRows': {AllowedDevicesRows: 'AllowedDevicesRows'},
   './ConnectionRows': {NativeConnectionStatusRow: 'NativeConnectionStatusRow', NativeConnectionAddressRow: 'NativeConnectionAddressRow', NativeTestConnectionRow: 'NativeTestConnectionRow', NativeInsecureConnectionsRow: 'NativeInsecureConnectionsRow'},
@@ -50,7 +51,7 @@ test('custom Settings navigation rows provide stable distinct focus identities b
   assert.deepEqual(opened, [{kind: 'profiles'}, {kind: 'settings-equalizer'}]);
 });
 
-/** connect-24: a TV's Switch server page is the chooser drawn in Settings; the panels that fill the screen open the route on that panel. */
+/** A TV's Switch server page is the chooser drawn in Settings; the panels that fill the screen open the route on that panel. */
 test('a TV\'s Switch server page draws the chooser in Settings; its full-screen panels open the servers route on that panel', () => {
   const opened: unknown[] = [];
   const context = {serverName: 'Actual server'};

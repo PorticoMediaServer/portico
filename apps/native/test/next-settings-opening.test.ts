@@ -50,7 +50,7 @@ async function fixture(initialRoute: any = {kind: 'shell', destination: {kind: '
     './server/TroubleshootingPage': {NativeServerTroubleshooting: 'Troubleshooting'}, '../../touch/settings/ServerStoragePage': {ServerStoragePage: 'Storage'}, '../../touch/settings/ServerIntegrationsPage': {ServerIntegrationsPage: 'Integrations'}, './ServerGeneralPage': {ServerGeneralPage: 'General'}, './ServerRemoteAccessPage': {ServerRemoteAccessPage: 'RemoteAccess'}, '../../touch/settings/ServerStreamingPage': {ServerStreamingPage: 'Streaming'}, '../../touch/settings/ServerSegmentsPage': {ServerSegmentsPage: 'Segments'}, '../../touch/settings/ServerPeoplePage': {ServerPeoplePage: 'People'}, '../../touch/settings/ServerSignInPage': {ServerSignInPage: 'SignIn'}, '../../touch/settings/ServerMetadataPage': {ServerMetadataPage: 'Metadata'}, '../../touch/settings/ServerHistoryPage': {ServerHistoryPage: 'History'},
     './server/PhoneServerPageHeader': {PhoneServerPageHeader: 'PhoneHeader'}, '../../../kit/settings/remote-sources/NativeRemoteSourcesScreen': {NativeRemoteSourcesScreen: 'RemoteSources'}, '../../pages/touch/dashboard/ServerDashboardPage': {ServerDashboardPage: 'Dashboard'},
     '../../platform/playback/equalizer': {}, '../../tv/auth/TVHandoff': {},
-    './use-tv-voice-search': {useTVVoiceSearch: () => ({})}, '../../platform/playback/passthrough-formats': {}, './NativeDynamicRangeRow': {}, '../../platform/playback/dynamic-range-matching': {}, './NativeApplePassthroughRow': {}, '../../kit/settings/DeviceCapabilityRows': {}, './NativeFrameRateRow': {}, './NativePassthroughRow': {}, './NativeLossNoticesRow': {}, '../../pages/shared/settings/ServerOfflineNoticeRow': {}, './NativeSafeModeRow': {},
+    './use-tv-voice-search': {useTVVoiceSearch: () => ({})}, '../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../platform/playback/passthrough-formats': {}, './NativeDynamicRangeRow': {}, '../../platform/playback/dynamic-range-matching': {}, './NativeApplePassthroughRow': {}, '../../kit/settings/DeviceCapabilityRows': {}, './NativeFrameRateRow': {}, './NativePassthroughRow': {}, './NativeLossNoticesRow': {}, '../../pages/shared/settings/ServerOfflineNoticeRow': {}, './NativeSafeModeRow': {},
   });
   const runtime: any = {retirementSignal: retirement.signal, text: {t: (id: string) => id}, subscribe: () => () => {}, getSnapshot: () => guarded({profile: {name: 'Profile'}, account: {actions: [{id: 'saved', label: 'Saved', onPress: () => shortcutCalls.push('saved')}]}})};
   const props = {runtime, ports: {context, settingsContext: () => ({}), serverName: () => 'Server'}, controller: {subscribe: () => () => {}, getSnapshot: () => ({}), lifetime: {authority: {}, current: () => lifetime}}, devicePreferences: {}, ...(initialPage ? {initialPage} : {})};
@@ -178,7 +178,7 @@ test('An open Settings page keeps its component ancestry and selection through p
   } finally {f.unmount();}
 });
 
-test('J-32: a notice opens Profile & account directly for any profile; a server page still needs a manager', async () => {
+test('a notice opens Profile & account directly for any profile; a server page still needs a manager', async () => {
   for (const role of ['owner', 'member'] as const) {
     const f = await fixture(undefined, 390, role, 'profile');
     try {assert.equal(f.header()?.props.title, 'profile', `${role}: Review security / Review device lands on Profile & account`);}

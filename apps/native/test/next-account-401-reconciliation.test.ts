@@ -142,8 +142,8 @@ test('two real route-source failures share one canonical renewal; a late origina
 
 /** Actual Entry directory and credential lifecycle; unvisited command, native host and
  * presenter boundaries are explicit ports, never a replacement directory implementation. */
-async function entry(t: any, f: F, extra: Record<string, any> = {}, resumeAccount = false) {
-  let tree: any; const stages: string[] = [], theme = createTheme({isTV: false, width: 390});
+async function entry(t: any, f: F, extra: Record<string, any> = {}, resumeAccount = false, start: (page: any) => unknown = page => page.onProvider('apple')) {
+  let tree: any; const stages: string[] = [], logins: string[][] = [], theme = createTheme({isTV: false, width: 390});
   class Auth {async prepare() {return {password: true, registration: false, recovery: false, providers: []};} dispose() {}}
   const modules: Record<string, any> = {
     react: {...React, default: React}, 'react-native': {Platform: {isTV: false}, NativeModules: {}, View: 'View', Text: 'Text', Image: 'Image',
@@ -156,6 +156,7 @@ async function entry(t: any, f: F, extra: Record<string, any> = {}, resumeAccoun
     '../../../../../../packages/client-core/src/short-invitation-code': invitationCode,
     '../../../kit/theme': {useTheme: () => theme}, '../../../kit/states': {StateLayout: 'Layout'}, '../../../kit/controls': {Button: 'Button', Focusable: 'Focusable', TextField: 'Field'},
     '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => f.owner,
+      porticoClient: () => ({login: async (username: string, password: string) => {logins.push([username, password]); throw new core.ApiError(401, 'invalid_credentials', 'Refused', false);}}),
       // The account's list read over the actual native transport; the signed list's own check is client-core's (portico-server-list.test.ts).
       porticoServers: async (issued: {accessToken: string}) => {
         const answer = await nativeNetworkFetch(hostedUrl + '/v1/servers', {method: 'GET', headers: {Authorization: 'Bearer ' + issued.accessToken}});
@@ -175,8 +176,8 @@ async function entry(t: any, f: F, extra: Record<string, any> = {}, resumeAccoun
   t.after(() => {if (previous) Object.defineProperty(globalThis, 'require', previous); else Reflect.deleteProperty(globalThis, 'require');});
   const host = createFabricHookHost(() => {tree = AccountEntry({resumeAccount, onComplete: () => {throw new Error('Unexpected navigation');}, onStageChange: (stage: string) => {stages.push(stage);}});});
   t.after(() => host.unmount()); await act(() => host.mount());
-  if (!resumeAccount) {assert.equal(tree.type, 'SignIn'); await act(() => tree.props.onProvider('apple'));}
-  return {host, stages, tree: () => tree, settle: async () => {for (let i = 0; i < 8; i++) await act(() => {});}};
+  if (!resumeAccount) {assert.equal(tree.type, 'SignIn'); await act(() => start(tree.props));}
+  return {host, stages, logins, tree: () => tree, settle: async () => {for (let i = 0; i < 8; i++) await act(() => {});}};
 }
 test('actual AccountEntry directory remote revocation returns to the front door instead of a cached-bearer Retry loop', async t => {
   const f = await fixture(); let calls = 0;
@@ -335,4 +336,14 @@ test('when the account ends while a server is opening, welcome is not left busy'
   await act(async () => {await f.owner.accessSession(true, accountWork.accountExpectation(f.owner.getSnapshot().session!)).catch(() => {});}); await app.settle();
   held.resolve(undefined as never); await app.settle();
   assert.equal(app.tree().type, 'SignIn'); assert.equal(app.tree().props.busy, false); assert.equal(ended(app.tree()), true);
+});
+
+test('a name and password typed while an earlier Portico Account is signed in are checked, never answered with that account\'s servers', async t => {
+  const f = await fixture(); let lists = 0;
+  transport(t, async () => {lists++; return response(200, {items: []});});
+  const app = await entry(t, f, {}, false, page => {page.onUsernameChange('someone-else'); page.onPasswordChange('wrong password');});
+  await act(() => app.tree().props.onContinue()); await app.settle();
+  assert.deepEqual(app.logins, [['someone-else', 'wrong password']], 'what was typed is what was checked');
+  assert.equal(lists, 0, 'the earlier account\'s servers are not read or shown'); assert.equal(app.stages.includes('servers'), false);
+  assert.equal(f.owner.getSnapshot().session?.familyId, 'family', 'a refused password leaves the earlier account signed in');
 });

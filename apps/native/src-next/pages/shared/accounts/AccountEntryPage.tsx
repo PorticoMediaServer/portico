@@ -28,8 +28,7 @@ const STAGE_RENDERERS: readonly StageRenderer[] = [
   renderEntryProfileStage,
 ];
 
-/** Current normal entry, drawn in connect39 onward. The separately labelled historical
- * setup entry is not imported. Every button dispatches an actual native/core command. */
+/** Signing in, from the first page to the profile chosen. Every button dispatches an actual native/core command. */
 export function AccountEntryPage(props: AccountEntryProps) {
   const view = useAccountEntry(props);
   const {stage, providerLoading, directoryList, account, refusal, setError, reset} = view;
@@ -38,15 +37,15 @@ export function AccountEntryPage(props: AccountEntryProps) {
     return <ServerNeedsUpdate refusal={refusal} onBack={() => {setError(undefined); reset();}}/>;
   }
 
+  const kit = createEntryPrimitives(view);
   // Keep the same native ancestry and loading title when callback settlement
   // hands off to directory loading. No signed-out form or second loading mount
   // belongs between them. Decision forms (username/contact/MFA) remain distinct.
   if ((stage === 'portico' && providerLoading && providerLoading === account.current)
     || (stage === 'servers' && directoryList === 'loading')) {
-    return <StateLayout standalone loading testID="accounts-server-list-loading" title={t('web.chooser.loading')}/>;
+    return <StateLayout standalone loading avatar={kit.avatar} testID="accounts-server-list-loading" title={t('web.chooser.loading')} body={t('web.chooser.loadingBody')}/>;
   }
 
-  const kit = createEntryPrimitives(view);
   const ctx: EntryStageContext = {view, props, kit};
 
   for (const render of STAGE_RENDERERS) {

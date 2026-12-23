@@ -3,7 +3,7 @@ import type {DirectSnapshot} from '../../../../../packages/client-core/src/profi
 import type {NativeShellBootstrapContext} from '../../shell/bootstrap';
 import type {NativeScreenLifetime} from './lifetime';
 
-export type NativeAccountSecurityKind = 'password' | 'twoStep' | 'devices';
+export type NativeAccountSecurityKind = 'password' | 'twoStep' | 'devices' | 'deletion';
 type AccountSource = Readonly<{account: DirectSnapshot; session: () => LocalSession | undefined}>;
 
 /** Account management belongs to the main profile; Hosted credentials use their account-owned flow. */

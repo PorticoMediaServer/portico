@@ -15,7 +15,7 @@ const textOf = (node: any): string => Array.isArray(node)
   : typeof node === 'string' || typeof node === 'number' ? String(node)
     : node?.props ? textOf(node.props.children) : '';
 
-test('TV Settings › Profile & account offers Delete account with web handoff only for Portico Accounts', async () => {
+test('Settings › Profile & account offers Delete account for Portico Accounts: a web handoff on TV, the app\'s own steps on a phone or tablet', async () => {
   const h = hooks();
   let television = true;
   const {renderNativeSettingsPanel} = await screenModule(new URL('../src-next/pages/shared/settings/SettingsPanels.tsx', import.meta.url), {
@@ -24,6 +24,7 @@ test('TV Settings › Profile & account offers Delete account with web handoff o
     '../accounts/ServersRoutePage': {ServersRoutePage: 'ServersRoute'},
     './AccountSecurityPanel': {AccountSecurityPanel: 'AccountSecurityPanel'},
     '../../touch/settings/AccessTokensPanel': {AccessTokensPanel: 'AccessTokensPanel'},
+    './HostedSignInPanel': {NativeHostedAccountDeletion: 'HostedAccountDeletion'}, './AboutLegalRows': {AboutLegalRows: 'AboutLegalRows'},
     '../../touch/settings/DeviceAboutRows': {DeviceAboutRows: 'DeviceAboutRows'},
     '../../tv/settings/AllowedDevicesRows': {AllowedDevicesRows: 'AllowedDevicesRows'},
     './ConnectionRows': {
@@ -91,10 +92,12 @@ test('TV Settings › Profile & account offers Delete account with web handoff o
   const localTree = renderPanel(undefined);
   assert.equal(nodes(localTree).some(node => node.props?.testID === 'settings-panel-delete-account'), false);
 
-  // Mobile/tablet + Portico Account: keeps the in-app Account Security flow rather than the TV web handoff.
+  // A phone or tablet: the app's own deletion steps start right here, with no TV handoff.
   television = false;
   const mobileTree = renderPanel('acct_123');
-  assert.equal(nodes(mobileTree).some(node => node.props?.testID === 'settings-panel-delete-account'), false);
+  assert.equal(nodes(mobileTree).filter(node => node.type === 'HostedAccountDeletion').length, 1);
+  assert.equal(nodes(mobileTree).some(node => node.props?.testID === 'settings-tv-delete-account-dialog'), false);
+  assert.equal(nodes(renderPanel(undefined)).some(node => node.type === 'HostedAccountDeletion'), false, 'a local account has no Portico Account to delete');
 });
 
 test('TV account deletion card validates and displays the Portico Account Security QR and browser URL', async () => {

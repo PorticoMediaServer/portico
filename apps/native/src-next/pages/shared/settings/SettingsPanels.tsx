@@ -16,8 +16,10 @@ import type {NativeSettingsDownloads} from '../../../screens/settings-live/ports
 import type {NativeSettingsPanelDeps} from '../../../screens/settings-live/settings-panel-deps';
 import {ProfilesRoutePage as ProfileRoute} from '../accounts/ProfilesRoutePage';
 import {ServersRoutePage as ServersRoute} from '../accounts/ServersRoutePage';
+import {AboutLegalRows} from './AboutLegalRows';
 import {AccountSecurityPanel} from './AccountSecurityPanel';
 import {NativeConnectionAddressRow, NativeConnectionStatusRow, NativeInsecureConnectionsRow, NativeTestConnectionRow} from './ConnectionRows';
+import {NativeHostedAccountDeletion} from './HostedSignInPanel';
 import {AccessTokensPanel} from '../../touch/settings/AccessTokensPanel';
 import {DeviceAboutRows} from '../../touch/settings/DeviceAboutRows';
 import {AllowedDevicesRows} from '../../tv/settings/AllowedDevicesRows';
@@ -40,15 +42,18 @@ function tvAccountDeletionUrl(): string {
   catch {return 'https://web.getportico.tv/account?tab=security';}
 }
 
-function PorticoAccountPanel({context, t}: NativeSettingsPanelDeps) {
-  const theme = useTheme();
+/** The account's own row, then Delete account wherever the app is signed in: the deletion steps themselves on a phone or tablet, a
+ * code and address to continue elsewhere on TV. */
+function PorticoAccountPanel(props: NativeSettingsPanelDeps & {runtime: NativeShellRuntime}) {
+  const theme = useTheme(), {context, t} = props;
   const hosted = !!context.account.account.hostedAccountId;
   const [deleteOpen, setDeleteOpen] = useState(false);
   const doneRef = useRef<View>(null), deleteTrigger = useRef<View>(null);
   const row = <SettingsRow first testID="settings-panel-portico-account" label={t('settings.row.porticoAccount')}
     value={t(hosted ? 'accounts.session.portico' : 'accounts.session.local')}
     description={t(hosted ? 'accounts.settings.porticoPrivacy' : 'accounts.settings.localPrivacy')}/>;
-  if (!theme.isTV || !hosted) return row;
+  if (!hosted) return row;
+  if (!theme.isTV) return <>{row}<NativeHostedAccountDeletion {...props}/></>;
   const deleteUrl = tvAccountDeletionUrl();
   return <>
     {row}
@@ -70,7 +75,7 @@ function ProfilesPanel({context, t, openRoute}: NativeSettingsPanelDeps) {
 
 function ServersPanel({context, t, openRoute}: NativeSettingsPanelDeps) {
   const theme = useTheme();
-  // connect-24: a TV's Switch server page is the chooser itself, drawn in Settings.
+  // On TV, Switch server is the chooser itself, drawn in Settings.
   return theme.isTV ? <ServersRoute context={context} embedded openPanel={(initialPanel, connectServer) => openRoute({kind: 'servers', initialPanel, ...(connectServer ? {connectServer} : {})})}/>
     : <SettingsRow first testID="settings-panel-servers" label={t('settings.section.servers')} value={context.serverName}
       onPress={() => openRoute({kind: 'servers'})}/>;
@@ -130,8 +135,8 @@ export function renderNativeSettingsPanel(id: SettingsCustomId, deps: NativeSett
     case 'password': case 'twoStep': case 'devices': return <AccountSecurityPanel {...deps} kind={id} runtime={_runtime}/>;
     case 'accessTokens': return <AccessTokensPanel {...deps} runtime={_runtime}/>;
     case 'servers': return <ServersPanel {...deps}/>;
-    case 'porticoAccount': return <PorticoAccountPanel {...deps}/>;
-    case 'about': return <DeviceAboutRows {...deps} runtime={_runtime}/>;
+    case 'porticoAccount': return <PorticoAccountPanel {...deps} runtime={_runtime}/>;
+    case 'about': return <><DeviceAboutRows {...deps} runtime={_runtime}/><AboutLegalRows {...deps} runtime={_runtime}/></>;
     case 'privacyNote': return <SettingsPrivacyNote>{deps.t('pref.note.privacy.ownerSeesPlays')}</SettingsPrivacyNote>;
     case 'remoteControls': return <RemoteControlsPanel {...deps}/>;
     case 'allowedDevices': return <AllowedDevicesRows {...deps}/>;

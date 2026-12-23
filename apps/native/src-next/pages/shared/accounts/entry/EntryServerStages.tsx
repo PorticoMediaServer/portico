@@ -2,7 +2,7 @@ import React from 'react';
 import {moveOfferDays} from '../../../../../../../packages/client-core/src/sign-in';
 import {defaultI18n} from '../../../../../../../packages/i18n/src';
 import {Button, TextField} from '../../../../kit/controls';
-import {AccountEntryActions, AccountEntryAddress, AccountEntryDetails, AccountEntryLine, AccountEntryNearby, AccountEntryNearbyLine, AccountEntryNearbyServer} from '../../../../kit/accounts/AccountEntryParts';
+import {AccountEntryActions, AccountEntryAddress, AccountEntryDetails, AccountEntryLine} from '../../../../kit/accounts/AccountEntryParts';
 import {PhoneAccountMoveNotice} from '../../../../kit/accounts/PhoneAccountMoveNotice';
 import {PhoneFindServer} from '../../../../kit/accounts/PhoneFindServer';
 import {PhoneOwnerReset} from '../../../../kit/accounts/PhoneOwnerReset';
@@ -12,6 +12,7 @@ import {MoveCodePage} from '../../../touch/accounts/MoveCodePage';
 import {MovePasswordPage} from '../../../touch/accounts/MovePasswordPage';
 import {ServerSignInPage} from '../../../touch/accounts/ServerSignInPage';
 import {SetupPage} from '../../../touch/accounts/SetupPage';
+import {TVFindServerPage} from '../../../tv/accounts/FindServerPage';
 import type {EntryStageContext} from '../../../../pages/shared/accounts/entry/EntryPrimitives';
 
 const t = defaultI18n.t;
@@ -55,36 +56,18 @@ export function renderEntryServerStage({view, props, kit}: EntryStageContext): R
   if (stage === 'address') {
     const ticket = nearbySource.current;
     const current = () => !!ticket?.active && nearbySource.current === ticket && lifetime.current && stageRef.current === 'address';
-    if (!theme.isTV) {
-      return <PhoneFindServer busy={busy} error={status} address={address} onAddressChange={setAddress}
-        found={nearby.map(value => ({origin: value.origin, name: value.server.name, host: new URL(value.origin).host, setupRequired: value.server.setupRequired === true}))}
-        searching={nearbyStatus === 'loading'} failed={nearbyStatus === 'failed'} localNetworkNote={localNetworkNote}
-        onContinue={() => {if (address.trim()) void run(async () => {await inspect();});}}
-        onChoose={origin => {if (!current() || busyRef.current) return; setAddress(origin); void run(async () => {await inspect(origin);});}}
-        onSearchAgain={() => {if (!current() || busyRef.current) return; ticket!.active = false; setNearbyRefresh(value => value + 1);}}
-        onPortico={() => {if (lifetime.current && stageRef.current === 'address' && !busyRef.current) back();}}
-        onInvitation={() => {if (lifetime.current && stageRef.current === 'address' && !busyRef.current) openInvitationEntry();}}
-        onBack={() => {if (lifetime.current && stageRef.current === 'address' && !busyRef.current) back();}}/>;
-    }
-    return layout(
-      t('accounts.signIn.local'),
-      undefined,
-      fields(field(t('accounts.signIn.address'), address, setAddress)),
-      action('inspect', t('action.continue'), async () => {await inspect();}, !address.trim()),
-      <AccountEntryNearby>
-        <AccountEntryNearbyLine>{t('playOn.onThisNetwork')}</AccountEntryNearbyLine>
-        {nearbyStatus === 'loading' && <AccountEntryNearbyLine>{t('status.loading')}</AccountEntryNearbyLine>}
-        {nearbyStatus === 'failed' && <AccountEntryNearbyLine kind="notice" alert>{t('connection.discovery.failed')}</AccountEntryNearbyLine>}
-        {nearbyStatus === 'ready' && nearby.length === 0 && <AccountEntryNearbyLine kind="notice">{t('connection.discovery.empty')}</AccountEntryNearbyLine>}
-        {nearby.map(value => <AccountEntryNearbyServer key={value.origin} host={new URL(value.origin).host}><Button variant="glass" disabled={busy} onPress={() => {
-          if (!current() || busyRef.current) return;
-          setAddress(value.origin); void run(async () => {await inspect(value.origin);});
-        }}>{value.server.name}{value.server.setupRequired ? ' · ' + t('accounts.setup.confirmAction') : ''}</Button></AccountEntryNearbyServer>)}
-        {nearbyStatus !== 'loading' && <Button variant="link" disabled={busy} onPress={() => {
-          if (!current() || busyRef.current) return; ticket!.active = false; setNearbyRefresh(value => value + 1);
-        }}>{t('web.chooser.tryAgain')}</Button>}
-      </AccountEntryNearby>,
-    );
+    const here = () => lifetime.current && stageRef.current === 'address' && !busyRef.current;
+    const found = nearby.map(value => ({origin: value.origin, name: value.server.name, host: new URL(value.origin).host, setupRequired: value.server.setupRequired === true}));
+    const shared = {
+      busy, error: status, address, onAddressChange: setAddress, found, searching: nearbyStatus === 'loading', failed: nearbyStatus === 'failed',
+      onContinue: () => {if (address.trim()) void run(async () => {await inspect();});},
+      onChoose: (origin: string) => {if (!current() || busyRef.current) return; setAddress(origin); void run(async () => {await inspect(origin);});},
+      onSearchAgain: () => {if (!current() || busyRef.current) return; ticket!.active = false; setNearbyRefresh(value => value + 1);},
+      onBack: () => {if (here()) back();},
+    };
+    if (theme.isTV) return <TVFindServerPage {...shared}/>;
+    return <PhoneFindServer {...shared} localNetworkNote={localNetworkNote}
+      onPortico={() => {if (here()) back();}} onInvitation={() => {if (here()) openInvitationEntry();}}/>;
   }
 
   if (stage === 'owner-reset' || stage === 'owner-reset-code' || stage === 'owner-reset-done') {

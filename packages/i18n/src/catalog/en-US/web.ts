@@ -660,6 +660,7 @@ export const webMessages = {
   'web.chooser.offlineBodyPhone': 'Portico keeps checking. Choose one to open it as soon as it’s back.',
   'web.chooser.lede': 'Choose the server to watch from.',
   'web.chooser.loading': 'Loading your servers',
+  'web.chooser.loadingBody': 'Portico is finding the servers you can open.',
   'web.chooser.checkingAgain': 'Checking again in {seconds, plural, one {# second} other {# seconds}}',
   'web.chooser.connecting': 'Opening {server}…',
   'web.chooser.openingBody': 'Portico is checking that it’s online and signing you in.',

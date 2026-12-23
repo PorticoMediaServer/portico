@@ -2,11 +2,14 @@ import React from 'react';
 import {defaultI18n} from '../../../../../../../packages/i18n/src';
 import {Button} from '../../../../kit/controls';
 import {AccountEntryActions} from '../../../../kit/accounts/AccountEntryParts';
+import {AccountBackdrop} from '../../../../kit/accounts/AccountBackdrop';
 import {EndedMoveCodeAction} from '../../../../kit/accounts/EndedMoveCodeAction';
+import {PorticoAccountSignOutConfirm} from '../../../../kit/accounts/PorticoAccountSignOutConfirm';
 import {nativeAccounts} from '../../../../platform/accounts';
 import {TVCodePresenter, TVCredentialForm, TVRequiredSetupHandoff} from '../../../../tv/auth';
 import {AccountWorkspacePage} from '../../../touch/accounts/AccountWorkspacePage';
 import {SignInPage} from '../../../touch/accounts/SignInPage';
+import {renderEntryDirectoryStage} from '../../../../pages/shared/accounts/entry/EntryDirectoryStages';
 import type {EntryStageContext} from '../../../../pages/shared/accounts/entry/EntryPrimitives';
 
 const t = defaultI18n.t;
@@ -19,10 +22,10 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
     password, setPassword, setCode, server, endedTarget, tvKind, requiredSetup, setRequiredSetup,
     memberMoveRef, memberOperation, lifetime, operation, account, busyRef, stageRef, stageError,
     accountWorkspace, retireAccountWorkspace, accountScope, acting, run, reset, openInvitationEntry,
-    back, tvDoor, consume, directory, portico, openPorticoCredentials, setProviderNotice, startAccount, tvDoorTried,
-    beginEndedMemberCode, inspect, action, tvDevice, openLegalLink, openEndedSignInPage,
+    back, tvDoor, consume, directory, portico, openPorticoCredentials, setProviderNotice, startAccount, signInWithPassword, accountSignedOut, tvDoorTried,
+    beginEndedMemberCode, inspect, action, tvDevice, openLegalLink, openEndedSignInPage, signedInAs, directoryList, backToServers,
   } = view;
-  const {field, fields, status, providerNoticeView, layout, tvReason} = kit;
+  const {avatar, field, fields, status, providerNoticeView, layout, tvReason} = kit;
 
   if (tvDevice && stage === 'tv-required-setup' && requiredSetup) {
     return <TVRequiredSetupHandoff serverName={requiredSetup.serverName}
@@ -37,7 +40,10 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
       : {kind: 'portico' as const, usernamePlaceholder: 'auth.usernameOrEmailPlaceholder' as const})}
       username={username} password={password} onUsernameChange={setUsername} onPasswordChange={setPassword}
       busy={busy} error={status} onBack={back} onSubmit={() => {void run(async () => {
-        if (tvKind === 'portico') {await account.current!.password(username, password); setPassword(''); await directory();}
+        if (tvKind === 'portico') {
+          const source = account.current;
+          if (await signInWithPassword(() => lifetime.current && stageRef.current === 'tv-credentials' && account.current === source)) {setPassword(''); await directory();}
+        }
         else {const result = await operation.current!.signInLocal(username, password); setPassword(''); consume(result);}
       });}}/>;
   }
@@ -107,7 +113,7 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
   }
 
   if (stage === 'welcome') {
-    return <SignInPage busy={busy || pendingAccountBusy} busyProvider={busyProvider} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
+    return <SignInPage onBack={backToServers} busy={busy || pendingAccountBusy} busyProvider={busyProvider} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
       passwordEnabled registration recovery username={username} password={password}
       onUsernameChange={value => {if (lifetime.current && stageRef.current === 'welcome') setUsername(value);}}
       onPasswordChange={value => {if (lifetime.current && stageRef.current === 'welcome') setPassword(value);}}
@@ -117,18 +123,19 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
   }
 
   if (stage === 'account-sign-out') {
-    return layout(
-      t('accounts.signOut.portico'),
-      undefined,
-      undefined,
-      action('account-sign-out', t('action.signOut'), async () => {
-        await nativeAccounts.signOutPorticoAccount(accountScope.current!);
-        // Not you? during a move: the server's proof stays, and the next Portico Account signs in for it.
-        const move = memberMoveRef.current;
-        if (move && memberOperation.current === operation.current && move.getSnapshot().phase === 'portico') {setStage('member-move'); return;}
-        reset();
-      }),
-    );
+    const signOut = action('account-sign-out', t('action.signOut'), async () => {
+      await nativeAccounts.signOutPorticoAccount(accountScope.current!);
+      // Not you? during a move: the server's proof stays, and the next Portico Account signs in for it.
+      const move = memberMoveRef.current;
+      if (move && memberOperation.current === operation.current && move.getSnapshot().phase === 'portico') {setStage('member-move'); return;}
+      accountSignedOut();
+    });
+    const confirm = <PorticoAccountSignOutConfirm testID="accounts-entry" name={signedInAs} error={status} signOut={signOut}
+      cancel={{id: 'back', disabled: busy, onPress: back}}/>;
+    if (tvDevice) return confirm;
+    // The sheet stands over the server list that asked. Opened from anywhere else, that page has already closed.
+    const behind = directoryList === 'ready' ? renderEntryDirectoryStage({view: {...view, stage: 'servers'}, props, kit}) : undefined;
+    return <>{behind ?? <AccountBackdrop avatar={avatar}/>}{confirm}</>;
   }
 
   return undefined;

@@ -18,7 +18,7 @@ import * as keyboardModel from '../src-next/screens/search/keyboard';
 const authority = {serverId: 'srv', accountId: 'acc', profileId: 'prof', epoch: 'ep', viewerFence: 'vf'};
 const ids = focusModel.tvFocusIds(authority);
 
-test('BUG-091: Reanimated disables FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS and TVControlLabel skips no-op mount animations', async () => {
+test('Reanimated disables FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS and TVControlLabel skips no-op mount animations', async () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(
     pkg.reanimated?.staticFeatureFlags?.FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS,
@@ -60,7 +60,7 @@ test('BUG-091: Reanimated disables FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS and
   }
 });
 
-test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ignores spurious right-pane / busy / post-modal focus drops', async () => {
+test('TV Settings Search reactively binds matchRegions and ignores spurious right-pane / busy / post-modal focus drops', async () => {
   const theme = createTheme({isTV: true, width: 1920});
   const registry = registryModule.createFocusRegistry();
   const prevRaf = globalThis.requestAnimationFrame;
@@ -316,7 +316,7 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
   }
 });
 
-test('BUG-083: tvRoutePagesShift keeps full-screen Server Settings flush at x=0 even when opened over Search', async () => {
+test('tvRoutePagesShift keeps full-screen Server Settings flush at x=0 even when opened over Search', async () => {
   const {tvRoutePagesShift} = await screenModule(new URL('../src-next/shell/TVShell.tsx', import.meta.url), {
     react: {...React, default: React},
     'react-native': {View: 'View', useWindowDimensions: () => ({width: 1920, height: 1080})},
@@ -345,7 +345,7 @@ test('BUG-083: tvRoutePagesShift keeps full-screen Server Settings flush at x=0 
   assert.equal(tvRoutePagesShift(false, 'route:2', false), false, 'full-screen Server Settings over Home/Settings stays flush at x=0');
 });
 
-test('BUG-084: useTVLibrary preserves active Movies tab across Back restore despite Android Frame-0 focus drop on Discover tab', async () => {
+test('useTVLibrary preserves active Movies tab across Back restore despite Android Frame-0 focus drop on Discover tab', async () => {
   const registry = registryModule.createFocusRegistry();
   const {useTVLibrary} = await screenModule(new URL('../src-next/pages/shared/library/useLibrary.ts', import.meta.url), {
     react: {...React, default: React},
@@ -448,7 +448,7 @@ test('BUG-084: useTVLibrary preserves active Movies tab across Back restore desp
   }
 });
 
-test('BUG-088: Audio & subtitles and Privacy exclude non-focusable custom previews from rowIds/hostedRows so sidebar Right enters the first real row', async () => {
+test('Audio & subtitles and Privacy exclude non-focusable custom previews from rowIds/hostedRows so sidebar Right enters the first real row', async () => {
   const theme = createTheme({isTV: true, width: 1920});
   const structure = settingsStructure.settingsStructure({
     platform: 'tv',
@@ -467,7 +467,7 @@ test('BUG-088: Audio & subtitles and Privacy exclude non-focusable custom previe
     '../../../../../../packages/client-core/src/presentation/settings-structure': settingsStructure,
     '../../../../../../packages/client-core/src/recommendation-feedback': {resetRecommendations: async () => {}},
     '../../../kit/theme': {useTheme: () => theme},
-    '../../../platform/playback/passthrough-formats': {passthroughFormats: ['ac3', 'eac3']},
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.androidTV'}, '../../../platform/playback/passthrough-formats': {passthroughFormats: ['ac3', 'eac3']},
     '../../../platform/playback/dynamic-range-matching': {nativeDynamicRangeMatchingAvailable: () => false},
     '../../../platform/playback/equalizer': {nativeEqualizer: {subscribe: () => () => {}, getSnapshot: () => eqSnap, refresh: async () => {}}},
     './useDeviceRows': {
@@ -524,5 +524,20 @@ test('BUG-088: Audio & subtitles and Privacy exclude non-focusable custom previe
     } finally {
       await host.unmount();
     }
+  }
+
+  // Advanced opens under its own button: every row it adds comes after it, so the pressed button keeps its place and its focus.
+  const pages = accountPages.filter(page => page.sections.some(section => section.advanced));
+  assert.ok(pages.length > 0);
+  for (const page of pages) {
+    let result: any;
+    const host = createFabricHookHost(() => {result = useSettingsPreferences(makeProps(page));});
+    try {
+      await act(async () => {await host.mount();});
+      const closed = result.rowIds.slice(0, result.rowIds.indexOf('settings-advanced') + 1);
+      await act(async () => {result.setAdvanced(true);});
+      assert.deepEqual(result.rowIds.slice(0, closed.length), closed, `${page.id}: nothing moves above the Advanced button`);
+      assert.ok(result.rowIds.length > closed.length, `${page.id}: the opened rows are reachable below it`);
+    } finally {await host.unmount();}
   }
 });

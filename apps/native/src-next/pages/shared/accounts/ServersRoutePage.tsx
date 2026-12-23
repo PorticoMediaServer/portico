@@ -5,6 +5,7 @@ import {TVAuthLayout} from '../../../kit/frames/TVAuthLayout';
 import {StateLayout} from '../../../kit/states';
 import {Button, TextField, FormError} from '../../../kit/controls';
 import {BottomSheet} from '../../../kit/overlays';
+import {PorticoAccountSignOutConfirm} from '../../../kit/accounts/PorticoAccountSignOutConfirm';
 import {ServerRemoveDownloads, ServerSignOutBody, ServerSignOutFooter, ServerSignOutText, ServersConsentChoices, ServersConsentCodeBox, ServersConsentReview,
   ServersFooter} from '../../../kit/accounts/ServersRouteParts';
 import {AccountEntryPage} from './AccountEntryPage';
@@ -16,8 +17,8 @@ import {useServersRoute, type ServersRouteProps} from '../../../pages/shared/acc
 
 const t = defaultI18n.t;
 
-/** This app's servers: the chooser (phone, tablet and TV, or inside a TV's Settings), Use a local server, Link a TV, Sign out of
- * Portico Account, and Sign out or Forget a server with its downloads choice. Every action and its guard is `useServersRoute`'s.
+/** This app's servers: the chooser (phone, tablet and TV, or inside a TV's Settings), Use a local server, Link a TV (phone and tablet: a TV shows
+ * a code, it never takes one), Sign out of Portico Account, and Sign out or Forget a server with its downloads choice. Every action and its guard is `useServersRoute`'s.
  * Also usable when no selected server can restore: retained servers remain reachable. */
 export function ServersRoutePage(props: ServersRouteProps) {
   const view = useServersRoute(props), {panel, busy} = view;
@@ -30,7 +31,9 @@ export function ServersRoutePage(props: ServersRouteProps) {
     onBack={view.addBack} onComplete={view.addComplete}/>;
   if (panel === 'connect-hosted' && view.connectingHosted) return <AccountEntryPage key={view.addGeneration} downloads={view.addDownloads} onSetupComplete={props.onSetupComplete}
     initialHostedServer={view.connectingHosted} onBack={view.addBack} onComplete={view.addComplete}/>;
-  if (panel === 'sign-out-account') return layout(t('accounts.signOut.portico'), undefined, undefined, view.signOutAccountAction);
+  const accountSignOut = <PorticoAccountSignOutConfirm open={panel === 'sign-out-account'} testID="accounts-servers" name={view.accountName} error={errorView}
+    signOut={view.signOutAccountAction} cancel={{id: 'back', disabled: busy, onPress: view.cancel}}/>;
+  if (view.tv && panel === 'sign-out-account') return accountSignOut;
   if (panel === 'consent-kind') return layout(t('settings.linkTV'), t(view.consentUnavailable ? 'linkTV.signInFirst' : 'linkTV.enterCode'), <ServersConsentChoices>
     {view.localConsentOffered && <Button variant="glass" disabled={busy} onPress={view.chooseLocalConsent}>{t('accounts.session.local')}</Button>}
     {/* Only while this app holds a Portico Account: without one the choice could only fail. */}
@@ -58,18 +61,15 @@ export function ServersRoutePage(props: ServersRouteProps) {
     footer={<ServersFooter>
       <Button variant="text" disabled={busy} onPress={view.linkTV}>{t('settings.linkTV')}</Button>
       {view.accountHeld && <Button variant="text" disabled={busy} onPress={view.signOutPortico}>{t('accounts.signOut.portico')}</Button>}
-    </ServersFooter>}/>{signOutSheet}</>;
+    </ServersFooter>}/>{signOutSheet}{accountSignOut}</>;
   const tvProps: React.ComponentProps<typeof TVServerChooserPage> = {snapshot: view.servers, busy, refreshing: view.refreshing, error: errorView, onBack: view.back, owner: view.owner,
     onSelect: view.select, onSignOut: view.signOut, onForget: view.forget, onRefresh: view.refresh, onAdd: view.tvAdd,
     certificates: (bind, refreshServers) => <TrustedCertificatesPage context={props.context} refreshRef={bind('certificates-refresh')}
       refreshDown={refreshServers}/>,
-    footer: bind => <ServersFooter>
-      <Button ref={bind('link-tv')} focusId="link-tv" variant="link" disabled={busy} onPress={view.tvLinkTV}>
-        {t('settings.linkTV')}
-      </Button>
-      {view.accountHeld && <Button focusId="sign-out-portico" variant="link" disabled={busy} onPress={view.tvSignOutPortico}>
+    footer: bind => view.accountHeld && <ServersFooter>
+      <Button ref={bind('sign-out-portico')} focusId="sign-out-portico" variant="link" disabled={busy} onPress={view.tvSignOutPortico}>
         {t('accounts.signOut.portico')}
-      </Button>}
+      </Button>
     </ServersFooter>};
   return <>{props.embedded ? <TVServerSettingsPanel {...tvProps}/> : <TVServerChooserPage {...tvProps}/>}{signOutSheet}</>;
 }

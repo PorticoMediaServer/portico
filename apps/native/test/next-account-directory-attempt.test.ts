@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import * as accountWork from '../src-next/platform/account-work';
 import * as tvApprovalCredentials from '../src-next/screens/accounts/tv-approval-credentials';
 import * as tvApprovalFinalization from '../src-next/screens/accounts/tv-approval-finalization';
@@ -62,10 +64,13 @@ test('a directory connect is fenced to its attempt: Choose another and a success
     '../../../../../../packages/client-core/src/route-identity': {routeOrigin: (value: string) => value},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: () => ({body: 'error', silent: false})},
     '../../../kit/states': {StateLayout: 'Layout'}, '../../../kit/controls': {Button: 'Button', Focusable: 'Focusable', TextField: 'Field'},
     '../../../kit/Icon': {Icon: 'Icon'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'}, '../../../kit/theme': {useTheme: () => theme},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
     '../../../platform/portico-sign-in': {NativePorticoSignIn: class {dispose() {}}},
     '../../../platform/server-connections': {browseNearby: async () => [], nativeNetworkFetch: async () => ({})},
     '../../../platform/tv-sign-in': {createNativePorticoTVSignIn: () => ({subscribe: () => () => {}, getSnapshot: () => ({phase: 'idle'}), start: async () => {}, cancel: async () => {}})},
@@ -93,20 +98,20 @@ test('a directory connect is fenced to its attempt: Choose another and a success
 
     await act(async () => {rows()[0].props.onPress(); await host.rerender();});
     assert.equal(tree.props.testID, 'accounts-server-opening');
-    await act(async () => {tree.props.primaryAction.onPress(); await host.rerender();});
+    await act(async () => {tree.props.detailsAction.onPress(); await host.rerender();});
     assert.equal(tree.type, 'Layout'); assert.equal(tree.props.title, defaultI18n.t('portico.landing.pickTitle'));
     await act(async () => {pending[0]!.resolve({kind: 'profiles', profiles: [{id: 'p'}]}); await Promise.resolve(); await host.rerender();});
     assert.equal(completed, 0); assert.equal(tree.type, 'Layout');
 
     await act(async () => {rows()[0].props.onPress(); await host.rerender();});
     assert.equal(tree.props.testID, 'accounts-server-opening');
-    await act(async () => {tree.props.primaryAction.onPress(); await host.rerender();});
+    await act(async () => {tree.props.detailsAction.onPress(); await host.rerender();});
     await act(async () => {pending[1]!.reject(Object.assign(new Error('connection'), {code: 'server_unavailable'})); await Promise.resolve(); await host.rerender();});
     assert.equal(tree.type, 'Layout'); assert.notEqual(tree.props.testID, 'accounts-server-waiting'); assert.equal(completed, 0);
 
     await act(async () => {rows()[0].props.onPress(); await host.rerender();});
     assert.equal(tree.props.testID, 'accounts-server-opening');
-    await act(async () => {tree.props.primaryAction.onPress(); await host.rerender();});
+    await act(async () => {tree.props.detailsAction.onPress(); await host.rerender();});
     await act(async () => {rows()[1].props.onPress(); await host.rerender();});
     assert.equal(tree.props.testID, 'accounts-server-opening');
     const successorTitle = tree.props.title;

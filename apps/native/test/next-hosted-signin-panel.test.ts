@@ -9,22 +9,24 @@ import * as accountWork from '../src-next/platform/account-work.ts';
 import {parseSecurityState} from '../../../packages/client-core/src/hosted-security.ts';
 import {readPorticoAccountSecurity} from '../../../packages/client-core/src/portico-services-native.ts';
 
-// The panel's own kit parts (the failure line, More sign-in options, Two-step's control) are drawn so their contents are in the tree.
-const drawn = (tree: any) => typeof tree?.type === 'function' && tree.type.name.startsWith('Hosted') ? tree.type(tree.props) : undefined;
+// The panel's own parts (the failure line, More sign-in options) are drawn so their contents are in the tree.
+const drawn = (tree: any) => typeof tree?.type === 'function' && /^(?:Hosted|RowFailure)/.test(tree.type.name) ? tree.type(tree.props) : undefined;
 const nodes = (tree: any): any[] => Array.isArray(tree) ? tree.flatMap(nodes) : drawn(tree) !== undefined ? [tree, ...nodes(drawn(tree))]
   : tree?.props ? [tree, ...nodes(tree.props.children), ...nodes(tree.props.control)] : [];
 
-async function fixture({hosted = true, matching = true, hasPassword = true, providerReady = true, kind = 'password'}: {
-  hosted?: boolean; matching?: boolean; hasPassword?: boolean; providerReady?: boolean; kind?: 'password' | 'twoStep';
+async function fixture({hosted = true, matching = true, hasPassword = true, providerReady = true, kind = 'password', signedIn = true}: {
+  hosted?: boolean; matching?: boolean; hasPassword?: boolean; providerReady?: boolean; kind?: 'password' | 'twoStep' | 'deletion'; signedIn?: boolean;
 } = {}) {
   const host = hooks(), effects: (() => void)[] = [];
-  let deps: any[] | undefined, cleanup: (() => void) | undefined;
+  const layouts: {deps?: any[]; cleanup?: (() => void) | undefined}[] = []; let layout = 0;
   const useLayoutEffect = (effect: () => (() => void) | undefined, next: any[]) => {
-    if (!deps || next.some((value, index) => value !== deps![index])) {deps = next; effects.push(() => {cleanup?.(); cleanup = effect();});}
+    const slot = layouts[layout++] ??= {};
+    if (!slot.deps || next.some((value, index) => value !== slot.deps![index])) {slot.deps = next; effects.push(() => {slot.cleanup?.(); slot.cleanup = effect();});}
   };
   Object.assign(host.react, {useLayoutEffect}); Object.assign(host.react.default, {useLayoutEffect});
+  const panelProps = {t: (key: string) => key, runtime: {}};
   const listeners = new Set<() => void>(), navigationListeners = new Set<() => void>(), authorityListeners = new Set<() => void>();
-  let session: any = {account: {id: matching ? 'portico-account' : 'someone-else'}, familyId: 'portico-family', accessToken: 'fixture-token'};
+  let session: any = !signedIn ? undefined : {account: {id: matching ? 'portico-account' : 'someone-else'}, familyId: 'portico-family', accessToken: 'fixture-token'};
   let navigation: any = {revision: 1, route: {kind: 'shell', destination: {kind: 'settings'}}};
   const localSession = {sessionFamilyId: 'server-family', viewer: {serverId: 'server', accountId: 'member', profileId: 'main'}};
   const context: any = {
@@ -56,7 +58,7 @@ async function fixture({hosted = true, matching = true, hasPassword = true, prov
   }
   const opened: string[] = [];
   let openFails = false;
-  const {NativeHostedSignInPanel} = await screenModule(new URL('../src-next/pages/shared/settings/HostedSignInPanel.tsx', import.meta.url), {
+  const {NativeHostedSignInPanel, NativeHostedAccountDeletion} = await screenModule(new URL('../src-next/pages/shared/settings/HostedSignInPanel.tsx', import.meta.url), {
     react: host.react, 'react-native': {NativeModules: {PorticoAccountAuth: bridge}, Text: 'Text', View: 'View', Linking: {openURL: async (url: string) => {if (openFails) throw new Error('no_browser'); opened.push(url);}}},
     '../../../../../../packages/client-core/src/hosted-security': hostedSecurity, '../../../../../../packages/client-core/src/presentation/errors': {presentError: (error: unknown, audience: string) => {presented.push([error, audience]); return {body: 'Security read failed'};}},
     '../../../../../../packages/client-core/src/portico-services-native': {readPorticoAccountSecurity},
@@ -76,14 +78,14 @@ async function fixture({hosted = true, matching = true, hasPassword = true, prov
     '../accounts/useAccountSecurity': {accountSecurityAvailability: shared.accountSecurityAvailability}, '../../../screens/settings-live/native-account-security': securityScope,
   });
   let tree: any;
-  const render = () => {tree = host.render(() => NativeHostedSignInPanel({kind, context, lifetime, t: (key: string) => key, runtime: {}})); for (const effect of effects.splice(0)) effect(); return tree;};
+  const render = () => {layout = 0; tree = host.render(() => kind === 'deletion' ? NativeHostedAccountDeletion({context, lifetime, ...panelProps}) : NativeHostedSignInPanel({kind, context, lifetime, ...panelProps})); for (const effect of effects.splice(0)) effect(); return tree;};
   const settle = async () => {await new Promise(resolve => setImmediate(resolve)); render();};
   render(); await settle();
   return {calls, controllers, presented, opened, credentials: () => credentialReads, tree: () => tree, find: (id: string) => nodes(tree).find(node => node.props.testID === id),
-    sheet: () => nodes(tree).find(node => node.type === 'AccountSecuritySheet'), settle,
+    sheet: () => nodes(tree).find(node => node.type === 'AccountSecuritySheet'), settle, render,
     session: (value: any) => {session = value; for (const listener of [...listeners]) listener(); render();},
     route: () => {navigation = {...navigation, revision: navigation.revision + 1}; for (const listener of [...navigationListeners]) listener(); render();},
-    reply: (value: typeof reply) => {reply = value;}, failOpening: () => {openFails = true;}, dispose: () => {cleanup?.(); lifetime.dispose();},
+    reply: (value: typeof reply) => {reply = value;}, failOpening: () => {openFails = true;}, dispose: () => {for (const slot of layouts) slot.cleanup?.(); lifetime.dispose();},
   };
 }
 
@@ -93,22 +95,22 @@ test('Hosted Settings reads the matching Portico account, opens the shared task,
     assert.equal(f.calls.length, 2); assert.deepEqual(f.calls.map(call => call.slice(0, 4)), ['/v1/account', '/v1/account/two-step'].map(path => ['https://accounts.example.invalid', 'fixture-token', path, 'GET']));
     assert.deepEqual(f.controllers[0].scope, {accountId: 'portico-account', familyId: 'portico-family'});
     assert.equal(f.find('settings-panel-password').props.label, 'settings.row.password');
-    f.find('account-security-password').props.onPress(); assert.deepEqual(f.controllers[0].opened, ['password']);
+    assert.equal(f.find('settings-panel-password').props.value, 'web.hostedSecurity.change'); assert.equal(f.find('settings-panel-password').props.navigates, true);
+    f.find('settings-panel-password').props.onPress(); assert.deepEqual(f.controllers[0].opened, ['password']);
     f.sheet().props.onFinished(); await f.settle(); assert.equal(f.calls.length, 4); assert.equal(f.controllers[0].disposed, true);
   } finally {f.dispose();}
 });
 
-test('Local accounts draw only the label and never consult the Portico credential owner', async () => {
+test('Local accounts draw nothing here and never consult the Portico credential owner', async () => {
   const f = await fixture({hosted: false});
   try {
     assert.equal(f.calls.length, 0); assert.equal(f.controllers.length, 0); assert.equal(f.sheet(), undefined);
-    const row = f.find('settings-panel-password'); assert.equal(row.props.label, 'settings.row.password');
-    assert.equal(row.props.control, undefined); assert.equal(row.props.onPress, undefined); assert.equal(row.props.description, undefined);
+    assert.equal(f.find('settings-panel-password'), undefined, 'the local account panel draws its own row; this one would do nothing');
     assert.equal(f.credentials(), 0);
   } finally {f.dispose();}
 });
 
-test('H09: without this account’s Portico session the app says who the server knows and opens the Portico Account, with zero Portico requests', async () => {
+test('without this account’s Portico session the app says who the server knows and opens the Portico Account, with zero Portico requests', async () => {
   for (const kind of ['password', 'twoStep'] as const) {
     const f = await fixture({matching: false, kind});
     try {
@@ -127,16 +129,15 @@ test('H09: without this account’s Portico session the app says who the server 
   }
 });
 
-test('Password-less Two-step says a password comes first and links to Add a password, which opens the hosted reset (#3392)', async () => {
+test('Password-less Two-step says a password comes first and links to Add a password, which opens the hosted reset', async () => {
   for (const providerReady of [false, true]) {
     const f = await fixture({hasPassword: false, providerReady, kind: 'twoStep'});
     try {
       assert.equal(f.find('settings-panel-twoStep').props.value, 'web.hostedSecurity.on');
       assert.equal(f.find('settings-panel-twoStep').props.description, 'account.security.passwordNeeded');
-      assert.equal(f.find('account-security-mfa-off'), undefined);
-      assert.equal(f.find('account-security-codes'), undefined);
-      const link = f.find('account-security-two-step-password');
-      assert.equal([link.props.children].flat().join(''), 'web.hostedSecurity.addPassword');
+      assert.equal(f.find('settings-panel-recovery-codes'), undefined);
+      const link = f.find('settings-panel-twoStep');
+      assert.equal(link.props.navigates, true);
       const sheet = () => JSON.parse(JSON.stringify(f.tree(), (key, value) => key === '_owner' ? undefined : value));
       assert.equal(JSON.stringify(sheet()).includes('"PasswordResetSheet"'), true);
       link.props.onPress(); await f.settle();
@@ -148,11 +149,15 @@ test('Password-less Two-step says a password comes first and links to Add a pass
 test('A Portico family change disposes the controller and never adopts a return to the original family', async () => {
   const f = await fixture();
   try {
-    const oldAction = f.find('account-security-password').props.onPress, oldFinish = f.sheet().props.onFinished;
+    const oldAction = f.find('settings-panel-password').props.onPress, oldFinish = f.sheet().props.onFinished;
     f.session({account: {id: 'portico-account'}, familyId: 'other-family', accessToken: 'other-token'});
     assert.equal(f.controllers[0].disposed, true); assert.equal(f.sheet(), undefined);
     f.session({account: {id: 'portico-account'}, familyId: 'portico-family', accessToken: 'fixture-token'});
     oldAction(); oldFinish(); await f.settle(); assert.equal(f.calls.length, 2); assert.deepEqual(f.controllers[0].opened, []);
+    // The row is not left dead: pressing it is the person's own new opening.
+    assert.equal(f.find('settings-panel-password').props.value, 'action.tryAgain');
+    f.find('settings-panel-password').props.onPress(); await f.settle(); await f.settle();
+    assert.equal(f.calls.length, 4); f.find('settings-panel-password').props.onPress(); assert.deepEqual(f.controllers.at(-1).opened, ['password']);
   } finally {f.dispose();}
 });
 
@@ -174,7 +179,7 @@ test('Security read failures use presentError and remain visible', async () => {
   } finally {twoStep.dispose();}
 });
 
-test('R-21: a Portico Account page that cannot open says so instead of doing nothing', async () => {
+test('a Portico Account page that cannot open says so instead of doing nothing', async () => {
   const f = await fixture({matching: false, kind: 'password'});
   try {
     f.failOpening(); f.find('settings-manage-portico-account').props.onPress(); await f.settle();
@@ -188,15 +193,65 @@ test('A Google-only Settings account shows a Password row with Add a password af
   const f = await fixture({hasPassword: false, kind: 'password'});
   try {
     assert.equal(f.find('settings-panel-password'), undefined, 'no Password row until it is asked for');
-    assert.equal(f.find('account-security-password'), undefined);
     const more = f.find('settings-more-sign-in');
     assert.ok(more); assert.equal(more.props.variant, 'text');
     more.props.onPress(); await f.settle();
     assert.equal(f.find('settings-more-sign-in'), undefined, 'the link goes away');
     const row = f.find('settings-panel-password');
     assert.equal(row.props.label, 'settings.row.password'); assert.equal(row.props.value, 'web.hostedSecurity.notSet');
-    assert.equal([f.find('account-security-password').props.children].flat().join(''), 'web.hostedSecurity.addPassword');
-    f.find('account-security-password').props.onPress(); await f.settle();
+    row.props.onPress(); await f.settle();
     assert.deepEqual(f.controllers.at(-1)!.opened, [], 'Add a password opens the hosted reset, not a security action');
   } finally {f.dispose();}
+});
+
+test('Password and Two-step answer a press in every state: Loading until read, then the change itself; never a silent row', async () => {
+  for (const kind of ['password', 'twoStep'] as const) {
+    // The saved sign-in arrives after Settings opened: until then the row belongs to the account site, and then it reads by itself.
+    const f = await fixture({kind, signedIn: false});
+    try {
+      assert.equal(f.calls.length, 0);
+      if (kind === 'password') assert.ok(f.find('settings-manage-portico-account').props.onPress);
+      let answer!: (value: unknown) => void; const read = new Promise(resolve => {answer = resolve;}); f.reply(() => read);
+      f.session({account: {id: 'portico-account'}, familyId: 'portico-family', accessToken: 'fixture-token'}); f.render();
+      const row = () => f.find(`settings-panel-${kind}`);
+      assert.equal(row().props.value, 'status.loading'); assert.equal(row().props.onPress, undefined, 'it says why a press does nothing yet');
+      const state = {accountId: 'portico-account', familyId: 'portico-family', contactAddress: '', hasPassword: true, mfaEnabled: false, recoveryCodesRemaining: 0, providers: []};
+      answer(state); await f.settle(); await f.settle();
+      assert.equal(row().props.navigates, true); row().props.onPress();
+      assert.deepEqual(f.controllers.at(-1).opened, [kind === 'password' ? 'password' : 'mfa-on']);
+    } finally {f.dispose();}
+  }
+});
+
+test('Delete account on a phone or tablet reads the account only when pressed, then opens the app\'s own deletion steps', async () => {
+  const f = await fixture({kind: 'deletion'});
+  try {
+    const row = () => f.find('settings-panel-delete-account');
+    assert.equal(f.calls.length, 0, 'opening Settings asks Portico Services nothing');
+    assert.equal(row().props.destructive, true); assert.equal(row().props.navigates, true);
+    row().props.onPress(); f.render(); f.render();
+    assert.equal(row().props.value, 'status.loading');
+    await f.settle(); await f.settle();
+    assert.equal(f.calls.length, 2); assert.deepEqual(f.controllers[0].opened, ['delete']); assert.ok(f.sheet());
+    // Closed and asked for again: the same reading opens it.
+    row().props.onPress(); f.render(); f.render();
+    assert.deepEqual(f.controllers[0].opened, ['delete', 'delete']); assert.equal(f.calls.length, 2);
+  } finally {f.dispose();}
+});
+
+test('Delete account that could not read the account says so with Try again; signed in elsewhere, it opens the account site', async () => {
+  const f = await fixture({kind: 'deletion'});
+  try {
+    f.reply(async () => {throw new Error('fixture failure');});
+    f.find('settings-panel-delete-account').props.onPress(); f.render(); f.render(); await f.settle(); await f.settle();
+    const retry = f.find('account-security-retry-deletion'); assert.ok(retry);
+    f.reply(async () => ({accountId: 'portico-account', familyId: 'portico-family', contactAddress: '', hasPassword: true, mfaEnabled: false, recoveryCodesRemaining: 0, providers: []}));
+    retry.props.onPress(); await f.settle(); await f.settle();
+    assert.deepEqual(f.controllers.at(-1).opened, ['delete'], 'the press that failed still opens the steps');
+  } finally {f.dispose();}
+  const other = await fixture({kind: 'deletion', matching: false});
+  try {
+    other.find('settings-panel-delete-account').props.onPress(); await other.settle();
+    assert.deepEqual(other.opened, ['https://accounts.example.invalid/account?tab=security']); assert.equal(other.calls.length, 0);
+  } finally {other.dispose();}
 });

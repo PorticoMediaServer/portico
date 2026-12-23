@@ -24,21 +24,15 @@ const SKIP_KEYS: readonly string[] = ['playback.introSkip', 'playback.creditsSki
 
 export function SettingsPreferences(props: SettingsPreferencesProps) {
   const {page, ports, controller, runtime, devicePreferences, region, column, reportedOutputs, awayLimitLabel, onStreaming, onQuality, verticalEdges} = props;
-  const {t, state, isTV, android, apple, navigation, device, rowIds, hostedRows, sections, hasAdvanced, advanced, setAdvanced,
+  const {t, state, isTV, android, apple, navigation, device, rowIds, hostedRows, plainSections, advancedSections, hasAdvanced, showCapabilities, advanced, setAdvanced,
     visible, enabled, change, showSafeMode, showDynamicRange, skipMatrix, managementURL, actionError, setActionError, actionBusy, confirmFlight,
     shown, openConfirm, closeConfirm, confirm, cancel,
     choices, setChoices, languages, setLanguages, firstLanguage} = useSettingsPreferences(props);
-  return <><SettingsControlRows id={region} entry={hostedRows ? rowIds[0] : undefined}
-    // A TV's Switch server page enters through its chooser's region (pages/tv/accounts/ServerChooserPage).
-    entryRegion={isTV && page.id === 'servers' ? 'accounts.chooser' : undefined} entryPolicy="entry"
-    order={hostedRows ? rowIds : undefined} orientation="vertical" edges={{left: column, ...verticalEdges}}
-    stops={{up: !verticalEdges?.up, down: !verticalEdges?.down, right: true}}>
-    {actionError !== undefined && <StateView {...runtime.error(actionError, () => setActionError(undefined), 'settings')}/>}
-    {sections.map(section => <React.Fragment key={section.id}><SectionCard label={section.title && t(section.title)}
+  const drawSection = (section: (typeof plainSections)[number]) => <React.Fragment key={section.id}><SectionCard label={section.title && t(section.title)}
       help={section.description && t(section.description)} plain={isTV && (section.id === 'note' || page.id === 'servers')}>
       {section.rows.filter(visible).map((row, index) => {
         const id = settingsRowId(row);
-        // Frame 12's Apple passthrough is the rows.7 capability line, not the rows.6
+        // Apple's passthrough is the rows.7 capability line, not the rows.6
         // receiver choice (same visible label, distinct key). The Apple engines have no
         // stored passthrough control, so the choice is suppressed and only the rows.7 row
         // is replaced by the read-only eligibility line.
@@ -49,7 +43,7 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
         // The preview paints the effective choices below it, so it redraws as each one changes.
         if (row.kind === 'custom' && row.id === 'subtitlePreview') return <SubtitlePreview key={id} testID="settings-subtitle-preview" paint={captionPaint(state.preferences.effective)}/>;
         if (row.kind === 'custom') return <React.Fragment key={id}>{ports.renderSettingsPanel(row.id, runtime)}</React.Fragment>;
-        // MOB-023: on tablet touch layouts Intro/Credits/Recap skipping is one choice matrix.
+        // On tablet touch layouts Intro/Credits/Recap skipping is one choice matrix.
         if (skipMatrix && row.kind === 'preference' && SKIP_KEYS.includes(row.key)) {
           if (row.key !== SKIP_KEYS[0]) return null;
           const skipRows = section.rows.filter(visible).filter((value): value is Extract<Row, {kind: 'preference'}> => value.kind === 'preference' && SKIP_KEYS.includes(value.key) && state.preferences.effective[value.key] !== undefined);
@@ -64,7 +58,7 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
           const target = nativeSettingsActionTarget(row.id);
           const act = () => {
             controller.lifetime.assert();
-            if (target === 'linkTV') ports.accountActions.linkTV();
+            if (target === 'linkTV') ports.accountActions.linkTV?.();
             else if (target === 'customizeHome') ports.context.navigation.open({kind: 'home-customize'}, ports.context.authority());
             else if (target === 'quality') onQuality();
             else openConfirm(row.id === 'signOut' ? 'signOut' : 'resetRecommendations');
@@ -116,7 +110,7 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
               : control.type === 'languages' ? <LanguageList testID={id} label={t(row.label)} value={(Array.isArray(value) ? value : []).map(id => ({id, label: languageName(id, key => defaultI18n.has(key) ? t(key as Parameters<typeof t>[0]) : undefined)}))} available={COMMON_LANGUAGES.map(id => ({id, label: languageName(id, key => defaultI18n.has(key) ? t(key as Parameters<typeof t>[0]) : undefined)}))} limit={MAX_LANGUAGES} onChange={next => change(row, next.map(value => value.id))}/>
                 : <Select testID={id} accessibilityLabel={t(row.label)} value={String(value)} options={localeChoices(defaultI18n, String(value)).map(choice => ({value: choice.id, label: choice.label}))} onValueChange={next => change(row, next)} disabled={state.busy}/>}/>;
       })}
-      {/* PX-05 sits under the Notification dot; the shared structure stays web's (Portico Account only). */}
+      {/* The server-offline notice sits under the Notification dot; the shared structure stays web's (Portico Account only). */}
       {!isTV && page.id === 'profile' && section.id === 'notifications' && <NativeServerOfflineNoticeRow context={ports.context} runtime={runtime} lifetime={controller.lifetime}/>}
       {showSafeMode && section.id === 'tvOutputs' && <NativeSafeModeRow source={devicePreferences} runtime={runtime} current={controller.lifetime.current}/>}
       {section.id === 'limits' && awayLimitLabel ? <>
@@ -136,18 +130,25 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
         <NativeLossNoticesRow first={!android && !showDynamicRange} context={ports.context} runtime={runtime}/>
       </SectionCard>
     )}
-    {isTV && android && page.id === 'device' && advanced && section.id === 'about' && (
-      <>
+    {managementURL && section.id === 'who' && <SettingsManagementCard url={managementURL} text={runtime.text}/>}</React.Fragment>;
+  return <><SettingsControlRows id={region} entry={hostedRows ? rowIds[0] : undefined}
+    // A TV's Switch server page enters through its chooser's region (pages/tv/accounts/ServerChooserPage).
+    entryRegion={isTV && page.id === 'servers' ? 'accounts.chooser' : undefined} entryPolicy="entry"
+    order={hostedRows ? rowIds : undefined} orientation="vertical" edges={{left: column, ...verticalEdges}}
+    stops={{up: !verticalEdges?.up, down: !verticalEdges?.down, right: true}}>
+    {actionError !== undefined && <StateView {...runtime.error(actionError, () => setActionError(undefined), 'settings')}/>}
+    {plainSections.map(drawSection)}
+    {hasAdvanced && <NativeAdvancedSection testID="settings-advanced" summary="" open={advanced} onOpenChange={setAdvanced}>
+      {showCapabilities && <>
         <DeviceCapabilityRows/>
         <SectionCard label={t('next.settingsSpec.account.device.advanced.groups.1.title')}>
           {passthroughFormats.map((format, index) => (
             <NativePassthroughRow key={format} first={index === 0} format={format} context={ports.context} runtime={runtime}/>
           ))}
         </SectionCard>
-      </>
-    )}
-    {managementURL && section.id === 'who' && <SettingsManagementCard url={managementURL} text={runtime.text}/>}</React.Fragment>)}
-    {hasAdvanced && <NativeAdvancedSection testID="settings-advanced" summary="" open={advanced} onOpenChange={setAdvanced}>{null}</NativeAdvancedSection>}
+      </>}
+      {advancedSections.map(drawSection)}
+    </NativeAdvancedSection>}
   </SettingsControlRows>
     <Dialog testID="settings-action-confirm" open={shown !== undefined} onOpenChange={open => {if (!open && !confirmFlight.current && shown) closeConfirm(shown);}} initialFocusRef={cancel}
       title={shown?.kind === 'signOut' ? t('settings.signOutConfirm.title', {server: ports.serverName(), device: t(device)}) : t('settings.resetRecommendations.confirmTitle')}

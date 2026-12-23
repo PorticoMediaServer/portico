@@ -15,7 +15,7 @@ const nodes = (node: any): any[] => Array.isArray(node)
     ? [node, ...nodes(node.props.children), ...nodes(node.props.beforeActions), ...nodes(node.props.footer)]
     : [];
 
-test('BUG-017: dropped native queue_transport errors classify as unreachable/waiting and TV Choose a server preserves focus with an error banner', async () => {
+test('dropped native queue_transport errors classify as unreachable/waiting and TV Choose a server preserves focus with an error banner', async () => {
   const now = Date.parse('2026-10-24T20:00:00Z');
   const stale = {
     id: 'srv-offline', name: 'Garage Server', baseUrl: 'https://garage.test', publicKey: 'pk', policyRevision: 1,
@@ -35,7 +35,7 @@ test('BUG-017: dropped native queue_transport errors classify as unreachable/wai
     {
       react,
       '../../../../../../../packages/i18n/src': {defaultI18n},
-      '../../../../kit/states': {StateLayout: 'StateLayout'},
+      '../../../../kit/states': {StateLayout: 'StateLayout'}, '../../../../kit/controls': {Button: 'Button'},
       '../../../../kit/accounts/AccountEntryParts': {AccountEntryServerList: 'ServerList', AccountEntryServerRow: 'ServerRow'},
       '../../../../kit/accounts/DirectoryAccessRefused': {DirectoryAccessRefused: 'Refused'},
       '../../../../platform/accounts': {nativeAccounts: {}},
@@ -99,7 +99,7 @@ test('BUG-017: dropped native queue_transport errors classify as unreachable/wai
   void theme;
 });
 
-test('BUG-044 & BUG-043: TV Switch server captures Menu/Back to return to Portico and Sign out sheet hides downloads and draws TV focusable buttons', async () => {
+test('TV Switch server captures Menu/Back to return to Portico and Sign out sheet hides downloads and draws TV focusable buttons', async () => {
   const menuCaptures: boolean[] = [];
   const backHandlers = new Set<() => boolean>();
   const completed: number[] = [];
@@ -111,7 +111,7 @@ test('BUG-044 & BUG-043: TV Switch server captures Menu/Back to return to Portic
     'react-native': {Platform: {isTV: true, OS: 'ios', constants: {}}, Dimensions: {get: () => ({width: 1920, height: 1080})}, Text: 'Text', View: 'View'},
     '../../../../../../packages/i18n/src': {defaultI18n},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: (error: Error) => ({body: error.message})},
-    '../../../platform/accounts': {nativeAccounts: {
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {
       snapshot: async () => ({selectedServerId: 'srv_a', servers: [{id: 'srv_a', name: 'Living Room', signIn: 'local', signedIn: true, familyId: 'family', fingerprint: 'fp'}]}),
       accountCredentials: () => ({subscribe: () => () => {}, getSnapshot: () => ({}), synchronize: async () => {}}),
       switchServer: async () => {throw new Error('should not call switchServer when returning to already connected server');},
@@ -142,29 +142,29 @@ test('BUG-044 & BUG-043: TV Switch server captures Menu/Back to return to Portic
   const settle = async () => {for (let i = 0; i < 4; i++) {await host.rerender(); await host.flush();}};
   try {
     await host.mount(); await settle();
-    assert.equal(menuCaptures.at(-1), true, 'BUG-044: tvOS Menu key is captured when a connected server can return to Portico');
+    assert.equal(menuCaptures.at(-1), true, 'tvOS Menu key is captured when a connected server can return to Portico');
 
     // Pressing Menu/Back returns cleanly to Portico instead of exiting to Apple TV Home.
     const backHandled = [...backHandlers].some(fn => fn());
-    assert.equal(backHandled, true, 'BUG-044: Back is handled instead of falling through to OS exit');
-    assert.equal(completed.length, 1, 'BUG-044: Back invokes return to Portico');
+    assert.equal(backHandled, true, 'Back is handled instead of falling through to OS exit');
+    assert.equal(completed.length, 1, 'Back invokes return to Portico');
 
     // Selecting the connected server row also returns cleanly without a dead-end trap.
     const chooser = nodes(tree).find(node => node.type === 'TVChooser')!;
     chooser.props.onSelect({id: 'srv_a', name: 'Living Room', signIn: 'local', signedIn: true});
-    assert.equal(completed.length, 2, 'BUG-044: selecting the connected server returns cleanly');
+    assert.equal(completed.length, 2, 'selecting the connected server returns cleanly');
 
     // Opening Sign out sheet on TV hides downloads copy/toggle and renders TV focusable buttons.
     chooser.props.onSignOut({id: 'srv_a', familyId: 'family', fingerprint: 'fp', name: 'Living Room', signedIn: true});
     await settle();
     const sheet = nodes(tree).find(node => node.type === 'BottomSheet')!;
     assert.equal(sheet.props.open, true);
-    assert.ok(sheet.props.initialFocusRef, 'BUG-043: TV Sign out sheet provides initialFocusRef');
+    assert.ok(sheet.props.initialFocusRef, 'TV Sign out sheet provides initialFocusRef');
     const sheetNodes = nodes(sheet);
     const removeDownloads = sheetNodes.find(node => node.props?.focusId === 'sign-out-remove-downloads' || node.props?.onToggle);
-    assert.equal(removeDownloads, undefined, 'BUG-043: TV Sign out sheet hides Remove my downloads toggle');
+    assert.equal(removeDownloads, undefined, 'TV Sign out sheet hides Remove my downloads toggle');
     const signOutText = sheetNodes.find(node => node.props?.body !== undefined);
-    assert.equal(signOutText.props.body, defaultI18n.t('settings.signOutConfirm.bodyTV'), 'BUG-043: TV Sign out sheet uses TV copy');
+    assert.equal(signOutText.props.body, defaultI18n.t('settings.signOutConfirm.bodyTV'), 'TV Sign out sheet uses TV copy');
 
     // Verify ServerSignOutFooter renders TV Buttons (not focusTreatment="none").
     const {ServerSignOutFooter} = await screenModule(new URL('../src-next/kit/accounts/ServersRouteParts.tsx', import.meta.url), {
@@ -177,7 +177,7 @@ test('BUG-044 & BUG-043: TV Switch server captures Menu/Back to return to Portic
     });
     const footerTree = ServerSignOutFooter({label: 'Sign out', busy: false, onConfirm() {}, cancelLabel: 'Cancel', onCancel() {}});
     const footerButtons = nodes(footerTree).filter(node => node.type === 'Button');
-    assert.equal(footerButtons.length, 2, 'BUG-043: both Sign out and Cancel render as kit Buttons with TV focus rings');
+    assert.equal(footerButtons.length, 2, 'both Sign out and Cancel render as kit Buttons with TV focus rings');
     assert.equal(footerButtons[0].props.variant, 'danger');
     assert.equal(footerButtons[0].props.focusTreatment, undefined);
     assert.equal(footerButtons[1].props.variant, 'glass');
@@ -187,7 +187,7 @@ test('BUG-044 & BUG-043: TV Switch server captures Menu/Back to return to Portic
   }
 });
 
-test('BUG-010: TVCredentialForm steers Down from Password to Continue via nextFocusDown and TVFocusGuideView, and Username Next advances to Password on tvOS', async () => {
+test('TVCredentialForm steers Down from Password to Continue via nextFocusDown and TVFocusGuideView, and Username Next advances to Password on tvOS', async () => {
   const focused: any[] = [];
   let currentFocus: any;
   const handles = new WeakMap<object, number>();
@@ -262,7 +262,7 @@ test('BUG-010: TVCredentialForm steers Down from Password to Continue via nextFo
   }
 });
 
-test('BUG-062: useTVQueuePolicy keeps Shuffle/Repeat mounted across transitions, QueueRow stacks Now playing without squeezing title, and TVQueueRows blocks play on current row', async () => {
+test('useTVQueuePolicy keeps Shuffle/Repeat mounted across transitions, QueueRow stacks Now playing without squeezing title, and TVQueueRows blocks play on current row', async () => {
   // 1. useTVQueuePolicy stability across transient !canApply track handovers.
   const h = hooks();
   const {useTVQueuePolicy} = await screenModule(new URL('../src-next/pages/shared/player/useTVQueuePolicy.ts', import.meta.url), {

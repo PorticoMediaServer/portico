@@ -5,17 +5,18 @@ import {SignInFrame} from '../../../kit/frames';
 import {AccountDivider, AccountFields, AccountLinks, AccountTerms} from '../../../kit/accounts/AccountParts';
 import {ProviderButton} from '../../../kit/accounts/ProviderButton';
 
-/** -out phone or tablet shows. Apple and Google are always drawn; the
+/** The first page a signed-out phone or tablet shows. Apple and Google are always drawn; the
  * screen that owns it says plainly when one is not available yet. */
 export function SignInPage({busy, busyProvider, error, passwordEnabled, registration, recovery, username, password,
-  onUsernameChange, onPasswordChange, onContinue, onProvider, onForgot, onCreate, onLocal, onRetry, onOpenLink}: {
+  onUsernameChange, onPasswordChange, onContinue, onProvider, onForgot, onCreate, onLocal, onRetry, onOpenLink, onBack}: {
   busy: boolean; busyProvider?: 'apple' | 'google'; error?: React.ReactNode; passwordEnabled: boolean;
   registration: boolean; recovery: boolean; username: string; password: string;
   onUsernameChange: (value: string) => void; onPasswordChange: (value: string) => void;
   onContinue: () => void; onProvider: (id: 'apple' | 'google') => void; onForgot: () => void; onCreate: () => void; onLocal: () => void; onRetry?: () => void; onOpenLink: (url: string) => void;
+  /** Only when it opened over the servers of an account that is still signed in. */ onBack?: () => void;
 }) {
   const t = defaultI18n.t, ready = !busy && !!username && !!password;
-  return <SignInFrame testID="accounts-welcome" title={t('web.signin.welcomeHome')} lede={t('auth.accountLead')} terms={<AccountTerms open={onOpenLink}/>}>
+  return <SignInFrame testID="accounts-welcome" back={onBack && {label: t('action.back'), onPress: onBack, disabled: busy, testID: 'accounts-welcome-back'}} title={t('web.signin.welcomeHome')} lede={t('auth.accountLead')} terms={<AccountTerms open={onOpenLink}/>}>
     {error}
     {onRetry && <Button testID="accounts-auth-retry" variant="glass" align="stretch" disabled={busy} onPress={onRetry}>{t('action.tryAgain')}</Button>}
     <AccountFields>

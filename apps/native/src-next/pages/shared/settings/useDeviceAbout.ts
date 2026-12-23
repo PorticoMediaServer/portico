@@ -9,7 +9,16 @@ import type {NativeShellRuntime} from '../../../shell/runtime';
 type Props = NativeSettingsPanelDeps & {runtime: NativeShellRuntime};
 export const deviceHelpAddress = 'getportico.tv/help';
 
+/** Opens one of Portico's public pages in the browser; a device that can't says so through the shell. */
+export function usePublicLink({lifetime, runtime}: Pick<Props, 'lifetime' | 'runtime'>) {
+  return (url: string) => {
+    lifetime.assert();
+    void Linking.openURL(url).catch(error => {if (lifetime.current()) runtime.reportError(error);});
+  };
+}
+
 export function useDeviceAbout({context, lifetime, runtime, openRoute}: Props) {
+  const openLink = usePublicLink({lifetime, runtime});
   const [serverVersion, setServerVersion] = useState<string>(), [serverApi, setServerApi] = useState<string>(), [versionError, setVersionError] = useState<unknown>(), [retry, setRetry] = useState(0);
   useEffect(() => {
     const caller = new AbortController();
@@ -24,10 +33,7 @@ export function useDeviceAbout({context, lifetime, runtime, openRoute}: Props) {
     }).catch(error => {if (!caller.signal.aborted && lifetime.current()) setVersionError(error);});
     return () => caller.abort();
   }, [context, lifetime, retry]);
-  const help = () => {
-    lifetime.assert();
-    void Linking.openURL(`https://${deviceHelpAddress}`).catch(error => {if (lifetime.current()) runtime.reportError(error);});
-  };
+  const help = () => openLink(`https://${deviceHelpAddress}`);
   const openLicences = () => {lifetime.assert(); openRoute({kind: 'licenses'});};
   return {serverVersion, serverApi, versionError, retry: () => setRetry(value => value + 1), help, openLicences};
 }

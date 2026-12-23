@@ -1,6 +1,8 @@
 // @fabric-react
 // The phone's move of a member's account to a Portico Account, on #3158's controller: the
 // way in on the server's page, the confirm built from trusted names, and the TV's hand-off.
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import * as accountWork from '../src-next/platform/account-work';
 import {presentError} from '../../../packages/client-core/src/presentation/errors';
 import {routeOrigin} from '../../../packages/client-core/src/route-identity';
@@ -85,13 +87,16 @@ async function fixture(initialStage: 'welcome' | 'address' = 'welcome', options:
     '../../../../../../packages/client-core/src/sign-in': {moveOfferDays}, '../../../../../../packages/client-core/src/route-identity': {routeOrigin},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError}, '../../../kit/theme': {useTheme: () => createTheme({isTV: options.tv === true, width: options.tv ? 1920 : 390})},
     '../../../../../../packages/client-core/src/password-strength': passwordPolicy,
     '../../../kit/accounts/PhoneOwnerReset': {PhoneOwnerReset: 'PhoneOwnerReset'},
     '../../touch/accounts/SetupPage': {SetupPage: 'NativeSetup'},
     '../../../screens/accounts/directory-chooser': directoryChooser,
     '../../../kit/states': {StateLayout: 'Layout'}, '../../../kit/controls': {Button: 'Button', TextField: 'Field'}, '../../../kit/Icon': {Icon: 'Icon'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => credentials, signOutPorticoAccount: async (scope: {accountId: string}) => {signedOut.push(scope.accountId);}}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn}, '../../../platform/portico-sign-in': {NativePorticoSignIn: Portico},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => credentials, signOutPorticoAccount: async (scope: {accountId: string}) => {signedOut.push(scope.accountId);}}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn}, '../../../platform/portico-sign-in': {NativePorticoSignIn: Portico},
     '../../../platform/server-connections': {browseNearby: async () => {events.push('discovery'); return [];}}, '../../../platform/tv-sign-in': {}, '../../../platform/account-authority': {},
     '../../../tv/auth/code-retry': {useCodeRetry: () => {}}, '../../../tv/auth': {TVMoveHandoff: 'TVMoveHandoff'}, '../../../kit/accounts/PhonePINEntry': {PhonePINEntry: 'PhonePIN'}, '../../touch/accounts/ProfilePINPage': {ProfilePINPage: 'PhoneProfilePIN'}, '../../touch/accounts/ProfilesPage': {ProfilesPage: 'PhoneWhosWatching'}, '../../../shell/after-entry': {afterEntry: {request() {}, clear() {}, take() {}}}, '../../../kit/accounts/RememberProfileRow': {RememberProfileRow: 'Remember'}, '../../../kit/accounts/PhoneAccountMoveNotice': {PhoneAccountMoveNotice: 'MoveNotice'}, '../../touch/accounts/MovePasswordPage': {MovePasswordPage: 'MovePassword'}, '../../touch/accounts/MoveCodePage': {MoveCodePage: 'MoveCode'}, '../../touch/accounts/ProfileRecoveryPage': {ProfileRecoveryPage: 'Recovery'}, '../../../tv/auth/TVIdentityCodeForm': {TVIdentityCodeForm: 'IdentityCode'}, '../../../kit/accounts/DirectoryAccessRefused': {DirectoryAccessRefused: 'Refused'}, '../../../platform/hosted-sign-in-unavailable': {HostedSignInUnavailable: class extends Error {}}, '../../../screens/accounts/directory-refusal': {directoryAccessRefused: () => false, directoryClockSkew: () => false, directoryIdentityUnconfirmed: () => false}, '../../touch/accounts/AccountWorkspacePage': {AccountWorkspacePage: 'PhoneAccountWorkspace'}, '../../../platform/account-workspace': {NativeAccountWorkspace: class {constructor() {throw new Error('unexpected_account_workspace');}}}, '../../touch/accounts/NoServersPage': {NoServersPage: 'PhoneNoServers'}, '../../tv/accounts/NoServersPage': {NoServersPage: 'TVNoServers'}, '../../../kit/accounts/EndedMoveCodeAction': {EndedMoveCodeAction: 'EndedMoveCodeAction'}, '../../touch/accounts/OfflineServersPage': {OfflineServersPage: 'OfflineServers'}, '../../tv/accounts/OfflineServersPage': {OfflineServersPage: 'TVOfflineServers'}, '../../../kit/accounts/PhoneFindServer': {PhoneFindServer: 'PhoneFindServer'}, '../../touch/accounts/ServerSignInPage': {ServerSignInPage: 'PhoneServerSignIn'}, 'react-native-qrcode-svg': {default: 'QR'},
   });
@@ -117,7 +122,7 @@ async function atServer(f: Awaited<ReturnType<typeof fixture>>) {
 }
 const label = (node: any) => [node.props.children].flat().join('');
 
-test('the phone says the server switched, then offers the old sign-in with its days and the owner\'s code (P2-66)', async () => {
+test('the phone says the server switched, then offers the old sign-in with its days and the owner\'s code', async () => {
   const f = await fixture('address');
   try {
     await atServer(f);
@@ -152,7 +157,7 @@ test('signed in, Continue names both accounts and stops on the confirm: only Mov
     assert.equal(f.moveCalls[2], 'changePorticoAccount', 'the server proof stays; the account is let go');
     assert.equal(f.stages.at(-1), 'account-sign-out', 'and the held Portico Account is signed out to change it');
     await act(() => move.set({phase: 'portico', username: 'old-local-name'}));
-    await act(() => f.tree().props.primaryAction.onPress());
+    await act(() => nodes(f.tree()).find(node => node.type === 'AccountSignOutConfirm').props.signOut.onPress());
     assert.deepEqual(f.signedOut, ['acct_member'], 'the held account is signed out');
     assert.equal(f.stages.at(-1), 'member-move', 'and the move, with its proof, asks for the next account');
     assert.equal(f.tree().props.state.kind, 'to-portico');

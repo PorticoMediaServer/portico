@@ -7,9 +7,9 @@ import {nativeAccounts} from '../../../platform/accounts';
 import {copyText} from '../../../platform/clipboard';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeSettingsPanelDeps} from '../../../screens/settings-live/settings-panel-deps';
-import {createNativeAccountSecurityScope, nativeAccountSecurityAllowed, type NativeAccountSecurityKind, type NativeAccountSecurityScope} from '../../../screens/settings-live/native-account-security';
+import {createNativeAccountSecurityScope, nativeAccountSecurityAllowed, type NativeAccountSecurityScope} from '../../../screens/settings-live/native-account-security';
 
-export type LocalAccountSecurityProps = NativeSettingsPanelDeps & {kind: NativeAccountSecurityKind; runtime: NativeShellRuntime};
+export type LocalAccountSecurityProps = NativeSettingsPanelDeps & {kind: 'password' | 'twoStep' | 'devices'; runtime: NativeShellRuntime};
 
 type Opening = Readonly<{scope: NativeAccountSecurityScope; client: IdentityClient}>;
 type Mode = 'main' | 'disable' | 'confirm-disable' | 'replace' | 'confirm-remove' | 'confirm-all';
