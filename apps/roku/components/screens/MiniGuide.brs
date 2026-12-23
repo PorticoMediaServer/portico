@@ -21,8 +21,9 @@ end sub
 
 sub onOpen()
     m.focus = 0
-    for i = 0 to m.top.lineup.count() - 1
-        if m.top.lineup[i].channel.id = m.top.current then m.focus = i
+    lineup = m.top.lineup          ' read once: every read of the field copies the whole lineup
+    for i = 0 to lineup.count() - 1
+        if lineup[i].channel.id = m.top.current then m.focus = i
     end for
     draw()
 end sub

@@ -79,7 +79,7 @@ sub init()
     m.audio.observeField("position", "onPosition")
     m.audio.observeField("contentIndex", "onIndex")
     m.top.findNode("report").observeField("fire", "sendProgress")
-    m.top.findNode("again").observeField("fire", "startSession")
+    m.top.findNode("again").observeField("fire", "onAgain")
     m.clock = createObject("roTimespan")
     m.session = invalid
     m.fetchingEndedId = invalid
@@ -89,6 +89,10 @@ sub init()
     m.lastPos = 0.0
     m.restarts = 0
     m.consecutiveErrors = 0
+    m.netRetries = 0         ' tries at the song after its connection failed, until it plays on past there
+    m.retriedAt = 0.0        ' where it was when it failed
+    m.failedAdvance = invalid ' the move along the queue the server did not take, for Try again
+    m.queueWanted = false    ' the queue has been asked for
     m.queueKey = invalid
     m.focus = 2          ' 0 shuffle, 1 previous, 2 play/pause, 3 next, 4 repeat; -1 is Up next; -2 the actions
     m.row = 0            ' the Up next row in focus, remembered
@@ -487,6 +491,10 @@ sub onPlay()
     m.lastPos = 0.0
     m.restarts = 0
     m.consecutiveErrors = 0
+    m.netRetries = 0
+    m.failedAdvance = invalid
+    m.resumeAtMs = invalid
+    m.top.findNode("again").control = "stop"
     m.startKey = invalid
     m.queueKey = invalid
     m.focus = 2
@@ -502,6 +510,7 @@ sub createQueue()
     if m.ask = invalid then return
     body = m.ask.queue
     if body = invalid or body.source = invalid then body = queueBody(m.ask.item)
+    m.queueWanted = true
     if m.queueKey = invalid then m.queueKey = createObject("roDeviceInfo").getRandomUUID()
     api("POST", "/v1/queues", body, "onQueue", {playSeq: curSeq("play")}, false, m.queueKey)
 end sub
@@ -514,6 +523,7 @@ end function
 sub onQueue(event as object)
     ctx = eventCtx(event)
     if ctx <> invalid and ctx.playSeq <> invalid and ctx.playSeq <> curSeq("play") then return
+    m.queueWanted = false
     result = event.getData()
     if not result.ok
         msg = "This audio could not be played on this TV."
@@ -527,11 +537,23 @@ sub onQueue(event as object)
     entry = queueEntry(result.data.window, m.queue.current.entryId)
     if entry <> invalid and entry.parentTitle <> invalid then from.text = "Playing from " + entry.parentTitle
     m.top.findNode("fromIcon").visible = (from.text <> "")
+    if m.parked = true
+        publish()          ' set aside before it could start: the card shows it paused
+        return
+    end if
     startSession()
 end sub
 
+' The wait is over: the stream was being made ready, or its connection had failed.
+sub onAgain()
+    if m.session <> invalid then stopSession()
+    startSession()
+end sub
+
+' Music set aside for a video never starts by itself, whatever answer or timer comes in: only Play,
+' Next or Previous on it does (unpark).
 sub startSession()
-    if m.queue = invalid or m.queue.current = invalid then return
+    if m.parked = true or m.queue = invalid or m.queue.current = invalid then return
     if m.startKey = invalid then m.startKey = createObject("roDeviceInfo").getRandomUUID()
     body = {queue: {queueId: m.queue.id, entryId: m.queue.current.entryId}}
     ' Initial one-shot start overrides (start over / chapter); resumeAtMs (unpark/404 retry) wins.
@@ -566,6 +588,10 @@ sub onSession(event as object)
         return
     end if
     if not result.ok
+        ' still no connection while the song is being tried again: the next try, in its turn
+        if m.netRetries > 0 and isPassing(result.status)
+            if retryInPlace("network", true) then return
+        end if
         ' Keep m.startKey so manual Try again reuses the same Idempotency-Key.
         msg = "This track could not be played on this TV."
         if m.ask <> invalid and m.ask.item.kind = "audiobook" then msg = "This audiobook could not be played on this TV."
@@ -641,6 +667,7 @@ end function
 ' Half a minute before the end the next song is got ready and added to the list.
 sub onPosition()
     if m.audio.position > 0 then m.lastPos = m.audio.position
+    if m.netRetries > 0 and m.audio.position > m.retriedAt + 10 then m.netRetries = 0
     paintTime()
     publish()
     followLyrics()
@@ -674,6 +701,8 @@ sub onIndex()
     if m.queue = invalid or m.audio.contentIndex <= m.index or m.prepared = invalid or m.prepared.token = invalid then return
     m.index = m.audio.contentIndex
     m.awaitStart = true
+    m.lastPos = 0.0
+    m.netRetries = 0
     token = m.prepared.token
     m.prepared = invalid
     seq = nextSeq("commit")
@@ -734,8 +763,16 @@ sub onState()
         ' the end of the list: the queue moves on, or it is over
         advance("completion")
     else if state = "error"
+        ' a connection that failed is tried again where the song was: it is a good song
+        kind = audioErrorKind()
+        if kind <> "content" and retryInPlace(kind, false)
+            paint()
+            return
+        end if
         m.consecutiveErrors = m.consecutiveErrors + 1
-        if isSong() and m.queue <> invalid and m.queue.nextEntryId <> invalid and m.consecutiveErrors <= 2
+        if kind = "network"
+            showError("The connection to the server was lost. Try again in a moment.")
+        else if isSong() and m.queue <> invalid and m.queue.nextEntryId <> invalid and m.consecutiveErrors <= 2
             advance("next")
         else
             msg = "This track could not be played on this TV."
@@ -746,6 +783,51 @@ sub onState()
     paint()
 end sub
 
+' Whether the audio stopped for its connection ("network"), for what is in the file ("content"), or
+' for a reason Roku does not give ("unknown"). Its codes: 0 to -2 the network, HTTP and a timeout,
+' -3 unknown, -4 to -6 nothing playable, a format it cannot play, and DRM.
+function audioErrorKind() as string
+    info = m.audio.errorInfo
+    if type(info) = "roAssociativeArray" and info.category <> invalid
+        if info.category = "http" or info.category = "network" then return "network"
+        if info.category = "mediaerror" or info.category = "drm" then return "content"
+    end if
+    code = m.audio.errorCode
+    if code = invalid or code = -3 then return "unknown"
+    if code >= -2 then return "network"
+    return "content"
+end function
+
+' An answer that can be different in a moment: none at all, a busy server, or one that is failing.
+function isPassing(status as dynamic) as boolean
+    if status = invalid then return false
+    return status = 0 or status = 408 or status = 429 or status >= 500
+end function
+
+' The song from where it was, in a fresh session, after a wait that grows: 1, 2, then 4 seconds. An
+' error with no reason given gets one try. `sameStart`: the last start was never answered, so it is
+' asked again under the same key and cannot make two sessions. False once the tries are used up.
+function retryInPlace(kind as string, sameStart as boolean) as boolean
+    if m.parked = true or m.queue = invalid or m.queue.current = invalid then return false
+    most = 3
+    if kind = "unknown" then most = 1
+    if m.netRetries >= most then return false
+    at = here()
+    m.netRetries = m.netRetries + 1
+    if at > m.retriedAt or not sameStart then m.retriedAt = at
+    nextSeq("commit")
+    stopSession()
+    m.prepared = invalid
+    if not sameStart then m.startKey = invalid
+    m.lastPos = at
+    if at > 0 then m.resumeAtMs = int(at * 1000)
+    m.audio.control = "stop"
+    again = m.top.findNode("again")
+    again.duration = 2 ^ (m.netRetries - 1)
+    again.control = "start"
+    return true
+end function
+
 ' Next, Previous, a row of Up next, or the end of the songs Roku had: the queue moves and the song
 ' it lands on starts.
 sub advance(reason as string, entryId = "" as string)
@@ -755,9 +837,18 @@ sub advance(reason as string, entryId = "" as string)
     if reason = "completion" and m.session <> invalid then body.sessionId = m.session.id
     nextSeq("commit")
     stopSession()
+    m.top.findNode("again").control = "stop"
     m.prepared = invalid
+    m.resumeAtMs = invalid
+    m.startKey = invalid
+    m.lastPos = 0.0
+    askAdvance(body)
+end sub
+
+sub askAdvance(body as object)
+    m.failedAdvance = invalid
     seq = nextSeq("advance")
-    api("POST", "/v1/queues/" + m.queue.id + "/advance", body, "onAdvanced", {seq: seq, queueId: m.queue.id})
+    api("POST", "/v1/queues/" + m.queue.id + "/advance", body, "onAdvanced", {seq: seq, queueId: m.queue.id, body: body})
 end sub
 
 sub onAdvanced(event as object)
@@ -767,11 +858,26 @@ sub onAdvanced(event as object)
         if ctx.seq <> invalid and ctx.seq <> curSeq("advance") then return
         if ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then return
     end if
-    if not result.ok or result.data.current = invalid
+    if not result.ok
+        ' the queue is where it was: Try again asks for the same move
+        if ctx <> invalid then m.failedAdvance = ctx.body
+        showError(whyFailed(result), "Couldn't play what comes next")
+        return
+    end if
+    if result.data.current = invalid
         leave()
         return
     end if
     m.queue = result.data
+    m.netRetries = 0
+    if m.parked = true
+        ' set aside while the queue was moving: what it moved to waits, from its start
+        m.parkedAt = 0.0
+        m.parkedFresh = true
+        readQueue()
+        publish()
+        return
+    end if
     startSession()
 end sub
 
@@ -1083,22 +1189,28 @@ sub showError(message as string, title = "Playback failed" as string)
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}, {id: "close", text: "Close", icon: ""}]
     showNoticeUi(true)
     if m.top.visible then m.notice.active = true
+    publish()          ' the card stops saying it plays
 end sub
 
 sub onNotice(event as object)
-    if event.getData() = "retry"
-        showNoticeUi(false)
-        m.consecutiveErrors = 0
-        m.restarts = 0
-        focusHere()
-        if m.queue = invalid
-            createQueue()
-        else
-            if m.lastPos > 0 then m.resumeAtMs = int(m.lastPos * 1000)
-            startSession()
-        end if
+    if event.getData() = "retry" then retry() else leave()
+end sub
+
+' Try again on the notice, or Play on the card while the notice waits behind it: what failed is asked for again.
+sub retry()
+    showNoticeUi(false)
+    m.consecutiveErrors = 0
+    m.restarts = 0
+    m.netRetries = 0
+    m.parked = false
+    if m.top.visible then focusHere()
+    if m.queue = invalid
+        createQueue()
+    else if m.failedAdvance <> invalid
+        askAdvance(m.failedAdvance)
     else
-        leave()
+        if m.lastPos > 0 then m.resumeAtMs = int(m.lastPos * 1000)
+        startSession()
     end if
 end sub
 
@@ -1125,6 +1237,8 @@ sub leave()
     m.trackRows = []
     m.upNext = []
     m.queue = invalid
+    m.queueWanted = false
+    m.failedAdvance = invalid
     m.parked = false
     m.lastPos = 0.0
     m.top.now = {}
@@ -1152,11 +1266,14 @@ end sub
 
 ' A video is starting. Roku plays one stream at a time (a paused song kept the film from starting),
 ' so the music is set aside as the other apps park it: its session ends where it was, the card shows
-' it paused, and Play brings it back from there in a fresh session.
+' it paused, and Play brings it back from there in a fresh session. It is set aside the same way before
+' it has started (its queue, its session or a retry still on the way), or it would start over the video.
 sub park()
-    if m.queue = invalid or m.parked = true then return
+    if m.parked = true or (m.queue = invalid and m.queueWanted <> true) then return
+    m.parkedFresh = (m.session = invalid and m.lastPos <= 0)     ' nothing heard yet: it starts as it was asked to
     m.parkedAt = here()
     stopSession()
+    m.top.findNode("again").control = "stop"
     m.prepared = invalid
     m.audio.control = "stop"
     m.parked = true
@@ -1167,7 +1284,7 @@ end sub
 ' Play, Next or Previous on music set aside: it starts again, at `seconds` into what is current.
 sub unpark(seconds as float)
     m.parked = false
-    m.resumeAtMs = int(seconds * 1000)
+    if not (m.parkedFresh = true and seconds = m.parkedAt) then m.resumeAtMs = int(seconds * 1000)
     m.startKey = invalid
     startSession()
 end sub
@@ -1183,7 +1300,7 @@ sub publish()
     ' a queue entry names its title itemId; the item a page asked to play names it id
     itemId = m.item.itemId
     if itemId = invalid then itemId = m.item.id
-    m.top.now = {itemId: itemId, title: m.item.title, artist: m.item.rootTitle, album: album, art: m.top.findNode("art").uri, position: here(), duration: duration, paused: (m.audio.state = "paused" or m.parked = true), hasNext: (m.queue.nextEntryId <> invalid or chapterNow() < m.chapters.count() - 1)}
+    m.top.now = {itemId: itemId, title: m.item.title, artist: m.item.rootTitle, album: album, art: m.top.findNode("art").uri, position: here(), duration: duration, paused: (m.audio.state = "paused" or m.parked = true or m.notice.visible), hasNext: (m.queue.nextEntryId <> invalid or chapterNow() < m.chapters.count() - 1)}
 end sub
 
 ' --- keys ------------------------------------------------------------------------------------
@@ -1246,7 +1363,9 @@ sub pressControl(kind as string)
             m.parked = false        ' the queue moves, and the song it lands on starts
         end if
     end if
-    if kind = "play"
+    if kind = "play" and m.notice.visible
+        retry()
+    else if kind = "play"
         if m.audio.state = "paused" then m.audio.control = "resume" else if m.audio.state = "playing" then m.audio.control = "pause"
         sendProgress()
     else if kind = "next"

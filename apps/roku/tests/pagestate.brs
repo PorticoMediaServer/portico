@@ -19,7 +19,7 @@ sub main()
 
     ' 2. Long title that overflows 1500 px at 96 px steps down to authTitle (72 px) and wraps to 2 lines
     fresh()
-    m.top.title = "Portico couldn't confirm this is Justin's Home Media Server"
+    m.top.title = "Portico couldn't confirm this is Sandra's Home Media Server"
     m.top.body = "Check the server address."
     onChange()
     t = m.nodes.title
@@ -72,6 +72,7 @@ sub fresh()
     m.top = {
         icon: "warning", title: "", body: "", footnote: "", status: "", statusMore: "", small: false,
         nodes: m.nodes,
+        observeField: sub(f as string, cb as string) : end sub,
         findNode: function(id as string) as object
             if m.nodes[id] = invalid then m.nodes[id] = mkNode(id)
             return m.nodes[id]

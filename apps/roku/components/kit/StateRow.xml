@@ -15,6 +15,7 @@
     <field id="pressed" type="boolean" alwaysNotify="true"/>
   </interface>
   <script type="text/brightscript" uri="StateRow.brs"/>
+  <script type="text/brightscript" uri="PageFocus.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
   <children>
     <Poster id="plate" uri="pkg:/images/round-14.9.png" height="96"/>

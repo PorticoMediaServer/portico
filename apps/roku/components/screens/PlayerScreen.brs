@@ -74,6 +74,7 @@ sub init()
     m.duration = 0
     m.ended = false
     m.failed = false     ' the Playback failed page is up
+    m.startAsked = false ' this player has begun a play (onActive begins only the first)
     m.fetchingEndedId = invalid
     m.sheetOpen = false  ' a side sheet is open over the picture: keep m.controls hidden
     m.restarts = 0       ' consecutive 404 session restarts since playback last ran
@@ -111,6 +112,7 @@ sub init()
     setType(m.top.findNode("undoText"), "bodyStrong", c.text)
     m.top.findNode("count").observeField("fire", "onCount")
     m.top.findNode("sleep").observeField("fire", "onSleep")
+    m.top.findNode("unattended").observeField("fire", "onUnattended")
     m.sleepMinutes = 0
     m.prefs = invalid    ' the profile's playback settings, once read
     m.cardMode = ""      ' what the Up next card is showing, or "" when it is away
@@ -241,7 +243,7 @@ sub makeButtons(hasPrevious as boolean, hasNext as boolean)
     ' a channel tuned from the guide has Guide there (frame 11), which opens the guide beside the picture
     slot = invalid
     if m.top.item <> invalid and m.top.item.kind = "episode" and m.queue <> invalid and m.queue.current <> invalid then slot = {kind: "episodes", icon: "collection", text: "Episodes"}
-    if m.live = true and m.top.item.lineup <> invalid and m.top.item.lineup.count() > 1 then slot = {kind: "guide", icon: "list", text: "Guide"}
+    if m.live = true and m.lineup <> invalid and m.lineup.count() > 1 then slot = {kind: "guide", icon: "list", text: "Guide"}
     if slot <> invalid
         plate = m.buttons.createChild("Poster")
         plate.uri = "pkg:/images/round-14.9.png"
@@ -509,7 +511,9 @@ sub onActive()
     else
         focusPrompt()
     end if
-    if m.session = invalid and not m.ended then start()
+    ' The first time the player is shown is what starts the play. Focus coming back from a sheet or a
+    ' question never does: a start may be on its way, or the session may have been stopped for good.
+    if m.startAsked <> true and m.session = invalid and not m.ended and m.failed <> true then start()
 end sub
 
 ' Open a side sheet over the video with player chrome hidden.
@@ -579,7 +583,7 @@ sub onCloseNow()
     if m.finRow <> invalid then m.finRow.active = false
     if m.finStars <> invalid then m.finStars.active = false
     if m.finRelated <> invalid then m.finRelated.active = false
-    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.stall, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.stall, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow"), m.top.findNode("unattended")]
         if timer <> invalid then timer.control = "stop"
     end for
     m.stallArmed = false
@@ -625,6 +629,7 @@ end function
 ' --- the session with the server -----------------------------------------------------------
 
 sub start()
+    m.startAsked = true
     if m.top.item.kind = "channel"
         startLive()
         return
@@ -690,7 +695,7 @@ sub start()
     if item.versionId <> invalid then body.versionId = item.versionId
     ' one start is one request however often it is asked again while the stream gets ready (202)
     if m.startKey = invalid then m.startKey = createObject("roDeviceInfo").getRandomUUID()
-    api("POST", "/v1/playback/sessions", body, "onSession", {seq: nextSeq("start")}, false, m.startKey)
+    api("POST", "/v1/playback/sessions", body, "onSession", {seq: nextSeq("start"), key: m.startKey}, false, m.startKey)
     if m.options = invalid then api("GET", "/v1/items/" + item.id + "/playback-options", invalid, "onOptions", {itemId: item.id, seq: nextSeq("options")})
     if m.prefs = invalid then api("GET", "/v1/preferences?deviceClass=television", invalid, "onPrefs")
 end sub
@@ -849,7 +854,8 @@ function chapterAt(ms as float) as integer
     return at
 end function
 
-' The sleep timer: chosen here, for this playback only; when it runs out the title pauses.
+' The sleep timer: chosen here, for this playback only; when it runs out the title pauses, and
+' nothing starts by itself afterwards.
 sub setSleep(minutes as integer)
     m.sleepMinutes = minutes
     timer = m.top.findNode("sleep")
@@ -861,6 +867,33 @@ end sub
 
 sub onSleep()
     m.sleepMinutes = 0
+    if m.ended or m.failed or m.finished.visible then return
+    if m.group <> invalid
+        ' the group would set a paused picture going again: this member stops watching along
+        m.group.report = {state: "paused", positionMs: m.last * 1000}
+        stopFollowing()
+    end if
+    if m.session = invalid
+        leave(false)        ' the next title was being made ready
+        return
+    end if
+    if m.counting
+        m.top.findNode("count").control = "stop"
+        m.counting = false
+        if m.atEof = true
+            ' the title is over: the next one waits for Play now
+            showUpNext(invalid, "end")
+            waitForAnswer()
+            focusPrompt()
+            return
+        end if
+        setWhen("", "")
+    end if
+    if m.atEof = true
+        ' a card already waits for an answer; with none (the group moved titles on), the play is over
+        if m.cardMode = "" then leave(true)
+        return
+    end if
     m.video.control = "pause"
     raise()
 end sub
@@ -1010,7 +1043,7 @@ sub onChanged(event as object)
     m.stoppedForChange = false
     if not result.ok
         if handleSessionLease(result) then return
-        if wasStopped then reload()
+        if wasStopped then reload() else settleVideo()
         raise()
         return
     end if
@@ -1035,8 +1068,16 @@ sub onChanged(event as object)
         m.presentation = p
         if chosenSub then drawSubtitle(p, true)
         if p.audioTrackId <> before.audioTrackId then switchAudio(p.audioTrackId)
+        settleVideo()
     end if
     raise()
+end sub
+
+' An error or an end that came while a change was with the server was left alone, as a new stream
+' might have replaced it. The same stream is staying, so it is dealt with now.
+sub settleVideo()
+    if m.video = invalid then return
+    if m.video.state = "error" or m.video.state = "finished" then onVideoState()
 end sub
 
 ' Match a chosen server audio track against Roku's availableAudioTracks (which may omit unsupported
@@ -1375,7 +1416,7 @@ end function
 
 sub onPrePlayCaps(event as object)
     ctx = eventCtx(event)
-    if m.ended = true then return
+    if m.ended = true or m.failed = true then return
     if ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("caps") then return
     result = event.getData()
     if result <> invalid and result.ok = true and ctx <> invalid and ctx.digest <> invalid
@@ -1393,11 +1434,20 @@ sub onPrePlayCaps(event as object)
     end if
 end sub
 
+' The server gives every request that carries one start key the same session. An overtaken answer is
+' therefore this play's own session when its key is still being asked with, or its id is the one playing.
+function isWantedSession(ctx as dynamic, result as object) as boolean
+    if m.ended = true or m.failed = true then return false
+    if ctx <> invalid and ctx.key <> invalid and ctx.key = m.startKey then return true
+    return m.session <> invalid and result.data <> invalid and result.data.id <> invalid and result.data.id = m.session.id
+end function
+
 sub onSession(event as object)
     result = event.getData()
     ctx = eventCtx(event)
-    stale = (m.ended = true) or (ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("start"))
+    stale = (m.ended = true) or (m.failed = true) or (ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("start"))
     if stale
+        if isWantedSession(ctx, result) then return
         if result.ok and result.status <> 202 and result.data <> invalid and result.data.id <> invalid
             api("DELETE", "/v1/playback/sessions/" + result.data.id, {positionMs: 0}, "onStopped")
         end if
@@ -1937,6 +1987,7 @@ sub sendProgress()
     state = "playing"
     if m.video.state = "paused" then state = "paused"
     if m.video.state = "buffering" then state = "buffering"
+    if m.atEof = true then state = "paused"      ' the title is over: a card waiting for an answer is not playing
     at = reportedPosition()
     api("PUT", "/v1/playback/sessions/" + m.session.id + "/progress", {state: state, positionMs: int(at * 1000), playClockMs: playClock()}, "onProgress", {id: m.session.id})
 end sub
@@ -1952,8 +2003,10 @@ sub onProgress(event as object)
     end if
 end sub
 
-' Stop the session with where the picture got to, and hand the screen back.
-sub leave(tell as boolean)
+' Stop the session with where the picture got to, and hand the screen back. `opens` is what the scene
+' opens once this player is gone: closing takes the player down before the next line here runs, so
+' anything asked for after it would never be heard.
+sub leave(tell as boolean, opens = invalid as dynamic)
     if m.ended then return
     m.ended = true
     nextSeq("start")
@@ -1983,7 +2036,7 @@ sub leave(tell as boolean)
     if m.finRow <> invalid then m.finRow.active = false
     if m.finStars <> invalid then m.finStars.active = false
     if m.finRelated <> invalid then m.finRelated.active = false
-    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.stall, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.stall, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow"), m.top.findNode("unattended")]
         if timer <> invalid then timer.control = "stop"
     end for
     m.stallArmed = false
@@ -1999,6 +2052,8 @@ sub leave(tell as boolean)
     releasePlayerResources()
     m.fetchingEndedId = invalid
     m.session = invalid
+    m.top.opensNext = opens
+    m.top.stopReply = m.stopReply      ' Home is right only once the server has this place
     m.top.closed = true
 end sub
 
@@ -2014,10 +2069,11 @@ sub stopSession()
     stopStall()
     m.report.control = "stop"
     m.tick.control = "stop"
+    m.startKey = invalid
     if m.session = invalid then return
     at = int(reportedPosition() * 1000)
     m.video.control = "stop"
-    api("DELETE", "/v1/playback/sessions/" + m.session.id, finalReport(at), "onStopped")
+    m.stopReply = api("DELETE", "/v1/playback/sessions/" + m.session.id, finalReport(at), "onStopped")
     m.session = invalid
 end sub
 
@@ -2080,6 +2136,10 @@ sub fail(message as string, title = "Playback failed" as string)
     m.video.control = "stop"
     m.failed = true
     m.fetchingEndedId = invalid
+    ' an answer still on its way belongs to the play that failed; Try again asks with a new key
+    nextSeq("start")
+    nextSeq("caps")
+    m.startKey = invalid
     closeOptions()
     if m.miniGuide <> invalid
         m.miniGuide.visible = false
@@ -2149,6 +2209,8 @@ end function
 sub updatePrompt()
     if m.live = true or m.group <> invalid then return     ' a skip would take one member out of step
     if m.failed or m.ended or m.session = invalid then return
+    ' a stream being loaded or a jump not landed yet reads as 0 or the old place: no segment is there
+    if m.loading = true or m.seekInFlight = true or (m.seekTarget <> invalid and m.seekTarget >= 0) then return
     at = m.video.position
     if m.cardMode = "end" or m.cardMode = "count" or m.cardMode = "still" then return
     marker = activeMarker(at)
@@ -2412,6 +2474,7 @@ end sub
 sub startLive()
     c = colours()
     item = m.top.item
+    keepLineup(item)
     m.live = true
     resetTrickplay()
     m.queueAsked = true
@@ -2469,7 +2532,7 @@ sub startLive()
     makeButtons(false, false)
     busy("Getting ready…")
     if m.startKey = invalid then m.startKey = createObject("roDeviceInfo").getRandomUUID()
-    api("POST", "/v1/playback/sessions", {channel: item.channel.id}, "onSession", {seq: nextSeq("start")}, false, m.startKey)
+    api("POST", "/v1/playback/sessions", {channel: item.channel.id}, "onSession", {seq: nextSeq("start"), key: m.startKey}, false, m.startKey)
 end sub
 
 function isoSeconds(iso as string) as integer
@@ -2478,14 +2541,28 @@ function isoSeconds(iso as string) as integer
     return t.asSeconds()
 end function
 
+' The guide's lineup and the channels either side of this one, taken once a tune. Reading `item` copies
+' the whole lineup with its programmes, so nothing that paints or loops may read it from the field.
+sub keepLineup(item as object)
+    m.lineup = item.lineup
+    m.channelUp = invalid
+    m.channelDown = invalid
+    if m.lineup = invalid or m.lineup.count() < 2 then return
+    count = m.lineup.count()
+    id = item.channel.id
+    for i = 0 to count - 1
+        if m.lineup[i].channel.id = id
+            m.channelUp = m.lineup[(i + 1) mod count]
+            m.channelDown = m.lineup[(i - 1 + count) mod count]
+            return
+        end if
+    end for
+end sub
+
 ' The channel beside this one in the guide's lineup: +1 up (the higher number), -1 down.
 function neighbour(stepBy as integer) as dynamic
-    lineup = m.top.item.lineup
-    if lineup = invalid or lineup.count() < 2 then return invalid
-    for i = 0 to lineup.count() - 1
-        if lineup[i].channel.id = m.top.item.channel.id then return lineup[(i + stepBy + lineup.count()) mod lineup.count()]
-    end for
-    return invalid
+    if stepBy > 0 then return m.channelUp
+    return m.channelDown
 end function
 
 sub changeChannel(stepBy as integer)
@@ -2499,8 +2576,7 @@ sub tune(row as dynamic)
     m.captionsOn = false
     restoreCaptionMode()
     hideNote()
-    lineup = m.top.item.lineup
-    m.top.item = {kind: "channel", id: row.channel.id, title: row.channel.name, channel: row.channel, programmes: row.programmes, lineup: lineup}
+    m.top.item = {kind: "channel", id: row.channel.id, title: row.channel.name, channel: row.channel, programmes: row.programmes, lineup: m.lineup}
     fresh()
     m.focus = m.playIndex
     startLive()
@@ -2748,7 +2824,7 @@ sub openMiniGuide()
     hideTrickplay(false)
     deactivatePrompts()
     m.tools.visible = false
-    m.miniGuide.lineup = m.top.item.lineup
+    m.miniGuide.lineup = m.lineup
     m.miniGuide.current = ""
     m.miniGuide.current = m.liveChannel.id
     m.miniGuide.visible = true
@@ -2782,7 +2858,7 @@ sub onMiniGuide(event as object)
         return
     end if
     hideMiniGuide()
-    for each row in m.top.item.lineup
+    for each row in m.lineup
         if row.channel.id = id
             tune(row)
             raise()
@@ -2834,6 +2910,7 @@ sub onQueue(event as object)
         m.window = result.data.window
         followQueue()
     end if
+    if m.failed = true then return
     start()     ' a play the server could not queue still plays; nothing comes after it
 end sub
 
@@ -3094,6 +3171,7 @@ sub ended()
             showUpNext(invalid, "count")
             countDown(int(pref("playback.upNextCountdownMs") / 1000))
         end if
+        if m.cardMode = "still" or m.cardMode = "end" then waitForAnswer()
         takeFocus()
         focusPrompt()
     else if m.top.item.kind = "movie"
@@ -3101,6 +3179,21 @@ sub ended()
     else
         leave(true)
     end if
+end sub
+
+' A card that waits for the viewer holds a stream on the server. Nobody answering for ten minutes
+' (the timer in PlayerScreen.xml) ends the play and goes back to the page it came from.
+sub waitForAnswer()
+    timer = m.top.findNode("unattended")
+    if timer = invalid then return
+    timer.control = "stop"
+    timer.control = "start"
+end sub
+
+sub onUnattended()
+    if m.ended or m.failed or m.atEof <> true then return
+    if m.cardMode <> "still" and m.cardMode <> "end" then return
+    leave(true)
 end sub
 
 sub showFinished()
@@ -3189,9 +3282,7 @@ end sub
 sub onFinishedRelated(event as object)
     at = event.getData()
     if m.relatedItems = invalid or at < 0 or at >= m.relatedItems.count() then return
-    item = m.relatedItems[at]
-    leave(false)
-    m.top.open = {item: item, play: false}
+    leave(false, {item: m.relatedItems[at], play: false})
 end sub
 
 sub onFinished(event as object)
@@ -3227,7 +3318,7 @@ sub raise()
 end sub
 
 ' Any key with the controls hidden raises them with focus on Play/Pause, wherever focus was when
-' they went (tv-focus F-PLAYER-1): a key never lands on Record or More unseen.
+' they went: a key never lands on Record or More unseen.
 sub showControls()
     m.focus = m.playIndex
     raise()
@@ -3313,7 +3404,7 @@ sub paint()
     if m.track = invalid then ensureHudNodes()
     c = colours()
     duration = m.duration
-    if duration <= 0 and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
+    if duration <= 0 and m.live <> true and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
     now = m.video.position
     if m.seekTarget <> invalid and m.seekTarget >= 0 then now = m.seekTarget
     position = now
@@ -3609,6 +3700,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     holdKey(key, press and m.focus = -1 and m.controls.visible and (key = "left" or key = "right"))
     if not press then return false
+    if m.cardMode = "still" or m.cardMode = "end" then waitForAnswer()      ' someone is there
     if m.finished.visible
         if key = "back" then leave(false)
         ' the buttons, then Rate this, then More like this
@@ -3661,7 +3753,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "options"
         ' * is the remote's options key: it opens the options panel at Subtitles, as Roku's own does.
         ' On live, More (the programme's sheet) is the options, and like the other controls of the
-        ' top row it waits for the controls: with them hidden, * only raises them (tv-focus F-PLAYER-1)
+        ' top row it waits for the controls: with them hidden, * only raises them
         if m.live <> true
             openOptions(0)
             return true
@@ -3829,7 +3921,7 @@ sub follow()
             return
         end if
         if entry.itemId = m.top.item.id
-            start()     ' Watch with group: the group is on this title now
+            if m.failed <> true then start()     ' Watch with group: the group is on this title now
         else
             ask = m.group.ask
             if ask = invalid or ask.do <> "watch" or ask.itemId <> m.top.item.id
@@ -4184,7 +4276,7 @@ sub refreshTrickplay()
         return
     end if
     duration = m.duration
-    if duration <= 0 and m.top <> invalid and m.top.item <> invalid and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
+    if duration <= 0 and m.live <> true and m.top <> invalid and m.top.item <> invalid and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
     position = 0.0
     if m.video <> invalid then position = m.video.position
     if m.pending >= 0 then position = m.pending

@@ -124,6 +124,18 @@ sub onSessionUpdated(nextSession as dynamic)
 end sub
 
 sub abortRenewal()
+    cancelRenewal()
+    held = m.waiting
+    m.waiting = []
+    for each req in held
+        answer(req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
+    end for
+end sub
+
+' A renewal under way is given up, its answer never read. The requests waiting for it go on waiting:
+' the caller answers them or renews again. Nothing is lost when it renews again, because the renewal's
+' request id is kept and the server answers the same id with the same new token.
+sub cancelRenewal()
     ensureFailoverState()
     for each key in m.pending.keys()
         p = m.pending[key]
@@ -136,11 +148,6 @@ sub abortRenewal()
     m.renewalEpoch = -1
     m.renewalServerId = ""
     m.renewalOrigin = ""
-    held = m.waiting
-    m.waiting = []
-    for each req in held
-        answer(req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
-    end for
 end sub
 
 sub abortSessionRequests(oldEpoch as integer)
@@ -629,6 +636,10 @@ sub adoptFailoverRoute(newOrigin as string, candidateAddresses as dynamic)
         finishFailoverFailed()
         return
     end if
+    ' a renewal is tied to the address it was asked at: its answer would no longer count, and every
+    ' signed-in request waits for it, so it is asked again at the new address
+    renewAgain = (m.renewing = true)
+    if renewAgain then cancelRenewal()
     addrs = normalizeCandidateAddresses(newOrigin, candidateAddresses)
     s.origin = newOrigin
     s.addresses = addrs
@@ -644,6 +655,7 @@ sub adoptFailoverRoute(newOrigin as string, candidateAddresses as dynamic)
     m.failoverTransferKey = ""
     held = m.failoverWaiting
     m.failoverWaiting = []
+    if renewAgain then renew()       ' before the held requests, which then wait for the new token
     for each req in held
         req.failoverRetried = true
         send(req, false)
@@ -871,6 +883,7 @@ sub finish(msg as object)
             answer(p.req, {ok: true, status: status, data: data})
         end if
     else if status >= 200 and status < 300
+        keepAccountSignIn(p.req, data)
         if isFileReq
             answer(p.req, {ok: true, status: status, data: {file: p.destFile}})
         else
@@ -879,12 +892,33 @@ sub finish(msg as object)
     else
         err = {code: "unreachable", message: "The server could not be reached.", retry: true}
         if status > 0 then err = {code: "http_" + status.toStr(), message: "The server could not do that.", retry: (status = 429 or status >= 500)}
-        if data <> invalid and data.error <> invalid then err = data.error
-        out = {ok: false, status: status, error: err}
+        out = {ok: false, status: status, error: serverError(data, err)}
         retryAfter = parseRetryAfter(responseHeader(msg, "Retry-After"))
         if retryAfter > 0 then out.retryAfterSeconds = retryAfter
         answer(p.req, out)
     end if
+end sub
+
+' The error a reply carries, over `standard` for whatever it leaves out. Portico sends an object with a
+' code and a sentence; a proxy or a tunnel in front of the server may send text, a list or nothing, and
+' the screens read error.code and error.message as words.
+function serverError(data as dynamic, standard as object) as object
+    if type(data) <> "roAssociativeArray" or type(data.error) <> "roAssociativeArray" then return standard
+    err = data.error
+    if not isText(err.code) then err.code = standard.code
+    if not isText(err.message) or err.message = "" then err.message = standard.message
+    if err.requestId <> invalid and not isText(err.requestId) then err.requestId = invalid
+    return err
+end function
+
+' Portico Services gives a new refresh token with every renewal of the account's sign-in, and the old
+' one stops working soon after. It is kept here, before any screen hears of it: the screen that asked
+' may have closed. Not when another account has signed in since, or this one has signed out.
+sub keepAccountSignIn(req as object, data as dynamic)
+    if req.path <> "/v1/sessions/refresh" or req.origin <> services() then return
+    if type(data) <> "roAssociativeArray" or not isText(data.refreshToken) or data.refreshToken = "" then return
+    if type(req.body) <> "roAssociativeArray" or req.body.refreshToken <> storeRead("porticoRefresh") then return
+    storeWrite({porticoRefresh: data.refreshToken})
 end sub
 
 sub answer(req as object, result as object)
@@ -921,14 +955,14 @@ sub renew()
     m.renewalEpoch = m.sessionEpoch
     m.renewalServerId = s.serverId
     m.renewalOrigin = s.origin
-    ' Before the refresh token goes anywhere, the address is asked who it is (security finding F9,
-    ' setup rules 68 and 71). This catches "the address is now another machine or another
+    ' Before the refresh token goes anywhere, the address is asked who it is.
+    ' This catches "the address is now another machine or another
     ' server": a home address handed to another computer, a server reinstalled with a new
     ' identity. It does NOT stop an impostor that copies the id from the real server's answer:
     ' the real proof (the server signing a challenge, /v1/system/identity-proof, Ed25519) cannot
     ' be checked in BrightScript, which has no such primitive, and on a plain-HTTP home address
     ' nothing on a Roku can tell a stand-in from the server. The full identity check and trust
-    ' in a server's private certificate stay open (the lane's item 4, owner question 16).
+    ' in a server's private certificate are not done here.
     x = newTransfer(s.origin + "/v1/system")
     x.asyncGetToString()
     m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, check: true, sessionEpoch: m.sessionEpoch, serverId: s.serverId, targetOrigin: s.origin, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
@@ -1015,7 +1049,7 @@ sub renewed(p as dynamic, status as integer, data as dynamic)
     m.renewalOrigin = ""
     held = m.waiting
     m.waiting = []
-    if status = 200 and data <> invalid and data.accessToken <> invalid
+    if status = 200 and type(data) = "roAssociativeArray" and isText(data.accessToken) and data.accessToken <> ""
         s = currentSession()
         s.accessToken = data.accessToken
         if data.refreshToken <> invalid then s.refreshToken = data.refreshToken
@@ -1031,11 +1065,11 @@ sub renewed(p as dynamic, status as integer, data as dynamic)
             answer(req, {ok: false, status: 401, error: {code: "sign_in_ended", message: "Sign in again."}})
         end for
         ended()
-    else if status = 403 and data <> invalid and data.error <> invalid
+    else if status = 403 and type(data) = "roAssociativeArray" and type(data.error) = "roAssociativeArray"
         ' Not now (outside this account's viewing hours, or away from home): the sign-in stands
         ' and the server's own sentence says why. The same renewal is asked again later.
         for each req in held
-            answer(req, {ok: false, status: 403, error: data.error})
+            answer(req, {ok: false, status: 403, error: serverError(data, {code: "http_403", message: "The server could not do that.", retry: false})})
         end for
     else
         ' The server was out of reach: the sign-in stands, the waiting requests fail as unreachable.

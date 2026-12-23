@@ -39,6 +39,7 @@ sub init()
     m.confirm = m.top.findNode("confirm")
     m.confirm.observeField("chosen", "onConfirm")
     m.all = []          ' every row of the layout, in order: {id, title, required, view, hidden, shown}
+    m.loaded = false    ' the layout has been read: until then there is nothing Save could rightly write
     m.views = []        ' the profile's saved views (GET /v1/lists?kind=saved_view)
     m.mode = "rows"     ' "rows", or "views" while choosing a saved view to add
     m.zone = "rows"     ' "rows" or "foot"
@@ -56,6 +57,7 @@ sub onOpen()
     m.picked = -1
     m.target = -1
     m.all = []
+    m.loaded = false
     m.views = []
     say("")
     draw()
@@ -89,6 +91,7 @@ sub onLayout(event as object)
         say("Home's rows couldn't be read. Press Back and try again.")
         return
     end if
+    m.loaded = true
     m.all = []
     for each row in result.data.rows
         hidden = (row.hidden = true)
@@ -341,6 +344,12 @@ sub onFoot(event as object)
     else if which = "reset"
         m.confirm.model = {title: "Reset Home?", body: "Home goes back to the server's own rows and order on every device for this profile.", verb: "Reset"}
     else if which = "save"
+        ' an unread layout looks like an empty one, and saving that would clear the profile's rows everywhere
+        if not m.loaded
+            say("Home's rows haven't been read, so there is nothing to save yet. Press Back and try again.")
+            m.foot.active = true
+            return
+        end if
         order = []
         hidden = []
         views = []

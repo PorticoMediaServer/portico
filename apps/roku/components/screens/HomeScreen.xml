@@ -15,6 +15,8 @@
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <!-- Set by the scene when another page is opened over Home. -->
     <field id="covered" type="boolean" onChange="onCovered"/>
+    <!-- True from the player's close until the server has the place it was left at: Home waits, then reads. -->
+    <field id="saving" type="boolean" alwaysNotify="true" onChange="onSaving"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
     <!-- A library's id, for its Discover tab: the same rows read from the library's own landing. -->
     <field id="library" type="string"/>

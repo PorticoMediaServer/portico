@@ -21,9 +21,11 @@ end sub
 
 sub onActive()
     if not m.top.active then return
-    if m.scheduled = invalid then load() else takeFocus()
+    if m.scheduled = invalid then load()
+    takeFocus()
 end sub
 
+' Where focus belongs on the page; an answer calls this only while the page has focus.
 sub takeFocus()
     if m.page.visible then m.page.active = true else m.top.setFocus(true)
     paint()
@@ -75,7 +77,8 @@ sub onRecorded(event as object)
     for i = 0 to m.rows.count() - 1
         if m.rows[i].rec.id = keep then m.focus = i
     end for
-    takeFocus()
+    ' the next page can arrive while a row's sheet or the rail has the keys
+    if pageHasFocus() then takeFocus() else paint()
 end sub
 
 sub failed()
@@ -86,7 +89,7 @@ sub failed()
     m.list.removeChildrenIndex(m.list.getChildCount(), 0)
     m.rows = []
     m.page.visible = true
-    m.page.active = true
+    if pageHasFocus() then m.page.active = true
 end sub
 
 sub onPagePressed()

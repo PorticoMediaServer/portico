@@ -1,4 +1,4 @@
-' Track N3 AccountPages networking tests:
+' AccountPages networking tests:
 '   - Free GET /v1/server-list/{token}?have={version} check (204 skips /v1/servers?signature=rsa;
 '     200 changed version & 404 unknown token trigger full fetch; start-stage polling uses free check).
 '   - Retry-After floor honored on 429/503 responses + ±20% jittered backoff progression.

@@ -95,6 +95,11 @@ sub onHome(event as object)
     ' a Discover tab is made as Home and then told its library: Home's own answer is not its
     if ctx.path <> homePath() then return
     if not result.ok
+        ' Home is already drawn: one missed refresh costs nothing, and coming back to Home asks again
+        if m.focus >= 0
+            m.keep = invalid
+            return
+        end if
         if result.status = 0
             unreachable()
         else
@@ -413,7 +418,8 @@ sub onActive()
         m.top.covered = false
         nowSec = homeClockSeconds()
         staleByAge = (m.renderedAt <> invalid and m.renderedAt > 0 and nowSec > 0 and (nowSec - m.renderedAt) >= 60)
-        if homeDirtyVersion() <> m.dirtySeen or staleByAge then refresh()
+        ' the title just played is still being saved: Home is read once that is done (onSaving)
+        if m.top.saving <> true and (homeDirtyVersion() <> m.dirtySeen or staleByAge) then refresh()
     end if
     if m.notice.visible
         m.notice.active = true
@@ -427,6 +433,12 @@ sub onActive()
         makeNear(m.focus)
         if m.rows[m.focus].shelf <> invalid then m.rows[m.focus].shelf.active = true
     end if
+end sub
+
+' The scene says when the place just left in a title is being saved, and when it has been.
+sub onSaving()
+    if m.top.saving or m.loaded <> true or m.covered = true then return
+    if homeDirtyVersion() <> m.dirtySeen then refresh()
 end sub
 
 sub appendCards(cards as object, shape as string, items as object, beforeLast = false as boolean)
@@ -550,7 +562,7 @@ sub describe()
     end if
     if item.kind = "episode"
         ' Option A hero parity: episode keeps its own title, compact S1 E2 code in meta (no eyebrow), progress,
-        ' and PR A logo/logoMeta; its show fills year, genres, content rating (never season count), synopsis, backdrop
+        ' and its logo and logoMeta; its show fills year, genres, content rating (never season count), synopsis, backdrop
         model = heroFor(item)
         if full <> invalid
             show = heroFor(full)

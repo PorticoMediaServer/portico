@@ -35,7 +35,16 @@ sub main()
     end for
     if leaks.count() > 0 then print leaks
     same("app log never-list", [leaks.count(), appLogClean("item itm_7jbe5dt5mnxgrtxv"), appLogClean("PUT /v1/items/itm_7jbe5dt5mnxgrtxv/state answered 409 conflict, request 8f2c")], [0, "item itm_7jbe5dt5mnxgrtxv", "PUT /v1/items/itm_7jbe5dt5mnxgrtxv/state answered 409 conflict, request 8f2c"])
-    same("app log ring", appLogKeep(["aaaa", "bbbb"], "cc", 8), ["bbbb", "cc"])
+    ' the ring: a line joins the open block, a full block is put away once, and a full ring drops its oldest block
+    blocks = createObject("roSGNode", "ContentNode")
+    openBlock = appLogKeep(appLogKeep("", "aaaa", blocks), "bbbb", blocks)
+    same("app log open block", [openBlock, blocks.getChildCount()], ["aaaa" + chr(10) + "bbbb" + chr(10), 0])
+    long = string(appLogBlockSize(), "x")
+    same("app log full block is put away", [appLogKeep(openBlock, long, blocks), blocks.getChildCount(), left(blocks.getChild(0).description, 4)], ["", 1, "aaaa"])
+    for i = 1 to appLogMostBlocks()
+        appLogKeep("", "block " + i.toStr() + " " + long, blocks)
+    end for
+    same("app log ring", [blocks.getChildCount(), left(blocks.getChild(0).description, 8)], [appLogMostBlocks(), "block 1 "])
 
     same("tint " + "Persuasion", [coverTint("Persuasion").toStr()], ["6"])
     same("tint " + "The Lost World", [coverTint("The Lost World").toStr()], ["2"])
@@ -167,7 +176,7 @@ sub main()
     dv8AndSurround = rokuProfile({uhd: true, av1: true, dolbyVision: true, dolbyVisionProfile8: true, maxAudioChannels: 8})
     same("profile roku_4k dv8 and surround", [formatJson(dv8AndSurround.engines.native.video[1].dolbyVisionProfiles), dv8AndSurround.audioOutput.maxChannels.toStr()], ["[5,8]", "8"])
 
-    ' PR-P3 (R-4..R-8, R-10): Per-codec deviceProfile() probing with mocked roDeviceInfo
+    ' Per-codec deviceProfile() probing with mocked roDeviceInfo
     ' 1. 1080p HEVC Roku: HEVC Main 4.1 succeeds while 5.1 fails -> HEVC 1080p kept, AAC 2ch only, Opus omitted
     dev1080Hevc = mockDeviceInfo({
         videoMode: "1080p",

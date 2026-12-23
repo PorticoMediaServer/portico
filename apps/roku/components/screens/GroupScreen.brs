@@ -287,6 +287,7 @@ sub onTitles(event as object)
     ctx = event.getRoSGNode().ctx
     if ctx.generation <> m.generation then return
     slot = m.slots[ctx.slot]
+    ours = pageHasFocus()       ' asked before the row goes, which may hold it
     had = (slot.node <> invalid and m.focus < m.shown.count() and m.shown[m.focus].node.isSameNode(slot.node))
     if slot.node <> invalid then m.rows.removeChild(slot.node)
     slot.node = invalid
@@ -311,8 +312,9 @@ sub onTitles(event as object)
     end if
     if not m.isPerson then collectionWords()
     placeRows()
-    if had and m.focus < m.shown.count() then m.shown[m.focus].focus.active = true
-    if had and m.focus >= m.shown.count() then m.top.setFocus(true)
+    if had and ours
+        if m.focus < m.shown.count() then m.shown[m.focus].focus.active = true else m.top.setFocus(true)
+    end if
 end sub
 
 sub shelfOf(slot as object)

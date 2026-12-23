@@ -7,7 +7,7 @@ out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/rules.brs source/A
   source/Capabilities.brs source/Settings.brs source/Mdns.brs source/Server.brs source/ServerPages.brs source/AppLog.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED [0-9]* FAILED 0$'
-# The renewal's server check (security finding F9): the refresh token goes only to the server whose id
+# The renewal's server check: the refresh token goes only to the server whose id
 # was kept at sign-in, and the scene keeps that id. Task and scene code with stand-ins; no network.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/serverid.brs components/tasks/ApiTask.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
@@ -87,11 +87,11 @@ out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/show.brs component
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # LibraryScreen: Discover default with zero wasted grid fetch, Save view Idempotency-Key preservation, list mode & toolbar non-overlap.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/library.brs components/screens/LibraryScreen.brs 2>&1) || true
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/library.brs components/screens/LibraryScreen.brs components/kit/PageFocus.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # PageState: automatic title fit & wrapping so long error headings never truncate.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/pagestate.brs components/kit/PageState.brs 2>&1) || true
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/pagestate.brs components/kit/PageState.brs components/kit/PageFocus.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # SearchScreen caret placement & clamping.
@@ -114,7 +114,7 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/mosaic.brs components/kit/Mosaic.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# Track N3 networking overhaul: concurrent Happy Eyeballs probing, Retry-After + jitter, mid-session route failover.
+# Networking: concurrent Happy Eyeballs probing, Retry-After + jitter, mid-session route failover.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/networking.brs components/tasks/ApiTask.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
@@ -135,5 +135,29 @@ echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # SettingsScreen offline Switch server access.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/settings.brs components/screens/SettingsScreen.brs source/Theme.brs source/Settings.brs source/Servers.brs source/Address.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Focus when a page's data arrives, and the row window long lists are drawn through.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/focus.brs components/kit/PageFocus.brs components/kit/RowWindow.brs components/screens/RecordingsScreen.brs source/Present.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Watch Together's room: only the group being gone, or saying it has ended, ends it here.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/togetherroom.brs components/TogetherRoom.brs source/Together.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Customize Home: a layout that was not read is never saved.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/customize.brs components/screens/HomeCustomize.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# SavedScreen: Back always has somewhere to go, the place kept on the way back, focus on a late answer.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/saved.brs components/screens/SavedScreen.brs components/kit/PageFocus.brs components/kit/RowWindow.brs components/kit/Hold.brs source/Present.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# ListScreen: paging, the server's count, and a change made against an old revision.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/list.brs components/screens/ListScreen.brs components/kit/PageFocus.brs components/kit/RowWindow.brs components/kit/Hold.brs source/Present.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# BookScreen: an author's or a series' books are read as they come near, and once.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/book.brs components/screens/BookScreen.brs components/kit/PageFocus.brs components/kit/RowWindow.brs components/kit/Hold.brs source/Present.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

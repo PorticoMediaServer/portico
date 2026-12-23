@@ -62,7 +62,7 @@ sub main()
     ' ChannelMark initials preserve short trailing numbers ("Northwind 24" -> "N24")
     same("channel initials", [initialsOfChannel("Northwind 24"), initialsOfChannel("Summit Sports Extra"), initialsOfChannel("Lantern Movies"), initialsOfChannel("Pebble Kids"), initialsOfChannel("Channel 100")], ["N24", "SSE", "LM", "PK", "C1"])
 
-    ' P3a: ChannelMark bounds loadWidth/loadHeight to inset logo size and clears logo.uri when reused for a logo-less channel
+    ' ChannelMark bounds loadWidth/loadHeight to inset logo size and clears logo.uri when reused for a logo-less channel
     m.global = {origin: "http://tv.example"}
     plateNode = {width: 0, height: 0, blendColor: ""}
     initNode = {width: 0, height: 0, visible: false, text: ""}

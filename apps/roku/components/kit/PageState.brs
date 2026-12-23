@@ -29,6 +29,11 @@ sub init()
     m.top.findNode("spinner").blendColor = c.accent
     setType(m.top.findNode("status"), "metaStrong", c.text)
     setType(m.top.findNode("statusMore"), "meta", c.textSecondary)
+    m.top.observeField("visible", "onShown")
+end sub
+
+sub onShown()
+    handFocusBack(m.top.findNode("row"))
 end sub
 
 sub onStatus()

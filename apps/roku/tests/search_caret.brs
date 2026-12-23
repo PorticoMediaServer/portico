@@ -33,6 +33,17 @@ sub main()
     placeCaret()
     check("long query clamps caret inside search box", m.query.width = 400 and m.caret.translation[0] = 272 + 400)
 
+    ' * opens a menu only for titles the server keeps a state for
+    check("a film, an album and an episode have a title menu", hasTitleMenu({id: "a", kind: "movie"}) and hasTitleMenu({id: "b", kind: "album"}) and hasTitleMenu({id: "c", kind: "episode"}))
+    check("a genre, a person and a channel do not", not hasTitleMenu({id: "a", kind: "genre"}) and not hasTitleMenu({id: "b", kind: "person"}) and not hasTitleMenu({id: "c", kind: "channel"}) and not hasTitleMenu({title: "x"}))
+
+    ' the row that says a search failed belongs to the page: disposing of results leaves its observer
+    failedRow = createObject("roSGNode", "Group")
+    failedRow.addFields({cards: ["kept"]})
+    m.rows = [{kind: "failed", items: [], node: failedRow, y: 0}]
+    disposeRows()
+    check("the failed row outlives the results", failedRow.cards <> invalid and failedRow.cards.count() = 1)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

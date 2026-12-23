@@ -23,6 +23,8 @@
   <script type="text/brightscript" uri="pkg:/source/Present.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Pins.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/PageFocus.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/RowWindow.brs"/>
   <children>
     <Mosaic id="cover"/>
     <Label id="eyebrow"/>

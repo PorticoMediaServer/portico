@@ -177,6 +177,7 @@ sub onResults(event as object)
     if event.getRoSGNode().ctx.text <> m.asked then return
     m.none.text = ""
     m.note.text = ""
+    retried = (m.failed.visible and m.failed.isInFocusChain())
     if not result.ok
         ' the results are the one part of the page that failed: the keyboard still works (rule 9)
         showGroups([], invalid)
@@ -185,6 +186,7 @@ sub onResults(event as object)
         m.failed.action = "Try again"
         m.failed.visible = true
         m.rows.push({kind: "failed", items: [], node: m.failed, y: 0})
+        if retried then moveTo(0)      ' Try again keeps focus when it fails again
         return
     end if
     showGroups(result.data.groups, result.data.topResult)
@@ -231,7 +233,8 @@ end function
 sub disposeRows()
     if m.rows = invalid then return
     for each row in m.rows
-        if row.node <> invalid and (type(row.node) = "roSGNode" or type(row.node) = "Node")
+        ' the row saying a search failed is the page's own, shown again at the next failure: it keeps its observer
+        if row.kind <> "failed" and row.node <> invalid and (type(row.node) = "roSGNode" or type(row.node) = "Node")
             if row.node.hasField("cards")
                 row.node.unobserveField("selectedIndex")
                 row.node.cards = invalid
@@ -532,7 +535,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "options"
         row = m.rows[m.focus]
         at = row.node.focusedIndex
-        if row.kind <> "person" and at >= 0 and at < row.items.count() then m.top.menu = cardMenu(row.items[at], [], [])
+        if at >= 0 and at < row.items.count() and hasTitleMenu(row.items[at]) then m.top.menu = cardMenu(row.items[at], [], [])
         return true
     end if
     if key = "left" or key = "back"
@@ -547,6 +550,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     if key = "up" or key = "down" then return pressKey(key)     ' Up at the top goes on to the scene
     return false
+end function
+
+' Whether a result is a title the server keeps a state for, which is what the title's menu changes: a
+' person, a genre and a channel are not.
+function hasTitleMenu(item as object) as boolean
+    if item.id = invalid or item.kind = invalid then return false
+    kinds = {movie: true, show: true, season: true, episode: true, collection: true, artist: true, album: true, track: true, audiobook: true}
+    return kinds[item.kind] = true
 end function
 
 sub onMenuChosen(event as object)

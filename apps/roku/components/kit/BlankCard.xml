@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A place in a long grid whose title has not been read: Card draws it as an outline. Its fields are
+     declared here, not added to each node, so thousands of places can be made in one call. -->
+<component name="BlankCard" extends="ContentNode">
+  <interface>
+    <field id="skeleton" type="boolean" value="true"/>
+    <field id="kind" type="string"/>
+    <field id="art" type="string"/>
+    <field id="artHeight" type="integer" value="300"/>
+    <field id="padX" type="integer" value="14"/>
+    <field id="padY" type="integer" value="20"/>
+  </interface>
+</component>

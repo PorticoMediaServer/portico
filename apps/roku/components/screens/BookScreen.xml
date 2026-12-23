@@ -11,6 +11,8 @@
     <field id="open" type="assocarray" alwaysNotify="true"/>
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
+    <!-- Set by the scene while the player or a page opened from here lies over it. -->
+    <field id="covered" type="boolean"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="BookScreen.brs"/>
@@ -18,6 +20,8 @@
   <script type="text/brightscript" uri="pkg:/source/Api.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Present.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/PageFocus.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/RowWindow.brs"/>
   <children>
     <Poster id="coverBack" uri="pkg:/images/round-20.9.png"/>
     <Poster id="cover" loadWidth="420" loadHeight="420" loadDisplayMode="scaleToFit"/>

@@ -15,8 +15,11 @@
     <field id="art" type="string"/>
     <!-- Set true when the player is done and the page under it should come back. -->
     <field id="closed" type="boolean" alwaysNotify="true"/>
-    <!-- A title chosen from the Finished page's More like this: its page opens in the player's place. -->
-    <field id="open" type="assocarray" alwaysNotify="true"/>
+    <!-- Read by the scene when `closed` is set. opensNext: what to open in the player's place (a title
+         chosen from the Finished page's More like this). stopReply: the answer to the final place's
+         report, so Home is read again once the server has it. -->
+    <field id="opensNext" type="assocarray"/>
+    <field id="stopReply" type="node"/>
     <!-- The side sheet for Subtitles, Audio and Quality: asked of the scene, answered in menuChosen. -->
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
@@ -176,6 +179,8 @@
     <Timer id="count" duration="1" repeat="true"/>
     <!-- The sleep timer chosen in the options panel: it pauses the title when it runs out. -->
     <Timer id="sleep"/>
+    <!-- Still watching? or Play now has gone unanswered this long: the play ends. -->
+    <Timer id="unattended" duration="600"/>
     <!-- In a group: the picture is held to the group's clock, once a second. -->
     <Timer id="follow" duration="1" repeat="true"/>
   </children>

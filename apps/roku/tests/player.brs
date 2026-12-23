@@ -1,15 +1,15 @@
 ' PlayerScreen + Theme hardening tests:
-' - P0 #3b: Theme.brs fontFor() caches Font nodes per role
-' - P0 #5c: drawSubtitle() and toggleCaptions() never clobber globalCaptionMode
-' - P1 #4: openSheet() and openMiniGuide() hide m.controls; raise() stays suppressed while open
-' - P1 #5a: sessionLeaseOutcome() / onProgress / onRecheck handle 403, 410, 404, and state="ended"
-' - P1 #5b: matchAudioTrack() matches across omitted codecs and reordered HLS tracks
+' - Theme.brs fontFor() caches Font nodes per role
+' - drawSubtitle() and toggleCaptions() never clobber globalCaptionMode
+' - openSheet() and openMiniGuide() hide m.controls; raise() stays suppressed while open
+' - sessionLeaseOutcome() / onProgress / onRecheck handle 403, 410, 404, and state="ended"
+' - matchAudioTrack() matches across omitted codecs and reordered HLS tracks
 
 sub main()
     m._failed = 0
     m._passed = 0
 
-    ' P0 #3b: Font caching in Theme.brs
+    ' Font caching in Theme.brs
     m._fonts = invalid
     m.global = invalid
     f1 = fontFor("body")
@@ -18,7 +18,7 @@ sub main()
     check("fontFor caches and returns the same Font node for a role", f1.isSameNode(f2))
     check("fontFor returns a distinct Font node for a different role", not f1.isSameNode(f3))
 
-    ' P0 #5c / R-1 (D11) / Wave 4 P1-D(b): scoped globalCaptionMode activation for any active text subtitle
+    ' Scoped globalCaptionMode activation for any active text subtitle
     ' (default, preferred, remembered, or picked here) + suppressCaptions & restore on Off / Finished / exit
     m.global = {origin: "http://home.example"}
     m.priorCaptionMode = invalid
@@ -70,7 +70,7 @@ sub main()
     toggleCaptions()
     check("Live toggleCaptions turns off subtitleTrack and restores prior globalCaptionMode", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
 
-    ' P1 #4: Hide player chrome when side sheet or mini-guide opens
+    ' Hide player chrome when side sheet or mini-guide opens
     m.sheetOpen = false
     m.controls = {visible: true}
     m.tools = {visible: true}
@@ -92,7 +92,7 @@ sub main()
     raise()
     check("raise() keeps controls hidden while miniGuide is open", m.controls.visible = false)
 
-    ' P1 #5b: matchAudioTrack handles omitted codecs and reordered HLS tracks
+    ' matchAudioTrack handles omitted codecs and reordered HLS tracks
     versionAudio = [
         {id: "a1", language: "en", codec: "truehd", channels: 8},
         {id: "a2", language: "en", codec: "ac3", channels: 6},
@@ -114,7 +114,7 @@ sub main()
     check("matchAudioTrack matches reordered HLS track by title", matchAudioTrack(hlsVersion[1], 1, hlsVersion, hlsTracks) = "eng_comm")
     check("matchAudioTrack matches exact Track id directly", matchAudioTrack({id: "eng_main"}, 0, hlsVersion, hlsTracks) = "eng_main")
 
-    ' P1 #5a: sessionLeaseOutcome handles 403, 410, 404, and state="ended" cleanly
+    ' sessionLeaseOutcome handles 403, 410, 404, and state="ended" cleanly
     oEndedLive = sessionLeaseOutcome({ok: true, status: 200, data: {state: "ended", end: {message: "Tuner busy"}}}, true)
     check("state=ended with end.message fails with server message", oEndedLive.action = "fail" and oEndedLive.message = "Tuner busy")
     oEndedNoMsg = sessionLeaseOutcome({ok: true, status: 200, data: {state: "ended"}}, false)
@@ -156,7 +156,7 @@ sub main()
         setFocus: sub(v as boolean) : end sub,
         findNode: function(id as string) as dynamic
             if id = "waitText" or id = "waitTitle" or id = "title" or id = "code" or id = "sub" then return {text: "", width: 0, translation: [0, 0], boundingRect: function() as object : return {width: 10, height: 10} : end function}
-            if id = "spin" or id = "count" or id = "sleep" or id = "follow" or id = "undoRun" then return {control: "stop"}
+            if id = "spin" or id = "count" or id = "sleep" or id = "unattended" or id = "follow" or id = "undoRun" then return {control: "stop"}
             return invalid
         end function
     }
@@ -196,7 +196,7 @@ sub main()
     onAdvanced(ev({ok: false, status: 500, data: invalid}, m.sent[0].ctx))
     check("stale onAdvanced error does not exit player", m.ended = false and m.queue.id = "q_1")
 
-    ' A3 P1-7 Roku: Watch Together rapid title switch A -> B -> C while B is in flight
+    ' Watch Together rapid title switch A -> B -> C while B is in flight
     m.sent = []
     m.ended = false
     m.failed = false
@@ -428,7 +428,7 @@ sub main()
                 return {width: 0, height: 0, translation: [0, 0], visible: false, blendColor: ""}
             end if
             if id = "recNote" then return {text: "", show: false}
-            if id = "spin" or id = "count" or id = "sleep" or id = "follow" or id = "undoRun" then return {control: "stop"}
+            if id = "spin" or id = "count" or id = "sleep" or id = "unattended" or id = "follow" or id = "undoRun" then return {control: "stop"}
             return invalid
         end function
     }
@@ -484,6 +484,7 @@ sub main()
     m.toolFocus = 0
     m.group = invalid
     m.session = {id: "ses_live_102"}
+    keepLineup(m.top.item)
 
     ' 1. Open MiniGuide -> select channel 201 -> MiniGuide closes, focus transfers to undoStop, Back hides HUD then exits
     openMiniGuide()
@@ -610,6 +611,9 @@ sub main()
     m.top.item = {id: "ep_2", kind: "episode", title: "The First Day", rootTitle: "Fullmetal Alchemist", durationMs: 1400000}
     m.queue = {id: "q_fma", current: {entryId: "e_2", position: 1}}
     m.session = {id: "ses_fma"}
+    m.loading = false
+    m.seekInFlight = false
+    m.seekTarget = -1.0
     m.presentation = {url: "/s/fma.mp4", mode: "direct", audioTrackId: "a1", subtitle: invalid, quality: {mode: "original"}}
     m.options = {
         versions: [{id: "v1", audio: [{id: "a1", language: "en"}], subtitles: []}],
@@ -667,6 +671,7 @@ sub main()
     check("onPrompt with expired marker still hides/deactivates prompt and transfers focus to focusStop", m.prompt.visible = false and m.prompt.active = false and focusState.holder = "undoStop" and m.ring.visible = true)
 
     ' 4. Natural intro expiry (updatePrompt sees marker=invalid) restores focus whether controls are hidden OR visible
+    m.seekTarget = -1.0      ' the skip's jump has landed
     m.controls.visible = false
     m.prompt.visible = true
     m.prompt.active = true
@@ -824,7 +829,7 @@ sub main()
     onSessionEndedRead(ev({ok: true, status: 200, data: {id: "ses_owner_stop", state: "ended", end: {reason: "terminated", message: "Dinner is ready!"}}}, m.sent[0].ctx))
     check("onSessionEndedRead surfaces owner custom message with Playback stopped title and hidden HUD", m.notice.visible = true and m.notice.title = "Playback stopped" and instr(1, m.notice.body, "Dinner is ready!") > 0 and m.controls.visible = false)
 
-    ' --- PR-P3 (R-2, R-3): Error classification — network retries never poison routes, media errors use canonical codes ---
+    ' --- Error classification — network retries never poison routes, media errors use canonical codes ---
     cNet1 = classifyVideoError(-1, "HTTP connect error", {category: "http", errcode: 503, dbgmsg: "503 Service Unavailable"}, false, false)
     check("errorCode -1 / category=http classifies as transient network_error with reportToServer=false", cNet1.code = "network_error" and cNet1.reportToServer = false and instr(1, cNet1.detail, "code=-1") > 0 and instr(1, cNet1.detail, "cat=http") > 0)
     cNet2 = classifyVideoError(-2, "Connection timed out", invalid, true, false)
@@ -891,7 +896,7 @@ sub main()
     onRecheck(ev({ok: true, status: 200, data: {id: "ses_net", state: "active", presentation: {url: "/s/movie.mp4", mode: "direct", generation: 1}}}, m.sent[0].ctx))
     check("media error onRecheck sends PATCH failure with canonical source_not_supported code", m.sent.count() = 2 and m.sent[1].method = "PATCH" and m.sent[1].body.failure.code = "source_not_supported" and instr(1, m.sent[1].body.failure.detail, "code=-5") > 0)
 
-    ' --- PR-P3 (R-11): Live TV error escalation & fallback reload without stale startPositionMs ---
+    ' --- Live TV error escalation & fallback reload without stale startPositionMs ---
     m.sent = []
     m.ended = false
     m.failed = false
@@ -910,10 +915,10 @@ sub main()
     onFailureAnswer(ev({ok: true, status: 200, data: {id: "ses_live_fb", state: "active", presentation: {url: "/v1/live/ch1/master.m3u8", mode: "live", generation: 2}}}, m.sent[1].ctx))
     check("live TV onFailureAnswer adopts new generation fallback and reloads at live edge", m.presentation.generation = 2 and m.atLiveEdge = true and m.video.content <> invalid and m.video.content.streamFormat = "hls")
 
-    ' --- PR-P3 (R-8): streamFormat() never returns invalid "ts" ---
+    ' --- streamFormat() never returns invalid "ts" ---
     check("streamFormat never returns invalid ts for live or direct ts/m2ts", streamFormat({url: "/live/ch1", mode: "live"}) = "hls" and streamFormat({url: "/media/clip.ts", mode: "direct", container: "ts"}) = "hls" and streamFormat({url: "/media/disc.m2ts", mode: "direct", container: "m2ts"}) = "hls" and streamFormat({url: "/media/film.mkv", mode: "direct", container: "mkv"}) = "mkv" and streamFormat({url: "/media/film.mp4", mode: "direct", container: "mp4"}) = "mp4")
 
-    ' --- PR-P3 (R-12): HTTPS ContentNode sets common:/certs/ca-bundle.crt ---
+    ' --- HTTPS ContentNode sets common:/certs/ca-bundle.crt ---
     m.live = false
     m.global = {origin: "https://demo.getportico.tv"}
     load({url: "/v1/media/s1/master.m3u8", mode: "transcode"})
@@ -922,7 +927,7 @@ sub main()
     load({url: "/v1/media/s1/master.m3u8", mode: "transcode"})
     check("load() leaves httpCertificatesFile unset on plain HTTP streams", m.video.content <> invalid and (m.video.content.httpCertificatesFile = invalid or m.video.content.httpCertificatesFile = ""))
 
-    ' --- PR-P3 (R-9): Pre-play capability dirty check before POST /v1/playback/sessions ---
+    ' --- Pre-play capability dirty check before POST /v1/playback/sessions ---
     m.sent = []
     m.ended = false
     m.live = false
@@ -1031,7 +1036,7 @@ sub main()
     onFinished({getData: function() as string : return "replay" : end function})
     check("onFinished(replay) clears finBack.art to free texture memory", finNodes.finBack.art = "")
 
-    ' --- Wave 4 P1-A: Stale pre-seek progress suppression & clean EOF reporting ---
+    ' --- Stale pre-seek progress suppression & clean EOF reporting ---
     m.sent = []
     m._seq = {}
     m.ended = false
@@ -1090,23 +1095,23 @@ sub main()
 
     ' Seeking on a converted stream sends PATCH seek and ZERO stale pre-seek PUT /progress
     applySeek()
-    check("P1-A converted applySeek sends only PATCH seek (no stale pre-seek PUT /progress)", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.seek.positionMs = 7566000 and m.seekInFlight = true and m.seekTarget = 7566.0)
+    check("converted applySeek sends only PATCH seek (no stale pre-seek PUT /progress)", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.seek.positionMs = 7566000 and m.seekInFlight = true and m.seekTarget = 7566.0)
     ' Periodic progress timer while seek PATCH is in flight is suppressed
     sendProgress()
-    check("P1-A sendProgress suppressed while seek PATCH is in flight", m.sent.count() = 1)
+    check("sendProgress suppressed while seek PATCH is in flight", m.sent.count() = 1)
     ' Stale pre-seek onPosition tick must NOT clobber m.last
     m.video.position = 1854.0
     onPosition()
-    check("P1-A stale pre-seek onPosition tick does not overwrite m.last", m.last = 7566.0 and m.seekTarget = 7566.0)
+    check("stale pre-seek onPosition tick does not overwrite m.last", m.last = 7566.0 and m.seekTarget = 7566.0)
     ' Seek answer arrives; before video jumps, sendProgress reports target seek position (never 1854s)
     onSeekAnswer(ev({ok: true, data: {id: "ses_lala", presentation: {url: "/v1/media/lala/master.m3u8", mode: "transcode", generation: 1}}}, m.sent[0].ctx))
-    check("P1-A onSeekAnswer clears seekInFlight and applies video.seek", m.seekInFlight = false and m.video.seek = 7566.0 and m.seekTarget = 7566.0)
+    check("onSeekAnswer clears seekInFlight and applies video.seek", m.seekInFlight = false and m.video.seek = 7566.0 and m.seekTarget = 7566.0)
     sendProgress()
-    check("P1-A pre-settle sendProgress reports target seek position instead of stale video.position", m.sent.count() = 2 and m.sent[1].method = "PUT" and m.sent[1].body.positionMs = 7566000)
+    check("pre-settle sendProgress reports target seek position instead of stale video.position", m.sent.count() = 2 and m.sent[1].method = "PUT" and m.sent[1].body.positionMs = 7566000)
     ' Video settles near target -> clears m.seekTarget and tracks normal playback
     m.video.position = 7562.0
     onPosition()
-    check("P1-A onPosition near seekTarget clears m.seekTarget and updates m.last", m.seekTarget = -1.0 and m.last = 7562.0)
+    check("onPosition near seekTarget clears m.seekTarget and updates m.last", m.seekTarget = -1.0 and m.last = 7562.0)
     ' Advance to natural EOF with caption override active -> showFinished sends clean EOF position and restores caption mode
     m.priorCaptionMode = "Instant replay"
     m.captionModeOverridden = true
@@ -1116,7 +1121,7 @@ sub main()
     m.video.position = 0.0
     m.video.state = "finished"
     onVideoState()
-    check("P1-A natural EOF sends clean end-of-item DELETE positionMs=7665000 (not 0 or stale pre-seek) and restores caption mode at Finished", m.sent.count() >= 3 and m.sent[2].method = "DELETE" and m.sent[2].body.positionMs = 7665000 and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false and m.finished.visible = true)
+    check("natural EOF sends clean end-of-item DELETE positionMs=7665000 (not 0 or stale pre-seek) and restores caption mode at Finished", m.sent.count() >= 3 and m.sent[2].method = "DELETE" and m.sent[2].body.positionMs = 7665000 and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false and m.finished.visible = true)
 
     ' Direct-play applySeek reports target seek positionMs (never stale pre-seek video.position)
     m.sent = []
@@ -1134,9 +1139,9 @@ sub main()
     m.last = 400.0
     m.pending = 1200.0
     applySeek()
-    check("P1-A direct-play applySeek reports target seek positionMs=1200000 instead of stale 400000", m.sent.count() = 1 and m.sent[0].method = "PUT" and m.sent[0].body.positionMs = 1200000 and m.video.seek = 1200.0)
+    check("direct-play applySeek reports target seek positionMs=1200000 instead of stale 400000", m.sent.count() = 1 and m.sent[0].method = "PUT" and m.sent[0].body.positionMs = 1200000 and m.video.seek = 1200.0)
 
-    ' --- Wave 4 P1-D (a)/(b)/(c): Subtitle track matching, live in-place switching, default activation, and Off ---
+    ' --- Subtitle track matching, live in-place switching, default activation, and Off ---
     m.sent = []
     m._seq = {}
     m._store = {}
@@ -1173,7 +1178,7 @@ sub main()
     pMp4Fr = {url: "/v1/media/h264.mp4", mode: "direct", container: "mp4", generation: 1, audioTrackId: "a1", subtitle: {trackId: "sub_fr", delivery: "sidecar"}, subtitles: subFiles, quality: {mode: "original"}}
     builtTracks = buildSubtitleTracks(pMp4Fr)
     load(pMp4Fr)
-    check("P1-D(b) load() with default/remembered subtitle activates scoped globalCaptionMode=On and orders active track first", m.video.globalCaptionMode = "On" and m.video.suppressCaptions = false and m.captionModeOverridden = true and builtTracks[0].TrackName = "http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt" and builtTracks[0].Language = "fr")
+    check("load() with default/remembered subtitle activates scoped globalCaptionMode=On and orders active track first", m.video.globalCaptionMode = "On" and m.video.suppressCaptions = false and m.captionModeOverridden = true and builtTracks[0].TrackName = "http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt" and builtTracks[0].Language = "fr")
 
     ' (a) Roku populates availableSubtitleTracks with webvtt/ prefixed TrackNames; onLiveTracks syncs exact TrackName
     m.video.availableSubtitleTracks = [
@@ -1182,7 +1187,7 @@ sub main()
         {TrackName: "webvtt/http://home.example/v1/media/subtitles/g1/sub_es/1.vtt", Language: "es", Description: "Spanish"}
     ]
     onLiveTracks()
-    check("P1-D(a) onLiveTracks in VOD mode matches Roku-prefixed webvtt/ TrackName", m.video.subtitleTrack = "webvtt/http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt")
+    check("onLiveTracks in VOD mode matches Roku-prefixed webvtt/ TrackName", m.video.subtitleTrack = "webvtt/http://home.example/v1/media/subtitles/g1/sub_fr/1.vtt")
 
     ' (a) In-place switch from French -> English on direct-play MP4 swaps subtitleTrack to exact Roku TrackName without reload
     prevContent = m.video.content
@@ -1190,7 +1195,7 @@ sub main()
     m.sheetOpen = true
     pMp4En = {url: "/v1/media/h264.mp4", mode: "direct", container: "mp4", generation: 1, audioTrackId: "a1", subtitle: {trackId: "sub_en", delivery: "sidecar"}, subtitles: subFiles, quality: {mode: "original"}}
     onChanged(ev({ok: true, data: {id: "ses_sub", versionId: "v1", presentation: pMp4En}}, m.sent[0].ctx))
-    check("P1-D(a) in-place sidecar switch updates video.subtitleTrack to English webvtt/ TrackName without reload", m.video.subtitleTrack = "webvtt/http://home.example/v1/media/subtitles/g1/sub_en/1.vtt" and m.video.suppressCaptions = false and m.video.content.isSameNode(prevContent))
+    check("in-place sidecar switch updates video.subtitleTrack to English webvtt/ TrackName without reload", m.video.subtitleTrack = "webvtt/http://home.example/v1/media/subtitles/g1/sub_en/1.vtt" and m.video.suppressCaptions = false and m.video.content.isSameNode(prevContent))
 
     ' (a) Embedded MKV SRT tracks (no sidecar URL in availableSubtitleTracks) match Spanish by language & description
     mkvTracks = [
@@ -1198,7 +1203,7 @@ sub main()
         {TrackName: "srt/1", Language: "spa", Description: "Spanish"}
     ]
     pMkvEs = {url: "/v1/media/remux.mkv", mode: "direct", container: "mkv", generation: 1, subtitle: {trackId: "sub_es", delivery: "sidecar"}, subtitles: subFiles}
-    check("P1-D(a) matchSubtitleTrack matches embedded MKV Spanish SRT track when Roku omits sidecar URLs", matchSubtitleTrack(pMkvEs, mkvTracks, m.options.versions[0].subtitles, "http://home.example") = "srt/1")
+    check("matchSubtitleTrack matches embedded MKV Spanish SRT track when Roku omits sidecar URLs", matchSubtitleTrack(pMkvEs, mkvTracks, m.options.versions[0].subtitles, "http://home.example") = "srt/1")
 
     ' (c) Turning Subtitles Off on a converted 1080p HLS stream dispatches PATCH trackId=invalid, clears subtitleTrack, suppresses captions, and restores caption mode
     m.sent = []
@@ -1208,20 +1213,20 @@ sub main()
         {TrackName: "webvtt/1", Language: "spa", Description: "Spanish"}
     ]
     drawSubtitle(m.presentation, false)
-    check("P1-D(c) converted HLS active English selects webvtt/0 with captions unsuppressed", m.video.subtitleTrack = "webvtt/0" and m.video.suppressCaptions = false and m.video.globalCaptionMode = "On")
+    check("converted HLS active English selects webvtt/0 with captions unsuppressed", m.video.subtitleTrack = "webvtt/0" and m.video.suppressCaptions = false and m.video.globalCaptionMode = "On")
     onMenuChosen({getData: function() as string : return "sub:" : end function})
-    check("P1-D(c) Subtitles Off dispatches PATCH with subtitles.trackId=invalid", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.subtitles <> invalid and m.sent[0].body.subtitles.trackId = invalid)
+    check("Subtitles Off dispatches PATCH with subtitles.trackId=invalid", m.sent.count() = 1 and m.sent[0].method = "PATCH" and m.sent[0].body.subtitles <> invalid and m.sent[0].body.subtitles.trackId = invalid)
     m.sheetOpen = true
     pHlsOff = {url: "/v1/media/conv/master.m3u8", mode: "transcode", generation: 2, audioTrackId: "a1", subtitle: invalid, subtitles: subFiles, quality: {mode: "fixed", id: "1080p-high"}}
     onChanged(ev({ok: true, data: {id: "ses_sub", versionId: "v1", presentation: pHlsOff}}, m.sent[0].ctx))
-    check("P1-D(c) Subtitles Off clears subtitleTrack, sets suppressCaptions=true, and restores prior caption mode", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
+    check("Subtitles Off clears subtitleTrack, sets suppressCaptions=true, and restores prior caption mode", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
     ' Subsequent reload while Subtitles Off (e.g. quality switch) keeps suppressCaptions=true even when HLS exposes webvtt/0
     pHlsOffReload = {url: "/v1/media/conv2/master.m3u8", mode: "transcode", generation: 3, audioTrackId: "a1", subtitle: invalid, subtitles: subFiles, quality: {mode: "fixed", id: "1080p-high"}}
     load(pHlsOffReload)
     onLiveTracks()
-    check("P1-D(c) reload with Subtitles Off keeps suppressCaptions=true and subtitleTrack empty", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay")
+    check("reload with Subtitles Off keeps suppressCaptions=true and subtitleTrack empty", m.video.subtitleTrack = "" and m.video.suppressCaptions = true and m.video.globalCaptionMode = "Instant replay")
 
-    ' --- Wave 4 P1/P2: Quality switch past 85% preserves position & eliminates double-load / 410 race ---
+    ' --- Quality switch past 85% preserves position & eliminates double-load / 410 race ---
     m.sent = []
     m._seq = {}
     m.ended = false
@@ -1290,7 +1295,7 @@ sub main()
         "flabText", "retry", "stall", "wait", "spinner", "spin", "waitTitle", "waitText", "prompt", "upNext",
         "unRow", "finished", "finRow", "unLabel", "unTitle", "unSub", "unWhen", "unWhenTime",
         "unTrack", "unBar", "finLabel", "finTitle", "finMeta", "undo", "undoRow", "undoRun",
-        "undoText", "count", "sleep", "follow", "times", "edge", "liveDot", "flabPlate", "undoPlate",
+        "undoText", "count", "sleep", "unattended", "follow", "times", "edge", "liveDot", "flabPlate", "undoPlate",
         "undoTick", "undoTrack", "undoLeft", "unPlate", "unBack", "unStill", "finStars",
         "finRelated", "pillPlate", "pillName", "pillState", "tools", "miniGuide", "confirm",
         "scrubBox", "scrubPlate", "scrubBack", "scrubClip", "scrubSheet", "scrubTime", "scrubBorder"
@@ -1347,8 +1352,188 @@ sub main()
     onBufferStall()
     check("onBufferStall surfaces Playback failed notice with saved place, stops video, and never sends error PATCH", m.failed = true and m.notice.visible = true and m.notice.active = true and m.notice.title = "Playback failed" and instr(1, m.notice.body, "0:42") > 0 and m.wait.visible = false and m.video.control = "stop" and m.stall.control = "stop" and m.sent.count() = 0)
 
+    ' The play begins once. Focus coming back to the player never begins another
+    init()
+    m.top.active = true
+    m.top.together = false
+    m.top.startOver = false
+    m.top.item = {id: "mv_1", kind: "movie", title: "Film", versionId: "v1"}
+    m.top.closed = false
+    m.top.hasFocus = function() as boolean : return true : end function
+    m.top.setFocus = sub(v as boolean) : end sub
+    m.top.isInFocusChain = function() as boolean : return true : end function
+    m.sent = []
+    m.queueAsked = true
+    m.options = {versions: [{id: "v1", audio: [], subtitles: []}], qualities: [], markers: [{id: "m_intro", type: "intro", startMs: 0, endMs: 90000, automaticSafe: false}]}
+    m.prefs = {}
+    m.finished.visible = false
+    m.notice.visible = false
+    m.controls.visible = false
+    m.miniGuide.visible = false
+    m.confirm.visible = false
+    onActive()
+    check("the player begins the play when it is first shown", sentTo("POST", "/v1/playback/sessions") = 1)
+    firstStart = lastTo("POST", "/v1/playback/sessions")
+    onActive()
+    check("focus coming back while the start is on its way asks for no second session", sentTo("POST", "/v1/playback/sessions") = 1)
+
+    ' A start answered after the play failed is not taken up, and its session does not stay open
+    fail("The stream could not be started.")
+    m.sent = []
+    onSession(ev({ok: true, status: 201, data: {id: "ses_late", presentation: {url: "/s/late.mp4", mode: "direct"}}}, firstStart.ctx))
+    check("a start answered after the failure leaves Try again in place and ends the late session", m.failed = true and m.session = invalid and m.notice.visible = true and m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].path = "/v1/playback/sessions/ses_late")
+    m.sent = []
+    onActive()
+    check("focus coming back to a failed play does not start it behind the notice", m.sent.count() = 0 and m.notice.active = true)
+
+    ' Two answers to one start (asked twice under one key) name the same session: the second is no orphan
+    m.failed = false
+    m.notice.visible = false
+    m.startKey = "key-1"
+    m.sent = []
+    onSession(ev({ok: true, status: 201, data: {id: "ses_same", presentation: {url: "/s/a.mp4", mode: "direct"}}}, {seq: curSeq("start") - 1, key: "key-1"}))
+    check("an overtaken answer to the same start is not ended as an orphan", m.sent.count() = 0)
+
+    ' Closing hands over what opens next, and the answer that says the place is saved
+    m.session = {id: "ses_1"}
+    m.ended = false
+    m.presentation = {url: "/s/a.mp4", mode: "direct", generation: 1}
+    m.relatedItems = [{id: "mv_2", kind: "movie", title: "Another film"}]
+    m.sent = []
+    m.top.opensNext = invalid
+    onFinishedRelated({getData: function() as integer : return 0 : end function})
+    check("a title picked under More like this goes over with the close", m.top.closed = true and m.top.opensNext.item.id = "mv_2" and m.top.opensNext.play = false)
+    freshPlay()
+    leave(true)
+    check("leaving gives the scene the save it is to wait for", m.top.closed = true and m.top.opensNext = invalid and m.top.stopReply <> invalid and m.sent[0].method = "DELETE")
+
+    ' The lineup is read from the field once a tune: what paints or loops uses the kept channels
+    lineup = []
+    for i = 1 to 3
+        lineup.push({channel: {id: "ch" + i.toStr(), name: "Channel", number: i.toStr()}, programmes: []})
+    end for
+    keepLineup({kind: "channel", channel: {id: "ch3"}, lineup: lineup})
+    check("the channels either side are kept, going round at the ends", neighbour(1).channel.id = "ch1" and neighbour(-1).channel.id = "ch2" and m.lineup.count() = 3)
+    keepLineup({kind: "channel", channel: {id: "ch9"}, lineup: lineup})
+    check("a channel that is not in the lineup has no neighbours", neighbour(1) = invalid and neighbour(-1) = invalid)
+
+    ' While a stream loads or a jump lands, the position is not where the picture is: no prompt
+    freshPlay()
+    m.video.position = 0.0
+    m.loading = true
+    updatePrompt()
+    check("no Skip intro while a stream is being loaded", m.prompt.visible = false)
+    m.loading = false
+    m.seekTarget = 600.0
+    updatePrompt()
+    check("no Skip intro while a jump has not landed", m.prompt.visible = false)
+    m.seekTarget = -1.0
+    updatePrompt()
+    check("Skip intro once the picture is there", m.prompt.visible = true)
+
+    ' An error left alone while a change was with the server is dealt with when the stream stays
+    freshPlay()
+    m.video.state = "error"
+    m.video.errorCode = -1
+    m.video.errorInfo = {category: "http", errcode: 503}
+    m.changeInFlight = true
+    onVideoState()
+    check("an error during a change waits for its answer", m.sent.count() = 0)
+    m.sent = []
+    m.changeInFlight = false
+    settleVideo()
+    check("and is recovered once the same stream stays", m.sent.count() = 1 and m.sent[0].method = "GET")
+
+    ' A card at the end of a title is not playing, and does not hold its stream for ever
+    freshPlay()
+    m.atEof = true
+    m.cardMode = "still"
+    sendProgress()
+    check("a card waiting at the end reports paused", m.sent[0].body.state = "paused")
+    waitForAnswer()
+    check("and is given a limited time", m.top.findNode("unattended").control = "start")
+    onUnattended()
+    check("nobody answering ends the play", m.top.closed = true and m.ended = true)
+    freshPlay()
+    m.atEof = false
+    m.cardMode = "end"
+    onUnattended()
+    check("a play that went on is not ended by that timer", m.ended = false)
+
+    ' The sleep timer stops what would start by itself
+    freshPlay()
+    m.next = {entryId: "e2", itemId: "ep_2", title: "Next"}
+    m.atEof = true
+    m.cardMode = "count"
+    m.counting = true
+    m.top.findNode("count").control = "start"
+    onSleep()
+    check("sleep during the countdown stops it, and the next title waits for Play now", m.counting = false and m.top.findNode("count").control = "stop" and m.cardMode = "end" and m.ended = false)
+    freshPlay()
+    m.session = invalid
+    onSleep()
+    check("sleep while the next title is being made ready ends the play", m.ended = true)
+    freshPlay()
+    onSleep()
+    check("sleep during a title pauses it", m.video.control = "pause" and m.ended = false)
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
+
+sub freshPlay()
+    m.sent = []
+    m._seq = {}
+    m.top.closed = false
+    m.top.opensNext = invalid
+    m.ended = false
+    m.failed = false
+    m.live = false
+    m.group = invalid
+    m.loading = false
+    m.atEof = false
+    m.hasPlayed = true
+    m.seekInFlight = false
+    m.changeInFlight = false
+    m.seekTarget = -1.0
+    m.counting = false
+    m.cardMode = ""
+    m.promptKey = ""
+    m.next = invalid
+    m.queue = invalid
+    m.sheetOpen = false
+    m.duration = 7200.0
+    m.last = 60.0
+    m.session = {id: "ses_1"}
+    m.presentation = {url: "/s/a.mp4", mode: "direct", generation: 1}
+    m.video.state = "playing"
+    m.video.control = "play"
+    m.video.position = 60.0
+    m.video.duration = 7200.0
+    m.video.errorCode = 0
+    m.video.errorInfo = invalid
+    m.prompt.visible = false
+    m.upNext.visible = false
+    m.notice.visible = false
+    m.finished.visible = false
+    m.controls.visible = false
+    m.undo.visible = false
+end sub
+
+function lastTo(method as string, path as string) as dynamic
+    found = invalid
+    for each req in m.sent
+        if req.method = method and req.path = path then found = req
+    end for
+    return found
+end function
+
+function sentTo(method as string, path as string) as integer
+    count = 0
+    for each req in m.sent
+        if req.method = method and req.path = path then count = count + 1
+    end for
+    return count
+end function
 
 function mkPlayerNode(id as string) as object
     return {
@@ -1357,7 +1542,11 @@ function mkPlayerNode(id as string) as object
         lineSpacing: 0, horizAlign: "", vertAlign: "", uri: "", slotX: 0, globalCaptionMode: "Off",
         children: [],
         observeField: sub(f as string, cb as string) : end sub,
+        isInFocusChain: function() as boolean : return m.active = true : end function,
+        setFocus: function(on as boolean) as boolean : return true : end function,
+        hasFocus: function() as boolean : return false : end function,
         getChildCount: function() as integer : return m.children.count() : end function,
+        getChild: function(i as integer) as object : return m.children[i] : end function,
         removeChildrenIndex: sub(count as integer, idx as integer) : m.children = [] : end sub,
         createChild: function(kind as string) as object
             child = mkPlayerNode(kind)

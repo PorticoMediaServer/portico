@@ -24,6 +24,8 @@ sub init()
     m.onMore = false     ' focus is on the song row's "..." rather than the row
     m.row = 0
     m.scroll = 0
+    m.litRow = -1        ' the row drawn in focus
+    m.markedPlaying = "" ' the song whose row carries the meter
 end sub
 
 sub onItem()
@@ -250,24 +252,34 @@ sub onRelatedChosen(event as object)
 end sub
 
 sub drawRows()
-    m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
-    w = listWidth()
-    for i = 0 to m.songs.count() - 1
-        song = m.songs[i]
-        row = m.rows.createChild("TrackRow")
-        row.rowWidth = w
-        row.rowHeight = m.f.row
-        row.translation = [0, i * m.f.row]
-        model = {title: song.title, duration: clockText(song.durationMs), number: (i + 1).toStr(), menu: true, favorite: (song.state <> invalid and song.state.favorite = true)}
-        if m.artist
-            model.art = imageUrl(pick(song.images, ["cover", "poster"]), 72, 72)
-            if song.parentTitle <> invalid then model.sub = song.parentTitle
-        else if song.index <> invalid
-            model.number = song.index.toStr()
-        end if
-        row.model = model
-    end for
+    clearRows(m.rows)
+    m.litRow = -1
     paintRows()
+end sub
+
+' The rows near focus are drawn as nodes (kit/RowWindow.brs).
+function newRow(holder as object) as object
+    row = holder.createChild("TrackRow")
+    row.rowWidth = listWidth()
+    row.rowHeight = m.f.row
+    return row
+end function
+
+sub fillRow(row as object, i as integer)
+    song = m.songs[i]
+    row.translation = [0, i * m.f.row]
+    playing = (song.id = m.top.playingId)
+    ' an album's numbered list marks the song playing with the meter (a row with a cover keeps its cover)
+    model = {title: song.title, duration: clockText(song.durationMs), number: (i + 1).toStr(), menu: true, favorite: (song.state <> invalid and song.state.favorite = true), playing: playing, meter: playing}
+    if m.artist
+        model.art = imageUrl(pick(song.images, ["cover", "poster"]), 72, 72)
+        if song.parentTitle <> invalid then model.sub = song.parentTitle
+    else if song.index <> invalid
+        model.number = song.index.toStr()
+    end if
+    row.on = false
+    row.moreOn = false
+    row.model = model
 end sub
 
 function clockText(ms as dynamic) as string
@@ -281,22 +293,27 @@ end function
 
 sub paintRows()
     if m.songs = invalid then return
-    inFocus = m.top.isInFocusChain()
     playingId = m.top.playingId
-    for i = 0 to m.rows.getChildCount() - 1
-        row = m.rows.getChild(i)
-        wantPlaying = (m.songs[i].id = playingId)
-        model = row.model
-        if model <> invalid and (model.playing = true) <> wantPlaying
-            model.playing = wantPlaying
-            model.meter = wantPlaying      ' an album's numbered list marks it with the meter (a row with a cover keeps its cover)
-            row.model = model
+    if m.markedPlaying <> playingId
+        ' another song plays: the row that was marked and the one that is now
+        was = m.markedPlaying
+        m.markedPlaying = playingId
+        for i = 0 to m.songs.count() - 1
+            if m.songs[i].id = playingId or m.songs[i].id = was then refillRow(i)
+        end for
+    end if
+    showRowsNear(m.rows, m.row, m.songs.count())
+    ' only the row focus left and the one it is on change
+    at = -1
+    if m.focus = 1 and m.top.isInFocusChain() then at = m.row
+    for each i in [m.litRow, at]
+        row = rowNode(i)
+        if row <> invalid
+            row.on = (i = at)
+            row.moreOn = (i = at and m.onMore = true)
         end if
-        wantOn = (m.focus = 1 and i = m.row and inFocus)
-        wantMore = (wantOn and m.onMore = true)
-        if row.on <> wantOn then row.on = wantOn
-        if row.moreOn <> wantMore then row.moreOn = wantMore
     end for
+    m.litRow = at
     room = 1080 - m.top.findNode("window").translation[1] - m.f.row - 40
     y = m.row * m.f.row
     if y - m.scroll > room then m.scroll = y - room
@@ -318,7 +335,7 @@ sub onCleanup()
     end if
     if m.albums <> invalid then m.albums.cards = invalid
     if m.related <> invalid then m.related.cards = invalid
-    if m.rows <> invalid then m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    if m.rows <> invalid then clearRows(m.rows)
     m.songs = []
 end sub
 
@@ -328,7 +345,7 @@ sub showState(result as object)
     m.state.body = result.error.message
     m.state.buttons = [{id: "retry", text: "Try again", icon: "refresh"}]
     m.state.visible = true
-    m.state.active = true
+    if pageHasFocus() then m.state.active = true
 end sub
 
 sub onRetry()
@@ -394,7 +411,7 @@ sub saveFavorite(item as object, row as integer)
     if item.state = invalid then item.state = {}
     on = not (item.state.favorite = true)
     item.state.favorite = on
-    if row < 0 then drawButtons() else drawRows()
+    if row < 0 then drawButtons() else drawRow(row)
     api("PUT", "/v1/items/" + item.id + "/state", {favorite: on, madeAgoMs: 0}, "onFavoriteSaved", {row: row, on: on})
 end sub
 
@@ -405,7 +422,13 @@ sub onFavoriteSaved(event as object)
     if ctx.row < 0 then item = m.detail else item = m.songs[ctx.row]
     if item = invalid then return
     item.state.favorite = not ctx.on
-    if ctx.row < 0 then drawButtons() else drawRows()
+    if ctx.row < 0 then drawButtons() else drawRow(ctx.row)
+end sub
+
+' One song's row, its favorite changed.
+sub drawRow(at as integer)
+    refillRow(at)
+    paintRows()
 end sub
 
 sub playSong(i as integer)

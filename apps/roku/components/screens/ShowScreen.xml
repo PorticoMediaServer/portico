@@ -21,6 +21,7 @@
   <script type="text/brightscript" uri="pkg:/source/Api.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Present.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/CardMenu.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/PageFocus.brs"/>
   <children>
     <Hero id="hero" mode="title"/>
     <!-- Placed so the strip lands on tabsY at the top of the page, and at 164 once folded. -->
@@ -50,6 +51,7 @@
       </Group>
     </Group>
     <FileInfo id="fileInfo"/>
+    <PageState id="state" visible="false"/>
     <Timer id="rest" duration="0.15"/>
     <!-- An episode's synopsis is read once focus rests on it (a season's list carries none). -->
     <Timer id="bandRest" duration="0.35"/>

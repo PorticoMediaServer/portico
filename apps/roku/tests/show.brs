@@ -4,7 +4,7 @@ sub main()
     m.failed = 0
     m.passed = 0
 
-    ' 1. PR A 1-RTT hydration: show + seasons + active season episodes in ONE request
+    ' 1. 1-RTT hydration: show + seasons + active season episodes in ONE request
     setupShow("show-1")
     onItem()
     check("onItem sends single 1-RTT ?include=seasons,episodes request", m.apiCalls.count() = 1 and m.apiCalls[0] = "/v1/items/show-1?include=seasons,episodes")
@@ -68,8 +68,25 @@ sub main()
     describe()
     check("dateBased episode in ShowScreen.describe shows short date once without duplicating full date", m.bandCode.text = "Nov 12, 2026" and m.bandFacts.text = "1 min")
 
+    ' 4. A show that could not be read says so, with Try again; once its episodes are there they stay
+    setupShow("show-1")
+    onItem()
+    onDetail(mockEvent({ok: false, status: 503, error: {code: "busy", message: "The server is busy."}}, {id: "show-1", mode: "initial"}))
+    check("a failed read shows the page's own state with Try again", m.state.visible = true and m.hero.visible = false and m.state.buttons[0].id = "retry" and m.state.body <> "")
+    check("without taking focus from the rail", m.state.active = false)
+    m.apiCalls = []
+    onRetry()
+    check("Try again brings the page back and reads the show again", m.state.visible = false and m.hero.visible = true and m.apiCalls.count() = 1 and m.apiCalls[0] = "/v1/items/show-1?include=seasons,episodes")
+    m.started = true
+    onEpisodes(mockEvent({ok: false, status: 503, error: {code: "busy", message: "The server is busy."}}, {id: "s1", items: []}))
+    check("a season that fails later leaves the page as it is", m.state.visible = false and m.hero.visible = true)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
+
+function pageHasFocus() as boolean
+    return m.top.isInFocusChain()
+end function
 
 sub setupShow(showId as string)
     m.apiCalls = []
@@ -87,9 +104,13 @@ sub setupShow(showId as string)
     m.top = {
         item: {id: showId, kind: "show", title: "Loading", images: {}},
         art: "",
-        isInFocusChain: function() as boolean : return false : end function
+        isInFocusChain: function() as boolean : return false : end function,
+        lower: {visible: true, translation: [0, 0]},
+        findNode: function(id as string) as object : return m.lower : end function
     }
-    m.hero = {model: invalid, buttons: invalid}
+    m.inflight = {}
+    m.state = {visible: false, active: false, icon: "", title: "", body: "", buttons: []}
+    m.hero = {model: invalid, buttons: invalid, visible: true}
     m.sections = {item: invalid}
     m.seasons = {seasons: [], index: 0}
     m.episodes = {cards: invalid, focusedIndex: 0, jumpTo: 0}

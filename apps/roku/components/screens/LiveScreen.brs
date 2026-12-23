@@ -339,95 +339,134 @@ sub draw()
         tick.translation = [g.gridX + i * 30 * g.perMinute, g.headerY]
     end for
     m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
-    m.cells = []
+    m.drawn = {}        ' the channels drawn now: their place in the guide -> their row's node
+    m.lit = invalid     ' the cell drawn in focus
+    m.cells = []        ' each channel's cells, or invalid while it is not drawn
     for r = 0 to m.guide.count() - 1
-        row = m.guide[r]
-        y = r * g.pitch
-        cells = []
-        ' the channel cell
-        plate = cellPlate(g.channelX, y, g.channelWidth)
-        badge = m.rows.createChild("ChannelMark")
-        badge.channel = row.channel
-        badge.translation = [g.channelX + 16, y + 17]
-        name = m.rows.createChild("Label")
-        name.text = row.channel.name
-        name.width = g.channelWidth - 104
-        name.translation = [g.channelX + 88, y + 14]
-        setType(name, "listLabel", c.text)
-        number = m.rows.createChild("Label")
-        number.text = row.channel.number
-        number.translation = [g.channelX + 88, y + 48]
-        setType(number, "help", c.textSecondary)
-        cells.push({x: g.channelX, width: g.channelWidth, plate: plate, start: 0, ends: 0, programme: invalid})
-        ' the programmes from the window's start
-        for each p in row.programmes
-            s = secondsOf(p.startsAt)
-            e = secondsOf(p.endsAt)
-            span = guideSpan(s, e, m.from, g)
-            if span <> invalid then cells.push(programmeCell(p, row.channel.id, s, e, span.x, y, span.width, span.earlier))
-        end for
-        if cells.count() = 1 then cells.push(noGuideCell(y))
-        m.cells.push(cells)
+        m.cells.push(invalid)
     end for
-    m.rows.translation = [0, g.rowsY - m.first * g.pitch]
+    drawRowsNear()
     drawNow()
+end sub
+
+' Only the channels on the screen, and two more each way, are drawn: a lineup of a thousand channels
+' costs what one screen of it does. A row that has scrolled away goes, and its cells with it.
+sub drawRowsNear()
+    m.rows.translation = [0, m.g.rowsY - m.first * m.g.pitch]
+    top = m.first - 2
+    if top < 0 then top = 0
+    last = m.first + m.g.shown + 1
+    if last > m.guide.count() - 1 then last = m.guide.count() - 1
+    for each key in m.drawn.keys()
+        r = val(key)
+        if r < top or r > last
+            m.rows.removeChild(m.drawn[key])
+            m.drawn.delete(key)
+            m.cells[r] = invalid
+        end if
+    end for
+    for r = top to last
+        if m.cells[r] = invalid then drawChannel(r)
+    end for
+end sub
+
+' One channel's row: its own cell, then its programmes from the window's start.
+sub drawChannel(r as integer)
+    c = colours()
+    g = m.g
+    row = m.guide[r]
+    holder = m.rows.createChild("Group")
+    holder.translation = [0, r * g.pitch]
+    cells = []
+    plate = cellPlate(holder, g.channelX, g.channelWidth)
+    badge = holder.createChild("ChannelMark")
+    badge.channel = row.channel
+    badge.translation = [g.channelX + 16, 17]
+    name = holder.createChild("Label")
+    name.text = row.channel.name
+    name.width = g.channelWidth - 104
+    name.translation = [g.channelX + 88, 14]
+    setType(name, "listLabel", c.text)
+    number = holder.createChild("Label")
+    number.text = row.channel.number
+    number.translation = [g.channelX + 88, 48]
+    setType(number, "help", c.textSecondary)
+    cells.push({x: g.channelX, width: g.channelWidth, plate: plate, start: 0, ends: 0, programme: invalid})
+    for each p in row.programmes
+        s = secondsOf(p.startsAt)
+        e = secondsOf(p.endsAt)
+        span = guideSpan(s, e, m.from, g)
+        if span <> invalid then cells.push(programmeCell(holder, p, row.channel.id, s, e, span.x, span.width, span.earlier))
+    end for
+    if cells.count() = 1 then cells.push(noGuideCell(holder))
+    m.cells[r] = cells
+    m.drawn[r.toStr()] = holder
+end sub
+
+' Keeps the channel in focus on the screen, moving the guide no further than it must.
+sub showFocusedRow()
+    oldFirst = m.first
+    if m.r < m.first then m.first = m.r
+    if m.r > m.first + m.g.shown - 1 then m.first = m.r - m.g.shown + 1
+    drawRowsNear()
+    if m.first <> oldFirst then drawNow()
 end sub
 
 ' A channel with nothing in the guide for these hours: one cell across the grid that says so; OK
 ' on it opens the channel's sheet, to watch it live.
-function noGuideCell(y as float) as object
+function noGuideCell(holder as object) as object
     width = 1920 - m.g.gridX
-    plate = cellPlate(m.g.gridX, y, width)
-    label = m.rows.createChild("Label")
+    plate = cellPlate(holder, m.g.gridX, width)
+    label = holder.createChild("Label")
     label.text = "No guide information for these hours"
     label.height = m.g.cell
     label.vertAlign = "center"
-    label.translation = [m.g.gridX + 18, y]
+    label.translation = [m.g.gridX + 18, 0]
     setType(label, "help", colours().textTertiary)
     return {x: m.g.gridX, width: width, plate: plate, start: m.from, ends: m.start + 3 * 3600, programme: invalid}
 end function
 
-function cellPlate(x as float, y as float, width as float) as object
-    plate = m.rows.createChild("Poster")
+function cellPlate(holder as object, x as float, width as float) as object
+    plate = holder.createChild("Poster")
     plate.uri = "pkg:/images/round-14.9.png"
     plate.blendColor = colours().raised
     plate.width = width
     plate.height = m.g.cell
-    plate.translation = [x, y]
+    plate.translation = [x, 0]
     return plate
 end function
 
 ' One programme: its title on one line, then its times; what is on now says Live and shows how far in it is.
-function programmeCell(p as object, channelId as string, s as integer, e as integer, x as float, y as float, width as float, earlier as boolean) as object
+function programmeCell(holder as object, p as object, channelId as string, s as integer, e as integer, x as float, width as float, earlier as boolean) as object
     c = colours()
     now = nowSeconds()
-    plate = cellPlate(x, y, width)
+    plate = cellPlate(holder, x, width)
     inset = 18
     if earlier
         ' it began before the grid's first half hour
-        mark = m.rows.createChild("Label")
+        mark = holder.createChild("Label")
         mark.text = "<"
-        mark.translation = [x + 10, y + 12]
+        mark.translation = [x + 10, 12]
         setType(mark, "help", c.textTertiary)
         inset = 30
     end if
-    title = m.rows.createChild("Label")
+    title = holder.createChild("Label")
     title.text = p.title
     title.width = width - inset - 12
-    title.translation = [x + inset, y + 12]
+    title.translation = [x + inset, 12]
     setType(title, "listLabel", c.text)
     times = guideTime(s, false) + " to " + guideTime(e, false)
     tx = x + inset
     if s <= now and now < e
-        dot = m.rows.createChild("Poster")
+        dot = holder.createChild("Poster")
         dot.uri = "pkg:/images/disc.png"
         dot.blendColor = c.danger
         dot.width = 10
         dot.height = 10
-        dot.translation = [tx, y + 59]
-        live = m.rows.createChild("Label")
+        dot.translation = [tx, 59]
+        live = holder.createChild("Label")
         live.text = "Live"
-        live.translation = [tx + 16, y + 50]
+        live.translation = [tx + 16, 50]
         setType(live, "help", c.danger)
         tx = tx + 16 + live.boundingRect().width + 10
         nowX = m.g.gridX + (now - m.from) / 60 * m.g.perMinute
@@ -435,27 +474,27 @@ function programmeCell(p as object, channelId as string, s as integer, e as inte
         if nowX <= barX then barX = x
         barW = liveProgressWidth(barX, x + width - barX, nowX)
         if barW > 0
-            track = m.rows.createChild("Rectangle")
+            track = holder.createChild("Rectangle")
             track.color = c.accent
             track.height = 4
             track.width = barW
-            track.translation = [barX, y + m.g.cell - 4]
+            track.translation = [barX, m.g.cell - 4]
         end if
     end if
     if m.booked[bookingKey(channelId, s)] <> invalid
         ' booked to record: the red dot before its times
-        booked = m.rows.createChild("Poster")
+        booked = holder.createChild("Poster")
         booked.uri = "pkg:/images/disc.png"
         booked.blendColor = c.danger
         booked.width = 12
         booked.height = 12
-        booked.translation = [tx, y + 58]
+        booked.translation = [tx, 58]
         tx = tx + 12 + 10
     end if
-    label = m.rows.createChild("Label")
+    label = holder.createChild("Label")
     label.text = times
     label.width = x + width - tx - 12
-    label.translation = [tx, y + 50]
+    label.translation = [tx, 50]
     setType(label, "help", c.textSecondary)
     return {x: x, width: width, plate: plate, start: s, ends: e, programme: p}
 end function
@@ -506,6 +545,7 @@ end sub
 ' Focus on the cell in this row that is on at `at` (the time position kept across channels).
 sub focusAt(at as integer)
     if m.cells = invalid or m.cells.count() = 0 then return
+    showFocusedRow()
     cells = m.cells[m.r]
     m.c = 0
     for i = 1 to cells.count() - 1
@@ -522,19 +562,12 @@ sub paint()
     end if
     c = colours()
     g = m.g
-    ' keep the row in focus on the screen
-    oldFirst = m.first
-    if m.r < m.first then m.first = m.r
-    if m.r > m.first + g.shown - 1 then m.first = m.r - g.shown + 1
-    m.rows.translation = [0, g.rowsY - m.first * g.pitch]
-    if m.first <> oldFirst then drawNow()
-    for r = 0 to m.cells.count() - 1
-        for i = 0 to m.cells[r].count() - 1
-            m.cells[r][i].plate.blendColor = c.raised
-        end for
-    end for
+    showFocusedRow()
+    ' only the cell focus left and the one it is on change
+    if m.lit <> invalid then m.lit.plate.blendColor = c.raised
     cell = m.cells[m.r][m.c]
     cell.plate.blendColor = c.raisedBright
+    m.lit = cell
     out = metrics().focusSpread + 6
     m.ring.translation = [cell.x - out, g.rowsY + (m.r - m.first) * g.pitch - out]
     m.ring.width = cell.width + out * 2
@@ -603,7 +636,8 @@ sub focusRegion(region as string)
         return
     end if
     m.ring.visible = false
-    if m.cells <> invalid and m.cells.count() > 0 then m.cells[m.r][m.c].plate.blendColor = colours().raised
+    if m.lit <> invalid then m.lit.plate.blendColor = colours().raised
+    m.lit = invalid
 end sub
 
 ' What is under the chips: a filter's empty row, the page's Try again, or the guide.
@@ -664,9 +698,10 @@ end sub
 function atStart() as boolean
     if m.day <> 0 then return false
     if m.cells = invalid or m.cells.count() = 0 then return true
+    if m.r > 0 then return false
     now = nowSeconds()
     cell = m.cells[0][m.c]
-    return m.r = 0 and m.from = m.start and m.c > 0 and cell.start <= now and now < cell.ends
+    return m.from = m.start and m.c > 0 and cell.start <= now and now < cell.ends
 end function
 
 sub toStart()

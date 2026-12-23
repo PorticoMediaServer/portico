@@ -15,7 +15,7 @@
     <field id="serverChanged" type="string" alwaysNotify="true"/>
     <!-- Set when mid-session route failover switches to a healthy alternate/refreshed address: {origin, addresses, serverId}. -->
     <field id="routeChanged" type="assocarray" alwaysNotify="true"/>
-    <!-- Async log handoff to the render thread so ApiTask never touches m.global.appLog across threads. -->
+    <!-- Async log handoff to the render thread so ApiTask never touches the log in m.global across threads. -->
     <field id="logEntry" type="assocarray" alwaysNotify="true"/>
   </interface>
   <script type="text/brightscript" uri="ApiTask.brs"/>

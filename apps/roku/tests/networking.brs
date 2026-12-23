@@ -1,4 +1,4 @@
-' Track N3 networking overhaul unit tests on components/tasks/ApiTask.brs + source/Servers.brs:
+' Networking unit tests on components/tasks/ApiTask.brs + source/Servers.brs:
 '   1. Concurrent Happy Eyeballs route probe fan-out, short 3.5s probe timeout, winner selection,
 '      loser asyncCancel(), and server identity validation.
 '   2. Retry-After header parsing (delta-seconds + HTTP-date) and ±20% jittered backoff bounds.
@@ -21,6 +21,9 @@ sub main()
     testProbeHttpsPreferenceOverCleartextHttp()
     testProbeNoHeadOfLineStallBehindDeferredHttp()
     testColdLaunchImmediateFailover()
+    testFailoverDuringRenewal()
+    testErrorsThatAreNotPorticos()
+    testAccountSignInKept()
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
@@ -440,7 +443,7 @@ sub testProbeHttpsPreferenceOverCleartextHttp()
 end sub
 
 sub testProbeNoHeadOfLineStallBehindDeferredHttp()
-    ' A4 #10a: [https://a, http://b, https://c] must launch https://c immediately at t=0
+    ' [https://a, http://b, https://c] must launch https://c immediately at t=0
     ' instead of stalling behind deferred cleartext http://b for 300ms.
     fresh("", "", [])
     r1 = {result: invalid}
@@ -486,6 +489,58 @@ sub testColdLaunchImmediateFailover()
     check("cold-launch failover adopts healthy alternate and replays /v1/me", m.session.origin = "https://wan.example" and m.sent.count() = 3 and m.sent[2].url = "https://wan.example/v1/me")
     reply(2, 200, {profile: {id: "p1", name: "Living Room"}})
     check("replayed /v1/me delivers 200 without reaching unreachable screen", rMe.result <> invalid and rMe.result.ok = true)
+end sub
+
+' The address changes while the sign-in is being renewed: the renewal is asked for again at the new one,
+' and the requests waiting for it are answered with the new token.
+sub testFailoverDuringRenewal()
+    fresh("srv_home", "http://lan.local:32500", ["http://lan.local:32500", "https://wan.example"])
+    rHome = {result: invalid}
+    send({method: "GET", path: "/v1/home", reply: rHome, public: false}, false)
+    reply(0, 401, {})
+    check("an expired token begins the renewal at the old address", m.renewing = true and m.sent.count() = 2 and m.sent[1].url = "http://lan.local:32500/v1/system")
+    m.failoverServerId = "srv_home"
+    m.failingOver = true
+    adoptFailoverRoute("https://wan.example", ["https://wan.example", "http://lan.local:32500"])
+    check("the renewal at the old address is let go and begun again at the new one", m.sent[1].cancelled = true and m.renewing = true and m.sent.count() = 3 and m.sent[2].url = "https://wan.example/v1/system")
+    check("the request goes on waiting for the new token", rHome.result = invalid and m.waiting.count() = 1)
+    reply(2, 200, {id: "srv_home", name: "Home", apiMajor: 1})
+    reply(3, 200, {accessToken: "tok2", refreshToken: "kept2"})
+    last = m.sent[m.sent.count() - 1]
+    check("and is sent with it, at the new address", m.renewing = false and m.waiting.count() = 0 and last.url = "https://wan.example/v1/home" and last.headers["Authorization"] = "Bearer tok2")
+    reply(m.sent.count() - 1, 200, {rows: []})
+    check("so the page is answered", rHome.result <> invalid and rHome.result.ok = true)
+end sub
+
+' A proxy or a tunnel in front of the server answers in its own shape; the screens read words.
+sub testErrorsThatAreNotPorticos()
+    for each body in [{error: "Bad gateway"}, {error: ["bad"]}, {error: {code: 502, message: invalid}}, ["bad"], {message: "no"}]
+        fresh("srv_home", "https://wan.example", [])
+        r = {result: invalid}
+        send({method: "GET", path: "/v1/home", reply: r, public: false}, false)
+        reply(0, 502, body)
+        check("a 502 of " + formatJson(body) + " still gives a code and a sentence", r.result <> invalid and r.result.ok = false and isText(r.result.error.code) and isText(r.result.error.message) and r.result.error.message <> "")
+    end for
+    fresh("srv_home", "https://wan.example", [])
+    r = {result: invalid}
+    send({method: "GET", path: "/v1/home", reply: r, public: false}, false)
+    reply(0, 409, {error: {code: "conflict", message: "Changed elsewhere."}})
+    check("Portico's own error keeps its code and its sentence", r.result.error.code = "conflict" and r.result.error.message = "Changed elsewhere.")
+end sub
+
+' Portico Services gives a new refresh token at each renewal; it is kept before any page hears of it.
+sub testAccountSignInKept()
+    fresh("srv_home", "https://wan.example", [])
+    m.store.porticorefresh = "acct1"
+    r = {result: invalid}
+    ask = {method: "POST", path: "/v1/sessions/refresh", origin: services(), body: {refreshToken: "acct1"}, reply: r, public: true}
+    send(ask, false)
+    reply(0, 200, {accessToken: "a", refreshToken: "acct2"})
+    check("the renewed account sign-in is kept", m.store.porticorefresh = "acct2" and r.result.ok = true)
+    m.store.porticorefresh = "someone_else"
+    send(ask, false)
+    reply(1, 200, {accessToken: "a", refreshToken: "acct3"})
+    check("not over an account signed in since", m.store.porticorefresh = "someone_else")
 end sub
 
 ' --- test harness & stand-ins ---
