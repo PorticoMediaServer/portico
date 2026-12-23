@@ -90,7 +90,8 @@ test('native stream contracts refuse redirects and bound connections, chunks and
   assert.match(apple.slice(apple.indexOf('@interface PorticoEventStream')), /completionHandler\(nil\)/);
   assert.match(apple, /PorticoEventStreams.count>=4/);
   assert.match(apple, /timeoutIntervalForResource=2100/);
-  assert.match(apple, /1048576-self.received/);
+  assert.match(apple, /data\.length>1048576-self\.bytes\.length/, 'the cap is on unread bytes');
+  assert.doesNotMatch(apple, /self\.received/, 'a long-lived stream is not ended by its lifetime total');
   assert.match(android, /followRedirects\(false\).followSslRedirects\(false\)/);
   assert.match(android, /entries.size >= 4/);
   assert.match(android, /callTimeout\(2100,/);

@@ -36,6 +36,7 @@ int main(int argc,const char **argv){@autoreleasepool{
  }
  NSUserDefaults *defaults=[[NSUserDefaults alloc]initWithSuiteName:@"group.tv.getportico.app"];
  [defaults removeObjectForKey:@"portico.certificates.v1"];[defaults synchronize];
+ [NSUserDefaults.standardUserDefaults removeObjectForKey:@"portico.certificates.v1"];[NSUserDefaults.standardUserDefaults synchronize];
  ok=expect(rejectedProof(origin,fingerprint,@"{}"),"no proof before an actual refused connection")&&ok;
  __block BOOL firstDone=NO;__block NSError *firstError=nil;
  [[[PorticoServerTrust session] dataTaskWithURL:[NSURL URLWithString:[origin stringByAppendingString:@"/initial"]] completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){firstError=error;firstDone=YES;}]resume];

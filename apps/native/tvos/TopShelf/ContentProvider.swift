@@ -77,7 +77,7 @@ private final class PorticoShelfRead: NSObject, URLSessionDataDelegate {
 ///
 /// The system wakes this when nobody is using the app, so it holds no sign-in. The app leaves it
 /// the server's address (shared defaults) and a token that reads one small feed and its posters
-/// (the shared keychain, SEC-19). Posters are fetched here with that token in a header, shrunk to
+/// (the shared keychain). Posters are fetched here with that token in a header, shrunk to
 /// 400 px wide and kept in the shared cache, so the home screen loads small local files and no
 /// token ever appears in an image URL. If the server doesn't answer, the last good feed and
 /// posters are shown; with no cached feed the shelf is simply empty.
@@ -221,6 +221,7 @@ final class ContentProvider: TVTopShelfContentProvider {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? body.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       }
+      if status == 200 { Self.prunePosters(keeping: feed, cache: cache) }
       let rows = feed.selectedRows()
       // Posters: whatever is cached is used now; missing ones are fetched for up to ~6 s, and any
       // that arrive later refresh the shelf on its next load.
@@ -290,6 +291,17 @@ final class ContentProvider: TVTopShelfContentProvider {
     guard let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
     return CGImageDestinationFinalize(destination) ? out as Data : nil
+  }
+
+  /// Posters are kept only for titles the server's newest feed still names, so the shared
+  /// container does not grow with every title that has ever been on the shelf.
+  private static func prunePosters(keeping feed: Feed, cache: URL?) {
+    guard let art = cache?.appendingPathComponent("art", isDirectory: true),
+          let files = try? FileManager.default.contentsOfDirectory(at: art, includingPropertiesForKeys: nil) else { return }
+    let named = Set(feed.sections.flatMap { $0.entries.map(\.id) })
+    for file in files where file.pathExtension == "jpg" && !named.contains(file.deletingPathExtension().lastPathComponent) {
+      try? FileManager.default.removeItem(at: file)
+    }
   }
 
   private static func clearCache(_ cache: URL?) {

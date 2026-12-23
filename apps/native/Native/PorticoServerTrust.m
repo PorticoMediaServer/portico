@@ -2,13 +2,31 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <Security/Security.h>
 #import <React/RCTHTTPRequestHandler.h>
+#import <TargetConditionals.h>
 
 static NSString *const PorticoTrustGroup = @"group.tv.getportico.app";
 static NSString *const PorticoTrustRecord = @"portico.certificates.v1";
 static const NSUInteger PorticoTrustMaxPins = 64, PorticoTrustMaxRefused = 32;
 
+/**
+ * tvOS keeps the pins in the app group, where the Top Shelf extension reads them. The iOS app has no
+ * extension and no app group, so its pins live in its own defaults; pins an earlier version filed
+ * under the group's name are moved across once, and removed there so a forgotten one cannot return.
+ */
 static NSUserDefaults *PorticoTrustDefaults(void) {
+#if TARGET_OS_TV
   return [[NSUserDefaults alloc] initWithSuiteName:PorticoTrustGroup] ?: NSUserDefaults.standardUserDefaults;
+#else
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSUserDefaults *earlier = [[NSUserDefaults alloc] initWithSuiteName:PorticoTrustGroup], *own = NSUserDefaults.standardUserDefaults;
+    NSDictionary *pins = [earlier dictionaryForKey:PorticoTrustRecord];
+    if (!pins) return;
+    if (![own dictionaryForKey:PorticoTrustRecord]) [own setObject:pins forKey:PorticoTrustRecord];
+    [earlier removeObjectForKey:PorticoTrustRecord];
+  });
+  return NSUserDefaults.standardUserDefaults;
+#endif
 }
 static BOOL PorticoTrustText(NSString *value, NSString *pattern) {
   return [value isKindOfClass:NSString.class] && [value rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound;
@@ -22,7 +40,7 @@ static NSString *PorticoTrustKey(NSString *host, NSInteger port) {
 /**
  * `host:port` of the Portico Account service (Info.plist's PorticoHostedURL, else production). It is
  * reached over publicly trusted TLS only: no owner's certificate is ever pinned, remembered or
- * accepted there (NS-02), whatever the app asks.
+ * accepted there, whatever the app asks.
  */
 static NSString *PorticoTrustAccountKey(void) {
   static NSString *key; static dispatch_once_t once;
