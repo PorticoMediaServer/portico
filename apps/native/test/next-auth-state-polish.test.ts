@@ -40,7 +40,7 @@ function walkTsFiles(dir: string): string[] {
   return out;
 }
 
-test('BUG-002A: no React Native style inset shorthand remains in src-next/kit or src-next/tv (Vega OS compatibility)', () => {
+test('no React Native style inset shorthand remains in src-next/kit or src-next/tv (Vega OS compatibility)', () => {
   const root = path.resolve(new URL('../src-next', import.meta.url).pathname);
   const dirs = [path.join(root, 'kit'), path.join(root, 'tv')];
   const styleInsetPattern = /(?:\bposition\s*:\s*['"]absolute['"][^}\n]*\binset\s*:|\bstyles\.ring\s*,\s*\{\s*inset\s*:|absoluteFillObject\s*,\s*\{\s*inset\s*:)/;
@@ -54,7 +54,7 @@ test('BUG-002A: no React Native style inset shorthand remains in src-next/kit or
   assert.deepEqual(offenders, [], `Found Vega-incompatible style inset shorthand in: ${offenders.join(', ')}`);
 });
 
-test('BUG-002B: standalone TV StateLayout scales via TVDesignCanvas, shows Portico wordmark at TVAccountCanvas coords, and draws loading spinner', async () => {
+test('standalone TV StateLayout scales via TVDesignCanvas, shows Portico wordmark at TVAccountCanvas coords, and draws loading spinner', async () => {
   const previousRequire = Object.getOwnPropertyDescriptor(globalThis, 'require');
   Object.defineProperty(globalThis, 'require', {configurable: true, value: (spec: string) => {
     assert.equal(spec, '../../../assets/wordmark.png');
@@ -70,7 +70,7 @@ test('BUG-002B: standalone TV StateLayout scales via TVDesignCanvas, shows Porti
     react, 'react-native': native, '../../platform/layout/tv-canvas': {tvCanvasFrame}, '../theme': {useTheme: () => tvTheme},
   });
   const {StateLayout} = await screenModule(new URL('../src-next/kit/states/StateLayout.tsx', import.meta.url), {
-    react, 'react-native': native, '@portico/design': {tvAccountSpec},
+    react, 'react-native': native, '@portico/design': {tvAccountSpec}, '../../kit/states/BrandBar': {BrandBar: 'BrandBar'},
     'react-native-reanimated': {
       default: {View: 'AnimatedView'},
       useSharedValue: (v: number) => React.useRef({value: v}).current,
@@ -139,7 +139,7 @@ test('BUG-002B: standalone TV StateLayout scales via TVDesignCanvas, shows Porti
   }
 });
 
-test('BUG-002B: standalone callers pass standalone (and loading on loading interstitials) to StateLayout', async () => {
+test('standalone callers pass standalone (and loading on loading interstitials) to StateLayout', async () => {
   const {AppErrorBoundary} = await screenModule(new URL('../src-next/shell/AppErrorBoundary.tsx', import.meta.url), {
     react, 'react-native': {Platform: {OS: 'android'}, Text: 'Text'},
     '../../../../packages/i18n/src': {defaultI18n},
@@ -179,7 +179,7 @@ test('BUG-002B: standalone callers pass standalone (and loading on loading inter
   assert.equal((ServerNeedsUpdate({refusal: {kind: 'server', serverName: 'Home'} as any, onBack() {}}) as any).props.standalone, true);
 });
 
-test('BUG-003: AccountEntryServerRow uses TVAccountRow geometry on TV and tinted icon tile + Owner pill on touch', async () => {
+test('AccountEntryServerRow uses TVAccountRow geometry on TV and tinted icon tile + Owner pill on touch', async () => {
   for (const isTV of [true, false]) {
     const theme = createTheme({isTV, width: isTV ? 1920 : 390});
     const parts = await screenModule(new URL('../src-next/kit/accounts/AccountEntryParts.tsx', import.meta.url), {
@@ -218,7 +218,7 @@ test('BUG-003: AccountEntryServerRow uses TVAccountRow geometry on TV and tinted
   }
 });
 
-test('BUG-003: Choose a server routes through AccountForm on phone and puts Sign out of Portico Account in detailsAction on phone and TV', async () => {
+test('Choose a server routes through AccountForm on phone and puts Sign out of Portico Account in detailsAction on phone and TV', async () => {
   for (const isTV of [false, true]) {
     const theme = createTheme({isTV, width: isTV ? 1920 : 390});
     const primitives = await screenModule(new URL('../src-next/pages/shared/accounts/entry/EntryPrimitives.tsx', import.meta.url), {
@@ -232,12 +232,12 @@ test('BUG-003: Choose a server routes through AccountForm on phone and puts Sign
         AccountEntryLegal: 'AccountEntryLegal', AccountEntryPasswordToggle: 'AccountEntryPasswordToggle',
         AccountEntryStep: 'AccountEntryStep',
       },
-      '../../../../kit/accounts/AccountForm': {AccountForm: 'AccountForm'},
+      '../../../../kit/accounts/AccountForm': {AccountForm: 'AccountForm'}, '../../../../kit/accounts/AccountAvatar': {AccountAvatar: 'AccountAvatar'},
       '../../../../pages/shared/accounts/entry/entry-helpers': {setupElsewhereRefusal: () => false},
     });
     const dirStage = await screenModule(new URL('../src-next/pages/shared/accounts/entry/EntryDirectoryStages.tsx', import.meta.url), {
       react, '../../../../../../../packages/i18n/src': {defaultI18n},
-      '../../../../kit/states': {StateLayout: 'StateLayout'},
+      '../../../../kit/states': {StateLayout: 'StateLayout'}, '../../../../kit/controls': {Button: 'Button'},
       '../../../../kit/accounts/AccountEntryParts': {AccountEntryServerList: 'AccountEntryServerList', AccountEntryServerRow: 'AccountEntryServerRow'},
       '../../../../kit/accounts/DirectoryAccessRefused': {DirectoryAccessRefused: 'DirectoryAccessRefused'},
       '../../../../platform/accounts': {nativeAccounts: {}},
@@ -265,10 +265,21 @@ test('BUG-003: Choose a server routes through AccountForm on phone and puts Sign
     assert.equal(tree.props.detailsAction?.label, defaultI18n.t('accounts.signOut.portico'));
     tree.props.detailsAction.onPress();
     assert.equal(nextStage, 'account-sign-out');
+    if (isTV) continue;
+    // Where the list is the first page there is nothing behind it: no Back, and the other ways in are links under the servers.
+    const left: string[] = [], rootView = {...view, rootEntry: true, signedInAs: 'alex', differentAccount: () => left.push('different'),
+      lifetime: {current: true}, stageRef: {current: 'servers'}, busyRef: {current: false}, cancelDirectory() {}, setAddress() {}, setPassword() {}, setCode() {}};
+    const root = dirStage.renderEntryDirectoryStage({view: rootView, props: {onComplete() {}}, kit: primitives.createEntryPrimitives(rootView)});
+    assert.equal(root.props.back, undefined); assert.equal(root.props.avatar?.props.name, 'alex');
+    const links = [...nodes(root.props.children), ...nodes(root.props.beforeActions), ...nodes(root)].filter(node => node.type === 'Button');
+    const link = (id: string) => links.find(node => node.props.testID === id)!;
+    assert.ok(link('accounts-entry-refresh-servers'));
+    link('accounts-entry-different-account').props.onPress(); assert.deepEqual(left, ['different']);
+    link('accounts-entry-local-server').props.onPress(); assert.equal(nextStage, 'address');
   }
 });
 
-test('BUG-005: TVCodePresenter never renders an empty QR card and keeps only one primary button', async () => {
+test('TVCodePresenter never renders an empty QR card and keeps only one primary button', async () => {
   const tvTheme = createTheme({isTV: true, width: 1920});
   const {TVCodePresenter} = await screenModule(new URL('../src-next/tv/auth/TVCodePresenter.tsx', import.meta.url), {
     react,
@@ -321,7 +332,7 @@ test('BUG-005: TVCodePresenter never renders an empty QR card and keeps only one
   }
 });
 
-test('BUG-005: declining a TV activation code automatically requests a fresh code and shows the declined status note', async t => {
+test('declining a TV activation code automatically requests a fresh code and shows the declined status note', async t => {
   t.mock.timers.enable({apis: ['Date', 'setTimeout']});
   let createCalls = 0, ids = 0;
   let pollMode: 'denied' | 'pending' = 'denied';
@@ -384,7 +395,7 @@ test('BUG-005: declining a TV activation code automatically requests a fresh cod
     '../../../tv/auth/code-retry': {useCodeRetry() {}},
     '../../../tv/auth': {TVCodePresenter: 'Code', TVFrontDoor: 'Front', TVCredentialForm: 'Credentials'},
     '../../../platform/account-work': accountWork,
-    '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => ({synchronize: async () => {}, getSnapshot: () => ({}), subscribe: () => () => {}})}},
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => ({synchronize: async () => {}, getSnapshot: () => ({}), subscribe: () => () => {}})}},
     '../../../platform/server-sign-in': {NativeServerSignIn: class {static parseInvitationEntry() {return undefined;}}},
     '../../../platform/portico-sign-in': {NativePorticoSignIn: class {dispose() {}}},
     '../../../platform/server-connections': {browseNearby: async () => []},

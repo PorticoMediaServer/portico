@@ -1,4 +1,4 @@
-import React, {type ReactNode} from 'react';
+import React, {Children, Fragment, isValidElement, type ReactNode} from 'react';
 import {Image, Text, View} from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import {rowSpec, tvAccountSpec} from '@portico/design';
@@ -156,17 +156,21 @@ export function AccountEntryCodeNote({children}: {children: string}) {
   return <Text style={[theme.type.caption, {color: theme.colors.textTertiary, marginBottom: 28}]}>{children}</Text>;
 }
 
-/** The Portico Account's servers, one row each, stacked above the step's actions. */
+/** The Portico Account's servers, one row each, above the step's actions: one group on a phone or tablet, separate rows on a TV. */
 export function AccountEntryServerList({children}: {children: ReactNode}) {
   const theme = useTheme();
-  return <View style={theme.isTV
-    ? {alignSelf: 'stretch', width: tvAccountSpec.fieldsWidth, gap: tvAccountSpec.wide.list.gap, marginBottom: tvAccountSpec.beforeActionsGap}
-    : {alignSelf: 'stretch', gap: 10, marginBottom: 8}}>{children}</View>;
+  if (theme.isTV) return <View style={{alignSelf: 'stretch', width: tvAccountSpec.fieldsWidth, gap: tvAccountSpec.wide.list.gap, marginBottom: tvAccountSpec.beforeActionsGap}}>{children}</View>;
+  return <View style={{alignSelf: 'stretch', borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: theme.colors.lineStrong, backgroundColor: theme.colors.raised}}>
+    {Children.toArray(children).map((row, index) => <Fragment key={isValidElement(row) ? row.key : index}>
+      {index > 0 && <View style={{height: 1, backgroundColor: theme.colors.lineSoft}}/>}
+      {row}
+    </Fragment>)}
+  </View>;
 }
 
 /** One server on the Portico Account: leading server icon tile, title + subtitle stack, subtle Owner pill, and trailing chevron. */
-export function AccountEntryServerRow({name, owner, subtitle, offline, disabled, preferredFocus, accessibilityLabel, onPress}: {
-  name: string; owner?: string; subtitle?: string; offline: boolean; disabled: boolean; preferredFocus: boolean; accessibilityLabel: string; onPress: () => void;
+export function AccountEntryServerRow({name, owner, subtitle, offline, online = false, disabled, preferredFocus, accessibilityLabel, onPress}: {
+  name: string; owner?: string; subtitle?: string; offline: boolean; /** Known to be reachable; neither this nor `offline` when nobody has said. */ online?: boolean; disabled: boolean; preferredFocus: boolean; accessibilityLabel: string; onPress: () => void;
 }) {
   const theme = useTheme();
   if (theme.isTV) {
@@ -197,17 +201,18 @@ export function AccountEntryServerRow({name, owner, subtitle, offline, disabled,
   return <Focusable accessibilityRole="button" focusTreatment="none" focusRadius={14}
     disabled={disabled} preferredFocus={preferredFocus} accessibilityLabel={accessibilityLabel} onPress={onPress}
     style={({focused, pressed}) => ({flexDirection: 'row', alignItems: 'center', gap: 12,
-      minHeight: 64, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, borderWidth: 1,
-      borderColor: focused ? theme.colors.accentStrong : theme.colors.lineStrong,
-      backgroundColor: pressed || focused ? theme.colors.raisedHigh : theme.colors.raised,
-      opacity: offline ? .55 : 1})}>
+      minHeight: 64, paddingHorizontal: 14, paddingVertical: 12,
+      backgroundColor: pressed || focused ? theme.colors.raisedHigh : 'transparent'})}>
     <View style={{width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: `${accent}1F`}}>
+      backgroundColor: offline ? theme.colors.raisedBright : `${accent}1F`}}>
       <Icon name="i-server" size={19} color={offline ? theme.colors.textTertiary : theme.colors.accentStrong}/>
     </View>
     <View style={{flex: 1, minWidth: 0, gap: 3}}>
-      <Text {...textLines(1)} style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{name}</Text>
-      {subtitle && <Text {...textLines(1)} style={[theme.type.caption, {color: theme.colors.textSecondary}]}>{subtitle}</Text>}
+      <Text {...textLines(1)} style={[theme.type.bodyStrong, {color: offline ? theme.colors.textSecondary : theme.colors.text}]}>{name}</Text>
+      {subtitle && <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+        {(online || offline) && <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: online ? theme.colors.healthy : theme.colors.textTertiary}}/>}
+        <Text {...textLines(1)} style={[theme.type.caption, {flexShrink: 1, color: theme.colors.textSecondary}]}>{subtitle}</Text>
+      </View>}
     </View>
     {owner && <View style={{paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,
       backgroundColor: `${accent}1F`}}>

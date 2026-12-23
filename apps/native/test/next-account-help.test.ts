@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import * as accountWork from '../src-next/platform/account-work';
 import {presentError} from '../../../packages/client-core/src/presentation/errors';
 import * as joinLink from '../../../packages/client-core/src/join-link';
@@ -41,6 +43,9 @@ test('phone Portico Forgot password hands off directly without a native reset fo
     '../../../../../../packages/client-core/src/sign-in': {}, '../../../../../../packages/client-core/src/route-identity': {routeOrigin: (value: string) => value},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError},
     '../../../kit/theme': {useTheme: () => createTheme({isTV: false, width: 390})},
     '../../../../../../packages/client-core/src/password-strength': passwordPolicy,
@@ -48,7 +53,7 @@ test('phone Portico Forgot password hands off directly without a native reset fo
     '../../touch/accounts/SetupPage': {SetupPage: 'NativeSetup'},
     '../../../screens/accounts/directory-chooser': directoryChooser,
     '../../../kit/states': {StateLayout: 'Layout'}, '../../../kit/controls': {Button: 'Button', TextField: 'Field'}, '../../../kit/Icon': {Icon: 'Icon'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => account}},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => account}},
     '../../../platform/server-sign-in': {NativeServerSignIn: class {}}, '../../../platform/portico-sign-in': {NativePorticoSignIn: Portico},
     '../../../platform/server-connections': {browseNearby: async () => [], nativeNetworkFetch: async () => {}},
     '../../../platform/tv-sign-in': {}, '../../../platform/account-authority': {hostedUrl: 'https://web.example'},
@@ -62,7 +67,7 @@ test('phone Portico Forgot password hands off directly without a native reset fo
   try {
     // The first screen is the Portico Account page itself; Forgot password? prepares on use.
     assert.equal(tree.type, 'PhoneAccountSignIn'); assert.equal(tree.props.passwordEnabled, true); assert.equal(tree.props.recovery, true);
-    // R-21: a link that cannot open is shown through the sign-in error state, never swallowed.
+    // a link that cannot open is shown through the sign-in error state, never swallowed.
     assert.equal(tree.props.error, null);
     linkFails = true; await act(() => tree.props.onOpenLink('https://web.example/terms')); linkFails = false;
     assert.notEqual(tree.props.error, undefined);

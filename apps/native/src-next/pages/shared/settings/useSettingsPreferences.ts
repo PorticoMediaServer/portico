@@ -1,15 +1,15 @@
 import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
-import {Dimensions, Platform, type View} from 'react-native';
+import {Platform, type View} from 'react-native';
 import {compositePatch, settingsRowId, type SettingsPage, type SettingsRow as Row} from '../../../../../../packages/client-core/src/presentation/settings-structure';
 import type {PreferenceScope} from '../../../../../../packages/client-core/src/preferences';
 import {resetRecommendations} from '../../../../../../packages/client-core/src/recommendation-feedback';
-import type {MessageId} from '../../../../../../packages/i18n/src';
 import {useTheme} from '../../../kit/theme';
 import type {LanguageOption} from '../../../kit/shell';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeSettingsLivePorts} from '../../../screens/settings-live/ports';
 import type {NativeSettingsController} from '../../../screens/settings-live/settings-controller';
 import type {NativeDevicePreferences} from '../../../screens/settings-live/device-preference-consumer';
+import {deviceNoun} from '../../../platform/device-platform';
 import {passthroughFormats} from '../../../platform/playback/passthrough-formats';
 import {nativeDynamicRangeMatchingAvailable} from '../../../platform/playback/dynamic-range-matching';
 import {nativeEqualizer} from '../../../platform/playback/equalizer';
@@ -27,7 +27,7 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
     if (!(theme.isTV && page.id === 'profile' && offersWebSignIn)) return undefined;
     try {return new URL('/settings/profile', ports.context.api.baseUrl).href;} catch {return undefined;}
   })();
-  // Frame 23: a TV row with a value opens its choices in the side sheet; switches still flip in place.
+  // A TV row with a value opens its choices in the side sheet; switches still flip in place.
   const [choices, setChoices] = useState<Readonly<{title: string; help?: string; value: string; options: readonly Readonly<{value: string; label: string; description?: string}>[]; apply: (value: string) => void}>>();
   const [languages, setLanguages] = useState<Readonly<{testID: string; title: string; help?: string; value: readonly LanguageOption[]; available: readonly LanguageOption[]; limit: number; apply: (value: readonly LanguageOption[]) => void}>>();
   type AccountConfirm = Readonly<{kind: 'signOut' | 'resetRecommendations'; token: number; page: string; revision: number; controller: typeof controller}>;
@@ -61,7 +61,7 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
     const value = state.preferences.effective[row.enableWhen.key];
     return value !== undefined && row.enableWhen.in.includes(value);
   };
-  // Frame 11 draws Playback fixes on Android television under Advanced (before Connection).
+  // Playback fixes sits under Advanced on Android television, before Connection.
   const hasDevicePlayerFixes = theme.isTV && Platform.OS === 'android' && page.id === 'device';
   const playerSection: SettingsPage['sections'][number] = {
     id: 'device-player',
@@ -80,7 +80,7 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
       ? [...page.sections.slice(0, connectionAt), playerSection, ...page.sections.slice(connectionAt)]
       : [...page.sections, playerSection]
     : page.sections;
-  // Frame 12: Apple TV's Advanced holds Capabilities, Connection, Storage and Support, so the
+  // Apple TV's Advanced holds Capabilities, Connection, Storage and Support, so the
   // Connection group (with Insecure connections) is on every native platform.
   // A search result aimed at a row under Advanced opens Advanced, once per opening.
   const aimedAdvanced = !!aimedRow && pageSections.some(section => section.advanced && section.rows.some(row => settingsRowId(row) === aimedRow.rowId));
@@ -98,12 +98,17 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
   // otherwise `<SettingsControlRows>` drops `entry` and `order` and D-pad Right from the sidebar
   // falls back to Android ViewGroup geometry.
   const nonFocusableCustomRows = new Set(['equalizer', 'subtitlePreview', 'privacyNote']);
-  const rowIds = sections.flatMap(section => [...section.rows.filter(visible).map(settingsRowId).filter(id => !nonFocusableCustomRows.has(id)),
+  const sectionRowIds = (section: SettingsPage['sections'][number]) => [...section.rows.filter(visible).map(settingsRowId).filter(id => !nonFocusableCustomRows.has(id)),
     ...(showEqualizer && section.id === 'sound' ? ['settings-equalizer'] : []),
     ...(showSafeMode && section.id === 'tvOutputs' ? [nativeSafeModeFocusId] : []),
     ...(section.id === 'limits' && awayLimitLabel ? ['settings-away-limit', ...(!theme.isTV ? ['settings-away-limit-change'] : [])] : []),
-    ...(theme.isTV && Platform.OS === 'android' && page.id === 'device' && advanced && section.id === 'about' ? passthroughFormats.map(format => `settings-passthrough-${format}`) : []),
-    ...(theme.isTV && page.id === 'device' && section.id === 'device' ? [...(Platform.OS === 'android' ? [nativeFrameRateFocusId, nativePassthroughFocusId] : []), ...(showDynamicRange ? [nativeDynamicRangeFocusId] : []), nativeLossNoticesFocusId] : [])]);
+    ...(theme.isTV && page.id === 'device' && section.id === 'device' ? [...(Platform.OS === 'android' ? [nativeFrameRateFocusId, nativePassthroughFocusId] : []), ...(showDynamicRange ? [nativeDynamicRangeFocusId] : []), nativeLossNoticesFocusId] : [])];
+  // What Advanced opens is drawn under its own button, so the button never moves from under focus when it is pressed.
+  const plainSections = sections.filter(section => !section.advanced), advancedSections = sections.filter(section => section.advanced);
+  const hasAdvanced = pageSections.some(section => section.advanced);
+  const showCapabilities = theme.isTV && Platform.OS === 'android' && page.id === 'device' && advanced;
+  const rowIds = [...plainSections.flatMap(sectionRowIds), ...(hasAdvanced ? ['settings-advanced'] : []),
+    ...(showCapabilities ? passthroughFormats.map(format => `settings-passthrough-${format}`) : []), ...advancedSections.flatMap(sectionRowIds)];
   // A custom panel hosts its own rows under ids that are not these (settings-panel-profiles for
   // 'profiles'), so naming rowIds[0] as the entry finds no host and the entry falls through to the
   // only id that does match: the last row. With panels the region enters at its first mounted row.
@@ -121,9 +126,6 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
     if (!scope) throw new Error('native_settings_scope_unavailable');
     void controller.apply(scope, patch).catch(runtime.reportError);
   };
-  if (pageSections.some(section => section.advanced)) rowIds.push('settings-advanced');
-  const device: MessageId = Platform.isTV ? Platform.OS === 'ios' ? 'device.noun.appleTV' : String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon' ? 'device.noun.fireTV' : 'device.noun.androidTV'
-    : Platform.OS === 'ios' ? (Platform as {isPad?: boolean}).isPad ? 'device.noun.iPad' : 'device.noun.iPhone' : Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= 600 ? 'device.noun.tablet' : 'device.noun.phone';
   const confirm = () => {
     const opening = shown;
     if (!opening || confirmFlight.current || confirmRef.current !== opening) return;
@@ -146,8 +148,8 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
       setActionBusy(false);
     });
   };
-  return {t, state, isTV: theme.isTV, android: Platform.OS === 'android', apple: Platform.OS === 'ios', navigation, device,
-    rowIds, hostedRows, sections, hasAdvanced: pageSections.some(section => section.advanced), advanced, setAdvanced, visible, enabled, change,
+  return {t, state, isTV: theme.isTV, android: Platform.OS === 'android', apple: Platform.OS === 'ios', navigation, device: deviceNoun,
+    rowIds, hostedRows, plainSections, advancedSections, hasAdvanced, showCapabilities, advanced, setAdvanced, visible, enabled, change,
     showSafeMode, showDynamicRange, skipMatrix, managementURL, actionError, setActionError, actionBusy, confirmFlight, shown, openConfirm, closeConfirm, confirm, cancel,
     choices, setChoices, languages, setLanguages, firstLanguage};
 }

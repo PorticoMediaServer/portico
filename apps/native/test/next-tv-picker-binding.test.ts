@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import {createTVMenuPolicy} from '../src-next/platform/tv-menu-policy';
 import * as accountWork from '../src-next/platform/account-work';
 import * as tvCodeOpening from '../src-next/screens/accounts/tv-code-opening';
@@ -88,7 +90,10 @@ test('TV entry Forgot PIN keeps the same account operation and returns to the sa
     ...shared(back), '../../../../../../packages/client-core/src': {},
     '../../../../../../packages/client-core/src/sign-in': {},
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
     '../../../platform/portico-sign-in': {}, '../../../platform/server-connections': {browseNearby: async () => []},
     '../../../platform/tv-sign-in': {}, '../../../platform/account-authority': {}, 'react-native-qrcode-svg': {default: 'QR'},
     '../../../kit/accounts/DirectoryAccessRefused': {DirectoryAccessRefused: 'Refused'}, '../../../platform/hosted-sign-in-unavailable': {HostedSignInUnavailable: class extends Error {}}, '../../../screens/accounts/directory-refusal': {directoryAccessRefused: () => false, directoryClockSkew: () => false, directoryIdentityUnconfirmed: () => false}, '../../tv/accounts/NoServersPage': {NoServersPage: 'TVNoServers'}, '../../../kit/accounts/EndedMoveCodeAction': {EndedMoveCodeAction: 'EndedMoveCodeAction'}, '../../touch/accounts/OfflineServersPage': {OfflineServersPage: 'OfflineServers'}, '../../tv/accounts/OfflineServersPage': {OfflineServersPage: 'TVOfflineServers'}, '../../touch/accounts/AccountWorkspacePage': {AccountWorkspacePage: 'PhoneAccountWorkspace'}, '../../../platform/account-workspace': {NativeAccountWorkspace: class {constructor() {throw new Error('unexpected_account_workspace');}}}, '../../touch/accounts/NoServersPage': {NoServersPage: 'PhoneNoServers'}, '../../../kit/accounts/PhoneFindServer': {PhoneFindServer: 'PhoneFindServer'}, '../../touch/accounts/ServerSignInPage': {ServerSignInPage: 'PhoneServerSignIn'},
@@ -106,13 +111,13 @@ test('TV entry Forgot PIN keeps the same account operation and returns to the sa
     assert.deepEqual(menuCalls, ['disable'], 'the root front door permits the native Menu exit');
     await act(() => tree.props.onLocal());
     assert.equal(menuCalls.at(-1), 'enable', 'a non-root entry retains Menu delivery');
-    await act(() => parts(tree).find(n => n.type === 'Field').props.onChangeText('https://verified.example'));
-    await act(() => tree.props.primaryAction.onPress());
+    await act(() => tree.props.onAddressChange('https://verified.example'));
+    await act(() => tree.props.onContinue());
     assert.equal(tree.type, 'Code');
     const codeStatus = tree.props.status, statusChildren = React.Children.toArray(codeStatus.props.children);
     assert.equal(statusChildren.some(child => typeof child === 'string'), false, 'the TV code status never hands a bare string to a View');
     assert.equal(statusChildren.some(child => React.isValidElement<{children?: React.ReactNode}>(child) && child.props.children === defaultI18n.t('activation.codeRefreshes')), false,
-      'the refresh note is drawn once, in the code card (auth.html .codecard .ref), not repeated over the buttons');
+      'the refresh note is drawn once, in the code card, not repeated over the buttons');
     await act(() => tree.props.onTypeCredentials());
     assert.equal(tree.type, 'Credentials');
     await act(() => {tree.props.onUsernameChange('person'); tree.props.onPasswordChange('test password');});
@@ -165,7 +170,7 @@ test('TV profile-switch hand-off preserves its current family, selection control
     '../../../../packages/client-core/src/profile-management': profileManagement, '../../../../packages/client-core/src/identity-client': identityClient,
     '../platform/profile-avatars': profileAvatars, '../kit/settings/ProfileEditorFields': {ProfileColorPicker: 'ProfileColorPicker', ProfileRestrictionsFields: 'ProfileRestrictionsFields'},
     '../screens/settings-live/lifetime': lifetime, './model': shellModel,
-    ...fromAccounts(shared(back)), '../platform/account-work': accountWork, '../platform/accounts': {nativeAccounts: {}}, '../platform/app-session-storage': {},
+    ...fromAccounts(shared(back)), '../platform/account-work': accountWork, '../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../platform/accounts': {nativeAccounts: {}}, '../platform/app-session-storage': {},
     '../platform/native-session-lifecycle': {switchNativeProfile: async (family: string, ...args: unknown[]) => {
       assert.equal(family, current.sessionFamilyId); calls++; attempts.push(args); throw new Error('refused');
     }}, './route-registry': {nativeShellRoutes: {registerRoute() {}}}, './StartupBoot': {BootWaitLine: 'BootWaitLine'}, '../screens/accounts/downloads-entry': {createAccountDownloadsEntry: () => {throw new Error('downloads_unavailable_in_fixture');}}, '../pages/shared/accounts/AccountEntryPage': {AccountEntryPage: 'Entry'}, '../screens/accounts/profile-pin-failure': {profilePinFailureText: () => undefined}, '../kit/accounts/PhonePINEntry': {PhonePINEntry: 'PhonePIN'}, '../pages/touch/accounts/ProfilePINPage': {ProfilePINPage: 'PhoneProfilePIN'}, '../pages/touch/accounts/ProfileSwitchPage': {ProfileSwitchPage: 'ProfileSwitchPage', ProfileSwitchStatus: 'ProfileSwitchStatus'}, '../pages/touch/accounts/ProfilesPage': {ProfilesPage: 'PhoneWhosWatching'}, './after-entry': {afterEntry: {request() {}, clear() {}, take() {}}}, '../kit/accounts/RememberProfileRow': {RememberProfileRow: 'Remember'},
@@ -245,7 +250,7 @@ test('TV profile-switch hand-off preserves its current family, selection control
 });
 
 
-test('R-16: a PIN submit on a stale context says so instead of returning silently', async () => {
+test('a PIN submit on a stale context says so instead of returning silently', async () => {
   const back = backOwner(), attempts: unknown[][] = [];
   let live = true, calls = 0, exited = 0;
   const current = {sessionFamilyId: 'current-family', viewer: {serverId: 'server', accountId: 'account', profileId: 'current'}};
@@ -256,7 +261,7 @@ test('R-16: a PIN submit on a stale context says so instead of returning silentl
     '../../../../packages/client-core/src/profile-management': profileManagement, '../../../../packages/client-core/src/identity-client': identityClient,
     '../platform/profile-avatars': profileAvatars, '../kit/settings/ProfileEditorFields': {ProfileColorPicker: 'ProfileColorPicker', ProfileRestrictionsFields: 'ProfileRestrictionsFields'},
     '../screens/settings-live/lifetime': lifetime, './model': shellModel,
-    ...fromAccounts(shared(back)), '../platform/account-work': accountWork, '../platform/accounts': {nativeAccounts: {}}, '../platform/app-session-storage': {},
+    ...fromAccounts(shared(back)), '../platform/account-work': accountWork, '../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../platform/accounts': {nativeAccounts: {}}, '../platform/app-session-storage': {},
     '../platform/native-session-lifecycle': {switchNativeProfile: async (family: string, ...args: unknown[]) => {
       assert.equal(family, current.sessionFamilyId); calls++; attempts.push(args); throw new Error('refused');
     }}, './route-registry': {nativeShellRoutes: {registerRoute() {}}}, './StartupBoot': {BootWaitLine: 'BootWaitLine'}, '../screens/accounts/downloads-entry': {createAccountDownloadsEntry: () => {throw new Error('downloads_unavailable_in_fixture');}}, '../pages/shared/accounts/AccountEntryPage': {AccountEntryPage: 'Entry'}, '../screens/accounts/profile-pin-failure': {profilePinFailureText: () => undefined}, '../kit/accounts/PhonePINEntry': {PhonePINEntry: 'PhonePIN'}, '../pages/touch/accounts/ProfilePINPage': {ProfilePINPage: 'PhoneProfilePIN'}, '../pages/touch/accounts/ProfileSwitchPage': {ProfileSwitchPage: 'ProfileSwitchPage', ProfileSwitchStatus: 'ProfileSwitchStatus'}, '../pages/touch/accounts/ProfilesPage': {ProfilesPage: 'PhoneWhosWatching'}, './after-entry': {afterEntry: {request() {}, clear() {}, take() {}}}, '../kit/accounts/RememberProfileRow': {RememberProfileRow: 'Remember'},

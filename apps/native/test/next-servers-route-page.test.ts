@@ -14,7 +14,7 @@ async function load(held: boolean, calls: unknown[][], theme: unknown, signIn = 
     'react-native': {Platform: {isTV: false, OS: 'android'}, Dimensions: {get: () => ({width: 412, height: 915})}, Text: 'Text', View: 'View'},
     '../../../../../../packages/i18n/src': {defaultI18n: {t: (key: string, values?: Record<string, string>) => values?.server ? `${key}:${values.server}` : key}},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: (error: Error) => ({body: error.message})},
-    '../../../platform/accounts': {nativeAccounts: {
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {
       snapshot: async () => ({selectedServerId: 'srv_a', servers: [{id: 'srv_a', name: 'Den', signIn}]}),
       accountCredentials: () => ({subscribe: () => () => {}, getSnapshot: () => (held ? {session: {account: {id: 'a'}, familyId: 'f'}} : {}), synchronize: async () => {}}),
       forgetServer: async (value: unknown) => {calls.push(['forget', value]);},
@@ -82,7 +82,7 @@ test('Link a TV with no way to approve (no local sign-in here, no Portico Accoun
   await host.unmount();
 });
 
-test('BUG-072: Link a TV opened from Settings › This device pops back to This device instead of jumping to Switch server', async () => {
+test('Link a TV opened from Settings › This device pops back to This device instead of jumping to Switch server', async () => {
   const theme = {isTV: false, colors: {}, type: {}};
   const ServersRoutePage = await load(true, [], theme);
   let backed = 0, tree: any;

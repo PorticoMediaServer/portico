@@ -2,7 +2,6 @@ import React, {type ReactNode} from 'react';
 import {Text, View} from 'react-native';
 import {Button, Focusable} from '../controls';
 import {Icon} from '../Icon';
-import {TVAccountFields} from '../frames/TVAuthLayout';
 import {useTheme} from '../theme';
 
 /** Link a TV's choice of sign-in: the buttons stacked above the page's own actions. */
@@ -10,10 +9,9 @@ export function ServersConsentChoices({children}: {children: ReactNode}) {
   return <View style={{gap: 12, alignSelf: 'stretch', marginBottom: 20}}>{children}</View>;
 }
 
-/** Link a TV's code field: inside the TV account fields on a TV, above the actions elsewhere. */
+/** Link a TV's code field, above the page's own actions. */
 export function ServersConsentCodeBox({children}: {children: ReactNode}) {
-  const theme = useTheme();
-  return theme.isTV ? <TVAccountFields>{children}</TVAccountFields> : <View style={{marginBottom: 20}}>{children}</View>;
+  return <View style={{marginBottom: 20}}>{children}</View>;
 }
 
 /** What the device asking to be signed in told us about itself: each fact with its label, the label quiet and the value at the end. */
@@ -25,7 +23,7 @@ export function ServersConsentReview({facts}: {facts: readonly Readonly<{label: 
   </View>)}</View>;
 }
 
-/** The chooser's quieter actions under the saved servers (Link a TV, Sign out of Portico Account). */
+/** The chooser's quieter actions under the saved servers (Link a TV on a phone or tablet, Sign out of Portico Account). */
 export function ServersFooter({children}: {children: ReactNode}) {
   return <View style={{alignSelf: 'stretch', gap: 8, marginTop: 10}}>{children}</View>;
 }

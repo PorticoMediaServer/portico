@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {Dimensions, Platform} from 'react-native';
+import {Platform} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {HostedServer} from '../../../../../../packages/client-core/src';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
@@ -8,6 +8,7 @@ import type {TVConsentApprover} from '../../../../../../packages/client-core/src
 import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import type {AppServerSession} from '../../../../../../packages/client-core/src/app-sessions';
 import {nativeAccounts} from '../../../platform/accounts';
+import {deviceNoun} from '../../../platform/device-platform';
 import {nativeAppSessions, subscribeNativeAppSessions} from '../../../platform/app-session-storage';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
 import type {NativeServersPanel} from '../../../shell/routes';
@@ -23,9 +24,11 @@ import {mergeServerSnapshot, type SavedSnapshot, type ServerRow} from '../../../
 
 const t = defaultI18n.t;
 export type ServersPanel = 'servers' | 'add' | 'connect-hosted' | 'sign-out-server' | 'forget-server' | 'sign-out-account' | 'consent-kind' | 'consent-code' | 'consent-review' | 'consent-done';
+/** A TV shows a code for a phone to approve and never takes one, so Link a TV asked for on a TV opens the servers. */
+const startPanel = (panel: 'servers' | NativeServersPanel, tv: boolean): ServersPanel => tv && panel === 'consent-kind' ? 'servers' : panel;
 const isEntryPanel = (panel: ServersPanel) => panel === 'add' || panel === 'connect-hosted';
 
-/** `embedded`: a TV's Switch server Settings page (connect-24) draws the chooser inside Settings, which owns Back; Use a local
+/** `embedded`: a TV's Switch server Settings page draws the chooser inside Settings, which owns Back; Use a local
  * server, Sign out of Portico Account and connecting to an unvisited hosted server open this route on their own panel (`openPanel`),
  * and leaving that panel leaves the route. */
 export type ServersRouteProps = {
@@ -39,7 +42,7 @@ export type ServersRouteProps = {
  * and Sign out of Portico Account: the panel shown, each action and its guard. Moved from ServersRoute as it was; the page only draws. */
 export function useServersRoute(props: ServersRouteProps) {
   const {context, fallbackDownloads, initialPanel = 'servers', connectServer, embedded = false, openPanel, onBack, onComplete} = props;
-  const theme = useTheme(), [panel, setPanel] = useState<ServersPanel>(initialPanel);
+  const theme = useTheme(), [panel, setPanel] = useState<ServersPanel>(() => startPanel(initialPanel, theme.isTV));
   const [savedServers, setSavedServers] = useState<SavedSnapshot>(), [hostedServers, setHostedServers] = useState<readonly HostedServer[]>([]);
   const [busy, setBusy] = useState(false), [refreshing, setRefreshing] = useState(false), [error, setError] = useState<unknown>(), [directoryError, setDirectoryError] = useState<unknown>();
   const [connectingHosted, setConnectingHosted] = useState<HostedServer | undefined>(initialPanel === 'connect-hosted' ? connectServer : undefined);
@@ -55,13 +58,13 @@ export function useServersRoute(props: ServersRouteProps) {
   // Embedded: a second press of Sign out of Portico Account while the account is being checked opens nothing more.
   const openingSignOut = useRef(false);
   const [addGeneration, setAddGeneration] = useState(0);
-  // "Sign out of Portico Account" is offered whenever this app holds one, whatever servers are saved (ruling, 13 Nov).
+  // "Sign out of Portico Account" is offered whenever this app holds one, whatever servers are saved.
   const accountCredentials = nativeAccounts.accountCredentials();
   const accountKey = useSyncExternalStore(accountCredentials.subscribe, () => {
     const session = accountCredentials.getSnapshot().session;
     return session ? `${session.account.id}:${session.familyId}` : undefined;
   }, () => undefined);
-  const accountHeld = accountKey !== undefined;
+  const accountHeld = accountKey !== undefined, accountName = accountCredentials.getSnapshot().session?.account.username;
   // Whether this app holds a Portico Account is known only once the stored session has been read.
   const [accountChecked, setAccountChecked] = useState(false);
   useEffect(() => {
@@ -191,8 +194,6 @@ export function useServersRoute(props: ServersRouteProps) {
   const deny = () => {void run(async () => {await approver.current!.decide(preview!, 'deny'); setDone(t('linkTV.declined')); setPanel('consent-done');});};
   const doneAction = action('done', t('action.done'), async () => close());
 
-  const deviceNoun = Platform.isTV ? Platform.OS === 'ios' ? 'device.noun.appleTV' : String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon' ? 'device.noun.fireTV' : 'device.noun.androidTV'
-    : Platform.OS === 'ios' ? (Platform as {isPad?: boolean}).isPad ? 'device.noun.iPad' : 'device.noun.iPhone' : Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= 600 ? 'device.noun.tablet' : 'device.noun.phone';
   const selectedServer = !!captured && servers?.selectedServerId === captured.session.connection.pin.serverId;
   // TV platforms (tvOS, Android TV, Vega) do not support offline downloads; gate downloads copy & toggle.
   const downloadsSupported = !theme.isTV && !Platform.isTV;
@@ -285,7 +286,7 @@ export function useServersRoute(props: ServersRouteProps) {
     });
   };
   const add = () => {void run(async () => {openAdd();});};
-  const linkTV = () => setPanel('consent-kind');
+  const linkTV = () => {if (!theme.isTV) setPanel('consent-kind');};
   const signOutAccount = async (open: (session: {accountId: string; familyId: string}) => void) => {
     const credentials = nativeAccounts.accountCredentials();
     await credentials.synchronize();
@@ -308,11 +309,10 @@ export function useServersRoute(props: ServersRouteProps) {
   const owner = !!context && context.current() && context.account.serverId === servers?.selectedServerId
     && effectiveServerRole(context.account, context.session?.()?.viewer ?? context.authority?.()) === 'owner';
   const tvAdd = opens ? () => opens('add') : add;
-  const tvLinkTV = opens ? () => opens('consent-kind') : linkTV;
   const tvSignOutPortico = opens ? () => signOutFromSettings(opens) : signOutPortico;
 
   return {tv: theme.isTV, panel, busy, refreshing, errorBody, secondaryAction, back: returnToApp ? cancel : undefined, addGeneration, addDownloads, addBack, addComplete, connectingHosted,
     signOutAccountAction, localConsentOffered, consentUnavailable, consentPortico: consentKind === 'portico', chooseLocalConsent, choosePorticoConsent, code, changeCode, reviewAction, previewFacts, reviewTitle, approveAction, deny,
     done, doneAction, sheet, servers, select, signOut: capture('sign-out-server'), forget: capture('forget-server'), refresh, add, linkTV, signOutPortico,
-    accountHeld, owner, tvAdd, tvLinkTV, tvSignOutPortico};
+    accountHeld, accountName, cancel, owner, tvAdd, tvSignOutPortico};
 }

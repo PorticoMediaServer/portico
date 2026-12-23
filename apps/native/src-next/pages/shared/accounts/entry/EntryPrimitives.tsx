@@ -3,6 +3,7 @@ import {defaultI18n} from '../../../../../../../packages/i18n/src';
 import {TVAuthLayout} from '../../../../kit/frames/TVAuthLayout';
 import {StateLayout, type StateAction} from '../../../../kit/states';
 import {FormError, Switch, TextField} from '../../../../kit/controls';
+import {AccountAvatar} from '../../../../kit/accounts/AccountAvatar';
 import {PhonePINEntry} from '../../../../kit/accounts/PhonePINEntry';
 import {AccountEntryEndedNotice, AccountEntryFields, AccountEntryLegal, AccountEntryPasswordToggle, AccountEntryStep} from '../../../../kit/accounts/AccountEntryParts';
 import {AccountForm} from '../../../../kit/accounts/AccountForm';
@@ -27,8 +28,11 @@ export function createEntryPrimitives(view: AccountEntryView) {
   const {
     theme, stage, busy, accountEnded, passwordShown, setPasswordShown, acceptTerms, setAcceptTerms,
     server, lifetime, stageRef, busyRef, acting, stageError, backAction, failure, passwordInvalid,
-    tvDevice, openLegalLink, providerNotice,
+    tvDevice, openLegalLink, providerNotice, signedInAs,
   } = view;
+
+  // Whose servers these are, beside the wordmark, from the first loading page to the server opening.
+  const avatar = signedInAs ? <AccountAvatar name={signedInAs}/> : undefined;
 
   // Every password field on a touch screen can be shown, the new one and the one you sign in with.
   const revealable = (credential: string | undefined, label: string) => !theme.isTV && label === t('auth.password')
@@ -69,7 +73,7 @@ export function createEntryPrimitives(view: AccountEntryView) {
   const codeField = (label: string, value: string, change: (next: string) => void) =>
     field(label, value, change, false, undefined, undefined, undefined, undefined, true);
 
-  // A two-step code on a phone or tablet is six boxes in two threes (account-10 frame 3, account-31 frame 3);
+  // A two-step code on a phone or tablet is six boxes in two threes, as authenticator apps group it;
   // TV keeps its own code field.
   const twoStepField = (value: string, change: (next: string) => void) => theme.isTV
     ? codeField(t('auth.verificationCode'), value, change)
@@ -96,14 +100,16 @@ export function createEntryPrimitives(view: AccountEntryView) {
   // Phone and tablet share the compact form column.
   const FormLayout = theme.isTV ? TVAuthLayout : AccountForm;
   // Pickers and directory/recovery states keep their authored centred composition; Choose a server uses SignInFrame (AccountForm) on touch.
-  const EntryLayout = theme.isTV ? TVAuthLayout : ['profiles', 'profile-pin', 'account-sign-out', 'tv'].includes(stage) ? StateLayout : FormLayout;
+  const EntryLayout = theme.isTV ? TVAuthLayout : ['profiles', 'profile-pin', 'tv'].includes(stage) ? StateLayout : FormLayout;
   const formStep = theme.platform === 'phone' && stage.startsWith('setup-')
     ? <AccountEntryStep>{t('accounts.setup.title')}</AccountEntryStep> : undefined;
 
-  const layout = (title: string, body?: string, before?: React.ReactNode, primary?: ReturnType<AccountEntryView['action']>, more?: React.ReactNode, detailsAction?: StateAction) => (
+  const layout = (title: string, body?: string, before?: React.ReactNode, primary?: ReturnType<AccountEntryView['action']>, more?: React.ReactNode, detailsAction?: StateAction,
+    /** The first page of a signed-in person on touch: no Back, and their picture beside the wordmark. */
+    root = false) => (
     <EntryLayout testID="accounts-entry" title={title} body={body} kicker={formStep}
       beforeActions={theme.isTV ? <>{before}{status}</> : <>{status}{before}</>}
-      primaryAction={primary} secondaryAction={backAction} detailsAction={detailsAction} avoidKeyboard={stage === 'profile-pin'}>
+      primaryAction={primary} secondaryAction={root ? undefined : backAction} detailsAction={detailsAction} avoidKeyboard={stage === 'profile-pin'} {...(root ? {avatar} : {})}>
       {more}
     </EntryLayout>
   );
@@ -116,5 +122,5 @@ export function createEntryPrimitives(view: AccountEntryView) {
     : accountEnded ? t('web.signIn.error.accountEnded') : undefined;
 
   const errorBanner = (message: string) => <FormError placement="block">{message}</FormError>;
-  return {field, codeField, twoStepField, fields, ageTerms, status, errorBanner, providerNoticeView, FormLayout, EntryLayout, formStep, layout, legalFooter, tvReason};
+  return {avatar, field, codeField, twoStepField, fields, ageTerms, status, errorBanner, providerNoticeView, FormLayout, EntryLayout, formStep, layout, legalFooter, tvReason};
 }

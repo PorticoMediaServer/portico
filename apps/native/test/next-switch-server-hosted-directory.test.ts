@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
@@ -98,7 +100,7 @@ async function loadServersRoute(options: {
         silent: error.name === 'AbortError' || error.code === 'cancelled',
       }),
     },
-    '../../../platform/accounts': {nativeAccounts},
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts},
     '../../../platform/app-session-storage': {
       nativeAppSessions: {read: async () => ({servers: []}), selected: () => undefined},
       subscribeNativeAppSessions: () => () => {},
@@ -415,6 +417,9 @@ test('AccountEntryPage with initialHostedServer connects directly via connectPor
     '../../../../../../packages/client-core/src/route-identity': {routeOrigin: (value: string) => value},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: () => ({body: 'error', silent: false})},
     '../../../kit/states': {StateLayout: 'Layout'},
     '../../../kit/controls': {Button: 'Button', Focusable: 'Focusable', TextField: 'Field'},
@@ -422,7 +427,7 @@ test('AccountEntryPage with initialHostedServer connects directly via connectPor
     '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
     '../../../kit/theme': {useTheme: () => theme},
     '../../../platform/account-work': accountWork,
-    '../../../platform/accounts': {nativeAccounts},
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts},
     '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
     '../../../platform/portico-sign-in': {NativePorticoSignIn: class {dispose() {}}},
     '../../../platform/server-connections': {browseNearby: async () => [], nativeNetworkFetch: async () => ({})},
@@ -478,7 +483,7 @@ test('AccountEntryPage with initialHostedServer connects directly via connectPor
     assert.equal(tree.props.testID, 'accounts-server-opening', 'renders opening state immediately');
 
     // Pressing "Choose another server" returns straight to Switch server via onBack.
-    await act(() => {tree.props.primaryAction.onPress();});
+    await act(() => {tree.props.detailsAction.onPress();});
     assert.equal(backed, 1, 'Choose another server returns to Switch server');
   } finally {await host.unmount();}
 

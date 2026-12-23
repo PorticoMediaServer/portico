@@ -16,20 +16,25 @@ import type {NativeSettingsPanelDeps} from '../../../screens/settings-live/setti
 type Opening = Readonly<{current: () => boolean; refresh: () => Promise<void>}>;
 const noSubscription = () => () => {};
 
-/** Settings › Password or Two-step for a Portico Account: samples the matching Portico session once per original server
- * Settings opening, and owns every action and guard. Moved from NativeHostedSignInPanel as it was; the panel only draws. */
-export function useHostedSignIn({kind, context, lifetime, runtime}: Pick<NativeSettingsPanelDeps, 'context' | 'lifetime'> & {kind: 'password' | 'twoStep'; runtime: NativeShellRuntime}) {
+/** Settings › Password, Two-step or Delete account for a Portico Account: reads the matching Portico session's security once
+ * per Settings opening, and owns every action and guard. `wanted` false waits to read until the row is pressed. */
+export function useHostedSignIn({kind, context, lifetime, runtime, wanted = true}: Pick<NativeSettingsPanelDeps, 'context' | 'lifetime'> & {kind: 'password' | 'twoStep' | 'deletion'; runtime: NativeShellRuntime; wanted?: boolean}) {
   const theme = useTheme(), navigation = useSyncExternalStore(context.navigation.subscribe, context.navigation.getSnapshot);
   const retirement = runtime.retirementSignal;
   const [opening, setOpening] = useState<Opening>(), openingRef = useRef<Opening | undefined>(undefined);
   // A Google- or Apple-only account: Add a password waits behind More sign-in options.
   const [moreSignIn, setMoreSignIn] = useState(false);
-  // Add a password and Two-step's "Set a password" open the hosted reset page after one plain line (#3392).
+  // Add a password and Two-step's "Set a password" open the hosted reset page after one plain line.
   const [resetAsk, setResetAsk] = useState(false);
   const [source, setSource] = useState<NativeAccountSecurity>(), [failure, setFailure] = useState<string>();
+  // Pressing a row whose opening was retired (the sign-in was renewed as another one) starts a new opening.
+  const [attempt, setAttempt] = useState(0);
+  // A local account never consults the Portico credential owner.
+  const linked = context.account.account.hostedAccountId, accountCredentials = linked ? nativeAccounts.accountCredentials() : undefined;
+  const signedInAccount = useSyncExternalStore(accountCredentials?.subscribe ?? noSubscription, () => accountCredentials?.getSnapshot().session?.account.id);
   useLayoutEffect(() => {
     setOpening(undefined); setSource(undefined); setFailure(undefined);
-    if (theme.isTV || retirement?.aborted || !lifetime.current() || !context.current() || !nativeAccountSecurityAllowed(context, kind)) return;
+    if (!wanted || theme.isTV || retirement?.aborted || !lifetime.current() || !context.current() || !nativeAccountSecurityAllowed(context, kind)) return;
     const hostedAccountId = context.account.account.hostedAccountId;
     // A local account never even consults the Portico credential owner.
     if (!hostedAccountId) return;
@@ -82,12 +87,10 @@ export function useHostedSignIn({kind, context, lifetime, runtime}: Pick<NativeS
     cleanups.push(() => retirement?.removeEventListener('abort', changed));
     changed(); void refresh();
     return () => dispose();
-  }, [context, lifetime, kind, navigation.revision, navigation.route, retirement, theme.isTV]);
-  // A local account never consults the Portico credential owner, here either.
-  const linked = context.account.account.hostedAccountId, credentials = linked ? nativeAccounts.accountCredentials() : undefined;
-  const signedInAccount = useSyncExternalStore(credentials?.subscribe ?? noSubscription, () => credentials?.getSnapshot().session?.account.id);
-  const shown = !(theme.isTV || !lifetime.current() || !context.current() || !nativeAccountSecurityAllowed(context, kind));
-  // H09 on native: the app holds no Portico Account session for this server's account: say who the server knows and open
+    // The saved sign-in can arrive after Settings opens, so the account it names starts the reading too.
+  }, [context, lifetime, kind, navigation.revision, navigation.route, retirement, theme.isTV, signedInAccount, attempt, wanted]);
+  const shown = !!linked && !(theme.isTV || !lifetime.current() || !context.current() || !nativeAccountSecurityAllowed(context, kind));
+  // The app holds no Portico Account session for this server's account: say who the server knows and open
   // the Portico Account's own Security page in the browser.
   const elsewhere = !!linked && signedInAccount !== linked;
   const manage = () => {if (lifetime.current() && context.current()) void Linking.openURL(`${hostedUrl}/account?tab=security`).catch(error => {if (lifetime.current()) setFailure(presentError(error, 'portico-account').body);});};
@@ -96,8 +99,9 @@ export function useHostedSignIn({kind, context, lifetime, runtime}: Pick<NativeS
   const askReset = () => {if (opening?.current() && ready?.current()) setResetAsk(true);};
   const open = (task: NativeAccountSecurityKind) => {if (!locked && opening?.current() && ready?.current()) ready.open(task);};
   const refreshNow = () => {if (opening?.current()) void opening.refresh();};
+  const retry = () => {if (opening?.current()) void opening.refresh(); else setAttempt(value => value + 1);};
   const providerOnly = kind === 'password' && security ? providerOnlySignIn(security) : undefined;
   return {shown, elsewhere, username: context.account.account.username, manage, failure, ready, security, locked, askReset, open, refreshNow,
-    canRetry: !!opening?.current(), retry: () => {if (opening) void opening.refresh();}, providerOnly, moreSignIn, showMoreSignIn: () => setMoreSignIn(true),
+    loading: !!opening?.current() && !ready && !failure, retry, providerOnly, moreSignIn, showMoreSignIn: () => setMoreSignIn(true),
     resetAsk, closeReset: () => setResetAsk(false)};
 }

@@ -41,7 +41,7 @@ export function ServerChooserRow({server, selected = false, busy, onSelect, onMe
   </View>;
 }
 
-/** A TV's Switch server Settings page (connect-24): the chooser is one focus region whose box reaches down the page, so
+/** A TV's Switch server Settings page: the chooser is one focus region whose box reaches down the page, so
  * Right from any row of Settings' list finds it. tvOS moves by position: a short page left nothing beside the list's
  * lower rows (Switch server sits under More), and Right went nowhere. */
 export function TVSettingsChooserRegion({children, ...props}: Omit<FocusRegionProps, 'style'>) {

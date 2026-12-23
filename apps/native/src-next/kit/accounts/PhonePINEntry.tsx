@@ -1,5 +1,5 @@
 import React, {useEffect, useRef} from 'react';
-import {StyleSheet, Text, TextInput, View} from 'react-native';
+import {Platform, StyleSheet, Text, TextInput, View} from 'react-native';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {useTheme} from '../theme';
 
@@ -13,7 +13,11 @@ export type PhonePINEntryProps = Readonly<{
   length?: 4 | 6;
 }>;
 
-/** Auth15's four boxes over one real numeric input: the platform number pad and
+/** An iPad draws a floating bar of shortcuts at the bottom of the screen while any field has focus and no keyboard is up. It
+ * covers the bottom row of a pad the screen draws itself. */
+const floatingShortcutBar = Platform.OS === 'ios' && !Platform.isTV && (Platform as {isPad?: boolean}).isPad === true;
+
+/** Four boxes over one real numeric input: the platform number pad and
  * password-manager one-time-code fill reach it, and the last digit submits once. */
 export function PhonePINEntry({value, onChange, onComplete, busy = false, error = false, label = defaultI18n.t('pin.fourDigit'), autoFocus = true, testID, softKeyboard = true, length = 4}: PhonePINEntryProps) {
   const theme = useTheme(), input = useRef<TextInput>(null), submitted = useRef<string | undefined>(undefined);
@@ -22,9 +26,16 @@ export function PhonePINEntry({value, onChange, onComplete, busy = false, error 
   const change = (next: string) => {
     const digits = next.replace(/[^0-9]/g, '').slice(0, length);
     if (digits.length < length) submitted.current = undefined;
-    onChange(digits);
+    typed.current = digits; onChange(digits);
     if (digits.length === length && submitted.current !== digits) {submitted.current = digits; onComplete?.(digits);}
   };
+  // On an iPad the screen's own pad starts without the field focused, so no bar covers it. A tap on the boxes focuses the field for
+  // a hardware keyboard, with its shortcuts and suggestions off; the next digit from the pad lets the field go again.
+  const padOnly = !softKeyboard && floatingShortcutBar, typed = useRef(value);
+  useEffect(() => {
+    if (padOnly && value !== typed.current) input.current?.blur();
+    typed.current = value;
+  }, [padOnly, value]);
   const shown = Math.min(value.length, length - 1), code = length === 6;
   return <View testID={testID} style={{alignSelf: 'stretch', height: 68, justifyContent: 'center'}}>
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{flexDirection: 'row', justifyContent: 'center', gap: code ? 8 : 14}}>
@@ -36,8 +47,9 @@ export function PhonePINEntry({value, onChange, onComplete, busy = false, error 
       </View>)}
     </View>
     <TextInput ref={input} testID={testID ? `${testID}-input` : undefined} accessibilityLabel={label} value={value} onChangeText={change} editable={!busy}
-      keyboardType="number-pad" inputMode={softKeyboard ? 'numeric' : 'none'} autoComplete="one-time-code" textContentType="oneTimeCode"
-      maxLength={length} secureTextEntry={!code} caretHidden autoFocus={autoFocus} showSoftInputOnFocus={softKeyboard}
+      keyboardType="number-pad" inputMode={softKeyboard ? 'numeric' : 'none'} autoComplete={padOnly ? 'off' : 'one-time-code'} textContentType={padOnly ? 'none' : 'oneTimeCode'}
+      {...(padOnly ? {disableKeyboardShortcuts: true, autoCorrect: false, spellCheck: false} : {})}
+      maxLength={length} secureTextEntry={!code} caretHidden autoFocus={autoFocus && !padOnly} showSoftInputOnFocus={softKeyboard}
       style={[StyleSheet.absoluteFill, {opacity: 0}]}/>
   </View>;
 }

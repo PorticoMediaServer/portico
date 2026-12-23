@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import {FormError, formErrorModule} from './helpers/form-error.mjs';
 import * as accountWork from '../src-next/platform/account-work';
 import * as tvApprovalCredentials from '../src-next/screens/accounts/tv-approval-credentials';
@@ -65,11 +67,14 @@ test('the phone sign-in picker offers the account recovery, keeps its own operat
     '../../../../../../packages/client-core/src/route-identity': {routeOrigin},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: (_: unknown, context: string) => {contexts.push(context); return {body: `${context} failure`, silent: false};}},
     '../../../kit/theme': {useTheme: () => theme}, '../../../kit/states': {StateLayout: 'Layout'},
     '../../../kit/controls': {FormError, Button: 'Button', Focusable: 'Focusable', TextField: 'Field'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
     '../../../kit/Icon': {Icon: 'Icon'},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
     '../../../platform/portico-sign-in': {}, '../../../platform/server-connections': {browseNearby: async () => []},
     '../../../platform/tv-sign-in': {}, '../../../platform/account-authority': {}, '../../../tv/auth/code-retry': {useCodeRetry: () => {}}, '../../../tv/auth': {},
     '../../../tv/auth/TVIdentityCodeForm': {TVIdentityCodeForm: 'IdentityCode'},
@@ -191,11 +196,14 @@ for (const tv of [false, true]) test(`a wrong profile PIN uses its own error and
     '../../../../../../packages/client-core/src/route-identity': {routeOrigin},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError: (_: unknown, context: string) => {contexts.push(context); return {body: `${context} failure`, silent: false};}},
     '../../../kit/theme': {useTheme: () => currentTheme}, '../../../kit/states': {StateLayout: 'Layout'},
     '../../../kit/controls': {FormError, Button: 'Button', Focusable: 'Focusable', TextField: 'Field'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
     '../../../kit/Icon': {Icon: 'Icon'},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn},
     '../../../platform/portico-sign-in': {}, '../../../platform/server-connections': {browseNearby: async () => []},
     '../../../platform/tv-sign-in': {}, '../../../platform/account-authority': {}, '../../../tv/auth/code-retry': {useCodeRetry: () => {}}, '../../../tv/auth': {TVWhosWatching: 'TVProfiles', TVProfilePINForm: 'TVPIN'},
     '../../../tv/auth/TVIdentityCodeForm': {TVIdentityCodeForm: 'IdentityCode'},

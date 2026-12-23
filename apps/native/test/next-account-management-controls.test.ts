@@ -35,7 +35,7 @@ async function fixture() {
     }},
     '../../../../packages/client-core/src': {HttpHostedApi: class {}},
     '../../../../packages/client-core/src/route-identity': {routeOrigin: (value: string) => new URL(value).origin},
-    '../platform/accounts': {nativeAccounts: {snapshot: async () => ({selectedServerId: 'server', servers: []}), accountCredentials: () => accountCredentials,
+    '../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../platform/accounts': {nativeAccounts: {snapshot: async () => ({selectedServerId: 'server', servers: []}), accountCredentials: () => accountCredentials,
       porticoTVConsent: async () => ({review: async (code: string) => {calls.push(['review', code]); return {deviceName: 'TV', platform: 'TV', appVersion: '1', userCode: code};}, dispose() {}})}},
     '../platform/app-session-storage': {nativeAppSessions: {}, subscribeNativeAppSessions: () => () => {}},
     '../platform/native-session-lifecycle': {switchNativeProfile: async () => {}},
@@ -158,7 +158,7 @@ test('Play on link intent starts at approval choice, normalizes entry and gates 
   const f = await fixture();
   const route = f.AccountRoute({context: f.context, route: {kind: 'servers', initialPanel: 'consent-kind'}});
   assert.equal(route.props.initialPanel, 'consent-kind');
-  // Portico Account is offered only while this app holds one (#5264); this test approves through it.
+  // Portico Account is offered only while this app holds one; this test approves through it.
   heldAccount = true;
   let tree: any;
   const host = createFabricHookHost(() => {tree = f.ServersRoute(route.props);}); await act(() => host.mount());
@@ -229,7 +229,7 @@ test('adding a server completes when publication withdraws the borrowed download
 test('PIN cell presenter can edit New or Repeat without submitting and keeps the numeric native input', async () => {
   const {PhonePINEntry} = await screenModule(new URL('../src-next/kit/accounts/PhonePINEntry.tsx', import.meta.url), {
     react: {...React, default: React},
-    'react-native': {View: 'View', TextInput: 'TextInput', StyleSheet: {absoluteFill: {position: 'absolute'}}},
+    'react-native': {Platform: {OS: 'ios'}, View: 'View', TextInput: 'TextInput', StyleSheet: {absoluteFill: {position: 'absolute'}}},
     '../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}}, '../theme': {useTheme: () => theme},
   });
   let tree: any;

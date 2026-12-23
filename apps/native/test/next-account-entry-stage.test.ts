@@ -1,4 +1,6 @@
 // @fabric-react
+import * as porticoServicesNative from '../../../packages/client-core/src/portico-services-native';
+import * as serverMessages from '../../../packages/client-core/src/server-messages';
 import {FormError, formErrorModule} from './helpers/form-error.mjs';
 import * as accountWork from '../src-next/platform/account-work';
 import {presentError} from '../../../packages/client-core/src/presentation/errors';
@@ -76,13 +78,16 @@ async function fixture(initialStage: 'welcome' | 'address' = 'welcome', options:
     '../../../../../../packages/client-core/src/sign-in': {}, '../../../../../../packages/client-core/src/route-identity': {routeOrigin},
     '../../../../../../packages/client-core/src/server-address': serverAddress,
     '../../../../../../packages/client-core/src/hosted-security': {MFARequiredError: class extends Error {}},
+    '../../../../../../packages/client-core/src/server-messages': serverMessages, '../../../../../../packages/client-core/src/portico-services-native': porticoServicesNative,
+    '../../../kit/accounts/AccountBackdrop': {AccountBackdrop: 'AccountBackdrop'}, '../../../kit/accounts/PorticoAccountSignOutConfirm': {PorticoAccountSignOutConfirm: 'AccountSignOutConfirm'},
+    '../../tv/accounts/FindServerPage': {TVFindServerPage: 'TVFindServer'},
     '../../../../../../packages/client-core/src/presentation/errors': {presentError}, '../../../kit/theme': {useTheme: () => createTheme({isTV: options.tv === true, width: options.tv ? 1920 : 390})},
     '../../../../../../packages/client-core/src/password-strength': passwordPolicy,
     '../../../kit/accounts/PhoneOwnerReset': {PhoneOwnerReset: 'PhoneOwnerReset'},
     '../../touch/accounts/SetupPage': {SetupPage: 'NativeSetup'},
     '../../../screens/accounts/directory-chooser': directoryChooser,
     '../../../kit/states': {StateLayout: 'Layout'}, '../../../kit/controls': {FormError, Button: 'Button', TextField: 'Field'}, '../../../kit/Icon': {Icon: 'Icon'}, '../../../kit/artwork': {StandardBackdrop: 'StandardBackdrop', ProfilePicker: 'Picker'},
-    '../../../platform/account-work': accountWork, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => credentials}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn}, '../../../platform/portico-sign-in': {NativePorticoSignIn: Portico},
+    '../../../platform/account-work': accountWork, '../../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../../platform/accounts': {nativeAccounts: {accountCredentials: () => credentials}}, '../../../platform/server-sign-in': {NativeServerSignIn: SignIn}, '../../../platform/portico-sign-in': {NativePorticoSignIn: Portico},
     '../../../platform/server-connections': {browseNearby: async () => {events.push('discovery'); return [];}}, '../../../platform/tv-sign-in': {createNativePorticoTVSignIn: () => ({subscribe: () => () => {}, getSnapshot: () => ({phase: 'idle'}), start: async () => {}, pause() {}, cancel: async () => {}, complete: async () => true})}, '../../../platform/account-authority': {},
     '../../../tv/auth/code-retry': {useCodeRetry: () => {}}, '../../../tv/auth': {TVCodePresenter: 'TVCodePresenter'}, '../../../kit/accounts/PhonePINEntry': {PhonePINEntry: 'PhonePIN'}, '../../touch/accounts/ProfilePINPage': {ProfilePINPage: 'PhoneProfilePIN'}, '../../touch/accounts/ProfilesPage': {ProfilesPage: 'PhoneWhosWatching'}, '../../../shell/after-entry': {afterEntry: {request() {}, clear() {}, take() {}}}, '../../../kit/accounts/RememberProfileRow': {RememberProfileRow: 'Remember'}, '../../../kit/accounts/PhoneAccountMoveNotice': {PhoneAccountMoveNotice: 'MoveNotice'}, '../../touch/accounts/MovePasswordPage': {MovePasswordPage: 'MovePassword'}, '../../touch/accounts/MoveCodePage': {MoveCodePage: 'MoveCode'}, '../../touch/accounts/ProfileRecoveryPage': {ProfileRecoveryPage: 'Recovery'}, '../../../tv/auth/TVIdentityCodeForm': {TVIdentityCodeForm: 'IdentityCode'}, '../../../kit/accounts/DirectoryAccessRefused': {DirectoryAccessRefused: 'Refused'}, '../../../platform/hosted-sign-in-unavailable': {HostedSignInUnavailable: class extends Error {}}, '../../../screens/accounts/directory-refusal': {directoryAccessRefused: () => false, directoryClockSkew: () => false, directoryIdentityUnconfirmed: () => false}, '../../touch/accounts/AccountWorkspacePage': {AccountWorkspacePage: 'PhoneAccountWorkspace'}, '../../../platform/account-workspace': {NativeAccountWorkspace: class {constructor() {throw new Error('unexpected_account_workspace');}}}, '../../touch/accounts/NoServersPage': {NoServersPage: 'PhoneNoServers'}, '../../tv/accounts/NoServersPage': {NoServersPage: 'TVNoServers'}, '../../../kit/accounts/EndedMoveCodeAction': {EndedMoveCodeAction: 'EndedMoveCodeAction'}, '../../touch/accounts/OfflineServersPage': {OfflineServersPage: 'OfflineServers'}, '../../tv/accounts/OfflineServersPage': {OfflineServersPage: 'TVOfflineServers'}, '../../../kit/accounts/PhoneFindServer': {PhoneFindServer: 'PhoneFindServer'}, '../../touch/accounts/ServerSignInPage': {ServerSignInPage: 'PhoneServerSignIn'}, 'react-native-qrcode-svg': {default: 'QR'},
   });
@@ -221,19 +226,14 @@ test('a server that needs setup opens the setup screen after the confirmation, w
 test('a TV that reaches a server nobody has set up says where setup happens and leaves the address field in place', async () => {
   const f = await fixture('address', {setupRequired: true, tv: true});
   try {
-    await act(() => providerFields(f.tree())[0]!.props.onChangeText('https://public.example'));
-    await act(() => f.tree().props.primaryAction.onPress());
+    await act(() => f.tree().props.onAddressChange('https://public.example'));
+    await act(() => f.tree().props.onContinue());
     assert.deepEqual(f.stages, ['address'], 'the address screen stays; nothing navigates away with the focus');
-    assert.equal(f.tree().type, 'TVAuthLayout', 'the same shared TV account layout and its actions are still drawn');
-    assert.equal(f.tree().props.primaryAction.id, 'inspect');
-    assert.equal(f.tree().props.secondaryAction.id, 'back');
-    const before = nodes(f.tree().props.beforeActions);
-    const field = before.find((node: any) => node.type === 'Field');
-    const notices = before.filter((node: any) => (node.type === FormError || node.type === 'Text' && node.props.accessibilityRole === 'alert'));
-    assert.equal(field.props.value, 'https://public.example', 'the drawn field, and so its native input, is not replaced or cleared');
+    assert.equal(f.tree().type, 'TVFindServer', 'the same TV address page is still drawn');
+    const notices = nodes(f.tree().props.error).filter((node: any) => (node.type === FormError || node.type === 'Text' && node.props.accessibilityRole === 'alert'));
+    assert.equal(f.tree().props.address, 'https://public.example', 'the address is not replaced or cleared');
     assert.deepEqual(notices.map((node: any) => node.props.children), ['Set up this server from a phone or a browser.']);
     assert.equal(notices.some((node: any) => node.props.children === defaultI18n.t('error.unknown')), false, 'the generic refusal is not shown');
-    assert.ok(before.indexOf(field) < before.indexOf(notices[0]), 'the notice sits under the address field it belongs to');
   } finally {await f.host.unmount();}
 });
 
@@ -257,13 +257,12 @@ test('a fresh TV local-server opening from the direct QR code screen empties the
   try {
     assert.equal(f.tree().type, 'TVCodePresenter');
     await act(() => f.tree().props.onLocal());
-    await act(() => providerFields(f.tree())[0]!.props.onChangeText('https://previous.example'));
-    assert.equal(providerFields(f.tree())[0]!.props.value, 'https://previous.example');
-    await act(() => f.tree().props.secondaryAction.onPress());
+    await act(() => f.tree().props.onAddressChange('https://previous.example'));
+    assert.equal(f.tree().props.address, 'https://previous.example');
+    await act(() => f.tree().props.onBack());
     assert.equal(f.tree().type, 'TVCodePresenter');
     await act(() => f.tree().props.onLocal());
-    assert.equal(providerFields(f.tree())[0]!.props.value, '');
-    assert.equal(f.tree().props.primaryAction.disabled, true);
+    assert.equal(f.tree().props.address, '');
     assert.deepEqual(f.inspected, [], 'opening a new draft never sends the old address');
   } finally {await f.host.unmount();}
 });

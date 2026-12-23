@@ -131,7 +131,7 @@ async function renderSettings(accountRole: 'owner' | 'admin' | 'member', isPrima
     '../../platform/playback/equalizer': {},
     '../../tv/auth/TVHandoff': {},
     './use-tv-voice-search': {useTVVoiceSearch: () => ({})},
-    '../../platform/playback/passthrough-formats': {},
+    '../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../platform/playback/passthrough-formats': {},
     './NativeDynamicRangeRow': {},
     '../../platform/playback/dynamic-range-matching': {},
     './NativeApplePassthroughRow': {},
@@ -165,7 +165,7 @@ async function renderSettings(accountRole: 'owner' | 'admin' | 'member', isPrima
   return all;
 }
 
-test('BUG-002: native Settings renders Server Dashboard and Server Settings for Owner primary profile, and hides them cleanly for Kids/non-primary and Member profiles', async () => {
+test('native Settings renders Server Dashboard and Server Settings for Owner primary profile, and hides them cleanly for Kids/non-primary and Member profiles', async () => {
   const serverIds = ['settings-page-general', 'settings-page-libraries', 'settings-page-people', 'settings-page-remote', 'settings-page-signin', 'settings-page-history'];
 
   // Phone: Owner + primary profile sees Dashboard card + Server header + Server Settings rows.

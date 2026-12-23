@@ -33,6 +33,7 @@ import {
   profileFace,
   setupElsewhereRefusal,
 } from '../../../pages/shared/accounts/entry/entry-helpers';
+import {signInWithTypedPassword} from '../../../pages/shared/accounts/entry/typed-sign-in';
 import {inspectServerOrigin} from '../../../pages/shared/accounts/entry/inspectServer';
 import {useNearbyServers} from '../../../pages/shared/accounts/entry/useNearbyServers';
 import {useEntryOpenings} from '../../../pages/shared/accounts/entry/useEntryOpenings';
@@ -298,13 +299,17 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     setStage('account-workspace');
   };
 
-  const portico = async () => {
+  // The person asked for a different Portico Account than the one still signed in here.
+  const leavingAccount = useRef(false);
+  /** Opens the Portico Account step. A session this device still holds goes straight to its servers, unless the person typed a
+   * name and password, which are always checked, or asked for a different account. */
+  const portico = async (intent?: AccountIntent) => {
     const enteredStage = stage, enteredEpoch = invitationEpoch.current;
     const current = () => lifetime.current && stageRef.current === enteredStage && invitationEpoch.current === enteredEpoch;
     if (!current()) return;
     const credentials = nativeAccounts.accountCredentials(); await credentials.synchronize();
     if (!current()) return;
-    if (credentials.getSnapshot().session) return directory();
+    if (credentials.getSnapshot().session && intent?.kind !== 'continue' && !leavingAccount.current) return directory();
     if (Platform.isTV) return startTV('portico');
     account.current?.dispose(); preparedAuthSource.current = undefined;
     const next = account.current = new NativePorticoSignIn();
@@ -329,7 +334,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     setProviderNotice(undefined); pendingIntent.current = intent;
     setPendingAccountBusy(true); setBusyProvider(intent.kind === 'provider' ? intent.id : undefined);
     void run(async () => {
-      try {await portico();}
+      try {await portico(intent);}
       finally {
         if (lifetime.current && stageRef.current !== 'portico') {
           if (pendingIntent.current === intent) pendingIntent.current = undefined;
@@ -338,6 +343,47 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
       }
     });
   };
+
+  /** Continue with the typed name and password. True once signed in and the page that asked is still open. */
+  const signInWithPassword = async (current: () => boolean) => {
+    const source = account.current, entered = stageRef.current;
+    if (!source) return false;
+    let live = current;
+    const renew = async () => {
+      if (!current()) return undefined;
+      const next = account.current = new NativePorticoSignIn();
+      live = () => lifetime.current && stageRef.current === entered && account.current === next;
+      preparedAuthSource.current = undefined;
+      const available = await next.prepare();
+      return publishPreparedAccount(next, available, live) ? next : undefined;
+    };
+    try {await signInWithTypedPassword({source, username, password, current, renew});}
+    catch (failure) {if (live()) throw failure; return false;}
+    return live();
+  };
+
+  // Leaving for a different account, Apple, Google and a new account give nothing to check until the earlier one has left this
+  // device, so the person is asked to sign it out first. Their choice then goes on by itself.
+  const intentAfterSignOut = useRef<AccountIntent | undefined>(undefined);
+  const [continueIntent, setContinueIntent] = useState<AccountIntent>();
+  const askSignOutFirst = (intent: AccountIntent) => {
+    const held = nativeAccounts.accountCredentials().getSnapshot().session;
+    if (!held || !leavingAccount.current || invitationSwitch.current || memberMoveRef.current) return false;
+    accountScope.current = {accountId: held.account.id, familyId: held.familyId};
+    intentAfterSignOut.current = intent; setError(undefined); setBusyProvider(undefined);
+    stageRef.current = 'account-sign-out'; setStage('account-sign-out'); return true;
+  };
+  const accountSignedOut = () => {
+    const next = intentAfterSignOut.current; intentAfterSignOut.current = undefined;
+    leavingAccount.current = false; reset(); setContinueIntent(next);
+  };
+  const differentAccount = () => {leavingAccount.current = true; reset();};
+  const startAccountRef = useRef(startAccount); startAccountRef.current = startAccount;
+  useEffect(() => {
+    if (!continueIntent || busy) return;
+    setContinueIntent(undefined);
+    if (stage === 'welcome') startAccountRef.current(continueIntent);
+  }, [busy, continueIntent, stage]);
 
   const tvDoor = Platform.isTV && tvKind === 'portico' && initialStage === 'welcome' && !onBack;
   const tvDoorRef = useRef(false); tvDoorRef.current = tvDoor && stage === 'tv';
@@ -405,6 +451,13 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
       if (origin) {stageRef.current = 'address'; setStage('address'); void run(async () => {await inspect(origin);});} else reset(); return;
     }
     if (stage === 'invitation-account') {retireInvitationSwitch(); reset(); return;}
+    if (stage === 'account-sign-out') {
+      // Nothing was signed out, so this goes back to what asked: the move, or the servers (read again if they had closed).
+      setError(undefined); intentAfterSignOut.current = undefined;
+      if (memberMoveRef.current && memberOperation.current === operation.current) {setStage('member-move'); return;}
+      if (directoryFlow.directoryList === 'ready') {stageRef.current = 'servers'; setStage('servers'); return;}
+      void run(directory); return;
+    }
     if (stage === 'account-workspace') {retireAccountWorkspace(); stageRef.current = 'servers'; setStage('servers'); void run(directory); return;}
     if (stage === 'invitation-sign-out') {
       const ticket = invitationSwitch.current; if (!ticket?.active) return;
@@ -433,6 +486,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   };
   backRef.current = back;
 
+  const systemBack = useRef<{backToServers?: () => void; atRoot: boolean}>({atRoot: false});
   useEffect(() => {
     const listener = registerBack(() => {
       if (stageRef.current === 'tv' && !adoptingTV.current) {
@@ -440,6 +494,9 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
         tvDoorTried.current = false; backRef.current(); return true;
       }
       if (busyRef.current || adoptingTV.current) return true;
+      // The server list is the first page here, so Back leaves the app as it does from any first page.
+      if (systemBack.current.atRoot) return false;
+      if (systemBack.current.backToServers) {systemBack.current.backToServers(); return true;}
       if (stageRef.current === 'welcome' && !onBackRef.current) return false;
       backRef.current(); return true;
     }, {scope: 'surface'});
@@ -454,6 +511,15 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   const passwordInvalid = isPasswordInvalid(stage, stageError);
   const setupTarget = useMemo(() => server && setupAddress ? Object.freeze({origin: setupAddress, server, expected: endedTarget.current}) : undefined, [server, setupAddress]);
   const refusal = negotiationRefusal(error);
+  // Nothing opened this flow over another page, so on touch its server list is where a signed-in person starts.
+  const rootEntry = !Platform.isTV && !onBack && initialStage === 'welcome';
+  // Looked up only once a Portico Account is in play: a local-only sign-in never opens the Portico credentials.
+  const heldAccount = stage === 'servers' || stage === 'account-sign-out' || stage === 'welcome' && leavingAccount.current ? nativeAccounts.accountCredentials().getSnapshot().session?.account : undefined;
+  const signedInAs = heldAccount?.username;
+  // Sign in opened from that list (Use a different Portico Account) leads back to it: the first account is still signed in.
+  const backToServers = rootEntry && stage === 'welcome' && heldAccount ? () => {leavingAccount.current = false; resume.current();} : undefined;
+  const atRoot = rootEntry && stage === 'servers' && !target && directoryFlow.directoryList === 'ready' && directoryFlow.servers.length > 0;
+  systemBack.current = {backToServers, atRoot};
   const tvDevice = Platform.isTV, localNetworkNote = Platform.OS === 'ios';
   const openLegalLink = (url: string) => {void run(async () => {await Linking.openURL(url);});};
   const openEndedSignInPage = (hint: NativeSignInHint) => {void run(async () => {await Linking.openURL(new URL('/sign-in', hint.origin).href);});};
@@ -482,11 +548,11 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     targetRef, busyRef, stageRef, backRef, stageError, contact, factorKind, accountWorkspace, retireAccountWorkspace,
     accountScope, acting, stillPIN, openPIN, run, reset, cancelDirectory, openAccountWorkspace,
     back, tvDoor, consume, directory, connectDirectory, chooseAnother, startTV, openPorticoCredentials, publishPreparedAccount, portico,
-    intentRunner, providerNotice, setProviderNotice, startAccount, tvDoorTried, noCodeNow,
+    intentRunner, providerNotice, setProviderNotice, startAccount, signInWithPassword, askSignOutFirst, accountSignedOut, differentAccount, tvDoorTried, noCodeNow,
     requestReset, inspect, confirmCode, choose, submitTVFactor, action, renderedTV, codeBack, backAction, failure,
     passwordInvalid, directoryView: directoryFlow.directoryView, hostedWaiting: directoryFlow.hostedWaiting,
     offlineRows: directoryFlow.offlineRows, allDirectoryOffline: directoryFlow.allDirectoryOffline,
-    setupTarget, refusal, tvDevice, openLegalLink, openEndedSignInPage, openLocalSignInPage, providerOffered,
+    setupTarget, refusal, signedInAs, rootEntry, backToServers, tvDevice, openLegalLink, openEndedSignInPage, openLocalSignInPage, providerOffered,
     localNetworkNote, shareDownloadPage,
   };
 }

@@ -8,6 +8,7 @@ import {useMotion} from '../useMotion';
 import {BlurView, glassRecipe} from '../../platform/native-blur';
 import {useKeyboardHeight} from '../../platform/keyboard';
 import {TVDesignCanvas} from '../overlays/TVDesignCanvas';
+import {BrandBar} from '../../kit/states/BrandBar';
 import {CountdownRing} from './CountdownRing';
 import type {StateAction, StateContentProps} from './types';
 import {StateActionButton} from './StateActionButton';
@@ -25,8 +26,9 @@ export type StateLayoutProps = StateContentProps & Readonly<{
   retry?: StateRetry;
   beforeActions?: React.ReactNode;
   detailsAction?: StateAction;
-  /** Compact centered link; actual action identity and callback remain caller-owned. */
-  detailsPresentation?: 'row' | 'link';
+  /** `link`: a compact centred link on touch. `quiet`: a text link on every device, for the one lesser way out of a
+   * screen that is only waiting. The action's identity and callback remain the caller's. */
+  detailsPresentation?: 'row' | 'link' | 'quiet';
   details?: React.ReactNode;
   help?: React.ReactNode;
   kicker?: React.ReactNode;
@@ -36,15 +38,17 @@ export type StateLayoutProps = StateContentProps & Readonly<{
   contentStyle?: StyleProp<ViewStyle>;
   /** A page that takes typing (the PIN page) centres in the space the keyboard leaves, so its last button stays tappable. */
   avoidKeyboard?: boolean;
-  /** Full-page standalone screen outside TVShell/TVAccountCanvas: scales to 1920×1080 and draws the Portico wordmark on TV. */
+  /** A full page with no app around it: it draws the Portico wordmark itself, and on a TV scales to 1920×1080. */
   standalone?: boolean;
-  /** Renders an understated animated loading indicator so loading interstitials feel alive. */
+  /** Standalone only: the signed-in person's picture, at the end of the wordmark's bar. */
+  avatar?: React.ReactNode;
+  /** A spinner in the icon's place, for a page that is only waiting. */
   loading?: boolean;
 }> & (Readonly<{variant?: 'page'; frozenPicture?: never; playerChrome?: never}> | Readonly<{variant: 'player'; frozenPicture: React.ReactNode; playerChrome?: React.ReactNode}>);
 
 /** Full-page state anatomy; all recovery, retry timing and navigation are supplied. */
 export function StateLayout({title, body, icon, tone = 'neutral', primaryAction, secondaryAction, additionalActions, variant = 'page', frozenPicture, playerChrome,
-  shell, alive, retry, beforeActions, detailsAction, detailsPresentation = 'row', details, help, kicker, children, visible = true, contentTop, contentStyle, avoidKeyboard = false, standalone = false, loading = false, style, testID, titleRef}: StateLayoutProps) {
+  shell, alive, retry, beforeActions, detailsAction, detailsPresentation = 'row', details, help, kicker, children, visible = true, contentTop, contentStyle, avoidKeyboard = false, standalone = false, avatar, loading = false, style, testID, titleRef}: StateLayoutProps) {
   const theme = useTheme();
   const policy = useMotion();
   const tv = theme.isTV;
@@ -57,7 +61,8 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
   const foreground = tone === 'warning' ? theme.colors.amber : tone === 'error' ? theme.colors.record : tone === 'accent' ? theme.colors.accentStrong : theme.colors.text;
   const glass = glassRecipe();
   const androidGlass = glass.nativeBlur && Platform.OS === 'android';
-  const emblem = icon ? <Icon name={icon} color={foreground} size={tv ? 40 : player ? 22 : 26} /> : null;
+  const emblem = icon ? <Icon name={icon} color={foreground} size={tv ? 40 : player ? 22 : 26} />
+    : loading ? <ActivityIndicator size={tv ? 'large' : 'small'} color={theme.colors.accentStrong} accessibilityElementsHidden importantForAccessibility="no"/> : null;
   const headingSize = tv ? player ? 72 : 88 : player ? 26 : 30;
   // Android draws a line of exactly the font size with its descenders clipped; give TV headings room and take it back from the margin, so the layout does not move.
   const descenderRoom = tv && Platform.OS === 'android' ? Math.ceil(headingSize * .12) : 0;
@@ -67,10 +72,13 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
   const left = tv ? player ? 96 : standalone ? theme.layout.gutter.tvAuth : theme.gutter : player ? 64 : stacked ? 24 : theme.gutter;
   const buttonStyle: ViewStyle | undefined = stacked ? {width: '100%', height: 50} : player && !tv ? {height: 40, paddingHorizontal: 16} : undefined;
   const action = (item: StateAction, primary: boolean) => <StateActionButton testID={testID} key={item.id} action={visible ? item : {...item, disabled: true}} size={player && !tv ? 'small' : 'hero'} variant={primary ? 'primary' : 'glass'} style={buttonStyle} textStyle={player && !tv ? {fontSize: 14.5 * theme.textScale} : undefined} />;
-  const tvBrand = standalone && tv && !player && shell === undefined
-    ? <Image accessible={false} source={require('../../../assets/wordmark.png')} resizeMode="contain"
+  const branded = standalone && !player && shell === undefined;
+  const tvBrand = branded && tv
+    ? <><Image accessible={false} source={require('../../../assets/wordmark.png')} resizeMode="contain"
         style={{position: 'absolute', left: theme.layout.gutter.tvAuth, top: tvAccountSpec.wordmark.top,
           width: tvAccountSpec.wordmark.width, height: tvAccountSpec.wordmark.height}}/>
+      {avatar && <View style={{position: 'absolute', right: theme.layout.gutter.tvAuth, top: tvAccountSpec.wordmark.top,
+        height: tvAccountSpec.wordmark.height, justifyContent: 'center'}}>{avatar}</View>}</>
     : shell;
   const contentLayer = <>
     {tvBrand}
@@ -78,10 +86,7 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
       style={[{...StyleSheet.absoluteFillObject, justifyContent: contentTop === undefined ? 'center' : 'flex-start', paddingTop: contentTop, paddingBottom: keyboardHeight}, animated]}>
       <View style={[{marginLeft: left, marginRight: stacked ? 24 : tv ? 96 : undefined, width: stacked ? undefined : tv ? 1000 : 380, alignItems: stacked ? 'center' : 'flex-start'}, contentStyle]}>
         {kicker != null && <View style={{marginBottom: tv ? 24 : 18}}>{kicker}</View>}
-        {loading && !icon && <View style={{marginBottom: tv ? 28 : 16}}>
-          <ActivityIndicator size={tv ? 'large' : 'small'} color={theme.colors.accentStrong} accessibilityElementsHidden importantForAccessibility="no"/>
-        </View>}
-        {icon && <View style={{width: iconSize, height: iconSize, borderRadius: theme.baseRadii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+        {emblem && <View style={{width: iconSize, height: iconSize, borderRadius: theme.baseRadii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
           backgroundColor: androidGlass ? 'transparent' : `${theme.colors.text}1A`, borderWidth: androidGlass ? 0 : 1, borderColor: `${theme.colors.text}1F`, marginBottom: tv ? 34 : player ? 12 : 18}}>
           {androidGlass ? <BlurView pointerEvents="none" blurType="dark" blurAmount={20} overlayColor={`${theme.colors.text}1A`} reducedTransparencyFallbackColor={theme.colors.raised} style={StyleSheet.absoluteFillObject}>
             <View collapsable={false} style={{...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'}}>
@@ -108,8 +113,8 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
           {primaryAction && action(primaryAction, true)}
           {secondaryAction && action(secondaryAction, false)}
           {additionalActions?.map(item => action(item, false))}
-          {detailsAction && <StateActionButton testID={testID} action={{...detailsAction, disabled: !visible || detailsAction.disabled, trailingIcon: detailsAction.trailingIcon ?? (tv || detailsPresentation === 'link' ? undefined : 'i-right')}} size={tv ? 'hero' : 'small'} variant={tv ? 'glass' : 'text'} iconSize={!tv ? 16 : undefined} iconColor={!tv ? theme.colors.textSecondary : undefined}
-            style={!tv ? detailsPresentation === 'link' ? {height: 20, paddingHorizontal: 0, alignSelf: 'center'} : {height: player ? 40 : 44, paddingHorizontal: 6} : undefined}
+          {detailsAction && <StateActionButton testID={testID} action={{...detailsAction, disabled: !visible || detailsAction.disabled, trailingIcon: detailsAction.trailingIcon ?? (tv || detailsPresentation !== 'row' ? undefined : 'i-right')}} size={tv ? 'hero' : 'small'} variant={tv ? detailsPresentation === 'quiet' ? 'link' : 'glass' : 'text'} iconSize={!tv ? 16 : undefined} iconColor={!tv ? theme.colors.textSecondary : undefined}
+            style={!tv ? detailsPresentation === 'link' ? {height: 20, paddingHorizontal: 0, alignSelf: 'center'} : detailsPresentation === 'quiet' ? {height: 44, paddingHorizontal: 6, alignSelf: stacked ? 'center' : 'flex-start', marginLeft: stacked ? undefined : -6} : {height: player ? 40 : 44, paddingHorizontal: 6} : undefined}
             textStyle={!tv ? {fontSize: (player ? 14 : 14.5) * theme.textScale, color: theme.colors.textSecondary} : undefined} />}
         </View>
         {details}
@@ -120,7 +125,8 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
   </>;
   return <View testID={testID} style={[{flex: 1, overflow: 'hidden'}, style]}>
     {player && <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>{frozenPicture}</View>}
-    {standalone && tv && !player ? <TVDesignCanvas>{contentLayer}</TVDesignCanvas> : contentLayer}
+    {standalone && tv && !player ? <TVDesignCanvas>{contentLayer}</TVDesignCanvas>
+      : branded ? <><BrandBar avatar={avatar}/><View style={{flex: 1}}>{contentLayer}</View></> : contentLayer}
     {playerChrome}
   </View>;
 }

@@ -47,9 +47,9 @@ export function createNativeSettingsPorts(context: NativeShellBootstrapContext, 
         if (!session) throw Object.assign(new Error('native_settings_sign_out_without_session'), {code: 'session_ended'});
         await nativeAccounts.signOutServer(session.viewer.serverId, session.sessionFamilyId);
       },
-      /** The genuine approval journey lives on the Servers screen; this row opens it. */
-      // N2-6: the row named Link a TV opens the code entry itself, as Play On does; Back returns to This device.
-      linkTV: () => open({kind: 'servers', initialPanel: 'consent-kind'}),
+      // The approval itself lives on the Servers screen: the row opens its code entry directly, as Play On does, and Back
+      // returns to Settings.
+      ...(Platform.isTV ? {} : {linkTV: () => open({kind: 'servers', initialPanel: 'consent-kind'})}),
     }),
     renderSettingsPanel: (id, runtime): ReactNode => renderNativeSettingsPanel(id, {context, lifetime, t: runtime.text.t, openRoute: open, downloads}, runtime),
     ...(downloads ? {downloads} : {}),

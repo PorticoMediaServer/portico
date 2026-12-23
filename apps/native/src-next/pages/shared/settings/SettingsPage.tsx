@@ -52,7 +52,7 @@ export function NativeSettingsPage(props: SettingsProps) {
       edges={{left: ids.rail, right: rows}} stops={{up: true, down: true}} onLayout={enter}>
       <SettingsSectionLabel label={t('settings.heading.account')} first={!compact}/>
       {accountGroups.map(group => <React.Fragment key={group[0]?.id}>
-        {/* connect-24: a TV's Switch server sits under More. */}
+        {/* On TV, Switch server and the two linked pages sit under their own More heading. */}
         {tv && group[0]?.id === 'servers' && <SettingsSectionLabel label={t('settings.more')}/>}
         <SettingsNavigationGroup>
           {group.map(value => row(value))}
@@ -61,6 +61,9 @@ export function NativeSettingsPage(props: SettingsProps) {
         </SettingsNavigationGroup>
       </React.Fragment>)}
     </FocusRegion>
+    {/* The hints follow the last row inside the list's own scroll: pinned under it, they took the room the last rows need on a
+        1080-line screen and cut Watch Together in half. */}
+    {tv && <SettingsKeyHints t={t}/>}
     {!tv && serverGroups.length > 0 && <SettingsNavigationGroup server>
       {serverHeader}
       {serverGroups.map(group => <SettingsNavigationGroup key={group[0]?.id}>{group.map(value => row(value, true))}</SettingsNavigationGroup>)}
@@ -75,7 +78,7 @@ export function NativeSettingsPage(props: SettingsProps) {
   const custom = dashboardPage ? <ServerDashboardPage controller={dashboard!} ports={ports} runtime={runtime} inline onDenied={dashboardDenied} deniedFallback={null}/>
     : remoteSourcesPage ? <NativeRemoteSourcesScreen ports={ports} runtime={runtime} onBackHandlerChange={setRemoteBack}/>
     : undefined;
-  // connect-24: a TV's Switch server page has its own line under the title.
+  // On TV, the Switch server page explains itself in one line under its title.
   const switchServerLede = tv && page.id === 'servers' ? t('settings.switchServerLede') : undefined;
   const intro = page.id === 'playback' ? t('settings.playback.deviceIntro') : switchServerLede;
   const preferenceProps = {ports, controller, runtime, devicePreferences, reportedOutputs, awayLimitLabel,
@@ -117,8 +120,7 @@ export function NativeSettingsPage(props: SettingsProps) {
     </SettingsRowTargetContext.Provider>}
   </SettingsPageFrame>);
   const content = <SettingsListFrame bar={{title, action: {label: t('action.done'), onPress: closeSettings, testID: 'settings-sheet-done'}}}
-    profile={profile} shortcuts={shortcuts} list={list} page={settingsPage || undefined} closing={closing}
-    hints={tv ? <SettingsKeyHints t={t}/> : undefined}/>;
+    profile={profile} shortcuts={shortcuts} list={list} page={settingsPage || undefined} closing={closing}/>;
   return tv ? content : <SettingsSheet open={!closing} onExited={finishClose} host="inline" presentation={compact ? 'sheet' : 'page'}
     profile={null} shortcuts={null} scrollable={false} contentClearsBottom testID="settings-sheet" showGrabber={compact} headerContent={null}
     onOpenChange={sheetChanged}>{content}</SettingsSheet>;

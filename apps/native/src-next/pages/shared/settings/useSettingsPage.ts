@@ -32,7 +32,7 @@ import type {NativeDashboardController} from '../../../screens/settings-live/das
 const noFocusSubscription = () => () => {};
 const noFocusSnapshot = () => 0;
 
-/** settings.html wins over the structure's group order. */
+/** The drawn group order wins over the structure's. */
 const serverPageOrder = ['general', 'dashboard', 'history', 'libraries', 'remote-sources', 'metadata', 'segments', 'live', 'people', 'signin', 'remote', 'integrations', 'streaming', 'storage', 'troubleshooting'];
 
 
@@ -123,7 +123,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     const choice = control && (control.type === 'select' || control.type === 'segmented') ? control.options?.find(value => String(value.value) === code) : undefined;
     return choice ? t(choice.label) : undefined;
   }, [awayLimit, t]);
-  // settings.html wins over the structure's group order. Every listed page has
+  // The drawn group order wins over the structure's. Every listed page has
   // a native renderer. The shared structure predates its Sign-in entry.
   const serverPages = useMemo(() => {
     if (theme.isTV) return [];
@@ -153,7 +153,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const viewCurrent = useCallback(() => routeCurrent() && pageState.current.selected === selected && pageState.current.pushed === pushed
     && pageState.current.compact === compact && pageState.current.television === theme.isTV, [routeCurrent, selected, pushed, compact, theme.isTV]);
   const popPage = () => {if (!viewCurrent()) return; pageState.current = {...pageState.current, pushed: false}; setPushed(false);};
-  // tv-more frame 22: the list keeps the spec's three groups, in the drawn order; Reading is not on TV.
+  // On TV the list keeps the spec's three groups, in the drawn order; Reading is not on TV.
   const tvPageOrder = ['profile', 'privacy', 'playback', 'languages', 'quality', 'music', 'appearance', 'region', 'device', 'servers'];
   const tvPageGroups: readonly (readonly string[])[] = [
     ['profile', 'privacy'], ['playback', 'languages', 'quality', 'music'], ['appearance', 'region', 'device'], ['servers'],
@@ -186,12 +186,12 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     return {owner: new NativeLiveOwnerController(lifetime, withGuardedRaw(api, ports.context.api, () => lifetime.assert()), () => [...nativeRouteCrypto.random(24)].map(byte => byte.toString(16).padStart(2, '0')).join('')), recordings: createNativeRecordingsController(lifetime, api, ports.dvrRequestId)};
   }, [controller, ports, managesServer, theme.isTV]);
   useEffect(() => () => {liveControllers?.owner.dispose(); liveControllers?.recordings.dispose();}, [liveControllers]);
-  // N5-5: phone and tablet search every page this viewer has, Server pages included; TV's corpus stays the account pages (serverPages is empty there).
+  // phone and tablet search every page this viewer has, Server pages included; TV's corpus stays the account pages (serverPages is empty there).
   const searchable = useMemo(() => ({headings: structure.headings.flatMap(heading => heading.id === 'account' ? [heading]
     : heading.id === 'server' && serverPages.length ? [{...heading, pages: serverPages}] : [])}), [structure, serverPages]);
   const matches = searchSettings(searchable, query, t);
   /** A result's address names its heading and page: open that page (a Server page by its own id), aimed at the result's row.
-   * Touch (settings.html): the row scrolls to the middle and flashes once. TV (tv-more 34): search closes and the page opens
+   * Touch: the row scrolls to the middle and flashes once. TV: search closes and the page opens
    * with the row highlighted and focused. */
   const openMatch = (address: string, rowId?: string) => {
     const found = findSettingsPage(searchable, address);
@@ -547,7 +547,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     setSearchRevision(value => value + 1);
   };
   const openDashboard = () => {if (viewCurrent()) navigation.open({kind: 'server-dashboard'}, ports.context.authority());};
-  // connect-24: a TV's More group lists Notifications and Watch Together under Switch server. They open their own routes, so
+  // On TV the More group lists Notifications and Watch Together under Switch server. They open their own routes, so
   // focusing one leaves the page shown as it is.
   const tvMoreLinks = theme.isTV ? ([
     {id: 'notifications', title: 'notifications.title', icon: 'i-bell', route: {kind: 'notifications'}},

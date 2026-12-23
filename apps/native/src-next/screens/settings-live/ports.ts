@@ -20,7 +20,7 @@ export type NativeSettingsLivePorts = Readonly<{
   dvrRequestId: () => Promise<string>;
   /** Borrowed from the app's one group/follower lifetime; this factory never duplicates it. */
   together: RoomSessionService;
-  accountActions: Readonly<{signOut: () => Promise<void>; linkTV: () => void}>;
+  accountActions: Readonly<{signOut: () => Promise<void>; /** Typing the code a TV shows. Absent on a TV, which shows a code and never takes one. */ linkTV?: () => void}>;
   /** Account/device custom surfaces remain with their semantic owners. Required, never a stub. */
   renderSettingsPanel: (id: SettingsCustomId, runtime: NativeShellRuntime) => ReactNode;
   /** The existing viewer-scoped downloads device, read-only. Present only when the

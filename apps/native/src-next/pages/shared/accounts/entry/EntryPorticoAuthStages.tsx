@@ -22,7 +22,7 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
     recovery, setRecovery, recoveryCode, setRecoveryCode,
     memberMoveRef, memberOperation, memberFactorOperation, stopMemberMove,
     lifetime, operation, account, busyRef, stageRef, registerOpeningRef, providerOpeningRef, registerDraftRev,
-    contact, factorKind, acting, run, back, consume, directory, intentRunner, setProviderNotice,
+    contact, factorKind, acting, run, back, consume, directory, intentRunner, setProviderNotice, signInWithPassword, askSignOutFirst,
     requestReset, submitTVFactor, action, tvDevice, openLegalLink, providerOffered,
   } = view;
   const {field, codeField, twoStepField, fields, ageTerms, status, providerNoticeView, layout, legalFooter} = kit;
@@ -94,6 +94,7 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
       if (busy) return;
       if (!current()) {setBusyProvider(undefined); return;}
       if (!availableProviders.some(value => value.id === id)) {setBusyProvider(undefined); setProviderNotice(id); return;}
+      if (askSignOutFirst({kind: 'provider', id})) return;
       setProviderNotice(undefined); setBusyProvider(id); void run(async () => {
         if (!current() || !source) return;
         const settlingToDirectory = () => current() && !ticket
@@ -114,12 +115,11 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
       if (!current() || busy || !authOptions?.password || !username || !password || !source) return;
       void run(async () => {
         if (!current()) return;
-        try {await source.password(username, password, current); if (current()) await directory();}
-        catch (err) {if (current()) throw err;}
+        if (await signInWithPassword(current)) await directory();
       });
     };
     const onForgot = () => {if (!current() || busy || !authOptions?.recovery) return; void run(requestReset);};
-    const onCreate = () => {if (!current() || busy || !authOptions?.registration) return; setPassword(''); setStage('register');};
+    const onCreate = () => {if (!current() || busy || !authOptions?.registration || askSignOutFirst({kind: 'create'})) return; setPassword(''); setStage('register');};
     intentRunner.current = intent => {
       if (intent.kind === 'provider') onProvider(intent.id);
       else if (intent.kind === 'continue') onContinue();

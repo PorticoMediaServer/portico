@@ -94,6 +94,8 @@ export const accountMessages = {
   'accounts.signOut.server': 'Sign out',
   'accounts.signOut.serverConfirmation': 'Sign out of {server} on this device? You’ll need to sign in again.',
   'accounts.signOut.portico': 'Sign out of Portico Account',
+  'accounts.signOut.porticoTitle': 'Sign out of Portico Account?',
+  'accounts.signOut.porticoBody': 'Portico forgets this account on this {device}. Your servers and everything on them stay as they are.',
   'accounts.profiles.pin': 'Enter profile PIN',
   'accounts.profiles.pinForProfile': 'Enter {profile}’s PIN',
   'accounts.profiles.pinLabel': 'Four-digit PIN',

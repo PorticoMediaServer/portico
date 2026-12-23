@@ -36,13 +36,13 @@ async function fixture(isTV = false, owner = false, io?: {effects: (() => unknow
   const theme = createTheme({width: isTV ? 1920 : 800, isTV});
   const deviceRows = await screenModule(new URL('../src-next/pages/shared/settings/useDeviceRows.ts', import.meta.url), {
     react, 'react-native': {AppState: {addEventListener: () => ({remove() {}})}, NativeModules: {}, Platform: {Version: 17}},
-    '../../../platform/playback/passthrough-formats': {passthroughFormats}, '../../../platform/device-settings': {}, '../../../screens/settings/device-preference-bindings': {},
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.androidTV'}, '../../../platform/playback/passthrough-formats': {passthroughFormats}, '../../../platform/device-settings': {}, '../../../screens/settings/device-preference-bindings': {},
     '../../../../../../packages/client-core/src/client-profile': {appleProfile: () => ({engines: {native: {}}})}, '../../../../../../packages/client-core/src/installation': {installationIdentity: () => undefined},
   });
   const playbackRows = await screenModule(new URL('../src-next/pages/shared/settings/DevicePlaybackRows.tsx', import.meta.url), {
     react, '../../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}}, '../../../kit/controls': {Select: 'Select', Switch: 'Switch'}, '../../../kit/shell': {SettingsRow: 'SettingsRow'},
     '../../../kit/settings/DeviceRows': {DeviceRowBlock: ({children}: {children: unknown}) => children, RowValueSelect: 'Select'},
-    '../../../platform/playback/passthrough-formats': {passthroughFormats}, './useDeviceRows': deviceRows,
+    '../../../platform/device-platform': {deviceNoun: 'device.noun.androidTV'}, '../../../platform/playback/passthrough-formats': {passthroughFormats}, './useDeviceRows': deviceRows,
   });
   const safeMode = {NativeSafeModeRow: playbackRows.NativeSafeModeRow, nativeSafeModeAvailable: deviceRows.nativeSafeModeAvailable, nativeSafeModeFocusId: deviceRows.nativeSafeModeFocusId};
   const module = await settingsFixture({'../../../../../packages/client-core/src/home-selection/list-destinations': {withGuardedRaw: (api: unknown) => api}, '../../platform/keyboard': {FormScrollView: 'ScrollView', KeyboardProvider: ({children}: {children: unknown}) => children, useKeyboardHeight: () => 0, touchKeyboard: () => true},
@@ -52,7 +52,7 @@ async function fixture(isTV = false, owner = false, io?: {effects: (() => unknow
     '../../platform/playback/dynamic-range-matching': {nativeDynamicRangeMatchingAvailable: () => false},
     './NativeDynamicRangeRow': {NativeDynamicRangeRow: 'NativeDynamicRangeRow', nativeDynamicRangeFocusId: 'settings-device-match-dynamic-range'},
     './NativeFrameRateRow': {NativeFrameRateRow: 'NativeFrameRateRow', nativeFrameRateFocusId: 'settings-device-match-frame-rate'},
-    '../../platform/playback/passthrough-formats': {passthroughFormats},
+    '../../platform/device-platform': {deviceNoun: 'device.noun.phone'}, '../../platform/playback/passthrough-formats': {passthroughFormats},
     './NativePassthroughRow': {NativePassthroughRow: 'NativePassthroughRow', nativePassthroughFocusId: 'settings-device-audio-passthrough'},
     './NativeApplePassthroughRow': {NativeApplePassthroughRow: 'NativeApplePassthroughRow'},
     '../../kit/settings/DeviceCapabilityRows': {DeviceCapabilityRows: 'DeviceCapabilityRows'},
@@ -152,7 +152,7 @@ test('TV page column stops Up at top without a Search region and shows legible d
   assert.ok(nodes(tree).some(node => node.props.testID === 'settings-key-hints'));
 });
 
-test('W-14: on TV, Left from any page content lands on its page in the column, and Back returns there from a custom page\'s own panel', async () => {
+test('on TV, Left from any page content lands on its page in the column, and Back returns there from a custom page\'s own panel', async () => {
   const f = await fixture(true), tree = f.render();
   // TV focus step 4 (D11): no geometric gate. The rows region declares Left to the page column, and every nested
   // oriented region inherits it, so geometry never decides.
@@ -167,7 +167,7 @@ test('W-14: on TV, Left from any page content lands on its page in the column, a
   assert.equal((f.focus.calls.at(-1) as {regionId: string}).regionId, 'settings.pages', 'Back from the panel returns to the page column');
 });
 
-test('N5-5: phone and tablet Settings shows Server pages for an owner and opens them', async () => {
+test('phone and tablet Settings shows Server pages for an owner and opens them', async () => {
   const f = await fixture(false, true);
   let tree = f.render();
   const generalLink = nodes(tree).find(node => node.props.testID === 'settings-page-general');
@@ -176,7 +176,7 @@ test('N5-5: phone and tablet Settings shows Server pages for an owner and opens 
   assert.ok(nodes(tree).some(node => node.type === 'ServerGeneralPage'), 'and pressing it opens that page');
 });
 
-test('N5-5: a member sees no Server pages in native Settings', async () => {
+test('a member sees no Server pages in native Settings', async () => {
   const f = await fixture();
   const tree = f.render();
   assert.equal(nodes(tree).some(node => node.props.testID === 'settings-page-general'), false);
