@@ -1,4 +1,4 @@
-/* account.html 20–29: account-only Settings list, serverless header, real paged lists. */
+/* The account pages away from any server: the account-only Settings list, its header and the paged lists. */
 .workspace { min-height: 100dvh; position: relative; background: var(--color-ink); }
 .header { position: absolute; z-index: var(--layer-navigation); inset: 0 0 auto; height: 76px; display: flex; align-items: center; gap: 40px; padding: 0 64px; background: linear-gradient(180deg, rgba(7,16,24,.78), rgba(7,16,24,0)); }
 .brand { display: block; }
@@ -43,7 +43,7 @@
 .iconRow:first-child { border-top: 0; }
 .iconRow[data-phone-icon-only] { grid-template-columns: minmax(0, 1fr) auto; gap: 28px; }
 .iconRow[data-phone-icon-only] > .icon { display: none; }
-/* account25/29: a server that is not answering is dimmed; its own Try again stays
+/* A server that is not answering is dimmed; its own Try again stays
    in the row so the state is still actionable. */
 .iconRow[data-dim] { opacity: .62; }
 .iconRow b { display: block; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
@@ -154,7 +154,7 @@
   .group { margin-top: 14px; }
   .groupHeading { margin: 20px 4px 8px; }
   .groupHeading h3 { font-size: 14px; }
-  /* account28/29 .wbody .lr: the text is .tx, not the unused nested b variant. */
+  /* These rows carry plain text, so they take the text size rather than the bold name's. */
   .groupBox { overflow: hidden; }
   .iconRow, .plainRow.plainRow { min-height: 58px; padding: 9px 14px; gap: 12px; border-top: 0; position: relative; line-height: normal; }
   .iconRow { grid-template-columns: 32px minmax(0, 1fr) auto; }
@@ -208,7 +208,8 @@
   .startJoinForm input { height: 46px; font-size: 15px; }
   .start .startJoinForm [data-variant="auth"] > div { height: 46px; min-height: 46px; }
   .startJoinForm > button { height: 44px; font-size: 15px; }
-  .startWhere, .startDesktop, .startDownloads, .startApps, .startLegal { display: none; }
+  .startWhere, .startDesktop, .startDownloads, .startApps { display: none; }
+  .startLegal { position: static; margin: 28px 2px 0; }
   .startPhone { display: contents; }
   .mobileSetup, .mobileSetupDetails { display: block; }
   .mobileSetup { margin-top: 48px; }
@@ -235,7 +236,7 @@
   .mobileSteps > div + div::before, .mobileAppLinks button + button::before { content: ''; position: absolute; top: 0; left: 58px; right: 0; height: 1px; background: rgba(59,86,104,.45); }
 }
 
-/* connect29/32a: the calm explicit-ending notice sits between the heading and cards. */
+/* The calm explicit-ending notice sits between the heading and cards. */
 .startNotice { max-width: 1100px; margin-top: 28px; }
 .startNotice + .startCards { margin-top: 28px; }
 @media (max-width: 900px) { .startNotice { margin: 18px 0; } .startNotice + .startCards { margin-top: 0; } }
