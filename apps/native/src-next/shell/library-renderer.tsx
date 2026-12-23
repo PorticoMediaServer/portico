@@ -42,14 +42,13 @@ export type NativeLibraryRendererPorts = Readonly<{
 export function createNativeLibraryRenderer(context: NativeShellBootstrapContext, ports: NativeLibraryRendererPorts): NativeRouteRenderer & {dispose: () => void} {
   const lifetime = nativeDestinationLifetime(context);
   let disposed = false, selected: Readonly<{id: string; kind: string; name: string; tab?: LibraryTabId; opening: object; destination: NativeLibraryDestination; actions: NativeLibraryActions; selection?: NativeLibrarySelectionPort; shelfSelection?: NativeSelection}> | undefined;
-  // TV owns exactly one extra surface for a Library route: the F-LIB-52 Save
+  // TV owns exactly one extra surface for a Library route: the Save
   // view name keyboard. Other platforms keep their own sheet unchanged.
   let tvNaming: NativeTVLibraryNamingStore | undefined;
   const tvNamingStore = (): NativeTVLibraryNamingStore => tvNaming ??= createNativeTVLibraryNamingStore(context);
   const retire = (value: typeof selected) => {value?.shelfSelection?.dispose(); value?.actions.dispose?.(); value?.destination.dispose(); if (selected === value) selected = undefined;};
   const retireSelected = () => retire(selected);
-  // Justin's Libraries rule (21 Oct, frame phone-app4): the Libraries tab returns to the
-  // library last opened "on the pivot you left". The shell keeps one library destination
+  // The Libraries tab returns to the library last opened, on the tab it was left on. The shell keeps one library destination
   // alive, so opening another library disposes the first and would lose its pivot. This
   // keeps only the admitted tab id per library, for this renderer's own lifetime: no
   // controller, query, filter, scroll position or preference, and nothing across a sign-in.

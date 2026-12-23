@@ -1,5 +1,5 @@
 import {castContext,castProofKey,readCastProof,type CastControllerContext} from '../../../../../packages/client-core/src/cast/controller-proof';
-import {NativeQueueStore} from '../queue-storage-legacy';
+import {NativeQueueStore} from '../queue-storage';
 
 /**
  * Where this installation keeps the proofs that let it take back the controls of a Cast session

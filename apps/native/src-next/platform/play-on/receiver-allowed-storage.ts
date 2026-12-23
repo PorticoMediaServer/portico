@@ -1,8 +1,8 @@
 import type {AllowedDevices} from '../../../../../packages/client-core/src/remote-playback';
-import {NativeQueueStore} from '../queue-storage-legacy';
+import {NativeQueueStore} from '../queue-storage';
 
 /**
- * The devices this TV's person allowed to play on it and control it (area 8, rule 23), each with
+ * The devices this TV's person allowed to play on it and control it, each with
  * the name it had when allowed. The TV remembers them itself, so a restart of the server does not
  * ask again, and This device lists them with Forget. They belong to this TV's sign-in: signing
  * the TV out and in again starts a new list, and a sending device that signs in again is a new

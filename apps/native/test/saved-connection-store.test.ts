@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NativeModules} from './react-native-stub.mjs';
-import {NativeQueueStore} from '../src-next/platform/queue-storage-legacy.ts';
+import {NativeQueueStore} from '../src-next/platform/queue-storage.ts';
 
 /** The native record store: text per key, or a rejection with the native module's code. */
 function device(initial: Record<string, string | {code: string}> = {}) {
