@@ -164,6 +164,9 @@ struct Open {
     /// Where each part of a title in several files starts within the title, in milliseconds.
     offsets: Vec<f64>,
     started: Option<i64>,
+    /// Longest duration mpv has reported for the current entry, in milliseconds: some demuxers
+    /// shrink `duration` down to the truncated end when an HTTP stream drops mid-playback.
+    known_duration_ms: f64,
     /// Why the entry mpv last gave up on could not be played.
     failed: Option<(Option<i64>, String)>,
 }
@@ -178,6 +181,7 @@ impl Open {
         match message.get("event").and_then(Value::as_str) {
             Some("start-file") => {
                 self.started = entry;
+                self.known_duration_ms = 0.0;
                 self.failed = None;
             }
             Some("end-file") if message.get("reason").and_then(Value::as_str) == Some("error") => {
@@ -440,6 +444,10 @@ fn read_state(running: &mut Running) -> Result<Reading, String> {
     let position = number(1);
     let position_ms = position.unwrap_or(0.0) * 1000.0;
     let duration_ms = number(5).unwrap_or(0.0) * 1000.0;
+    if !running.open.waiting() && duration_ms > 0.0 {
+        running.open.known_duration_ms = running.open.known_duration_ms.max(duration_ms);
+    }
+    let effective_duration_ms = running.open.known_duration_ms.max(duration_ms);
     // A title in several files is one timeline to the person watching: each part starts where the
     // one before it ended.
     let part = number(9).filter(|place| *place >= 0.0).map_or(0, |place| place as usize);
@@ -457,7 +465,7 @@ fn read_state(running: &mut Running) -> Result<Reading, String> {
     } else if flag(2) {
         // mpv holds the last frame it has (`--keep-open`) and says "end of file" both when the
         // title is over and when the connection was cut, so the position decides which it was.
-        if position.is_none() || played_out(position_ms, duration_ms) {
+        if position.is_none() || played_out(position_ms, effective_duration_ms) {
             ("ended", None, None)
         } else {
             ("error", Some("network_error"), Some("the stream stopped before its end".to_owned()))
@@ -864,14 +872,23 @@ impl Mpv {
         self.with(true, extra, |running| {
             Self::request(running, json!(["set_property", "pause", false]))?;
             Self::apply_title(running, title);
-            // Every part is queued before one is chosen, so resuming in a later part never shows
-            // the opening of the first.
-            Self::request(running, json!(["stop"]))?;
             running.open = Open { offsets: offsets.to_vec(), ..Open::default() };
-            for (place, file) in std::iter::once(first_str).chain(rest_strs.iter().copied()).enumerate() {
-                Self::open_file(running, file, "append", if place == part { within_ms } else { 0.0 }, if place == 0 { chapters_str } else { "" })?;
+            if part == 0 {
+                // Atomically replace the playlist when starting in the first part so an async
+                // `stop` cannot race with `append` and `playlist-pos`.
+                Self::open_file(running, first_str, "replace", within_ms, chapters_str)?;
+                for file in &rest_strs {
+                    Self::open_file(running, file, "append", 0.0, "")?;
+                }
+            } else {
+                // Every part is queued before one is chosen, so resuming in a later part never shows
+                // the opening of the first.
+                Self::request(running, json!(["stop"]))?;
+                for (place, file) in std::iter::once(first_str).chain(rest_strs.iter().copied()).enumerate() {
+                    Self::open_file(running, file, "append", if place == part { within_ms } else { 0.0 }, if place == 0 { chapters_str } else { "" })?;
+                }
+                Self::request(running, json!(["set_property", "playlist-pos", part]))?;
             }
-            Self::request(running, json!(["set_property", "playlist-pos", part]))?;
             if part == 0 && !subtitle_strs.is_empty() {
                 // A subtitle is added to the file that is open, so wait for it (a local file: moments).
                 let started = Instant::now();
@@ -1665,39 +1682,171 @@ mod tests {
         mpv.load(&url.replace("test.wav", "missing.wav"), 0.0, true, &quiet).unwrap();
         assert_eq!(failed(&mpv).error, Some("engine_error"));
 
-        // Ten seconds of sound are promised and three are sent.
+        // Sixty seconds of sound are promised over a ranged HTTP server (matching Portico's media
+        // endpoint), paced ahead of real time so probing and playback start cleanly, and the
+        // network is cut once playback is under way.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/cut.wav", listener.local_addr().unwrap());
-        let (rate, promised) = (8000u32, 160_000u32);
-        let mut wav = Vec::new();
+        let (rate, channels, bits) = (48_000u32, 2u16, 16u16);
+        let bytes_per_sec = rate * u32::from(channels) * u32::from(bits / 8);
+        let promised = bytes_per_sec * 60;
+        let total = 44 + promised as usize;
+        let mut header = Vec::with_capacity(44);
         for part in [
             &b"RIFF"[..],
             &(36 + promised).to_le_bytes(),
             b"WAVEfmt ",
             &16u32.to_le_bytes(),
             &1u16.to_le_bytes(),
-            &1u16.to_le_bytes(),
+            &channels.to_le_bytes(),
             &rate.to_le_bytes(),
-            &(rate * 2).to_le_bytes(),
-            &2u16.to_le_bytes(),
-            &16u16.to_le_bytes(),
+            &bytes_per_sec.to_le_bytes(),
+            &(channels * (bits / 8)).to_le_bytes(),
+            &bits.to_le_bytes(),
             b"data",
             &promised.to_le_bytes(),
         ] {
-            wav.extend_from_slice(part);
+            header.extend_from_slice(part);
         }
-        wav.resize(wav.len() + 48_000, 0);
+        let alive = std::sync::Arc::new(AtomicBool::new(true));
+        let alive_server = std::sync::Arc::clone(&alive);
+        let _ = listener.set_nonblocking(true);
         std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 4096];
-            let _ = std::io::Read::read(&mut stream, &mut request);
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\n\r\n", 44 + promised);
-            let _ = stream.write_all(&wav);
+            let deadline = Instant::now() + Duration::from_secs(40);
+            while Instant::now() < deadline && alive_server.load(Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                };
+                if !alive_server.load(Ordering::Relaxed) {
+                    drop(stream);
+                    break;
+                }
+                let header = header.clone();
+                let alive_conn = std::sync::Arc::clone(&alive_server);
+                std::thread::spawn(move || {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut req_bytes = Vec::with_capacity(1024);
+                    let mut chunk = [0u8; 1024];
+                    while req_bytes.len() < 4096 {
+                        match std::io::Read::read(&mut stream, &mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                req_bytes.extend_from_slice(&chunk[..n]);
+                                if req_bytes.windows(4).any(|w| w == b"\r\n\r\n") {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&req_bytes);
+                    let parsed_range = req.lines().find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        if !name.eq_ignore_ascii_case("range") {
+                            return None;
+                        }
+                        let spec = value.trim().strip_prefix("bytes=")?;
+                        let (s, e) = spec.split_once('-')?;
+                        let start = s.trim().parse::<usize>().ok()?;
+                        let end = if e.trim().is_empty() { None } else { e.trim().parse::<usize>().ok() };
+                        Some((start, end))
+                    });
+                    let (start, end, partial) = match parsed_range {
+                        Some((s, _)) if s >= total => {
+                            let _ = write!(
+                                stream,
+                                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                total
+                            );
+                            let _ = stream.flush();
+                            return;
+                        }
+                        Some((s, e)) => (s, e.unwrap_or(total - 1).min(total - 1).max(s), true),
+                        None => (0, total - 1, false),
+                    };
+                    let len = end - start + 1;
+                    if partial {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            start, end, total, len
+                        );
+                    } else {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            len
+                        );
+                    }
+                    if req.starts_with("HEAD ") {
+                        let _ = stream.flush();
+                        return;
+                    }
+                    let zeros = vec![0u8; 65_536];
+                    let write_slice = |stream: &mut std::net::TcpStream, offset: usize, mut count: usize| -> bool {
+                        if offset < header.len() && count > 0 {
+                            let take = (header.len() - offset).min(count);
+                            if stream.write_all(&header[offset..offset + take]).is_err() {
+                                return false;
+                            }
+                            count -= take;
+                        }
+                        while count > 0 {
+                            let take = count.min(zeros.len());
+                            if stream.write_all(&zeros[..take]).is_err() {
+                                return false;
+                            }
+                            count -= take;
+                        }
+                        stream.flush().is_ok()
+                    };
+                    // Small bounded probes and tail metadata seeks complete immediately.
+                    if start >= total.saturating_sub(262_144) || len <= 262_144 {
+                        let _ = write_slice(&mut stream, start, len);
+                        return;
+                    }
+                    let burst = len.min(262_144);
+                    if !write_slice(&mut stream, start, burst) {
+                        return;
+                    }
+                    let mut sent = burst;
+                    while sent < len && alive_conn.load(Ordering::Relaxed) {
+                        for _ in 0..6 {
+                            if !alive_conn.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            std::thread::sleep(Duration::from_millis(25));
+                        }
+                        let step = (len - sent).min(65_536);
+                        if !write_slice(&mut stream, start + sent, step) {
+                            return;
+                        }
+                        sent += step;
+                    }
+                });
+            }
         });
         mpv.load(&address, 0.0, true, &quiet).unwrap();
+        let started = Instant::now();
+        loop {
+            let reading = mpv.observe();
+            if (reading.state == "playing" || reading.state == "buffering")
+                && reading.duration_ms >= 50_000.0
+                && reading.position_ms >= 200.0
+            {
+                break;
+            }
+            if reading.state == "error" {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(15), "stream never started playing: {reading:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        alive.store(false, Ordering::Relaxed);
         let cut = failed(&mpv);
         assert_eq!(cut.error, Some("network_error"));
-        assert!((1000.0..5000.0).contains(&cut.position_ms), "where it stopped: {cut:?}");
+        assert!((200.0..30_000.0).contains(&cut.position_ms), "where it stopped: {cut:?}");
         mpv.quit();
     }
 
