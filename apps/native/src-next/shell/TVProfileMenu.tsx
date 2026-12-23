@@ -29,12 +29,13 @@ const tvWordmark = typeof require === 'function' ? require('../../assets/wordmar
 
 /** The choices that open a page (shell/account.ts routes and the owner's server settings). Only they keep the side menu's
  * return for that page's Back; Forget remembered profile and the pending-changes row stay where they are, so focus coming
- * back is the page's own return, used at once (#5060). */
+ * back is the page's own return, used at once. */
 const opensPage = new Set(['profiles', 'servers', 'notifications', 'together', 'settings', 'server']);
 
 const AVATAR_SIZE = 176;
 const AVATAR_TILE_WIDTH = 212;
 const AVATAR_GLOW_PAD = 72;
+const PILL_GLOW_PAD = 24;
 
 export type TVProfileMenuProps = {
   snapshot: NativeShellSnapshot;
@@ -385,8 +386,13 @@ function TVProfilePage({snapshot, onOpenChange, returnFocusRef}: TVProfileMenuPr
                     entry={actionPills[0]!.id} order={actionPills.map(item => item.id)}
                     stops={{left: true, right: true, down: true}}
                     edges={{up: aboveActionsRegion}}
-                    style={{marginTop: hasForget ? 24 : 48, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 18}}>
-                    {actionPills.map(item => <TVProfileActionPill key={item.id} item={item} testID={`${testID}-item-${item.id}`}/>)}
+                    style={{marginTop: hasForget ? 24 : 48, alignSelf: 'stretch', alignItems: 'center'}}>
+                    {/* One line at any text size or language: a second line would have no key that reaches it. */}
+                    <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false}
+                      style={{margin: -PILL_GLOW_PAD, flexGrow: 0}}
+                      contentContainerStyle={{padding: PILL_GLOW_PAD, flexGrow: 1, justifyContent: 'center', gap: 18}}>
+                      {actionPills.map(item => <TVProfileActionPill key={item.id} item={item} testID={`${testID}-item-${item.id}`}/>)}
+                    </ScrollView></TVRow>
                   </FocusRegion>}
 
                   <View style={{position: 'absolute', left: 0, right: 0, bottom: 56, alignItems: 'center'}}>

@@ -33,7 +33,7 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
   let layers: readonly TVLayerSpec[] = [];
   const openers = new Map<string, Readonly<{snapshot: FocusSnapshot; release: () => void}>>();
   const listeners = new Set<() => void>();
-  let revision = 0, pending: (() => void) | undefined, settlingOwed: FocusSnapshot | undefined, settlingAsking = false, disposed = false, seenPreferred = registry.preferredCount?.() ?? 0;
+  let revision = 0, pending: (() => void) | undefined, restoreTarget: FocusSnapshot | undefined, settlingOwed: FocusSnapshot | undefined, settlingAsking = false, disposed = false, seenPreferred = registry.preferredCount?.() ?? 0;
   const same = (a: FocusSnapshot | undefined, b: FocusSnapshot | undefined) => a?.regionId === b?.regionId && a?.childId === b?.childId;
   const emit = () => {revision++; for (const listener of [...listeners]) listener();};
   const drop = (key: string) => {const saved = openers.get(key); openers.delete(key); saved?.release();};
@@ -99,9 +99,16 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     // At the deadline, a layer whose focus is still outside it (or never moved) asks once more.
     settle(ask, () => {const now = registry.capture(); if (!now || outside(now)) ask();}, undefined, !!named && !target?.claim);
   };
-  const restore = (key: string, snapshot: FocusSnapshot) => settle(
-    () => afterLayerChange(() => registry.focus(snapshot)),
-    () => {if (!registry.restore(snapshot)) requestNativeFocus(host(key));}, snapshot, false, true);
+  const restore = (key: string, snapshot: FocusSnapshot) => {
+    restoreTarget = snapshot;
+    settle(
+      () => afterLayerChange(() => registry.focus(snapshot)),
+      () => {
+        // The owed control never came: from here focus belongs wherever the fallback lands.
+        restoreTarget = undefined; if (!disposed) emit();
+        if (!registry.restore(snapshot)) requestNativeFocus(host(key));
+      }, snapshot, false, true);
+  };
 
   const syncLayers = (next: readonly TVLayerSpec[]) => {
       if (disposed) return;
@@ -110,6 +117,7 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
       layers = next;
       for (const key of [...openers.keys()]) if (!present.has(key)) drop(key);
       if (before === after) return;
+      restoreTarget = undefined;
       emit();
       if (after === undefined) {pending?.(); return;}
       if (before !== undefined && present.has(before)) {
@@ -142,6 +150,9 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     isTop: (key: string): boolean => layers.at(-1)?.key === key,
     /** Whether a layer push claim or Back restore is actively settling focus into the top layer. */
     isSettling: (): boolean => pending !== undefined,
+    /** The control the top layer was given back when the layer above it went, until the next layer change. A shell that
+     * holds a region shut while focus settles must leave this one open, or the restore waits on the very region it needs. */
+    restoring: (): FocusSnapshot | undefined => restoreTarget,
     /** Whether a focus arrival matches the layer stack's own active restore or claim target. */
     isSettlingTarget: (snapshot: FocusSnapshot): boolean =>
       settlingAsking || (!!settlingOwed && (same(snapshot, settlingOwed) || settlingOwed.entityId !== undefined && snapshot.entityId === settlingOwed.entityId && snapshot.regionId === settlingOwed.regionId)),
@@ -151,7 +162,7 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     dropOpener(key: string) {drop(key);},
     subscribe(listener: () => void) {listeners.add(listener); return () => {listeners.delete(listener);};},
     getSnapshot: () => revision,
-    dispose() {disposed = true; settlingOwed = undefined; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
+    dispose() {disposed = true; settlingOwed = undefined; restoreTarget = undefined; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
   };
 }
 export type TVLayerStack = ReturnType<typeof createTVLayerStack>;

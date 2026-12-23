@@ -25,11 +25,12 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
   const deadline = () => t.mock.timers.tick(1000);
   const successorFirst = retirement === 'successor';
   const registry = createFocusRegistry(), ids = focusModel.tvFocusIds(authority), requests: string[] = [];
+  const play = {regionId: ids.spotlight, childId: 'play'};
   const row = {regionId: ids.row('continue'), childId: 'actual-card'};
-  registry.configure({id: row.regionId, order: [row.childId], entry: row.childId, screenStart: ids.start});
+  registry.configure({id: row.regionId, order: [row.childId], entry: row.childId, screenStart: play});
   registry.attach(row, {requestTVFocus() {requests.push('card'); registry.didFocus(row);}});
   registry.configure({id: ids.spotlight, order: ['play'], entry: 'play'});
-  registry.attach(ids.start, {requestTVFocus() {requests.push('play'); registry.didFocus(ids.start);}});
+  registry.attach(play, {requestTVFocus() {requests.push('play'); registry.didFocus(play);}});
   const theme = createTheme({isTV: true, width: 1920}), motion = {transforms: false, timing: () => ({duration: 0})};
   const useShared = (value: number) => React.useRef({value}).current;
   const original = new AbortController();
@@ -259,7 +260,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
     assert.equal(nodes(tree).some(node => node.type === 'TVRail'), false, 'a pushed destination hides the rail');
     assert.equal(navigations.length, navigationsBefore, 'hiding the chrome by itself navigates nowhere');
     assert.equal(tops.length, topsBefore, 'hiding the chrome never scrolls the hidden origin');
-    await act(async () => {navStack = [{occurrence: '0', route: home}]; navNotify(); snapshot = {...snapshot, destination: {kind: 'home'}, contentVisible: true, homeVisible: true, homeObscured: false, mediaExpanded: false}; await sessionHost!.rerender(); registry.didFocus(ids.start);});
+    await act(async () => {navStack = [{occurrence: '0', route: home}]; navNotify(); snapshot = {...snapshot, destination: {kind: 'home'}, contentVisible: true, homeVisible: true, homeObscured: false, mediaExpanded: false}; await sessionHost!.rerender(); registry.didFocus(play);});
     await act(deadline);
     assert.equal(menuCapture.at(-1), false, 'Menu at the real Home opening focus returns to tvOS');
     registry.attachRegion(ids.rail, {requestTVFocus() {requests.push('rail'); registry.didFocus({regionId: ids.rail, childId: 'home'});}});
@@ -294,7 +295,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
     await act(async () => {
       rail().props.onExpandedChange(false);
       homeDocument = {...authority, rows: [], spotlight: []};
-      registry.attach(ids.start, null);
+      registry.attach(play, null);
       registry.didFocus(row); await sessionHost!.rerender();
     });
     assert.equal(menuCapture.at(-1), false, 'admitted empty Home yields with retained prior row focus and no invented Customize');

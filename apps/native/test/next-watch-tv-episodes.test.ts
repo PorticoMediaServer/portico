@@ -31,7 +31,8 @@ const open = {phase: 'ready', entry: episodes[1], data: {item: {...episodes[1], 
   facts: {contentRating: 'TV-MA'}, metadata: {credits: [{id: 'c1', name: 'Mark Margolis', role: 'Hector Salamanca', department: 'acting', provider: 'tmdb'},
     {id: 'c2', name: 'Terry McDonough', role: 'Director', department: 'directing', provider: 'tmdb'}]}}} as any;
 
-test('TV episodes draw the season side list, the next-up tile and its focus band', async () => {
+test('TV episodes draw the season side list, the next-up tile and its focus band', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
   const calls: string[] = [];
   let tree: any;
   const host = createFabricHookHost(() => {tree = TVEpisodeBrowser({seasons, selectedSeasonId: 's2', episodes, nextUp: episodes[1], show: {title: 'Breaking Bad'},
@@ -64,8 +65,9 @@ test('TV episodes draw the season side list, the next-up tile and its focus band
     assert.ok(bandNodes.some(node => node.type === 'Text' && node.props.children === 'TV-MA'));
     assert.ok(bandNodes.some(node => node.type === 'Text' && text(node).startsWith('Mark Margolis')));
     assert.ok(bandNodes.some(node => node.type === 'Text' && node.props.children === defaultI18n.t('title.directedBy', {names: 'Terry McDonough'})));
-    rows[0].props.onFocus(); assert.deepEqual(calls.filter(value => value.startsWith('select:')), ['select:s1'], 'season request is immediate on focus');
-    rows[0].props.onPress(); assert.equal(calls.filter(value => value.startsWith('select:')).length, 1, 'OK adds no second request');
+    rows[0].props.onFocus(); assert.deepEqual(calls.filter(value => value.startsWith('select:')), [], 'passing focus asks for nothing yet');
+    rows[0].props.onPress(); assert.deepEqual(calls.filter(value => value.startsWith('select:')), ['select:s1'], 'OK asks at once');
+    t.mock.timers.tick(1000); assert.equal(calls.filter(value => value.startsWith('select:')).length, 1, 'focus resting there adds no second request');
     await host.rerender();
     assert.equal(descendants(tree).find(node => node.type === 'TVShelf').props.focus.enabled, false);
     tiles[0].props.onPlay(); assert.equal(calls.some(value => value.startsWith('play:')), false, 'an outgoing season tile cannot play');

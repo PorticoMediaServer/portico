@@ -131,13 +131,19 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   // A TV page `Modal` over the shell (a refused content link): every layer under it is covered (context only).
   const pageModalOpen = useSyncExternalStore(tvPageModal.subscribe, tvPageModal.getSnapshot, () => false);
   const destinationKey = JSON.stringify(destination);
-  const homeStartNow = useCallback(() => {
-    const document = runtime.home.getSnapshot().document, mixes = runtime.mixes?.getSnapshot();
-    return resolveTVHomeStart(registry, homeStartModel(document, snapshot.authority, {
-      readLibraryIds: new Set(snapshot.libraries.filter(library => library.kind === 'books').map(library => library.id)),
-      mixesReady: mixes?.phase === 'ready' && mixes.rows.length > 0, playbackAvailable: !!runtime.playback,
-      spotlight: false,
-    }));
+  const homeStartNow = useMemo(() => {
+    const readLibraryIds = new Set(snapshot.libraries.filter(library => library.kind === 'books').map(library => library.id));
+    // Asked on every focus move while Home is up, so the model is built again only when Home's own data changes.
+    let built: Readonly<{document: unknown; mixesReady: boolean; playbackAvailable: boolean; model: ReturnType<typeof homeStartModel>}> | undefined;
+    return () => {
+      const document = runtime.home.getSnapshot().document, mixes = runtime.mixes?.getSnapshot();
+      const mixesReady = mixes?.phase === 'ready' && mixes.rows.length > 0, playbackAvailable = !!runtime.playback;
+      if (!built || built.document !== document || built.mixesReady !== mixesReady || built.playbackAvailable !== playbackAvailable) {
+        built = {document, mixesReady, playbackAvailable,
+          model: homeStartModel(document, snapshot.authority, {readLibraryIds, mixesReady, playbackAvailable, spotlight: false})};
+      }
+      return resolveTVHomeStart(registry, built.model);
+    };
   }, [registry, runtime, snapshot.authority, snapshot.libraries]);
   const homeStartNowRef = useRef(homeStartNow); homeStartNowRef.current = homeStartNow;
   const layerSpecs = useMemo(() => {
@@ -170,6 +176,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const openRailAfterSettleRef = useRef(false);
   const [settledLayer, setSettledLayer] = useState<string | undefined>(topLayer);
   const layerSettling = useSyncExternalStore(layers.subscribe, () => layers.isSettling?.() ?? false, () => false);
+  // Back from a page the profile menu opened returns focus to the rail's own Profile item.
+  const restoresRail = useSyncExternalStore(layers.subscribe, () => layers.restoring?.()?.regionId === ids.rail, () => false);
   // A mounted page state may dim the rail while its own copy is the only thing to read. The
   // lease is the caller's own object, so a stale release can never clear a successor's lease.
   const [railDim, setRailDim] = useState<Readonly<{retired: boolean}>>();
@@ -245,10 +253,12 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const {homeStart, hasLoadingHold, focusedInContent, railEnabled} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
   // Guard the left rail synchronously during any TV layer transition (route push or Back restore) and
   // while a pushed route is still loading its primary CTA so UIKit cannot fall back to Search and pop the rail open.
+  // Never while the layer below is owed a control inside the rail: a shut rail refuses that focus, and the settle that
+  // would reopen it could only end by timing out onto the page.
   const onPushedRoute = !!topLayer?.startsWith('route:');
   const railRouteLoading = onPushedRoute && hasLoadingHold;
   const layerTransitioning = topLayer !== settledLayer;
-  const railGuarded = !railExpanded && !railHandoff && (layerTransitioning || layerSettling || railRouteLoading);
+  const railGuarded = !railExpanded && !railHandoff && !restoresRail && (layerTransitioning || layerSettling || railRouteLoading);
   const railGuardedRef = useRef(railGuarded); railGuardedRef.current = railGuarded;
   /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail
    * page (Search is kept alive there) or a pushed page that keeps the rail. */

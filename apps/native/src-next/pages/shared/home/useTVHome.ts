@@ -262,7 +262,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     lite && revealCount < rows.length ? liteOverscan : lite ? 2 : 3,
     lite && revealCount < rows.length ? revealCount : undefined,
   );
-  // F04: only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.
+  // Only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.
   // The drawn skeleton rows are demanded too: they are not in `rows` until they load, so leaving them out
   // parked every deferred row after a restore forever.
   const rowDemand = JSON.stringify([...rows.filter((_row, index) => mountedRows.has(index)).map(row => row.id), ...pendingRows.map(row => row.id)]);
@@ -274,8 +274,9 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   // TV Home opens on the first Continue Watching card under a moderate hero that follows focus; there is
   // no rotating spotlight with buttons. So the spotlight offers no focus stop: the start is the first row's first card, Up
   // from that row stops there, and the hero shows the focused card (FocusPreviewHero).
+  const startNow = useRef<() => ReturnType<typeof resolveTVHomeStart>>(() => ({kind: 'waiting'}));
   const regionMap = useMemo(
-    () => tvHomeRegionMap(authority, [...rowIds, ...(hasMixes ? [mixesFocusRow] : [])], {spotlightFocusable: false}),
+    () => tvHomeRegionMap(authority, [...rowIds, ...(hasMixes ? [mixesFocusRow] : [])], {spotlightFocusable: false, start: () => startNow.current().address}),
     [authority, hasMixes, rowIds],
   );
   const mixesRegion = regionMap.rows.get(mixesFocusRow);
@@ -285,6 +286,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     [authority, document, hasMixes, hasPlayback, readLibraries, rowIds],
   );
   const resolveStart = useCallback(() => resolveTVHomeStart(registry, startModel), [registry, startModel]);
+  startNow.current = resolveStart;
   const homeBackOpensRail = typeof tvHomeBackOpensRail === 'function'
     ? tvHomeBackOpensRail((Platform as {OS?: string} | undefined)?.OS)
     : (Platform as {OS?: string} | undefined)?.OS === 'android' || (Platform as {OS?: string} | undefined)?.OS === 'kepler';

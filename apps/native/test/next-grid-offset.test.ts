@@ -48,3 +48,38 @@ test('the grid reports actual offsets within one row and restores that exact mea
     assert.equal(moved.length, 1, 'an invalid offset never reaches the native anchor');
   } finally {collection.dispose();}
 });
+
+test('a restored grid holds its place while the page settles, and lets go once focus moves to a row that place does not show', async t => {
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const g = globalThis as any, priorRaf = g.requestAnimationFrame, priorCancel = g.cancelAnimationFrame;
+  g.requestAnimationFrame = (run: () => void) => setTimeout(run, 16); g.cancelAnimationFrame = (id: any) => clearTimeout(id);
+  const collection = createWindowedCollection({fetchPage: async ({start, limit}: any = {start: 0, limit: 100}) => ({items: Array.from({length: limit ?? 100}, (_, i) => `item-${(start ?? 0) + i}`), total: 100}), pageSize: 100, maxResidentPages: 4, keyOf: (value: string) => value});
+  try {
+    collection.ensureRange(0, 99); for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve));
+    for (const leaves of [false, true]) {
+      const host = hooks(), offset = {value: 0}, moved: number[] = [];
+      const anchor = {offset, scrollRef: {current: null}, move: (value: number) => {moved.push(value);}, anchor() {}, stop() {}};
+      const react = {...host.react, useLayoutEffect: (run: () => void) => run(), forwardRef: (render: unknown) => render, useImperativeHandle: (ref: {current: unknown}, create: () => unknown) => {ref.current = create();}};
+      const {WindowedGrid} = await screenModule(new URL('../src-next/kit/layout/WindowedGrid.tsx', import.meta.url), {
+        react: {...react, default: react}, 'react-native': {View: 'View'},
+        'react-native-reanimated': {default: {ScrollView: 'ScrollView'}, runOnJS: (run: unknown) => run, useAnimatedScrollHandler: (handler: unknown) => handler, useSharedValue: (value: unknown) => ({value})},
+        '../theme': {useTheme: () => createTheme({isTV: true, width: 1920})}, './FocusAnchor': {useFocusAnchor: () => anchor},
+        './model': layoutModel, './types': {itemSelection}, '../focus/windowed-slots': {nativeSlotOwnerKey, projectNativeSlots},
+      });
+      const ref: {current: any} = {current: null}, focus = new Map<number, () => void>();
+      const render = () => host.render(() => WindowedGrid({collection, getKey: String, itemWidth: 200, itemHeight: 360, renderPlaceholder: () => null,
+        renderItem: (_item: string, context: any) => {focus.set(context.index, context.onFocus); return null;}}, ref));
+      render().props.onLayout({nativeEvent: {layout: {width: 1000, height: 700}}});
+      render();
+      ref.current.scrollToOffset(4320, {restore: true}); render();
+      assert.equal(moved.at(-1), 4320, 'the saved place is put back');
+      const shown = Math.ceil(4320 / 396) * 3, below = shown + 6;
+      focus.get(shown)!();
+      moved.length = 0;
+      if (leaves) focus.get(below)!();
+      for (let at = 0; at < 1000; at += 20) t.mock.timers.tick(20);
+      if (leaves) assert.deepEqual(moved, [], 'the grid is not pulled back from under the focused card');
+      else assert.ok(moved.length > 0 && moved.every(value => value === 4320), 'focus on a card it shows keeps the restore');
+    }
+  } finally {collection.dispose(); g.requestAnimationFrame = priorRaf; g.cancelAnimationFrame = priorCancel;}
+});

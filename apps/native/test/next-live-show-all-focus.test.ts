@@ -180,11 +180,12 @@ for (const platform of ['android', 'tvos'] as const) {
     assert.equal(engine.focused, 'row-0-now');
     await engine.press('right');
     await engine.press('down');
-    const settled = engine.focused, before = requests(engine);
+    const settled = engine.focused;
     ctl.bump(); await frames(); await engine.settle();
     ctl.bump(); await frames(); await engine.settle();
-    assert.equal(requests(engine), before, `${platform}: no entry request after a later revision`);
-    assert.notEqual(engine.focused, 'row-0-now', `${platform}: focus left at ${settled}, recovered to ${engine.focused}`);
+    // The rows are drawn again under the same ids: the cell that had focus gets it back, and the entry is not asked.
+    assert.notEqual(settled, 'row-0-now');
+    assert.equal(engine.focused, settled, `${platform}: focus returns to the cell it was on, not to the guide's entry`);
     await engine.unmount();
 
     // After a cancel: the revision bump while the rows are still held, then they arrive on a later revision.

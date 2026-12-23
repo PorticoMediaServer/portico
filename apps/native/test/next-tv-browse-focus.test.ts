@@ -8,7 +8,8 @@ const i18n = {defaultI18n: {t: (key: string) => key}};
 const native = {Text: 'Text', View: 'View', ScrollView: 'ScrollView'};
 const type = {browseType: (_theme: unknown, fontSize: number) => ({fontSize})};
 
-test('season focus and accessibility activation agree, current seasons avoid reload, and focus prefetches the real tail', async () => {
+test('season focus and accessibility activation agree, current seasons avoid reload, and focus prefetches the real tail', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
   const h = hooks(), selected: string[] = []; let tails = 0;
   const {TVEpisodeBrowser} = await screenModule(new URL('../src-next/kit/frames/TVEpisodeBrowser.tsx', import.meta.url), {
     react: h.react, 'react-native': native, '../../../../../packages/i18n/src': i18n,
@@ -26,8 +27,12 @@ test('season focus and accessibility activation agree, current seasons avoid rel
   assert.equal(tree.find(node => node.props.id === 'title.episodes.seasons').props.edges.up, 'title.actions');
   seasons[0].props.onFocus(); seasons[0].props.onPress(); assert.deepEqual(selected, []); assert.equal(tails, 0);
   seasons[1].props.onFocus(); seasons[1].props.onPress(); assert.deepEqual(selected, ['s2']);
+  t.mock.timers.tick(1000); assert.deepEqual(selected, ['s2'], 'the rest after OK asks nothing more');
   seasons[2].props.onPress(); assert.deepEqual(selected, ['s2', 's3'], 'accessibility activation without focus selects the requested season');
-  seasons[4].props.onFocus(); assert.equal(tails, 1, 'near-tail focus requests actual more-seasons');
+  seasons[3].props.onFocus(); t.mock.timers.tick(60); seasons[4].props.onFocus();
+  assert.deepEqual(selected, ['s2', 's3'], 'a season passed over loads nothing');
+  assert.equal(tails, 2, 'near-tail focus requests actual more-seasons');
+  t.mock.timers.tick(1000); assert.deepEqual(selected, ['s2', 's3', 's5'], 'only the season focus rests on loads');
   props.requestedSeasonId = 's5'; render(); props.requestedSeasonId = undefined; render();
   seasons = render().filter(node => node.props.testID?.startsWith('tv-season-'));
   seasons[4].props.onPress(); assert.deepEqual(selected, ['s2', 's3', 's5', 's5'], 'a failed request can be deliberately retried after its route witness retires');
