@@ -1,8 +1,11 @@
 package prepare
 
 import (
+	"time"
+
 	"github.com/PorticoMediaServer/portico/server/internal/db"
 	"github.com/PorticoMediaServer/portico/server/internal/decoder"
+	"github.com/PorticoMediaServer/portico/server/internal/mediafacts"
 	"github.com/PorticoMediaServer/portico/server/internal/qualityladder"
 )
 
@@ -106,11 +109,49 @@ func recipeFor(word string, kind db.ItemKind, v db.Version, part db.Part) (decod
 	switch hdr := firstNonEmpty(video.HDR, v.HDR); hdr {
 	case "hdr10", "hlg":
 		r.Source.DynamicRange = hdr
-	case "dolby_vision":
-		// The copy keeps the base layer, tone-mapped like any other HDR picture.
-		r.Source.DynamicRange, r.Source.DolbyVision = "hdr10", true
+	case mediafacts.RangeDolbyVision:
+		// The copy keeps the base layer. What that is depends on the profile, which only the
+		// file itself says: dolbyVisionBase reads it as the copy is made.
+		r.Source.DolbyVision = true
 	}
 	return r, "mp4", true
+}
+
+// dolbyVisionBase is the range of the picture under a Dolby Vision film's own layer. Without
+// one that stands alone (profile 5), a decoder that knows nothing of that layer gives false
+// colours, and they would be in the copy for good.
+func dolbyVisionBase(facts mediafacts.Facts) (string, error) {
+	for _, stream := range facts.Streams {
+		if stream.Type != "video" {
+			continue
+		}
+		if stream.Detail.DynamicRange != mediafacts.RangeDolbyVision {
+			return stream.Detail.DynamicRange, nil
+		}
+		if base := decoder.DolbyVisionBaseRange(stream.Detail.DolbyVisionProfile, stream.Detail.DolbyVisionCompatibility); base != "" {
+			return base, nil
+		}
+		break
+	}
+	return "", ErrCannot
+}
+
+// tooShort says a copy ended well before its title does. An encoder reading a file that
+// breaks off part of the way takes that for its end and reports no fault. A few seconds are
+// allowed for tracks of unlike length, and five percent for a length that was estimated.
+func tooShort(got, want time.Duration) bool {
+	return want-got > max(10*time.Second, want/20)
+}
+
+// partLength is how long the copy of a part should be, or zero where it is not known.
+func partLength(part db.Part, recipe decoder.PreparedRecipe) time.Duration {
+	if recipe.MusicEnd > 0 {
+		return time.Duration((recipe.MusicEnd - recipe.MusicStart) * float64(time.Second))
+	}
+	if part.DurationMS == nil || recipe.MusicStart > 0 {
+		return 0
+	}
+	return time.Duration(*part.DurationMS) * time.Millisecond
 }
 
 func firstNonEmpty(values ...string) string {

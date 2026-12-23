@@ -20,7 +20,6 @@ type AnalysisProbeKind string
 const (
 	ProbeFrameCadence AnalysisProbeKind = "frame_cadence"
 	ProbeFrameHDR     AnalysisProbeKind = "frame_hdr"
-	ProbePacketPeak   AnalysisProbeKind = "packet_peak"
 )
 
 type AnalysisProbeSpec struct {
@@ -62,8 +61,6 @@ func analysisProbeRecipe(kind AnalysisProbeKind) (probeRecipe, error) {
 		}, nil
 	case ProbeFrameHDR:
 		return probeRecipe{[]string{"-read_intervals", "%+#1", "-show_frames", "-show_entries", "frame=media_type,width,height,side_data_list", "-of", "json"}, 1 << 20, 8 * time.Second}, nil
-	case ProbePacketPeak:
-		return probeRecipe{[]string{"-show_packets", "-show_entries", "packet=dts_time,size", "-of", "csv=p=0"}, 32 << 20, 90 * time.Second}, nil
 	default:
 		return probeRecipe{}, ErrInvalidConfiguration
 	}

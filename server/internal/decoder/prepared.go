@@ -119,7 +119,10 @@ func preparedArgs(input string, r PreparedRecipe, validate bool) ([]string, erro
 	args := []string{
 		"-v",
 		"error",
-		"-xerror",
+		// Broadcast recordings and older files have damaged places a player passes over, and
+		// so does a copy. One in which more than this share cannot be read is refused.
+		"-max_error_rate",
+		"0.05",
 		"-nostdin",
 		"-threads",
 		"2",
@@ -160,12 +163,15 @@ func preparedArgs(input string, r PreparedRecipe, validate bool) ([]string, erro
 			return nil, ErrInvalidConfiguration
 		}
 		scale := fmt.Sprintf("scale=w='max(2,trunc(min(min(iw*sar,%d),%d*dar)/2)*2)':h='max(2,trunc(min(min(ih,%d),%d/dar)/2)*2)',setsar=1", r.Width, r.Height, r.Height, r.Width)
+		// Only frames marked interlaced are touched: scaled as they are, their two fields
+		// would be mixed for good.
+		scale = "yadif=mode=send_frame:parity=auto:deint=interlaced," + scale
 		rate := []string{"-fpsmax", "60", "-maxrate", strconv.Itoa(r.VideoKbps) + "k", "-bufsize", strconv.Itoa(r.VideoKbps*2) + "k", "-threads", "2"}
 		if !hevc {
 			// An HDR source becomes a standard picture here: scaled in its own
 			// range, then tone-mapped on the processor, never written flat.
 			if preparedHDR(r) {
-				scale += "," + SoftwareToneMap(DefaultToneMapAlgorithm)
+				scale += "," + SoftwareToneMapFor(DefaultToneMapAlgorithm, r.Source.DynamicRange)
 			}
 			args = append(args, "-map", "0:v:0", "-map", "0:a?", "-vf", scale, "-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v",
 				strconv.FormatFloat(float64(H264OutputLevel(r.Width, r.Height, 60))/10, 'f', 1, 64), "-crf", "21")
@@ -235,7 +241,7 @@ func preparedArgs(input string, r PreparedRecipe, validate bool) ([]string, erro
 	}
 	return append(args, "-ar", "48000", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"), nil
 }
-func preparedCommand(executable, input string, res *EndpointReservation, recipe PreparedRecipe, validate bool, libraries ...string) (*exec.Cmd, string, error) {
+func preparedCommand(executable, input string, res *EndpointReservation, recipe PreparedRecipe, libraries ...string) (*exec.Cmd, string, error) {
 	if !filepath.IsAbs(executable) || filepath.Clean(executable) != executable || len(libraries) > 256 {
 		return nil, "", ErrInvalidConfiguration
 	}
@@ -251,7 +257,7 @@ func preparedCommand(executable, input string, res *EndpointReservation, recipe 
 	if res == nil || !res.matches(endpoint) {
 		return nil, "", ErrInvalidConfiguration
 	}
-	args, e := preparedArgs(input, recipe, validate)
+	args, e := preparedArgs(input, recipe, false)
 	if e != nil {
 		return nil, "", e
 	}
@@ -275,26 +281,6 @@ func runPrepared(ctx context.Context, s *processpool.Supervisor, key string, cmd
 	<-retired
 	return e
 }
-func RunPreparedProbe(ctx context.Context, s *processpool.Supervisor, key, executable, input string, res *EndpointReservation, ownership *os.File, libraries ...string) ([]byte, error) {
-	cmd, e := probeFormatsCommand(executable, input, res, preparedInputFormats, libraries...)
-	if e != nil {
-		return nil, e
-	}
-	endpoint, e := bridgeEndpoint(input)
-	if e != nil {
-		return nil, e
-	}
-	var b []byte
-	e = runPrepared(ctx, s, key, cmd, endpoint, res, ownership, func(r io.Reader) error {
-		var err error
-		b, err = io.ReadAll(io.LimitReader(r, MaxProbeOutputBytes+1))
-		if err == nil && len(b) > MaxProbeOutputBytes {
-			err = ErrProbeOutput
-		}
-		return err
-	})
-	return b, e
-}
 
 func RunPreparedEncode(
 	ctx context.Context,
@@ -306,20 +292,12 @@ func RunPreparedEncode(
 	out io.Writer,
 	libraries ...string,
 ) error {
-	cmd, endpoint, e := preparedCommand(executable, input, res, recipe, false, libraries...)
+	cmd, endpoint, e := preparedCommand(executable, input, res, recipe, libraries...)
 	if e != nil {
 		return e
 	}
 	return runPrepared(ctx, s, key, cmd, endpoint, res, ownership, func(r io.Reader) error { _, e := io.Copy(out, r); return e })
 }
-func RunPreparedValidate(ctx context.Context, s *processpool.Supervisor, key, executable, input string, res *EndpointReservation, ownership *os.File, libraries ...string) error {
-	cmd, endpoint, e := preparedCommand(executable, input, res, PreparedRecipe{}, true, libraries...)
-	if e != nil {
-		return e
-	}
-	return runPrepared(ctx, s, key, cmd, endpoint, res, ownership, func(r io.Reader) error { _, e := io.Copy(io.Discard, r); return e })
-}
-
 func validPreparedVideo(r PreparedRecipe) bool {
 	for _, p := range qualityladder.Fixed() {
 		if r.Width == p.Width() && r.Height == p.Height && r.VideoKbps == p.VideoBitrateBPS/1000 {
