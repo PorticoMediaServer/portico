@@ -17,7 +17,7 @@ import styles from './metadata.module.css';
 import {Artwork as Picture} from '../../kit/artwork';
 import type {ShellArtwork} from '../../shell/artwork';
 import {SongLyricsEditor} from './SongLyricsEditor';
-import {metadataDraftValue, patchMetadataDraft, type MetadataFieldDraft} from './draft-value';
+import {metadataDraftValue, patchMetadataDraft, rebaseMetadataDraft, type MetadataFieldDraft} from './draft-value';
 import {compactMetadataField, generalMetadataFields, metadataFieldMeter, metadataFieldSource, metadataTabCount, wideMetadataField, type MetadataTab as Tab} from './editor-presentation';
 import {COMMON_LANGUAGES, languageName} from '@core/presentation/language-list.ts';
 
@@ -56,8 +56,19 @@ export function MetadataEditor({api, scope, target, onClose, initialTab = 'gener
   const state = useSyncExternalStore(service.subscribe, service.getSnapshot);
   const tabStrip = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<Tab>(initialTab), [draft, setDraft] = useState<Draft>({}), [error, setError] = useState<unknown>();
-  useLayoutEffect(() => {setDraft({}); setError(undefined); void service.load(target); return () => service.cancel();}, [service, target]);
+  // What the edits below were made against: a reload shows no title until it answers, and a failed one shows none at all.
+  const edited = useRef<{target: RepairTarget; data?: RepairData}>({target});
+  useLayoutEffect(() => {edited.current = {target}; setDraft({}); setError(undefined); void service.load(target); return () => service.cancel();}, [service, target]);
   const data = state.data;
+  useLayoutEffect(() => {if (data) edited.current.data = data;}, [data]);
+  /** After a refused or unanswered save, or a failed read: reads the title again and puts the unsaved edits back on it. */
+  const reload = async () => {
+    const from = edited.current, before = from.data;
+    setError(undefined);
+    await service.load(target);
+    const after = service.getSnapshot().data;
+    if (before && after && edited.current === from) setDraft(current => rebaseMetadataDraft(before, after, current));
+  };
   const offered = tabsFor(data);
   const shown: Tab = offered.includes(tab) ? tab : 'general';
   const opening = useMemo(() => ({service, target, shown}), [service, target, shown]);
@@ -133,7 +144,7 @@ export function MetadataEditor({api, scope, target, onClose, initialTab = 'gener
     <TabsParts.Content value={shown} className={styles.editorBody}>
     {state.phase === 'loading' ? <p className={styles.working}>{t('web.metadata.loading')}</p> : null}
     {state.error ? <MetadataError error={state.error} /> : null}
-    {state.phase === 'uncertain' || state.phase === 'conflict' || state.phase === 'error' ? <Button size="small" onClick={() => {setDraft({}); setError(undefined); void service.load(target);}}>{t('next.states.tryAgain')}</Button> : null}
+    {state.phase === 'uncertain' || state.phase === 'conflict' || state.phase === 'error' ? <Button size="small" onClick={() => {void reload();}}>{t('next.states.tryAgain')}</Button> : null}
     {error ? <MetadataError error={error} /> : null}
     {state.phase === 'saving' ? <p className={styles.working}>{t('web.metadata.applying')}</p> : null}
     {data && state.phase !== 'loading' ? <>

@@ -13,6 +13,8 @@ import {Banner} from '../../../kit/overlays';
 import {Icon} from '../../../kit/Icon';
 import type {WatchBindings} from '../types';
 import {watchClock, watchSeek, watchSeekBounds, type WatchIntent} from '../model';
+import {useAudioScrub} from '../use-audio-scrub';
+import {fenceKey} from '../../../shell/playback-model';
 import {durationText} from '@core/presentation/kit-model/text.ts';
 import {BookChapterList, playingBookChapter} from './BookChapterList';
 import styles from './audiobook-listening.module.css';
@@ -72,6 +74,8 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
     schedule();
     return () => { if (timer !== undefined) clearTimeout(timer); };
   }, [sleepAt]);
+  const seek = (position: number) => {const seconds = watchSeek(snapshot, position);if (seconds !== null) onIntent(snapshot, {kind: 'seek', seconds});};
+  const line = useAudioScrub(p?.fence ? fenceKey(p.fence) : '', p?.positionSeconds ?? 0, seek);
   if (!visible) return null;
   const bounds = watchSeekBounds(snapshot), can = (kind: typeof p.controls[number]) => p.controls.includes(kind);
   const rows = chapters?.data?.status === 'available' ? chapters.data.chapters : [];
@@ -80,7 +84,6 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   const book = snapshot.bookChapters?.phase === 'ready' ? snapshot.bookChapters : null;
   const active = book ? playingBookChapter(book) : rows.find(chapter => p.positionSeconds >= chapter.startSeconds && p.positionSeconds < chapter.endSeconds);
   const ticks = book ? book.chapters.filter(chapter => chapter.itemId === book.itemId) : rows;
-  const seek = (position: number) => {const seconds = watchSeek(snapshot, position);if (seconds !== null) onIntent(snapshot, {kind: 'seek', seconds});};
   // desktop-listen, audiobook player: under Speed, the whole book's time left at this speed; under
   // Sleep timer, when it stops. Each is drawn only from facts the player has.
   // The chapter count (the whole book's, else this part's), and the bar over the playing chapter.
@@ -93,10 +96,10 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   const speedLeft = bookLeft !== undefined && p.rate > 0 ? t('web.player.speedLeft', {time: durationText(bookLeft / p.rate, t) ?? '', rate}) : undefined;
   const sleepLeft = typeof sleepAt === 'number' ? Math.max(0, (sleepAt - nowMs) / 1000) : undefined;
   const sleepStops = sleepLeft !== undefined && sleepLeft >= 60 ? t('web.player.sleepStops', {time: durationText(sleepLeft, t) ?? ''}) : undefined;
-  const position = chapterBar ? Math.max(0, p.positionSeconds - chapterBar.offset) : p.positionSeconds;
+  const position = chapterBar ? Math.max(0, line.position - chapterBar.offset) : line.position;
   const length = chapterBar ? chapterBar.duration - chapterBar.offset : p.durationSeconds;
   const lo = chapterBar?.bounds?.start ?? bounds?.start ?? 0, hi = chapterBar?.bounds?.end ?? bounds?.end ?? Math.max(p.durationSeconds, 1);
-  const at = Math.min(hi, Math.max(lo, p.positionSeconds));
+  const at = Math.min(hi, Math.max(lo, line.position));
   const show = (panel: 'speed' | 'sleep' | 'chapters' | 'play-on' | 'options') => () => onShowPanel?.(snapshot, panel);
   // The book form of the audio player: the kit's AudioPlayerFrame places every region; this view
   // hands it the book's facts and the listening owner's commands.
@@ -115,7 +118,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
         marks={chapterBar || !(p.durationSeconds > 0) ? [] : ticks.map(chapter => ({id: String(chapter.startSeconds), kind: 'chapter' as const, start: chapter.startSeconds / p.durationSeconds, end: chapter.startSeconds / p.durationSeconds}))}
         input={{min: lo, max: hi, step: 1, value: at, disabled: !can('seek'), 'aria-label': t('player.position'),
           'aria-valuetext': t('player.clockOf', {position: watchClock(position), duration: watchClock(length)}),
-          onChange: event => {const value = event.currentTarget.valueAsNumber; if (Number.isFinite(value)) seek(value);}}} />}
+          ...line.input}} />}
       times={{position: watchClock(position), end: `−${watchClock(Math.max(0, length - position))}`,
         ...(phone && bookLeft !== undefined && bookLeft >= 60 ? {middle: t('web.player.bookLeft', {time: durationText(bookLeft, t) ?? ''})} : {})}}
       transport={[

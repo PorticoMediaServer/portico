@@ -57,7 +57,7 @@ function harness({kind='audiobook' as 'music'|'audiobook',lyricsEnabled=true,exp
     speedChoices:()=>kind==='audiobook'?[.75,1,1.25,1.5]:[],setSpeed(_f:QueuePlaybackFence,rate:number){live={...live,presentation:{...live.presentation,rate}};emit();},
     sleepTimer:()=>undefined,setSleepTimer(_f:QueuePlaybackFence,minutes:number){calls.actions.push({kind:'sleep',minutes});},
     onAction:async(action:any)=>{calls.actions.push(action);},mount(){calls.mounts++;return()=>{calls.unmounts++;};},
-    policyAction:async()=>{},replay:async()=>{},stop:async()=>{},equalizerPort:undefined,
+    policyAction:async()=>{},replay:async()=>{},stop:async()=>{},equalizerPort:undefined,playerWindowFullscreen:()=>undefined,
     captureListening(fence:QueuePlaybackFence,lifetime:WebListeningLifetime){
       calls.captures++;const captured=live,capturedSource=source;
       const owns=()=>current&&source===capturedSource&&live.authority===captured.authority&&sameFence(live.fence,fence)&&live.playback.playbackRun===captured.playback.playbackRun&&!live.dock.remote;

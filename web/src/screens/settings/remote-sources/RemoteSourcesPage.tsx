@@ -111,6 +111,8 @@ type Fields = {name: string; address: string; user: string; password: string; co
 const emptyFields: Fields = {name: '', address: '', user: '', password: '', config: '', path: '', token: '', provider: 'onedrive', remoteType: '', options: '',
   driveMode: 'key', key: '', clientId: '', clientSecret: '', signIn: '', signInAddress: '', redirectedUrl: ''};
 
+const presetLimits = (id: RemotePreset): RemoteLimits => remotePresets.find(preset => preset.id === id)!.limits;
+
 type AddSourceProps = Readonly<{api: ServerRequester; open: boolean; returnFocusRef?: RefObject<HTMLButtonElement | null>; isCurrent: () => boolean;
   reportError: (error: unknown) => void; onClose: () => void; onCreated: (source: RemoteSource) => void}>;
 
@@ -118,8 +120,8 @@ type AddSourceProps = Readonly<{api: ServerRequester; open: boolean; returnFocus
 export function AddSourceDialog({api, open, returnFocusRef, isCurrent, onClose, onCreated}: AddSourceProps) {
   const [step, setStep] = useState<Step>('what'), [kind, setKind] = useState<Kind>('webdav'), [fields, setFields] = useState<Fields>(emptyFields);
   const [created, setCreated] = useState<RemoteSource>(), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [preset, setPreset] = useState<RemotePreset>(defaultRemotePreset), [limits, setLimits] = useState<RemoteLimits>(remotePresets[1]!.limits);
-  useEffect(() => {if (!open) {setStep('what'); setFields(emptyFields); setCreated(undefined); setError(''); setPreset(defaultRemotePreset);}}, [open]);
+  const [preset, setPreset] = useState<RemotePreset>(defaultRemotePreset), [limits, setLimits] = useState<RemoteLimits>(presetLimits(defaultRemotePreset));
+  useEffect(() => {if (!open) {setStep('what'); setFields(emptyFields); setCreated(undefined); setError(''); setPreset(defaultRemotePreset); setLimits(presetLimits(defaultRemotePreset));}}, [open]);
   const set = (patch: Partial<Fields>) => setFields(value => ({...value, ...patch}));
   const run = (work: () => Promise<void>) => {
     if (busy) return;
@@ -202,7 +204,7 @@ export function AddSourceDialog({api, open, returnFocusRef, isCurrent, onClose, 
         {field('next.remoteSources.cloudFolder', 'path')}</>}
     </div>}
     {step === 'reading' && created && <ReadingFields name={created.name} preset={preset} limits={limits} disabled={busy}
-      onPreset={value => {setPreset(value); setLimits(remotePresets.find(one => one.id === value)!.limits);}} onLimits={setLimits}/>}
+      onPreset={value => {setPreset(value); setLimits(presetLimits(value));}} onLimits={setLimits}/>}
     {step === 'folders' && created && <FolderStep api={api} source={created} isCurrent={isCurrent} onDone={() => setStep('done')}/>}
     {step === 'done' && created && <SourceDone title={t('next.remoteSources.doneTitle', {name: created.name})} lede={t('next.remoteSources.doneLede', {name: created.name})} rows={[]}/>}
   </SourceWizard>;
@@ -347,7 +349,7 @@ function ManageSourceDialog({api, source, isCurrent, onClose, onContinue}: Reado
         {shown.state === 'setup' && <Button size="small" variant="primary" onClick={() => onContinue(shown)}>{t('next.remoteSources.continueSetup')}</Button>}
       </span>
       <TextField label={t('next.remoteSources.name')} value={name} disabled={busy} onChange={event => setName(event.currentTarget.value)}/>
-      <ReadingFields name={shown.name} preset={preset} limits={limits} disabled={busy} onPreset={value => {setPreset(value); setLimits(remotePresets.find(one => one.id === value)!.limits);}} onLimits={setLimits}/>
+      <ReadingFields name={shown.name} preset={preset} limits={limits} disabled={busy} onPreset={value => {setPreset(value); setLimits(presetLimits(value));}} onLimits={setLimits}/>
       {source.kind === 'rclone'
         // A replacement configuration is several lines, like the one pasted when the source was added.
         ? <label className={styles.multiline}><span>{t('next.remoteSources.connectRclone')}</span><textarea value={secret} rows={6} disabled={busy} autoCapitalize="off" spellCheck={false}

@@ -13,6 +13,7 @@ import type {SavedOperations} from './operations.ts';
 import type {SaveReadyPreparation} from './ready-downloads.ts';
 import {savedText as s} from './text.ts';
 import {SavedDialog} from './SavedDialog';
+import {LocalAudioControls} from '../../shell/LocalAudioControls';
 import styles from './saved.module.css';
 
 const t = defaultI18n.t;
@@ -92,6 +93,13 @@ function LocalGroupStatus({group}: {group: SavedLocalDownloadGroup}) {
   </span>;
 }
 
+function LocalAudio({audio}: {audio: NonNullable<SavedDownloadsPort['localAudio']>}) {
+  const state = useSyncExternalStore(audio.subscribe, audio.getSnapshot, audio.getSnapshot);
+  // Sound never outlives the only controls it has.
+  useEffect(() => () => audio.controls.pause(), [audio]);
+  return state.phase === 'idle' ? null : <LocalAudioControls state={state} controls={audio.controls} className={styles.localAudio} />;
+}
+
 type LocalConfirmation = Readonly<{kind: 'item'; item: SavedLocalDownload}> | Readonly<{kind: 'others'; value: SavedOtherDownloadsConfirmation}> | Readonly<{kind: 'group'; group: SavedLocalDownloadGroup; title: string}>;
 export function LocalDownloads({port, operations, effects, server}: {port: SavedDownloadsPort; operations: SavedOperations; effects: SavedDownloadEffects; server?: ReactNode}) {
   const snapshot = useSyncExternalStore(port.subscribe, port.getSnapshot, port.getSnapshot);
@@ -115,6 +123,7 @@ export function LocalDownloads({port, operations, effects, server}: {port: Saved
   const groups = localDownloadGroups(snapshot.items);
   return <div className={styles.downloadColumns} data-mode="local">
     <div>
+      {port.localAudio && <LocalAudio audio={port.localAudio} />}
       {snapshot.phase === 'error' && !snapshot.items.length ? <StateView title={t('downloads.openFailed')} primary={{id: 'retry', label: t('action.tryAgain'), onPress: () => perform('refresh', signal => port.refresh(signal))}} /> : null}
       {snapshot.phase === 'ready' && !snapshot.items.length && <StateView variant="empty" icon="i-dl" title={t('downloads.emptyTitle')} body={t('downloads.emptyBody')} />}
       {groups.map(group => {

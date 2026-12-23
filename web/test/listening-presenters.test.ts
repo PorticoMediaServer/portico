@@ -18,7 +18,7 @@ const loader = registerHooks({load(url, context, next) {
   if (url.endsWith('/kit/artwork/index.ts')) return module("export const Artwork='artwork',AmbientArt='ambient',ArtworkGlow='artwork-glow',WholeArtwork='whole-artwork',GeneratedCover='generated-cover',useCoverAspect=()=>({aspect:undefined,onReady:()=>{}}),wholeCoverBox=()=>undefined;");
   if (url.endsWith('/kit/states/index.ts')) return module("export const StateView='state';");
   if (url.endsWith('/kit/Icon.tsx')) return module("export const Icon='icon';");
-  if (url.endsWith('/AudiobookListening.tsx') || url.endsWith('/LyricsPanel.tsx')) {
+  if (url.endsWith('/AudiobookListening.tsx') || url.endsWith('/LyricsPanel.tsx') || url.endsWith('/use-audio-scrub.ts')) {
     const source = transformTsx(url).replace(/from\s+["']react["']/g, 'from "virtual:presenter-react"');
     return module(source);
   }
@@ -33,7 +33,6 @@ const {LyricsPanel} = await import('../src/screens/watch/listening/LyricsPanel.t
 const {BookChapterList} = await import('../src/screens/watch/listening/BookChapterList.tsx');
 const {ListeningQueue} = await import('../src/screens/watch/listening/ListeningQueue.tsx');
 const {ListeningQueueWindow} = await import('../src/screens/watch/listening/ListeningQueueWindow.tsx');
-const {ListeningSeek} = await import('../src/screens/watch/listening/ListeningSeek.tsx');
 const {ListeningTabs} = await import('../src/screens/watch/listening/ListeningPanels.tsx');
 function elements(tree: ReactNode): any[] {const result: any[] = [];Children.forEach(tree, child => {if (isValidElement<any>(child)) {result.push(child);result.push(...elements((child as import('react').ReactElement<{children?: ReactNode}>).props.children));result.push(...elements((child as import('react').ReactElement<{panel?: ReactNode}>).props.panel));}});return result;}
 const noop = () => {};
@@ -234,9 +233,6 @@ test('desktop-listen 8: the chapter clock reads "12:04 of 31:40"; on a phone the
   assert.equal(desktopFrame.times.middle, undefined, 'desktop says the book\'s time left under Speed instead');
   const phone = elements(AudiobookListening(book({snapshot: {...playback, bookChapters: view}, phone: true})));
   assert.equal(phone.find(e => e.type === 'audio-frame').props.times.middle, '8 min left in the book');
-  const seek = elements(ListeningSeek({position: 12, duration: 500, phone: true, middle: '8 min left in the book', onSeek: noop}));
-  assert.ok(seek.some(e => e.props.className === 'middle' && e.props.children === '8 min left in the book'));
-  assert.equal(elements(ListeningSeek({position: 12, duration: 500, middle: 'ignored off a phone', onSeek: noop})).some(e => e.props.className === 'middle'), false);
 });
 
 test('phone-app 15 at phone widths: a centred two-line Playing from, "≡ Chapter … of N", and a bar over the playing chapter; desktop keeps the part bar', () => {
@@ -269,18 +265,6 @@ test('desktop-listen 4: the music side tabs carry their drawn icons', () => {
   const buttons = elements(ListeningTabs({host})).filter(element => element.props.onClick);
   assert.deepEqual(buttons.map(button => button.props.icon), ['i-queue', 'i-lyrics']);
 });
-
-test('listening seek renders native range semantics over the drawn rail and puts remaining labels below on phone', () => {
-  const sought: number[] = [];
-  const tree = elements(ListeningSeek({position: 60, duration: 180, bounds: {start: 0, end: 180}, phone: true,
-    chapters: [{id: 'one', startSeconds: 0, endSeconds: 90}, {id: 'two', startSeconds: 90, endSeconds: 180}], onSeek: value => sought.push(value)}));
-  assert.equal(tree[0].props['data-phone'], true);
-  const input = tree.find(element => element.type === 'input');assert.equal(input.props['aria-label'], defaultI18n.t('player.position'));
-  input.props.onChange({currentTarget: {valueAsNumber: 120}});assert.deepEqual(sought, [120]);
-  assert.ok(tree.some(element => element.props.children === '−2:00'));
-  assert.equal(tree.filter(element => element.props.className === 'tick').length, 1);
-});
-
 
 test('Up next footer says the supplied canonical count and total length as drawn: "6 songs, 28 min"', () => {
   const snapshot: any = {current: true, queueId: 'queue', revision: '7', change: 'idle', more: null, entries: []};

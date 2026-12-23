@@ -130,3 +130,29 @@ test('series collection keeps the volumes in the server\'s order and goes on fro
   assert.equal(volumes[0].searchParams.has('cursor'), false); assert.equal(volumes[1].searchParams.get('cursor'), 'more');
   assert.equal(calls.filter(url => url.pathname === '/v1/items/itm_series').length, 2);
 });
+
+test('pages that left memory are read again on the way back up', async t => {
+  const f = fixture(720); t.after(() => f.dispose()); const {collection} = f.rows;
+  for (let first = 0; first < 720; first += 60) {collection.ensureRange(first, first + 12); await settle(() => collection.itemAt(first) !== undefined);}
+  assert.equal(collection.itemAt(0), undefined, 'the first page was let go');
+  collection.ensureRange(0, 12); await settle(() => collection.itemAt(0) !== undefined);
+  assert.equal(collection.itemAt(0)?.id, 'unit-0'); assert.notEqual(collection.getSnapshot().status, 'error');
+});
+
+test('reading the list again starts at the page on screen, changes it in one step and leaves it alone when it fails', async t => {
+  const calls: string[] = []; let title = 'before', broken = false;
+  const api = new HttpLocalApi('http://127.0.0.1:39117', 'unit-token', async input => {
+    const url = new URL(String(input)), start = Number(url.searchParams.get('cursor') ?? 0); calls.push(String(start));
+    if (broken) return new Response('{}', {status: 500});
+    return json({items: Array.from({length: 60}, (_, offset) => wire(`unit-${start + offset}`, 'unit-library', {title: `${title} ${start + offset}`})), nextCursor: String(start + 60)});
+  });
+  const client = api.reading({viewer, isCurrent: () => true}), rows = createReadingCollection(client, 'unit-library'), {collection} = rows;
+  t.after(() => {rows.dispose(); client.dispose();});
+  for (let first = 0; first <= 600; first += 60) {collection.ensureRange(first, first + 12); await settle(() => collection.itemAt(first) !== undefined);}
+  await settle(() => collection.itemAt(660) !== undefined);
+  calls.length = 0; title = 'after'; let held = 0;
+  await rows.refresh(async () => {held++; assert.equal(collection.itemAt(600)?.title, 'before 600', 'nothing moves while the person is mid-press');});
+  assert.equal(held, 1); assert.equal(collection.itemAt(600)?.title, 'after 600');
+  assert.ok(calls.length > 0 && calls.every(start => Number(start) >= 540), `a long library is not walked from its beginning: ${calls}`);
+  broken = true; await assert.rejects(rows.refresh()); assert.equal(collection.itemAt(600)?.title, 'after 600');
+});

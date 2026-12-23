@@ -1,5 +1,6 @@
 import {defineWebScreen} from '../../route-registry';
-import {lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy} from '../../shell/lazy-part';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
 import type {DetailBindings, ScreenContext, WatchMyList} from '../detail';
 import {WatchBodyPlaybackProvider} from './WatchBodyPlayback';
@@ -21,7 +22,7 @@ import {readCollectionNext, type WatchCollectionNext} from './collection-next';
 import {WatchQueueList} from './QueueList';
 import {watchEpisodes, type WatchEpisodeRow} from './episodes';
 import {watchRouteSnapshotEqual} from './playback-snapshot-selector';
-import type {WebPlaybackRuntimeSnapshot, WebShellPlaybackRuntime} from '../../platform/playback';
+import {usePlayback, wholePlayback} from '../../platform/playback/use-playback';
 import {router} from '../../router';
 
 const LazyWatchBodyOwner = lazy(() => import('./RetainedBody').then(module => ({default: module.WatchBodyOwner})));
@@ -35,40 +36,12 @@ const noSnapshot = () => undefined;
 const emptyList: WatchMyList = Object.freeze({available: false, busy: false});
 const noList = () => emptyList;
 
-function useSelectedRuntimeSnapshot(
-  runtime: WebShellPlaybackRuntime | undefined,
-  equal: (previous: WebPlaybackRuntimeSnapshot, next: WebPlaybackRuntimeSnapshot) => boolean,
-): WebPlaybackRuntimeSnapshot | undefined {
-  const retained = useRef<{runtime: WebShellPlaybackRuntime | undefined; value: WebPlaybackRuntimeSnapshot | undefined}>({runtime: undefined, value: undefined});
-  const subscribe = useCallback((notify: () => void) => {
-    if (!runtime) return () => {};
-    return runtime.subscribe(() => {
-      const next = runtime.getSnapshot();
-      const current = retained.current;
-      if (current.runtime === runtime && current.value && equal(current.value, next)) return;
-      notify();
-    });
-  }, [runtime, equal]);
-  const getSnapshot = useCallback((): WebPlaybackRuntimeSnapshot | undefined => {
-    if (!runtime) {
-      retained.current = {runtime: undefined, value: undefined};
-      return undefined;
-    }
-    const next = runtime.getSnapshot();
-    const current = retained.current;
-    if (current.runtime === runtime && current.value && equal(current.value, next)) return current.value;
-    retained.current = {runtime, value: next};
-    return next;
-  }, [runtime, equal]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
-
 /** The persistent host renders the live player across routes; the outlet owns no media. */
 export function renderWatch() { return null; }
 function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}) {
   const captured = useProtectedWebScreenContext();
   const runtime = binding?.runtime;
-  const snapshot = useSelectedRuntimeSnapshot(runtime, watchRouteSnapshotEqual);
+  const snapshot = usePlayback(runtime, wholePlayback, watchRouteSnapshotEqual);
   const target = watchBodyTarget(snapshot), [body, setBody] = useState<RetainedWatchBody | undefined>(undefined);
   const owner = captured && runtime && captured.binding.playback?.runtime === runtime ? captured : undefined;
   const held = body && body.runtime === runtime && body.context.isCurrent() ? body : undefined;

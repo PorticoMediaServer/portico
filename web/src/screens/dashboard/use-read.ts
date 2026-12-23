@@ -1,12 +1,18 @@
 import {useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {DashboardBindings} from './bindings';
 import {readDashboardAccounts} from './pages';
+import {isFatalSettingsError} from '../settings/fatal-error';
+import {activityChangedEvent, historyChangedEvent} from '@core/server-events.ts';
 export type ReadState<T> = Readonly<{value?: T; loading: boolean; failed: boolean}>;
-const defaultChanges = ['admin.sessions', 'session.updated', 'playback.history', 'library.scan', 'job.updated', 'stream.resync'];
-const accountChanges = ['playback.history', 'stream.resync'];
+/** What the server says when something a Dashboard section shows has changed: streams, scans and tasks are all its activity. */
+const defaultChanges = [activityChangedEvent, historyChangedEvent, 'stream.resync'];
+/** What changes the plays, and everything counted from them. */
+export const historyChanges: readonly string[] = [historyChangedEvent, 'stream.resync'];
 /** One read in flight, cancellation and identity fence on every completion. Events coalesce.
  * Layout cleanup withdraws the original loader before a new range/owner commits;
  * a held old response cannot publish or report through the passive-cleanup gap. */
+/** A read that fails keeps the value it had and says only `failed`: the section shows both and the next poll or event
+ * tries again. Only an error that ends the viewer's access goes to `reportError`, which replaces the page. */
 /** `everyMs` reads again on a timer; with `fallback`, only while the change feed is not connected (a section the server's
  * changes keep current, such as Now playing and the status on `admin.sessions`). */
 export function useDashboardRead<T>(bindings: DashboardBindings, load: (signal: AbortSignal, fresh: boolean) => Promise<T>, enabled: boolean, everyMs = 0, changes: readonly string[] = defaultChanges, fallback = false) {
@@ -29,7 +35,12 @@ export function useDashboardRead<T>(bindings: DashboardBindings, load: (signal: 
           // The first read of a mount may be answered by the viewer's held copy; every later one (an event, a poll, a retry) asks the server.
           const fresh = !first; first = false;
           try {const value = await load(controller.signal, fresh); if (!controller.signal.aborted && bindings.isCurrent()) setState({loader: load, value, loading: false, failed: false});}
-          catch (error) {lastError = error; if (!controller.signal.aborted && bindings.isCurrent()) {setState({loader: load, loading: false, failed: true}); bindings.effects.reportError(error);}}
+          catch (error) {
+            lastError = error;
+            if (controller.signal.aborted || !bindings.isCurrent()) continue;
+            setState(previous => previous.loader === load ? {...previous, loading: false, failed: true} : {loader: load, loading: false, failed: true});
+            if (isFatalSettingsError(error)) bindings.effects.reportError(error);
+          }
         } while (queued);
       }).finally(() => {flight = undefined;});
       return flight;
@@ -49,7 +60,7 @@ export function useDashboardRead<T>(bindings: DashboardBindings, load: (signal: 
 /** The filter enumerates actual account IDs, including servers with more than one hundred people. */
 export function useDashboardAccounts(bindings: DashboardBindings, enabled = true) {
   const load = useCallback((signal: AbortSignal) => readDashboardAccounts(bindings, signal), [bindings]);
-  const state = useDashboardRead(bindings, load, enabled, 0, accountChanges);
+  const state = useDashboardRead(bindings, load, enabled, 0, historyChanges);
   return {...state, items: state.value ?? []};
 }
 export type DashboardAccounts = ReturnType<typeof useDashboardAccounts>;

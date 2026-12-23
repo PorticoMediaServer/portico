@@ -39,6 +39,14 @@ const asMini = (row: GuideChannelRow, programme: GuideProgram | undefined): Live
 /** The shell fence plus the exact programme input this read was opened for. */
 const guideReadKey = (fence: ChannelPlaybackFence, programme: {id: string; startMs: number; endMs: number} | null | undefined) =>
   JSON.stringify([shellFenceKey(fence), programme?.id ?? '', programme?.startMs ?? 0, programme?.endMs ?? 0]);
+const GUIDE_RETRY_MS = 30_000;
+/** How long until the first of these programmes ends, with a moment for the server's own clock. One the guide still names
+ * after its end is asked about again shortly; with no programmes there is nothing to wait for. */
+export function nextProgrammeTurn(programmes: Iterable<Readonly<{end: number}>>, now: number): number | undefined {
+  let first: number | undefined;
+  for (const {end} of programmes) if (first === undefined || end < first) first = end;
+  return first === undefined ? undefined : first <= now ? GUIDE_RETRY_MS : Math.min(first - now + 1000, 6 * 60 * 60_000);
+}
 type GuideFacts = Readonly<{chromeId: string; readId: string; fenceKey: string; current: GuideChannel; rows: readonly GuideChannelRow[]; programmes: ReadonlyMap<string, GuideProgram>}>;
 type ChromeAuthority = {id: string; scopeKey: string; context: ShellAssemblyContext; live: boolean;
   screen: ScreenContext; life: ReturnType<typeof screenLifetime>};
@@ -126,9 +134,16 @@ export function useLiveChromePort(context: ShellAssemblyContext | undefined, run
       const row = around.rows.find(item => item.id === held.channel.channelId), current = row ? liveGuideChannel(row) : undefined;
       if (!current) return;
       setFacts({chromeId: chrome.id, readId: held.id, fenceKey: held.fenceKey, current, rows: around.rows, programmes: around.now});
+      const turn = nextProgrammeTurn(around.now.values(), serverNow());
+      if (turn !== undefined) again(turn);
     };
-    void run().catch(() => {});
-    return () => {readLive = false;held.live = false;abort.abort();readLife.dispose();};
+    // A live source's session names no programme after the one it was tuned to: what is on, here and on the channels around,
+    // is read again as each programme ends. The facts already shown stay until the answer comes.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = (delayMs: number) => {clearTimeout(timer);timer = setTimeout(start, delayMs);};
+    const start = () => {void run().catch(() => {if (admitted()) again(GUIDE_RETRY_MS);});};
+    start();
+    return () => {clearTimeout(timer);readLive = false;held.live = false;abort.abort();readLife.dispose();};
     // expanded is presentation-only and deliberately absent from the source/facts lifetime.
   }, [chrome, fenceKey, refresh, runtime]);
   const read = publishedRead?.live && publishedRead.chrome === chrome && publishedRead.fenceKey === fenceKey && publishedRead.runtime === runtime ? publishedRead : undefined;

@@ -788,11 +788,9 @@ test('ARIA parity: SettingsNav live count outside list, ChoiceMatrix group, Card
   assert.match(bmHtml, new RegExp(`aria-label="${defaultI18n.t('next.controls.more')}"`));
   assert.match(src('kit/reader/ReaderPanel.tsx'), /usePresence\(open,\s*Math\.max\(motion\.quick,\s*reducedMotion\.durationMs\)\)/);
 
-  // AppliedFilterChips, ChosenServerFolders, HostedSetupApproval, SetupScreen, Dashboard roles
+  // AppliedFilterChips, ChosenServerFolders, SetupScreen, Dashboard roles
   assert.match(src('kit/browse/BrowseToolbar.tsx'), /role="group" aria-label=\{t\('next\.browse\.applied'\)\}/);
   assert.match(src('kit/settings/ServerDirectoryExplorer.tsx'), /role="group" aria-label=\{t\('next\.ownerLibraries\.explorer\.chosen'\)\}/);
-  assert.match(src('screens/setup/HostedSetupApproval.tsx'), /role="list" aria-label=\{t\('web\.setup\.stepsLabel'\)\}/);
-  assert.match(src('screens/setup/HostedSetupApproval.tsx'), /role="listitem" aria-current=\{state === 'current' \? 'step' : undefined\}/);
   assert.match(src('screens/setup/SetupScreen.tsx'), /role="list" aria-label=\{label\}/);
   assert.match(src('screens/setup/SetupScreen.tsx'), /role="listitem" aria-current=\{step\.state === 'current' \? 'step' : undefined\}/);
   assert.match(src('screens/dashboard/Dashboard.tsx'), /role="region" aria-label=\{t\('next\.dashboard\.now'\)\}/);

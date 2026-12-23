@@ -1,7 +1,7 @@
 import {useRouteLibrary} from '../browse/route-library';
 import {readingDuration} from '@core/reading-manifest-facts.ts';
 import {forwardIdentity} from '../detail/context';
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref} from 'react';
 import {calendarDate, defaultI18n} from '@i18n';
 import {generatedCoverTint} from '@design';
 import {readingResumeChapter, readingResumePage, type ReadingDiscover, type ReadingDiscoverRowKey, type ReadingShortRead, type ReadingPeriodicalIssue, type ReadingPeriodicalGroup} from '@portico/client-core';
@@ -9,6 +9,8 @@ import type {FactPart} from '@portico/client-core/kit-model';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
 import {router} from '../../router';
 import {useShellWidth} from '../../shell/viewport';
+import {useQuietRefresh} from '../../platform/freshness';
+import {titlesWithPersonalState} from '@core/freshness-hub.ts';
 import {useReducedMotion} from '../../kit/overlays/shared';
 import {Row, WindowedGrid, fillHeightBelow, observeShellClearance} from '../../kit/layout';
 import {CollectionBanner, CoverCard} from '../../kit/cards';
@@ -72,7 +74,7 @@ function resumeRows(resources: Resources, items: readonly ReadingContinueItem[])
   });
 }
 
-function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, selection, onToggle, onExitSelection}: {resources: Resources; libraryId: string; name: string; comic: boolean; view: 'discover' | 'books'; onMore?: (item: ReadingLibraryItem, anchor: HTMLButtonElement) => void; onRetry: () => void; selection?: ReadonlyMap<string, ReadingLibraryItem>; onToggle?: (item: ReadingLibraryItem) => void; onExitSelection: () => void}) {
+function LibraryRows({refreshing, resources, libraryId, name, comic, view, onMore, onRetry, selection, onToggle, onExitSelection}: {refreshing: Ref<() => void>; resources: Resources; libraryId: string; name: string; comic: boolean; view: 'discover' | 'books'; onMore?: (item: ReadingLibraryItem, anchor: HTMLButtonElement) => void; onRetry: () => void; selection?: ReadonlyMap<string, ReadingLibraryItem>; onToggle?: (item: ReadingLibraryItem) => void; onExitSelection: () => void}) {
   const selecting = selection !== undefined;
   const grid = useRef<HTMLDivElement>(null), width = useShellWidth(), reducedMotion = useReducedMotion(), [height, setHeight] = useState(600);
   const state = useSyncExternalStore(resources.books.collection.subscribe, resources.books.collection.getSnapshot, resources.books.collection.getSnapshot), failed = state.status === 'error';
@@ -98,22 +100,40 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
   /** The server's own recently-added row. An empty row draws nothing; a failed
    *  request is reported through the screen's error channel rather than pretending the library
    *  has no recently-added values, and the Reading list stays reachable. */
+  const discover = useCallback(async (operation: AbortController, settle?: () => Promise<void>) => {
+    const response = await resources.bindings.client.discover({libraryId, limit: 20, seriesLimit: 12, ...(!comic ? {shortReadsLimit: 12, newIssuesLimit: 12, newspaperLimit: 1} : {})}, operation.signal);
+    await settle?.();
+    if (operation.signal.aborted || !resources.bindings.authority.isCurrent()) return;
+    const cursors = new Map<ReadingDiscoverRowKey, string>();
+    for (const row of response.rows) if (row.nextCursor && row.key !== 'newspaper') cursors.set(row.key as ReadingDiscoverRowKey, row.nextCursor);
+    // A row's own next pages go on from the rows shown now; one still on its way belongs to the rows before.
+    if (discovery.current?.life !== operation) discovery.current?.life.abort();
+    discovery.current = {life: operation, cursors, loading: new Set()};
+    setRecent(response.rows[0]?.items ?? []); setSeries(response.rows.find(row => row.key === 'series')?.series ?? []); setPreviewMarks(response.previewMarks); setShortReads(response.rows.find(row => row.key === 'short-reads')?.shortReads ?? []); setNewIssues(response.newIssueCards); setNewspaper(response.newspaperCard);
+  }, [resources, libraryId, comic]);
   useEffect(() => {
     const operation = new AbortController();
-    const cursors = new Map<ReadingDiscoverRowKey, string>();
-    discovery.current = {life: operation, cursors, loading: new Set()};
+    discovery.current = {life: operation, cursors: new Map(), loading: new Set()};
     setSeries([]); setPreviewMarks(new Map()); setShortReads([]); setNewIssues([]); setNewspaper(undefined);
-    resources.bindings.client.discover({libraryId, limit: 20, seriesLimit: 12, ...(!comic ? {shortReadsLimit: 12, newIssuesLimit: 12, newspaperLimit: 1} : {})}, operation.signal)
-      .then(response => {if (!operation.signal.aborted && resources.bindings.authority.isCurrent()) {
-        for (const row of response.rows) if (row.nextCursor && row.key !== 'newspaper') cursors.set(row.key as ReadingDiscoverRowKey, row.nextCursor);
-        setRecent(response.rows[0]?.items ?? []); setSeries(response.rows.find(row => row.key === 'series')?.series ?? []); setPreviewMarks(response.previewMarks); setShortReads(response.rows.find(row => row.key === 'short-reads')?.shortReads ?? []); setNewIssues(response.newIssueCards); setNewspaper(response.newspaperCard);}})
-      .catch(error => {
-        if (operation.signal.aborted) return;
-        setRecent([]); setSeries([]); setPreviewMarks(new Map()); setShortReads([]); setNewIssues([]); setNewspaper(undefined);
-        if (resources.bindings.authority.isCurrent()) resources.reportError(error);
-      });
-    return () => operation.abort();
-  }, [resources, libraryId, comic]);
+    discover(operation).catch(error => {
+      if (operation.signal.aborted) return;
+      setRecent([]); setSeries([]); setPreviewMarks(new Map()); setShortReads([]); setNewIssues([]); setNewspaper(undefined);
+      if (resources.bindings.authority.isCurrent()) resources.reportError(error);
+    });
+    return () => {operation.abort(); discovery.current?.life.abort();};
+  }, [resources, discover]);
+  /** The whole page read again where it stands: new titles, edits and places from elsewhere arrive without a reload. */
+  const refresh = async (settle?: () => Promise<void>, signal?: AbortSignal) => {
+    const operation = new AbortController(), stop = () => operation.abort();
+    signal?.addEventListener('abort', stop, {once: true});
+    try {
+      await Promise.all([resources.books.refresh(settle), resources.resume.refresh(settle), discover(operation, settle)]);
+    } catch (error) {if (discovery.current?.life !== operation) operation.abort(); throw error;}
+    finally {signal?.removeEventListener('abort', stop);}
+  };
+  const markCurrent = useQuietRefresh('reading-library-' + libraryId, context => refresh(context.settle, context.signal), () => recent !== undefined && !failed,
+    {dependencies: titlesWithPersonalState(libraryId), everyMs: 0});
+  useImperativeHandle(refreshing, () => () => {markCurrent(); void refresh().catch(resources.reportError);});
   /** Near a row's end, ask for that row's next page alone and append it, skipping
    *  any entry already drawn. A failed page ends the row and is reported. */
   const continueRow = (key: ReadingDiscoverRowKey) => {
@@ -255,7 +275,7 @@ function BoundReadLibrary({captured, libraryId, header, onMore, view}: {captured
   const errorSink = useRef(captured.binding.home.effects.reportError); errorSink.current = captured.binding.home.effects.reportError;
   const library = useRouteLibrary(captured.context, libraryId);
   const isReading = library?.kind === 'book' || library?.kind === 'comic';
-  const [resources, setResources] = useState<Resources>();
+  const [resources, setResources] = useState<Resources>(), refreshRows = useRef<() => void>(null);
   const [retry, setRetry] = useState(0), [retired, setRetired] = useState(false);
   useEffect(() => {
     if (!isReading) return;
@@ -270,27 +290,29 @@ function BoundReadLibrary({captured, libraryId, header, onMore, view}: {captured
   // Members keep Select; only metadata editing is the owner's.
   const authority = readingSelectionAuthority(context.identity?.viewer), canSelect = authority.select, canEdit = authority.edit;
   const editorContext = useMemo(() => (forwardIdentity(context, {isCurrent: () => context.isCurrent() && !!editor && resources !== undefined && resources.bindings.authority.isCurrent()
-    && editor.item.libraryId === libraryId && resources.books.collection.residentItems().includes(editor.item)})), [context, editor, resources, libraryId]);
+    && editor.item.libraryId === libraryId})), [context, editor, resources, libraryId]);
   const bulkContext = useMemo(() => (forwardIdentity(context, {isCurrent: () => context.isCurrent() && !!bulk && resources !== undefined && resources.bindings.authority.isCurrent()
-    && bulk.every(item => item.libraryId === libraryId && selection?.get(item.id) === item)})), [context, bulk, resources, libraryId, selection]);
+    && bulk.every(item => item.libraryId === libraryId)})), [context, bulk, resources, libraryId]);
   const toggle = (item: ReadingLibraryItem) => {
-    if (!canSelect || !context.isCurrent() || !resources?.bindings.authority.isCurrent() || !resources.books.collection.residentItems().includes(item) || item.libraryId !== libraryId) return;
+    if (!canSelect || !context.isCurrent() || !resources?.bindings.authority.isCurrent() || item.libraryId !== libraryId) return;
     setSelection(previous => {const next = new Map(previous); if (next.has(item.id)) next.delete(item.id); else if (next.size < bulkTargetLimit) next.set(item.id, item); return next;});
   };
   const openMore = onMore ?? (canEdit ? (item: ReadingLibraryItem, anchor: HTMLButtonElement) => {
-    if (context.isCurrent() && resources?.bindings.authority.isCurrent() && item.libraryId === libraryId && resources.books.collection.residentItems().includes(item)) setMenu({item, anchor});
+    if (context.isCurrent() && resources?.bindings.authority.isCurrent() && item.libraryId === libraryId) setMenu({item, anchor});
   } : undefined);
   if (!isReading || !library) return <StateView title={t('next.states.notFound')} body={t('next.states.notFoundBody')}/>;
   const again = () => setRetry(value => value + 1);
+  // What was picked stays picked when an editor is closed without saving anything.
+  const edited = (changed: boolean) => {if (changed) refreshRows.current?.();};
   return <>{header}{selection && canSelect && <ReadSelectionBar context={context} selection={selection} kind={library.kind === 'comic' ? 'comic' : 'ebook'}
-    current={item => !retired && !!resources && resources.bindings.authority.isCurrent() && item.libraryId === libraryId && resources.books.collection.residentItems().includes(item)}
+    current={item => !retired && !!resources && resources.bindings.authority.isCurrent() && item.libraryId === libraryId}
     onExit={() => setSelection(undefined)} onEdit={anchor => {bulkAnchor.current = anchor; setBulk(Object.freeze([...selection.values()]));}}/>}{retired ? <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: again}}/>
-    : resources ? <LibraryRows resources={resources} libraryId={libraryId} name={library.name} comic={library.kind === 'comic'} view={view} onMore={openMore} onRetry={again} selection={selection} onToggle={canSelect ? toggle : undefined} onExitSelection={() => setSelection(undefined)}/> : <Skeleton height={320}/>}
+    : resources ? <LibraryRows refreshing={refreshRows} resources={resources} libraryId={libraryId} name={library.name} comic={library.kind === 'comic'} view={view} onMore={openMore} onRetry={again} selection={selection} onToggle={canSelect ? toggle : undefined} onExitSelection={() => setSelection(undefined)}/> : <Skeleton height={320}/>}
     {menu && canEdit && <Menu open title={menu.item.title} anchorRef={{current: menu.anchor}} onOpenChange={open => {if (!open) setMenu(undefined);}}>
       <MenuItem onSelect={() => toggle(menu.item)}>{t('next.selection.select')}</MenuItem>
-      <MenuItem onSelect={() => {if (context.isCurrent() && resources?.bindings.authority.isCurrent() && resources.books.collection.residentItems().includes(menu.item)) setEditor(menu);}}>{t('entry.editMetadata')}</MenuItem>
+      <MenuItem onSelect={() => {if (context.isCurrent() && resources?.bindings.authority.isCurrent()) setEditor(menu);}}>{t('entry.editMetadata')}</MenuItem>
     </Menu>}
-    {bulk && canEdit && <ReadBulkMetadata context={bulkContext} items={bulk} kind={library.kind === 'comic' ? 'comic' : 'ebook'} anchor={bulkAnchor} onClose={() => {setBulk(undefined); setSelection(undefined); again();}}/>}
-    {editor && canEdit && <ReadMetadata context={editorContext} reading={captured.context} sourceId={editor.item.sourceId} format={editor.item.format} itemId={editor.item.id} libraryId={libraryId} anchor={{current: editor.anchor}} onClose={() => {setEditor(undefined); setMenu(undefined); again();}}/>}
+    {bulk && canEdit && <ReadBulkMetadata context={bulkContext} items={bulk} kind={library.kind === 'comic' ? 'comic' : 'ebook'} anchor={bulkAnchor} onClose={changed => {setBulk(undefined); if (changed) setSelection(undefined); edited(changed);}}/>}
+    {editor && canEdit && <ReadMetadata context={editorContext} reading={captured.context} sourceId={editor.item.sourceId} format={editor.item.format} itemId={editor.item.id} libraryId={libraryId} anchor={{current: editor.anchor}} onClose={changed => {setEditor(undefined); setMenu(undefined); edited(changed);}}/>}
   </>;
 }

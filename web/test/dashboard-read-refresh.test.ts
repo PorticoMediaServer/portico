@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as fatal from '../src/screens/settings/fatal-error.ts';
 import {componentModule} from './helpers/component-harness.mjs';
 import {createRenderer} from './helpers/interaction-harness.mjs';
 
@@ -41,4 +42,25 @@ test('a section the server\'s changes keep current reads on its slow timer only 
     connected = false; ticks.at(-1)!(); await new Promise(resolve => setImmediate(resolve));
     assert.equal(reads.length, 2, 'feed down: the timer reads');
   } finally {h.dispose(); g.document = had; g.setInterval = realSet; g.clearInterval = realClear;}
+});
+
+test('a section whose read fails keeps what it showed; only an error that ends the viewer\'s access reaches the page', async () => {
+  const g = globalThis as {document?: unknown}, had = g.document;
+  g.document = {hidden: false, addEventListener() {}, removeEventListener() {}};
+  const h = createRenderer(), reported: unknown[] = [], answers: unknown[] = ['status', Object.assign(new Error('busy'), {status: 503, code: 'server_busy'}), Object.assign(new Error('ended'), {status: 401, code: 'session_ended'})];
+  const module = await componentModule(new URL('../src/screens/dashboard/use-read.ts', import.meta.url), {react: h.react, './pages': {readDashboardAccounts: async () => []}, '../settings/fatal-error': fatal});
+  const bindings = {isCurrent: () => true, events: undefined, effects: {reportError(error: unknown) { reported.push(error); }}};
+  const load = async () => {const next = answers.shift(); if (next instanceof Error) throw next; return next;};
+  let state: {value?: unknown; failed: boolean; loading: boolean; refresh(): void};
+  function Section() { state = module.useDashboardRead(bindings, load, true); return null; }
+  const draw = async () => {h.render(() => h.react.createElement(Section, {})); await new Promise(resolve => setImmediate(resolve)); h.render(() => h.react.createElement(Section, {})); return state;};
+  try {
+    assert.equal((await draw()).value, 'status');
+    state!.refresh();
+    const failed = await draw();
+    assert.deepEqual([failed.value, failed.failed, failed.loading], ['status', true, false]);
+    assert.deepEqual(reported, []);
+    state!.refresh(); await draw();
+    assert.equal(reported.length, 1);
+  } finally {h.dispose(); g.document = had;}
 });

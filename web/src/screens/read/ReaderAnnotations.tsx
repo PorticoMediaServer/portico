@@ -30,8 +30,22 @@ export function useReaderAnnotations(port: ReadingAnnotationPort | undefined, co
   const service = owned && owned.port === port && active ? owned.service : undefined;
   const state = useSyncExternalStore(service?.subscribe ?? noSubscribe, service?.getSnapshot ?? noSnapshot, noSnapshot);
   useEffect(() => {if (service && ready) void service.load();}, [service, ready]);
+  // Without the list nothing can be marked, and only an open panel says so: read it again by itself for a while.
+  const lost = !!service && ready && !!state.error && !state.loading && !state.saving && state.revision === undefined;
+  const attempts = useRef<Readonly<{service: object; count: number}> | undefined>(undefined);
+  useEffect(() => {
+    if (!service) return;
+    if (state.revision !== undefined) {attempts.current = undefined; return;}
+    if (!lost) return;
+    const count = attempts.current?.service === service ? attempts.current.count : 0, wait = reloadWaits[count];
+    if (wait === undefined) return;
+    const timer = setTimeout(() => {attempts.current = {service, count: count + 1}; void service.load();}, wait);
+    return () => clearTimeout(timer);
+  }, [service, lost, state.revision]);
   return {service, state};
 }
+/** How long to wait before each quiet reading of a list that could not be read. */
+const reloadWaits: readonly number[] = [2000, 8000, 30_000, 60_000];
 /** The annotations once nothing is loading or saving, or undefined when the book closes first. */
 function settled(service: ReadingAnnotationService, signal: AbortSignal): Promise<ReadingAnnotationState | undefined> {
   return new Promise(resolve => {
@@ -114,7 +128,7 @@ export function useAnnotationLease(owner: object | undefined) {
   return lease&&lease.owner===owner&&!lease.retired?lease:undefined;
 }
 const live = (lease: AnnotationLease | undefined) => !!lease&&!lease.retired&&!lease.life.signal.aborted;
-type NoteOpening = Readonly<{id:string; owner:ReadingAnnotationService; life:AbortController; content:ReadingAnnotationContent; revision:number; member?:ReadingAnnotation}>;
+type NoteOpening = Readonly<{id:string; owner:ReadingAnnotationService; life:AbortController; content:ReadingAnnotationContent}>;
 function useNoteOpening() {
   const [opening,setOpening]=useState<NoteOpening>();
   const current=useRef<NoteOpening | undefined>(undefined);
@@ -122,28 +136,31 @@ function useNoteOpening() {
   const close=(original:NoteOpening)=>{original.life.abort();if(current.current===original){current.current=undefined;setOpening(undefined);}};
   return {opening,open,close};
 }
+/** Reports a change that was not made. One refused because the page had moved on has no error, and nothing to say. */
+export async function changeAnnotation(service: ReadingAnnotationService, ...write: Parameters<ReadingAnnotationService['write']>): Promise<boolean> {
+  const saved = await service.write(...write);
+  if (!saved && service.current()) {const {error} = service.getSnapshot(); if (error) throw error;}
+  return saved;
+}
+const holds = (service: ReadingAnnotationService, id: string) => service.getSnapshot().entries.find(entry => entry.id === id);
 function AnnotationNoteEditor({opening,service,state,signal,onClose}: {opening:NoteOpening;service:ReadingAnnotationService;state:ReadingAnnotationState;signal:AbortSignal;onClose:()=>void}) {
   const lease=useAnnotationLease(opening);
-  type Draft={note:string;life:AbortController;retired:boolean;claimed:boolean};
-  const [draft,setDraft]=useState<Draft>(()=>({note:opening.content.note,life:new AbortController(),retired:false,claimed:false}));
-  const offered=useRef(draft);
-  const owns=()=>live(lease)&&!opening.life.signal.aborted&&!signal.aborted&&!draft.retired&&offered.current===draft&&service.current()
-    &&(!opening.member||service.getSnapshot().entries.includes(opening.member));
-  const close=()=>{if (!live(lease)||offered.current!==draft) return;draft.retired=true;draft.life.abort();retire(lease);onClose();};
-  
-  return <Dialog footerDismisses open={live(lease)&&!opening.life.signal.aborted&&!signal.aborted} onOpenChange={open=>{if(!open)close();}} title={t('next.reader.annotationEdit')} size="sm"
-    footer={<><Button onClick={close}>{t('action.cancel')}</Button><Button disabled={state.loading||state.saving||state.revision!==opening.revision||draft.claimed} onClick={()=>{
-      if(!lease||!owns()||draft.claimed)return;
-      draft.claimed=true;
-      const callerSignal=AbortSignal.any([signal,opening.life.signal,lease.life.signal,draft.life.signal]);
-      void service.write({...opening.content,note:draft.note},{revision:opening.revision,signal:callerSignal,isCurrent:owns}).then(saved=>{if(saved&&live(lease)&&offered.current===draft)close();});
-    }}>{t('next.reader.annotationSave')}</Button></>}>
-    <blockquote>{opening.content.text}</blockquote><label>{t('next.reader.note')}<textarea value={draft.note} maxLength={4096} disabled={state.saving} onChange={event=>{
-      if(!owns()||draft.claimed)return;
-      draft.retired=true;draft.life.abort();
-      const next={note:event.currentTarget.value,life:new AbortController(),retired:false,claimed:false};offered.current=next;setDraft(next);
-    }}/></label>
-    {!!state.error&&<><p role="alert">{t('next.reader.annotationFailed')}</p><p>{t('next.reader.annotationReopen')}</p><Button disabled={state.loading||state.saving} onClick={()=>{if(live(lease)&&!signal.aborted&&!opening.life.signal.aborted)void service.load();}}>{t('next.reader.annotationReload')}</Button></>}
+  const [note,setNote]=useState(opening.content.note);
+  const open=()=>live(lease)&&!opening.life.signal.aborted&&!signal.aborted;
+  const close=()=>{if(!live(lease))return;retire(lease);onClose();};
+  const save=()=>{
+    const {revision,loading,saving}=service.getSnapshot();
+    if(!lease||!open()||!service.current()||loading||saving||revision===undefined)return;
+    // The list may have been read again since this opened: the note goes on the entry as it is now.
+    const {id,kind,location,text,colour,rects}=holds(service,opening.content.id)??opening.content;
+    // What was typed stays here until it is saved, so a save that failed can simply be pressed again.
+    void service.write({id,kind,location,text,colour,...(rects?{rects}:{}),note},{revision,signal:AbortSignal.any([signal,opening.life.signal,lease.life.signal]),isCurrent:open})
+      .then(saved=>{if(saved)close();});
+  };
+  return <Dialog footerDismisses open={open()} onOpenChange={next=>{if(!next)close();}} title={t('next.reader.annotationEdit')} size="sm"
+    footer={<><Button onClick={close}>{t('action.cancel')}</Button><Button disabled={state.loading||state.saving||state.revision===undefined} onClick={save}>{t('next.reader.annotationSave')}</Button></>}>
+    <blockquote>{opening.content.text}</blockquote><label>{t('next.reader.note')}<textarea value={note} maxLength={4096} disabled={state.saving} onChange={event=>setNote(event.currentTarget.value)}/></label>
+    {!!state.error&&<><p role="alert">{t('next.reader.annotationFailed')}</p><Button disabled={state.loading||state.saving} onClick={()=>{if(open())void service.load();}}>{t('next.reader.annotationReload')}</Button></>}
   </Dialog>;
 }
 export function selectionToolbarAnchor(
@@ -203,8 +220,8 @@ export function ReaderAnnotationActions({service, snapshot, controller, onSearch
       role="toolbar" aria-label={t('next.reader.selectionActions')}>
       {!selectionSupported&&<span role="status">{t('next.reader.annotationUnsupportedSelection')}</span>}
       {colours.map(value=><button key={value} type="button" data-colour={value} aria-label={t(colourLabels[value])} aria-pressed={value===colour} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(current())setColour(value);}}/>)}
-      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&lease)void service.write(content,{revision:state.revision,signal:lease.life.signal,isCurrent:ownsSelection});}}>{t('next.reader.addHighlight')}</Button>
-      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&state.revision!==undefined)open({id:randomId(),owner:service,life:new AbortController(),content,revision:state.revision});}}>{t('next.reader.addNote')}</Button>
+      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&lease)void changeAnnotation(service,content,{revision:state.revision,signal:lease.life.signal,isCurrent:ownsSelection}).catch(error=>{if(live(lease))reportError(error);});}}>{t('next.reader.addHighlight')}</Button>
+      <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&state.revision!==undefined)open({id:randomId(),owner:service,life:new AbortController(),content});}}>{t('next.reader.addNote')}</Button>
       {navigator.clipboard&&<Button onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(ownsSelection())void navigator.clipboard.writeText(selection.text).catch(reportError);}}>{t('next.reader.copySelection')}</Button>}
       {onSearch&&selection.text.length<=1024&&<Button onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(ownsSelection())onSearch(selection.text);}}>{t('next.reader.searchSelection')}</Button>}
     </div>}
@@ -229,7 +246,7 @@ export function ReaderAnnotationList({kind,service,state,controller,reportError,
   const {opening,open,close}=useNoteOpening();
   const toc=useSyncExternalStore(controller.subscribe,()=>controller.getSnapshot().toc,()=>controller.getSnapshot().toc);
   const all=state.entries.filter(entry=>entry.kind===kind),entries=all.filter(entry=>!entry.earlierCopy||placed?.has(entry.id)),earlier=all.filter(entry=>entry.earlierCopy&&!placed?.has(entry.id)),busy=state.loading||state.saving||state.revision===undefined;
-  const owns=(entry:ReadingAnnotation)=>live(lease)&&!signal.aborted&&service.current()&&service.getSnapshot().entries.includes(entry);
+  const owns=(entry:ReadingAnnotation)=>live(lease)&&!signal.aborted&&service.current()&&!!holds(service,entry.id);
   const [menu,setMenu]=useState<Readonly<{entry:ReadingAnnotation;anchor:HTMLButtonElement}>>();
   const go=(entry:ReadingAnnotation)=>{if(owns(entry)&&lease){const from=controller.getSnapshot().location;if(from)onJump?.(from);void controller.navigate({kind:'location',location:readerLocationFromReading(placed?.get(entry.id)??entry.location)},AbortSignal.any([signal,lease.life.signal])).catch(error=>{if(owns(entry))reportError(error);});}};
   const more=(entry:ReadingAnnotation)=>({onMore:(anchor:HTMLButtonElement)=>{if(owns(entry))setMenu({entry,anchor});},moreLabel:t('card.more',{title:entry.text||bookmarkPlace(entry.location,toc)})});
@@ -249,7 +266,7 @@ export function ReaderAnnotationList({kind,service,state,controller,reportError,
     {earlier.length>0&&<ReaderAnnotations entries={earlier.map(entry=>highlight(entry,false))}/>}
     {state.nextCursor&&<Button disabled={busy} onClick={()=>{if(live(lease)&&!signal.aborted)void service.load(true);}}>{t('next.reader.annotationMore')}</Button>}
     {menu&&<Menu open onOpenChange={open=>{if(!open)setMenu(undefined);}} anchorRef={{current:menu.anchor}} returnFocusRef={{current:menu.anchor}} title={menu.entry.text||bookmarkPlace(menu.entry.location,toc)}>
-      {!menu.entry.earlierCopy&&<MenuItem icon="i-note2" disabled={busy} onSelect={()=>{const entry=menu.entry;setMenu(undefined);if(owns(entry)&&state.revision!==undefined)open({id:randomId(),owner:service,life:new AbortController(),content:entry,member:entry,revision:state.revision});}}>{t('next.reader.annotationEdit')}</MenuItem>}
+      {!menu.entry.earlierCopy&&<MenuItem icon="i-note2" disabled={busy} onSelect={()=>{const entry=menu.entry;setMenu(undefined);if(owns(entry)&&state.revision!==undefined)open({id:randomId(),owner:service,life:new AbortController(),content:entry});}}>{t('next.reader.annotationEdit')}</MenuItem>}
       <MenuItem icon="i-trash" disabled={busy} onSelect={()=>remove(menu.entry)}>{t('next.reader.annotationDelete')}</MenuItem>
     </Menu>}
     {opening?.owner===service&&lease&&<AnnotationNoteEditor key={opening.id} opening={opening} service={service} state={state} signal={AbortSignal.any([signal,lease.life.signal])} onClose={()=>close(opening)}/>}

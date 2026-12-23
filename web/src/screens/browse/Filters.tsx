@@ -7,22 +7,35 @@ import {fieldSelectionSummary, filterControlOf, filterValuesField, rangePresets,
 import type {BrowseToolbarModel} from '@portico/client-core/kit-model';
 import {createInputCadence} from './input-cadence';
 import {FilterBuilder, type BrowseLabels, type FilterFieldChange, type FilterFieldState} from '../../kit/browse';
-import type {BrowseController, BrowseState} from './controller';
+import {chosenQuery, type BrowseController, type BrowseState} from './controller';
 import type {BrowseFiltersProps} from '../../kit/frames';
 
 export type LibraryFiltersOptions = Readonly<{controller: BrowseController; model: BrowseToolbarModel; labels: BrowseLabels; compact: boolean; open: boolean; resultCount?: string; canSaveView: boolean; onSaveView?: () => void; onClose: () => void; reportError: (error: unknown) => void}>;
 const t = defaultI18n.t;
 const valueLabel = (value: string) => {const key = `filter.value.${value}`;return defaultI18n.has(key) ? t(key) : value;};
 const simple = (nodes: readonly BrowseNode[]) => nodes.flatMap(node => 'field' in node ? [node] : []);
-type FilterOpening = {controller: BrowseController; cadence: ReturnType<typeof createInputCadence>; live: boolean; abort: AbortController; query?: BrowseState; pending?: Readonly<{id: string; raw: string}>};
-type FacetFields = Readonly<Record<string, Extract<FilterFieldState, {kind: 'values'}>>>;
+type FilterOpening = {controller: BrowseController; cadence: ReturnType<typeof createInputCadence>; live: boolean; abort: AbortController; query?: BrowseState; pending?: TypedText};
+/** Text typed but not yet asked for. `query` is what the grid showed when it was typed, and `next` the query that grid was
+ * already waiting for: the typing carries on over the grid that answers `next`, and over no other. */
+type TypedText = Readonly<{id: string; raw: string; query: BrowseState; next?: string}>;
+type FacetPage = Extract<FilterFieldState, {kind: 'values'}>;
+type FacetFields = Readonly<Record<string, Readonly<{page: FacetPage; opening: FilterOpening; query: BrowseState}>>>;
+const noValues: FacetPage = {kind: 'values', values: [], included: [], excluded: [], match: 'any', query: '', status: 'loading'};
+/** The text a query holds for one field. */
+const textOf = (query: BrowseState, id: string) => {const node = simple(chosenQuery(query).predicates).find(node => node.field === id);return typeof node?.value === 'string' ? node.value : '';};
+/** The chosen query without one field's own choices. */
+const otherFields = (query: BrowseState, field: Parameters<typeof filterValuesField>[0]) => {
+  const values = filterValuesField(field).field;
+  return chosenQuery(query).predicates.filter(node => !('field' in node) || node.field !== field.id && node.field !== values);
+};
 /** The library's Filters region for `BrowseFrame`: the fields and what Clear all, Done and Save view do. The frame picks the
  * surface for the form (a sheet at phone width, a side panel, docked on a touch tablet). */
 export function useLibraryFilters({controller, model, labels, compact, open, resultCount, canSaveView, onSaveView, onClose, reportError}: LibraryFiltersOptions): BrowseFiltersProps {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const yearAsRange = controller.source.homeRowId !== undefined;
   const [openFields, setOpenFields] = useState<readonly string[]>([]), [queries, setQueries] = useState<Readonly<Record<string, string>>>({}), [retries, setRetries] = useState<Readonly<Record<string, number>>>({});
-  const [facetState, setFacetState] = useState<Readonly<{opening: FilterOpening; query: BrowseState; fields: FacetFields}>>();
+  const facetScope = JSON.stringify([controller.source.libraryId, controller.source.pivot, controller.source.homeRowId]);
+  const [facetState, setFacetState] = useState<Readonly<{scope: string; fields: FacetFields}>>();
   const facetRequests = useRef(new Map<string, {key: string; timer?: ReturnType<typeof setTimeout>; stop: AbortController}>());
   const [expandedValues, setExpandedValues] = useState<readonly string[]>([]);
   const fields = useMemo(() => model.groups.flatMap(group => group.fields), [model]);
@@ -33,17 +46,26 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
   const opening = open && published?.controller === controller && published.live && openingRef.current === published ? published : undefined;
   const owns = (original: FilterOpening | undefined): original is FilterOpening =>
     !!original && original.live && original.controller === controller && openingRef.current === original && cadence.current === original.cadence;
-  const facets: FacetFields = facetState && opening && facetState.opening === opening && controller.acceptsQuery(facetState.query) ? facetState.fields : {};
+  // A field's values stay listed, marked as updating, until the ones for the query now chosen arrive: a list that emptied
+  // on every choice would take the focused checkbox with it.
+  const facets: Readonly<Record<string, FacetPage>> = !opening || facetState?.scope !== facetScope ? {} : Object.fromEntries(Object.entries(facetState.fields).map(([id, held]) =>
+    [id, held.opening === opening && controller.acceptsQuery(held.query) ? held.page : {...held.page, status: 'loading' as const, error: undefined}]));
   const updateDrafts = (next: Readonly<Record<string, string>>) => {draftsRef.current = next; setDrafts(next);};
   // The cadence belongs to the actual controller/opening (useBrowseLease owns the
   // controller). An ordinary accepted page/model publication does not retire a
   // valid same draft; only closing or replacing that opening does.
+  const carried = useRef<TypedText | undefined>(undefined);
   useLayoutEffect(() => {
-    updateDrafts({});
-    if (!open) {publishOpening(undefined);return;}
+    const typing = carried.current;carried.current = undefined;
+    if (!open) {updateDrafts({});publishOpening(undefined);return;}
     const original: FilterOpening = {controller, cadence: createInputCadence(250), live: true, abort: new AbortController()};
     openingRef.current = original;cadence.current = original.cadence;publishOpening(original);
+    // The grid that answers the query just asked for replaces the one before it. Text typed since then belongs to it.
+    const now = controller.getSnapshot(), again = typing && typing.next === JSON.stringify(now.predicates) ? typing : undefined;
+    keepDrafts(now, again?.id);
+    if (again) scheduleText(original, {id: again.id, raw: again.raw, query: now});
     return () => {
+      carried.current = original.pending;
       original.live = false;original.pending = undefined;original.cadence.close();original.abort.abort();
       if (openingRef.current === original) openingRef.current = undefined;
       if (cadence.current === original.cadence) cadence.current = undefined;
@@ -55,9 +77,25 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
   useLayoutEffect(() => {
     const {owns, state, controller} = setupPorts.current;
     if (!owns(opening)) return;
-    if (opening.query && !controller.acceptsQuery(opening.query)) {opening.pending = undefined;opening.cadence.reset();updateDrafts({});}
+    if (opening.query && !controller.acceptsQuery(opening.query)) {opening.pending = undefined;opening.cadence.reset();keepDrafts(state);}
     opening.query = state;
-  }, [opening, state.queryRevision, state.capabilities, state.predicates, state.sort]);
+  }, [opening, state.queryRevision, state.capabilities, state.predicates, state.sort, state.asked]);
+  /** A field shows its text as typed while the chosen query holds that text (or it is still being typed), and the query's own otherwise. */
+  const keepDrafts = (query: BrowseState, typing?: string) => updateDrafts(Object.fromEntries(Object.entries(draftsRef.current).filter(([id, raw]) => id === typing || raw.trim() === textOf(query, id))));
+  const scheduleText = (original: FilterOpening, ticket: TypedText) => {
+    original.pending = ticket;
+    original.cadence.schedule(ticket.id, ticket.raw.trim(), typed => {
+      const held = original.live && openingRef.current === original && original.pending === ticket, from = original.controller;
+      if (!held || !from.acceptsQuery(ticket.query)) return;
+      original.pending = undefined;
+      const {fields, reportError} = setupPorts1.current, field = fields.find(field => field.id === ticket.id);
+      if (!field) return;
+      try {
+        const node = from.parseNode({field: field.id, operator: field.operators.includes('contains') ? 'contains' : 'equals', value: typed});
+        if (!from.setQuery([...otherFields(ticket.query, field), node], undefined, ticket.query)) clearDrafts([ticket.id]);
+      } catch (error) {clearDrafts([ticket.id]);if (original.live && from.acceptsQuery(ticket.query)) reportError(error);}
+    });
+  };
   const clearDrafts = (keys: readonly (string | undefined)[]) => {
     const next = {...draftsRef.current}; let changed = false;
     for (const key of keys) if (key && Object.hasOwn(next, key)) {delete next[key]; changed = true;}
@@ -73,7 +111,7 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
   };
   const drawn = () => owns(opening) && controller.acceptsQuery(state);
   const saveView = () => {if (drawn() && canSaveView) onSaveView?.();};
-  const predicates = state.predicates, atomic = simple(predicates);
+  const predicates = chosenQuery(state).predicates, atomic = simple(predicates);
   const predicatesKey = JSON.stringify(predicates);
   useLayoutEffect(() => {
     const requests = facetRequests.current;
@@ -110,30 +148,31 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
       const signal = AbortSignal.any([original.abort.signal, stop.signal]);
       const setFacets = (update: (before: FacetFields) => FacetFields) => {
         if (!current()) return;
-        setFacetState(before => current() ? {opening: original, query: originalQuery, fields: update(before?.opening === original && controller.acceptsQuery(before.query) ? before.fields : {})} : before);
+        setFacetState(before => current() ? {scope: facetScope, fields: update(before?.scope === facetScope ? before.fields : {})} : before);
       };
+      const held = (page: FacetPage) => ({page, opening: original, query: originalQuery});
       const entry: {key: string; timer?: ReturnType<typeof setTimeout>; stop: AbortController} = {key, stop};
       requests.set(id, entry);
       entry.timer = setTimeout(() => {
         entry.timer = undefined;
         if (!current()) return;
         if (!field.facetSource && field.allowedValues) {
-          setFacets(before => ({...before, [id]: {kind: 'values', values: field.allowedValues!.filter(value => value.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(value => ({value, label: valueLabel(value)})), included: [], excluded: [], match: 'any', query, status: 'ready', error: undefined}}));
+          setFacets(before => ({...before, [id]: held({...noValues, values: field.allowedValues!.filter(value => value.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(value => ({value, label: valueLabel(value)})), query, status: 'ready'})}));
           return;
         }
-        setFacets(before => ({...before, [id]: {...(before[id] ?? {kind: 'values', values: [], included: [], excluded: [], match: 'any'}), query, status: 'loading', error: undefined}}));
+        setFacets(before => ({...before, [id]: held({...(before[id]?.page ?? noValues), query, status: 'loading', error: undefined})}));
         void controller.facets(descriptor.facet, query, predicates, signal).then(page => {
-          if (current()) setFacets(before => ({...before, [id]: {kind: 'values', values: page.values, total: page.total, included: [], excluded: [], match: 'any', query, status: 'ready', error: undefined}}));
+          if (current()) setFacets(before => ({...before, [id]: held({...noValues, values: page.values, total: page.total, query, status: 'ready'})}));
         }).catch(error => {
           if (current()) {
             const presented = presentError(error, 'library', {operation: 'load', i18n: defaultI18n});
-            setFacets(before => ({...before, [id]: {...(before[id] ?? {kind: 'values', values: [], included: [], excluded: [], match: 'any'}), query, status: 'error', error: presented.body}}));
+            setFacets(before => ({...before, [id]: held({...(before[id]?.page ?? noValues), query, status: 'error', error: presented.body})}));
             reportError(error);
           }
         });
       }, 250);
     }
-  }, [controller, opening, predicatesKey, queries, openFields, retries, state.queryRevision, state.capabilities, yearAsRange]);
+  }, [controller, opening, predicatesKey, queries, openFields, retries, state.queryRevision, state.asked, state.capabilities, yearAsRange, facetScope]);
   const displayed = Object.fromEntries(fields.map(field => {
     const kind = filterControlOf(field, yearAsRange), descriptor = filterValuesField(field), own = atomic.filter(node => node.field === field.id || node.field === descriptor.field);
     const summary = fieldSelectionSummary(field, own, value => facets[field.id]?.values.find(option => option.value === String(value))?.label ?? filterValueName(value) ?? valueLabel(String(value)), t);
@@ -141,14 +180,13 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
     if (kind === 'values') {
       const included = own.filter(node => !['not-in', 'not-equals'].includes(node.operator)).flatMap(node => (Array.isArray(node.value) ? node.value : [node.value]).filter((value): value is string | number => typeof value === 'string' || typeof value === 'number').map(String));
       const excluded = own.filter(node => ['not-in', 'not-equals'].includes(node.operator)).flatMap(node => (Array.isArray(node.value) ? node.value : [node.value]).map(String));
-      const page = facets[field.id] ?? {kind: 'values', values: [], query: '', status: 'loading'};
+      const page = facets[field.id] ?? noValues;
       const activeQuery = queries[field.id] ?? page.query;
       const expanded = expandedValues.includes(field.id), total = page.total ?? page.values.length;
-      const reading = state.capabilities?.library.kind === 'book' || state.capabilities?.library.kind === 'comic';
-      const values = page.status === 'loading' && !reading ? [] : activeQuery || expanded ? page.values : page.values.slice(0, compact ? 11 : 9);
+      const values = activeQuery || expanded ? page.values : page.values.slice(0, compact ? 11 : 9);
       // Show all expands a complete bounded facet response. Larger vocabularies
       // retain real server search; this endpoint never claims to enumerate them.
-      value = {...page, query: activeQuery, values, total: page.status !== 'loading' && !expanded && total <= page.values.length ? total : undefined, kind: 'values', included, excluded, match: own.some(node => node.operator === 'contains-all') ? 'all' : excluded.length && !included.length ? 'none' : 'any', summary};
+      value = {...page, query: activeQuery, values, total: (page.status !== 'loading' || page.values.length > 0) && !expanded && total <= page.values.length ? total : undefined, kind: 'values', included, excluded, match: own.some(node => node.operator === 'contains-all') ? 'all' : excluded.length && !included.length ? 'none' : 'any', summary};
     } else if (kind === 'toggle') value = {kind, value: typeof own[0]?.value === 'boolean' ? own[0].value : undefined, summary};
     else if (kind === 'range') {const presets = rangePresets(field, new Date());value = {kind, options: presets.map(preset => ({value: preset.id, label: t(preset.label.id, preset.label.values)})), value: activeRangePreset(presets, own), summary};}
     else if (kind === 'choice') value = {kind, options: (field.allowedValues ?? []).map(value => ({value, label: valueLabel(value)})), value: typeof own[0]?.value === 'string' ? own[0].value : undefined, summary};
@@ -159,7 +197,7 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
     if (!owns(opening) || !controller.acceptsQuery(state)) return;
     const original = opening, originalQuery = state;
     const field = fields.find(field => field.id === id), shown = displayed[id];if (!field || !shown) return;
-    const descriptor = filterValuesField(field), before = predicates.filter(node => !('field' in node) || node.field !== field.id && node.field !== descriptor.field);
+    const descriptor = filterValuesField(field), before = otherFields(originalQuery, field);
     if (change.kind !== 'text') {
       const prior = original.cadence.pendingKey();
       original.pending = undefined;original.cadence.reset(); clearDrafts([id, prior]);
@@ -178,17 +216,10 @@ export function useLibraryFilters({controller, model, labels, compact, open, res
       } else if (change.kind === 'toggle' && change.value !== undefined) next = [parsed({field: id, operator: 'equals', value: change.value})];
       else if (change.kind === 'choice' && change.value !== undefined) next = shown.kind === 'range' ? (rangePresets(field, new Date()).find(preset => preset.id === change.value)?.predicates ?? []).map(parsed) : [parsed({field: id, operator: 'equals', value: change.value})];
       else if (change.kind === 'text' && change.value.trim()) {
-        const raw = change.value, value = raw.trim(), prior = original.cadence.pendingKey();
+        const raw = change.value, prior = original.cadence.pendingKey();
         clearDrafts(prior && prior !== id ? [prior] : []);
         updateDrafts({...draftsRef.current, [id]: raw});
-        const ticket = Object.freeze({id, raw});original.pending = ticket;
-        original.cadence.schedule(id, value, typed => {
-          if (!owns(original) || original.pending !== ticket || !controller.acceptsQuery(originalQuery)) return;
-          try {
-            controller.setQuery([...before, parsed({field: id, operator: field.operators.includes('contains') ? 'contains' : 'equals', value: typed})], undefined, originalQuery);
-          } catch (error) {if (owns(original) && controller.acceptsQuery(originalQuery)) reportError(error);}
-          finally {if (owns(original) && original.pending === ticket) {original.pending = undefined;clearDrafts([id]);}}
-        });
+        scheduleText(original, Object.freeze({id, raw, query: originalQuery, ...(originalQuery.asked ? {next: JSON.stringify(originalQuery.asked.predicates)} : {})}));
         return;
       } else if (change.kind === 'text') {
         const prior = original.cadence.pendingKey();

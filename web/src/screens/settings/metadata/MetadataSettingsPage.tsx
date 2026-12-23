@@ -4,6 +4,7 @@ import {useBlocker} from '@tanstack/react-router';
 import {defaultI18n, type MessageId} from '@i18n';
 import {artworkLimitBytes, artworkLimitText, metadataSettingsService, openSubtitlesSummary, type ArtworkMaxEdge, type ArtworkPreference, type ArtworkLanguage, type MetadataAdvanced, type MetadataSettings, type MetadataSettingsChange, type MetadataLibraryChange, type MetadataLibrarySettings} from '@core/metadata-settings.ts';
 import type {LibraryContentApi} from '@core/library-content.ts';
+import {rebaseDraft} from '@core/freshness-actions.ts';
 import {settingsRowIndex} from '@core/presentation/settings-spec.ts';
 import {presentError} from '@core/presentation/errors.ts';
 import {Button, Select, Switch, TextField} from '../../../kit/controls';
@@ -22,6 +23,26 @@ type Draft = {artworkLanguage?: ArtworkLanguage;artworkPreference?: ArtworkPrefe
 const draftFor = (document: MetadataSettings): Draft => ({artworkLanguage: document.artworkLanguage, artworkPreference: document.artworkPreference, onlineLookups: document.onlineLookups, defaultLanguage: document.defaultLanguage, defaultRegion: document.defaultRegion, libraries: {}, limit: document.localArtworkLimitBytes === undefined ? '' : artworkLimitText(document.localArtworkLimitBytes), adult: document.includeAdult, edge: document.artworkMaxEdge,
   tmdb: emptySecret(), tvdb: emptySecret(), subtitleKey: emptySecret(), subtitleUser: document.openSubtitlesUsername, subtitlePassword: '', acoustid: emptySecret(),
   advanced: document.advanced && {refreshPolicy: document.advanced.refreshPolicy, fallbackLanguage: document.advanced.fallbackLanguage, animeTitles: document.advanced.animeTitles}});
+/** Whether a failed save may have reached the server, or was refused because the settings had changed: either way the page's
+ * copy, and the revisions a repeated save would name, are out of date. */
+const staleAfter = (error: unknown): boolean => {
+  const status = (error as {status?: unknown} | null)?.status;
+  return typeof status !== 'number' || status === 409 || status === 412 || status >= 500;
+};
+/** The unsaved choices carried onto newer settings. A library's choices name the revision it has now; choices for a library
+ * that is gone, or that it already has, are dropped. */
+export function rebaseSettingsDraft(document: MetadataSettings, draft: Draft, fresh: MetadataSettings): Draft {
+  const {merged} = rebaseDraft(draftFor(document), draft, draftFor(fresh));
+  const libraries: Record<string, MetadataLibraryChange> = {};
+  for (const row of fresh.libraries ?? []) {
+    const change = draft.libraries[row.id];
+    if (!change) continue;
+    const {id: _id, expectedRevision: _revision, ...chosen} = change;
+    const left = Object.entries(chosen).filter(([key, value]) => value !== (row as Readonly<Record<string, unknown>>)[key]);
+    if (left.length) libraries[row.id] = {id: row.id, expectedRevision: row.revision, ...Object.fromEntries(left)};
+  }
+  return {...merged, libraries};
+}
 const advancedKeys = ['refreshPolicy', 'fallbackLanguage', 'animeTitles'] as const;
 const secretValue = (draft: SecretDraft): string | undefined => draft.remove ? '' : draft.value.trim() || undefined;
 const terminal = (error: unknown): boolean => {
@@ -131,9 +152,15 @@ export function MetadataSettingsPage({api, isCurrent, onLibraries, recommendatio
     const change: MetadataSettingsChange = {...(draft.artworkLanguage !== document.artworkLanguage ? {artworkLanguage: draft.artworkLanguage} : {}), ...(draft.artworkPreference !== document.artworkPreference ? {artworkPreference: draft.artworkPreference} : {}), ...(draft.onlineLookups !== document.onlineLookups ? {onlineLookups: draft.onlineLookups} : {}), ...(draft.defaultLanguage !== document.defaultLanguage ? {defaultLanguage: draft.defaultLanguage} : {}), ...(draft.defaultRegion !== document.defaultRegion ? {defaultRegion: draft.defaultRegion} : {}), libraries: Object.values(draft.libraries), expectedRevision: document.revision, ...(bytes !== undefined ? {localArtworkLimitBytes: bytes} : {}), includeAdult: draft.adult, ...(draft.edge !== undefined ? {artworkMaxEdge: draft.edge} : {}),
       ...(secretValue(draft.tmdb) !== undefined ? {tmdbReadToken: secretValue(draft.tmdb)} : {}), ...(secretValue(draft.tvdb) !== undefined ? {tvdbProjectKey: secretValue(draft.tvdb)} : {}), ...subtitleChanges, ...advancedChanges};
     // The explicit request owns these values from here. No retry draft retains a secret.
-    setDraft({...draft, tmdb: emptySecret(), tvdb: emptySecret(), subtitleKey: emptySecret(), subtitlePassword: '', acoustid: emptySecret()});
+    const kept: Draft = {...draft, tmdb: emptySecret(), tvdb: emptySecret(), subtitleKey: emptySecret(), subtitlePassword: '', acoustid: emptySecret()};
+    setDraft(kept);
     try {const next = await owned.service.save(change); if (current()) {setDocument(next); setDraft(draftFor(next));}}
-    catch (reason) {if (current()) setError(presentError(reason, 'server-console').body);}
+    catch (reason) {
+      if (!current()) return;
+      setError(presentError(reason, 'server-console').body);
+      const fresh = staleAfter(reason) ? await owned.service.read().catch(() => undefined) : undefined;
+      if (fresh && current()) {setDocument(fresh); setDraft(rebaseSettingsDraft(document, kept, fresh));}
+    }
     finally {if (current()) {flight.current = false; setBusy(false);}}
   };
   const refreshAll = async () => {

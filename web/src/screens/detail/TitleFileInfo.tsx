@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState, useSyncExternalStore, type RefObject} from 'react';
+import {useCallback, useEffect, useRef, useMemo, useState, useSyncExternalStore, type RefObject} from 'react';
 import type {VersionDeletionOpening} from './version-deletion';
 import type {DetailProjection, FileInfoDisc} from '@core/detail.ts';
 import {fileInfoTrackKey, fileInfoUsesGroups, type FileInfoLane, type FileInfoSession, type FileInfoTrackLane} from '@core/file-info-session.ts';
@@ -32,12 +32,15 @@ type Props = {
  * every lease it holds go with the panel. */
 export function TitleFileInfo({binding, data, surface, phone, returnFocusRef, onClose, onManage}: Props) {
   const [session, setSession] = useState<FileInfoSession | null>();
+  const latest = useRef(data); latest.current = data;
+  const {id, kind} = data.item;
   useEffect(() => {
-    const opened = binding.openFileInfo(data);
+    if (latest.current.item.id !== id) return;
+    const opened = binding.openFileInfo(latest.current);
     setSession(opened ?? null);
-    void (fileInfoUsesGroups(data.item.kind) ? opened?.groups() : opened?.files());
+    void (fileInfoUsesGroups(kind) ? opened?.groups() : opened?.files());
     return () => opened?.retire();
-  }, [binding, data]);
+  }, [binding, id, kind]);
   // A Detail that is not ready yet has no opening; reading it again brings one.
   if (session === null) return <Dialog open onOpenChange={open => { if (!open) onClose(); }} title={t(surface === 'titles' ? 'next.overlays.discTitles' : 'next.overlays.fileInfo')} returnFocusRef={returnFocusRef}>
     <ScreenFailure retry={() => { void binding.service.refresh(); }} />

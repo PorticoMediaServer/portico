@@ -19,7 +19,7 @@ import {BrowseFilteredEmpty} from './FilteredEmpty';
 import {BrowseScopeChips} from './ScopeChips';
 import {useLibraryCardMenu} from './use-card-menu';
 import type {ScreenContext} from '../detail/context';
-import type {BrowseController, BrowseMember} from './controller';
+import {chosenQuery, type BrowseController, type BrowseMember} from './controller';
 import type {BrowseItemActions} from './EntryCard';
 import styles from './browse.module.css';
 import {browsePresentation, type BrowsePresentation, type ScreenAppearance} from './appearance';
@@ -133,15 +133,17 @@ export function LibraryBrowse(bindings: LibraryBrowseFrameBindings) {
   const env = useMemo(() => i18n === defaultI18n ? bindingEnv : {t: i18n.t, locale: i18n.region.formatLocale}, [i18n, bindingEnv]);
   const appearance = browsePresentation(bindings.appearance, bindings.preferences, bindings.libraryViewOverride);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  // The controls show, and the next change starts from, what was chosen last; the grid below keeps its own query until the new one answers.
+  const query = chosenQuery(state), waiting = state.asked !== undefined;
   const snapshot = useSyncExternalStore(controller.collection.subscribe, controller.collection.getSnapshot, controller.collection.getSnapshot);
   const selected = useSyncExternalStore(selection.playSelection?.subscribe ?? noSelectionSubscribe, selection.playSelection?.getSnapshot ?? noSelectionSnapshot, selection.playSelection?.getSnapshot ?? noSelectionSnapshot);
   const selectionActive = selection.playSelection ? selected?.phase === 'ready' && selected.selection?.active === true : undefined;
   const [filtersOpen, setFiltersOpen] = useState(false), [oneKind, setOneKind] = useState<string>(), width = useShellWidth(), compact = width < 600, coarse = useCoarsePointer();
   const {wrap: wrapCard, menu: cardMenu} = useLibraryCardMenu({admission: controller, queryRevision: state.queryRevision, context: bindings.menuContext});
   const cardActions = useCallback((member: BrowseMember, index: number) => wrapCard(bindings.selection.actions(member, index), member.entry), [wrapCard, bindings.selection]);
-  const model = useMemo(() => state.capabilities && state.sort ? browseToolbarModel(state.capabilities, library.kind, state.predicates, state.sort, {...env, owner: bindings.owner, scope: controller.source.base?.length ? 'group' : 'library'}) : undefined,
-    [state.capabilities, state.sort, state.predicates, library.kind, env, bindings.owner, controller]);
-  const sort = useCallback((sort: BrowseSortSelection) => {try {controller.setQuery(state.predicates, sort, state);} catch (error) {reportError(error);}}, [controller, state, reportError]);
+  const model = useMemo(() => state.capabilities && query.sort ? browseToolbarModel(state.capabilities, library.kind, query.predicates, query.sort, {...env, owner: bindings.owner, scope: controller.source.base?.length ? 'group' : 'library'}) : undefined,
+    [state.capabilities, query.sort, query.predicates, library.kind, env, bindings.owner, controller]);
+  const sort = useCallback((sort: BrowseSortSelection) => {try {controller.setQuery(chosenQuery(state).predicates, sort, state);} catch (error) {reportError(error);}}, [controller, state, reportError]);
   // An author, series or collection chip whose name this app has not listed yet (a link, a reload): read each
   // of its ids once so the chip says the name, not the id, wherever it sits in the library's list.
   const [, named] = useState(0);
@@ -165,21 +167,21 @@ export function LibraryBrowse(bindings: LibraryBrowseFrameBindings) {
   // The retained count describes the same accepted generation still painted by
   // the collection. A pending replacement cannot use it as its new match count.
   const resultCount = snapshot.total === undefined ? undefined : t(snapshot.totalIsLowerBound ? 'lib.countAtLeast' : 'lib.count', {count: snapshot.total, pivot: controller.source.pivot});
-  const resultTotal = snapshot.refreshing || snapshot.status !== 'ready' || snapshot.totalIsLowerBound ? undefined : snapshot.total;
-  const filterCount = snapshot.refreshing || snapshot.status !== 'ready' ? undefined : resultCount;
+  const resultTotal = waiting || snapshot.refreshing || snapshot.status !== 'ready' || snapshot.totalIsLowerBound ? undefined : snapshot.total;
+  const filterCount = waiting || snapshot.refreshing || snapshot.status !== 'ready' ? undefined : resultCount;
   // A grid of one kind takes that kind's card shape: the scope chip chosen, the only kind a mixed row holds, or the one library
   // a row or tab belongs to. A mixed row keeps the server's shape (posters for All).
   const one = oneKind ?? (library.kind || undefined);
   const shape = bindings.pivot === 'collections' || bindings.shape === 'collection' ? 'collection' : one ? kindShape(one) : bindings.shape ?? 'poster';
   const toolbar = <BrowseToolbar model={model} labels={labels} platform={compact ? 'phone' : 'desktop'} resultCount={resultCount} resultTotal={resultTotal} accepted={snapshot} acceptedSource={controller.collection} topInset={compact ? 94 : width < 1024 || coarse ? 0 : 76} sticky
-      onQuickChange={(id, checked) => {const quick = [...model.quick, ...model.filterQuick].find(quick => quick.id === id);if (quick) setPredicates(checked ? [...state.predicates, quick.query] : state.predicates.filter(node => JSON.stringify(node) !== JSON.stringify(quick.query)));}}
+      onQuickChange={(id, checked) => {const quick = [...model.quick, ...model.filterQuick].find(quick => quick.id === id);if (quick) setPredicates(checked ? [...query.predicates, quick.query] : query.predicates.filter(node => JSON.stringify(node) !== JSON.stringify(quick.query)));}}
       onFilters={() => setFiltersOpen(true)} filtersOpen={filtersOpen} onSortChange={sort}
       onReshuffle={() => sort({...model.sort, seed: crypto.getRandomValues(new Uint32Array(1))[0]})}
       sortLabel={bindings.sortLabel} quickIds={bindings.quickIds}
       view={views.includes('grid') && views.includes('list') ? {value: view, onValueChange: view => bindings.onAppearanceChange({view})} : undefined}
       cardSize={!compact && view === 'grid' ? {value: appearance.cardSize, options: (['small', 'medium', 'large'] as const).map(value => ({value, label: t(`next.browse.${value}`)})), onValueChange: value => {if (value === 'small' || value === 'medium' || value === 'large') bindings.onAppearanceChange({cardSize: value});}} : undefined}
       actions={<BrowseScopeChips controller={controller} libraries={bindings.scopeLibraries} reportError={reportError} labelFor={bindings.scopeLabel} onKind={setOneKind}/>} save={bindings.showSaveView === false || !bindings.onSaveView ? undefined : {canSave: bindings.canSaveView, onSave: bindings.onSaveView}} applied={chips}
-      onRemoveFilter={id => setPredicates(state.predicates.filter(node => node !== model.applied[Number(id)]))} onClearFilters={() => setPredicates([])} selection={selection.toolbar} selectionActive={selectionActive}/>;
+      onRemoveFilter={id => setPredicates(query.predicates.filter(node => node !== model.applied[Number(id)]))} onClearFilters={() => setPredicates([])} selection={selection.toolbar} selectionActive={selectionActive}/>;
   const grid = <BrowseResults controller={controller} label={library.name} view={view} cardWidth={appearance.cardWidth} shape={shape} artwork={bindings.artwork} env={env} backdrops={appearance.backdrops}
       reducedMotion={bindings.preferences?.reducedMotion ?? bindings.reducedMotion} actions={cardActions} familyForEntry={bindings.familyForEntry} onVisibleRange={selection.registerWindow} onSort={sort}
       empty={state.predicates.length ? <BrowseFilteredEmpty controller={controller} model={model} labels={labels} predicates={state.predicates}

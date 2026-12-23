@@ -17,9 +17,12 @@ export function createRetainedSavedOwner(input: Readonly<{
   let state = empty, native: SavedDownloadsBinding | undefined, pending = false, started = false;
   let offPlatform: (() => void) | undefined, offLocal: (() => void) | undefined;
   const publish = (value: NativeState) => {state = value;for (const listener of [...listeners]) listener();};
+  // Watching the native port is what makes it read the disk, so the watch ends as soon as it has
+  // said the one thing it is for. The Downloads screen watches for itself while it is open.
   const installObserver = () => {
-    if (current() && native && state.saveReadyPreparation && native.localDownloads.getSnapshot().available)
-      runtime.installReadyDownloads(state.saveReadyPreparation, error => {if (current()) input.reportError(error);});
+    if (!current() || !native || !state.saveReadyPreparation || !native.localDownloads.getSnapshot().available) return;
+    runtime.installReadyDownloads(state.saveReadyPreparation, error => {if (current()) input.reportError(error);});
+    offLocal?.();offLocal = undefined;
   };
   const bind = async () => {
     const factory = savedDownloadsBinder();

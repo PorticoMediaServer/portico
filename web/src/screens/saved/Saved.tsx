@@ -112,7 +112,7 @@ export function SavedScreen(bindings: SavedBindings) {
     else if (readerRoute.view === 'watchlist' || readerRoute.view === 'favorites') await Promise.all([runtime.posters.revalidate(context), runtime.squares.revalidate(context)]);
     else await runtime.saved.revalidate(context);
   }, [runtime, readerRoute]);
-  useQuietRefresh('saved', refresh, () => runtime.operations.current, {dependencies: [dependsOn.personal(), dependsOn.progress(), dependsOn.content(), dependsOn.settings('preferences')], everyMs: 0});
+  useQuietRefresh('saved', refresh, () => runtime.operations.current, {dependencies: [dependsOn.personal(), dependsOn.lists, dependsOn.progress(), dependsOn.content(), dependsOn.settings('preferences')], everyMs: 0});
   const localSnapshot = useSyncExternalStore(bindings.localDownloads?.subscribe ?? noSubscribe, bindings.localDownloads?.getSnapshot ?? noLocalSnapshot, noLocalSnapshot);
   const canCreatePlaylist = useSyncExternalStore(
     phone && readerRoute.view === 'playlists' ? runtime.saved.subscribe : noSubscribe,

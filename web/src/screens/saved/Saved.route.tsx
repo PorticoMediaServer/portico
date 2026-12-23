@@ -2,7 +2,7 @@ import {downloadReasonMessage} from '@core/downloads.ts';
 import {browserAttachmentAddress} from '@core/attachment-download.ts';
 import {forwardIdentity} from '../detail/context';
 import {createSavedCatalogueSelection, savedCatalogueEntry} from './catalogue-selection';
-import {useRef, useLayoutEffect, useMemo, useState, useSyncExternalStore} from 'react';
+import {useCallback, useRef, useLayoutEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {useSearch} from '@tanstack/react-router';
 import type {ContentEntry} from '@core/library-content.ts';
 import {defineWebScreen} from '../../route-registry';
@@ -112,6 +112,8 @@ function CommittedSaved({captured, lease, appearance, choice, setChoice}: {captu
   const personal = useSyncExternalStore(runtime.personal.subscribe, runtime.personal.getSnapshot, runtime.personal.getSnapshot);
   const downloads = useSyncExternalStore(runtime.downloads.subscribe, runtime.downloads.getSnapshot, runtime.downloads.getSnapshot);
   const online = useSyncExternalStore(networkSubscribe, networkSnapshot, () => true), width = useShellWidth();
+  // One reporter per lease: the page's reads start again when it changes, so it must outlive each new snapshot.
+  const reportError = useCallback((error: unknown) => {if (lease.current()) context.effects.reportError(error);}, [context, lease]);
   const effects: SavedEffects = useMemo(() => {
     // One canonical data route for every witness: `home` is the UI identity only.
     const dataRoute = savedReaderRoute(route);
@@ -133,7 +135,6 @@ function CommittedSaved({captured, lease, appearance, choice, setChoice}: {captu
     const member = (entry: ContentEntry) => documents.some(held => documentCurrent(held)
       && held.state.projection!.sections.some(section => section.entries.some(value => savedCatalogueEntry(value) === entry)))
       || (dataRoute.view === 'resource' || dataRoute.view === 'history') && personalCurrent() && personal.entries.some(value => !value.hidden && value.media === entry);
-    const reportError = (error: unknown) => {if (lease.current()) context.effects.reportError(error);};
     return {
       openEntry(entry) {if (member(entry)) context.effects.openEntry(entry);},
       async playEntry(entry, input) {
@@ -171,7 +172,7 @@ function CommittedSaved({captured, lease, appearance, choice, setChoice}: {captu
           {signal: lease.signal(input), isCurrent: current}, {shuffle: target.shuffle});
       }} : {}),
     };
-  }, [context, lease, runtime, route, playback, saved, posters, squares, personal, downloads, native.saveReadyPreparation]);
+  }, [context, lease, reportError, runtime, route, playback, saved, posters, squares, personal, downloads, native.saveReadyPreparation]);
   return <>{pinsShown && pinEditor.element}<SavedScreen catalogueSelection={selection} runtime={lease.viewRuntime} localDownloads={native.localDownloads} route={route} online={online} downloadsOffered artwork={context.artwork}
     libraries={context.identity?.libraries}
     pins={pinsShown ? {list: pinned.pins, edit: pinEditor.open} : undefined}

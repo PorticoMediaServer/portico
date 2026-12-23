@@ -115,6 +115,7 @@ test('Filters only refetches the facet whose query changed and publishes facet e
     '@core/filter-value-names.ts': filterNamesCore,
     '@core/presentation/errors.ts': errorsCore,
     '@core/presentation/browse-toolbar.ts': browseToolbarCore,
+    './controller': {chosenQuery: (query: any) => query.asked ?? query},
     './input-cadence': {createInputCadence},
     '../../kit/browse': {FilterBuilder: 'FilterBuilder'},
   });

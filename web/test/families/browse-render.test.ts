@@ -56,14 +56,15 @@ test('retained facet chips and selected states remain beside refresh and error n
     const field={id:'genre',labelKey:'filter.field.genre',type:'identity-set',operators:['equals','not-in'],controlHint:'facet-multi-select',complexity:'quick',cost:'indexed',applicableKinds:['movie']};
     const state={kind:'values',match:'any',query:'',status,error:'Refresh failed',included:['retained'],excluded:['excluded'],values:[{value:'retained',label:'Retained choice',count:4},{value:'excluded',label:'Excluded choice',count:2}]};
     const handlers={onFieldOpenChange(){},onFieldChange(){},onSearchChange(){},onRetry(){}};
-    // Desktop draws the open field in an anchored popover (H10); phone and TV draw it inline in the builder.
+    // Desktop draws the open field in an anchored popover; phone and TV draw it inline in the builder.
     const html=platform==='desktop'
       ?renderToStaticMarkup(createElement(FilterFieldBody,{field,state,label:'Genre',platform,contentId:'genre',...handlers} as never))
       :renderToStaticMarkup(createElement(FilterBuilder,{platform,model:{groups:[{id:'title',fields:[field]}]},labels:{field:()=> 'Genre'},fields:{genre:state},openFields:['genre'],...handlers} as never));
     assert.match(html,/role="checkbox" aria-checked="true"/);
     assert.match(html,/role="checkbox" aria-checked="mixed"/);
     assert.match(html,/Retained choice/);assert.match(html,/Excluded choice/);
-    assert.match(html,status==='loading'?/role="status"/:/role="alert"/);
+    // A refresh keeps the values usable and marks them as updating; a failure says so beside them.
+    assert.match(html,status==='loading'?/aria-busy="true"/:/role="alert"/);
     if(status==='error'){assert.match(html,/Refresh failed/);assert.match(html,/Try again/);}
     assert.doesNotMatch(html,/No values/);
   }

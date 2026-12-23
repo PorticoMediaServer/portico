@@ -34,9 +34,9 @@ export function FileManagement(props: Props) {
 }
 
 /** The press of Delete this version… starts its preview, once (version-deletion.ts); any other manage action is as it was. */
-export function withVersionDeletion(binding: DetailBindings, data: DetailProjection, context: FileInfoManageContext): FileInfoManageContext {
+export function withVersionDeletion(binding: DetailBindings, latest: () => DetailProjection, context: FileInfoManageContext): FileInfoManageContext {
   const file = context.action.action === 'delete-version' && context.action.fileId ? context.files.get(context.action.fileId) : undefined;
-  return file ? {...context, deletion: new VersionDeletionOpening(signal => binding.previewDelete(data, file, signal), binding.context.effects.reportError)} : context;
+  return file ? {...context, deletion: new VersionDeletionOpening(signal => binding.previewDelete(latest(), file, signal), binding.context.effects.reportError)} : context;
 }
 
 /** Delete this version… (owner only): what it takes, from the server's preview of this exact version (asked once, by the

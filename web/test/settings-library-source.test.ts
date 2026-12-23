@@ -140,3 +140,16 @@ test('Show on Home reads from AdminLibrary options and saves includeOnHome throu
     assert.equal(f.source.read('selected', 'libraries.includeOnHome')?.current, false);
   } finally {f.source.dispose();}
 });
+
+test('a save that fails for any other reason keeps the page it was made on', async () => {
+  let reads = 0;
+  const f = fixture({request: async <T>() => {reads++; return library() as T;},
+    requestRaw: async () => ({status: 503, headers: {}, body: {error: {code: 'server_busy', message: 'Try again soon.'}}})});
+  try {
+    await f.source.select('selected');
+    await assert.rejects(f.source.change('selected', 'libraries.watch', false), {code: 'server_busy'});
+    assert.equal(f.source.document('selected')?.revision, 7, 'the rows are drawn from the document they were');
+    assert.equal(f.source.getSnapshot().saving, false); assert.equal((f.source.getSnapshot().error as {code: string}).code, 'server_busy');
+    assert.equal(reads, 1);
+  } finally {f.source.dispose();}
+});

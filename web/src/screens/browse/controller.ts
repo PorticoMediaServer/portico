@@ -18,7 +18,13 @@ export type BrowseSource = Readonly<{libraryId: string; pivot: string; base?: re
   defaultSorts?: readonly BrowseSortSelection[]}>;
 export type BrowseState = Readonly<{phase: 'loading' | 'ready' | 'error'; capabilities?: BrowseCapabilities; predicates: readonly BrowseNode[]; sort?: BrowseSortSelection; error?: unknown;
   /** Actual opaque page token, absent until this applied query has replied. */
-  revision?: string; queryRevision: number}>;
+  revision?: string; queryRevision: number;
+  /** The query the page's address was last asked to move to, while this grid is still the one on screen. The controls show
+   * it and the next change starts from it, so two quick choices are both kept; the titles stay those of `predicates`. */
+  asked?: AskedQuery}>;
+type AskedQuery = Readonly<{predicates: readonly BrowseNode[]; sort: BrowseSortSelection; sorts: readonly BrowseSortSelection[]}>;
+/** The filters and order the controls show: what was last chosen, whether or not its titles have arrived. */
+export const chosenQuery = (state: BrowseState): Readonly<{predicates: readonly BrowseNode[]; sort?: BrowseSortSelection}> => state.asked ?? state;
 /** A grid's filters and order: what the page's address carries. */
 export type BrowseQuery = Readonly<{predicates: readonly BrowseNode[]; sorts: readonly BrowseSortSelection[]}>;
 function captureNode(input: BrowseNode): BrowseNode {
@@ -43,7 +49,7 @@ export class BrowseController {
   private sorts: readonly BrowseSortSelection[] = [];
   /** The applied query's page source; replaced, never reused, when the query changes. */
   private session?: BrowseSession<BrowseMember>;
-  /** The page whose address owns this grid's query, when one does (LB-1). */
+  /** The page whose address owns this grid's query, when one does. */
   private route?: (query: BrowseQuery) => void;
   /** The session a quiet re-read is replacing: its rows stay the shown ones until the new session answers. */
   private replacing?: BrowseSession<BrowseMember>;
@@ -140,7 +146,7 @@ export class BrowseController {
   acceptsQuery(original: BrowseState): boolean {
     return this.current() && this.issued.has(original) && original.phase === 'ready' && this.state.phase === 'ready'
       && this.state.queryRevision === original.queryRevision && this.state.capabilities === original.capabilities
-      && this.state.predicates === original.predicates && this.state.sort === original.sort;
+      && this.state.predicates === original.predicates && this.state.sort === original.sort && this.state.asked === original.asked;
   }
   setQuery(predicates: readonly BrowseNode[], sort?: BrowseSortSelection, original: BrowseState = this.state): boolean {
     // A rendered control or delayed draft belongs to its original applied query.
@@ -148,16 +154,21 @@ export class BrowseController {
     // query, capabilities or opening must never lend the callback its state.
     const current = () => this.acceptsQuery(original);
     if (!current() || !original.capabilities) return false;
-    const chosen = sort ?? original.sort;
+    const from = chosenQuery(original), chosen = sort ?? from.sort;
     if (!chosen) return false;
-    const captured = Object.freeze(predicates.map(captureNode)), selected = chosen === original.sort ? chosen : Object.freeze({...chosen});
+    const captured = Object.freeze(predicates.map(captureNode)), selected = chosen === from.sort ? chosen : Object.freeze({...chosen});
     this.builder(original.capabilities, captured, selected).build();
     // Capturing/validating caller-owned input cannot re-enter and then overwrite
     // a query accepted in the meantime.
     if (!current()) return false;
-    const sorts = selected === original.sort && this.sorts.length ? this.sorts : [selected];
+    const applied = original.asked?.sorts ?? this.sorts, sorts = selected === from.sort && applied.length ? applied : [selected];
     // A page whose address owns the query is asked to move there; the grid follows the address.
-    if (this.route) {this.route({predicates: captured, sorts}); return true;}
+    if (this.route) {
+      const shown = JSON.stringify([captured, sorts]) === JSON.stringify([original.predicates, this.sorts]);
+      this.publish({asked: shown ? undefined : Object.freeze({predicates: Object.freeze(captured), sort: selected, sorts})});
+      this.route({predicates: captured, sorts});
+      return true;
+    }
     this.sorts = sorts;
     this.reset({predicates: captured, sort: selected});
     return true;
@@ -171,6 +182,8 @@ export class BrowseController {
     this.route = route;
     return () => {if (this.route === route) this.route = undefined;};
   }
+  /** The address did not move, or has moved to this grid's own query: its controls show what it holds again. */
+  dropAsked(): void {if (this.state.asked) this.publish({asked: undefined});}
   /**
    * The grid is a cached value that outlives its screen: the hub keeps it current. While it is
    * shown (`show`), a title it holds, its library's content or order, or (for a query that reads
@@ -318,7 +331,7 @@ export class BrowseController {
     return this.builder(capabilities, predicates, sort).build();
   }
   /** Fixed source membership is the default, not a user-applied filter, and the tab's own opening
-   * order is its default, not a change (LB-3: Recently aired opens newest first). */
+   * order is its default, not a change (Recently aired opens newest first). */
   canSaveView() {
     const {capabilities, predicates, sort, phase} = this.state;
     if (!this.current() || phase !== 'ready' || !capabilities || !sort) return false;

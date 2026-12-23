@@ -343,3 +343,9 @@ test('P2 global listener pooling: fullscreen, card hold, resize, and scroll shar
   assert.match(guideScreen, /Intl\.DateTimeFormat/, 'GuideScreen caches Intl.DateTimeFormat instances');
   assert.match(guideScreen, /defensiveRowWindow|rows\.length\s*>\s*48/, 'GuideScreen defensively virtualizes large channel lists even without onVisibleWindow');
 });
+
+test('a panel fact the snapshot does not carry still redraws the player when it changes', () => {
+  const base = mockSnapshot({panelRevision: 3});
+  assert.equal(playbackStructuralEqual(base, {...base, sequence: base.sequence + 1}), true);
+  assert.equal(playbackStructuralEqual(base, {...base, panelRevision: 4}), false, 'the sleep timer or a subtitle search answered');
+});

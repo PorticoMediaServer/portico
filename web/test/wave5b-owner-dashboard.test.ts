@@ -474,6 +474,7 @@ test('History does not reset pagination back to page 1 on session.updated while 
     './model': dashboardModel,
     './format': dashboardFormat,
     './use-read': {
+      historyChanges: ['playback.history', 'stream.resync'],
       useDashboardAuthority: () => true,
       useDashboardAccounts: () => ({loading: false, failed: false, items: [], refresh() {}}),
       useDashboardRead: (_b: any, load: any, _enabled: boolean, _everyMs: number, changes: readonly string[] = []) => {

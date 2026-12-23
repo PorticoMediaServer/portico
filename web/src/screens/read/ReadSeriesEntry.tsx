@@ -95,7 +95,7 @@ function LiveSeriesRows({resources, context, retry}: {resources: Resources; cont
   const [selection, setSelection] = useState<ReadonlyMap<string, ReadingLibraryItem>>(), [bulk, setBulk] = useState<readonly ReadingLibraryItem[]>();
   const bulkAnchor = useRef<HTMLElement | null>(null);
   const toggle = (item: ReadingLibraryItem) => {
-    if (!canSelect || !context.isCurrent() || !resources.bindings.authority.isCurrent() || !resources.rows.collection.residentItems().includes(item)) return;
+    if (!canSelect || !context.isCurrent() || !resources.bindings.authority.isCurrent()) return;
     setSelection(previous => {const next = new Map(previous); if (next.has(item.id)) next.delete(item.id); else if (next.size < bulkTargetLimit) next.set(item.id, item); return next;});
   };
   // The actual progressed member of this series comes from the canonical continue
@@ -147,7 +147,7 @@ function LiveSeriesRows({resources, context, retry}: {resources: Resources; cont
       actions={title && canSelect ? <Button size="small" variant="ghost" aria-pressed={selection !== undefined}
         onClick={() => setSelection(selection === undefined ? new Map() : undefined)}>{t('next.selection.select')}{canEdit && <ServerMark size={22}/>}</Button> : undefined}>
     {selection && canSelect && <ReadSelectionBar context={context} selection={selection} kind={resources.comic ? 'comic' : 'ebook'}
-      current={item => resources.bindings.authority.isCurrent() && resources.rows.collection.residentItems().includes(item)}
+      current={item => resources.bindings.authority.isCurrent() && item.libraryId === resources.libraryId}
       onExit={() => setSelection(undefined)} onEdit={anchor => {bulkAnchor.current = anchor; setBulk(Object.freeze([...selection.values()]));}}/>}
     <div ref={grid} className={styles.books}><WindowedGrid collection={resources.rows.collection} label={title ?? t('library.tab.series')}
       height={height} cardWidth={cardWidth} rowHeight={cardWidth * 1.5 + 58} gap={width < 600 ? 12 : 20} rowGap={30}
@@ -175,7 +175,7 @@ function LiveSeriesRows({resources, context, retry}: {resources: Resources; cont
       primary={{icon: 'i-book', label: actionLabel, onPress: start, disabled: !target}}>
       {volumes}
     </TitleFrame> : volumes}
-    {bulk && canEdit && <ReadBulkMetadata context={forwardIdentity(context, {isCurrent: () => context.isCurrent() && !!bulk && resources.bindings.authority.isCurrent() && bulk.every(item => resources.rows.collection.residentItems().includes(item))})}
-      items={bulk} kind={resources.comic ? 'comic' : 'ebook'} anchor={bulkAnchor} onClose={() => {setBulk(undefined); setSelection(undefined);}}/>}
+    {bulk && canEdit && <ReadBulkMetadata context={forwardIdentity(context, {isCurrent: () => context.isCurrent() && !!bulk && resources.bindings.authority.isCurrent()})}
+      items={bulk} kind={resources.comic ? 'comic' : 'ebook'} anchor={bulkAnchor} onClose={changed => {setBulk(undefined); if (changed) {setSelection(undefined); retry();}}}/>}
   </section>;
 }

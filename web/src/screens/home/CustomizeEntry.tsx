@@ -1,4 +1,5 @@
-import {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import {Suspense, useEffect, useRef, useState} from 'react';
+import {lazy} from '../../shell/lazy-part';
 import {defaultI18n} from '@i18n';
 import type {HomeService} from '@core/home-service.ts';
 import {Button} from '../../kit/controls';

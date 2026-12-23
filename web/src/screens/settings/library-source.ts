@@ -109,15 +109,17 @@ export class SettingsLibrarySource {
     this.publish({...this.state, libraryId, saving: true});
     const requireCurrent = () => {if (!this.owns(request, libraryId)) throw new DOMException('The settings page changed.', 'AbortError');};
     try {
-      // One save, one request. A save that gets no answer fails here, and the page reads the library again.
+      // One save, one request. A save that gets no answer fails here.
       requireCurrent();
       const document = await saveLibrarySettings(this.api, before, patchLibrarySettingsBinding(rowId, value, before), randomId(), request.signal);
       requireCurrent();
       this.publish({libraryId, document, sonic: this.offersSonic(document) ? this.state.sonic : undefined, loading: false, saving: false});return true;
     } catch (error) {
       if (this.owns(request, libraryId)) {
-        const document = settingsSaveConflict(error) ? await readLibrarySettings(this.api, libraryId, request.signal).catch(() => undefined) : undefined;
-        if (this.owns(request, libraryId)) {this.publish({libraryId, document, loading: false, saving: false, error});throw error;}
+        // Someone else's change needs the newer document. After any other failure the page keeps the one it has: every
+        // row is drawn from it, and the page's quiet refresh brings a change that did reach the server.
+        const document = settingsSaveConflict(error) ? await readLibrarySettings(this.api, libraryId, request.signal).catch(() => before) : before;
+        if (this.owns(request, libraryId)) {this.publish({...this.state, document, loading: false, saving: false, error});throw error;}
       }
     } finally {if (this.request === request) this.request = undefined;}
     return false;
@@ -158,7 +160,7 @@ export class SettingsLibrarySource {
       const next = patch ? await saveLibrarySonic(this.api, sonic, patch.enabled, request.signal) : await retryLibrarySonic(this.api, libraryId, request.signal);
       if (this.owns(request, libraryId)) {this.publish({libraryId, document, sonic: next, loading: false, saving: false});return true;}
     } catch (error) {
-      if (this.owns(request, libraryId)) {this.publish({libraryId, loading: false, saving: false, error});throw error;}
+      if (this.owns(request, libraryId)) {this.publish({...this.state, loading: false, saving: false, error});throw error;}
     } finally {if (this.request === request) this.request = undefined;}
     return false;
   }

@@ -111,7 +111,7 @@ function CommittedHomeRow({captured, context, row, owner, controller, routed, pr
     const {context} = latest.current;
     if (!owner.life.current() || !context.isCurrent()) return;
     void router.navigate({to: '/home/rows/$rowId', params: {rowId: row.id}, search: {...addressedSearch(query, bestMatch), libraryId: row.libraryId}, replace: true, resetScroll: false})
-      .catch(error => {if (owner.life.current() && context.isCurrent()) context.effects.reportError(error);});
+      .catch(error => {controller.dropAsked();if (owner.life.current() && context.isCurrent()) context.effects.reportError(error);});
   }), [controller, owner, row.id, row.libraryId]);
   const library = context.identity?.libraries.find(library => library.id === row.libraryId);
   const browse: LibraryBrowseBindings = {menuContext: context, controller: controller, library: {id: '*', name: row.title, kind: library?.kind ?? ''},

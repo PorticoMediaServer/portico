@@ -84,20 +84,23 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
   }, [binding, data]);
   // An album's More like this is the server's own bounded ranking, read
   // for this captured page and item; it ranks by sound once the album is analyzed.
-  const [similar, setSimilar] = useState<Readonly<{data: DetailProjection} & Awaited<ReturnType<DetailBindings['readSimilar']>>>>();
+  const latest = useRef(data); latest.current = data;
+  const albumId = data?.item.kind === 'album' ? data.item.id : undefined;
+  const [similar, setSimilar] = useState<Readonly<{albumId: string} & Awaited<ReturnType<DetailBindings['readSimilar']>>>>();
   useEffect(() => {
-    if (!data || data.item.kind !== 'album') { setSimilar(undefined); return; }
+    const page = latest.current;
+    if (!albumId || page?.item.id !== albumId) { setSimilar(undefined); return; }
     const request = new AbortController();
     setSimilar(undefined);
-    void binding.readSimilar(data, request.signal).then(read => { if (!request.signal.aborted) setSimilar({data, ...read}); }, () => undefined);
+    void binding.readSimilar(page, request.signal).then(read => { if (!request.signal.aborted) setSimilar({albumId, ...read}); }, () => undefined);
     return () => request.abort();
-  }, [binding, data]);
+  }, [binding, albumId]);
   // Keep the viewport hook unconditional while the detail request is loading.
   const standalonePhone = useShellWidth() < 600;
   if (!data) return snapshot.phase === 'error' ? <ScreenProblem context={binding.context} error={snapshot.error} subject={binding.subject()} retry={() => { void binding.service.retry(); }} /> : <DetailLoading key={snapshot.target?.itemId} />;
   const relatedRows = titleRecommendationRows(recommendations.data);
   const hasRelated = data.item.kind === 'movie' ? recommendations.phase !== 'ready' || relatedRows.length > 0
-    : data.item.kind === 'album' ? similar?.data !== data || !!(similar.value.entries.length || similar.value.nextCursor)
+    : data.item.kind === 'album' ? similar?.albumId !== data.item.id || !!(similar.value.entries.length || similar.value.nextCursor)
       : !!data.related?.rows.length;
   const tab = requestedTab === 'related' && !hasRelated ? 'details' : requestedTab;
   const tabs = [...(hasRelated ? [{value: 'related', label: t('next.controls.moreLikeThis')}] : []), {value: 'details', label: t('next.controls.details')}, ...(data.extras?.some(extra => extra.items.length) ? [{value: 'extras', label: t('next.controls.extras')}] : [])];
@@ -123,7 +126,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
       : data.item.kind === 'movie' && recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.readRecommendations(data); }} />
         : data.item.kind === 'movie' && recommendations.phase !== 'ready' ? <DetailLoading shape="panel" />
         : recommendations.data ? relatedRows.map(row => <TitleRecommendationRow key={row.id} row={row} owner={{kind: 'item', id: data.item.id}} binding={binding} subtitleVisible={!compact} guard={() => binding.current(data)} />)
-        : similar?.data === data ? (<SimilarTitleRow first={similar.value} scope={similar.scope} heading={t('music.moreLikeThis')} subtitle={similar.value.bySound ? t('music.moreLikeThisBySound') : undefined} binding={binding} guard={() => binding.current(data)} />)
+        : similar?.albumId === data.item.id ? (<SimilarTitleRow first={similar.value} scope={similar.scope} heading={t('music.moreLikeThis')} subtitle={similar.value.bySound ? t('music.moreLikeThisBySound') : undefined} binding={binding} guard={() => binding.current(data)} />)
         : data.related?.rows.map(row => <RelatedTitleRow key={row.id} row={row} data={data} binding={binding} guard={() => binding.current(data)} />)}</div>
   </article>;
 }
@@ -315,6 +318,7 @@ function TitlePinnedActions({binding, data}: {binding: DetailBindings; data: Det
 }
 
 function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; data: DetailProjection; /** The title frame's own More button. */ trigger?: ReactElement}) {
+  const latest = useRef(data); latest.current = data;
   const [open, setOpen] = useState(false), [fileOpen, setFileOpen] = useState(false);
   const [manage, setManage] = useState<FileInfoManageContext>(), [rating, setRating] = useState(false), [linkToast, setLinkToast] = useState<ToastData | null>(null);
   const trigger = useRef<HTMLButtonElement>(null), width = useShellWidth(), phone = width < 1024;
@@ -355,7 +359,7 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
     closeDownload();
     const target: BrowserDownloadTarget = Object.freeze({libraryId: data.scope.libraryId, itemId: data.item.id}), request = new AbortController();
     const active: ActiveDownload = {target, data, request, port, current: () => !request.signal.aborted && binding.context.isCurrent()
-      && downloadRef.current === active && binding.service.getSnapshot().phase === 'ready' && binding.service.getSnapshot().data === data};
+      && downloadRef.current === active && binding.service.getSnapshot().target?.itemId === data.item.id};
     downloadRef.current = active;
     void loadDownload(active);
   };
@@ -371,11 +375,12 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
       if (active.current()) { setDownloadView(previous => previous?.active === active ? {...previous, busy: false} : previous); binding.context.effects.reportError(error); }
     }
   };
-  useEffect(() => { setDownloadView(undefined); return () => { downloadRef.current?.request.abort(); downloadRef.current = undefined; }; }, [data]);
+  useEffect(() => { setDownloadView(undefined); return () => { downloadRef.current?.request.abort(); downloadRef.current = undefined; }; }, [binding, data.item.id]);
 
-  // A changed title page closes what was open; a delete preview still on its way is stopped and never reused.
-  useEffect(() => { setOpen(false); setFileOpen(false); setManage(held => { held?.deletion?.dispose(); return undefined; }); }, [data]);
-  useEffect(() => () => {versionRead.current?.abort();versionChoice.current?.abort();}, [data]);
+  // Another title closes what was open, and a delete preview still on its way is stopped. The same title read again
+  // (its progress moved, on this device or another) leaves the person's dialogs alone.
+  useEffect(() => { setOpen(false); setFileOpen(false); setManage(held => { held?.deletion?.dispose(); return undefined; }); }, [binding, data.item.id]);
+  useEffect(() => () => {versionRead.current?.abort();versionChoice.current?.abort();}, [binding, data.item.id]);
   useEffect(() => {
     if (!open || !binding.context.effects.chooseVersion || !data.actions.some(action => action.enabled && action.playback?.itemId === data.item.id && action.id !== 'start_over')) return;
     const request = new AbortController();versionRead.current = request;setVersions(undefined);
@@ -444,7 +449,7 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
       </MenuGroup>
       {ownerRows && <MenuGroup label={t(sheet ? 'next.overlays.ownerOnly' : 'next.overlays.owner')} ownerOnly>{canEditMetadata && <MenuItem icon="i-edit" onSelect={() => destination(binding.context.effects.editMetadata)}>{t('entry.editMetadata')}</MenuItem>}{refreshPath && <MenuItem icon="i-refresh" onSelect={refresh}>{t('entry.refreshMetadata')}</MenuItem>}{canDelete && <MenuItem icon="i-trash" destructive onSelect={() => destination(binding.context.effects.deleteTitle)}>{t('entry.delete')}</MenuItem>}</MenuGroup>}
     </Menu>
-    {downloadView && downloadView.active.data === data && (downloadView.options?.policy.allowDownloads
+    {downloadView && downloadView.active.data.item.id === data.item.id && (downloadView.options?.policy.allowDownloads
       ? <DownloadNotice open onOpenChange={value => { if (!value) closeDownload(); }} title={data.item.title} artwork={binding.context.artwork.foreground(data.item.posterUrl, 88, 2 / 3)} options={downloadView.options} busy={downloadView.busy}
           onChoose={quality => { void saveDownload(downloadView.active, quality); }} returnFocusRef={trigger} />
       : <Dialog open onOpenChange={value => { if (!value) closeDownload(); }} title={t('next.detail.download')} description={data.item.title} returnFocusRef={trigger}>
@@ -454,7 +459,7 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
     <ToastHost toast={linkToast} onDismiss={() => setLinkToast(null)} />
     {rating && <TitleRating binding={binding} data={data} returnFocusRef={trigger} onClose={() => setRating(false)} />}
     {fileOpen && <TitleFileInfo binding={binding} data={data} surface="file" phone={phone} returnFocusRef={trigger}
-      onClose={() => setFileOpen(false)} onManage={context => runScreenCommand(binding.context, () => { setFileOpen(false); setManage(withVersionDeletion(binding, data, context)); })} />}
+      onClose={() => setFileOpen(false)} onManage={context => runScreenCommand(binding.context, () => { setFileOpen(false); setManage(withVersionDeletion(binding, () => latest.current, context)); })} />}
     {manage && <FileManagement binding={binding} data={data} manage={manage} onClose={() => { manage.deletion?.dispose(); setManage(undefined); }} returnFocusRef={trigger} />}
   </>;
 }

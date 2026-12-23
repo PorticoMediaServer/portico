@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import {ApiError} from '@core/http.ts';
 import {dataFolderConfirmText} from '@core/admin/data-folder.ts';
 import {dashboardAlertWords} from '@core/admin/dashboard-alert-words.ts';
@@ -14,6 +14,7 @@ import type {DashboardAlert, DashboardBindings, DashboardServerHeader, Dashboard
 import {fmtMbps, fmtPct} from './format';
 import {loadTileValue, orderedSessions, stopWords} from './model';
 import {useDashboardAccounts, useDashboardAuthority, useDashboardRead, type ReadState} from './use-read';
+import {isFatalSettingsError} from '../settings/fatal-error';
 import {Range, ReadFeedback, Section, t} from './shared';
 import {usePhone} from '../../kit/overlays/shared';
 import type {ChartSeries} from './Chart';
@@ -52,15 +53,8 @@ function DashboardView({bindings: b, embedded = false, initialSection, phone = f
   const sessionsLoad = useCallback((signal: AbortSignal) => readNowPlaying(b, signal), [b]);
   // The server sends its activity change to the owner alone: an administrator's Now playing keeps its timed re-read.
   const sessions = useDashboardRead(b, sessionsLoad, allowed, b.role === 'owner' ? 30000 : 10000, undefined, b.role === 'owner');
-  const liveLoad = useCallback((signal: AbortSignal) => b.read.telemetry('live', signal), [b]);
-  const live = useDashboardRead(b, liveLoad, allowed && b.role === 'owner' && !phone, 2000);
-  // The wide Load section's last 24 hours, read only while it is shown.
-  const [loadRange, setLoadRange] = useState<'live' | '24h'>('live');
-  const dayLoad = useCallback((signal: AbortSignal) => b.read.telemetry('24h', signal), [b]);
-  const day = useDashboardRead(b, dayLoad, allowed && b.role === 'owner' && !phone && loadRange === '24h', 60000);
-  const [healthRange, setHealthRange] = useState<'live' | '24h'>('live');
-  const healthLoad = useCallback((signal: AbortSignal) => b.read.telemetry(healthRange, signal), [b, healthRange]);
-  const health = useDashboardRead(b, healthLoad, allowed && b.role === 'owner' && phone, healthRange === 'live' ? 2000 : 60000);
+  // The load section reads itself, every two seconds; the page hears only whether it has nothing to show.
+  const [loadDown, setLoadDown] = useState(false), refreshLoad = useRef<() => void>(undefined);
   const serverLoad = useCallback((signal: AbortSignal) => b.read.server(signal), [b]);
   const server = useDashboardRead<DashboardServerHeader>(b, serverLoad, allowed && b.role === 'owner' && phone, 60000);
   const accounts = useDashboardAccounts(b, allowed && b.role === 'owner' && !phone);
@@ -68,16 +62,16 @@ function DashboardView({bindings: b, embedded = false, initialSection, phone = f
   useEffect(() => {if (sessions.value && !sessions.loading) setUpdatedAt(Date.now());}, [sessions.value, sessions.loading]);
   useEffect(() => {if (!phone && initialSection) ref.current?.querySelector(`[data-dashboard-section="${initialSection}"]`)?.scrollIntoView({block: 'start'});}, [initialSection, phone]);
   if (!allowed) return null;
-  const allFailed = sessions.failed && !sessions.value && (b.role !== 'owner' || status.failed && !status.value && (phone ? health.failed && !health.value : live.failed && !live.value));
-  const retry = () => {sessions.refresh(); if (b.role === 'owner') {status.refresh(); if (phone) health.refresh(); else {live.refresh(); if (loadRange === '24h') day.refresh();} accounts.refresh(); server.refresh();}};
+  const allFailed = sessions.failed && !sessions.value && (b.role !== 'owner' || status.failed && !status.value && loadDown);
+  const retry = () => {sessions.refresh(); if (b.role === 'owner') {status.refresh(); refreshLoad.current?.(); accounts.refresh(); server.refresh();}};
   /* settings.html's Dashboard: Alerts, Now playing, Server load, the statistics, then Background tasks, quiet or busy. */
   const groupedQuiet = !phone && !allFailed && b.role === 'owner';
   const sections = phone
     ? <><div data-dashboard-section="streams"><NowPlaying bindings={b} state={sessions} phone /></div>
-        {b.role === 'owner' && <><Status bindings={b} status={status} phone /><Tasks status={status} phone />{<PhoneHealth reading={health.value} loading={health.loading} failed={health.failed} range={healthRange} onRangeChange={range => {if (b.isCurrent()) setHealthRange(range);}} onRetry={health.refresh} />}<div data-dashboard-section="activity"><PhoneStatistics bindings={b} /></div></>}</>
+        {b.role === 'owner' && <><Status bindings={b} status={status} phone /><Tasks status={status} phone /><LivePhoneHealth bindings={b} onDown={setLoadDown} refresh={refreshLoad} /><div data-dashboard-section="activity"><PhoneStatistics bindings={b} /></div></>}</>
     : <>{b.role === 'owner' && <Status bindings={b} status={status} />}
         <div data-dashboard-section="streams"><NowPlaying bindings={b} state={sessions} /></div>
-        {b.role === 'owner' && <><div className={quietStyles.slot} data-dashboard-quiet-slot="load"><Load bindings={b} live={live} day={day} range={loadRange} onRange={setLoadRange} /></div><div data-dashboard-section="activity"><Analytics bindings={b} accounts={accounts} /></div><div className={quietStyles.slot} data-dashboard-quiet-slot="tasks"><Tasks status={status} /></div></>}</>;
+        {b.role === 'owner' && <><div className={quietStyles.slot} data-dashboard-quiet-slot="load"><LiveLoad bindings={b} onDown={setLoadDown} refresh={refreshLoad} /></div><div data-dashboard-section="activity"><Analytics bindings={b} accounts={accounts} /></div><div className={quietStyles.slot} data-dashboard-quiet-slot="tasks"><Tasks status={status} /></div></>}</>;
   if (phone) return <PhonePage chrome={chrome ?? {serverName: '', audience: b.role === 'owner' ? 'owner' : 'administrators'}} server={server.value}
     updatedAt={updatedAt} onBack={() => {if (history.length > 1) history.back(); else b.effects.openHome();}} onRefresh={retry} initialSection={initialSection}>
     {allFailed ? <ReadFeedback openHome={b.effects.openHome} height={420} state={{failed: true, loading: false, refresh: retry}} /> : sections}
@@ -88,6 +82,32 @@ function DashboardView({bindings: b, embedded = false, initialSection, phone = f
 }
 type SessionsState = ReadState<DashboardSessions> & {refresh: () => void};
 type LiveState = ReadState<TelemetryReading> & {refresh: () => void};
+type LiveSectionProps = Readonly<{bindings: DashboardBindings; onDown: (down: boolean) => void; refresh: {current: (() => void) | undefined}}>;
+/** Tells the page when a section that reads itself has nothing to show, and lends it the section's refresh. */
+function useSectionReport({onDown, refresh}: LiveSectionProps, down: boolean, again: () => void) {
+  useEffect(() => {onDown(down);}, [onDown, down]);
+  useLayoutEffect(() => {refresh.current = again;return () => {if (refresh.current === again) refresh.current = undefined;};}, [refresh, again]);
+}
+/** The wide page's load: live every two seconds, and the last 24 hours only while they are shown. */
+function LiveLoad(props: LiveSectionProps) {
+  const b = props.bindings, [range, setRange] = useState<'live' | '24h'>('live');
+  const liveLoad = useCallback((signal: AbortSignal) => b.read.telemetry('live', signal), [b]);
+  const live = useDashboardRead(b, liveLoad, true, 2000);
+  const dayLoad = useCallback((signal: AbortSignal) => b.read.telemetry('24h', signal), [b]);
+  const day = useDashboardRead(b, dayLoad, range === '24h', 60000);
+  const refreshLive = live.refresh, refreshDay = day.refresh;
+  const again = useCallback(() => {refreshLive(); if (range === '24h') refreshDay();}, [refreshLive, refreshDay, range]);
+  useSectionReport(props, live.failed && !live.value, again);
+  return <Load bindings={b} live={live} day={day} range={range} onRange={setRange} />;
+}
+/** The same for the phone page's health tiles. */
+function LivePhoneHealth(props: LiveSectionProps) {
+  const b = props.bindings, [range, setRange] = useState<'live' | '24h'>('live');
+  const load = useCallback((signal: AbortSignal) => b.read.telemetry(range, signal), [b, range]);
+  const health = useDashboardRead(b, load, true, range === 'live' ? 2000 : 60000);
+  useSectionReport(props, health.failed && !health.value, health.refresh);
+  return <PhoneHealth reading={health.value} loading={health.loading} failed={health.failed} range={range} onRangeChange={next => {if (b.isCurrent()) setRange(next);}} onRetry={health.refresh} />;
+}
 type SessionListProps = Readonly<{
   sessions: ReturnType<typeof orderedSessions>; bindings: DashboardBindings; phone: boolean;
   empty: ReactNode; onRefresh: (session: ReturnType<typeof orderedSessions>[number], removedId?: string) => void;
@@ -95,8 +115,8 @@ type SessionListProps = Readonly<{
 /** Presentation only: the shared list presence keeps the drawn session rows and their
  * departure paint. It owns no session authority and calls no command. */
 function SessionList({sessions, bindings: b, phone: destination, empty, onRefresh}: SessionListProps) {
-  // At phone width every Now playing card is the drawn phone card, also on the desktop page that
-  // Settings shows: the desktop card squeezes its title behind Stop there (W2, 16 Nov).
+  // At phone width every Now playing card is the phone card, also on the desktop page that Settings shows: the desktop
+  // card has no room for its title beside Stop there.
   const narrow = usePhone(), phone = destination || narrow;
   const motion = useLayoutMotion();
   const sessionKey = useCallback((session: {id: string}) => session.id, []);
@@ -189,7 +209,8 @@ function Status({bindings: b, status, phone = false}: {bindings: DashboardBindin
       if (b.isCurrent()) {
         // A refusal is shown in the server's own words, in the dialog, so the owner sees why nothing changed.
         if (error instanceof ApiError && error.message) setRefusal(error.message);
-        else b.effects.reportError(error);
+        else if (isFatalSettingsError(error)) b.effects.reportError(error);
+        else setRefusal(t('next.states.pageFailedBody'));
       }
     } finally {setBusy(undefined);}
   };

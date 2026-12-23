@@ -48,7 +48,7 @@ export function parseLibraryScreenSearch(raw: Record<string, unknown>): LibraryS
     ...(section ? {section} : {}), ...(query ? {query} : {}), ...(sort ? {sort} : {}), ...(q ? {q} : {})};
 }
 /** The drawn tab an address opens. Two tabs can read one pivot (Shows and Recently aired), so the
- * address names the tab itself whenever it is not the first on its pivot (LB-2). */
+ * address names the tab itself whenever it is not the first on its pivot. */
 type TabShape = Readonly<{id: string; pivot?: string; shows: string}>;
 /** Any library that offers a Discover tab defaults to Discover on plain navigation,
  *  regardless of legacy server `defaultView` values; explicit tab/pivot/view deep links still win. */
