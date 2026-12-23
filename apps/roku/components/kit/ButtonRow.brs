@@ -1,5 +1,6 @@
 sub init()
     m.nodes = []
+    m.off = []           ' which buttons cannot be used now: dimmed, and focus passes them by
     m.focused = 0
     m.places = {}        ' where each button stood the last time the row was drawn
     m.top.observeField("focusedChild", "paint")
@@ -19,8 +20,11 @@ sub onButtons()
     end for
     m.top.removeChildrenIndex(m.top.getChildCount(), 0)
     m.nodes = []
+    m.off = []
     for each spec in m.top.buttons
         b = m.top.createChild("Button")
+        m.off.push(spec.disabled = true)
+        if spec.disabled = true then b.opacity = 0.4
         b.switchedOn = (spec.switchedOn = true)
         b.menu = (spec.menu = true)
         if spec.progress <> invalid then b.progress = spec.progress
@@ -41,6 +45,20 @@ sub onButtons()
     end for
     m.places = places
     if m.focused >= m.nodes.count() then m.focused = 0
+    if m.nodes.count() > 0 and m.off[m.focused]
+        ' focus moves off a button that cannot be used, and back once it can while the row is at rest
+        m.movedOff = m.ids[m.focused]
+        at = nextUsable(1)
+        if at < 0 then at = nextUsable(-1)
+        if at >= 0 then m.focused = at
+    else if m.movedOff <> invalid and not m.top.hasFocus()
+        for i = 0 to m.ids.count() - 1
+            if m.ids[i] = m.movedOff and not m.off[i]
+                m.focused = i
+                m.movedOff = invalid
+            end if
+        end for
+    end if
     paint()
 end sub
 
@@ -90,20 +108,33 @@ sub paint()
     end for
 end sub
 
+' The nearest usable button from the one in focus, to the right (1) or the left (-1); -1 for none.
+function nextUsable(stepBy as integer) as integer
+    i = m.focused + stepBy
+    while i >= 0 and i < m.nodes.count()
+        if not m.off[i] then return i
+        i = i + stepBy
+    end while
+    return -1
+end function
+
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press or not m.top.visible then return false
+    m.movedOff = invalid
     if key = "right"
-        if m.focused >= m.nodes.count() - 1 and m.top.passRight then return false
-        if m.focused < m.nodes.count() - 1 then m.focused = m.focused + 1
+        at = nextUsable(1)
+        if at < 0 and m.top.passRight then return false
+        if at >= 0 then m.focused = at
         paint()
         return true   ' the end of the row: nothing moves
     else if key = "left"
-        if m.focused = 0 then return false   ' the page's left edge
-        m.focused = m.focused - 1
+        at = nextUsable(-1)
+        if at < 0 then return false   ' the page's left edge
+        m.focused = at
         paint()
         return true
     else if key = "OK"
-        if m.nodes.count() > 0 then m.top.pressed = m.top.buttons[m.focused].id
+        if m.nodes.count() > 0 and not m.off[m.focused] then m.top.pressed = m.top.buttons[m.focused].id
         return true
     end if
     return false

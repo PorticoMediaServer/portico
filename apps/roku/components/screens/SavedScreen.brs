@@ -446,6 +446,10 @@ sub onCardFocused(event as object)
     grid = event.getRoSGNode()
     source = m.sources[m.at]
     if not grid.isSameNode(source.grid) then return
+    if m.menuWaits = true and not listMoving(grid)
+        m.menuWaits = false
+        if grid.isInFocusChain() then openMenu()
+    end if
     at = event.getData()
     placeFocusedRow(source, int(at / source.columns))
     askMore(at >= source.items.count() - 21)
@@ -861,9 +865,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
     history = (m.region = "content" and tabSpec().id = "history" and m.rows.count() > 0)
     holdKey(key, press and history and (key = "up" or key = "down"))
     if not press then return false
+    m.menuWaits = false
     if key = "back" then return backToTop()
     if key = "options" and m.region = "content"
-        openMenu()
+        ' a grid still scrolling opens its menu once it has stopped on the title
+        if not history and m.sources[m.at] <> invalid and m.sources[m.at].grid <> invalid and listMoving(m.sources[m.at].grid) then m.menuWaits = true else openMenu()
         return true
     end if
     if history

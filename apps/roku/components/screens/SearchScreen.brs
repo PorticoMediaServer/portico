@@ -221,6 +221,8 @@ sub onGenres(event as object)
     if batch.count() > 0 then cards.appendChildren(batch)
     shelf.cards = cards
     shelf.observeField("selectedIndex", "onSelected")
+    shelf.cardMenus = true
+    shelf.observeField("menuAsked", "onMenuAsked")
     m.rows.push({kind: "genre", items: result.data.genres, node: shelf, y: 0, fixed: true})
 end sub
 
@@ -237,6 +239,7 @@ sub disposeRows()
         if row.kind <> "failed" and row.node <> invalid and (type(row.node) = "roSGNode" or type(row.node) = "Node")
             if row.node.hasField("cards")
                 row.node.unobserveField("selectedIndex")
+                row.node.unobserveField("menuAsked")
                 row.node.cards = invalid
             else if row.node.hasField("pressed")
                 row.node.unobserveField("pressed")
@@ -321,6 +324,8 @@ sub showGroups(groups as object, top as dynamic)
             shelf.cards = cards
             shelf.translation = [0, y]
             shelf.observeField("selectedIndex", "onSelected")
+            shelf.cardMenus = true
+            shelf.observeField("menuAsked", "onMenuAsked")
             m.rows.push({kind: group.kind, items: items, node: shelf, y: y, total: foundText(group), shape: shape})
             y = y + shelfMetrics(shape).block
         end if
@@ -384,6 +389,8 @@ function showTop(top as dynamic) as boolean
     cards.createChild("ContentNode").addFields(card)
     shelf.cards = cards
     shelf.observeField("selectedIndex", "onSelected")
+    shelf.cardMenus = true
+    shelf.observeField("menuAsked", "onMenuAsked")
     words = m.page.createChild("Group")
     words.translation = [s.resultsX + g.card[0] + 40, 0]
     width = frames().rightEdge - words.translation[0]
@@ -551,6 +558,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "up" or key = "down" then return pressKey(key)     ' Up at the top goes on to the scene
     return false
 end function
+
+' * pressed while the row was still sliding, now that it has stopped on its card (kit/Shelf).
+sub onMenuAsked()
+    onKeyEvent("options", true)
+end sub
 
 ' Whether a result is a title the server keeps a state for, which is what the title's menu changes: a
 ' person, a genre and a channel are not.

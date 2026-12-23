@@ -43,6 +43,7 @@ sub disposeSlots()
         if slot.node <> invalid and (type(slot.node) = "roSGNode" or type(slot.node) = "Node")
             if slot.node.hasField("cards")
                 slot.node.unobserveField("selectedIndex")
+                slot.node.unobserveField("menuAsked")
                 slot.node.cards = invalid
             end if
         end if
@@ -334,6 +335,8 @@ sub shelfOf(slot as object)
     if batch.count() > 0 then cards.appendChildren(batch)
     shelf.cards = cards
     shelf.observeField("selectedIndex", "onSelected")
+    shelf.cardMenus = true
+    shelf.observeField("menuAsked", "onMenuAsked")
     slot.node = shelf
     slot.focus = shelf
 end sub
@@ -573,6 +576,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "up" or key = "down" then return pressKey(key)     ' Up at the top goes on to the scene
     return false
 end function
+
+' * pressed while the row was still sliding, now that it has stopped on its card (kit/Shelf).
+sub onMenuAsked()
+    onKeyEvent("options", true)
+end sub
 
 ' * on a card in the rows: the title's menu (kit/CardMenu.brs).
 function cardKey() as boolean

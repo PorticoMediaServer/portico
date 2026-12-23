@@ -81,6 +81,21 @@ sub main()
     onEpisodes(mockEvent({ok: false, status: 503, error: {code: "busy", message: "The server is busy."}}, {id: "s1", items: []}))
     check("a season that fails later leaves the page as it is", m.state.visible = false and m.hero.visible = true)
 
+    ' 5. A heading of two lines runs down from its line, away from the captions above it
+    setupShow("show-long")
+    m.list = [{id: "s1", kind: "season", index: 1, title: "Season 1", counts: {leaves: 1, unwatchedLeaves: 1}}]
+    m.shown = "s1"
+    m.loaded["s1"] = [{id: "e1", kind: "episode", title: "Short", parentIndex: 1, index: 1, durationMs: 60000, state: {watched: false}}]
+    m.band = {x: 600, headY: 604, metaY: 662, textY: 708, resumeY: 848, lineHeight: 44, width: 640}
+    m.bandHead.translation = [600, 604]
+    m.bandHead.tall = 44
+    m.bandHead.boundingRect = function() as object : return {width: 600, height: m.tall} : end function
+    describe()
+    check("one line leaves the band where it is", m.bandCode.translation[1] = 662 and m.bandText.translation[1] = 708)
+    m.bandHead.tall = 88
+    describe()
+    check("two lines keep the heading's top and move what is under it down a line", m.bandHead.translation[1] = 604 and m.bandCode.translation[1] = 706 and m.bandFacts.translation[1] = 706 and m.bandText.translation[1] = 752 and m.bandResume.translation[1] = 892)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -114,12 +129,12 @@ sub setupShow(showId as string)
     m.sections = {item: invalid}
     m.seasons = {seasons: [], index: 0}
     m.episodes = {cards: invalid, focusedIndex: 0, jumpTo: 0}
-    m.band = {x: 0, headBottom: 0, width: 600}
+    m.band = {x: 0, headY: 0, metaY: 0, textY: 0, resumeY: 0, lineHeight: 30, width: 600}
     m.bandHead = {text: "", translation: [0, 0], boundingRect: function() as object : return {width: 100, height: 30} : end function}
     m.bandCode = {text: "", translation: [0, 0], boundingRect: function() as object : return {width: 60, height: 24} : end function}
     m.bandFacts = {text: "", translation: [0, 0]}
-    m.bandText = {text: ""}
-    m.bandResume = {visible: false}
+    m.bandText = {text: "", translation: [0, 0]}
+    m.bandResume = {visible: false, translation: [0, 0]}
     m.bandRest = {control: "stop"}
     m.bandHint = {hints: []}
     m.credits = {

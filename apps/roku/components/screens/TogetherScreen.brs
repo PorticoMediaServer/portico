@@ -197,7 +197,7 @@ end sub
 
 ' The group changed (a new reading, joined, left or ended): the page shows where this profile is now.
 sub onRoom()
-    if not gone() then showWhereThisIs()
+    showWhereThisIs()
 end sub
 
 sub showWhereThisIs()
@@ -212,13 +212,9 @@ sub showWhereThisIs()
     end if
 end sub
 
-' A page the scene has put away stops listening to the group (the group outlives it).
-function gone() as boolean
-    if m.top.getParent() <> invalid then return false
-    onCleanup()
-    return true
-end function
-
+' The scene sets `cleanup` as it puts the page away, and only then does the page stop listening to
+' the group, which outlives it. Having no parent does not mean the page has gone: a page opened while
+' a group is running draws the room in init(), before the scene has put it on the screen.
 sub onCleanup()
     if m.group <> invalid
         m.group.unobserveFieldScoped("room")
@@ -430,7 +426,7 @@ end sub
 
 ' Once a second: the group's place moves on, and the host-away countdown with it.
 sub onTick()
-    if gone() or m.view <> "room" then return
+    if m.view <> "room" then return
     room = m.group.room
     if room = invalid or room.clock = invalid then return
     entry = roomEntry(room)
@@ -635,7 +631,6 @@ end sub
 
 ' A change the group refused is said in the notice strip; a sheet's refusal goes under its field.
 sub onAnswer()
-    if gone() then return
     answer = m.group.answer
     if answer.do <> m.asked then return
     m.asked = ""

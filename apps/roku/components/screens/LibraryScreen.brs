@@ -531,9 +531,12 @@ sub onPage(event as object)
     page = result.data
     if page.groups <> invalid
         ' one kind of a search: the page is that kind's group, whose first page carries the count
-        ' (the count's own request reads no total from a search, and so leaves this one)
+        ' (the count's own request reads no total from a search, and so leaves this one). The answer
+        ' may hold other kinds' groups before it, empty ones among them.
         page = {items: [], nextCursor: invalid}
-        if result.data.groups.count() > 0 then page = result.data.groups[0]
+        for each group in result.data.groups
+            if group.kind = m.detail.views[m.view].kind then page = group
+        end for
         if ctx.first = true and page.total <> invalid then m.top.findNode("count").text = kindCount(page.total, m.detail.views[m.view].kind)
     end if
     fresh = withoutReading(page.items)
@@ -758,6 +761,10 @@ end sub
 
 sub onCardFocused(event as object)
     at = event.getData()
+    if m.menuWaits = true and not listMoving(m.grid)
+        m.menuWaits = false
+        if m.grid.isInFocusChain() then openCardMenu()
+    end if
     readNear(at)
     ' the grid keeps going: the next page is asked for about three rows before the end
     if m.cursor <> invalid and not m.asking and at >= m.items.count() - 21
@@ -1223,11 +1230,17 @@ sub chooseFilter(id as string)
     askFacets()
 end sub
 
+' The menu of the title in focus in the grid (kit/CardMenu.brs).
+sub openCardMenu()
+    item = itemAt(m.grid.itemFocused)
+    if item <> invalid then m.top.menu = cardMenu(item, [], [])
+end sub
+
 function onKeyEvent(key as string, press as boolean) as boolean
-    ' * on a card in the grid: the title's menu (kit/CardMenu.brs)
+    if press then m.menuWaits = false
+    ' * on a card in the grid: the title's menu, once the grid has stopped on it
     if press and key = "options" and m.region = "grid" and m.list = invalid and m.grid.visible and m.items.count() > 0
-        item = itemAt(m.grid.itemFocused)
-        if item <> invalid then m.top.menu = cardMenu(item, [], [])
+        if listMoving(m.grid) then m.menuWaits = true else openCardMenu()
         return true
     end if
     if press and key = "up" and m.region = "page" and m.empty = true and m.detail.views.count() > 1

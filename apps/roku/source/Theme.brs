@@ -131,8 +131,8 @@ function frames() as object
         ' The video player: the picture is the page. The top row hangs from `top` (on live its words from
         ' `liveTextX`, after the channel's badge); the seek bar,
         ' the time row and the button row sit on their own lines; everything runs from `left` to `right`.
-        ' Over it: the waiting spinner's line, how far below a page notice Playback failed sits, the foot of the prompts at the lower right, and the Finished page's lines.
-        player: {left: 96, right: 1824, top: 80, liveTextX: 184, barY: 828, timeY: 862, buttonsY: 912, waitY: 470, noticeDrop: 40, promptBottom: 796, scrubWidth: 320, scrubHeight: 180, scrubGap: 44, scrubPad: 8, scrubFooter: 42, finished: {top: 84, titleY: 120, metaY: 326, buttonsY: 372, rateY: 474, rowY: 578}}
+        ' Over it: the waiting spinner's line, how far below a page notice Playback failed sits, the foot of the prompts at the lower right, where captions go while the overlay is up (from `captionsX` in from both sides and `captionsTop` down, ending `captionsGap` above what they must clear), and the Finished page's lines.
+        player: {left: 96, right: 1824, top: 80, liveTextX: 184, barY: 828, timeY: 862, buttonsY: 912, waitY: 470, noticeDrop: 40, promptBottom: 796, scrubWidth: 320, scrubHeight: 180, scrubGap: 44, scrubPad: 8, scrubFooter: 42, captionsX: 192, captionsTop: 210, captionsGap: 28, finished: {top: 84, titleY: 120, metaY: 326, buttonsY: 372, rateY: 474, rowY: 578}}
         ' Recordings (from Live TV): the list's sections from `listY`, `width` wide, a section's heading
         ' `headingGap` above its card and `sectionGap` after it; the row in focus is kept above `bottom`.
         recordings: {listY: 216, width: 1300, headingGap: 64, sectionGap: 48, bottom: 1024}
@@ -199,11 +199,11 @@ function frames() as object
             factsX: 1148,
             ' a show's Episodes, folded (tv-detail frames 5 and 6): the season list and the episode
             ' stills from `episodesY`, the episode slot at `episodesX`; under them the band about what has
-            ' focus: its heading ending on `bandHeadBottom`, the meta line on `bandMetaMid`, three lines of
+            ' focus: its heading from `bandHeadY`, under the row's captions, the meta line on `bandMetaMid`, three lines of
             ' synopsis from `bandTextY`, the Resume line on `bandResumeMid`; the credits column at
             ' `creditsX` from `creditsY`, its * hint on `bandHintMid`; then More like this peeking, its
             ' heading at `peekY`
-            episodesX: 600, episodesY: 248, bandHeadBottom: 648, bandMetaMid: 680, bandTextY: 708,
+            episodesX: 600, episodesY: 248, bandHeadY: 604, bandMetaMid: 680, bandTextY: 708,
             bandResumeMid: 848, creditsX: 1264, creditsY: 616, bandHintMid: 878, peekY: 944}
         ' A short note at the top right (kit/Toast): its right edge and its top line, under the
         ' player's top row (tv-player frame 11, below).

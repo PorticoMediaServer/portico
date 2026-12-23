@@ -199,6 +199,29 @@ sub main()
     unpark(m.parkedAt)
     check("Play brings it back from where it was asked to start", countTo("/v1/playback/sessions") = 1 and m.sent[m.sent.count() - 1].body.startPositionMs = invalid)
 
+    ' Focus on the action row lights that row alone, never the Up next row as well
+    setupAudio()
+    m.showLyrics = false
+    m.f.nextHeight = 800
+    m.rows = {translation: [0, 0]}
+    m.rowYs = [0, 88]
+    m.scroll = 0
+    m.row = 0
+    m.trackRows = [{on: false}, {on: false}]
+    m.focus = -2
+    paintRows()
+    check("no Up next row is lit while the action row has focus", not m.trackRows[0].on and not m.trackRows[1].on)
+    m.focus = -1
+    paintRows()
+    check("the Up next row in focus is", m.trackRows[0].on and not m.trackRows[1].on)
+    m.lyrics = invalid
+    m.lyricsReady = invalid
+    paintActions()
+    check("Lyrics cannot be reached for a song without any", m.actions.buttons[0].disabled = true)
+    m.lyrics = {lines: []}
+    paintActions()
+    check("and can once the song has them", m.actions.buttons[0].disabled = false)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

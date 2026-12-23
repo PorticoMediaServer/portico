@@ -70,7 +70,7 @@ sub init()
     makeTransport()
     m.actions = m.top.findNode("actions")
     m.actions.translation = [f.titleX, f.actionsY]
-    m.actions.buttons = [{id: "lyrics", text: "Lyrics", icon: "lyrics"}, {id: "playlist", text: "Add to playlist", icon: "listPlus"}, {id: "more", text: "", icon: "more"}]
+    drawActions()
     m.actions.observeField("pressed", "onAction")
     m.notice = m.top.findNode("notice")
     m.notice.observeField("pressed", "onNotice")
@@ -310,10 +310,15 @@ end sub
 
 sub paintActions()
     m.actions.visible = isSong()
-    lyricsButton = m.actions.getChild(0)
-    if lyricsButton <> invalid
-        if m.lyrics <> invalid then lyricsButton.opacity = 1 else lyricsButton.opacity = 0.4
-    end if
+    drawActions()
+end sub
+
+' Lyrics is dimmed, and focus passes it by, while the server has none for this song.
+sub drawActions()
+    ready = (m.lyrics <> invalid)
+    if m.lyricsReady <> invalid and m.lyricsReady = ready then return
+    m.lyricsReady = ready
+    m.actions.buttons = [{id: "lyrics", text: "Lyrics", icon: "lyrics", disabled: not ready}, {id: "playlist", text: "Add to playlist", icon: "listPlus"}, {id: "more", text: "", icon: "more"}]
 end sub
 
 sub onAction(event as object)
@@ -999,7 +1004,8 @@ sub drawUpNext()
     end for
     if m.row >= m.trackRows.count() then m.row = m.trackRows.count() - 1
     if m.row < 0 then m.row = 0
-    if m.focus < 0 and m.trackRows.count() = 0 then m.focus = 3
+    ' focus in this column with nothing left in it goes back to the transport; the action row keeps its own
+    if m.focus = -1 and m.trackRows.count() = 0 and not (m.showLyrics and m.lyrics <> invalid) then m.focus = 3
     m.markedChapter = -1
     if m.chapters.count() > 0 then markChapters()
     paintRows()
@@ -1039,7 +1045,7 @@ sub paintRows()
     end if
     m.rows.translation = [0, -m.scroll]
     for i = 0 to m.trackRows.count() - 1
-        m.trackRows[i].on = (m.focus < 0 and i = m.row)
+        m.trackRows[i].on = (m.focus = -1 and i = m.row)
     end for
 end sub
 

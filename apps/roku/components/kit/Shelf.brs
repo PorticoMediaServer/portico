@@ -78,7 +78,16 @@ end sub
 
 sub onItemFocused(event as object)
     m.top.focusedIndex = event.getData()[1]
+    if m.menuWaits <> true or listMoving(m.list) then return
+    m.menuWaits = false
+    if m.top.isInFocusChain() then m.top.menuAsked = true
 end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    m.menuWaits = (key = "options" and m.top.cardMenus and listMoving(m.list))
+    return m.menuWaits
+end function
 
 sub onItemSelected(event as object)
     m.top.selectedIndex = event.getData()[1]

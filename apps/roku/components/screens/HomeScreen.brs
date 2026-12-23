@@ -477,6 +477,8 @@ function makeShelf(i as integer) as dynamic
     shelf.cards = cards
     shelf.observeField("focusedIndex", "onCardFocused")
     shelf.observeField("selectedIndex", "onCardSelected")
+    shelf.cardMenus = true
+    shelf.observeField("menuAsked", "onMenuAsked")
     entry.shelf = shelf
     ' Home read again: the row keeps the card it had (the last one, when it has fewer now)
     if m.memory <> invalid and m.memory[row.id] <> invalid
@@ -493,6 +495,7 @@ sub recycleShelf(entry as object)
     if entry.row <> invalid and entry.row.id <> invalid then m.memory[entry.row.id] = entry.shelf.focusedIndex
     entry.shelf.unobserveField("focusedIndex")
     entry.shelf.unobserveField("selectedIndex")
+    entry.shelf.unobserveField("menuAsked")
     entry.shelf.cards = invalid
     m.page.removeChild(entry.shelf)
     entry.shelf = invalid
@@ -693,6 +696,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "up" and m.top.library <> "" and rowFrom(m.focus - 1, -1) < 0 then return false
     return pressKey(key)
 end function
+
+' * pressed while the row was still sliding, now that it has stopped on its card (kit/Shelf).
+sub onMenuAsked()
+    onKeyEvent("options", true)
+end sub
 
 sub openMenu()
     item = focusedItem()
