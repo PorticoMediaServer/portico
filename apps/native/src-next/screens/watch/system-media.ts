@@ -73,15 +73,18 @@ export function nowPlayingLines(subject: PlaybackSubject | undefined, entry: Con
   return {title: identity.title, ...(typeof year === 'number' && Number.isInteger(year) && year > 0 ? {subtitle: String(year)} : {})};
 }
 
-/** The server origin the natives fetch artwork from (no credentials, query or path), and the
- * protected poster path they accept (`/v1/items/{id}/art/(poster|backdrop|thumb)`). */
+/** The server origin the natives fetch artwork from: no credentials, query or path. */
 export function artworkOrigin(baseUrl: string): string | undefined {
   try {const url = new URL(baseUrl); return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password && (url.pathname === '/' || url.pathname === '') ? url.origin : undefined;} catch {return undefined;}
 }
+/** The picture addresses the natives accept: a stored picture (`/v1/images/{hash}`, 16 to 64
+ * lower-case hex digits) or a title's own picture on an older server. Anything else, such as another
+ * origin or a path that climbs, is never asked for, because the request carries the viewer's bearer. */
+const artworkShape = /^\/v1\/(images\/[a-f0-9]{16,64}|items\/[A-Za-z0-9_-]{1,128}\/art\/(poster|backdrop|thumb))$/;
 export function artworkPath(entry: ContentEntry | undefined): string | undefined {
   for (const value of [entry?.stillUrl, entry?.posterUrl]) {
     const path = value?.split('?')[0];
-    if (path && /^\/v1\/items\/[A-Za-z0-9_-]{1,128}\/art\/(poster|backdrop|thumb)$/.test(path)) return path;
+    if (path && artworkShape.test(path)) return path;
   }
 }
 

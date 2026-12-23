@@ -145,10 +145,12 @@ export function createReadingHost({session, channel, preferences, initialProgres
   const capturedContentsTarget = contentsTarget(initialContentsTarget, manifest);
   let capturedCrease: ReadingHostCrease | undefined;
   try {capturedCrease = creaseOf(crease);} catch {capturedCrease = undefined;}
-  let started = false, active = true, last = 0, binaryRequest = false, transfer: {id: number; bytes: Uint8Array; offset: number; timer: ReturnType<typeof setTimeout>} | undefined;
+  let started = false, active = true, last = 0, transfer: {id: number; bytes: Uint8Array; offset: number; timer: ReturnType<typeof setTimeout>} | undefined;
   type Sequential = {id: number; life: AbortController; reader?: Pick<ReadableStreamDefaultReader<Uint8Array>, 'read' | 'cancel' | 'releaseLock'>; total: number; pulling: boolean; timer?: ReturnType<typeof setTimeout>};
   let sequential: Sequential | undefined;
-  let highlightsRequest: AbortController | undefined;
+  /** A request's hold on the one binary transfer. `settled` comes once it and every read before it has let go. */
+  type Binary = {request: AbortController; settled: Promise<void>; release: () => void};
+  let binary: Binary | undefined, highlightsRequest: AbortController | undefined;
   const valid = () => {try {return !life.signal.aborted && !session.signal.aborted && current() && session.manifest === manifest;} catch {return false;}};
   const check = () => {if (!valid()) fail('cancelled');};
   const post = (value: RecordValue) => {if (valid()) send(JSON.stringify({v: 1, channel, ...value}));};
@@ -174,6 +176,34 @@ export function createReadingHost({session, channel, preferences, initialProgres
   };
   session.signal.addEventListener('abort', dispose, {once: true});
   if (session.signal.aborted) dispose();
+  const holds = new Map<AbortController, Binary>();
+  const releaseBinary = (request: AbortController) => {
+    const held = holds.get(request);
+    if (!held) return;
+    holds.delete(request); held.release();
+    // Cancelled while it waited, its place is kept for the read before it, which still has the source.
+    if (!holds.size) binary = undefined;
+  };
+  const takeBinary = (request: AbortController) => {
+    const before = binary?.settled;
+    let release!: () => void;
+    const own = new Promise<void>(resolve => {release = resolve;});
+    binary = {request, release, settled: before ? before.then(() => own) : own}; holds.set(request, binary);
+  };
+  /** A cancelled read keeps the transfer until its source lets go, which the guest cannot see: to it the read ended
+   * when it cancelled. So the read that follows takes the place now and starts once the source is free. Only a read
+   * beside one that is still wanted is refused. */
+  const claimBinary = async (request: AbortController) => {
+    const held = binary;
+    if (transfer || held && !held.request.signal.aborted) fail('bridge_busy');
+    takeBinary(request);
+    if (!held) return;
+    const {signal} = request;
+    let aborted!: () => void;
+    const cancelled = new Promise<void>(resolve => {aborted = resolve; signal.addEventListener('abort', aborted, {once: true});});
+    try {await Promise.race([held.settled, cancelled]);} finally {signal.removeEventListener('abort', aborted);}
+    check(); if (signal.aborted) fail('cancelled');
+  };
   const stage = (id: number, bytes: Uint8Array, metadata: RecordValue = {}) => {
     if (transfer || bytes.byteLength > 32 * 1024 * 1024) fail('bridge_busy');
     transfer = {id, bytes, offset: 0, timer: setTimeout(release, 30000)};
@@ -204,11 +234,10 @@ export function createReadingHost({session, channel, preferences, initialProgres
     last = data.id; const id = data.id, method = data.method, args = record(data.args) ? data.args : {};
     if (requests.size >= 4) {post({kind: 'reply', id, error: {code: 'bridge_busy'}}); return;}
     const request = new AbortController(); requests.set(id, request);
-    let ownsBinary = false;
     const deadline = setTimeout(() => request.abort(), 30000);
     void (async () => {
       check(); let value: unknown;
-      if (method === 'range' || method === 'asset' || method === 'page') {if (binaryRequest || transfer) fail('bridge_busy'); binaryRequest = true; ownsBinary = true;}
+      if (method === 'range' || method === 'asset' || method === 'page') await claimBinary(request);
       if (method === 'highlights-export') {
         if (!active || !saveHighlights || manifest.canAnnotate !== true || !session.annotations || !session.mutateAnnotation || Object.keys(args).some(key => key !== 'revision') || !integer(args.revision, 0, Number.MAX_SAFE_INTEGER)) fail('not_permitted');
         if (highlightsRequest) fail('bridge_busy');
@@ -236,7 +265,7 @@ export function createReadingHost({session, channel, preferences, initialProgres
         value = stage(id, page.bytes, {index: page.index, name: page.name, mime: page.mime});
       } else if (method === 'sequential-open') {
         if (manifest.format !== 'pdf' || manifest.sequential !== true || !session.openSequential) fail('invalid_format');
-        if (sequential || binaryRequest || transfer) fail('sequential_busy');
+        if (sequential || binary || transfer) fail('sequential_busy');
         const stream: Sequential = {id, life: new AbortController(), total: 0, pulling: false}; sequential = stream;
         const aborted = () => stopSequential(stream); request.signal.addEventListener('abort', aborted, {once: true});
         try {
@@ -250,8 +279,8 @@ export function createReadingHost({session, channel, preferences, initialProgres
       } else if (method === 'sequential-read') {
         const stream = sequential;
         if (!stream || args.stream !== stream.id || !stream.reader) fail('cancelled');
-        if (stream.pulling || binaryRequest || transfer) fail('bridge_busy');
-        stream.pulling = true; binaryRequest = true; ownsBinary = true; touchSequential(stream);
+        if (stream.pulling || binary || transfer) fail('bridge_busy');
+        stream.pulling = true; takeBinary(request); touchSequential(stream);
         const aborted = () => stopSequential(stream); request.signal.addEventListener('abort', aborted, {once: true});
         try {
           const next = await stream.reader.read();
@@ -290,10 +319,10 @@ export function createReadingHost({session, channel, preferences, initialProgres
       else if (method === 'hint-seen' && onHintSeen) {onHintSeen(); value = null;}
       else fail();
       check(); if (request.signal.aborted) {if (transfer?.id === id) release(); fail('cancelled');}
-      if (ownsBinary) {binaryRequest = false; ownsBinary = false;}
+      releaseBinary(request);
       post({kind: 'reply', id, value});
     })().catch(error => {if (transfer?.id === id) release(); post({kind: 'reply', id, error: errorInfo(error)});})
-      .finally(() => {if (highlightsRequest === request) highlightsRequest = undefined; clearTimeout(deadline); if (ownsBinary) binaryRequest = false; requests.delete(id);});
+      .finally(() => {if (highlightsRequest === request) highlightsRequest = undefined; clearTimeout(deadline); releaseBinary(request); requests.delete(id);});
   };
   return Object.freeze({receive, dispose, confirm: () => {if (started) post({kind: 'preferences', preferences: preferences()});},
     setActive: (value: boolean) => {active = value; if (!active) highlightsRequest?.abort(); if (started) post({kind: 'active', active});},

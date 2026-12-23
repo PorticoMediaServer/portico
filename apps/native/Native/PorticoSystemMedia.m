@@ -22,8 +22,9 @@
  * turns into its usual intent (so Watch Together rules, revisions and progress reporting stay in
  * one place). It only reads the player's clock to keep the elapsed time honest.
  *
- * Artwork is fetched from the viewer's own server with the viewer's bearer, from the one
- * protected artwork path shape the app uses, without following redirects, and bounded to 4 MB.
+ * Artwork is fetched from the viewer's own server with the viewer's bearer, from the two artwork
+ * addresses the app uses (a stored picture, or a title's own on an older server), without
+ * following redirects, and bounded to 4 MB.
  */
 @interface PorticoSystemMedia : RCTEventEmitter <RCTBridgeModule, NSURLSessionTaskDelegate>
 @end
@@ -239,9 +240,10 @@ RCT_REMAP_METHOD(currentRoute, currentRouteWithResolver:(RCTPromiseResolveBlock)
   NSString *key = [origin stringByAppendingString:path];
   if ([key isEqual:_artworkKey]) return;
   NSURL *base = [NSURL URLWithString:origin];
-  NSRegularExpression *shape = [NSRegularExpression regularExpressionWithPattern:@"^/v1/items/[A-Za-z0-9_-]{1,128}/art/(poster|backdrop|thumb)$" options:0 error:nil];
-  if (!base || !([base.scheme isEqual:@"https"] || [base.scheme isEqual:@"http"]) || base.user || base.password || base.query || base.fragment || (base.path.length && ![base.path isEqual:@"/"]) || ![shape firstMatchInString:path options:0 range:NSMakeRange(0, path.length)]) return;
-  NSURL *url = [NSURL URLWithString:path relativeToURL:base].absoluteURL;
+  NSRegularExpression *shape = [NSRegularExpression regularExpressionWithPattern:@"\\A/v1/items/[A-Za-z0-9_-]{1,128}/art/(poster|backdrop|thumb)\\z" options:0 error:nil];
+  if (!base || !([base.scheme isEqual:@"https"] || [base.scheme isEqual:@"http"]) || base.user || base.password || base.query || base.fragment || (base.path.length && ![base.path isEqual:@"/"]) || (!PorticoStoredPicture(path) && ![shape firstMatchInString:path options:0 range:NSMakeRange(0, path.length)])) return;
+  // A stored picture is as large as it was found; what the system shows needs no more than this.
+  NSURL *url = [NSURL URLWithString:PorticoStoredPicture(path) ? [path stringByAppendingString:@"?w=800"] : path relativeToURL:base].absoluteURL;
   if (!url) return;
   _artworkKey = key; [_artworkTask cancel];
   if (!_session) {

@@ -350,7 +350,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     val origin = video["origin"] as? String ?: return
     val bearer = video["bearer"] as? String ?: return
     val path = video["posterPath"] as? String ?: return
-    if (!POSTER.matches(path) || !(origin.startsWith("https://") || origin.startsWith("http://"))) return
+    if (!artworkPath(path) || !(origin.startsWith("https://") || origin.startsWith("http://"))) return
     val item = video["itemId"]
     val call = try { artworkClient.newCall(Request.Builder().url(origin.trimEnd('/') + path + "?w=800").header("Authorization", "Bearer $bearer").build()) } catch (_: Exception) { return }
     artworkCall = call
@@ -487,7 +487,12 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     /** Seeking, which a live channel does not offer. */
     private val SEEK_COMMANDS = intArrayOf(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
     private const val ARTWORK_LIMIT = 4L * 1024 * 1024
-    private val POSTER = Regex("^/v1/items/[A-Za-z0-9_-]{1,128}/art/(poster|backdrop|thumb)$")
+    private val STORED_PICTURE = Regex("/v1/images/[a-f0-9]{16,64}")
+    private val TITLE_PICTURE = Regex("/v1/items/[A-Za-z0-9_-]{1,128}/art/(poster|backdrop|thumb)")
+    /** The address of a picture the server stores: 16 to 64 lower-case hex digits, so it can name nothing else. */
+    internal fun storedPicture(path: String): Boolean = STORED_PICTURE.matches(path)
+    /** The only addresses the viewer's bearer is sent to for artwork: a stored picture, or a title's own on an older server. */
+    internal fun artworkPath(path: String): Boolean = storedPicture(path) || TITLE_PICTURE.matches(path)
     private val artworkClient: OkHttpClient by lazy {
       OkHttpClient.Builder().porticoTrust().followRedirects(false).followSslRedirects(false).cache(null).callTimeout(15, TimeUnit.SECONDS).build()
     }

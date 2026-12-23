@@ -1469,10 +1469,11 @@ internal class PorticoListeningOwner(
       if (status != 200 || answer == null || answer["id"] != item) return@completion
       val song = answer["song"] as? Map<*, *>
       val book = answer["bookFile"] as? Map<*, *>
+      val images = answer["images"] as? Map<*, *>
       val length = (num(answer["durationMs"]) ?: 0.0) / 1000.0
       if (duration <= 0 && length > 0 && audible == null) duration = length
       metadata(mapOf("playbackId" to playback, "itemId" to item, "title" to (answer["title"] ?: "Audio"), "artist" to (song?.get("artist") ?: ""),
-          "album" to (song?.get("albumTitle") ?: book?.get("bookTitle") ?: ""), "bookId" to (book?.get("bookId") ?: ""), "kind" to (answer["kind"] as? String ?: ""), "posterUrl" to answer["posterUrl"],
+          "album" to (song?.get("albumTitle") ?: book?.get("bookTitle") ?: ""), "bookId" to (book?.get("bookId") ?: ""), "kind" to (answer["kind"] as? String ?: ""), "posterUrl" to (images?.get("poster") ?: images?.get("cover") ?: images?.get("thumb") ?: answer["posterUrl"]),
           "albumId" to ((song?.get("albumId") as? String) ?: ""), "discNumber" to (num(song?.get("discNumber")) ?: 0.0), "trackNumber" to (num(song?.get("trackNumber")) ?: 0.0)), owner)
     }
     exchange.start(origin + "/v1/items/" + Uri.encode(item), token, "GET", null, null)
@@ -1484,7 +1485,8 @@ internal class PorticoListeningOwner(
     if (!routeReady) { clearArtwork(); return }
     val item = heard()["itemId"]
     val path = value as? String
-    if (path == null || path != "/v1/items/$item/art/poster" || path.length > 8192) { clearArtwork(); return }
+    val stored = path != null && PorticoSystemMedia.storedPicture(path)
+    if (path == null || !stored && path != "/v1/items/$item/art/poster" || path.length > 8192) { clearArtwork(); return }
     if (artworkPath == path) return
     clearArtwork()
     artworkPath = path
@@ -1498,7 +1500,8 @@ internal class PorticoListeningOwner(
       artwork = thumbnail(bytes) ?: return@completion
       onSystemChange?.invoke()
     }
-    exchange.start(origin + path, token, "GET", null, null)
+    // A stored picture is as large as it was found; the lock screen needs no more than this.
+    exchange.start(origin + path + if (stored) "?w=800" else "", token, "GET", null, null)
   }
 
   /** The profile's skip amounts for music and audiobooks on the lock screen. */

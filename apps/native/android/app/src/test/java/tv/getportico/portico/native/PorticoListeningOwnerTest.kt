@@ -240,6 +240,30 @@ class PorticoListeningOwnerTest {
     assertEquals(listOf("save1:true", "save2:true", "save3:true", "read:3"), answers)
   }
 
+  private fun askedForAfter(images: Map<String, String>): List<String> {
+    requests.clear()
+    val item = JSONObject(mapOf("id" to "i1", "kind" to "track", "title" to "Song", "images" to images)).toString()
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse {
+        requests.add(request)
+        return if (request.path == "/v1/items/i1") MockResponse().setHeader("Content-Type", "application/json").setBody(item) else MockResponse().setResponseCode(404)
+      }
+    }
+    adopted()
+    until("the title is described") { owner.systemState()?.title == "Song" }
+    return requests.toList().mapNotNull { it.path }
+  }
+
+  @Test fun theLockScreenPictureIsTheOneTheServerNamesForTheTitle() {
+    askedForAfter(mapOf("cover" to "/v1/images/0123456789abcdef"))
+    until("the picture is asked for") { requests.toList().any { it.path == "/v1/images/0123456789abcdef?w=800" } }
+  }
+
+  @Test fun aPictureAddressThatIsNotAStoredPictureIsNeverAskedFor() {
+    val asked = askedForAfter(mapOf("poster" to "/v1/images/../admin/settings")) + run { Thread.sleep(200); idle(); requests.toList().mapNotNull { it.path } }
+    assertFalse(asked.toString(), asked.any { "admin" in it || "images" in it })
+  }
+
   @Test fun aRefusedServiceConnectionIsAskedForAgainAfterAPause() {
     var asked = 0
     PorticoListeningSession.connect = { asked++; Futures.immediateFailedFuture<MediaController>(SecurityException("rejected")) }

@@ -4,7 +4,7 @@ import {decodeGetReadingSessionsSessionIdProgressResponse} from '../../../../pac
 import type {ReadingManifest, ReadingLocation, ReadingProgress, ReadingSavedProgress} from '../../../../packages/client-core/src/reading';
 import {captureReadingAnnotationMutation, type ReadingAnnotation, type ReadingAnnotationMutation} from '../../../../packages/client-core/src/reading-annotations';
 import type {ReadingHostSession} from '../../../../packages/client-core/src/reading-host';
-import {ReadingError, parseReadingManifest, validateReadingLocation} from '../../../../packages/client-core/src/reading';
+import {ReadingError, parseReadingManifest, samePlaces, validateReadingLocation} from '../../../../packages/client-core/src/reading';
 import {nativeRouteCrypto} from './server-connections';
 
 export type PublicationBinding = Readonly<{sourceId: string; revision: string; format: 'epub' | 'pdf' | 'cbz'; documentSha256: string}>;
@@ -38,20 +38,24 @@ export function publicationBinding(raw: unknown): PublicationBinding {
   const format = raw.format; if (format !== 'epub' && format !== 'pdf' && format !== 'cbz') fail();
   return Object.freeze({sourceId: raw.sourceId, revision: raw.revision, documentSha256: raw.documentSha256, format});
 }
+/** A downloaded comic is always a CBZ, whichever archive the server repackaged it from, so a place
+ * made in the original CB7 or CBR is a place in it, and is given in the download's own format. */
 export function validateOfflineLocation(raw: unknown, manifest: ReadingManifest, stale = false): ReadingLocation {
-  if (!object(raw) || raw.format !== manifest.format || typeof raw.progression !== 'number' || !Number.isFinite(raw.progression) || raw.progression < 0 || raw.progression > 1) fail('invalid_location');
+  if (!object(raw) || typeof raw.format !== 'string' || !samePlaces(raw.format, manifest.format) || typeof raw.progression !== 'number' || !Number.isFinite(raw.progression) || raw.progression < 0 || raw.progression > 1) fail('invalid_location');
   if (raw.format === 'epub') {
     keys(raw, ['format', 'cfi', 'progression'], ['section']);
     if (!text(raw.cfi, 4096) || !raw.cfi.startsWith('epubcfi(/') || !raw.cfi.endsWith(')') || /[\p{Cc}<>]/u.test(raw.cfi) || raw.section !== undefined && (!path(raw.section) || !stale && !manifest.spine?.includes(raw.section))) fail('invalid_location');
     return Object.freeze({format: 'epub', cfi: raw.cfi, progression: raw.progression, ...(typeof raw.section === 'string' ? {section: raw.section} : {})});
   }
   keys(raw, ['format', 'pageIndex', 'progression']);
-  if ((raw.format !== 'pdf' && raw.format !== 'cbz') || !integer(raw.pageIndex, 0, 1000000) || raw.format === 'cbz' && !stale && raw.pageIndex >= (manifest.pageNames?.length ?? 0)) fail('invalid_location');
-  return Object.freeze({format: raw.format, pageIndex: raw.pageIndex, progression: raw.progression});
+  const format = manifest.format;
+  if ((format !== 'pdf' && format !== 'cbz') || !integer(raw.pageIndex, 0, 1000000) || format === 'cbz' && !stale && raw.pageIndex >= (manifest.pageNames?.length ?? 0)) fail('invalid_location');
+  return Object.freeze({format, pageIndex: raw.pageIndex, progression: raw.progression});
 }
 function validProgress(raw: unknown, manifest: ReadingManifest): ReadingProgress {
   const value = decodeGetReadingSessionsSessionIdProgressResponse(raw), p = value.progress;
-  if (p !== null) {if (p.sourceId !== manifest.sourceId || !digest(p.sourceRevision) || p.stale !== (p.sourceRevision !== manifest.revision) || !integer(p.revision, 1, Number.MAX_SAFE_INTEGER) || !integer(p.observedAt, 1, Number.MAX_SAFE_INTEGER)) fail(); validateOfflineLocation(p.location, manifest, p.stale);}
+  if (p !== null) {if (p.sourceId !== manifest.sourceId || !digest(p.sourceRevision) || p.stale !== (p.sourceRevision !== manifest.revision) || !integer(p.revision, 1, Number.MAX_SAFE_INTEGER) || !integer(p.observedAt, 1, Number.MAX_SAFE_INTEGER)) fail();
+    return {...value, progress: {...p, location: validateOfflineLocation(p.location, manifest, p.stale)}};}
   return value;
 }
 export async function parseOfflinePublication(raw: string, binding: PublicationBinding, itemId: string, bytes: number, handle: string): Promise<OfflinePublication> {

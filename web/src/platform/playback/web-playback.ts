@@ -671,8 +671,10 @@ export class WebPlayback implements PlaybackAdapter {
         const session = snapshot.session;
         const itemKey = snapshot.itemId ?? session?.id;
         if (this.streamGoneRecovering && itemKey && this.streamGoneRecoveredKey === itemKey) return;
-        if (session && itemKey && !snapshot.channel && this.lease && ['starting', 'ready'].includes(snapshot.phase) && this.streamGoneRecoveredKey !== itemKey) {
-          void this.recoverStreamGone(service, intent, session.id, positionMs, itemKey);
+        if (session && itemKey && !snapshot.channel && ['starting', 'ready'].includes(snapshot.phase)) {
+          // The refusal is often the first sign that the server ended the session, so the reason is
+          // read even when this title may not be restarted again: a takeover has its own message.
+          void this.recoverStreamGone(service, intent, session.id, positionMs, itemKey, !!this.lease && this.streamGoneRecoveredKey !== itemKey);
           return;
         }
         service.fail(intent, failure.streamGone);
@@ -690,8 +692,8 @@ export class WebPlayback implements PlaybackAdapter {
 
   /** Attempt 1× clean session restart at the current position when a stream/grant expires (401/403/404/410),
    * after checking the session on the server so an admin stop, stream-limit eviction, or removed
-   * access is never undone by an automatic restart. */
-  private async recoverStreamGone(service: PlaybackService, intent: number, sessionId: string, positionMs: number, itemKey: string) {
+   * access is never undone by an automatic restart. Without `restart` only the session is checked. */
+  private async recoverStreamGone(service: PlaybackService, intent: number, sessionId: string, positionMs: number, itemKey: string, restart = true) {
     this.streamGoneRecovering = true;
     this.streamGoneRecoveredKey = itemKey;
     service.recovering(intent, true);
@@ -704,7 +706,7 @@ export class WebPlayback implements PlaybackAdapter {
         finalEnd = true;
         return;
       }
-      recovered = await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
+      recovered = restart && await (this.lease?.recoverLease(sessionId, positionMs / 1000).catch(() => false) ?? Promise.resolve(false));
     } finally {
       this.streamGoneRecovering = false;
       const current = service.getSnapshot();

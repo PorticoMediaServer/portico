@@ -81,6 +81,7 @@ async function harness(fixture: Fixture) {
   // Leaf hosts are stable string types: this driver never renders a mocked
   // component, it only traverses the elements ReadNativeHost returns.
   const {ReadingGuestView} = await screenModule(new URL('../src-next/kit/reading/ReadingGuestView.tsx', import.meta.url), {
+    './reader-selection': await import('../src-next/kit/reading/reader-selection.ts'),
     './reader-back': await import('../src-next/kit/reading/reader-back.ts'),
     // These tests call the view as a function, outside a render, so its Back effect does not run here.
     react: {...React, default: React, useRef: (current: unknown) => ({current}), useEffect: () => {}}, 'react-native-webview': {default: 'WebView'},
@@ -306,6 +307,7 @@ test('an old native Back callback cannot borrow the guard from a reopened retain
 
 test('the extracted guest view rejects stale and foreign messages and forwards each native failure', async () => {
   const {ReadingGuestView} = await screenModule(new URL('../src-next/kit/reading/ReadingGuestView.tsx', import.meta.url), {
+    './reader-selection': await import('../src-next/kit/reading/reader-selection.ts'),
     './reader-back': await import('../src-next/kit/reading/reader-back.ts'),
     // These tests call the view as a function, outside a render, so its Back effect does not run here.
     react: {...React, default: React, useRef: (current: unknown) => ({current}), useEffect: () => {}}, 'react-native-webview': {default: 'WebView'},

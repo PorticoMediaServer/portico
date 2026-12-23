@@ -1,4 +1,5 @@
 import {originalQuality} from '../../../../../packages/client-core/src/downloads';
+import {samePlaces} from '../../../../../packages/client-core/src/reading';
 import {episodeLabel} from '../../../../../packages/client-core/src/presentation/kit-model/facts';
 import {fileDisplayResolutionPart} from '../../../../../packages/client-core/src/presentation/kit-model/technical';
 import type {TextEnvironment} from '../../../../../packages/client-core/src/presentation/kit-model';
@@ -84,7 +85,7 @@ export function downloadRowText(entry: OfflineEntry, facts: OfflineEntryFacts | 
       metadata.push(reading.format.toUpperCase());
       if (Number.isFinite(entry.bytes) && entry.bytes > 0) metadata.push(defaultI18n.bytes(entry.bytes));
       const location = reading.location;
-      if (location && location.format === reading.format) {
+      if (location && samePlaces(location.format, reading.format)) {
         if (location.format === 'epub') metadata.push(defaultI18n.t('downloads.percent', {percent: Math.round(location.progression * 100)}));
         else {
           const pageIndex = location.pageIndex;

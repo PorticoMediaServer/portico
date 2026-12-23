@@ -1049,16 +1049,18 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  PorticoListeningRequest *request=[PorticoListeningRequest new];_metadataRequest=request;
  __weak PorticoListeningSessionOwner *weakSelf=self;request.completion=^(NSInteger status,id value,double started){PorticoListeningSessionOwner *self=weakSelf;if(!self||![self->_owner isEqual:owner]||![[self heard][@"id"] isEqual:playback]||self->_metadataRequest!=request||self->_terminal)return;self->_metadataRequest=nil;
   if(status!=200||![value isKindOfClass:NSDictionary.class]||![value[@"id"] isEqual:item])return;
-  NSDictionary *song=[value[@"song"] isKindOfClass:NSDictionary.class]?value[@"song"]:@{},*book=[value[@"bookFile"] isKindOfClass:NSDictionary.class]?value[@"bookFile"]:@{};
+  NSDictionary *song=[value[@"song"] isKindOfClass:NSDictionary.class]?value[@"song"]:@{},*book=[value[@"bookFile"] isKindOfClass:NSDictionary.class]?value[@"bookFile"]:@{},*images=[value[@"images"] isKindOfClass:NSDictionary.class]?value[@"images"]:@{};
   double duration=[value[@"durationMs"] doubleValue]/1000.0;if(self->_duration<=0&&isfinite(duration)&&duration>0&&!self->_audible)self->_duration=duration;
-  [self metadata:@{@"playbackId":playback,@"itemId":item,@"title":value[@"title"]?:@"",@"artist":song[@"artist"]?:@"",@"album":song[@"albumTitle"]?:book[@"bookTitle"]?:@"",@"bookId":book[@"bookId"]?:@"",@"kind":[value[@"kind"] isKindOfClass:NSString.class]?value[@"kind"]:@"",@"posterUrl":value[@"posterUrl"]?:NSNull.null,@"albumId":Text(song[@"albumId"])?song[@"albumId"]:@"",@"discNumber":[song[@"discNumber"] isKindOfClass:NSNumber.class]?song[@"discNumber"]:@0,@"trackNumber":[song[@"trackNumber"] isKindOfClass:NSNumber.class]?song[@"trackNumber"]:@0} owner:owner];
+  [self metadata:@{@"playbackId":playback,@"itemId":item,@"title":value[@"title"]?:@"",@"artist":song[@"artist"]?:@"",@"album":song[@"albumTitle"]?:book[@"bookTitle"]?:@"",@"bookId":book[@"bookId"]?:@"",@"kind":[value[@"kind"] isKindOfClass:NSString.class]?value[@"kind"]:@"",@"posterUrl":images[@"poster"]?:images[@"cover"]?:images[@"thumb"]?:value[@"posterUrl"]?:NSNull.null,@"albumId":Text(song[@"albumId"])?song[@"albumId"]:@"",@"discNumber":[song[@"discNumber"] isKindOfClass:NSNumber.class]?song[@"discNumber"]:@0,@"trackNumber":[song[@"trackNumber"] isKindOfClass:NSNumber.class]?song[@"trackNumber"]:@0} owner:owner];
  };[request start:[NSURL URLWithString:[_origin stringByAppendingFormat:@"/v1/items/%@",item]] token:_token body:nil];
 }
 - (void)clearArtwork {[_artworkRequest cancel];_artworkRequest=nil;_artworkPath=nil;_artwork=nil;}
 - (void)loadArtwork:(id)value {
  if(!_routeReady){[self clearArtwork];return;}
  NSString *item=[self heard][@"itemId"];
- if(!Text(value)||![value isEqual:[NSString stringWithFormat:@"/v1/items/%@/art/poster",item]]||[value length]>8192){[self clearArtwork];return;}
+ // A stored picture is as large as it was found, so it is asked for at a width the lock screen can use.
+ BOOL stored=PorticoStoredPicture(value);
+ if(!Text(value)||(!stored&&![value isEqual:[NSString stringWithFormat:@"/v1/items/%@/art/poster",item]])||[value length]>8192){[self clearArtwork];return;}
  if([_artworkPath isEqual:value])return;[self clearArtwork];_artworkPath=[value copy];
  NSString *owner=_owner,*path=_artworkPath;
  PorticoListeningRequest *request=[PorticoListeningRequest new];request.binary=YES;request.byteLimit=4*1024*1024;_artworkRequest=request;
@@ -1072,7 +1074,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
   MPMediaItemArtwork *artwork=[[MPMediaItemArtwork alloc] initWithBoundsSize:thumbnail.size requestHandler:^UIImage *(CGSize size){return thumbnail;}];
   dispatch_async(dispatch_get_main_queue(),^{PorticoListeningSessionOwner *self=weakSelf;if(!self||self->_terminal||![self->_owner isEqual:owner]||![self->_artworkPath isEqual:path])return;self->_artwork=artwork;[self updateNowPlaying];});
   });
- };[request start:[NSURL URLWithString:[_origin stringByAppendingString:path]] token:_token body:nil];
+ };[request start:[NSURL URLWithString:[NSString stringWithFormat:@"%@%@%@",_origin,path,stored?@"?w=800":@""]] token:_token body:nil];
 }
 - (void)addRemote:(MPRemoteCommand *)command handler:(MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event))handler {
  [PorticoAudioSurfaceCoordinator.shared addCommand:command surface:PorticoAudioSurfaceMusic handler:handler];

@@ -163,6 +163,13 @@ test('Remove from this phone asks first with the shared confirm, and removes onl
   } finally {await screen.host.unmount();}
 });
 
+test('a downloaded comic shows its page whichever archive format the place was made in', () => {
+  const comic = entry({kind: 'comic'} as Partial<OfflineEntry>), page = defaultI18n.t('next.reader.pageOf', {page: 5, count: 20});
+  const shown = (format: 'cbz' | 'cbr' | 'cb7' | 'pdf') => downloadRowText(comic, undefined, null, copy, text, {format: 'cbz', pageCount: 20, location: {format, pageIndex: 4, progression: .2}}).metadata;
+  for (const format of ['cbz', 'cbr', 'cb7'] as const) assert.deepEqual(shown(format), ['CBZ', defaultI18n.bytes(1024 ** 3), page], format);
+  assert.deepEqual(shown('pdf'), ['CBZ', defaultI18n.bytes(1024 ** 3)], 'a place in another kind of document is not one in this comic');
+});
+
 test('Downloads rows use the shared hold/menu boundary with their actual native anchor and current playability', async () => {
   const theme = createTheme({width: 320, isTV: false});
   const current = entry({kind: 'comic'}), calls: unknown[] = [];
