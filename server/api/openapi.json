@@ -17497,7 +17497,7 @@
             "type": "string"
           },
           "porticoOrigin": {
-            "description": "PorticoOrigin is the published public HTTPS origin while remote access is on and the server can serve its Portico certificate. It contains no path.",
+            "description": "PorticoOrigin is the published HTTPS origin while remote access is on and the server can serve its Portico certificate: on its home address for a caller at home, and its public address for anyone else. It contains no path.",
             "type": "string"
           },
           "setupRequired": {
