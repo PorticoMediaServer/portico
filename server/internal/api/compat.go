@@ -453,6 +453,13 @@ func (s *Server) compatLibraries(r *http.Request, op string) (any, error) {
 // compatMaxRows bounds one answer: tools page with StartIndex and Limit.
 const compatMaxRows = 5000
 
+// A list is read this many titles at a time: fewer when each brings its versions and their
+// streams, so that one read of the database stays short.
+const (
+	compatPageRows   = 200
+	compatSourceRows = 100
+)
+
 // compatItems lists titles: by ids, under a library or a title, of some types, newest first
 // for the "latest" operations. StartIndex and Limit page over the ordinary list's pages.
 func (s *Server) compatItems(r *http.Request, q url.Values, latest bool, parent string) (any, error) {
@@ -466,23 +473,30 @@ func (s *Server) compatItems(r *http.Request, q url.Values, latest bool, parent 
 	}
 	start = max(start, 0)
 	if ids := q.Get("ids"); ids != "" {
-		out := []map[string]any{}
+		var found []Item
 		for i, id := range strings.Split(ids, ",") {
 			if i >= 100 {
 				break
 			}
-			item, err := s.compatItem(r, q, id, false)
+			it, err := s.compatDetail(r, id)
 			if e, ok := asError(err); ok && e.Status == http.StatusNotFound {
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, item)
+			found = append(found, it)
+		}
+		out, err := s.compatShapes(r, q, found)
+		if err != nil {
+			return nil, err
 		}
 		return map[string]any{"Items": out, "TotalRecordCount": len(out), "StartIndex": 0}, nil
 	}
-	native := url.Values{"limit": {"200"}}
+	native := url.Values{"limit": {strconv.Itoa(compatPageRows)}}
+	if compatWantsSources(q) {
+		native.Set("limit", strconv.Itoa(compatSourceRows))
+	}
 	if p := q.Get("parentid"); p != "" {
 		parent = p
 	}
@@ -539,11 +553,11 @@ func (s *Server) compatItems(r *http.Request, q url.Values, latest bool, parent 
 				total += *page.Total
 				skip = max(skip-*page.Total, 0)
 			}
-			for _, it := range page.Items {
-				if len(out) < limit {
-					out = append(out, s.compatShape(r, q, it))
-				}
+			shaped, err := s.compatShapes(r, q, page.Items[:min(len(page.Items), limit-len(out))])
+			if err != nil {
+				return nil, err
 			}
+			out = append(out, shaped...)
 			if page.NextCursor == "" || len(out) >= limit || r.Context().Err() != nil {
 				break
 			}
@@ -602,22 +616,63 @@ func intOf(v any) int {
 
 // compatItem is one title in detail.
 func (s *Server) compatItem(r *http.Request, q url.Values, id string, sources bool) (map[string]any, error) {
-	native := compat.PorticoID(id)
-	if !strings.HasPrefix(native, "itm_") {
-		return nil, ErrNotFound()
-	}
-	var it Item
-	if err := s.callAs(r, CallerFrom(r.Context()), "GET", "/v1/items/"+native, nil, &it); err != nil {
+	it, err := s.compatDetail(r, id)
+	if err != nil {
 		return nil, err
 	}
 	if sources {
 		q = url.Values{"fields": {q.Get("fields") + ",mediasources"}}
 	}
-	return s.compatShape(r, q, it), nil
+	out, err := s.compatShapes(r, q, []Item{it})
+	if err != nil {
+		return nil, err
+	}
+	return out[0], nil
 }
 
-// compatShape is a title as these tools read it.
-func (s *Server) compatShape(r *http.Request, q url.Values, it Item) map[string]any {
+// compatDetail reads one title by the id a tool knows it by.
+func (s *Server) compatDetail(r *http.Request, id string) (Item, error) {
+	var it Item
+	native := compat.PorticoID(id)
+	if !strings.HasPrefix(native, "itm_") {
+		return it, ErrNotFound()
+	}
+	err := s.callAs(r, CallerFrom(r.Context()), "GET", "/v1/items/"+native, nil, &it)
+	return it, err
+}
+
+// compatWantsSources says whether a tool asked for the titles' versions or file paths.
+func compatWantsSources(q url.Values) bool {
+	fields := strings.ToLower(q.Get("fields"))
+	return strings.Contains(fields, "mediasources") || strings.Contains(fields, "path")
+}
+
+// compatShapes is titles as these tools read them. The versions of all of them, when asked
+// for, are read together: a tool may ask for thousands of titles in one request.
+func (s *Server) compatShapes(r *http.Request, q url.Values, items []Item) ([]map[string]any, error) {
+	out := make([]map[string]any, len(items))
+	var ids []string
+	for n, it := range items {
+		out[n] = s.compatShape(it)
+		if it.Versions != nil || it.Kind == "movie" || it.Kind == "episode" || it.Kind == "track" {
+			ids = append(ids, it.ID)
+		}
+	}
+	if !compatWantsSources(q) {
+		return out, nil
+	}
+	versions, err := s.db.VersionsOf(r.Context(), viewer(r), ids, compatSeesEveryone(CallerFrom(r.Context())))
+	if err != nil {
+		return nil, err
+	}
+	for n, it := range items {
+		compatSources(versions[it.ID], out[n])
+	}
+	return out, nil
+}
+
+// compatShape is a title as these tools read it, without its versions.
+func (s *Server) compatShape(it Item) map[string]any {
 	out := map[string]any{"Id": compat.ID(it.ID), "Name": it.Title, "Type": compat.Kind(it.Kind), "ServerId": compat.ServerID(s.id),
 		"IsFolder":     it.Kind == "show" || it.Kind == "season" || it.Kind == "artist" || it.Kind == "album" || it.Kind == "collection",
 		"LocationType": "FileSystem", "ProviderIds": map[string]string{}, "ImageTags": map[string]string{}, "BackdropImageTags": []string{},
@@ -691,10 +746,6 @@ func (s *Server) compatShape(r *http.Request, q url.Values, it Item) map[string]
 			out["ImageTags"].(map[string]string)[strings.ToUpper(role[:1])+role[1:]] = tag
 		}
 	}
-	fields := strings.ToLower(q.Get("fields"))
-	if strings.Contains(fields, "mediasources") || strings.Contains(fields, "path") {
-		s.compatSources(r, it, out)
-	}
 	return out
 }
 
@@ -704,29 +755,11 @@ func imageTag(address string) string {
 }
 
 // compatSources adds a title's versions as media facts, never as something to play, and its
-// file paths when the caller may read them (owner and administrators).
-func (s *Server) compatSources(r *http.Request, it Item, out map[string]any) {
-	versions := it.Versions
-	if versions == nil && (it.Kind == "movie" || it.Kind == "episode" || it.Kind == "track") {
-		var detail Item
-		if s.callAs(r, CallerFrom(r.Context()), "GET", "/v1/items/"+it.ID, nil, &detail) == nil {
-			versions = detail.Versions
-		}
-	}
-	paths := map[string]string{}
-	var files ItemFiles
-	if s.callAs(r, CallerFrom(r.Context()), "GET", "/v1/items/"+it.ID+"/files", nil, &files) == nil {
-		for _, v := range files.Versions {
-			if len(v.Files) > 0 {
-				paths[v.ID] = v.Files[0].Path
-			}
-		}
-	}
+// file paths when they were read (for the owner and administrators only).
+func compatSources(versions []db.PlacedVersion, out map[string]any) {
 	sources := []map[string]any{}
-	for _, v := range versions {
-		if !v.Available {
-			continue
-		}
+	for _, placed := range versions {
+		v := mediaShape(placed.Version)
 		streams := []map[string]any{}
 		for _, part := range v.Parts {
 			for _, st := range part.Streams {
@@ -744,7 +777,7 @@ func (s *Server) compatSources(r *http.Request, it Item, out map[string]any) {
 		src := map[string]any{"Id": compat.ID(v.ID), "Name": v.Name, "Container": v.Container, "Size": v.Size, "Bitrate": v.Bitrate,
 			"RunTimeTicks": compat.Ticks(v.DurationMs), "MediaStreams": streams, "Protocol": "File",
 			"SupportsDirectPlay": false, "SupportsDirectStream": false, "SupportsTranscoding": false}
-		if p := paths[v.ID]; p != "" {
+		if p := placed.Path; p != "" {
 			src["Path"] = p
 			if _, ok := out["Path"]; !ok {
 				out["Path"] = p

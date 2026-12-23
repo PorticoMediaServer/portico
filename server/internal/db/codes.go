@@ -98,12 +98,13 @@ const (
 	ProblemSTRMRange       FileProblem = 9
 	ProblemSTRMRedirects   FileProblem = 10
 	ProblemSTRMPointer     FileProblem = 11
+	ProblemUnreadable      FileProblem = 12 // it is there and could not be read; the next scan reads it again
 )
 
 var fileProblemNames = map[FileProblem]string{
 	ProblemDamaged: "damaged", ProblemUnsupported: "not_supported", ProblemNotMedia: "not_media", ProblemUnreadableName: "unreadable_name",
 	ProblemSTRMRefused: "strm_refused", ProblemSTRMUnavailable: "strm_unavailable", ProblemSTRMRange: "strm_not_seekable", ProblemSTRMRedirects: "strm_redirects", ProblemSTRMPointer: "strm_invalid",
-	ProblemEncryptedDisc: "encrypted_disc", ProblemNoDiscReader: "no_disc_reader",
+	ProblemEncryptedDisc: "encrypted_disc", ProblemNoDiscReader: "no_disc_reader", ProblemUnreadable: "unreadable",
 }
 
 func (p FileProblem) String() string { return fileProblemNames[p] }

@@ -66,12 +66,9 @@ func TestPlaybackRevocationParity(t *testing.T) {
 	})
 
 	t.Run("inflight_direct_play_aborts_on_policy_and_clock_events", func(t *testing.T) {
-		origBytes := mediaRevocationCheckBytes
 		origInterval := mediaRevocationCheckInterval
-		mediaRevocationCheckBytes = 1024
 		mediaRevocationCheckInterval = time.Second
 		t.Cleanup(func() {
-			mediaRevocationCheckBytes = origBytes
 			mediaRevocationCheckInterval = origInterval
 		})
 

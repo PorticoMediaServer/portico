@@ -226,7 +226,7 @@ func readSmall(ctx context.Context, src Source, rel string, limit int64) ([]byte
 	}
 	defer f.Close()
 	if f.Size() < 0 || f.Size() > limit {
-		return nil, errors.New("file is larger than a sidecar may be")
+		return nil, errTooLarge
 	}
 	raw := make([]byte, f.Size())
 	n, err := f.ReadAt(raw, 0)
@@ -284,7 +284,7 @@ func (r Remote) Exists(ctx context.Context, rel string) (bool, error) {
 // Open is a scan read: a list-only preset leaves tags, sidecars and file facts unread.
 func (r Remote) Open(ctx context.Context, rel string) (File, error) {
 	if !r.readsFiles() {
-		return nil, fs.ErrPermission
+		return nil, errListOnly
 	}
 	return r.Storage.Open(ctx, r.at(rel))
 }

@@ -47,6 +47,11 @@ type Scanner struct {
 	// a book's package, a comic's ComicInfo, its sidecar files), where neither a match nor a
 	// person's edit has taken those details over.
 	AllFiles bool
+	// Heard are the folders a change was heard in since the last scan, by their path on this
+	// machine: such a folder is listed even when its own time has not moved, which writing to
+	// a file already in it does not do. "" stands for a change heard without its folder, and
+	// has every folder listed.
+	Heard map[string]bool
 	// OnlyPathID, when nonzero, limits the walk and probing to that membership of the library.
 	OnlyPathID int64
 	// Pictures takes a copy of each picture found beside the media. With none, those
@@ -200,8 +205,10 @@ type run struct {
 	// bookPictures are audiobook folders above disc folders whose pictures changed this scan.
 	bookPictures   map[string]bool
 	albumSidecars  map[string]bool // music album folders above disc folders whose album.nfo or cover changed
-	hadUnavailable bool            // true when any path or subfolder errored or appeared emptied during this scan
-	startedEmpty   bool            // the library had no media file stored when this scan began
+	unreadMu       sync.Mutex
+	unread         []db.FileRef // files of this library folder that could not be read, until the next write
+	hadUnavailable bool         // true when any path or subfolder errored or appeared emptied during this scan
+	startedEmpty   bool         // the library had no media file stored when this scan began
 	// peeked are the stored folders read to decide whether to list a folder at all, kept
 	// for the folder's own walk. flushes counts this scan's writes, which can change them.
 	peeked  map[string]peekedFolder
@@ -366,10 +373,14 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 	if rel != "" {
 		defer r.evictSubtree(rel)
 	}
-	pushed := 0
+	pushed, unsettled := 0, false
 	for _, e := range entries {
 		if !e.Dir && (e.Name == ".ignore" || e.Name == ".plexignore") && e.Size <= naming.MaxIgnoreBytes {
-			if raw, err := readSmall(r.ctx, r.src, path.Join(rel, e.Name), naming.MaxIgnoreBytes); err == nil {
+			raw, err := readSmall(r.ctx, r.src, path.Join(rel, e.Name), naming.MaxIgnoreBytes)
+			if err != nil {
+				// What it asks to have passed over is not known: the folder is listed again.
+				unsettled = true
+			} else {
 				scope := rel
 				if scope == "" {
 					scope = "."
@@ -389,6 +400,7 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 	f := &folder{rel: rel, modNS: modNS, differs: !stored.Known, fresh: !stored.Known}
 	var folders []childDir
 	inDisc := discFolder(path.Base(rel))
+	settledBefore := time.Now().Add(-unsettledFor).UnixNano()
 	listed := map[string]bool{}
 	for _, e := range entries {
 		child := path.Join(rel, e.Name)
@@ -449,7 +461,8 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 		switch {
 		case !known:
 			file.state = added
-		case was.Size != file.entry.Size || was.ModifiedNS != file.entry.ModifiedNS || was.Problem != file.problem && file.problem != db.ProblemNone:
+		case was.Size != file.entry.Size || was.ModifiedNS != file.entry.ModifiedNS || was.Problem != file.problem && file.problem != db.ProblemNone ||
+			was.Problem == db.ProblemUnreadable && !was.Missing:
 			file.state = changed
 		case was.Missing:
 			file.state = back
@@ -457,6 +470,7 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 			file.state = changed
 		}
 		f.differs = f.differs || file.state != same
+		unsettled = unsettled || file.entry.ModifiedNS > settledBefore
 		f.files = append(f.files, file)
 		if file.role == db.FileMedia {
 			f.media = append(f.media, file)
@@ -482,10 +496,18 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 			gone = append(gone, db.FileRef{Dir: rel, Name: name})
 		}
 	}
+	if unsettled {
+		// Stored without its time, the folder is listed again by the next scan.
+		f.modNS = 0
+	}
 	if f.differs || len(gone) > 0 {
 		sort.Slice(f.files, func(a, b int) bool { return f.files[a].entry.Name < f.files[b].entry.Name })
 		sort.Slice(f.media, func(a, b int) bool { return f.media[a].entry.Name < f.media[b].entry.Name })
 		if err := r.store(f, gone); err != nil {
+			return err
+		}
+	} else if len(folders) == 0 && stored.ModifiedNS != f.modNS {
+		if err := r.storeFolderTime(f); err != nil {
 			return err
 		}
 	}
@@ -518,8 +540,9 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 			child := path.Join(rel, cd.name)
 			results[i] = listedDir{child: child, modNS: cd.modNS}
 			// On scheduled rescans, skip listing leaf folders whose mtime matches the stored
-			// directory mtime and that have no missing, zero-byte, or damaged files or parent sidecar changes.
-			if r.s.Scheduled && !r.s.AllFiles && cd.modNS != 0 && len(r.rules) == 0 && !r.bookPictures[rel] && !r.albumSidecars[rel] {
+			// directory mtime and that have no missing, zero-byte, or damaged files or parent sidecar changes,
+			// unless a change was heard in the folder.
+			if r.s.Scheduled && !r.s.AllFiles && !r.heardIn(child) && cd.modNS != 0 && len(r.rules) == 0 && !r.bookPictures[rel] && !r.albumSidecars[rel] {
 				cs, err := r.s.DB.Folder(r.ctx, r.path.ID, child)
 				if err == nil && cs.Known && cs.ModifiedNS == cd.modNS && len(cs.Folders) == 0 && !storedNeedsRescan(cs) {
 					results[i].skipped = true
@@ -630,6 +653,30 @@ func storedLooksLikeMountpoint(stored db.StoredFolder) bool {
 		}
 	}
 	return false
+}
+
+// unsettledFor is how recently a file may have been written for its folder to count as still
+// being filled. A copy that a scan catches midway is stored with the size it had then, and the
+// rest of it changes the file but not its folder's time, so such a folder is stored without
+// one and looked at again until its files have been left alone this long.
+const unsettledFor = 10 * time.Minute
+
+// heardIn reports whether a change was heard in a folder since the last scan.
+func (r *run) heardIn(rel string) bool {
+	return len(r.s.Heard) > 0 && (r.s.Heard[""] || r.s.Heard[r.src.LocalPath(rel)])
+}
+
+// storeFolderTime stores the time of a folder in which nothing else changed, so that the next
+// scan by schedule can pass it over.
+func (r *run) storeFolderTime(f *folder) error {
+	if r.pending.PathID != r.path.ID {
+		r.pending = db.ImportBatch{LibraryID: r.lib.ID, PathID: r.path.ID, Scan: r.scan}
+	}
+	r.pending.Dirs = append(r.pending.Dirs, db.ImportDir{RelPath: f.rel, ModifiedNS: f.modNS})
+	if len(r.pending.Dirs) >= 1000 {
+		return r.flush()
+	}
+	return nil
 }
 
 // storedNeedsRescan reports whether a folder contains missing, zero-byte, or damaged files
@@ -765,8 +812,14 @@ func (r *run) store(f *folder, gone []db.FileRef) error {
 func (r *run) flush() error {
 	batch := r.pending
 	r.pending = db.ImportBatch{LibraryID: batch.LibraryID, PathID: batch.PathID, Scan: batch.Scan}
-	if len(batch.Dirs) == 0 {
+	r.unreadMu.Lock()
+	batch.Unreadable, r.unread = r.unread, nil
+	r.unreadMu.Unlock()
+	if len(batch.Dirs) == 0 && len(batch.Unreadable) == 0 {
 		return nil
+	}
+	if len(batch.Dirs) == 0 {
+		batch.LibraryID, batch.PathID, batch.Scan = r.lib.ID, r.path.ID, r.scan
 	}
 	r.flushes++
 	stats, err := r.s.DB.Import(r.ctx, batch)

@@ -12,7 +12,7 @@ import (
 )
 
 // watcher hears of changes in folders through the kernel (inotify), which costs nothing
-// while nothing changes. It says which library changed, not what: the scan finds that out.
+// while nothing changes. It says which folder changed, not what: the scan finds that out.
 type watcher struct {
 	fdMu   sync.RWMutex
 	fd     int
@@ -20,8 +20,8 @@ type watcher struct {
 	wakeW  int
 	closed bool
 
-	mu        sync.Mutex
-	libraries map[int32]string // by watch
+	mu      sync.Mutex
+	folders map[int32]watchedFolder // by watch
 }
 
 // What counts as a change: a file or folder made, removed, moved in or out, or written and
@@ -40,7 +40,7 @@ func newWatcher() *watcher {
 		unix.Close(fd)
 		return nil
 	}
-	return &watcher{fd: fd, wakeR: wake[0], wakeW: wake[1], libraries: map[int32]string{}}
+	return &watcher{fd: fd, wakeR: wake[0], wakeW: wake[1], folders: map[int32]watchedFolder{}}
 }
 
 func (w *watcher) wake() {
@@ -83,10 +83,10 @@ func (w *watcher) remove(library string) {
 	}
 	w.mu.Lock()
 	var wds []int32
-	for wd, lib := range w.libraries {
-		if lib == library {
+	for wd, f := range w.folders {
+		if f.library == library {
 			wds = append(wds, wd)
-			delete(w.libraries, wd)
+			delete(w.folders, wd)
 		}
 	}
 	w.mu.Unlock()
@@ -109,15 +109,15 @@ func (w *watcher) add(library, folder string) (ok, fresh bool) {
 		return errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR), false
 	}
 	w.mu.Lock()
-	_, had := w.libraries[int32(wd)]
-	w.libraries[int32(wd)] = library
+	_, had := w.folders[int32(wd)]
+	w.folders[int32(wd)] = watchedFolder{library, folder}
 	w.mu.Unlock()
 	return true, !had
 }
 
-// run calls changed with the library of every change until ctx ends. When the kernel says it
-// lost changes, every watched library is reported.
-func (w *watcher) run(ctx context.Context, changed func(library string)) {
+// run calls changed with the folder of every change until ctx ends. When the kernel says it
+// lost changes, every watched library is reported, with no folder.
+func (w *watcher) run(ctx context.Context, changed func(watchedFolder)) {
 	stopWake := context.AfterFunc(ctx, w.wake)
 	defer stopWake()
 	w.fdMu.RLock()
@@ -155,31 +155,31 @@ func (w *watcher) run(ctx context.Context, changed func(library string)) {
 			}
 			return
 		}
-		told := map[string]bool{}
+		told := map[watchedFolder]bool{}
 		for at := 0; at+unix.SizeofInotifyEvent <= n; {
 			wd := int32(binary.NativeEndian.Uint32(buf[at:]))
 			mask := binary.NativeEndian.Uint32(buf[at+4:])
 			at += unix.SizeofInotifyEvent + int(binary.NativeEndian.Uint32(buf[at+12:]))
 			w.mu.Lock()
-			library, known := w.libraries[wd]
+			folder, known := w.folders[wd]
 			if mask&unix.IN_IGNORED != 0 {
-				delete(w.libraries, wd) // the folder is gone, and its watch with it
+				delete(w.folders, wd) // the folder is gone, and its watch with it
 			}
 			if mask&unix.IN_Q_OVERFLOW != 0 {
-				for _, each := range w.libraries {
-					told[each] = true
+				for _, each := range w.folders {
+					told[watchedFolder{library: each.library}] = true
 				}
 			}
 			w.mu.Unlock()
 			if known && mask&unix.IN_IGNORED == 0 {
-				told[library] = true
+				told[folder] = true
 			}
 		}
-		for library := range told {
+		for folder := range told {
 			if ctx.Err() != nil {
 				return
 			}
-			changed(library)
+			changed(folder)
 		}
 	}
 }

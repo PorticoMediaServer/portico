@@ -342,6 +342,13 @@ func (in *Input) Leave(use *Use) {
 	in.mu.Unlock()
 }
 
+// OnlyFor says whether nothing but use holds the input, so letting go of it frees the tuner.
+func (in *Input) OnlyFor(use *Use) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return len(in.uses) == 1 && in.uses[use]
+}
+
 // Stopped says why the source stopped sending, or nil while it sends.
 func (in *Input) Stopped() error {
 	in.mu.Lock()
@@ -609,7 +616,11 @@ func (in *Input) getRange(ctx context.Context, address, byteRange string) (*http
 		// HDHomeRun returns 503 with X-HDHomeRun-Error: 805 All Tuners In Use (or body mentioning tuners).
 		text := strings.ToLower(hdhrErr + " " + string(snippet))
 		allBusy := strings.Contains(text, "805") || strings.Contains(text, "all tuners") || strings.Contains(text, "no tuner")
-		return nil, &streamStatusError{code: resp.StatusCode, retryAfter: retry, permanent: allBusy, err: ErrNoTuner}
+		status := &streamStatusError{code: resp.StatusCode, retryAfter: retry, permanent: allBusy}
+		if allBusy {
+			status.err = ErrNoTuner
+		}
+		return nil, status
 	default:
 		return nil, &streamStatusError{code: resp.StatusCode, retryAfter: retry}
 	}

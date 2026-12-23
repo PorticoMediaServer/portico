@@ -21,8 +21,9 @@ import (
 // Nothing that reaches the server over the network alone resets the owner: a request can make
 // the server write the file, and that is all it can do. Using the code takes reading a file
 // only the server's own account can read, in the data folder on the machine. The code is 20
-// characters from auth.CodeAlphabet (31 symbols, about 99 bits), works once, for 15 minutes, and five wrong tries cancel it;
-// wrong tries also slow their network down as wrong passwords do. Writing the file and using
+// characters from auth.CodeAlphabet (31 symbols, about 99 bits), works once, for 15 minutes. Wrong
+// tries slow their network down as wrong passwords do and never cancel the code, or anyone who
+// reaches the page could keep the owner out. Writing the file and using
 // it are both in the server's log and in the owner's activity record.
 
 const (

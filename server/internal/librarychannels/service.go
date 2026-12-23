@@ -65,6 +65,11 @@ func (s *Service) Run(ctx context.Context) {
 // Wake asks the job to look for work now: a channel was saved, turned on or regenerated.
 func (s *Service) Wake() {
 	s.failed.Clear()
+	s.look()
+}
+
+// look has the job look for work now. A channel whose last build failed still waits its hour.
+func (s *Service) look() {
 	select {
 	case s.wake <- struct{}{}:
 	default:

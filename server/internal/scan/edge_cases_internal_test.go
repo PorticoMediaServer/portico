@@ -152,8 +152,8 @@ func TestAudiobookUnitSelectsNaturallyFirstLeadFile(t *testing.T) {
 		{rel: "Book/10.mp3", entry: Entry{Name: "10.mp3"}, reading: &r10},
 		{rel: "Book/2.mp3", entry: Entry{Name: "2.mp3"}, reading: &r2},
 	}
-	u := r.audiobookUnit(f, "", here, nil)
+	u := r.audiobook(f, "", here, nil)[0]
 	if len(u.items) == 0 || u.items[0].Title != "Real Book Title" {
-		t.Fatalf("audiobookUnit items = %+v, want Real Book Title (from natural-first 2.mp3)", u.items)
+		t.Fatalf("audiobook items = %+v, want Real Book Title (from natural-first 2.mp3)", u.items)
 	}
 }

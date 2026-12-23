@@ -103,8 +103,9 @@ func TestClassicCBZCacheConvertsOnceAndEvictsLRU(t *testing.T) {
 	}
 	dummy := []byte("classic-archive-bytes")
 	openOne := func(key string) {
-		f := &bookFile{at: bytes.NewReader(dummy), size: int64(len(dummy))}
-		a, err := cache.open(context.Background(), copiesDir, key, f, FormatCBZ)
+		a, err := cache.open(context.Background(), copiesDir, key, func(context.Context) (*bookFile, error) {
+			return &bookFile{at: bytes.NewReader(dummy), size: int64(len(dummy)), close: func() {}}, nil
+		}, FormatCBZ)
 		if err != nil {
 			t.Fatalf("open %s: %v", key, err)
 		}

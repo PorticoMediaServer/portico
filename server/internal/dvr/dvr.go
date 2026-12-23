@@ -104,12 +104,16 @@ type Service struct {
 	// busy holds the bookings this run of the server tried and found every tuner taken: one
 	// whose time passed without being tried was missed because the server was off.
 	busy map[int64]bool
+	// again holds the recordings whose source failed before their time was over.
+	again map[int64]retry
 }
 
 type running struct {
 	folder        string
 	sourceID      int64
 	channelID     int64
+	input         *live.Input
+	use           *live.Use
 	endsAt        time.Time
 	stop          context.CancelFunc
 	cancelPost    context.CancelFunc
@@ -130,7 +134,7 @@ func New(d *db.DB, tuners *live.Tuners, sources *live.Service, viewers Viewers, 
 	stopCtx, stopCancel := context.WithCancel(context.Background())
 	return &Service{db: d, tuners: tuners, sources: sources, viewers: viewers, log: log, now: now, options: options,
 		scanner: &scan.Scanner{DB: d}, stopCtx: stopCtx, stopCancel: stopCancel,
-		running: map[int64]*running{}, warned: map[sourceChannel]time.Time{}, busy: map[int64]bool{}}
+		running: map[int64]*running{}, warned: map[sourceChannel]time.Time{}, busy: map[int64]bool{}, again: map[int64]retry{}}
 }
 
 // Library is the one Recorded TV library, made with the first booking.
@@ -260,6 +264,9 @@ func (s *Service) finishRecording(ctx context.Context, r db.Recording, state, re
 	if err := s.db.RecordingFinished(ctx, r.ID, state, reason, at); err != nil {
 		return
 	}
+	s.mu.Lock()
+	delete(s.again, r.ID)
+	s.mu.Unlock()
 	if s.OnFinished != nil && (state == db.RecordingRecorded || state == db.RecordingPartial || state == db.RecordingFailed) {
 		s.OnFinished(r, state, reason)
 	}
@@ -301,9 +308,13 @@ func (s *Service) Tick(ctx context.Context) {
 		start, end := r.StartsAt.Add(-r.PadBefore), r.EndsAt.Add(r.PadAfter)
 		s.mu.Lock()
 		_, busy := s.running[r.ID]
+		again := s.again[r.ID]
 		s.mu.Unlock()
 		switch {
-		case busy, start.After(now):
+		case busy:
+		case again.stopped:
+			s.settle(ctx, r, "Stopped by hand")
+		case start.After(now):
 		case r.Choice == "skip":
 			s.finishRecording(ctx, r, db.RecordingSkipped, "Skipped", now)
 		case !r.InGuide && r.State == db.RecordingScheduled && !end.After(now):
@@ -319,13 +330,11 @@ func (s *Service) Tick(ctx context.Context) {
 			delete(s.busy, r.ID)
 			s.mu.Unlock()
 			if r.State == db.RecordingRecording {
-				reason = ""
+				reason = again.why
 			}
-			state := db.RecordingFailed
-			if r.State == db.RecordingRecording {
-				state = db.RecordingPartial
-			}
-			s.finishRecording(ctx, r, state, reason, now)
+			s.settle(ctx, r, reason)
+		case again.at.After(now):
+			// Its source failed a moment ago.
 		case losers[r.ID] && r.State == db.RecordingScheduled:
 			// Lost a clash: it waits for a tuner and is partly recorded if one comes free.
 			s.mu.Lock()
@@ -347,17 +356,17 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	}
 	opts := s.options()
 	if s.full(ctx, opts.Folder) {
-		s.finishRecording(ctx, r, db.RecordingFailed, "Space ran out", s.now())
+		s.settle(ctx, r, "Space ran out")
 		return
 	}
 	locator, sourceID, tuners, err := s.db.ChannelLocator(ctx, r.ChannelID)
 	if err != nil {
-		s.finishRecording(ctx, r, db.RecordingFailed, "The channel is no longer available", s.now())
+		s.cannotStart(ctx, r, "The channel is no longer available")
 		return
 	}
 	address, headers, err := s.address(ctx, sourceID, locator)
 	if err != nil {
-		s.finishRecording(ctx, r, db.RecordingFailed, "The source needs its sign-in again", s.now())
+		s.cannotStart(ctx, r, "The source needs its sign-in again")
 		return
 	}
 	now := s.now()
@@ -390,14 +399,14 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	lib, err := s.Library(ctx)
 	if err != nil {
 		in.Leave(use)
-		s.finishRecording(ctx, r, db.RecordingFailed, "The recordings folder can't be written", s.now())
+		s.cannotStart(ctx, r, "The recordings folder can't be written")
 		return
 	}
 	dir, name := Layout(r)
 	file, err := s.openFile(opts.Folder, dir, name, r)
 	if err != nil {
 		in.Leave(use)
-		s.finishRecording(ctx, r, db.RecordingFailed, "The recordings folder can't be written", s.now())
+		s.cannotStart(ctx, r, "The recordings folder can't be written")
 		return
 	}
 	var initialSize int64
@@ -405,8 +414,12 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 		initialSize = info.Size()
 	}
 	reason := ""
-	if s.now().After(r.StartsAt.Add(time.Minute)) && r.State == db.RecordingScheduled {
-		reason = "Started late"
+	if s.now().After(r.StartsAt.Add(time.Minute)) {
+		if r.State == db.RecordingScheduled {
+			reason = "Started late"
+		} else {
+			reason = s.failedBefore(r.ID)
+		}
 	}
 	s.db.RecordingStarted(ctx, r.ID, reason, s.now())
 	work, cancel := context.WithDeadline(context.WithoutCancel(ctx), end)
@@ -417,6 +430,8 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 		folder:        opts.Folder,
 		sourceID:      sourceID,
 		channelID:     r.ChannelID,
+		input:         in,
+		use:           use,
 		endsAt:        r.EndsAt,
 		tunerReleased: make(chan struct{}),
 		done:          make(chan struct{}),
@@ -502,7 +517,7 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 		inStopped := in.Stopped()
 		state, why := db.RecordingRecorded, ""
 		current, _ := s.db.Recording(context.WithoutCancel(ctx), r.PublicID)
-		serverStopping := false
+		serverStopping, sourceFailed := false, false
 		switch {
 		case errors.Is(err, errNoRoom):
 			state, why = db.RecordingPartial, "Space ran out"
@@ -520,9 +535,9 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 		case ctx.Err() != nil || run.serverStop.Load():
 			serverStopping = true
 		case errors.Is(err, live.ErrNoTuner) || errors.Is(inStopped, live.ErrNoTuner):
-			state, why = db.RecordingPartial, "Every tuner was busy"
+			state, why, sourceFailed = db.RecordingPartial, "Every tuner was busy", true
 		default:
-			state, why = db.RecordingPartial, "The source stopped"
+			state, why, sourceFailed = db.RecordingPartial, "The source stopped", true
 		}
 		file.Sync()
 		info, statErr := file.Stat()
@@ -532,6 +547,13 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 		<-initialTitleDone
 		if serverStopping || run.serverStop.Load() || run.deleted.Load() {
 			return // server stopping (restart marks partial) or deleted by user
+		}
+		if sourceFailed && s.now().Before(end) {
+			if sessionBytes.Load() > 0 {
+				title(postCtx) // what there is can be watched meanwhile
+			}
+			s.retryLater(postCtx, r, run, why, sessionBytes.Load() > 0)
+			return
 		}
 		if statErr == nil && info.Size() == 0 {
 			// Nothing came: there is nothing to play, so it fails and leaves no title behind.
@@ -557,7 +579,8 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 
 // yieldPadAfter stops one active recording on sourceID (different channel) that has already
 // passed its own EndsAt and is only recording PadAfter padding, waiting briefly for its
-// tuner to be released so the next scheduled programme can start on time.
+// tuner to be released so the next scheduled programme can start on time. One whose channel
+// someone else is on too would lose its padding without freeing the tuner.
 func (s *Service) yieldPadAfter(sourceID, exceptChannel int64, now time.Time) bool {
 	s.mu.Lock()
 	var candidate *running
@@ -565,7 +588,7 @@ func (s *Service) yieldPadAfter(sourceID, exceptChannel int64, now time.Time) bo
 		if run.tunerFreed.Load() {
 			continue
 		}
-		if run.sourceID == sourceID && run.channelID != exceptChannel && !now.Before(run.endsAt) {
+		if run.sourceID == sourceID && run.channelID != exceptChannel && !now.Before(run.endsAt) && run.input.OnlyFor(run.use) {
 			if candidate == nil || run.endsAt.Before(candidate.endsAt) {
 				candidate = run
 			}
@@ -692,7 +715,7 @@ func (s *Service) clash(sourceID int64, r db.Recording) {
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	inputs := s.viewers.InputsOnSource(sourceID, r.ChannelID)
+	inputs := s.freeable(s.viewers.InputsOnSource(sourceID, r.ChannelID), now)
 	activeChannels := make(map[int64]bool, len(inputs))
 	for _, in := range inputs {
 		activeChannels[in.ChannelID] = true
@@ -738,13 +761,19 @@ func (s *Service) clash(sourceID int64, r db.Recording) {
 	}
 }
 
-// Stop ends a recording by hand; what was captured is kept.
+// Stop ends a recording by hand; what was captured is kept. One waiting for its source ends
+// at the next tick.
 func (s *Service) Stop(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if run := s.running[id]; run != nil {
+	run := s.running[id]
+	if run != nil {
 		run.byHand.Store(true)
 		run.stop()
+	}
+	if again, waiting := s.again[id]; waiting || run == nil {
+		again.stopped = true
+		s.again[id] = again
 	}
 }
 

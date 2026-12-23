@@ -88,13 +88,14 @@ const providerPicturesStep = 200
 // and works out again which is shown for each role: a picture beside the media, or one a
 // person chose, still comes first. One already recorded by its address is passed over.
 func (d *DB) AddProviderPictures(ctx context.Context, p Priority, itemID int64, pictures []NewPicture) error {
-	return d.AddProviderPicturesOf(ctx, p, []TitlePictures{{ItemID: itemID, Pictures: pictures}})
+	return d.AddProviderPicturesOf(ctx, p, nil, []TitlePictures{{ItemID: itemID, Pictures: pictures}})
 }
 
 // AddProviderPicturesOf is AddProviderPictures for several titles, in the order given, a
 // few hundred titles to a write: a season's episode stills are recorded together instead of
-// in a write, and a wait for the disk, for every episode.
-func (d *DB) AddProviderPicturesOf(ctx context.Context, p Priority, titles []TitlePictures) error {
+// in a write, and a wait for the disk, for every episode. basis is the match of the title the
+// provider was asked about, as in ItemDetails; nil asks for no check.
+func (d *DB) AddProviderPicturesOf(ctx context.Context, p Priority, basis *MatchBasis, titles []TitlePictures) error {
 	var with []TitlePictures
 	for _, title := range titles {
 		if len(title.Pictures) > 0 {
@@ -106,6 +107,9 @@ func (d *DB) AddProviderPicturesOf(ctx context.Context, p Priority, titles []Tit
 		err := d.write(ctx, p, func(tx *sql.Tx) error {
 			b := newBatchTx(tx)
 			defer b.close()
+			if err := basis.holds(b); err != nil {
+				return err
+			}
 			for _, title := range step {
 				if err := addProviderPictures(b, title.ItemID, title.Pictures); err != nil {
 					return err

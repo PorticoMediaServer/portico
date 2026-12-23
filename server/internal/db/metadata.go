@@ -188,6 +188,13 @@ func (d *DB) ChildNumbers(ctx context.Context, itemID int64) ([]int, error) {
 type ItemDetails struct {
 	// JobID clears this selection job's earlier failure with the saved provider answer.
 	JobID int64
+	// Basis is the match the provider was asked about. When the title has another one by now,
+	// nothing is written and the answer is ErrMatchChanged; once the details are stored it is
+	// the match they gave the title. nil for details that answer no such question.
+	Basis *MatchBasis
+	// Unfinished says the title's pictures and children are still to come: the title stays due
+	// a refresh until DetailsComplete.
+	Unfinished bool
 	// Match is MatchFound for a match the server made and MatchChosen for one a person
 	// picked. Zero leaves the match as it is: a refresh.
 	Match MatchState
@@ -233,11 +240,11 @@ type ItemDetails struct {
 // place that decides what a provider may change: never a field or list a person locked, never
 // one the title's own files gave, never labels or anyone's state, and nothing is blanked
 // because the provider did not say. Background work passes Background.
+//
+// details.Basis is the match the provider was asked about; when the title has another by now
+// nothing is written and the answer is ErrMatchChanged.
 func (d *DB) ApplyDetails(ctx context.Context, p Priority, itemID int64, details ItemDetails) error {
-	return d.write(ctx, p, func(tx *sql.Tx) error {
-		b := newBatchTx(tx)
-		defer b.close()
-		now := time.Now().UnixMilli()
+	return d.storeAnswer(ctx, p, details.Basis, func(b *batchTx, now int64) error {
 		if err := applyDetails(b, itemID, &details, now); err != nil {
 			return err
 		}
@@ -245,11 +252,38 @@ func (d *DB) ApplyDetails(ctx context.Context, p Priority, itemID int64, details
 	})
 }
 
+// storeAnswer runs the write of a provider's answer in one transaction, after checking that the
+// title still has the match the answer is about, and then moves basis on to the match the
+// write left.
+func (d *DB) storeAnswer(ctx context.Context, p Priority, basis *MatchBasis, store func(b *batchTx, now int64) error) error {
+	var after MatchBasis
+	err := d.write(ctx, p, func(tx *sql.Tx) error {
+		b := newBatchTx(tx)
+		defer b.close()
+		if err := basis.holds(b); err != nil {
+			return err
+		}
+		if err := store(b, time.Now().UnixMilli()); err != nil || basis == nil {
+			return err
+		}
+		var err error
+		if after, err = basis.moved(b); errors.Is(err, sql.ErrNoRows) {
+			after, err = *basis, nil // merged into the title that already had the match
+		}
+		return err
+	})
+	if err == nil && basis != nil {
+		*basis = after
+	}
+	return err
+}
+
 // ApplyChildren stores what a provider said about the children of a title in one group: the
 // episodes of one season of a show, the tracks of one disc of an album. A child the library
 // does not have is passed over. It answers each child's id, in the order given, 0 for one
-// passed over, so the provider's pictures of it can be recorded.
-func (d *DB) ApplyChildren(ctx context.Context, p Priority, itemID int64, kind ItemKind, group int, children []ItemDetails) ([]int64, error) {
+// passed over, so the provider's pictures of it can be recorded. basis is the title's match, as
+// in ItemDetails.
+func (d *DB) ApplyChildren(ctx context.Context, p Priority, basis MatchBasis, kind ItemKind, group int, children []ItemDetails) ([]int64, error) {
 	// An episode is found under its show, past the season; a track or comic issue is directly under its parent.
 	holder := "root_id"
 	if kind == KindTrack || kind == KindIssue {
@@ -261,7 +295,10 @@ func (d *DB) ApplyChildren(ctx context.Context, p Priority, itemID int64, kind I
 		defer b.close()
 		now := time.Now().UnixMilli()
 		clear(ids)
-		numbered, err := childrenByNumber(tx, holder, itemID, kind, group)
+		if err := basis.holds(b); err != nil {
+			return err
+		}
+		numbered, err := childrenByNumber(tx, holder, basis.ItemID, kind, group)
 		if err != nil {
 			return err
 		}
@@ -408,7 +445,11 @@ func applyDetails(b *batchTx, itemID int64, d *ItemDetails, now int64) error {
 	if err := keepProviderValues(b, itemID, d, keep); err != nil {
 		return err
 	}
-	if err := b.scheduleRefresh(itemID, now); err != nil {
+	due := b.scheduleRefresh
+	if d.Unfinished {
+		due = b.dueAtOnce
+	}
+	if err := due(itemID, now); err != nil {
 		return err
 	}
 	var ratedNow sql.NullInt64
@@ -636,12 +677,12 @@ func (d *DB) MatchTarget(ctx context.Context, publicID string) (MatchTarget, err
 // matched title): its ids, key, provider details, cast and pictures go, it takes the name its
 // files give (details.Title), and it is kept as it is: off Unmatched items and not looked up
 // again until its files change or a person asks.
+//
+// details.Basis is checked as in ApplyDetails, so a lookup that began before a person chose a
+// match does not replace it.
 func (d *DB) ChangeMatch(ctx context.Context, p Priority, itemID int64, details ItemDetails) (string, error) {
 	var remaining string
-	err := d.write(ctx, p, func(tx *sql.Tx) error {
-		b := newBatchTx(tx)
-		defer b.close()
-		now := time.Now().UnixMilli()
+	err := d.storeAnswer(ctx, p, details.Basis, func(b *batchTx, now int64) error {
 		var library int64
 		if err := b.queryRow(`SELECT library_id FROM items WHERE id = ?`, itemID).Scan(&library); errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound

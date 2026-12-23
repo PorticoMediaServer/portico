@@ -43,7 +43,7 @@ func TestExplicitHostTransferClearsHostGoneSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err = svc.SetQueue(g.ID, hostA.ProfileID, []Entry{entry})
+	g, err = svc.SetQueue(g.ID, hostA.ProfileID, 0, []Entry{entry})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestSetCantSeeRaceDoesNotClobberJoinedRestrictedMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err = svc.SetQueue(g.ID, host.ProfileID, []Entry{e1, e2})
+	g, err = svc.SetQueue(g.ID, host.ProfileID, 0, []Entry{e1, e2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestTogetherConcurrentRaceStress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err = svc.SetQueue(g.ID, host.ProfileID, []Entry{e1, e2})
+	g, err = svc.SetQueue(g.ID, host.ProfileID, 0, []Entry{e1, e2})
 	if err != nil {
 		t.Fatal(err)
 	}

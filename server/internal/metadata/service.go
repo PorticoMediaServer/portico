@@ -255,7 +255,7 @@ func (s *Service) matchLibrary(ctx context.Context, libraryID int64, f *failures
 			if stop != nil {
 				return stats, stop
 			}
-			if handled {
+			if handled || errors.Is(err, db.ErrMatchChanged) {
 				continue
 			}
 			if matched {
@@ -314,17 +314,34 @@ func (s *Service) match(ctx context.Context, p Provider, locale Locale, libraryK
 	if err != nil {
 		return false, providerError{err}
 	}
-	if err := s.DB.ApplyDetails(ctx, db.Background, item.ID, details(record, db.MatchFound)); err != nil {
-		return false, err
-	}
-	if err := s.storeTitlePictures(ctx, item.ID, record); err != nil {
+	found := details(record, db.MatchFound)
+	found.Basis, found.Unfinished = basisOf(p, item.ID, db.MatchNone, item.ExternalIDs), true
+	if err := s.DB.ApplyDetails(ctx, db.Background, item.ID, found); err != nil {
 		return false, err
 	}
 	s.moods(ctx, item.ID)
-	if err := s.children(ctx, p, locale, item.ID, ref); err != nil {
+	if err := s.completeTitle(ctx, p, locale, found.Basis, record, ref, db.Background); err != nil {
 		return true, err
 	}
 	return true, s.artist(ctx, p, locale, item, record, artists)
+}
+
+// basisOf is the match a title has as a provider is about to be asked about it.
+func basisOf(p Provider, itemID int64, match db.MatchState, ids []db.ExternalID) *db.MatchBasis {
+	return &db.MatchBasis{ItemID: itemID, Match: match, Provider: p.Name(), ProviderID: ownID(p, ids)}
+}
+
+// completeTitle stores the rest of a provider's answer about a title whose details were just
+// stored Unfinished: its pictures, then its children. Only then is the title no longer due, so
+// a provider that fails here, or a server that stops, leaves it to be asked about again.
+func (s *Service) completeTitle(ctx context.Context, p Provider, locale Locale, basis *db.MatchBasis, record Record, ref Ref, priority db.Priority) error {
+	if err := s.storeTitlePictures(ctx, basis, record); err != nil {
+		return err
+	}
+	if err := s.children(ctx, p, locale, *basis, ref); err != nil {
+		return err
+	}
+	return s.DB.DetailsComplete(ctx, priority, *basis, time.Now().UnixMilli())
 }
 
 // artist gives an album's artist the details of the artist the provider credits the album
@@ -349,41 +366,50 @@ func (s *Service) artist(ctx context.Context, p Provider, locale Locale, item db
 	if err != nil {
 		return providerError{err}
 	}
-	return s.DB.ApplyDetails(ctx, db.Background, item.ParentID, details(record, db.MatchFound))
+	named := details(record, db.MatchFound)
+	named.Basis = &db.MatchBasis{ItemID: item.ParentID, Match: db.MatchNone}
+	if err := s.DB.ApplyDetails(ctx, db.Background, item.ParentID, named); !errors.Is(err, db.ErrMatchChanged) {
+		return err
+	}
+	return nil // the album's own answer stands
 }
 
 // children fetches and stores the details of what the library has under a matched title:
 // the episodes of each season of a show, the tracks of each disc of an album. One group is
-// one provider call and one transaction.
-func (s *Service) children(ctx context.Context, p Provider, locale Locale, itemID int64, ref Ref) error {
+// one provider call and one transaction. basis is the title's match: once a person has chosen
+// another, no more of this one's children are stored.
+func (s *Service) children(ctx context.Context, p Provider, locale Locale, basis db.MatchBasis, ref Ref) error {
 	kind, holds := childKinds[ref.Kind]
 	if !holds {
 		return nil
 	}
 	// The owner's episode order goes to the provider; the offset turns the files' episode
 	// numbers into the provider's and back.
-	numbering, err := s.DB.EpisodeNumbering(ctx, itemID)
+	numbering, err := s.DB.EpisodeNumbering(ctx, basis.ItemID)
+	if errors.Is(err, db.ErrNotFound) {
+		return db.ErrMatchChanged
+	}
 	if err != nil {
 		return err
 	}
-	ref.Order = numbering.Order
-	err = s.childGroups(ctx, p, locale, itemID, kind, ref, numbering.Offset)
+	basis.Numbering, ref.Order = &numbering, numbering.Order
+	err = s.childGroups(ctx, p, locale, basis, kind, ref)
 	if errors.Is(err, ErrNoOrder) {
 		// The provider no longer has the show in the owner's order: this run uses aired order,
 		// and the owner's choice is kept for the next.
 		ref.Order = OrderAired
-		err = s.childGroups(ctx, p, locale, itemID, kind, ref, numbering.Offset)
+		err = s.childGroups(ctx, p, locale, basis, kind, ref)
 	}
 	return err
 }
 
 // childGroups fetches and stores a title's children (a show's episodes, an album's tracks) in
 // ref.Order, group by group.
-func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, itemID int64, kind db.ItemKind, ref Ref, offset int) error {
+func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, basis db.MatchBasis, kind db.ItemKind, ref Ref) error {
 	var err error
 	groups, apply := []int{1}, -1 // in absolute order or comic series the provider has one group
 	if ref.Order != OrderAbsolute && kind != db.KindIssue {
-		if groups, err = s.DB.ChildNumbers(ctx, itemID); err != nil {
+		if groups, err = s.DB.ChildNumbers(ctx, basis.ItemID); err != nil {
 			return err
 		}
 	}
@@ -398,12 +424,12 @@ func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, it
 		children := make([]db.ItemDetails, len(records))
 		for i, record := range records {
 			children[i] = details(record, db.MatchFound)
-			children[i].Index = record.Index - offset
+			children[i].Index = record.Index - basis.Numbering.Offset
 		}
 		if ref.Order != OrderAbsolute && kind != db.KindIssue {
 			apply = group
 		}
-		ids, err := s.DB.ApplyChildren(ctx, db.Background, itemID, kind, apply, children)
+		ids, err := s.DB.ApplyChildren(ctx, db.Background, basis, kind, apply, children)
 		if err != nil {
 			return err
 		}
@@ -415,7 +441,7 @@ func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, it
 				stills = append(stills, titlePictures{id, records[i].Pictures})
 			}
 		}
-		if err := s.notePictures(ctx, stills); err != nil {
+		if err := s.notePictures(ctx, &basis, stills); err != nil {
 			return err
 		}
 	}
@@ -610,15 +636,18 @@ func (s *Service) IdentifyShow(ctx context.Context, itemID string, ref Ref, offs
 	if ref.Kind == "show" {
 		chosen.Numbering = &db.EpisodeNumbering{Order: order, Offset: offset}
 	}
+	// The person's choice replaces whatever match the title has. Choosing again while this one's
+	// episodes are fetched stops them.
+	chosen.Basis, chosen.Unfinished = &db.MatchBasis{ItemID: t.ID, Provider: p.Name(), Any: true}, true
 	remaining, err = s.DB.ChangeMatch(ctx, db.User, t.ID, chosen)
 	if err != nil || remaining != itemID {
 		return remaining, order, err // merged into a title that has its details already
 	}
-	if err := s.storeTitlePictures(ctx, t.ID, record); err != nil {
+	s.moods(ctx, t.ID)
+	if err := s.completeTitle(ctx, p, locale, chosen.Basis, record, record.Ref, db.User); !errors.Is(err, db.ErrMatchChanged) {
 		return remaining, order, err
 	}
-	s.moods(ctx, t.ID)
-	return remaining, order, s.children(ctx, p, locale, t.ID, record.Ref)
+	return remaining, order, nil
 }
 
 // Rematch looks a title up again as if it had just been scanned: "Look it up again" on the
@@ -688,14 +717,17 @@ func (s *Service) rematchJob(ctx context.Context, itemID string, jobID int64) (b
 	if jobID != 0 {
 		priority = db.Background
 	}
-	if _, err := s.DB.ChangeMatch(ctx, priority, t.ID, stored); err != nil {
+	stored.Basis, stored.Unfinished = basisOf(p, t.ID, t.Match, t.ExternalIDs), true
+	if _, err := s.DB.ChangeMatch(ctx, priority, t.ID, stored); errors.Is(err, db.ErrMatchChanged) {
+		return false, ErrMatchLocked // a person chose while the provider was asked
+	} else if err != nil {
 		return false, err
 	}
-	if err := s.storeTitlePictures(ctx, t.ID, record); err != nil {
+	s.moods(ctx, t.ID)
+	if err := s.completeTitle(ctx, p, locale, stored.Basis, record, record.Ref, priority); !errors.Is(err, db.ErrMatchChanged) {
 		return true, err
 	}
-	s.moods(ctx, t.ID)
-	return true, s.children(ctx, p, locale, t.ID, record.Ref)
+	return true, nil
 }
 
 // moods gives a title that has just been matched its moods from the title data. It cannot fail

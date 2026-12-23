@@ -339,7 +339,7 @@ func (s *Service) storePictures(ctx context.Context, itemID int64, pictures []Pi
 		return nil
 	}
 	if role == "" {
-		return s.notePictures(ctx, []titlePictures{{itemID, pictures}})
+		return s.notePictures(ctx, nil, []titlePictures{{itemID, pictures}})
 	}
 	have, err := s.DB.ProviderPictureURLs(ctx, itemID)
 	if err != nil {
@@ -386,8 +386,9 @@ type titlePictures struct {
 // notePictures records, for the picture pass, the addresses of the provider's pictures that
 // the titles do not have yet: the first of each role. The titles of one lookup (a show and
 // its seasons, a season's episodes) are read together and written together, so a season of
-// episodes is one write and not one for every episode.
-func (s *Service) notePictures(ctx context.Context, titles []titlePictures) error {
+// episodes is one write and not one for every episode. basis is the match of the title the
+// provider was asked about.
+func (s *Service) notePictures(ctx context.Context, basis *db.MatchBasis, titles []titlePictures) error {
 	if s.Pictures == nil {
 		return nil
 	}
@@ -420,12 +421,13 @@ func (s *Service) notePictures(ctx context.Context, titles []titlePictures) erro
 		}
 		found = append(found, db.TitlePictures{ItemID: title.itemID, Pictures: pictures})
 	}
-	return s.DB.AddProviderPicturesOf(ctx, db.Background, found)
+	return s.DB.AddProviderPicturesOf(ctx, db.Background, basis, found)
 }
 
 // storeTitlePictures records the provider's pictures of a title a lookup or refresh asked
 // about and, for a show, those of each season the library has.
-func (s *Service) storeTitlePictures(ctx context.Context, itemID int64, record Record) error {
+func (s *Service) storeTitlePictures(ctx context.Context, basis *db.MatchBasis, record Record) error {
+	itemID := basis.ItemID
 	titles := []titlePictures{{itemID, record.Pictures}}
 	if s.Pictures != nil && len(record.GroupPictures) > 0 {
 		seasons, err := s.DB.Seasons(ctx, itemID)
@@ -436,7 +438,7 @@ func (s *Service) storeTitlePictures(ctx context.Context, itemID int64, record R
 			titles = append(titles, titlePictures{id, record.GroupPictures[number]})
 		}
 	}
-	return s.notePictures(ctx, titles)
+	return s.notePictures(ctx, basis, titles)
 }
 
 // CandidatePoster fetches the poster of a title offered as a match from its provider into the

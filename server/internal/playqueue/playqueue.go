@@ -632,7 +632,7 @@ func (s *Service) Change(ctx context.Context, c Caller, id string, ifMatch int64
 	if err != nil {
 		return q, err
 	}
-	next := &selection{View: sel.View, Shuffle: *shuffle}
+	next := &selection{View: sel.View, Home: sel.Home, Shuffle: *shuffle}
 	refill := db.QueueRefill{Replace: true}
 	if *shuffle {
 		next.Seed, next.Skip = change.Seed, current.ID

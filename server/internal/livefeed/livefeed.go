@@ -70,23 +70,47 @@ type Publisher struct {
 	accounts map[int64]*ring
 	profiles map[int64]*ring
 	swept    time.Time
-	notify   chan struct{}
+	// waiting are the readers' channels, by whom they read for: each is closed by the next
+	// event for that account or profile and by no other.
+	waiting map[waiter]chan struct{}
 }
 
 // New returns a publisher. now is the server's clock.
 func New(now func() time.Time) *Publisher {
-	p := &Publisher{now: now, accounts: map[int64]*ring{}, profiles: map[int64]*ring{}, notify: make(chan struct{})}
+	p := &Publisher{now: now, accounts: map[int64]*ring{}, profiles: map[int64]*ring{}, waiting: map[waiter]chan struct{}{}}
 	p.start = p.next()
 	return p
 }
 
-// NextPublish returns a channel that closes as soon as any new event is published.
-// Call it before After so no publish between reading and waiting can be missed.
-func (p *Publisher) NextPublish() <-chan struct{} {
+// waiter names an account or a profile whose next event somebody waits for.
+type waiter struct {
+	profile bool
+	id      int64
+}
+
+// Next returns two channels: one closes at the next event for the account, the other at the
+// next for the profile. Call it before After so no publish between reading and waiting can be
+// missed.
+func (p *Publisher) Next(userID, profileID int64) (account, profile <-chan struct{}) {
 	p.mu.Lock()
-	ch := p.notify
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	return p.nextLocked(waiter{id: userID}), p.nextLocked(waiter{profile: true, id: profileID})
+}
+
+func (p *Publisher) nextLocked(w waiter) <-chan struct{} {
+	ch := p.waiting[w]
+	if ch == nil {
+		ch = make(chan struct{})
+		p.waiting[w] = ch
+	}
 	return ch
+}
+
+func (p *Publisher) wakeLocked(w waiter) {
+	if ch := p.waiting[w]; ch != nil {
+		close(ch)
+		delete(p.waiting, w)
+	}
 }
 
 // next is a new sequence number. Numbers are microseconds of the clock, so a cursor says when
@@ -98,17 +122,31 @@ func (p *Publisher) next() int64 {
 
 // ToAccount tells every device and profile of an account.
 func (p *Publisher) ToAccount(userID int64, topic, op, id string) {
-	p.publish(p.accounts, userID, topic, op, id)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.publishLocked(p.accounts, userID, topic, op, id)
+	p.wakeLocked(waiter{id: userID})
 }
 
 // ToProfile tells one profile, on every device it is open on.
 func (p *Publisher) ToProfile(profileID int64, topic, op, id string) {
-	p.publish(p.profiles, profileID, topic, op, id)
+	p.ToProfiles([]int64{profileID}, topic, op, id)
 }
 
-func (p *Publisher) publish(rings map[int64]*ring, key int64, topic, op, id string) {
+// ToProfiles tells each of several profiles the same thing once.
+func (p *Publisher) ToProfiles(profileIDs []int64, topic, op, id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for n, profileID := range profileIDs {
+		if slices.Contains(profileIDs[:n], profileID) {
+			continue
+		}
+		p.publishLocked(p.profiles, profileID, topic, op, id)
+		p.wakeLocked(waiter{profile: true, id: profileID})
+	}
+}
+
+func (p *Publisher) publishLocked(rings map[int64]*ring, key int64, topic, op, id string) {
 	r := rings[key]
 	if r == nil {
 		r = &ring{}
@@ -123,8 +161,6 @@ func (p *Publisher) publish(rings map[int64]*ring, key int64, topic, op, id stri
 		r.events = append(r.events, ev)
 	}
 	p.sweepLocked()
-	close(p.notify)
-	p.notify = make(chan struct{})
 }
 
 // sweepLocked lets go of rings whose newest event is older than keep, at most every so often.

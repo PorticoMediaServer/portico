@@ -5,7 +5,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 )
 
 // lruCache is a bounded least-recently-used map. Callers hold their own lock.
@@ -81,6 +83,11 @@ func (c *lruCache[K, V]) removeElement(elem *list.Element) {
 const (
 	defaultClassicMaxEntries = 8
 	defaultClassicMaxBytes   = 2 << 30 // 2 GiB bounded disk footprint
+	// classicFolder and classicPrefix name the unpacked comics, beside the download copies.
+	classicFolder = "classic-cache"
+	classicPrefix = "comic-"
+	// classicBuildLimit is how long unpacking one comic may take.
+	classicBuildLimit = 90 * time.Second
 )
 
 type classicCBZEntry struct {
@@ -106,6 +113,8 @@ type classicCBZCache struct {
 	items      map[string]*list.Element
 	inflight   map[string]*classicBuild
 	tempDir    string
+	// emptied is done once the folder holds nothing from an earlier run of the server.
+	emptied sync.Once
 	// convert is comicCopy by default; tests may wrap it to count invocations.
 	convert func(ctx context.Context, f *bookFile, format string, out *os.File) error
 }
@@ -131,10 +140,11 @@ func newClassicCBZCache(maxEntries int, maxBytes int64) *classicCBZCache {
 
 func (c *classicCBZCache) dir(copies string) (string, error) {
 	if copies != "" {
-		dir := filepath.Join(copies, "classic-cache")
+		dir := filepath.Join(copies, classicFolder)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", err
 		}
+		c.empty(copies)
 		return dir, nil
 	}
 	c.mu.Lock()
@@ -161,8 +171,24 @@ func (c *classicCBZCache) dir(copies string) (string, error) {
 	return dir, nil
 }
 
-// open returns a zip *archive backed by a cached temporary CBZ for key.
-func (c *classicCBZCache) open(ctx context.Context, copies, key string, f *bookFile, format string) (*archive, error) {
+// empty removes, once, the comics an earlier run of the server unpacked. Which comic each one
+// is was known only to that run, so nothing would ever use them or count them again.
+func (c *classicCBZCache) empty(copies string) {
+	c.emptied.Do(func() {
+		dir := filepath.Join(copies, classicFolder)
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), classicPrefix) && !e.IsDir() {
+				os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	})
+}
+
+// open returns a zip *archive backed by a cached temporary CBZ for key. source opens the comic,
+// and is asked only when it must be unpacked. Everyone who wants the same comic meanwhile waits
+// for the one unpacking, which therefore does not end with the request that began it.
+func (c *classicCBZCache) open(ctx context.Context, copies, key string, source func(context.Context) (*bookFile, error), format string) (*archive, error) {
 	for {
 		c.mu.Lock()
 		if elem, ok := c.items[key]; ok {
@@ -195,7 +221,7 @@ func (c *classicCBZCache) open(ctx context.Context, copies, key string, f *bookF
 		c.inflight[key] = build
 		c.mu.Unlock()
 
-		entry, err := c.buildEntry(ctx, copies, key, f, format)
+		entry, err := c.build(ctx, copies, key, source, format)
 
 		c.mu.Lock()
 		delete(c.inflight, key)
@@ -222,6 +248,18 @@ func (c *classicCBZCache) open(ctx context.Context, copies, key string, f *bookF
 	}
 }
 
+func (c *classicCBZCache) build(ctx context.Context, copies, key string, source func(context.Context) (*bookFile, error), format string) (*classicCBZEntry, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), classicBuildLimit)
+	defer cancel()
+	f, err := source(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer f.close()
+	entry, err := c.buildEntry(ctx, copies, key, f, format)
+	return entry, f.explain(err)
+}
+
 func (c *classicCBZCache) buildEntry(ctx context.Context, copies, key string, f *bookFile, format string) (*classicCBZEntry, error) {
 	if !comicFormat(format) {
 		return nil, ErrFormatLater
@@ -233,7 +271,7 @@ func (c *classicCBZCache) buildEntry(ctx context.Context, copies, key string, f 
 	if err != nil {
 		return nil, errDamaged
 	}
-	tmp, err := os.CreateTemp(dir, "comic-*.cbz")
+	tmp, err := os.CreateTemp(dir, classicPrefix+"*.cbz")
 	if err != nil {
 		return nil, errDamaged
 	}

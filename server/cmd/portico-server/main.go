@@ -230,7 +230,8 @@ func run(log *slog.Logger) (err error) {
 	// Mood rows on Home are chosen in the background, so a Home request only reads them.
 	goBackground(func() { d.KeepMoodRows(ctx, log) })
 	goBackground(func() { handler.KeepTrending(ctx) })
-	// No write timeout: media and the events feed are long replies. Slow request headers are
+	// No write timeout: media and the events feed are long replies, and the handler itself lets
+	// go of a client that has stopped taking or sending anything. Slow request headers are
 	// bounded, and a connection left open with no request on it is closed after two minutes, so
 	// anyone who can reach the port cannot hold connections open for nothing.
 	// Messages read the log kept in the data folder.

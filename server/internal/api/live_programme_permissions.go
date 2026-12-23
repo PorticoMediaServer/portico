@@ -103,6 +103,13 @@ func (s *Server) liveRewindBounds(ctx context.Context, v db.Viewer, lv db.LiveVi
 	return bounds, nil
 }
 
+// accountRefused says whether an answer of AccountOpen refuses the account, rather than
+// failing to find out.
+func accountRefused(err error) bool {
+	return errors.Is(err, db.ErrAwayFromHome) || errors.Is(err, db.ErrOutsideHours) ||
+		errors.Is(err, db.ErrAccountUnavailable) || errors.Is(err, db.ErrNotFound)
+}
+
 // liveViewingAllowed also runs between programmes and after limits or account access change.
 func (s *Server) liveViewingAllowed(ctx context.Context, view live.Viewing) (bool, error) {
 	if view.SignInID != 0 && s.db.TokenRefused(view.SignInID, view.Stamp) {
@@ -126,8 +133,7 @@ func (s *Server) liveViewingAllowed(ctx context.Context, view live.Viewing) (boo
 		}
 	}
 	if err := s.db.AccountOpen(ctx, view.UserID, !view.Away, s.now()); err != nil {
-		if errors.Is(err, db.ErrAwayFromHome) || errors.Is(err, db.ErrOutsideHours) ||
-			errors.Is(err, db.ErrAccountUnavailable) || errors.Is(err, db.ErrNotFound) {
+		if accountRefused(err) {
 			return false, nil
 		}
 		return false, err

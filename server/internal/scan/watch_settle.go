@@ -8,6 +8,10 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/libraryfile"
 )
 
+// watchedFolder is a folder watched for a library, and what a watcher reports when something
+// in it changes. An empty path says the library changed and not where.
+type watchedFolder struct{ library, path string }
+
 // settling follows folders in which something is still being written. A system that tells of
 // a folder's entries changing, and not of a file being closed after writing (macOS), says
 // nothing while a film is copied in and nothing when the copy ends. So a folder that changed
@@ -43,9 +47,9 @@ func (s *settling) touch(folder, library string, now time.Time) {
 	f.quiet, f.next = 0, now.Add(settleEvery)
 }
 
-// poll looks again at every folder whose time has come, and reports the library of each one
+// poll looks again at every folder whose time has come, and reports each one
 // that changed since its last look.
-func (s *settling) poll(now time.Time, changed func(library string)) {
+func (s *settling) poll(now time.Time, changed func(watchedFolder)) {
 	for folder, f := range s.folders {
 		if now.Before(f.next) {
 			continue
@@ -53,7 +57,7 @@ func (s *settling) poll(now time.Time, changed func(library string)) {
 		f.next = now.Add(settleEvery)
 		if looks := looksOf(folder); looks != f.looks {
 			f.looks, f.quiet = looks, 0
-			changed(f.library)
+			changed(watchedFolder{f.library, folder})
 		} else if f.quiet++; f.quiet >= settleQuiet {
 			delete(s.folders, folder)
 		}

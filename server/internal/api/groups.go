@@ -89,6 +89,10 @@ type Room struct {
 	Host       RoomHost     `json:"host"`
 	Members    []RoomMember `json:"members"`
 	Queue      []RoomEntry  `json:"queue"`
+	// QueueRevision goes up with every change to the queue. Send it in If-Match with a new
+	// queue: one made on an out-of-date copy is refused with 412, and error.current is then
+	// this room as it is now.
+	QueueRevision string `json:"queueRevision,omitempty"`
 	// CantSee, for whoever may control, counts the members who may not see what is on: "Someone
 	// in the group can't see this title on their profile", with Go ahead without them.
 	CantSee int `json:"cantSee,omitempty"`
@@ -396,6 +400,14 @@ func (s *Server) groupQueue(r *http.Request, req GroupQueue) (Room, error) {
 	if len(req.Entries) > together.MaxQueue {
 		return Room{}, ErrField("entries", "A group's queue holds at most 256 titles.")
 	}
+	// An app that does not say which queue it changed replaces whatever is there.
+	revision, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match"))
+	switch {
+	case !present || wildcard:
+		revision = 0
+	case err != nil || revision <= 0:
+		revision = -1 // no queue has it
+	}
 	var wanted []string
 	for _, e := range req.Entries {
 		if e.EntryID == "" {
@@ -422,7 +434,16 @@ func (s *Server) groupQueue(r *http.Request, req GroupQueue) (Room, error) {
 		}
 		entries = append(entries, together.Entry{ItemID: t.ID, PublicID: t.PublicID, Kind: t.Kind})
 	}
-	g, err := s.groups.SetQueue(r.PathValue("id"), CallerFrom(r.Context()).ProfileID, entries)
+	g, err := s.groups.SetQueue(r.PathValue("id"), CallerFrom(r.Context()).ProfileID, revision, entries)
+	if errors.Is(err, together.ErrQueueStale) {
+		now, err := s.room(r, g, nil)
+		if err != nil {
+			return Room{}, err
+		}
+		stale := refusal(http.StatusPreconditionFailed, "group_queue_changed", "Someone else changed the queue. Look at it again, then make your change.", false)
+		stale.Current = now
+		return Room{}, stale
+	}
 	return s.room(r, g, err)
 }
 
@@ -467,7 +488,10 @@ func (s *Server) room(r *http.Request, g together.Group, err error) (Room, error
 		return Room{}, err
 	}
 	me := g.Member(c.ProfileID)
-	out := Room{ID: g.ID, Name: g.Name, Control: g.Control, Members: make([]RoomMember, 0, len(g.Members)),
+	if me == nil {
+		return Room{}, ErrNotFound() // it has left meanwhile
+	}
+	out := Room{ID: g.ID, Name: g.Name, Control: g.Control, QueueRevision: strconv.FormatInt(g.QueueRevision, 10), Members: make([]RoomMember, 0, len(g.Members)),
 		Queue: make([]RoomEntry, 0, len(g.Queue)), InStepMs: together.InStep.Milliseconds(), JumpMs: together.Jump.Milliseconds(),
 		ReportEveryMs: together.ReportEvery.Milliseconds()}
 	out.You = RoomYou{MemberID: me.ID, Host: g.Host == c.ProfileID, MayControl: g.MayControl(c.ProfileID),

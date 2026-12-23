@@ -104,6 +104,27 @@ func (d *DB) StartJob(ctx context.Context, n NewJob) (Job, error) {
 	return job, err
 }
 
+// RestartJob starts afresh, under its id, a job whose row says it is running and which nothing
+// runs: how it ended was never written. Any other job is answered as it stands.
+func (d *DB) RestartJob(ctx context.Context, id int64, n NewJob) (Job, error) {
+	var job Job
+	err := d.write(ctx, User, func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE jobs SET state = 'waiting', attempts = 0, last_error = NULL, payload = nullif(?, ''), progress_done = 0,
+			progress_total = NULL, owner_user_id = nullif(?, 0), created_at = ?, started_at = NULL, finished_at = NULL WHERE id = ? AND state = 'running'`,
+			n.Payload, n.OwnerID, time.Now().UnixMilli(), id)
+		if err != nil {
+			return err
+		}
+		if changed, _ := res.RowsAffected(); changed > 0 {
+			if _, err := tx.Exec(`DELETE FROM job_item_outcomes WHERE job_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRow(`SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id).Scan(job.dest()...)
+	})
+	return job, err
+}
+
 // Job returns one job by its public id.
 func (d *DB) Job(ctx context.Context, publicID string) (Job, error) {
 	return d.job(ctx, `public_id = ?`, publicID)

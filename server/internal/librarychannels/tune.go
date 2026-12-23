@@ -81,8 +81,9 @@ func (s *Service) Tune(ctx context.Context, v db.Viewer, channelID string) (Tune
 		}
 		slate.Next = nextPlayable(n+1, fallbackNext)
 		if r.ItemID == 0 {
-			// A deleted item left a dead slate; wake the scheduler so any pending rebuild runs promptly.
-			s.Wake()
+			// A deleted item left a dead slate; have any pending rebuild run promptly. Nothing was
+			// saved, so a channel that cannot be built is not tried again each time someone tunes in.
+			s.look()
 			break
 		}
 		public, ok := seen[r.ItemID]

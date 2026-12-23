@@ -144,12 +144,16 @@ type Runner struct {
 	// re-started job sharing the same row id. Lock order is always opMu -> mu; never held
 	// across k.Check or k.Run.
 	opMu sync.Mutex
+	// endings are how jobs ended that could not be written yet, by row id. Guarded by opMu.
+	endings map[int64]ending
 
 	mu     sync.Mutex
 	kinds  map[string]Kind
 	lanes  map[string]*lane
 	tidies []*tidy
-	// active counts the lanes with a worker goroutine running; idle is closed when
+	// retrying says a goroutine is writing the endings kept.
+	retrying bool
+	// active counts the lanes with a worker goroutine running, and that one; idle is closed when
 	// active drops back to zero (and nil whenever active == 0). Guarded by mu so
 	// concurrent Start/enqueue and Wait calls never race on a WaitGroup.
 	active int
@@ -232,12 +236,21 @@ func (r *Runner) Start(ctx context.Context, kind string, req Request) (db.Job, e
 		hash = hex.EncodeToString(sum[:])
 	}
 	r.opMu.Lock()
-	job, err := r.db.StartJob(ctx, db.NewJob{Kind: kind, Target: target, Payload: string(payload), OwnerID: req.UserID,
-		ProfileID: idempotencyProfileID, IdempotencyKey: req.IdempotencyKey, RequestHash: hash})
+	defer r.opMu.Unlock()
+	// A row that still says "running" for a job that has ended is brought up to date first.
+	_ = r.saveEndings(ctx)
+	asked := db.NewJob{Kind: kind, Target: target, Payload: string(payload), OwnerID: req.UserID,
+		ProfileID: idempotencyProfileID, IdempotencyKey: req.IdempotencyKey, RequestHash: hash}
+	job, err := r.db.StartJob(ctx, asked)
+	if err == nil && job.State == db.JobRunning && r.ctx.Err() == nil && !r.owned(job.ID) {
+		// Nothing runs it: its end was lost. It is asked for afresh, not joined.
+		job, err = r.db.RestartJob(ctx, job.ID, asked)
+	}
 	if err == nil && job.State == db.JobWaiting {
+		// The row now stands for this request, so an ending kept from before must not reach it.
+		delete(r.endings, job.ID)
 		r.enqueue(k, job)
 	}
-	r.opMu.Unlock()
 	return job, err
 }
 
@@ -295,10 +308,10 @@ func (r *Runner) Resume() error {
 		k, ok := r.Kind(job.Kind)
 		switch {
 		case !ok:
-			r.db.FinishJob(r.ctx, job.ID, db.JobFailed, "This server no longer does this kind of work.")
+			r.end(job.ID, ending{db.JobFailed, "This server no longer does this kind of work."})
 		case job.State == db.JobRunning && job.Attempts >= 2:
 			r.jobLog(job).Error("job not run again: it was cut short twice", "kind", job.Kind, "target", job.Target)
-			r.db.FinishJob(r.ctx, job.ID, db.JobFailed, Interrupted)
+			r.end(job.ID, ending{db.JobFailed, Interrupted})
 		default:
 			r.enqueue(k, job)
 		}
@@ -323,10 +336,7 @@ func (r *Runner) enqueue(k Kind, job db.Job) {
 	l.queue = append(l.queue, job)
 	if !l.working {
 		l.working = true
-		if r.active == 0 {
-			r.idle = make(chan struct{})
-		}
-		r.active++
+		r.began()
 		go r.work(l)
 	}
 }
@@ -344,7 +354,19 @@ func (r *Runner) Cancel(ctx context.Context, job db.Job) error {
 		l.queue = slices.DeleteFunc(l.queue, func(queued db.Job) bool { return queued.ID == job.ID })
 	}
 	r.mu.Unlock()
-	return r.db.CancelJob(ctx, job.ID)
+	return r.cancelRow(ctx, job.ID)
+}
+
+// cancelRow records that a job was cancelled. Its work has been stopped already, so a write
+// that fails is tried again as well as reported. The caller holds opMu.
+func (r *Runner) cancelRow(ctx context.Context, id int64) error {
+	err := r.db.CancelJob(ctx, id)
+	if err != nil {
+		r.keepEnding(id, ending{state: db.JobCancelled})
+		return err
+	}
+	delete(r.endings, id)
+	return nil
 }
 
 // Wait returns once every job in hand has stopped and been put back to waiting, or when ctx
@@ -369,11 +391,7 @@ func (r *Runner) work(l *lane) {
 		if !finished {
 			r.mu.Lock()
 			l.working = false
-			r.active--
-			if r.active == 0 && r.idle != nil {
-				close(r.idle)
-				r.idle = nil
-			}
+			r.ended()
 			r.mu.Unlock()
 		}
 	}()
@@ -381,11 +399,7 @@ func (r *Runner) work(l *lane) {
 		r.mu.Lock()
 		if len(l.queue) == 0 || r.ctx.Err() != nil {
 			l.working = false
-			r.active--
-			if r.active == 0 && r.idle != nil {
-				close(r.idle)
-				r.idle = nil
-			}
+			r.ended()
 			finished = true
 			r.mu.Unlock()
 			return
@@ -414,16 +428,14 @@ func (r *Runner) work(l *lane) {
 			// for again under the same row.
 		case stopped:
 			// The server is stopping in good order: the job waits for the next start.
-			pause, done := context.WithTimeout(context.Background(), 2*time.Second)
-			r.db.PauseJob(pause, job.ID)
-			done()
+			r.end(job.ID, ending{state: db.JobWaiting})
 		case errors.As(err, new(DoneWith)):
-			r.db.FinishJob(r.ctx, job.ID, db.JobDone, stored(err))
+			r.end(job.ID, ending{db.JobDone, stored(err)})
 		case err != nil:
 			r.jobLog(job).Error("job failed", "kind", job.Kind, "target", job.Target, "error", err)
-			r.db.FinishJob(r.ctx, job.ID, db.JobFailed, stored(err))
+			r.end(job.ID, ending{db.JobFailed, stored(err)})
 		default:
-			r.db.FinishJob(r.ctx, job.ID, db.JobDone, "")
+			r.end(job.ID, ending{state: db.JobDone})
 		}
 		r.opMu.Unlock()
 	}
@@ -462,7 +474,7 @@ func (r *Runner) run(ctx context.Context, k Kind, job db.Job, l *lane, token uin
 		}
 		l.cancelled = true
 		r.mu.Unlock()
-		return r.db.CancelJob(ctx, job.ID)
+		return r.cancelRow(ctx, job.ID)
 	}
 	work := Work{Job: job}
 	if err := json.Unmarshal([]byte(job.Payload), &work.Request); err != nil {

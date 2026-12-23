@@ -627,19 +627,36 @@ func databaseSize(dataDir string) int64 {
 // removeLeftovers removes what a stop in the middle of a backup, a check or a restore left:
 // each can hold a whole copy of the database.
 func (s *Service) removeLeftovers() {
-	for _, pattern := range []string{workPrefix + "*", ".checking-*", ".staging-*"} {
-		names, _ := filepath.Glob(filepath.Join(s.DataDir, pattern))
+	for _, prefix := range []string{workPrefix, ".checking-", ".staging-"} {
+		names, _ := namesIn(s.DataDir, prefix, "")
 		for _, name := range names {
 			os.RemoveAll(name)
 		}
 	}
 	within(context.Background(), folderCheckLimit, func() error {
-		names, _ := filepath.Glob(filepath.Join(s.Folder(), makingPrefix+"*"))
+		names, _ := namesIn(s.Folder(), makingPrefix, "")
 		for _, name := range names {
 			os.RemoveAll(name)
 		}
 		return nil
 	})
+}
+
+// namesIn are the paths of what a folder holds under names with this beginning and end, in
+// order. The folder is the owner's to name, so it is never read as a pattern: in one, a folder
+// called "Backups [NAS]" matches nothing. A folder that is not there holds nothing.
+func namesIn(folder, prefix, suffix string) ([]string, error) {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		if name := e.Name(); strings.HasPrefix(name, prefix) && strings.HasSuffix(name, suffix) {
+			out = append(out, filepath.Join(folder, name))
+		}
+	}
+	return out, err
 }
 
 type archived struct{ name, path string }
@@ -677,7 +694,10 @@ func (s *Service) pictures(ctx context.Context, copyPath string, all bool) ([]ar
 		if len(hash) < 2 {
 			continue
 		}
-		matches, _ := filepath.Glob(filepath.Join(store, hash[:2], hash+".*"))
+		matches, err := namesIn(filepath.Join(store, hash[:2]), hash+".", "")
+		if err != nil {
+			return nil, err
+		}
 		for _, path := range matches {
 			rel, err := filepath.Rel(s.DataDir, path)
 			if err != nil {
@@ -781,7 +801,7 @@ func (s *Service) writeProtectedArchive(ctx context.Context, path string, files 
 
 // List lists the backups in the backup folder, newest first.
 func (s *Service) List() ([]Backup, error) {
-	names, err := filepath.Glob(filepath.Join(s.Folder(), "portico-*.json"))
+	names, err := namesIn(s.Folder(), "portico-", ".json")
 	if err != nil {
 		return nil, err
 	}

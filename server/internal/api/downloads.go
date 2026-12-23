@@ -875,6 +875,7 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, grant, fi
 	if r.URL.Query().Get("save") == "1" {
 		w.Header().Set("Content-Disposition", `attachment; filename*=UTF-8''`+pathEscape(f.Name))
 	}
+	allowPauses(w)
 	// ServeContent reads the range itself and serves exactly what it read, so what is sent is
 	// what was asked for, If-Range against the ETag included. Wrap with a periodic revocation
 	// guard so disabling a member, revoking a session, or withdrawing visibility cuts off an

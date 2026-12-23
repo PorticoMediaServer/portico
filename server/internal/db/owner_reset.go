@@ -14,7 +14,7 @@ import (
 // stored, so a failure in between leaves a file that opens nothing, never a code that works
 // and that nobody was given.
 //
-// While a code is live (not used, not run out, not cancelled by wrong tries) nothing is
+// While a code is live (not used, not run out) nothing is
 // written and nothing recorded: someone outside who keeps asking cannot replace the code the
 // owner is typing, nor fill the activity record. Once it is over, a new one is written no
 // sooner than every after the old one was made or ended. wait is every, or the time left
@@ -100,14 +100,8 @@ func (d *DB) redeemOwnerReset(ctx context.Context, codeHash, newHash string, tur
 		matches := subtle.ConstantTimeCompare([]byte(pending), []byte(codeHash)) == 1
 		correctKind := kind == "local" && !linked && session == nil || kind == SignInPortico && linked && session != nil
 		if !matches || err != nil || !correctKind {
-			// The count belongs to the code, across every caller and both routes.
-			// Leave a cancelled row so asking for a new file still waits a minute.
-			if _, err := tx.Exec(`UPDATE auth_codes SET attempts = attempts + 1,
-                used_at = CASE WHEN attempts + 1 >= ? THEN ? ELSE used_at END
-                WHERE code_hash = ? AND kind = 'owner_reset' AND used_at IS NULL AND expires_at > ?`,
-				resetAttempts, at, pending, at); err != nil {
-				return err
-			}
+			// The code stays: whoever can reach this page could otherwise keep the owner out
+			// by cancelling every code. Its length is what stops guessing, not a count.
 			refused = ErrBadCredentials
 			return limitFail(tx, now, limits)
 		}

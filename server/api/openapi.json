@@ -4083,6 +4083,9 @@
           "code": {
             "type": "string"
           },
+          "current": {
+            "description": "Current is the thing as it is now, for a 412 that sends it."
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/Field"
@@ -14692,6 +14695,10 @@
             },
             "type": "array"
           },
+          "queueRevision": {
+            "description": "QueueRevision goes up with every change to the queue. Send it in If-Match with a new queue: one made on an out-of-date copy is refused with 412, and error.current is then this room as it is now.",
+            "type": "string"
+          },
           "reportEveryMs": {
             "type": "integer"
           },
@@ -16520,7 +16527,7 @@
         "type": "object"
       },
       "SkippedFile": {
-        "description": "SkippedFile is a file the last scan could not use. Reason is damaged, not_supported, not_media, unreadable_name, encrypted_disc or no_disc_reader; Message says it in a sentence.",
+        "description": "SkippedFile is a file the last scan could not use. Reason is damaged, not_supported, not_media, unreadable_name, unreadable, encrypted_disc or no_disc_reader; Message says it in a sentence.",
         "properties": {
           "message": {
             "type": "string"

@@ -677,7 +677,12 @@ func (s *Server) deleteRecording(r *http.Request, _ None) (None, error) {
 		s.recorder.Stop(rec.ID)
 		return None{}, nil
 	}
-	return None{}, s.recorder.Delete(ctx, rec) // which stops anyone playing it
+	err = s.recorder.Delete(ctx, rec) // which stops anyone playing it
+	if errors.Is(err, dvr.ErrFileKept) {
+		s.log.Warn("a recording was not deleted", "error", err)
+		return None{}, ErrConflict("recording_file_kept", "The recording's file could not be deleted. Check that Portico may write to the recordings folder.")
+	}
+	return None{}, err
 }
 
 func (s *Server) dvrTuners(r *http.Request, _ None) (DvrTuners, error) {

@@ -194,10 +194,16 @@ func (s *Service) DropCopy(v db.BookVersion) {
 }
 
 // PruneCopies removes copies made more than copyLife ago, and anything left by one that was
-// being made when the server stopped.
+// being made when the server stopped. So too the comics an earlier run unpacked to read.
 func (s *Service) PruneCopies(context.Context) error {
 	if s.Copies == "" {
 		return nil
+	}
+	s.mu.Lock()
+	classics := s.classics
+	s.mu.Unlock()
+	if classics != nil {
+		classics.empty(s.Copies)
 	}
 	s.copying.Lock()
 	defer s.copying.Unlock()

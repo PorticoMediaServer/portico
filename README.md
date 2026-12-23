@@ -62,7 +62,7 @@ Not every platform has a signed or app-store build yet, even where the source is
 | `apps/roku/` | Roku app |
 | `apps/desktop/` | Desktop app |
 | `packages/` | Shared client logic, generated API contracts, design tokens, i18n, player, and reader core |
-| `apikit/` | Go API toolkit behind the server routes and OpenAPI spec |
+| `apikit/` | Go API toolkit for the hosted services' APIs; the server in this repository does not use it |
 | `website/` | [getportico.tv](https://getportico.tv) |
 
 The Portico Services hosted infrastructure lives in a separate private repository. You don't need it to build, run, or extend Portico.

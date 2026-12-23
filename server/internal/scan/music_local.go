@@ -48,7 +48,7 @@ func (r *run) albumLocal(folder string, files []*found) albumLocal {
 		name := strings.ToLower(file.entry.Name)
 		switch {
 		case name == "album.nfo":
-			raw, err := readSmall(r.ctx, r.src, file.rel, 64<<10)
+			raw, err := r.small(file.rel, 64<<10)
 			if err != nil {
 				continue
 			}

@@ -22,6 +22,9 @@ const (
 	// Per-IP per-minute token-bucket limits for public TV sign-in endpoints.
 	tvCodeStartRate   = 20
 	tvCodeCollectRate = 120
+	// unnamedShare is how many times as much all connections without an address may ask
+	// together: one waiting TV asks twelve times a minute.
+	unnamedShare = 20
 )
 
 type codeRateBuckets struct {
@@ -55,12 +58,15 @@ func (r *codeRateBuckets) take(key string, rate float64, now time.Time) time.Dur
 	return 0
 }
 
-func (s *Server) codeRateKey(r *http.Request, action string) string {
-	source := "unknown"
+// codeRate spends one of the asks a network has for action, or says how long to wait.
+func (s *Server) codeRate(r *http.Request, action string, rate float64) time.Duration {
+	source := "unnamed"
 	if addr, ok := s.networks().Client(r); ok {
 		source = auth.SourceKey(addr)
+	} else {
+		rate *= unnamedShare
 	}
-	return s.id + "|" + action + "|" + source
+	return s.tvCodeRates.take(s.id+"|"+action+"|"+source, rate, s.now())
 }
 
 // CodeStart is a TV asking for a code to show.
@@ -149,7 +155,7 @@ func (s *Server) startCode(r *http.Request, req CodeStart) (CodeStarted, error) 
 	} else if wait > 0 {
 		return CodeStarted{}, errTooManyAttempts(wait)
 	}
-	if wait := s.tvCodeRates.take(s.codeRateKey(r, "start"), tvCodeStartRate, now); wait > 0 {
+	if wait := s.codeRate(r, "start", tvCodeStartRate); wait > 0 {
 		return CodeStarted{}, errTooManyAttempts(wait)
 	}
 	device, err := checkDevice(req.Device)
@@ -239,7 +245,7 @@ func (s *Server) collectCode(r *http.Request, req CodeCollect) (CodeResult, erro
 	} else if wait > 0 {
 		return CodeResult{}, errTooManyAttempts(wait)
 	}
-	if wait := s.tvCodeRates.take(s.codeRateKey(r, "collect"), tvCodeCollectRate, now); wait > 0 {
+	if wait := s.codeRate(r, "collect", tvCodeCollectRate); wait > 0 {
 		return CodeResult{}, errTooManyAttempts(wait)
 	}
 	if s.ownerOnlyAway(r) {

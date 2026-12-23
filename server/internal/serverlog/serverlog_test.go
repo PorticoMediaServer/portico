@@ -148,3 +148,16 @@ func TestOneDaysFileIsBounded(t *testing.T) {
 		t.Errorf("one day's file grew to %d bytes", info.Size())
 	}
 }
+
+// Log files are found whatever the data folder is called.
+func TestLogDaysInAFolderNamedLikeAPattern(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs [old] *")
+	l, err := Open(dir, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slog.New(l.Handler()).Info("a line")
+	if days := l.days(); len(days) != 1 {
+		t.Fatalf("days: %v", days)
+	}
+}

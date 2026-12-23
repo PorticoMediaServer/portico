@@ -42,9 +42,10 @@ func (m *Manager) Run(ctx context.Context) {
 		watchDone = make(chan struct{})
 		go func() {
 			defer close(watchDone)
-			w.run(ctx, func(library string) {
+			w.run(ctx, func(folder watchedFolder) {
+				m.hear(folder)
 				select {
-				case changed <- library:
+				case changed <- folder.library:
 				case <-ctx.Done():
 				}
 			})

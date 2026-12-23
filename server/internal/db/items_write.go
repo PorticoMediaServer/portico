@@ -26,6 +26,9 @@ type ImportBatch struct {
 	// What only a scan of real folders reports. Moves are applied before Files, Gone after.
 	Moves []ImportMove // files that are the same file at a new place
 	Gone  []FileRef    // files a complete listing of their folder no longer has
+	// Unreadable are files, of this batch or stored before it, that are there and could not be
+	// read this time. The next scan reads them again.
+	Unreadable []FileRef
 }
 
 // ImportDir is one folder, by its path relative to the library path ("" is the path itself).
@@ -312,6 +315,13 @@ func (im *importer) run(stats *ImportStats) error {
 	}
 	for _, ref := range im.batch.Gone {
 		if err := im.goneFile(ref); err != nil {
+			return err
+		}
+	}
+	for _, ref := range im.batch.Unreadable {
+		if _, err := im.exec(`UPDATE files SET problem = ? WHERE name = ? AND missing_since_at IS NULL AND problem IS NULL
+			AND directory_id = (SELECT id FROM directories WHERE library_path_id = ? AND rel_path = ?)`,
+			ProblemUnreadable, ref.Name, im.batch.PathID, ref.Dir); err != nil {
 			return err
 		}
 	}

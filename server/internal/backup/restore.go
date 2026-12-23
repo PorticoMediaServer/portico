@@ -265,7 +265,7 @@ var throwawayDatabases = []string{"search.db", "guide.db", "booktext.db"}
 func removeThrowawayDatabases(dataDir string) error {
 	var errs []error
 	for _, base := range throwawayDatabases {
-		matches, err := filepath.Glob(filepath.Join(dataDir, base+"*"))
+		matches, err := namesIn(dataDir, base, "")
 		if err != nil {
 			errs = append(errs, err)
 			continue

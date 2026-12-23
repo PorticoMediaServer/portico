@@ -113,7 +113,7 @@ func TestSweepDropsExpiredRingsAndConcurrentSafe(t *testing.T) {
 				p.ToAccount(int64(g+10), TopicPlayback, OpUpdated, fmt.Sprintf("s_%d_%d", g, i))
 				p.ToProfile(int64(g+10), TopicGroup, OpUpdated, fmt.Sprintf("g_%d_%d", g, i))
 				_, _, _ = p.After(int64(g+10), int64(g+10), cursor)
-				_ = p.NextPublish()
+				_, _ = p.Next(int64(g+10), int64(g+10))
 			}
 		})
 	}

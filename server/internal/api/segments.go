@@ -65,6 +65,9 @@ func (s *Server) queuePendingSegments(ctx context.Context) error {
 		return err
 	}
 	for _, lib := range libs {
+		if s.segments.Resting(lib.PublicID) {
+			continue // its files could not be reached a moment ago
+		}
 		if err := s.queueSegmentLibrary(ctx, lib.PublicID); err != nil {
 			return err
 		}
@@ -218,7 +221,7 @@ func (s *Server) segmentTitle(r *http.Request, _ None) (SegmentTitleReview, erro
 			out.Seasons = append(out.Seasons, SegmentReviewSeason{Number: e.Season, Title: "", Entries: []SegmentReviewEntry{}})
 		}
 		state := e.State
-		if e.SourceKey != e.Key() || e.Mode != s.segments.MeasurementMode(lib) {
+		if e.SourceKey != e.Key() || e.Mode != s.segments.MeasurementMode(lib) || state == db.SegmentMeasured {
 			state = "pending"
 		}
 		if out.Mode == "off" {

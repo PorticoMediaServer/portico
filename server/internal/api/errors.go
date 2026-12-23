@@ -19,8 +19,10 @@ type Error struct {
 	Retry  bool    `json:"retry"`
 	Fields []Field `json:"fields,omitempty"`
 	// RetryAfterMs is how long to wait before trying again; it is also sent as Retry-After.
-	RetryAfterMs int64  `json:"retryAfterMs,omitempty"`
-	RequestID    string `json:"requestId"`
+	RetryAfterMs int64 `json:"retryAfterMs,omitempty"`
+	// Current is the thing as it is now, for a 412 that sends it.
+	Current   any    `json:"current,omitempty"`
+	RequestID string `json:"requestId"`
 }
 
 // Field names one part of the request that was refused.

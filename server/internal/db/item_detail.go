@@ -75,7 +75,8 @@ type Version struct {
 	Parts         []Part
 	Markers       []Marker
 
-	id int64
+	id     int64
+	itemID int64
 }
 
 // MediaID is the version's own row id, for the server's own records of it (a prepared copy).
@@ -399,13 +400,27 @@ func versions(ctx context.Context, tx *sql.Tx, itemID int64) ([]Version, error) 
 // recordedVersions includes every recorded version, including those with missing files.
 // Only the ordinary item read uses it directly; playback/download/preparation keep versions.
 func recordedVersions(ctx context.Context, tx *sql.Tx, itemID int64) ([]Version, error) {
-	out, err := queryAll(ctx, tx, `SELECT id, public_id, ifnull(name, ''), ifnull(edition, ''), ifnull(container, ''), ifnull(duration_ms, 0),
+	out, err := versionsOfItems(ctx, tx, []int64{itemID})
+	if err != nil || len(out) == 0 {
+		return out, err
+	}
+	if err := projectSegmentMarkers(ctx, tx, itemID, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// versionsOfItems reads every recorded version of the items in one pass, each item's versions
+// together and in their order. The markers are the stored ones only.
+func versionsOfItems(ctx context.Context, tx *sql.Tx, itemIDs []int64) ([]Version, error) {
+	out, err := queryAll(ctx, tx, `SELECT media.id, item_id, public_id, ifnull(name, ''), ifnull(edition, ''), ifnull(container, ''), ifnull(duration_ms, 0),
 		ifnull(bitrate, 0), ifnull(size, 0), ifnull(width, 0), ifnull(height, 0), ifnull(video_codec, ''), ifnull(audio_codec, ''),
 		ifnull(audio_channels, 0), ifnull(hdr, ''), NOT EXISTS (SELECT 1 FROM media_parts p
 		JOIN files f ON f.id = p.file_id WHERE p.media_id = media.id AND f.missing_since_at IS NOT NULL)
-		FROM media WHERE item_id = ? ORDER BY position, id`, []any{itemID},
+		FROM json_each(@ids) j CROSS JOIN media ON media.item_id = j.value ORDER BY j.key, position, media.id`,
+		[]any{sql.Named("ids", encodeInt64s(itemIDs))},
 		func(m *Version) []any {
-			return []any{&m.id, &m.PublicID, &m.Name, &m.Edition, &m.Container, &m.DurationMS, &m.Bitrate, &m.Size, &m.Width,
+			return []any{&m.id, &m.itemID, &m.PublicID, &m.Name, &m.Edition, &m.Container, &m.DurationMS, &m.Bitrate, &m.Size, &m.Width,
 				&m.Height, &m.VideoCodec, &m.AudioCodec, &m.AudioChannels, &m.HDR, &m.Available}
 		})
 	if err != nil || len(out) == 0 {
@@ -504,9 +519,6 @@ func recordedVersions(ctx context.Context, tx *sql.Tx, itemID int64) ([]Version,
 			}
 			m.DurationMS = (total + 500) / 1000
 		}
-	}
-	if err := projectSegmentMarkers(ctx, tx, itemID, out); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
