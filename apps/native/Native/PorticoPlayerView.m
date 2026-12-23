@@ -10,7 +10,7 @@
 #import "PorticoVideoSnapshot.h"
 static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
-@implementation PorticoPlayerView { AVPlayerLayer *_layer; AVPlayer *_observedPlayer; UILabel *_subtitle; UIImageView *_richSubtitle; CADisplayLink *_subtitleClock; BOOL _presentationMissing; NSString *_lastSubtitleText; BOOL _lastSubtitleItalic; BOOL _lastSubtitleTop; NSDictionary *_lastSubtitleStyle; NSDictionary *_activePictureBinding; NSInteger _submittedPictureRequest; void (^_pendingPiPRestoreCompletion)(BOOL); NSString *_pendingPiPRestoreLease; NSInteger _pendingPiPRestoreEpoch; }
+@implementation PorticoPlayerView { AVPlayerLayer *_layer; AVPlayer *_observedPlayer; UILabel *_subtitle; UIImageView *_richSubtitle; CADisplayLink *_subtitleClock; BOOL _presentationMissing; NSString *_lastSubtitleText; BOOL _lastSubtitleItalic; BOOL _lastSubtitleTop; NSDictionary *_lastSubtitleStyle; NSDictionary *_activePictureBinding; NSInteger _submittedPictureRequest; NSInteger _pictureAnnouncementEpoch; void (^_pendingPiPRestoreCompletion)(BOOL); NSString *_pendingPiPRestoreLease; NSInteger _pendingPiPRestoreEpoch; }
 - (void)setReactTag:(NSNumber *)tag {
  if(self.reactTag&&[PorticoSnapshotViews objectForKey:self.reactTag]==self)[PorticoSnapshotViews removeObjectForKey:self.reactTag];
  [super setReactTag:tag];
@@ -179,7 +179,24 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  if(![self activePictureMatchesPlayback]){[_controller transitionPiPState:PorticoPiPStateStopping];[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
  [_controller transitionPiPState:PorticoPiPStateActive];
  [self updateSubtitle];[self discardRichSubtitle];
+ [self announcePictureInPictureStarted:40];
+}
+/** Says that Picture in Picture is active, and says it again while playback is between two presentations.
+ * A window can open during a seek or a new plan (leaving the app does this), when JavaScript has no
+ * presentation to match the report with and drops it. AVKit reports a start once, so JavaScript would
+ * go on showing its small player, with no picture in it, for as long as the window is open. The
+ * presentation reaches JavaScript with the next fact, so the report goes on for a second after it settles. */
+- (void)announcePictureInPictureStarted:(NSInteger)remaining {
  [self pictureInPictureChanged:@{@"state":@"started",@"subtitlesCarried":@(!_controller.subtitleOverlayActive)}];
+ BOOL settled=_controller.externalPresentationBinding!=nil;
+ if(remaining==40&&settled)return;
+ NSInteger next=settled?MIN(remaining,5)-1:remaining-1;if(next<=0)return;
+ NSInteger epoch=++_pictureAnnouncementEpoch;__weak PorticoPlayerView *weakSelf=self;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.25*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+  PorticoPlayerView *view=weakSelf;
+  if(!view||view->_pictureAnnouncementEpoch!=epoch||!view.pictureInPicture.isPictureInPictureActive||view->_controller.pipState!=PorticoPiPStateActive||![view activePictureMatchesPlayback])return;
+  [view announcePictureInPictureStarted:next];
+ });
 }
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
  [_controller transitionPiPState:PorticoPiPStateStarting];
@@ -283,7 +300,9 @@ static void *PorticoPlayerRateContext=&PorticoPlayerRateContext;
  CGFloat hudInset=(_subtitleBottomInset>0&&isfinite(_subtitleBottomInset))?MAX(0,_subtitleBottomInset-letterboxBottom):0;
  CGFloat maxBottomInset=MAX(baseInset,video.size.height-height-MAX(8,topHudInset));
  CGFloat bottomInset=MIN(MAX(baseInset,hudInset),maxBottomInset);
- _subtitle.frame=CGRectMake(CGRectGetMidX(video)-width/2,(([_controller.subtitleCue[@"top"]boolValue]||[_controller.subtitleStyle[@"position"] isEqual:@"top"])?topY:CGRectGetMaxY(video)-bottomInset-height),width,height);
+ // The label's background is the caption box, so the label is only as wide as its longest line.
+ CGFloat box=MIN(width,ceil(size.width)+MAX(8,_subtitle.font.pointSize*.5));
+ _subtitle.frame=CGRectMake(CGRectGetMidX(video)-box/2,(([_controller.subtitleCue[@"top"]boolValue]||[_controller.subtitleStyle[@"position"] isEqual:@"top"])?topY:CGRectGetMaxY(video)-bottomInset-height),box,height);
 }
 - (void)layoutSubviews {
  [super layoutSubviews];

@@ -82,7 +82,7 @@ static void PorticoConfigureItem(AVPlayerItem *item) {
  NSDictionary *_binding; NSString *_lease; NSString *_owner; NSInteger _commandRevision; NSInteger _factSequence;
  BOOL _hasPlayed;double _previousProgress;BOOL _firstFrameEmitted;BOOL _displayReady;
  BOOL _routeSuspended; BOOL _routeResume; BOOL _routeSeeking; BOOL _routeFailed; NSInteger _routeEpoch; double _routePosition;
- NSInteger _acceptedSeekRevision; double _acceptedSeekTarget; BOOL _seekRetired; BOOL _invalidated;
+ NSInteger _acceptedSeekRevision; double _acceptedSeekTarget; NSDictionary *_seekAnswer; NSInteger _seekAnsweredAt; BOOL _seekRetired; BOOL _invalidated;
  NSString *_itemInstanceId; NSString *_source; NSString *_instanceId; NSInteger _intentId; NSInteger _seekRevision; BOOL _paused; BOOL _observing; BOOL _seeking; NSNumber *_timelineOriginMS;
  NSTimeInterval _lastSeekIssuedAt;
  NSInteger _handledAudioTrackRevision;
@@ -344,7 +344,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [_audioRender invalidate];
  [_subtitleSelection setPictureInPictureActive:NO style:nil];
  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];[self updateSubtitleTimeObserver];_firstFrameEmitted=NO;_displayReady=NO;
- _source=nil;_binding=nil;_command=nil;_timelineOriginMS=nil;_lease=nil;_owner=nil;_seeking=NO;_routeSuspended=NO;_routeResume=NO;_routeSeeking=NO;_routeFailed=NO;_firstFrameEmitted=NO;_displayReady=NO;_routeEpoch++;
+ _source=nil;_binding=nil;_command=nil;_seekAnswer=nil;_timelineOriginMS=nil;_lease=nil;_owner=nil;_seeking=NO;_routeSuspended=NO;_routeResume=NO;_routeSeeking=NO;_routeFailed=NO;_firstFrameEmitted=NO;_displayReady=NO;_routeEpoch++;
  _subtitleStyle=nil;_displayWaiting=NO;_displayEpoch++;_pipState=PorticoPiPStateIdle;_pipStopTimeoutEpoch++;_interruptedBySystem=NO;_decoderRetryCount=0;
 #if TARGET_OS_TV
  [self endDisplayObservation];[self clearOwnedDisplayCriteria];
@@ -525,7 +525,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [_audioRender invalidate];
  [self pausePlayerInternally];[_player.currentItem cancelPendingSeeks];[self removeObservation];[_audioSelection invalidate];[_subtitleSelection invalidate];[_subtitleOverlay invalidate];
  [self detachPlayerObservers];
- _player=[AVPlayer new];[self attachPlayerObservers];_source=nil;_binding=nil;_command=nil;_seeking=NO;_seekRevision=-1;_acceptedSeekRevision=-1;_seekRetired=NO;_firstFrameEmitted=NO;_displayReady=NO;
+ _player=[AVPlayer new];[self attachPlayerObservers];_source=nil;_binding=nil;_command=nil;_seekAnswer=nil;_seeking=NO;_seekRevision=-1;_acceptedSeekRevision=-1;_seekRetired=NO;_firstFrameEmitted=NO;_displayReady=NO;
  [[NSNotificationCenter defaultCenter]postNotificationName:@"PorticoPlaybackAttachmentChanged" object:self];
 }
 - (void)listeningRoute:(NSString *)owner ready:(BOOL)ready revision:(NSInteger)revision {
@@ -648,7 +648,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 #if TARGET_OS_TV
   [self endDisplayObservation];
 #endif
-  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];_seeking=NO;_routeSeeking=NO;[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];_intentId=nextId;_source=[source copy];_seekRevision=-1;_readyAfterSeek=NO;
+  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];_seeking=NO;_routeSeeking=NO;[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];_intentId=nextId;_source=[source copy];_seekRevision=-1;_seekAnswer=nil;_readyAfterSeek=NO;
   if(source.length){NSURL *url=[NSURL URLWithString:source];if(!url||!PorticoAllowedSource(url)){
 #if TARGET_OS_TV
     [self clearOwnedDisplayCriteria];
@@ -808,11 +808,22 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  NSDictionary *pending=[_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?_command[@"pendingSeek"]:nil;
  return pending&&[pending[@"revision"] integerValue]==revision&&_intentId==intent&&[_binding isEqual:binding];
 }
+/** JavaScript ignores every fact sent under a command older than its newest one while a seek is pending.
+ * A command that crosses the answer on its way (subtitles or audio chosen while the title is still
+ * starting) therefore loses `ready` and `seekApplied`, still names the seek, and would hold the player
+ * paused for good, because this seek is never issued again. It is answered once more, under its own revision. */
+- (void)repeatSeekAnswer:(NSInteger)revision {
+ if(_seeking||!_seekAnswer||_commandRevision<=_seekAnsweredAt||[_seekAnswer[@"seekRevision"] integerValue]!=revision||[_seekAnswer[@"intentId"] integerValue]!=_intentId)return;
+ _seekAnsweredAt=_commandRevision;
+ [self emit:@"ready" error:nil];
+ double observed=[self sourcePosition];NSMutableDictionary *fact=[_seekAnswer mutableCopy];if(isfinite(observed))fact[@"position"]=@(observed);
+ [fact addEntriesFromDictionary:[self rateFacts]];[self publish:fact];
+}
 - (void)applyPendingSeek {
  if(_audioRender.active)return;
  NSDictionary *pending=[_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?_command[@"pendingSeek"]:nil;
  if(!pending||_localOpening||_routeSuspended||_routeResume||_routeSeeking||_player.currentItem.status!=AVPlayerItemStatusReadyToPlay)return;
- NSInteger revision=[pending[@"revision"] integerValue];if(revision<=_seekRevision)return;
+ NSInteger revision=[pending[@"revision"] integerValue];if(revision==_seekRevision)[self repeatSeekAnswer:revision];if(revision<=_seekRevision)return;
  double target=[pending[@"positionSeconds"] doubleValue];if(!isfinite(target)||(!_timelineOriginMS&&target<0))return;
  if(_timelineOriginMS&&!_player.currentItem.currentDate)return;
  if(_localParts.count){NSUInteger part=[self localPartAt:target];if(part!=_localPart){_localPart=part;[self openItem:[NSURL URLWithString:_localParts[part][@"url"]]];return;}}
@@ -851,6 +862,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
 #if DEBUG
     fact[@"requestedTarget"]=@(target);fact[@"seekFinished"]=@(finished);NSMutableArray *ranges=[NSMutableArray new];for(NSValue *value in item.seekableTimeRanges){CMTimeRange range=value.CMTimeRangeValue;double start=CMTimeGetSeconds(range.start),end=CMTimeGetSeconds(range.start)+CMTimeGetSeconds(range.duration);if(isfinite(start)&&isfinite(end))[ranges addObject:@[@(start),@(end)]];}fact[@"seekableRanges"]=ranges;
 #endif
+    view->_seekAnswer=[fact copy];view->_seekAnsweredAt=view->_commandRevision;
     [fact addEntriesFromDictionary:[view rateFacts]];[view publish:fact];
    }
   });
