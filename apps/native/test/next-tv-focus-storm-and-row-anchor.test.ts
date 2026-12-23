@@ -34,7 +34,7 @@ const flatStyle = (value: unknown): Record<string, any> => Array.isArray(value)
   ? Object.assign({}, ...value.map(flatStyle))
   : value && typeof value === 'object' ? value as Record<string, any> : {};
 
-test('PR D: intra-row Left/Right D-pad moves notify 0 adjacent-row cards while preserving Up/Down vertical focus memory', () => {
+test('intra-row Left/Right D-pad moves notify 0 adjacent-row cards while preserving Up/Down vertical focus memory', () => {
   const registry = createFocusRegistry();
   const railHost = {requestTVFocus() {}};
   const railItem = {requestTVFocus() {}};
@@ -114,7 +114,7 @@ test('PR D: intra-row Left/Right D-pad moves notify 0 adjacent-row cards while p
   for (const release of releases) release();
 });
 
-test('PR D: FocusRegion on Kepler defers intra-row setDestinations while a memory row owns focus and pushes once on leave', async () => {
+test('FocusRegion on Kepler defers intra-row setDestinations while a memory row owns focus and pushes once on leave', async () => {
   const contexts: {current: unknown}[] = [];
   const controlledReact = {...React, default: React,
     createContext: (current: unknown) => {const context = {current}; contexts.push(context); return context;},
@@ -162,7 +162,7 @@ test('PR D: FocusRegion on Kepler defers intra-row setDestinations while a memor
   }
 });
 
-test('PR D: assembly.tsx reconcileWindows fast-path triggers 0 redundant registrations on TV intra-row focus moves', async () => {
+test('assembly.tsx reconcileWindows fast-path triggers 0 redundant registrations on TV intra-row focus moves', async () => {
   const row = {
     id: 'recent', title: 'Recently Added', kind: 'recent' as const, artworkShape: 'poster' as const,
     entries: Array.from({length: 6}, (_, index) => ({
@@ -272,7 +272,7 @@ test('PR D: assembly.tsx reconcileWindows fast-path triggers 0 redundant registr
   }
 });
 
-test('PR D: Home & Discover ignore horizontal Left/Right moves for vertical anchorRow/anchorShelf, re-anchor on contentHeight expansion, and Discover uses 680px default viewport', async () => {
+test('Home & Discover ignore horizontal Left/Right moves for vertical anchorRow/anchorShelf, re-anchor on contentHeight expansion, and Discover uses 680px default viewport', async () => {
   const frames: FrameRequestCallback[] = [];
   const prevRaf = globalThis.requestAnimationFrame;
   globalThis.requestAnimationFrame = callback => {frames.push(callback); return frames.length;};
@@ -447,7 +447,7 @@ test('PR D: Home & Discover ignore horizontal Left/Right moves for vertical anch
   }
 });
 
-test('PR D: BrowseFrame disables native TV ScrollView scrollEnabled, sets pinnedBottom >= viewport (zero bottom clamp), and FocusAnchor self-corrects OS focus-scroll drift', async () => {
+test('BrowseFrame disables native TV ScrollView scrollEnabled, sets pinnedBottom >= viewport (zero bottom clamp), and FocusAnchor self-corrects OS focus-scroll drift', async () => {
   const h = hooks();
   const theme = createTheme({isTV: true, width: 1920});
   const registry = createFocusRegistry();
@@ -462,7 +462,7 @@ test('PR D: BrowseFrame disables native TV ScrollView scrollEnabled, sets pinned
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})},
     '@portico/design': {frameSpec},
     '../../../../../packages/i18n/src': {defaultI18n},
-    '../focus': {FocusRegion: 'FocusRegion', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold', useOptionalFocusRegistry: () => registry},
+    '../focus': {FocusRegion: 'FocusRegion', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold', useOptionalFocusRegistry: () => registry, useRegionOpen: () => false, TV_MINI_PLAYER_REGION: 'tv.mini-player'},
     '../browse': {FiltersDock: 'FiltersDock', FiltersOver: 'FiltersOver', FiltersPane: 'FiltersPane', LibraryExpandedHeader: 'LibraryExpandedHeader',
       LibraryHeader: 'LibraryHeader', LibraryMediumHeader: 'LibraryMediumHeader', StickyBrowseHeader: 'StickyBrowseHeader', libraryFiltersTabletPane: {}},
     '../controls': {Button: 'Button', Tabs: 'Tabs'},
@@ -507,7 +507,7 @@ test('PR D: BrowseFrame disables native TV ScrollView scrollEnabled, sets pinned
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})},
     '@portico/design': {frameSpec},
     '../../../../../packages/i18n/src': {defaultI18n},
-    '../focus': {FocusRegion: 'FocusRegion', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold', useOptionalFocusRegistry: () => registry},
+    '../focus': {FocusRegion: 'FocusRegion', StartFocusScope: ({children}: any) => children, TVLoadingFocusHold: 'TVLoadingFocusHold', useOptionalFocusRegistry: () => registry, useRegionOpen: () => false, TV_MINI_PLAYER_REGION: 'tv.mini-player'},
     '../browse': {FiltersDock: 'FiltersDock', FiltersOver: 'FiltersOver', FiltersPane: 'FiltersPane', LibraryExpandedHeader: 'LibraryExpandedHeader',
       LibraryHeader: 'LibraryHeader', LibraryMediumHeader: 'LibraryMediumHeader', StickyBrowseHeader: 'StickyBrowseHeader', libraryFiltersTabletPane: {}},
     '../controls': {Button: 'Button', Tabs: 'Tabs'},
@@ -626,7 +626,7 @@ test('PR D: BrowseFrame disables native TV ScrollView scrollEnabled, sets pinned
   }
 });
 
-test('PR D: deterministic TV row geometry (Row single-line heading, metrics estimate, HomePendingRow, LibraryShelf fontScale, MusicMixesRow FrameRhythm)', async () => {
+test('deterministic TV row geometry (Row single-line heading, metrics estimate, HomePendingRow, LibraryShelf fontScale, MusicMixesRow FrameRhythm)', async () => {
   const tvTheme = createTheme({isTV: true, width: 1920, fontScale: 1.3});
 
   // 1. metrics.ts: zero +18px phone padding on TV, Collection estimate === 300 (not 360)
@@ -785,7 +785,7 @@ test('PR D: deterministic TV row geometry (Row single-line heading, metrics esti
   assert.equal(flatStyle(mixHeading.props.style).height, headingLineHeight, 'TV MusicMixesRow heading locks to single-line height');
 });
 
-test('PR D: NativeTitleEpisodeDetails debounces rapid TV focus moves (~150ms) and aborts superseded in-flight requests', async () => {
+test('NativeTitleEpisodeDetails debounces rapid TV focus moves (~150ms) and aborts superseded in-flight requests', async () => {
   const requested: Array<{itemId: string; signal?: AbortSignal}> = [];
   const resolvers = new Map<string, () => void>();
   const api: any = {

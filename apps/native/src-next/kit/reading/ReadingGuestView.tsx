@@ -1,4 +1,6 @@
-import React from 'react';
+import React, {useEffect, useRef} from 'react';
+import {registerBack} from '../navigation/back';
+import {createReaderBack} from './reader-back';
 import WebView from 'react-native-webview';
 import {createReadingHost, readingPreferences, type PreferenceSnapshot} from '../../../../../packages/client-core/src';
 import {routeBase64} from '../../../../../packages/client-core/src/route-identity';
@@ -39,16 +41,26 @@ export function nativeThemeStyle(backgroundColor: string) {
 
 /** Credential-free native view. The captured reader must still own this view
  * when a message or an error arrives; an old view cannot address its successor. */
-export function ReadingGuestView({url, view, reader, currentReader, backgroundColor, observeBridge, onFailure, safeTop: top = 0}: {
+export function ReadingGuestView({url, view, reader, currentReader, backgroundColor, observeBridge, onFailure, onBack, active = true, safeTop: top = 0}: {
   url: string; view: React.RefObject<WebView | null>; reader: Reader;
   currentReader: () => Reader | undefined; backgroundColor: string;
   observeBridge: (direction: 'guest-to-host' | 'host-to-guest', message: string) => void;
-  onFailure: () => void;
+  onFailure: (event?: {nativeEvent?: {code?: number | string; description?: string; didCrash?: boolean}}) => void;
+  /** Android's Back with no panel open inside the book. Only the visible reader answers Back. */
+  onBack?: () => void; active?: boolean;
   /** The app's top inset in points, which the page runs under. */
   safeTop?: number;
 }) {
   // The page runs under the status bar. Android's WebView gives env(safe-area-inset-top) only for a display cutout, so a tablet
   // without one drew the reader's bar under the status bar: the page is told the app's own top inset (reader.module.css).
+  const leave = useRef(onBack), shown = useRef(active); leave.current = onBack; shown.current = active;
+  const hardwareBack = useRef<ReturnType<typeof createReaderBack> | undefined>(undefined);
+  useEffect(() => {
+    const owned = createReaderBack(script => {if (!view.current) return false; view.current.injectJavaScript(script); return true;}, () => {if (shown.current) leave.current?.();});
+    hardwareBack.current = owned;
+    const release = registerBack(() => {if (!leave.current) return false; owned.back(); return true;}, {scope: 'page', active: () => shown.current});
+    return () => {release(); owned.dispose(); if (hardwareBack.current === owned) hardwareBack.current = undefined;};
+  }, [view]);
   const surfaceColor = reader.themeBackground ?? backgroundColor;
   const safeTop = nativeSafeTop(top);
   const themeInit = nativeThemeStyle(surfaceColor);
@@ -63,12 +75,13 @@ export function ReadingGuestView({url, view, reader, currentReader, backgroundCo
     onMessage={event => {if (currentReader() === reader && readerNavigationAllowed(url, event.nativeEvent.url, true)) {
       if (__DEV__) {const diagnostic = readerStartupDiagnostic(event.nativeEvent.url, event.nativeEvent.data);
         if (diagnostic) {console.warn('portico_reader_startup', JSON.stringify(diagnostic)); return;}}
+      if (hardwareBack.current?.receive(event.nativeEvent.url, event.nativeEvent.data)) return;
       observeBridge('guest-to-host', event.nativeEvent.data); reader.receive(event.nativeEvent.data);
     }}}
     renderError={() => <></>} incognito cacheEnabled={false} sharedCookiesEnabled={false} thirdPartyCookiesEnabled={false} domStorageEnabled={false}
     allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false} mixedContentMode="never"
     javaScriptCanOpenWindowsAutomatically={false} setSupportMultipleWindows={false} onOpenWindow={() => {}}
-    onError={onFailure} onContentProcessDidTerminate={onFailure} onRenderProcessGone={onFailure}/>;
+    onError={onFailure} onContentProcessDidTerminate={() => onFailure()} onRenderProcessGone={onFailure}/>;
 }
 
 /** Sets the page's --native-safe-top to the app's top inset: a whole number of points, never page text. */

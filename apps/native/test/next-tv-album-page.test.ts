@@ -18,7 +18,7 @@ const load = (async () => screenModule(new URL('../src-next/pages/tv/music/Album
   react, '../../../../../../packages/i18n/src': {defaultI18n}, '../../../kit/artwork': {AmbientArt: 'AmbientArt', Artwork: 'Artwork'},
   '../../../kit/frames': {ChoiceChips: 'ChoiceChips', PanelBlock: 'PanelBlock', StateRow: 'StateRow', TitleFrame: 'TitleFrame'},
   '../../../kit/layout': {HeroMetadata: 'HeroMetadata', PosterRow: 'PosterRow'}, '../../../kit/music/MusicFormatBadges': {MusicFormatBadges: 'MusicFormatBadges'},
-  '../../../kit/music/MusicSectionControls': {MusicSectionControls: 'MusicSectionControls'}, '../../../kit/music/TrackWindow': {TrackWindow: 'TrackWindow'},
+  '../../../kit/music/MusicSectionControls': {MusicSectionControls: 'MusicSectionControls', hasMusicSectionControls: (section: {nextCursor?: string}) => !!section.nextCursor}, '../../../kit/music/TrackWindow': {TrackWindow: 'TrackWindow'},
   '../../shared/music/useOpenedReturn': await screenModule(new URL('../src-next/pages/shared/music/useOpenedReturn.ts', import.meta.url), {react: {...react, ...react.default}}),
   '../../shared/music/useAlbum': {useAlbum: (props: typeof given) => {given = props; return current;}},
 }))();
@@ -46,11 +46,13 @@ test('frame 6: the square cover, "Album" over the title, the artist with their i
 
 test('the songs beside the cover, paged by the server; a multi-disc album\'s Disc choices over them; More like this under', async () => {
   const one = await page({similar: {testID: 'music-similar-damn', items: []}});
-  assert.deepEqual(one.beside.map(node => node.type), ['TrackWindow', 'MusicSectionControls']);
+  assert.deepEqual(one.beside.map(node => node.type), ['TrackWindow'], 'nothing more to read: no empty block between the songs and More like this');
+  const paged = {...songs, section: {nextCursor: 'more'}};
+  assert.deepEqual((await page({songs: paged})).beside.map(node => node.type), ['TrackWindow', 'MusicSectionControls']);
   assert.deepEqual(one.parts.map(node => node.type), ['PosterRow']);
   assert.equal(one.parts[0]!.props.focusKey, `music-similar-damn.${JSON.stringify(['music', 'damn'])}`);
   const discs = [{id: '1', label: 'Disc 1', selected: true, onPress: () => {}}];
-  assert.deepEqual((await page({discs})).beside.map(node => node.type), ['ChoiceChips', 'TrackWindow', 'MusicSectionControls']);
+  assert.deepEqual((await page({discs, songs: paged})).beside.map(node => node.type), ['ChoiceChips', 'TrackWindow', 'MusicSectionControls']);
   const failed = await page({state: {kind: 'error'}});
   assert.deepEqual(failed.beside.map(node => node.type), ['TrackWindow'], 'one failure state: the page\'s Try again');
 });

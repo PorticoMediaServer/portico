@@ -37,7 +37,7 @@ export function FocusWithin({onChange, children}: {onChange: FocusWithinListener
   return <FocusWithinContext.Provider value={notify}>{children}</FocusWithinContext.Provider>;
 }
 /**
- * R1 start focus (tv-focus "START" marks). A TV frame names the control its page starts on (the first Continue
+ * Start focus. A TV frame names the control its page starts on (the first Continue
  * Watching card on Home, Play or Resume on a title, the first row of a list, sheet or panel, Cancel in a confirmation)
  * by that control's `focusId` or `testID`, and the frame wraps its content in this scope. The control then asks for
  * focus through the same preferred ask every kit control already has (`useFocusTarget`), so Android TV and tvOS place
@@ -56,6 +56,13 @@ export function useIsStartFocus(childId: string | undefined, testID: string | un
   const start = useContext(StartFocusContext);
   return start !== undefined && (start === childId || start === testID);
 }
+/** The side rail drawn beside a pushed TV page (its region id), so the page's own frame can send Left from its first
+ * control there. A control as wide as Resume has nothing level with it in the closed rail for geometry to find. */
+const PageRailContext = createContext<string | undefined>(undefined);
+export function PageRailScope({rail, children}: {rail?: string; children: React.ReactNode}) {
+  return <PageRailContext.Provider value={rail}>{children}</PageRailContext.Provider>;
+}
+export function usePageRail(): string | undefined {return useContext(PageRailContext);}
 export function FocusProvider({registry, children}: {registry?: FocusRegistry; children: React.ReactNode}) {
   const parent = useContext(RegistryContext), own = useRef<FocusRegistry | undefined>(undefined);
   if (!own.current) own.current = createFocusRegistry();
@@ -85,6 +92,13 @@ const emptySnapshot = () => '';
 const emptyDeps: readonly string[] = [];
 const emptyDestinations: readonly View[] = [];
 
+/** Whether a region is mounted with something in it that can take focus now. */
+export function useRegionOpen(id: string | undefined): boolean {
+  const registry = useOptionalFocusRegistry();
+  const subscribe = useCallback((listener: () => void) => id && registry ? registry.subscribeRegion(id, listener) : noopUnsubscribe, [id, registry]);
+  const open = () => !!id && !!registry && registry.config(id)?.enabled !== false && registry.entryTarget(id) !== undefined;
+  return useSyncExternalStore(subscribe, open, open);
+}
 export const FocusRegion = forwardRef<View, FocusRegionProps>(function FocusRegion({children, onFocusChange, ...props}, ref) {
   const {isTV} = useTheme();
   const parent = useOptionalFocusRegistry();
@@ -121,6 +135,8 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
     };
   }, [entryPolicy, entryRegion, id, registry]);
   const regionState = useSyncExternalStore(subscribe, getRegionState, getRegionState);
+  // An edge above a stop is used while its target is there to take focus; the stop holds the rest of the time.
+  const opensAbove = useRegionOpen(stops?.up ? edges?.up : undefined);
   const sentEnabled = useRef(enabled);
   const sentDestination = useRef<Readonly<{host: Guide; handle: number | null; autoFocus: boolean}> | undefined>(undefined);
   const nativeGuideLive = useRef(true);
@@ -198,7 +214,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   }, [autoFocus, clearingEntryGuide, enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, regionState, registry]);
   const body = <RegionContext.Provider value={id}>{children}</RegionContext.Provider>;
   return isTV ? <TVFocusGuideView {...view} {...(guideDestinations ? {destinations: guideDestinations as View[]} : {})} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus={autoFocus}
-    focusable={enabled} trapFocusUp={hold || stops?.up || orientation === 'vertical' && !edges?.up}
+    focusable={enabled} trapFocusUp={hold || stops?.up && !opensAbove || orientation === 'vertical' && !edges?.up}
     trapFocusDown={hold || stops?.down || orientation === 'vertical' && !edges?.down}
     trapFocusLeft={hold || stops?.left} trapFocusRight={hold || stops?.right || orientation === 'horizontal' && !edges?.right}>{body}</TVFocusGuideView>
     : <View {...view} testID={testID} ref={setRef}>{body}</View>;
@@ -289,6 +305,19 @@ function resolveTargetEdgeState(
   if (config && childId && !isCellGrid) {
     const key = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
     const singleChild = config.order?.length === 1 && config.order[0] === childId;
+    /** Android TV Fabric (`HostPlatformViewProps.cpp`) omits `trapFocus*` from `getDiffProps`, while `nextFocus*` is
+     * always diffed. Self-clamping unambiguous boundary stops prevents Android FocusFinder from leaking diagonally onto
+     * adjacent regions (e.g. rail <-> page). Skipped on Kepler, where Volta FocusFinder treats self-edges as an
+     * unfocusable cycle. */
+    const clampAtStop = (direction: 'up' | 'down' | 'left' | 'right') => {
+      if (isKepler || !leaves || selfHandle == null || !config.stops?.[direction]) return;
+      const onBoundary = singleChild
+        || (direction === 'up' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.[0] === childId))
+        || (direction === 'down' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.at(-1) === childId))
+        || (direction === 'left' && (config.orientation === 'vertical' || config.orientation === 'horizontal' && order?.[0] === childId))
+        || (direction === 'right' && (config.orientation === 'vertical' || config.orientation === 'horizontal' && order?.at(-1) === childId));
+      if (onBoundary) edgeProps[key[direction]] = selfHandle;
+    };
     for (const direction of ['up', 'down', 'left', 'right'] as const) {
       // A region without its own edge in this direction inherits its parent's when leaving across the parent's axis.
       const own = config.edges?.[direction], target = own ?? (config.orientation === 'free' || config.stops?.[direction] ? undefined : inherited?.[direction]);
@@ -318,19 +347,8 @@ function resolveTargetEdgeState(
           // On Android TV, leaving a declared vertical edge unresolved (`View.NO_ID`) while the
           // target shelf is mounting or disabled lets Android FocusFinder escape sideways to TVRail.
           edgeProps[key[direction]] = selfHandle;
-        }
-      } else if (!isKepler && leaves && selfHandle != null && config.stops?.[direction]) {
-        // Android TV Fabric (`HostPlatformViewProps.cpp`) omits `trapFocus*` from `getDiffProps`,
-        // while `nextFocus*` is always diffed. Self-clamping unambiguous boundary stops prevents
-        // Android FocusFinder from leaking diagonally onto adjacent regions (e.g. rail <-> page).
-        // Skip on Kepler where Volta FocusFinder treats self-edges as an unfocusable cycle.
-        const onBoundary = singleChild
-          || (direction === 'up' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.[0] === childId))
-          || (direction === 'down' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.at(-1) === childId))
-          || (direction === 'left' && (config.orientation === 'vertical' || config.orientation === 'horizontal' && order?.[0] === childId))
-          || (direction === 'right' && (config.orientation === 'vertical' || config.orientation === 'horizontal' && order?.at(-1) === childId));
-        if (onBoundary) edgeProps[key[direction]] = selfHandle;
-      }
+        } else clampAtStop(direction);
+      } else clampAtStop(direction);
     }
     // On Kepler everywhere, and on Android TV for opted-in overlay bars (`explicitOrderEdges`,
     // such as the TV player bottom bar), wire explicit sequential intra-region edges from

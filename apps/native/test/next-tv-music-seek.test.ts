@@ -22,11 +22,12 @@ async function fixture() {
     react, '../../../../../packages/client-core/src/cast': {}, '../../../../../packages/player-core/src/index': {sameFence},
     '../../../../../packages/client-core/src/presentation/kit-model/text': {}, '../../../../../packages/i18n/src/index': {},
   });
+  const livePosition = await screenModule(new URL('../src-next/kit/dock/live-position.ts', import.meta.url), {react, './model': model});
   const {TVMusicSeek} = await screenModule(new URL('../src-next/kit/player/TVMusicFocus.tsx', import.meta.url), {
     react, 'react-native': {View: 'View', findNodeHandle: () => 7, BackHandler: {addEventListener(_name: string, callback: () => boolean) {back = callback; return {remove() {back = () => false;}};}}},
     '../../platform/tv-keys': {useTVKeyEvent(callback: (event: any) => void) {listener = raw => {const event = keys.read(raw); if (event) callback(event);};}},
     '../../platform/tv-seek-repeat': {createTVSeekRepeat: (step: Parameters<typeof createTVSeekRepeat>[0]) => createTVSeekRepeat(step, clock)},
-    '../../../../../packages/player-core/src/identity': {sameFence}, '../dock/model': model,
+    '../../../../../packages/player-core/src/identity': {sameFence}, '../dock/model': model, '../dock/live-position': livePosition, '../navigation/back': {registerBack: (answer: () => boolean) => {back = answer; return () => {back = () => false;};}},
     '../controls': {Focusable: 'Focusable'}, '../focus': {FocusRegion: 'FocusRegion'}, './parts': {PlayerScrubBar: 'ScrubBar'}, '../theme': {useTheme: () => ({colors: {text: '#fff'}, isTV: true})},
     '../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}}, '../../screens/destinations/useEntryFocus': {},
   });

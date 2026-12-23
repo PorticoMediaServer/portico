@@ -368,7 +368,7 @@ async function createTVShellHarness(options: {
     './HomeScreen': {HomeScreen: FakeHomeScreen},
     '../screens/home/home-start': homeStart, './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
-    './TVRail': {TVRail}, './TVProfileMenu': {TVProfileMenu: () => null},
+    './TVRail': {TVRail}, './TVProfileMenu': {TVProfileMenu: () => null}, './tv-profile-return': profileReturnModule,
     './NativePlaybackLayer': {NativePlaybackLayer: () => null},
     './UnreachableLine': {ShellUnreachableLine: () => null},
   });
@@ -689,7 +689,7 @@ test('useScreenEntry retries once on the next frame if tvOS drops the initial fo
   }
 });
 
-test('UX-9 (tvOS): collapsed TVRail wires native destinations to active route item (Home), eliminates Owner flash on Left from Customize Home, and clears destinations inside rail for free Up/Down', async () => {
+test('tvOS: collapsed TVRail wires native destinations to active route item (Home), eliminates Owner flash on Left from Customize Home, and clears destinations inside rail for free Up/Down', async () => {
   const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'tvos'});
   try {
     await h.engine.focus('home-customize');
@@ -752,7 +752,7 @@ test('UX-9 (tvOS): collapsed TVRail wires native destinations to active route it
   }
 });
 
-test('UX-9 (Android TV): collapsed TVRail targets active destination and allows free Up/Down traversal once open', async () => {
+test('Android TV: collapsed TVRail targets active destination and allows free Up/Down traversal once open', async () => {
   const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'android'});
   try {
     await h.engine.focus('home-customize');
@@ -772,7 +772,7 @@ test('UX-9 (Android TV): collapsed TVRail targets active destination and allows 
   }
 });
 
-test('UX-18 (tvOS): pushing from Library Discover to a loading Detail page keeps focus out of left rail (Search never focused), lands on Play once hydrated, and Back returns cleanly to the card', async () => {
+test('tvOS: pushing from Library Discover to a loading Detail page keeps focus out of left rail (Search never focused), lands on Play once hydrated, and Back returns cleanly to the card', async () => {
   const simpsons = {id: 'the-simpsons', libraryId: 'tv', kind: 'show' as const, title: 'The Simpsons'};
   const h = await createTVShellHarness({
     initialDestination: {kind: 'library', libraryId: 'tv'},
@@ -850,7 +850,7 @@ test('UX-18 (tvOS): pushing from Library Discover to a loading Detail page keeps
   }
 });
 
-test('UX-25 (tvOS): entering TVRail from Films lands directly on Films, clears autoFocus/focusGuide once open, and never jumps up to Search', async () => {
+test('tvOS: entering TVRail from Films lands directly on Films, clears autoFocus/focusGuide once open, and never jumps up to Search', async () => {
   const h = await createTVShellHarness({
     initialDestination: {kind: 'library', libraryId: 'films'},
     libraries: [
@@ -911,7 +911,7 @@ test('UX-25 (tvOS): entering TVRail from Films lands directly on Films, clears a
 });
 
 for (const platform of ['android', 'tvos'] as const) {
-  test(`BUG-007 (${platform}): overflowing 14-library TVRail stays strictly inside the rail on rapid vertical traversal, clamps cleanly at Search/Owner, and enters cleanly on Left from Customize Home`, async () => {
+  test(`${platform}: overflowing 14-library TVRail stays strictly inside the rail on rapid vertical traversal, clamps cleanly at Search/Owner, and enters cleanly on Left from Customize Home`, async () => {
     const libraries = Array.from({length: 14}, (_, index) => ({
       id: `lib-${index}`,
       name: index === 5 ? 'Music' : `Library ${index}`,
@@ -999,7 +999,7 @@ for (const platform of ['android', 'tvos'] as const) {
   });
 }
 
-test('BUG-076: Search rail wires fallbackReturn nextFocusRight to keyboard key "a" so Right and Back exit the rail even with no prior pageFocus', async () => {
+test('Search rail wires fallbackReturn nextFocusRight to keyboard key "a" so Right and Back exit the rail even with no prior pageFocus', async () => {
   const h = await createTVShellHarness({initialDestination: {kind: 'search'}, platform: 'android'});
   try {
     const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
@@ -1032,7 +1032,7 @@ test('BUG-076: Search rail wires fallbackReturn nextFocusRight to keyboard key "
   }
 });
 
-test('BUG-078: opening a full-screen route (Switch server) from an expanded rail resets wrapPages translateX to 0 via the always-attached animated style', async () => {
+test('opening a full-screen route (Switch server) from an expanded rail resets wrapPages translateX to 0 via the always-attached animated style', async () => {
   const h = await createTVShellHarness({initialDestination: {kind: 'search'}, platform: 'android'});
   try {
     const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
@@ -1048,7 +1048,7 @@ test('BUG-078: opening a full-screen route (Switch server) from an expanded rail
   }
 });
 
-test('BUG-095: opening a full-screen route (Server settings) from Owner in the rail does not let TVShell rail Back swallow KEY_BACK while the rail opener is retained', async () => {
+test('opening a full-screen route (Server settings) from Owner in the rail does not let TVShell rail Back swallow KEY_BACK while the rail opener is retained', async () => {
   const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'android'});
   try {
     const profileRailTestID = registryModule.focusTestID(ids.rail, ids.profile);
@@ -1078,7 +1078,7 @@ test('BUG-095: opening a full-screen route (Server settings) from Owner in the r
   }
 });
 
-test('BUG-078 / BUG-095: useScreenEntry on Kepler retries bounded frames when initial focus is zero after Modal teardown and stops once landed', async () => {
+test('useScreenEntry on Kepler retries bounded frames when initial focus is zero after Modal teardown and stops once landed', async () => {
   const registry = registryModule.createFocusRegistry();
   let focusCalls = 0;
   let hostFocused = false;
@@ -1135,7 +1135,7 @@ test('BUG-078 / BUG-095: useScreenEntry on Kepler retries bounded frames when in
   }
 });
 
-test('BUG-090: Music library tabs region screenStart routes Right from Music rail directly into Timecode Sessions instead of stopping on Discover tab', async () => {
+test('Music library tabs region screenStart routes Right from Music rail directly into Timecode Sessions instead of stopping on Discover tab', async () => {
   const registry = registryModule.createFocusRegistry();
   const tabsId = 'music.tabs';
   const shelfId = 'music.row.recently_added';

@@ -28,6 +28,7 @@ import * as tvFocus from '../../src-next/shell/tv-focus.ts';
 import {createFocusRegistry} from '../../src-next/kit/focus/registry.ts';
 import * as capabilityReadiness from '../../src-next/platform/playback/capability-readiness.ts';
 import * as adapterReturn from '../../src-next/platform/playback/adapter-return.ts';
+import * as tvProfileReturn from '../../src-next/shell/tv-profile-return.ts';
 const require = createRequire(import.meta.url);
 const React = require(join(dirname(require.resolve('react')), 'cjs/react.production.js'));
 
@@ -167,7 +168,7 @@ export async function fabricPlayback(runtime, tv = true, watch, withShell = fals
       '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: Container, CoveredSignal: ({children}) => children, useFocusRegistry: () => registry}, './tv-focus': tvFocus, './model': shellModel,
       './HomeScreen': {HomeScreen: Empty}, './UnreachableLine': {ShellUnreachableLine: () => null}, './NativePlaybackLayer': {NativePlaybackLayer},
       './PhoneTabBar': {PhoneTabBar: Empty}, './MediumRail': {MediumRail: Empty}, './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}}, './PhoneHomeHeader': {PhoneHomeHeader: Empty}, './DesktopHeader': {DesktopHeader: Empty},
-      './TVRail': {TVRail: Empty}, './TVProfileMenu': {TVProfileMenu: Empty}}));
+      './TVRail': {TVRail: Empty}, './TVProfileMenu': {TVProfileMenu: Empty}, './tv-profile-return': tvProfileReturn}));
   }
   let parentRenders = 0;
   function Parent() {parentRenders++; return withShell ? React.createElement(NativeShell, {runtime: shell})

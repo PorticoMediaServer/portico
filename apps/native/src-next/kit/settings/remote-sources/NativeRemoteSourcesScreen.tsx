@@ -5,6 +5,8 @@ import type {RemoteSource} from '../../../../../../packages/client-core/src/remo
 import type {NativeSettingsLivePorts} from '../../../screens/settings-live/ports';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import {Button} from '../../controls/Button';
+import {PanelBlock, SettingsPageFrame} from '../../frames';
+import {useFrameMetrics} from '../../frames/metrics';
 import {StateView} from '../../states';
 import {useTheme} from '../../theme';
 import {NativeRemoteSourcesController} from '../../../screens/settings/remote-sources/controller';
@@ -30,7 +32,11 @@ export function NativeRemoteSourcesScreen(props: Props) {
 }
 
 function Viewport({controller, runtime, onBackHandlerChange, initialCreate, onDismiss, onChooseFolders, multipleFolders}: Props & {controller: NativeRemoteSourcesController}) {
-  const theme = useTheme(), t = runtime.text.t as typeof defaultI18n.t;
+  const theme = useTheme(), frame = useFrameMetrics(), t = runtime.text.t as typeof defaultI18n.t;
+  // On a tablet the page beside the settings list draws no header for a panel of its own, so this one starts its content
+  // under the status bar itself. A phone's sheet draws the bar, and a folder picker's sheet its own title.
+  const ownsHeader = frame.form !== 'phone' && !onChooseFolders && !initialCreate;
+  const step = (form: React.ReactElement) => ownsHeader ? <View style={{flex: 1, paddingTop: frame.titleTop}}>{form}</View> : form;
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [mode, setMode] = useState<Mode>(initialCreate ? {kind: 'add'} : {kind: 'list'});
   const current = () => controller.getSnapshot().allowed;
@@ -41,17 +47,16 @@ function Viewport({controller, runtime, onBackHandlerChange, initialCreate, onDi
   };
   useEffect(() => {onBackHandlerChange?.(back); return () => onBackHandlerChange?.(undefined);});
   if (!snapshot.allowed && !snapshot.loading) return <StateView title={t('next.remoteSources.error.forbidden')}/>;
-  if (mode.kind === 'add') return <AddSourceFlow controller={controller} t={t} isCurrent={current} onCancel={() => {back();}}
-    onSaved={source => setMode(onChooseFolders ? {kind: 'folders', source} : {kind: 'folders', source})}/>;
-  if (mode.kind === 'manage') return <ManageSource controller={controller} t={t} source={mode.source} isCurrent={current} onClose={() => setMode({kind: 'list'})}
-    onContinue={source => setMode({kind: 'folders', source})}/>;
+  if (mode.kind === 'add') return step(<AddSourceFlow controller={controller} t={t} isCurrent={current} onCancel={() => {back();}}
+    onSaved={source => setMode(onChooseFolders ? {kind: 'folders', source} : {kind: 'folders', source})}/>);
+  if (mode.kind === 'manage') return step(<ManageSource controller={controller} t={t} source={mode.source} isCurrent={current} onClose={() => setMode({kind: 'list'})}
+    onContinue={source => setMode({kind: 'folders', source})}/>);
   if (mode.kind === 'folders') return onChooseFolders
     // Opened from Add library: the chosen folders go back to that page.
     ? <SourceFolderBrowser controller={controller} source={mode.source} t={t} isCurrent={current} multiple={multipleFolders} onCancel={() => setMode({kind: 'list'})}
       onChoose={folders => onChooseFolders(mode.source, folders)}/>
-    : <FolderStep controller={controller} t={t} source={mode.source} isCurrent={current} onCancel={() => setMode({kind: 'list'})} onDone={() => setMode({kind: 'list'})}/>;
-  return <ScrollView contentContainerStyle={{padding: 20, gap: 12}}>
-    <Text accessibilityRole="header" style={[theme.type.title, {color: theme.colors.text}]}>{t('next.settingsSpec.server.remote-sources.groups.0.title')}</Text>
+    : step(<FolderStep controller={controller} t={t} source={mode.source} isCurrent={current} onCancel={() => setMode({kind: 'list'})} onDone={() => setMode({kind: 'list'})}/>);
+  const list = <>
     <Button variant="primary" onPress={() => setMode({kind: 'add'})}>{t('next.settingsSpec.server.remote-sources.groups.0.rows.0.control.addLabel')}</Button>
     {snapshot.error !== undefined && <><Problem message={remoteSourceError(t, snapshot.error)}/><Button variant="glass" onPress={() => {void controller.load();}}>{t('action.tryAgain')}</Button></>}
     {snapshot.loading && !snapshot.sources.length && <Text style={[theme.type.body, {color: theme.colors.textSecondary}]}>{t('next.remoteSources.loading')}</Text>}
@@ -64,5 +69,7 @@ function Viewport({controller, runtime, onBackHandlerChange, initialCreate, onDi
         <Button variant="glass" size="small" onPress={() => setMode({kind: 'manage', source})}>{t('next.settingsSpec.server.remote-sources.groups.0.rows.0.control.itemActions.0.label')}</Button>
       </View>
     </View>)}
-  </ScrollView>;
+  </>;
+  return ownsHeader ? <SettingsPageFrame title={t('next.settingsSpec.server.remote-sources.groups.0.title')}><PanelBlock><View style={{gap: 12}}>{list}</View></PanelBlock></SettingsPageFrame>
+    : <ScrollView contentContainerStyle={{padding: 20, gap: 12}}>{list}</ScrollView>;
 }

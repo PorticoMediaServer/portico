@@ -411,6 +411,7 @@ test('WatchHost panes and status band track morph progress so expand/collapse ha
   const {WatchHostPage} = await screenModule(new URL('../src-next/pages/shared/player/WatchHostPage.tsx', import.meta.url), stubsFrom('screens/watch', 'pages/shared/player', {
     '../../platform/layout/full-window': {nativePlayerOpen: () => {}},
     '../../kit/theme': {useTheme: () => ({colors: {ink: '#08121b'}})},
+    '../../../../../packages/i18n/src': {defaultI18n},
     '../../kit/dock/PlayerMorphBridge': {
       useInitialPlayerPaint: () => undefined,
       usePublishedPlayerMorph: (f: any) => f && sameFence(f, videoFence) ? {progress} : undefined,
@@ -622,7 +623,7 @@ function runtimeStartHarness(isTV: boolean) {
   };
 }
 
-test('UX-12 runtime: TV video start opens full-screen immediately (even during starting) and never collapses to dock', async () => {
+test('TV video start opens full-screen immediately (even during starting) and never collapses to dock', async () => {
   const {runtime, authority: auth, pauseNextOptions} = runtimeStartHarness(true);
   const detach = runtime.attachSurface({});
   try {
@@ -658,7 +659,7 @@ test('UX-12 runtime: TV video start opens full-screen immediately (even during s
   } finally {detach(); runtime.dispose();}
 });
 
-test('UX-12 runtime: TV music/audio starts full-screen immediately and only enters the dock occupant after minimize; touch audio stays docked', async () => {
+test('TV music/audio starts full-screen immediately and only enters the dock occupant after minimize; touch audio stays docked', async () => {
   // 1. TV: single song and untitled album/catalogue start both open full-screen immediately.
   const tv = runtimeStartHarness(true);
   const detachTV = tv.runtime.attachSurface({});
@@ -712,7 +713,7 @@ test('UX-12 runtime: TV music/audio starts full-screen immediately and only ente
   } finally {unsubTouch(); detachTouch(); touch.runtime.dispose();}
 });
 
-test('UX-12 TV NativePlaybackLayer: full-screen start (never top-right pill), video never shows NowPlayingCard, audio shows NowPlayingCard only after minimize', async () => {
+test('TV NativePlaybackLayer: full-screen start (never top-right pill), video never shows NowPlayingCard, audio shows NowPlayingCard only after minimize', async () => {
   const anim = makeAnimatedRig();
   const theme = {isTV: true, platform: 'tv' as const, layers: {player: 30}, colors: {text: '#fff', textSecondary: '#aaa', shadow: '#000', dim: '#000', ink: '#08121b', raisedBright: '#162430'}, layout: {gutter: {tvRight: 96}}, type: {title: {}, body: {}}};
   const motion = {reduce: false, transforms: true, duration: () => 180, timing: () => ({duration: 180}), spring: () => ({damping: 24, stiffness: 200, mass: 1})};

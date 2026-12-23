@@ -7,6 +7,7 @@ import {screenModule} from './helpers/screen-harness.mjs';
 import * as shellModel from '../src-next/shell/model.ts';
 import * as tvFocus from '../src-next/shell/tv-focus.ts';
 import {createFocusRegistry} from '../src-next/kit/focus/registry.ts';
+import * as tvProfileReturn from '../src-next/shell/tv-profile-return.ts';
 
 // A rail, tab or avatar navigation never fades the whole page area from 0. The chrome
 // and page stay painted; only the route's own content changes, with its own motion.
@@ -32,7 +33,7 @@ function animatedHarness() {
 const authority = {serverId: 'srv', accountId: 'acc', profileId: 'prof', epoch: '["fam",false]', viewerFence: 'opened', privacyFence: 'opened'};
 const motion = {reduce: false, transforms: true, timing: () => ({duration: 180})};
 
-test('H14b: TouchShell navigation keeps the page painted with zero opacity resets or page-wide fade animations', async () => {
+test('TouchShell navigation keeps the page painted with zero opacity resets or page-wide fade animations', async () => {
   const anim = animatedHarness();
   let destination: shellModel.ShellDestination = {kind: 'home'};
   const destinations: shellModel.ShellDestination[] = [];
@@ -119,7 +120,7 @@ test('H14b: TouchShell navigation keeps the page painted with zero opacity reset
   }
 });
 
-test('H14b: TVShell navigation animates nothing page-wide and pageStyle keeps only the rail translateX slide', async () => {
+test('TVShell navigation animates nothing page-wide and pageStyle keeps only the rail translateX slide', async () => {
   const anim = animatedHarness();
   const registry = createFocusRegistry();
   let destination: shellModel.ShellDestination = {kind: 'home'};
@@ -152,7 +153,7 @@ test('H14b: TVShell navigation animates nothing page-wide and pageStyle keeps on
     './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'},
     './UnreachableLine': {ShellUnreachableLine: 'ShellUnreachableLine'},
   });

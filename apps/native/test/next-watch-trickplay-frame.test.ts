@@ -20,7 +20,7 @@ for (const tileWidth of [240, 320]) for (const box of [{width: 256, height: 144}
   });
 }
 
-test('PB-2: frames past the first sheet come from the server\'s next sheet, never a guessed one', () => {
+test('frames past the first sheet come from the server\'s next sheet, never a guessed one', () => {
   const source = set();
   assert.equal(nativeTrickplayWindow(source, 70, {width: 256, height: 144})!.tileUrl, `${source.tilesUrl}/0.jpg`);
   const later = nativeTrickplayWindow(source, 210, {width: 256, height: 144})!;
@@ -45,4 +45,10 @@ test('trickplay keeps a missing set dark, clamps time before the first frame and
   assert.equal(nativeTrickplayWindow(set(), 1, {width: 0, height: 144}), undefined);
   assert.equal(nativeTrickplayWindow(set(), 1000, box), undefined, 'past the set\'s duration');
   assert.deepEqual(nativeTrickplayWindow(set(), -10, box)!.sheet, {width: 1600, height: 720, left: -0, top: -0});
+});
+
+test('a set whose tiles have no size has no picture: the time shows instead of an empty box', () => {
+  const box = {width: 256, height: 144};
+  assert.equal(nativeTrickplayWindow(set({tileWidth: 0}), 1, box), undefined);
+  assert.equal(nativeTrickplayWindow(set({tileHeight: 0}), 1, box), undefined);
 });

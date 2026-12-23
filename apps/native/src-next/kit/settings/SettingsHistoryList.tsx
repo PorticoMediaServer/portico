@@ -1,8 +1,7 @@
-import React, {type ReactNode} from 'react';
-import {FlatList, ScrollView, Text, View} from 'react-native';
+import React, {useState, type ReactNode} from 'react';
+import {FlatList, Text, View} from 'react-native';
 import type {PlayHistoryEntry} from '../../../../../packages/client-core/src/play-history';
 import {useFrameMetrics} from '../frames/metrics';
-import {TVRow} from '../layout/TVRow';
 import {SettingsRow} from '../shell';
 import {useTheme} from '../theme';
 
@@ -25,13 +24,18 @@ export function SettingsHistoryToolbar({search, actions, filters, children}: {
 type Column = Readonly<{id: string; label: string; weight: number}>;
 type HistoryRow = Readonly<{title: string; description: readonly string[]; columns: Readonly<Record<string, string | undefined>>}>;
 
+/** Six columns need about 120 points each; narrower than this each value would wrap a word a line, so a play is a row. */
+const historyTableMin = 720;
+
 export function SettingsHistoryList({entries, row, columns, header, empty, footer}: {
   entries: readonly PlayHistoryEntry[];
   row: (entry: PlayHistoryEntry) => HistoryRow;
   columns: readonly Column[];
   header: ReactNode; empty: ReactNode; footer: ReactNode;
 }) {
-  const frame = useFrameMetrics(), theme = useTheme(), wide = frame.form !== 'phone';
+  const frame = useFrameMetrics(), theme = useTheme(), wide = frame.form !== 'phone', [width, setWidth] = useState<number>();
+  // The page may share its window with a sidebar and the settings list, so the room is measured, not read from the form.
+  const table = wide && (width === undefined ? frame.form === 'expanded' : width >= historyTableMin);
   const tableRow = (values?: HistoryRow['columns']) => <View testID={values ? undefined : 'server-history-column-header'}
     style={{flexDirection: 'row', backgroundColor: values ? theme.colors.raised : theme.colors.raisedHigh,
       paddingHorizontal: theme.space.sm, paddingVertical: theme.space.sm, gap: theme.space.xs,
@@ -48,16 +52,12 @@ export function SettingsHistoryList({entries, row, columns, header, empty, foote
     ListFooterComponentStyle={{paddingTop: frame.sectionGap}} ListFooterComponent={<>{footer}</>}
     renderItem={({item, index}) => {
       const value = row(item);
-      return wide ? tableRow(value.columns) :
+      return table ? tableRow(value.columns) :
         <SettingsRow first={index === 0} label={value.title} description={value.description} style={{marginHorizontal: frame.cardInset}}/>;
     }}/>;
   if (!wide) return list;
-  return <View style={{flex: 1, minHeight: 0}}>
+  return <View style={{flex: 1, minHeight: 0}} onLayout={event => setWidth(event.nativeEvent.layout.width - 2 * frame.cardInset)}>
     {header}
-    <TVRow>
-      <ScrollView horizontal contentContainerStyle={{flexGrow: 1}} style={{marginHorizontal: frame.cardInset, flex: 1}}>
-        <View style={{flex: 1, minWidth: 640, minHeight: 0}}>{tableRow()}{list}</View>
-      </ScrollView>
-    </TVRow>
+    <View style={{flex: 1, minHeight: 0, marginHorizontal: table ? frame.cardInset : 0}}>{table && tableRow()}{list}</View>
   </View>;
 }

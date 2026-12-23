@@ -25,7 +25,7 @@ for (const tv of [false, true]) test(`${tv ? 'TV' : 'touch'} shell hides its cov
     '../kit/overlays/SurfacePaintHost': {SurfacePaintHost: 'SurfacePaintHost'}, '../kit/shell': {AccountMenu: 'AccountMenu'}, '../kit/artwork': {StandardBackdrop: 'AccountMenu'},
     '../kit/theme': {useTheme: () => ({isTV: tv, colors: {ink: '#071018'}, layers: {navigation: 3, sticky: 4, player: 8}})},
     '../kit/useMotion': {useMotion: () => ({transforms: false})}, '../platform/menu-key': {}, '../platform/tv-menu': {useTVMenuCapture() {}},
-    '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: 'CoveredSignal', requestNativeFocus: () => false, useFocusRegistry: () => registry}, './tv-focus': {tvFocusIds: () => ({rail: 'rail'}), sameDestination: (a: unknown, b: unknown) => a === b},
+    '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: 'CoveredSignal', requestNativeFocus: () => false, useFocusRegistry: () => registry}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'), './tv-focus': {tvFocusIds: () => ({rail: 'rail'}), sameDestination: (a: unknown, b: unknown) => a === b},
     './HomeScreen': {HomeScreen: 'HomeScreen'},
     '../screens/home/home-start': {homeStartModel: () => ({}), resolveTVHomeStart: () => undefined, canYieldTVHomeMenu: () => false},
     './model': model, './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
@@ -57,7 +57,7 @@ for (const tv of [false, true]) test(`${tv ? 'TV' : 'touch'} shell hides its cov
     if (tv) assert.equal(watch.props.covered, false, 'no page Modal: the watch outlet takes focus normally');
   }
   if (!tv) return;
-  // The refused-link page is a native Modal (4 Nov): the platform keeps D-pad focus out of everything under it, and the
+  // The refused-link page is a native Modal: the platform keeps D-pad focus out of everything under it, and the
   // shell covers its page, routes, player and watch chrome by context only while it is held, so nothing under it asks
   // for focus in its own window. No native wrapper (#628's inert-when-uncovered guides and the Android stop are gone).
   const signals = (tree: unknown) => nodes(tree).filter(node => node.type === 'CoveredSignal');

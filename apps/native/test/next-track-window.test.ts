@@ -8,12 +8,14 @@ import {screenModule} from './helpers/screen-harness.mjs';
 // gestures are TrackRow's and CardFrame's (next-a11y-kit-render); seen on the Pixel on the album and artist pages.
 
 type Node = Readonly<{type: unknown; props: Record<string, any>}>;
-const react = {default: {createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): Node => ({type, props: {...props, children}})}};
+const react = {default: {createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): Node => ({type, props: {...props, children}})},
+  useId: () => 'songs', useState: (initial: unknown) => [initial, () => {}]};
 const nodes = (value: any): Node[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
 
 async function window(props: Record<string, unknown>) {
   const {TrackWindow} = await screenModule(new URL('../src-next/kit/music/TrackWindow.tsx', import.meta.url), {
-    react, 'react-native': {View: 'View'}, '../browse': {TrackRow: 'TrackRow', TrackHeader: 'TrackHeader', trackColumns: {album: ['number', 'title', 'plays', 'duration'], 'top-songs': ['number', 'title', 'plays', 'duration'], chapters: ['number', 'title', 'duration']}, trackRowHeight: (_theme: unknown, _variant: string, current?: boolean) => current ? 76 : 54},
+    react, 'react-native': {View: 'View'}, '../focus': {FocusRegion: 'FocusRegion'}, '../layout/page-inset': {usePageWidth: () => 390},
+    '../browse': {fittingTrackColumns: (columns: unknown) => columns, TrackRow: 'TrackRow', TrackHeader: 'TrackHeader', trackColumns: {album: ['number', 'title', 'plays', 'duration'], 'top-songs': ['number', 'title', 'plays', 'duration'], chapters: ['number', 'title', 'duration']}, trackRowHeight: (_theme: unknown, _variant: string, current?: boolean) => current ? 76 : 54},
     '../frames/title-parts': {PanelBlock: 'PanelBlock', PanelHeading: 'PanelHeading'}, '../selection': {SelectionCircle: 'SelectionCircle'},
     '../theme': {useTheme: () => ({platform: 'phone', fontScale: 1, textScale: 1})}, './MusicWindow': {MusicWindow: 'MusicWindow'}});
   const tree = TrackWindow(props) as Node;
@@ -39,6 +41,22 @@ test('a row\'s place in the selection: Select from its menu enters it, and once 
   now.onToggle('s2'); assert.equal(now.isSelected('s2'), true, 'a row reads the page\'s selection as it is now');
   assert.deepEqual(calls, ['enter s2', 'toggle s2']);
   assert.ok(now.renderControl(rows[1], true), 'a selecting row draws its circle');
+});
+
+test('a table keeps the song names readable: Plays goes first when it is narrow, then the length', async () => {
+  const drawing = {...react.default, memo: (component: unknown) => component, forwardRef: (component: unknown) => component, createContext: () => ({})};
+  const {fittingTrackColumns, trackColumns} = await screenModule(new URL('../src-next/kit/browse/Tracks.tsx', import.meta.url), {
+    react: {...react, ...drawing, default: drawing}, 'react-native': {Platform: {OS: 'android'}, Text: 'Text', View: 'View', StyleSheet: {create: (value: unknown) => value}}, '../artwork': {}, '../controls': {}, '../Icon': {}, '../theme': {},
+    '../cards/primitives': {}, '../cards/model': {}, './presentation': {}, '../focus': {}, '../overlays': {}, '../layout/TVRow': {}, '../useMotion': {}, '../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}},
+    '../../../../../packages/client-core/src/presentation/kit-model': {}, '@portico/design': {}, './PlayingMeter': {}, './LevelMeter': {},
+  });
+  const columns = trackColumns.album as string[], fit = (width: number, scale?: number) => fittingTrackColumns(columns, 'album', width, scale) as string[];
+  assert.ok(columns.includes('plays') && columns.includes('duration'));
+  assert.deepEqual(fit(900), columns, 'a wide table draws them all');
+  assert.deepEqual(fit(500), columns.filter(column => column !== 'plays'));
+  assert.deepEqual(fit(300), columns.filter(column => column !== 'plays' && column !== 'duration'));
+  assert.deepEqual(fit(500, 2), columns.filter(column => column !== 'plays' && column !== 'duration'), 'larger words need the room sooner');
+  assert.deepEqual(fit(0), columns, 'not measured yet');
 });
 
 test('the focused row is reported to the page, a heading is drawn over the rows as one section, and the current chapter is taller', async () => {

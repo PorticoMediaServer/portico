@@ -5,6 +5,7 @@ import type {ArtworkSource} from '../artwork';
 import {Button, Focusable} from '../controls';
 import {QueueGroupLabel, QueueRow} from './QueueRow';
 import {useCommittedPaint} from '../overlays/CommittedPaint';
+import {MenuRow} from '../overlays/Menu';
 import {useTheme} from '../theme';
 
 const t = defaultI18n.t;
@@ -12,19 +13,34 @@ export type ListeningQueuePaintRow = Readonly<{id: string; title: string; detail
   current: boolean; source?: ArtworkSource; playable: boolean; menu: boolean}>;
 export type ListeningQueuePaintGroup = Readonly<{key: string; label: string; rows: readonly ListeningQueuePaintRow[]}>;
 
+/** One row's actions, drawn in the queue's place when the queue itself is inside an open sheet. */
+export type ListeningQueueRowActions = Readonly<{title: string; items: readonly Readonly<{id: string; label: string; destructive?: boolean; disabled?: boolean}>[]}>;
+
 /** Audited touch display only: no queue view, revision, edit lease, resolver or
  * command owner enters this leaf. Its native scroller lives with the paint. */
-export type ListeningQueuePaintData = Readonly<{current: readonly ListeningQueuePaintRow[]; groups: readonly ListeningQueuePaintGroup[]; summary?: readonly string[]}>;
-type QueueActions = Readonly<{play?: (id: string) => void; menu?: (id: string) => void}>;
-export function ListeningQueuePaint({owner, scope = '', data: supplied, onPlay, onMenu, testID = 'now-playing-queue'}: {
+export type ListeningQueuePaintData = Readonly<{current: readonly ListeningQueuePaintRow[]; groups: readonly ListeningQueuePaintGroup[]; summary?: readonly string[];
+  rowActions?: ListeningQueueRowActions}>;
+export type ListeningQueueActions = Readonly<{play?: (id: string) => void; menu?: (id: string) => void; choose?: (id: string) => void; leave?: () => void}>;
+export function ListeningQueuePaint({owner, scope = '', data: supplied, onPlay, onMenu, onChoose, onLeave, testID = 'now-playing-queue'}: {
   owner?: object; scope?: string; data?: ListeningQueuePaintData;
-  onPlay?: (id: string) => void; onMenu?: (id: string) => void; testID?: string;
+  onPlay?: (id: string) => void; onMenu?: (id: string) => void; onChoose?: (id: string) => void; onLeave?: () => void; testID?: string;
 }) {
   const theme = useTheme();
-  const paint = useCommittedPaint<ListeningQueuePaintData, QueueActions>({owner, channel: 'listening-queue', scope,
-    value: supplied ? {data: supplied, actions: {play: onPlay, menu: onMenu}} : undefined});
+  const paint = useCommittedPaint<ListeningQueuePaintData, ListeningQueueActions>({owner, channel: 'listening-queue', scope,
+    value: supplied ? {data: supplied, actions: {play: onPlay, menu: onMenu, choose: onChoose, leave: onLeave}} : undefined});
   if (!paint.data) return null;
-  const {current, groups, summary} = paint.data;
+  const {current, groups, summary, rowActions} = paint.data;
+  if (rowActions) return <View testID={`${testID}-row-actions`} pointerEvents={paint.interactive ? 'auto' : 'none'} accessibilityElementsHidden={!paint.interactive}
+    importantForAccessibility={paint.interactive ? 'auto' : 'no-hide-descendants'} style={{flex: 1, minHeight: 0}}>
+    <ScrollView scrollEnabled={paint.interactive} contentContainerStyle={{paddingHorizontal: theme.space.sm, paddingBottom: theme.space.sm, gap: theme.space.xs}}>
+      <Button testID={`${testID}-row-actions-back`} variant="text" size="small" icon="i-left" onPress={() => {if (paint.current()) paint.actions?.leave?.();}}>{t('player.queue')}</Button>
+      <Text accessibilityRole="header" style={[theme.type.rowHeading, {paddingHorizontal: theme.space.sm, color: theme.colors.text}]}>{rowActions.title}</Text>
+      <View style={{borderRadius: theme.radii.artwork, overflow: 'hidden', backgroundColor: theme.colors.raisedHigh}}>
+        {rowActions.items.map(item => <MenuRow key={item.id} variant="grouped" testID={`${testID}-row-actions-${item.id}`} focusId={item.id} label={item.label}
+          destructive={item.destructive} disabled={item.disabled} onPress={() => {if (paint.current()) paint.actions?.choose?.(item.id);}}/>)}
+      </View>
+    </ScrollView>
+  </View>;
   const row = (value: ListeningQueuePaintRow) => <QueueRow key={value.id} testID={`${testID}-row-${value.id}`} menuTestID={`${testID}-row-menu-${value.id}`} focusId={`${testID}-${value.id}`}
     title={value.title} detail={value.detail} seconds={value.seconds} source={value.source} current={value.current}
     onPress={value.playable && !value.current ? () => {if (paint.current()) paint.actions?.play?.(value.id);} : undefined}

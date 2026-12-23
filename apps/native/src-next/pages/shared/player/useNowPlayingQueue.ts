@@ -12,7 +12,7 @@ import {useTVQueueSongMenu} from './useTVQueueSongMenu';
 import {useStableFocusOrder} from '../../../kit/focus/useStableFocusOrder';
 import type {MenuEntry} from '../../../kit/overlays';
 import {committedPaintScope, useCommittedPaintPublication} from '../../../kit/overlays/CommittedPaint';
-import type {ListeningQueuePaintData, ListeningQueuePaintRow} from '../../../kit/player/ListeningPanePaint';
+import type {ListeningQueueActions, ListeningQueuePaintData, ListeningQueuePaintRow} from '../../../kit/player/ListeningPanePaint';
 
 const t = defaultI18n.t;
 /** A queue run survives track fences but never another authority/run. */
@@ -27,6 +27,11 @@ export type NowPlayingQueueProps = Readonly<{
   /** Touch publisher only; its pure display leaf lives in the retained page. */
   paintOwner?: object;
   paintScope?: string;
+  /** The queue is drawn inside a sheet that is already open. A platform presents one sheet at a time, so a second
+   * one opened over it never appears: the row's actions take the queue's place in the same sheet instead. The host's
+   * Back asks `leaveRowActions` first; it answers true when it returned to the queue. */
+  rowActionsInPlace?: boolean;
+  leaveRowActions?: {current: (() => boolean) | undefined};
   /** tablet-play9: this pane is the right column, 366 pt; narrow windows stack it.
    * The host passes its own artwork resolver so the TV rows can show the covers. */
   onPlay?: (queueId: string, entryId: string, revision: string) => void;
@@ -149,7 +154,7 @@ export function nowPlayingQueueEditPort(view: QueuePlaybackView | undefined, fen
 /** tv#7: bounded memory belongs to the actual queue run, including its viewer scope. */
 const rememberedRow = new Map<string, string>();
 
-export function useNowPlayingQueue({view, onPlay, artwork, regionId, focusScopeKey, interactive = true, menuScope, queueEdit, paintOwner, paintScope = '', testID = 'now-playing-queue'}: NowPlayingQueueProps, tv: boolean) {
+export function useNowPlayingQueue({view, onPlay, artwork, regionId, focusScopeKey, interactive = true, menuScope, queueEdit, paintOwner, paintScope = '', rowActionsInPlace = false, leaveRowActions, testID = 'now-playing-queue'}: NowPlayingQueueProps, tv: boolean) {
   const rows = nowPlayingQueueRows(view), [rowMenu, setRowMenu] = useState<RowOpening>(), rowMenuRef = useRef<RowOpening | undefined>(undefined);
   const current = rows.filter(row => row.current), upcoming = rows.filter(row => !row.current), window = nowPlayingQueueWindow(view);
   // Only a real segment label names a run; an unlabeled run keeps the plain Up next heading
@@ -239,11 +244,23 @@ export function useNowPlayingQueue({view, onPlay, artwork, regionId, focusScopeK
       source: artwork?.(value.posterUrl) ?? undefined, playable: canPlay && !value.current,
       menu: editable && !!facts && facts.available === true && facts.position !== undefined};
   };
+  const rowActions = rowActionsInPlace && rowMenu ? {opening: rowMenu, items: menuItems(rowMenu).flatMap(item => 'separator' in item || 'section' in item ? [] : [item])} : undefined;
+  useLayoutEffect(() => {
+    if (!leaveRowActions || !rowActionsInPlace) return;
+    const leave = () => {const opening = rowMenuRef.current; if (!opening) return false; retire(opening); return true;};
+    leaveRowActions.current = leave;
+    return () => {if (leaveRowActions.current === leave) leaveRowActions.current = undefined;};
+  }, [leaveRowActions, rowActionsInPlace, retire]);
   const display: ListeningQueuePaintData | undefined = tv ? undefined : {
+    ...(rowActions ? {rowActions: {title: rowActions.opening.row.title, items: rowActions.items.map(item => ({id: item.id, label: String(item.label), destructive: item.destructive, disabled: item.disabled}))}} : {}),
     current: current.map(displayRow), groups: groups.map(group => ({key: group.key, label: group.label, rows: group.rows.map(displayRow)})), summary,
   };
-  const paintActions = {play: canPlay ? (id: string) => onPlay!(view.queue.id, id, view.queue.revision) : undefined,
-    menu: (id: string) => {const value = rows.find(row => row.entryId === id);if (value) openMenu(value);}};
+  const paintActions: ListeningQueueActions = {play: canPlay ? (id: string) => onPlay!(view.queue.id, id, view.queue.revision) : undefined,
+    menu: (id: string) => {const value = rows.find(row => row.entryId === id);if (value) openMenu(value);},
+    ...(rowActions ? {
+      choose: (id: string) => {const item = rowActions.items.find(value => value.id === id); if (!item || item.disabled) return; item.onSelect?.(); retire(rowActions.opening);},
+      leave: () => retire(rowActions.opening),
+    } : {})};
   useCommittedPaintPublication(paintOwner, 'listening-queue', paintScope, paintSemantic,
     display && paintOwner ? {data: display, actions: paintActions} : undefined);
   const complete = view.queue.entries.every(entry => !entry.hidden) && view.durationKnown !== false;

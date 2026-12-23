@@ -5,6 +5,7 @@ import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {NativePlaybackAdapter} from '../../../platform/playback/types';
 import type {NativePlaybackSubtitleControls} from '../../../platform/playback/subtitle-controls';
 import {useFocusRegistry} from '../../../kit/focus';
+import {settleWatchFocus} from '../../../kit/player/watch-focus';
 import {useTVPanelInteractive} from '../../../kit/overlays/TVPanelMotion';
 import {useOverlayLifecycle} from '../../../kit/overlays/OverlayHost';
 import {useTheme} from '../../../kit/theme';
@@ -147,6 +148,9 @@ export function useWatchPanels({context, options, playback, reportError}: Native
   }, [context.runtime.reportPlaybackProblem, reportAsk, reportDetach, reportCurrent]);
   const fenceKey = JSON.stringify(fence);
   const entered = useRef<{key: string; target: typeof state.returnTarget} | undefined>(undefined);
+  // The panel's own entry outlives a render that changes its rows: its choices arrive while focus is still on its way.
+  const settling = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => settling.current?.(), []);
   const lockedEntry = useRef<{key: string; id: string} | undefined>(undefined);
   const entryKey = JSON.stringify([fence, state.panel, state.returnTarget ?? null]);
   const lockEntryTarget = (candidate: string | undefined): string | undefined => {
@@ -182,11 +186,19 @@ export function useWatchPanels({context, options, playback, reportError}: Native
     return () => {commandEpoch.current = epoch + 1;};}, [fenceKey, state.panel]);
   useEffect(() => {scroll.current?.scrollTo({y: state.panelOffset, animated: false});}, [state.panel, state.panelOffset]);
   useEffect(() => {
+    const inPanel = () => {
+      const at = registry.capture()?.regionId;
+      return !!at && !['watch-surface', 'watch-controls', 'watch-transport', 'watch-seek-region', 'watch-live-actions', 'watch-live-edge', 'watch-group'].includes(at);
+    };
     if (!panelInteractive || !current() || entered.current?.key === entryKey && entered.current.target === state.returnTarget) return;
     if (state.returnTarget) {
-      const targetHost = registry.child?.(state.returnTarget);
-      if (targetHost && targetHost === registry.preferredAsk?.()?.host || registry.focus(state.returnTarget)) {
-        entered.current = {key: entryKey, target: state.returnTarget};
+      const target = state.returnTarget, targetHost = registry.child?.(target);
+      if (targetHost && targetHost === registry.preferredAsk?.()?.host || registry.focus(target)) {
+        entered.current = {key: entryKey, target};
+        if (theme.isTV) {
+          settling.current?.();
+          settling.current = settleWatchFocus({live: current, landed: inPanel, ask: () => {if (!inPanel()) registry.focus(target);}});
+        }
         return;
       }
     }
@@ -194,15 +206,13 @@ export function useWatchPanels({context, options, playback, reportError}: Native
       const target = first.current;
       if (registry.preferredAsk?.()?.host !== target) target.requestTVFocus?.();
       entered.current = {key: entryKey, target: state.returnTarget};
-      if (theme.isTV && typeof requestAnimationFrame === 'function') {
-        let cancelled = false;
-        const frame = requestAnimationFrame(() => {
-          if (cancelled || !current() || first.current !== target) return;
-          const focused = registry.capture();
-          const focusedHost = focused ? registry.child?.(focused) : undefined;
-          if (focusedHost !== target) target.requestTVFocus?.();
-        });
-        return () => {cancelled = true; cancelAnimationFrame(frame);};
+      if (theme.isTV) {
+        // Until focus is inside the panel every key would still act on the control that opened it.
+        settling.current?.();
+        settling.current = settleWatchFocus({live: current, landed: inPanel, ask: () => {
+          const focused = registry.capture(), wanted = first.current ?? target;
+          if ((focused ? registry.child?.(focused) : undefined) !== wanted) wanted.requestTVFocus?.();
+        }});
       }
     }
   }, [entryKey, state.returnTarget, choices.phase, panelInteractive, current, registry, theme.isTV]);

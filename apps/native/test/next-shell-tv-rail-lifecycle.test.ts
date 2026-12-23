@@ -79,7 +79,7 @@ test(`${adapter}: the real TV shell retains its page opener and retires Menu bef
     // The route layer's host, as assembly.renderRoutes attaches it: a claim into the route layer asks it.
     // The rail is drawn in the route layer, so it reaches the routes through this option.
     renderRoutes(options: any) {routeRail = options?.rail; if (options?.hostRef) options.hostRef.current = {requestTVFocus() {requests.push('layer-claim');}};}, renderSelection() {}, renderDestination() {}};
-  const {NativeShell} = await screenModule(new URL('../src-next/shell/NativeShell.tsx', import.meta.url), {...stackSlotFixture,
+  const {NativeShell} = await screenModule(new URL('../src-next/shell/NativeShell.tsx', import.meta.url), {...stackSlotFixture, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
     '../kit/navigation/back': back,
     '../screens/home/home-start': homeStart,
     '../kit/overlays/SurfacePaintHost': surfacePaintFixture,
@@ -516,7 +516,7 @@ test('the TV rail uses one unified scroll container with Search/Home/Saved at to
   }
 });
 
-test('UX-26: the unified TV rail reveals focused items immediately without 120ms lag and ignores stale async measurements after blur', async () => {
+test('the unified TV rail reveals focused items immediately without 120ms lag and ignores stale async measurements after blur', async () => {
   const {hooks} = await import('./helpers/screen-harness.mjs');
   const {motionRules} = await import('../../../packages/design/src/index');
   const {defaultI18n} = await import('../../../packages/i18n/src');
@@ -576,7 +576,7 @@ test('UX-26: the unified TV rail reveals focused items immediately without 120ms
   assert.equal(scrollCalls.length, 1, 'blurring the rail ignores late measureLayout callbacks');
 });
 
-test('UX-26: open TVRail chains explicit nextFocusUp and nextFocusDown across the unified list while keeping nextFocusRight intact', async () => {
+test('open TVRail chains explicit nextFocusUp and nextFocusDown across the unified list while keeping nextFocusRight intact', async () => {
   const {hooks} = await import('./helpers/screen-harness.mjs');
   const {motionRules} = await import('../../../packages/design/src/index');
   const {defaultI18n} = await import('../../../packages/i18n/src');
@@ -631,7 +631,7 @@ test('UX-26: open TVRail chains explicit nextFocusUp and nextFocusDown across th
   });
 });
 
-test('BUG-007: overflowing TVRail disables conflicting Android scroll animations, resists stale onScroll during rapid repeats, keeps Android chains live before open, and reveals active entry on close', async () => {
+test('overflowing TVRail disables conflicting Android scroll animations, resists stale onScroll during rapid repeats, keeps Android chains live before open, and reveals active entry on close', async () => {
   const {hooks} = await import('./helpers/screen-harness.mjs');
   const {motionRules} = await import('../../../packages/design/src/index');
   const {defaultI18n} = await import('../../../packages/i18n/src');

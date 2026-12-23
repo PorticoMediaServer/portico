@@ -9,6 +9,7 @@ import type {LiveFrameProps} from '../frames';
 import {ConflictCard, RecordingRow as KitRecordingRow, RecordingCard, recordingGridColumns, RecordingFacts, RecordingList, RecordingResults, RecordingSection, RecordingSpaceFacts, RecordingStorageSummary, RecordingViewTabs, RuleCard} from './Recordings';
 import {Menu} from '../overlays';
 import {Quiet, StateView} from '../states';
+import {guideTimeText} from './guide-time';
 import {NativeLiveTabs} from './LiveTabs';
 import {keepLabel, ruleFacts, ruleKeep, ruleNext, ruleScope} from '../../screens/settings-live/recording-rule-presentation';
 
@@ -71,7 +72,7 @@ export function recordingsFrame(props: RecordingsProps, model: ReturnType<typeof
       const openDetails = () => open(recording, 'details', window), openMenu = () => open(recording, 'menu', window);
       const focus = {focusId: recording.id, testID: `recordings-row-${recording.id}`, node: refRow(recording.id),
         onLongPressAction: openMenu, ...watchFocus(recording.id, index, rowData.length)};
-      const range = programmeTimeRange(Date.parse(recording.programme.start ?? recording.start), Date.parse(recording.programme.end ?? recording.end), runtime.text)?.text;
+      const range = programmeTimeRange(Date.parse(recording.programme.start ?? recording.start), Date.parse(recording.programme.end ?? recording.end), guideTimeText(runtime.text))?.text;
       const time = history ? defaultI18n.formatDate(recording.programme.start, {month: 'short', day: 'numeric'}) : defaultI18n.time(recording.programme.start ?? recording.start);
       if (recording.state === 'conflicted') return <ConflictCard title={title} body={reason ? t(reason) : status}
         action={{label: t('web.dvr.seeConflict'), onPress: openDetails, focus: {...focus, focusId: `${recording.id}.resolve`}}}/>;

@@ -858,7 +858,7 @@ test('actual Lyrics read-error Retry keeps its original prefix, native host and 
     '../../../../../packages/client-core/src/presentation/kit-model/text': await import('../../../packages/client-core/src/presentation/kit-model/text'),
     '../artwork': {Artwork: 'Artwork'}, '../browse/presentation': {browseType: () => ({})},
     '../controls': {Button: o.Button, Focusable: b.Focusable}, '../theme': {useTheme: () => b.theme},
-    './QueueRow': {QueueRow: 'QueueRow', QueueGroupLabel: 'Text'}});
+    './QueueRow': {QueueRow: 'QueueRow', QueueGroupLabel: 'Text'}, '../overlays/Menu': {MenuPanel: 'MenuPanel'}});
   const {NowPlayingLyrics} = await screenModule(new URL('../src-next/kit/player/NowPlayingLyrics.tsx', import.meta.url), {
     react: b.react, '../../pages/shared/player/useNowPlayingLyrics': model, './ListeningPanePaint': {ListeningLyricsPaint}});
   let snapshot: any = {data: null, candidates: [], warnings: [], preview: null, busy: false, error: 'Read refused', generation: 1}, tree: any, reads = 0, refreshes = 0, disposed = 0;

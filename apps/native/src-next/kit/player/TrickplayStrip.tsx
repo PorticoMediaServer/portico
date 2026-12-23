@@ -1,4 +1,4 @@
-import React, {useMemo} from 'react';
+import React, {useMemo, useState} from 'react';
 import {Image, StyleSheet, Text, View} from 'react-native';
 import {clockText} from '../../../../../packages/client-core/src/presentation/kit-model/text';
 import type {TrickplaySet} from '../../../../../packages/client-core/src/trickplay';
@@ -6,18 +6,17 @@ import type {ArtworkSource} from '../artwork';
 import {useTheme} from '../theme';
 import {shellType} from '../shell/visual';
 import {frameSpec} from '@portico/design';
-import {PlayerFilmstrip} from './parts';
+import {PlayerFilmstrip, PlayerFrameTime} from './parts';
 import {SCRUB_CARD, nativeTrickplayWindow, scrubCardCentre as cardCentre} from '../../screens/watch/trickplay-frame';
 
 /** Where the scrub card's centre sits on the timeline (trickplay-frame's rule, for the timeline). */
 export const scrubCardCentre = cardCentre;
 
-/** The five-picture strip frame 2 draws above the seek bar. Real trickplay
- * sheets supply each frame; a sheet the server has not published leaves the
- * tile dark rather than inventing a picture. The middle tile is the one the
- * viewer would land on. */
+/** The five-picture strip above the seek bar. Real trickplay sheets supply each
+ * frame. The middle tile is the one the viewer would land on: with no picture for
+ * it the strip is only its time, never a row of empty boxes. */
 export type NativeTrickplayStripProps = Readonly<{
-  /** The playing session's preview set; absent or null leaves the tiles dark. */
+  /** The playing session's preview set; absent or null leaves only the time. */
   set?: TrickplaySet | null;
   /** The authority's image resolver: sheets are authenticated server paths. */
   artwork?: (path?: string) => ArtworkSource | undefined;
@@ -29,42 +28,49 @@ export type NativeTrickplayStripProps = Readonly<{
 
 const SLOTS = [-2, -1, 0, 1, 2] as const, FILM = frameSpec.player.filmstrip;
 
-/** One tile's picture: the frame's window of its trickplay sheet. */
-function Picture({set, artwork, seconds, large}: {set?: TrickplaySet | null; artwork?: NativeTrickplayStripProps['artwork']; seconds: number; large: boolean}) {
+/** The frame's window of its trickplay sheet and where that sheet is read from; nothing when there is no picture to show. */
+function previewPicture(set: TrickplaySet | null | undefined, artwork: NativeTrickplayStripProps['artwork'], seconds: number, box: Readonly<{width: number; height: number}>) {
+  const frame = nativeTrickplayWindow(set, seconds, box);
   // A download's sheets are files on this device, not server paths for the authority's resolver.
-  const frame = nativeTrickplayWindow(set, seconds, large ? FILM.large : FILM.small), image = frame ? frame.tileUrl.startsWith('file://') ? {uri: frame.tileUrl, headers: undefined} : artwork?.(frame.tileUrl) : undefined;
-  const imageUri = image?.uri, imageHeaders = image?.headers;
-  const source = useMemo(() => imageUri ? {uri: imageUri, ...(imageHeaders ? {headers: {...imageHeaders}} : {})} : undefined, [imageUri, imageHeaders]);
-  if (!frame || !source) return null;
+  const image = frame && (frame.tileUrl.startsWith('file://') ? {uri: frame.tileUrl, headers: undefined} : artwork?.(frame.tileUrl));
+  return frame && image?.uri ? {frame, image} : undefined;
+}
+
+/** One tile's picture. */
+function Picture({picture: {frame, image}, onFailed}: {picture: NonNullable<ReturnType<typeof previewPicture>>; onFailed: (tileUrl: string) => void}) {
+  const {uri, headers} = image, {tileUrl} = frame;
+  const source = useMemo(() => ({uri, ...(headers ? {headers: {...headers}} : {})}), [uri, headers]);
   return <View style={[styles.window, frame.window, {transform: [{scaleX: frame.scaleX}, {scaleY: frame.scaleY}]}]}>
     {/* The sheet at its own size: the same decode for every tile on it, shared, never upscaled. */}
-    <Image source={source} resizeMethod="scale" fadeDuration={0} style={[styles.sheet, frame.sheet]}/>
+    <Image source={source} resizeMethod="scale" fadeDuration={0} onError={() => onFailed(tileUrl)} style={[styles.sheet, frame.sheet]}/>
   </View>;
 }
 
 /** The strip is the kit's `PlayerFilmstrip`; this fills its tiles from the session's trickplay sheets. It hangs
- * 12 above the bar (tv-player 2), which is the top 40 of the timeline box. */
+ * 12 above the bar, which is the top 40 of the timeline box. */
 export function NativeTrickplayStrip({set, artwork, seconds, start, end}: NativeTrickplayStripProps) {
-  const step = set ? set.intervalSeconds : 10;
+  const step = set ? set.intervalSeconds : 10, [failed, setFailed] = useState<string>();
+  const picture = (at: number, large: boolean) => {
+    const found = previewPicture(set, artwork, at, large ? FILM.large : FILM.small);
+    return found && found.frame.tileUrl !== failed ? <Picture picture={found} onFailed={setFailed}/> : undefined;
+  };
+  const middle = picture(seconds, true);
   return <View pointerEvents="none" style={{position: 'absolute', bottom: 52, alignSelf: 'center'}}>
-    <PlayerFilmstrip frames={SLOTS.map(slot => {const at = Math.max(start, Math.min(end, seconds + slot * step)); return {time: clockText(at) ?? '', picture: <Picture set={set} artwork={artwork} seconds={at} large={slot === 0}/>};})}/>
+    {middle ? <PlayerFilmstrip frames={SLOTS.map(slot => {const at = Math.max(start, Math.min(end, seconds + slot * step)); return {time: clockText(at) ?? '', picture: slot === 0 ? middle : picture(at, false)};})}/>
+      : <PlayerFrameTime time={clockText(seconds) ?? ''}/>}
   </View>;
 }
 
 const CARD = SCRUB_CARD;
-/** phone-player 1b: while you drag, the picture at that point and its time, in a card above the
+/** While you drag, the picture at that point and its time, in a card above the
  * knob. Only a real preview frame draws it; without one the caller keeps the plain time bubble. */
 export function NativeScrubPreview({set, artwork, seconds, left, fallback}: Readonly<{set?: TrickplaySet | null; artwork?: NativeTrickplayStripProps['artwork']; seconds: number; /** The card's centre, in points from the timeline's left edge (`scrubCardCentre`). */ left: number; fallback?: React.ReactNode}>) {
   const theme = useTheme();
-  const frame = nativeTrickplayWindow(set, seconds, CARD), image = frame ? frame.tileUrl.startsWith('file://') ? {uri: frame.tileUrl, headers: undefined} : artwork?.(frame.tileUrl) : undefined;
-  const imageUri = image?.uri, imageHeaders = image?.headers;
-  const source = useMemo(() => imageUri ? {uri: imageUri, ...(imageHeaders ? {headers: {...imageHeaders}} : {})} : undefined, [imageUri, imageHeaders]);
-  if (!frame || !source) return fallback ?? null;
+  const [failed, setFailed] = useState<string>(), found = previewPicture(set, artwork, seconds, CARD);
+  if (!found || found.frame.tileUrl === failed) return fallback ?? null;
   return <View pointerEvents="none" testID="scrub-preview" style={[{position: 'absolute', bottom: 44, left, width: CARD.width, marginLeft: -CARD.width / 2, height: CARD.height, borderRadius: 9,
     overflow: 'hidden', backgroundColor: '#000', borderWidth: 1.5, borderColor: '#edf5fa8c'}, styles.shadowCard]}>
-    <View style={[styles.window, frame.window, {transform: [{scaleX: frame.scaleX}, {scaleY: frame.scaleY}]}]}>
-      <Image source={source} resizeMethod="scale" fadeDuration={0} style={[styles.sheet, frame.sheet]}/>
-    </View>
+    <Picture picture={found} onFailed={setFailed}/>
     <View style={{position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 14, paddingBottom: 5, alignItems: 'center'}}>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrubScrim]}/>
       <Text style={[shellType(14, 800, 'normal', 0, theme.textScale), {color: '#edf5fa', fontVariant: ['tabular-nums']}]}>{clockText(seconds)}</Text>

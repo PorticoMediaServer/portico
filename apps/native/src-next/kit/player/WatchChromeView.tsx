@@ -351,6 +351,11 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
       {stillWatchingNode}
     </Animated.View></GestureDetector>;
   }
+  // Dark at the top and bottom edges, so the title, the read-outs and the buttons stay legible over a bright picture.
+  const scrims = width > 0 && height > 0 && <>
+    <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(3,8,12,0.82) 0%, rgba(3,8,12,0) 36%)'}}/>
+    <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.92) 0%, rgba(3,8,12,0) 50%)'}}/>
+  </>;
   // tablet-play1: an expanded window draws the desktop player's two bars — a top
   // bar with the way out, the title and the tools, and a bottom bar with the seek,
   // the times and one row holding the pills either side of a centred transport.
@@ -359,6 +364,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>
     <Animated.View collapsable={false} pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
+      {scrims}
       <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         <View pointerEvents="box-none" style={{flex: 1}}>
           <View pointerEvents="box-none" style={{height: 115, paddingTop: 26, paddingHorizontal: 32, flexDirection: 'row', alignItems: 'flex-start', gap: 16}}>
@@ -634,10 +640,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>
     <Animated.View collapsable={false} pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
-      {width > 0 && height > 0 && <>
-        <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(3,8,12,0.82) 0%, rgba(3,8,12,0) 36%)'}}/>
-        <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.92) 0%, rgba(3,8,12,0) 50%)'}}/>
-      </>}
+      {scrims}
       <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         <View pointerEvents="box-none" style={{position: 'absolute', top: (compact ? 4 : 12) + (props.edgeInsets?.top ?? 0), left: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.right ?? 0), flexDirection: 'row', alignItems: 'center'}}>
           {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, undefined, minimizeCurrent)}

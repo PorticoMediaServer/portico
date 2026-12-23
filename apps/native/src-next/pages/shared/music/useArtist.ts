@@ -83,7 +83,7 @@ export function useArtist({controller, entry, runtime, actions, selection, openE
     ...(about.country ? [{id: 'country', text: about.country, role: 'context' as const}] : []), ...(years ? [{id: 'years', text: years, role: 'context' as const}] : []),
     ...(about.albumCount !== undefined && snapshot.songTotal !== undefined ? [{id: 'count', text: t('music.onServer', {albums: about.albumCount, songs: snapshot.songTotal}), role: 'context' as const}] : [])];
   const all = snapshot.allSongs, byId = new Map(all.songs.map(song => [song.id, song]));
-  const retryRead = {label: t('action.tryAgain'), onPress: () => run(controller.load())};
+  const retryRead = (focusId: string) => ({label: t('action.tryAgain'), focusId, onPress: () => run(controller.load())});
   const release = (album: MusicAlbumRow): PosterRowItem => {
     // A release opens and offers its menu only while it is still on this page (the old page's guard).
     const value = controller.releaseEntry(album), picked = value ? selection?.item(value) : undefined, offered = () => !!value && controller.contains(value);
@@ -102,7 +102,7 @@ export function useArtist({controller, entry, runtime, actions, selection, openE
       overview: about.overview || undefined, source: about.overview && about.overviewSource ? t('title.fromSource', {source: about.overviewSource}) : undefined},
     about: tablet ? [...(entry.genres?.length ? [{label: t('title.genres'), values: [{text: entry.genres.join(', ')}]}] : []),
       ...(about.country ? [{label: t('title.country'), values: [{text: about.country}]}] : []), ...(years ? [{label: t('title.activeYears'), values: [{text: years}]}] : [])] : undefined,
-    state: snapshot.phase === 'error' ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.error, 'detail').title, action: retryRead} : undefined,
+    state: snapshot.phase === 'error' ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.error, 'detail').title, action: retryRead('artist-retry')} : undefined,
     topSongs: snapshot.songs.length ? {title: t('music.topSongs'),
       ...songList({songs: snapshot.songs, number: (_value, index) => index + 1, playingId, controller, runtime, actions, selection, table: tablet})} : undefined,
     releases: groups.map(group => ({group: group.id, title: t(group.label), shape: 'square', testID: `music-releases-${group.id}`, items: group.entries.map(release)})),
@@ -116,7 +116,7 @@ export function useArtist({controller, entry, runtime, actions, selection, openE
         onNavigate: () => {if (controller.similarCurrent(snapshot, value)) openEntry(value);},
         onMore: anchor => {if (controller.similarCurrent(snapshot, value)) actions.menu(value, anchor, selection?.item(value)?.onEnter);}})),
       ...similarPaging(controller, snapshot)} : undefined,
-    similarState: snapshot.similarError ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.similarError, 'detail').title, action: retryRead} : undefined,
+    similarState: snapshot.similarError ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.similarError, 'detail').title, action: retryRead('artist-similar-retry')} : undefined,
     allSongs: {list: all.songs.length ? songList({songs: all.songs, number: (_value, index) => all.offset + index + 1, playingId, controller, runtime, actions, selection}) : undefined,
       total: all.total === undefined || all.totalIsLowerBound ? undefined : t('title.songCount', {count: all.total}), loading: all.phase === 'loading',
       load: () => run(controller.loadAllSongs()), section: all, next: () => run(controller.nextAllSongs(all)), previous: () => run(controller.previousAllSongs(all)),

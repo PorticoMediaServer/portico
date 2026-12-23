@@ -12,7 +12,9 @@ import {CoveredLayer} from '../kit/focus';
 import {homeSeeAllRoute} from './routes';
 import {LibraryPage} from '../pages/touch/library/LibraryPage';
 import {LibraryPage as TVLibraryPage} from '../pages/tv/library/LibraryPage';
-import type {LibraryProps} from '../pages/shared/library/useLibrary';
+import type {LibraryProps, NativeLibraryPlaylists} from '../pages/shared/library/useLibrary';
+import {NativeSavedViewDestination} from '../screens/saved/view-model';
+import {nativeScreenServices} from '../screens/native-screen-services';
 import type {NativeLibraryActions, NativeLibrarySelectionPort} from '../screens/library/types';
 import {NativeLibraryDestination} from '../screens/library/model';
 import {NativeLibraryDirectory} from '../screens/library/directory';
@@ -48,6 +50,14 @@ export function createNativeLibraryRenderer(context: NativeShellBootstrapContext
   const tvNamingStore = (): NativeTVLibraryNamingStore => tvNaming ??= createNativeTVLibraryNamingStore(context);
   const retire = (value: typeof selected) => {value?.shelfSelection?.dispose(); value?.actions.dispose?.(); value?.destination.dispose(); if (selected === value) selected = undefined;};
   const retireSelected = () => retire(selected);
+  // One reader for the viewer's playlists, whichever music library's tab shows them, for this renderer's own lifetime.
+  let playlistSource: NativeSavedViewDestination | undefined;
+  const playlists: NativeLibraryPlaylists = {
+    source: () => playlistSource ??= new NativeSavedViewDestination({api: context.api, scope: lifetime.scope,
+      requestId: nativeScreenServices(context).requestId, current}),
+    openDirectory: () => {if (current()) context.navigation.open({kind: 'saved-view', view: {view: 'playlists'}}, context.authority());},
+    openPlaylist: id => {if (current()) context.navigation.open({kind: 'saved-destination', destination: {kind: 'playlist', id}}, context.authority());},
+  };
   // The Libraries tab returns to the library last opened, on the tab it was left on. The shell keeps one library destination
   // alive, so opening another library disposes the first and would lose its pivot. This
   // keeps only the admitted tab id per library, for this renderer's own lifetime: no
@@ -135,10 +145,11 @@ export function createNativeLibraryRenderer(context: NativeShellBootstrapContext
       const page = <LibrarySurface key={id} destination={selected.destination} runtime={runtime} directory={directory} libraries={context.libraries()}
         activation={ports.activation(id)} labels={ports.labels} actions={selected.actions} selection={selected.selection} shelfSelection={selected.shelfSelection}
         owner={context.session()?.viewer.role === 'owner'} firstScan={context.session()?.viewer.role === 'owner' ? ownerFirstScan() : undefined} mixAnchor={route.destination.anchor === 'mixes'}
+        playlists={library.kind === 'music' ? playlists : undefined}
         onSeeAll={(target, title) => {if (current()) context.navigation.open(homeSeeAllRoute(target, title), context.authority());}}/>;
       return tvNaming ? <NativeTVLibrarySurface key={id} library={page} naming={tvNaming} panelId={nativeTVNamingPanelId(context.authority(), id)}/> : page;
     },
-    dispose() {if (disposed) return; disposed = true; retireSelected(); pivots.clear(); tvNaming?.dispose(); tvNaming = undefined; directory.dispose();},
+    dispose() {if (disposed) return; disposed = true; retireSelected(); playlistSource?.dispose(); playlistSource = undefined; pivots.clear(); tvNaming?.dispose(); tvNaming = undefined; directory.dispose();},
   };
 }
 

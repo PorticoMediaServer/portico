@@ -140,7 +140,7 @@ async function buildTVSearchRig(platform: 'android' | 'tvos') {
 }
 
 for (const platform of ['android', 'tvos'] as const) {
-  test(`BUG-075 (${platform}): D-pad Right across TVKeyboard enters Browse by genre (never snaps back to 'a'/'b') and OK opens GenreBrowsePage`, async () => {
+  test(`${platform}: D-pad Right across TVKeyboard enters Browse by genre (never snaps back to 'a'/'b') and OK opens GenreBrowsePage`, async () => {
     const {engine, React, e, focus, NativeTVKeyboard, TVSearchResults} = await buildTVSearchRig(platform);
     const registry = registryModule.createFocusRegistry();
     const openedGenres: unknown[] = [];
@@ -193,7 +193,7 @@ for (const platform of ['android', 'tvos'] as const) {
           ),
           e(engine.native.View, {style: {position: 'absolute', left: 620, top: 120, width: 1180, height: 860}},
             e(TVSearchResults, {
-              view,
+              view, visible: true,
               ids,
               keyboard: ids.searchKeyboard,
               scroll: scrollRef,
@@ -270,7 +270,7 @@ for (const platform of ['android', 'tvos'] as const) {
   });
 }
 
-test('BUG-075: Focusable omits Pressable onLongPress when no long-press handler is supplied so slow TV frames never cancel onPress', async () => {
+test('Focusable omits Pressable onLongPress when no long-press handler is supplied so slow TV frames never cancel onPress', async () => {
   const {engine, e, focus, Focusable, pressableProps} = await buildTVSearchRig('android');
   const registry = registryModule.createFocusRegistry();
   let pressed = 0;
@@ -315,7 +315,7 @@ test('BUG-075: Focusable omits Pressable onLongPress when no long-press handler 
   }
 });
 
-test('BUG-075: registry.resolveEntry clears stale detached descendant and falls back across live enabled child regions', () => {
+test('registry.resolveEntry clears stale detached descendant and falls back across live enabled child regions', () => {
   const registry = registryModule.createFocusRegistry();
   const host = (id: string) => ({requestTVFocus() {}, id});
 
@@ -336,7 +336,7 @@ test('BUG-075: registry.resolveEntry clears stale detached descendant and falls 
   );
 });
 
-test('BUG-075: shared TV search and focus edits never use CSS inset shorthand (Vega OS compatibility)', () => {
+test('shared TV search and focus edits never use CSS inset shorthand (Vega OS compatibility)', () => {
   const files = [
     '../src-next/kit/focus/FocusRegion.tsx',
     '../src-next/kit/focus/registry.ts',
@@ -352,7 +352,7 @@ test('BUG-075: shared TV search and focus edits never use CSS inset shorthand (V
   }
 });
 
-test('BUG-096: retained TV Search/Genre hosts hide via plain View opacity+display around CoveredLayer so TVFocusGuideView never bleeds through', () => {
+test('retained TV Search/Genre hosts hide via plain View opacity+display around CoveredLayer so TVFocusGuideView never bleeds through', () => {
   const source = fs.readFileSync(new URL('../src-next/shell/search-route.tsx', import.meta.url), 'utf8');
   assert.equal(/<CoveredLayer[^>]*display:/.test(source), false, 'display: none must live on a plain outer View, never directly on TVFocusGuideView/CoveredLayer');
   assert.match(source, /opacity:\s*active\.visible \|\| stacked \? 1 : 0,\s*display:\s*active\.visible \|\| stacked \? 'flex' : 'none'/);
@@ -360,7 +360,7 @@ test('BUG-096: retained TV Search/Genre hosts hide via plain View opacity+displa
   assert.match(source, /opacity:\s*active \? 1 : 0,\s*display:\s*active \? 'flex' : 'none'/);
 });
 
-test('BUG-092: TV Settings This device (Match frame rate, Audio passthrough) and Server connection render descriptions inside SettingsRow cards', async () => {
+test('TV Settings This device (Match frame rate, Audio passthrough) and Server connection render descriptions inside SettingsRow cards', async () => {
   const host = hooks();
   const react = {...host.react, default: host.react};
   const runtime = {text: defaultI18n};

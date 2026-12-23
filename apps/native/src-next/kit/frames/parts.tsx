@@ -97,6 +97,6 @@ export function StateRow(props: StateRowProps) {
       <Text numberOfLines={2} style={[theme.type.rowLabel, {color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily}]}>{props.title}</Text>
       {props.reason !== undefined && <Text numberOfLines={2} style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{props.reason}</Text>}
     </View>
-    {props.action && <Button variant="glass" size="xs" focusId={props.action.focusId} onPress={props.action.onPress}>{props.action.label}</Button>}
+    {props.action && <Button variant="glass" size="xs" focusId={props.action.focusId ?? `state-row.${props.kind}.${props.action.label}`} onPress={props.action.onPress}>{props.action.label}</Button>}
   </View>;
 }

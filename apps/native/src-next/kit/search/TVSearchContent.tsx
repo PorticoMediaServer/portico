@@ -81,10 +81,13 @@ const SEARCH_SCROLL_STEP = 120;
 export const TVSearchResults = memo(function TVSearchResults(props: Pick<NativeTVSearchPageProps, 'destination' | 'runtime' | 'explore' | 'actions' | 'selection'> & {
   view: ReturnType<typeof useSearch>; ids: ReturnType<typeof nativeDestinationFocusIds>; keyboard: string;
   screenStart?: FocusAddress; scroll: RefObject<ScrollView | null>;
+  /** The page is shown now. `view` is a deferred copy: coming Back from a title, its own say would keep every result
+   * unfocusable until the copy caught up, and focus would land on a key instead of the result it left. */
+  visible: boolean;
 }) {
   const {view, destination, runtime, explore, actions, selection, ids, keyboard, screenStart, scroll} = props;
   const theme = useTheme(), frame = useFrameMetrics(), focusRoom = frameSpec.search.tvFocusRoom;
-  const {t, state, landing, active, typed, empty, emptyAll, emptyIn, top, groups, problem, chips, chipsDrawn} = view;
+  const active = {visible: props.visible}, {t, state, landing, typed, empty, emptyAll, emptyIn, top, groups, problem, chips, chipsDrawn} = view;
   // The chip row shows whole chips only, never one cut at its ends.
   const wholeChips = useWholeItems('x', 'fit', chips.map(chip => chip.id), focusRoom, focusRoom);
   const genreTiles = nativeSearchGenreTiles(landing.genres, 'tv'), allGenres = `${ids.searchLanding}.all`;

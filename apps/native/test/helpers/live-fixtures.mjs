@@ -1,4 +1,4 @@
-// Stand-ins for the Live TV page's drawn header parts in hand-built screen maps (tablet-play6, states 17c).
+// Stand-ins for the Live TV page's drawn header parts in hand-built screen maps.
 // The tab pair keeps its real test ids: `live-recordings` is the Recordings tab, `live-tab-guide` the Guide tab,
 // each pressable only where the page gave it a handler, as the real Segmented calls only the other tab's. The conflict dot
 // keeps its real test id (`live-recordings-conflict`), on the tab and wherever the page draws it.
@@ -37,6 +37,7 @@ export async function liveGuideModule(previous, shallow = false) {
   };
   const load = (file, source) => screenModule(new URL(`../../src-next/${file}`, import.meta.url), source);
   if (!shallow) kit['./ProgrammeDetails'] = await load('kit/live/ProgrammeDetails.tsx', {
+    './guide-time': await import('../../src-next/kit/live/guide-time.ts'),
     ...kit, '../shell/visual': bindings['../../../kit/shell/visual'],
     '../../../../../packages/client-core/src/presentation/kit-model': previous['../../../../../packages/client-core/src/presentation/kit-model'],
   });
@@ -47,6 +48,7 @@ export async function liveGuideModule(previous, shallow = false) {
   const hook = await load('pages/shared/live/useLiveGuide.ts', bindings);
   const frame = ({actions, tabs, chips, toolbar, list, overlay}) => element('GuidePage', shallow ? {list, toolbar, overlay} : null, actions, tabs, chips, toolbar, list, overlay);
   const content = await load('kit/live/GuideContent.tsx', {
+    './guide-time': await import('../../src-next/kit/live/guide-time.ts'),
     ...liveContentBindings(bindings), './GuideControls': controls, './NativeGuideGrid': grid, './ProgrammePanel': programme,
     './LivePhonePicker': previous['./LivePhonePicker'],
   });
@@ -118,6 +120,7 @@ export async function recordingsPageModule(previous) {
     ...kit, '../../pages/shared/live/useRecordingDialogs': dialogs, '../../pages/shared/live/useRecordings': state,
   });
   const content = await load('kit/live/RecordingsContent.tsx', {
+    './guide-time': await import('../../src-next/kit/live/guide-time.ts'),
     ...liveContentBindings(bindings), '../../pages/shared/live/useRecordings': state,
     './RecordingDialogs': sheets, './Recordings': parts,
     // The tests stub the new-rule sheet as './LiveRecordingOwner'; it is kit/live/NewRuleSheet now.

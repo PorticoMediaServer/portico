@@ -14,6 +14,7 @@ import * as settingsStructure from '../../../packages/client-core/src/presentati
 import * as settingsSpec from '../../../packages/client-core/src/presentation/settings-spec';
 import * as settingsBindings from '../../../packages/client-core/src/presentation/settings-bindings';
 import * as keyboardModel from '../src-next/screens/search/keyboard';
+import * as tvProfileReturn from '../src-next/shell/tv-profile-return.ts';
 
 const authority = {serverId: 'srv', accountId: 'acc', profileId: 'prof', epoch: 'ep', viewerFence: 'vf'};
 const ids = focusModel.tvFocusIds(authority);
@@ -334,7 +335,7 @@ test('tvRoutePagesShift keeps full-screen Server Settings flush at x=0 even when
     './model': {authorityKey: () => 'k', canOpenLibrary: () => true, mediumRailMetrics: {width: 80}, sameAuthority: () => true, shellLayout: () => ({left: 0, top: 0, width: 1920, height: 1080, scale: 1})},
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'},
     './UnreachableLine': {ShellUnreachableLine: 'ShellUnreachableLine'},
   });

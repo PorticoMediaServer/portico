@@ -55,6 +55,16 @@ export function letterboxPlayerPicture(pane: PlayerRect): PlayerRect {
   return rect(pane.x + (pane.width - width) / 2, pane.y + (pane.height - height) / 2, width, height);
 }
 
+/** The window around the picture, as the fewest boxes beside it: above, below, left and right. The panes of a half-open
+ * fold, or of a panel on the far page, leave the crease and their margins uncovered; the host fills these boxes so the
+ * page under the player never shows through. */
+export function playerSurround(window: PlayerWindow, surface: PlayerRect): readonly PlayerRect[] {
+  const left = Math.max(0, surface.x), top = Math.max(0, surface.y);
+  const right = Math.min(window.width, surface.x + surface.width), bottom = Math.min(window.height, surface.y + surface.height);
+  return [rect(0, 0, window.width, top), rect(0, bottom, window.width, window.height - bottom),
+    rect(0, top, left, bottom - top), rect(right, top, window.width - right, bottom - top)].filter(box => box.width > 0 && box.height > 0);
+}
+
 function currentFold({window, posture}: PlayerPresentationInput): PlayerFold | undefined {
   if (posture.status !== 'available' || posture.window?.width !== window.width || posture.window.height !== window.height) return;
   const valid = posture.folds.filter(fold => {

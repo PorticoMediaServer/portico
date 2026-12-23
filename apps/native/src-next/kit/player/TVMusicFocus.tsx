@@ -3,8 +3,9 @@ import {findNodeHandle, View} from 'react-native';
 import {useTVKeyEvent} from '../../platform/tv-keys';
 import {createTVSeekRepeat} from '../../platform/tv-seek-repeat';
 import {sameFence} from '../../../../../packages/player-core/src/identity';
-import type {DockCommand, DockOccupant} from '../dock/types';
-import {playbackPosition, seekBounds, seekTo} from '../dock/model';
+import type {DockCommand, DockOccupant, DockProgressSource} from '../dock/types';
+import {seekBounds, seekTo} from '../dock/model';
+import {useLivePosition} from '../dock/live-position';
 import {Focusable} from '../controls';
 import {FocusRegion, type FocusRegionProps} from '../focus';
 import {PlayerScrubBar} from './parts';
@@ -44,7 +45,8 @@ export function TVMusicFocus({id, visible, covered = false, interactive = true, 
 
 /** F-MUSIC-15/16: the actual seek window is a D-pad stop between Pause and
  * Signal path. The adapter still validates every command's captured fence. */
-export function TVMusicSeek({occupant, onAction, enabled, testID}: {occupant: DockOccupant; onAction: (command: DockCommand) => void; enabled: boolean; testID: string}) {
+export function TVMusicSeek({occupant, progressSource, onAction, enabled, testID}: {occupant: DockOccupant; progressSource?: DockProgressSource; onAction: (command: DockCommand) => void; enabled: boolean; testID: string}) {
+  const {position, now} = useLivePosition(occupant, progressSource);
   const node = useRef<View>(null), live = useRef(false), focused = useRef(false);
   const [host, setHost] = useState<number>(), latest = useRef({occupant, onAction, enabled}); latest.current = {occupant, onAction, enabled};
   useLayoutEffect(() => {live.current = true; setHost(findNodeHandle(node.current) ?? undefined); return () => {live.current = false; focused.current = false;};}, []);
@@ -55,7 +57,7 @@ export function TVMusicSeek({occupant, onAction, enabled, testID}: {occupant: Do
     if (!live.current || !current.enabled || !focused.current && seconds !== undefined) return false;
     const step = seconds ?? (direction < 0 ? current.occupant.presentation.skipBackSeconds : current.occupant.presentation.skipForwardSeconds ?? current.occupant.presentation.skipBackSeconds);
     if (!(step > 0) || !Number.isFinite(step)) return false;
-    const before = seconds === undefined ? playbackPosition(current.occupant) : seekPosition.current ?? playbackPosition(current.occupant);
+    const before = seconds === undefined ? now() : seekPosition.current ?? now();
     const command = seekTo(current.occupant, before + direction * step);
     if (!command || command.positionSeconds === before) return false;
     if (seconds !== undefined) seekPosition.current = command.positionSeconds;
@@ -78,7 +80,7 @@ export function TVMusicSeek({occupant, onAction, enabled, testID}: {occupant: Do
     repeat.handle(event);
     if (event.phase === 'long-end') seekPosition.current = undefined;
   });
-  const bounds = seekBounds(occupant), position = playbackPosition(occupant), span = bounds ? bounds.end - bounds.start : 0;
+  const bounds = seekBounds(occupant), span = bounds ? bounds.end - bounds.start : 0;
   const fraction = bounds && span > 0 ? Math.max(0, Math.min(1, (position - bounds.start) / span)) : 0;
   return <Focusable ref={node} focusId="seek" testID={testID} focusRadius={8} accessibilityRole="adjustable" accessibilityLabel={defaultI18n.t('player.position')}
     disabled={!enabled || !occupant.presentation.capabilities.seek || !(span > 0)}

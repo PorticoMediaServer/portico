@@ -13,11 +13,15 @@ export type TVLayerSpec = Readonly<{
    * own, so the layer under it keeps the focus it had before, not the new layer's first control. */
   owns?: (snapshot: FocusSnapshot) => boolean;
 }>;
-type Registry = Pick<FocusRegistry, 'capture' | 'focus' | 'restore' | 'retain' | 'subscribe'> & Partial<Pick<FocusRegistry, 'preferredAsk' | 'preferredCount' | 'focusEpoch' | 'child'>>;
+type Registry = Pick<FocusRegistry, 'capture' | 'focus' | 'restore' | 'retain' | 'subscribe'> & Partial<Pick<FocusRegistry, 'preferredAsk' | 'preferredCount' | 'focusEpoch' | 'child' | 'cellReplacement'>>;
 type Clock = Readonly<{later: (run: () => void, ms: number) => unknown; cancel: (handle: unknown) => void}>;
 const realClock: Clock = {later: (run, ms) => setTimeout(run, ms), cancel: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)};
 /** How long a layer waits for the element it is owed to attach (a windowed grid re-projecting, a page re-enabling its cards). */
 export const LAYER_FOCUS_WAIT_MS = 1000;
+/** How long a restore waits for the focus event of a request it made on the control the platform had already gone back to.
+ * No event ever comes for a control that already has focus, so past this it is asked for once more and the restore is over:
+ * waiting out the whole of `LAYER_FOCUS_WAIT_MS` held the side rail shut (Left did nothing) and could pull focus back. */
+export const LAYER_FOCUS_CONFIRM_MS = 150;
 
 /**
  * The TV layer stack. Exactly one layer is on top; every other is covered. When a layer is
@@ -33,7 +37,7 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
   let layers: readonly TVLayerSpec[] = [];
   const openers = new Map<string, Readonly<{snapshot: FocusSnapshot; release: () => void}>>();
   const listeners = new Set<() => void>();
-  let revision = 0, pending: (() => void) | undefined, restoreTarget: FocusSnapshot | undefined, settlingOwed: FocusSnapshot | undefined, settlingAsking = false, disposed = false, seenPreferred = registry.preferredCount?.() ?? 0;
+  let revision = 0, pending: (() => void) | undefined, trailing: unknown, restoreTarget: FocusSnapshot | undefined, settlingOwed: FocusSnapshot | undefined, settlingAsking = false, disposed = false, seenPreferred = registry.preferredCount?.() ?? 0;
   const same = (a: FocusSnapshot | undefined, b: FocusSnapshot | undefined) => a?.regionId === b?.regionId && a?.childId === b?.childId;
   const emit = () => {revision++; for (const listener of [...listeners]) listener();};
   const drop = (key: string) => {const saved = openers.get(key); openers.delete(key); saved?.release();};
@@ -56,27 +60,46 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
    * attaches; nothing polls frames. A request never re-enters itself through the focus event it causes. */
   const settle = (ask: () => boolean, last: () => void, owed?: FocusSnapshot, once = false, strict = false) => {
     pending?.();
+    if (trailing !== undefined) {clock.cancel(trailing); trailing = undefined;}
     const before = registry.capture();
+    /** What the layer is owed, or the cell that stands in its place in a grid whose own cell is gone. */
+    const isOwed = (now: FocusSnapshot) => !!owed && (same(now, owed) || owed.entityId !== undefined && now.entityId === owed.entityId && now.regionId === owed.regionId
+      || registry.cellReplacement?.(owed)?.childId === now.childId && now.regionId === owed.regionId);
     const done = () => {
       const now = registry.capture();
       // Already on what it is owed counts only once a request for it was actually sent.
-      const onOwed = !!now && granted && !!owed && (same(now, owed) || owed.entityId !== undefined && now.entityId === owed.entityId && now.regionId === owed.regionId);
+      const onOwed = !!now && granted && isOwed(now);
       // A restore is done only on what it is owed: the platform's own recovery (Android TV puts focus on the layer's first
       // control when the screen above it goes) is not where the person was. Its request lands a frame later, and the registry
       // can still name the owed element from before (Back from an audiobook author), so it also needs a focus event since it asked.
       return strict ? onOwed && (registry.focusEpoch?.() ?? 0) !== askedAt : !!now && (!same(now, before) && !outside(now) || onOwed);
     };
-    let finished = false, asking = false, granted = false, askedAt = -1;
+    let finished = false, asking = false, granted = false, askedAt = -1, confirmTimer: unknown;
     settlingOwed = owed;
     const finish = () => {
       if (finished) return;
-      finished = true; off(); clock.cancel(timer);
+      finished = true; off(); clock.cancel(timer); clock.cancel(confirmTimer);
       if (settlingOwed === owed) settlingOwed = undefined;
       const wasPending = pending === finish;
       if (wasPending) pending = undefined;
       if (wasPending && !disposed) emit();
     };
-    const tryAsk = () => {if (asking || finished) return; asking = true; settlingAsking = true; askedAt = registry.focusEpoch?.() ?? -1; try {granted = ask() || granted;} finally {asking = false; settlingAsking = false;} if (done()) finish();};
+    const tryAsk = () => {if (asking || finished) return; asking = true; settlingAsking = true; askedAt = registry.focusEpoch?.() ?? -1; try {granted = ask() || granted;} finally {asking = false; settlingAsking = false;} if (done()) finish(); else confirm();};
+    /** Focus is where a granted restore asked for it, but no focus event says so: see `LAYER_FOCUS_CONFIRM_MS`. */
+    const confirm = () => {
+      if (!strict || !granted || confirmTimer !== undefined) return;
+      confirmTimer = clock.later(() => {
+        confirmTimer = undefined;
+        const now = registry.capture();
+        if (finished || !now || !isOwed(now)) return;
+        asking = true; settlingAsking = true;
+        try {ask();} finally {asking = false; settlingAsking = false;}
+        finish();
+        // The registry may only remember that control (its page was still coming back, so neither request landed). With
+        // nothing else focused since, it is asked for a last time at the end of the usual wait.
+        if (!disposed) trailing = clock.later(() => {trailing = undefined; const at = registry.capture(); if (at && isOwed(at)) ask();}, wait);
+      }, LAYER_FOCUS_CONFIRM_MS);
+    };
     // A claim on a page's named start (`once`) is sent again only if focus fell outside every layer: repeating it on every
     // registry change floods the native side with requests that race the page's own. Other claims ask again as elements attach.
     const off = registry.subscribe(() => {if (finished || asking) return; if (done()) finish(); else {const now = registry.capture(); if (!once || !granted || now && outside(now)) tryAsk();}});
@@ -102,7 +125,11 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
   const restore = (key: string, snapshot: FocusSnapshot) => {
     restoreTarget = snapshot;
     settle(
-      () => afterLayerChange(() => registry.focus(snapshot)),
+      () => afterLayerChange(() => {
+        if (registry.focus(snapshot)) return true;
+        const replacement = registry.cellReplacement?.(snapshot);
+        return !!replacement && registry.focus(replacement);
+      }),
       () => {
         // The owed control never came: from here focus belongs wherever the fallback lands.
         restoreTarget = undefined; if (!disposed) emit();
@@ -162,7 +189,7 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     dropOpener(key: string) {drop(key);},
     subscribe(listener: () => void) {listeners.add(listener); return () => {listeners.delete(listener);};},
     getSnapshot: () => revision,
-    dispose() {disposed = true; settlingOwed = undefined; restoreTarget = undefined; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
+    dispose() {disposed = true; settlingOwed = undefined; restoreTarget = undefined; pending?.(); if (trailing !== undefined) clock.cancel(trailing); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
   };
 }
 export type TVLayerStack = ReturnType<typeof createTVLayerStack>;

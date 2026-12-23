@@ -20,6 +20,7 @@ import * as artworkModel from '../src-next/kit/artwork/model.ts';
 import {createWindowedCollection} from '../../../packages/client-core/src/collections/windowed.ts';
 import {defaultI18n} from '../../../packages/i18n/src';
 import {fieldSpec, focusSpec, tvFocusRoom} from '@portico/design';
+import * as tvProfileReturn from '../src-next/shell/tv-profile-return.ts';
 
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes)
   : value && typeof value === 'object' && 'props' in value ? [value, ...nodes(value.children ?? value.props.children)] : [];
@@ -67,7 +68,7 @@ test('TVShell skips full-shell re-renders on card-to-card D-pad moves while deli
     './model': shellModel,
     './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
     './TVRail': {TVRail: 'TVRail'},
-    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'},
+    './TVProfileMenu': {TVProfileMenu: 'TVProfileMenu'}, './tv-profile-return': tvProfileReturn,
     './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'},
     './UnreachableLine': {ShellUnreachableLine: () => null},
   });
@@ -514,6 +515,7 @@ test('TV LibraryPage keeps per-shelf renderItem stable across hero updates witho
       scroll: {}, setRowsTop: () => {}, setViewportHeight: () => {}, showBackdrops: true},
   });
   const {LibraryPage} = await screenModule(new URL('../src-next/pages/tv/library/LibraryPage.tsx', import.meta.url), {
+    '../saved/SavedDirectoryPage': {SavedTVDirectory: 'SavedTVDirectory'},
     react: minimalReact, 'react-native': {View: 'View'}, '@portico/design': {heroSpec: {tvHome: {canvasWidth: 1920, artwork: 900}}},
     '../../../kit/frames': {BrowseFrame: 'BrowseFrame'}, '../../../kit/frames/BrowseGrid': {BrowseGrid: 'BrowseGrid'},
     '../../../kit/browse': {BrowseToolbar: 'Toolbar', FilteredEmpty: 'FilteredEmpty'},

@@ -1,6 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Platform, View} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {ActivityIndicator, Platform, View} from 'react-native';
 import {defaultI18n} from '../../../../packages/i18n/src';
 import {sameFence, type ChannelPlaybackFence} from '../../../../packages/player-core/src';
 import {Button} from '../kit/controls';
@@ -8,11 +7,12 @@ import type {NativeShellBootstrapContext} from './bootstrap';
 import type {NativeShellRoute} from './routes';
 import type {NativeWatchModuleBindings} from './watch-module';
 import {TopBar} from '../kit/layout/TopBar';
+import {useTheme} from '../kit/theme';
 
 /** The launch page owns its original route, not the adopted player's lifetime. */
 export function NativeWatchChannelRoute({context, route, title}: {context: NativeShellBootstrapContext; route: Extract<NativeShellRoute, {kind: 'channel'}>; title: NativeWatchModuleBindings['title']}) {
   const [attempt, setAttempt] = useState(0), [error, setError] = useState<unknown>();
-  const insets = useSafeAreaInsets();
+  const {colors} = useTheme();
   const page = useMemo(() => {
     const snapshot = context.navigation.getSnapshot(), occurrence = context.navigation.presentationStack().at(-1)?.occurrence;
     const owner = {mounted: true, retired: false, consumed: false};
@@ -76,8 +76,11 @@ export function NativeWatchChannelRoute({context, route, title}: {context: Nativ
     return runtime.subscribe(check);
   }, [context, route, page]);
   const failure = error ? title.renderError(error, () => {if (page.current()) setAttempt(value => value + 1);}) : null;
+  // Until the channel's player takes over, this page is all there is: it says the channel is starting. On TV the starting
+  // screen covers it, and it stays under the player, so it draws nothing there.
   return Platform.isTV ? failure : <View style={{flex: 1}}>
     <TopBar back={{label: defaultI18n.t('action.back'), onPress: page.pop, testID: 'native-channel-back'}}/>
-    {failure}
+    {failure ?? <View testID="native-channel-tuning" accessible accessibilityLabel={defaultI18n.t('status.loading')} accessibilityState={{busy: true}}
+      style={{flex: 1, alignItems: 'center', justifyContent: 'center'}}><ActivityIndicator size="large" color={colors.text}/></View>}
   </View>;
 }

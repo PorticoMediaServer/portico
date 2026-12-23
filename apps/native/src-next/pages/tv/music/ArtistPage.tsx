@@ -4,7 +4,7 @@ import {AmbientArt} from '../../../kit/artwork';
 import {Button} from '../../../kit/controls';
 import {AboutNote, AboutTable, ArtistCover, AsideSection, PanelBlock, StateRow, TitleFrame} from '../../../kit/frames';
 import {HeroMetadata, PosterColumn, PosterRow} from '../../../kit/layout';
-import {MusicSectionControls} from '../../../kit/music/MusicSectionControls';
+import {MusicSectionControls, hasMusicSectionControls} from '../../../kit/music/MusicSectionControls';
 import {TrackWindow} from '../../../kit/music/TrackWindow';
 import {useArtist, type ArtistPageProps} from '../../shared/music/useArtist';
 import {useOpenedReturn} from '../../shared/music/useOpenedReturn';
@@ -41,14 +41,14 @@ export function ArtistPage(props: ArtistPageProps) {
       <AsideSection title={t('title.details')}><AboutTable rows={details}/>{overview && <AboutNote text={overview} source={source}/>}</AsideSection>
     </>}>
     {view.state && <PanelBlock><StateRow {...view.state}/></PanelBlock>}
-    {songs && <TrackWindow heading={{title: songs.title}} rows={songs.rows} variant="top-songs" select={songs.select} onPlay={songs.onPlay} onMore={songs.onMore}/>}
+    {songs && <TrackWindow heading={{title: songs.title}} rows={songs.rows} variant="top-songs" focusKey={stable('artist-top-songs')} select={songs.select} onPlay={songs.onPlay} onMore={songs.onMore}/>}
     {others.map(row => <PosterRow key={row.testID} {...row} focusKey={stable(row.testID)}/>)}
-    <PanelBlock><MusicSectionControls id="artist-releases" section={pages.section} next={pages.next} previous={pages.previous} retry={pages.retry} refresh={pages.refresh}/></PanelBlock>
+    {hasMusicSectionControls(pages.section) && <PanelBlock><MusicSectionControls id="artist-releases" section={pages.section} next={pages.next} previous={pages.previous} retry={pages.retry} refresh={pages.refresh}/></PanelBlock>}
     {view.similar && <PosterRow {...view.similar} focusKey={stable(view.similar.testID)}/>}
     {view.similarState && <PanelBlock><StateRow {...view.similarState}/></PanelBlock>}
     {all.list
-      ? <TrackWindow heading={{title: t('music.allSongs'), trailing: all.total}} rows={all.list.rows} variant="top-songs" select={all.list.select} onPlay={all.list.onPlay} onMore={all.list.onMore} onFocusRow={all.focus}/>
+      ? <TrackWindow heading={{title: t('music.allSongs'), trailing: all.total}} rows={all.list.rows} variant="top-songs" focusKey={stable('artist-all-songs')} select={all.list.select} onPlay={all.list.onPlay} onMore={all.list.onMore} onFocusRow={all.focus}/>
       : <PanelBlock><Button testID="music-all-songs" variant="text" icon="i-music" disabled={all.loading} onPress={all.load}>{t('music.allSongs')}</Button></PanelBlock>}
-    {all.list && <PanelBlock><MusicSectionControls id="artist-songs" section={all.section} next={all.next} previous={all.previous} retry={all.retry} refresh={all.refresh}/></PanelBlock>}
+    {all.list && hasMusicSectionControls(all.section) && <PanelBlock><MusicSectionControls id="artist-songs" section={all.section} next={all.next} previous={all.previous} retry={all.retry} refresh={all.refresh}/></PanelBlock>}
   </TitleFrame>;
 }

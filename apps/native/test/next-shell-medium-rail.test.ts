@@ -53,15 +53,14 @@ test('medium rail uses one unified ScrollView with Search -> Home -> Saved at to
 
   const scrollers = nodes.filter(node => node.type === 'ScrollView');
   assert.equal(scrollers.length, 1, 'one unified ScrollView replaces the nested library-only scroller');
-  assert.equal((scrollers[0].props?.contentContainerStyle as {flexGrow?: number})?.flexGrow, 1);
   const inScroller = tree(scrollers[0]);
-  assert.deepEqual(focusableIds(inScroller), focusableIds(nodes), 'every navigation destination and bottom control lives inside the unified ScrollView');
+  assert.deepEqual([...focusableIds(inScroller), 'medium-rail-settings', 'medium-rail-profile'], focusableIds(nodes),
+    'every destination scrolls; Settings and Profile stay below the list, so a long library list never pushes them off screen');
 
   const byId = (id: string) => nodes.find(node => node.props?.testID === id)!;
   assert.deepEqual(focusableIds(tree(byId('medium-rail-core'))), ['medium-rail-search', 'medium-rail-home', 'medium-rail-saved']);
   assert.deepEqual(focusableIds(tree(byId('medium-rail-libraries'))), ['medium-rail-library:movies', 'medium-rail-library:shows',
     'medium-rail-library:tunes', 'medium-rail-library:talks', 'medium-rail-library:comics', 'medium-rail-live']);
-  assert.equal((byId('medium-rail-spacer').props?.style as {flexGrow?: number})?.flexGrow, 1);
   assert.deepEqual(focusableIds(tree(byId('medium-rail-bottom'))), ['medium-rail-settings', 'medium-rail-profile']);
 
   assert.equal((byId('medium-rail-home').props?.accessibilityState as {selected: boolean}).selected, true);

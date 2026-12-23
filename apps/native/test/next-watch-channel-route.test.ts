@@ -7,9 +7,9 @@ import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
 import {NativeShellNavigation} from '../src-next/shell/routes.ts';
 const platform={isTV:false};
 const {NativeWatchChannelRoute}=await screenModule(new URL('../src-next/shell/channel-route.tsx',import.meta.url),{
- react:{...React,default:React},'react-native':{Platform:platform,View:'View'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:20})},
+ react:{...React,default:React},'react-native':{Platform:platform,View:'View',ActivityIndicator:'ActivityIndicator'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:20})},
  '../../../../packages/i18n/src':{defaultI18n:{t:(key:string)=>key}},'../../../../packages/player-core/src':await import('../../../packages/player-core/src/index.ts'),
- '../kit/controls':{Button:'Button'},
+ '../kit/controls':{Button:'Button'},'../kit/theme':{useTheme:()=>({colors:{text:'#fff'}})},
 });
 const nodes=(value:any):any[]=>Array.isArray(value)?value.flatMap(nodes):value?.props?[value,...nodes(value.props.children)]:[];
 const authority={serverId:'server',accountId:'account',profileId:'profile',epoch:'family',viewerFence:'viewer'};

@@ -1,5 +1,5 @@
 import React, {useRef, type Ref, type RefObject} from 'react';
-import {View} from 'react-native';
+import {Text, View} from 'react-native';
 import {frameSpec} from '@portico/design';
 import type {IconName} from '../Icon';
 import {alpha} from '../shell/visual';
@@ -40,12 +40,14 @@ export type ActionRowProps = Readonly<{primary?: RowPrimary; actions?: readonly 
 
 /**
  * A row of buttons, primary first, as the mock-ups draw it per form (`frameSpec.actionRow`). Never more than one line:
- * - a phone (phone-detail d1 to d3): the primary takes the room the round buttons leave; every other button is a round
+ * - a phone: the primary takes the room the round buttons leave; every other button is a round
  *   glass disc of the hero button's height; a `wide` action is not drawn (it is in More);
- * - an upright tablet (tablet f8): the same, centred, with the primary at its own width;
- * - a tablet on its side (tablet f6, f15): from the start, the primary, Start over, then each action, labelled where it
+ * - an upright tablet: the same, centred, with the primary at its own width;
+ * - both put the time left and Start over on a line of their own under the row: beside Resume they would leave its
+ *   label no room;
+ * - a tablet on its side: from the start, the primary, Start over, then each action, labelled where it
  *   says so; a label that does not fit takes a second line inside its button, it is never cut;
- * - TV (tv-detail 1, 2): as a tablet on its side, one line at the mock-ups' 72 high with the gap of 18, except that an
+ * - TV: as a tablet on its side, one line 72 high with the gap of 18, except that an
  *   extra (`wide`) action such as Watched is a round disc there, like More: only Start over and My List carry words.
  */
 export function ActionRow({primary, actions = [], loading = false, primaryRef}: ActionRowProps) {
@@ -62,13 +64,22 @@ export function ActionRow({primary, actions = [], loading = false, primaryRef}: 
   const lead = primary && {icon: primary.icon, disabled: primary.disabled || loading, onPress: primary.onPress, testID: primary.testID, focusId: primary.focusId ?? primary.testID,
     focusableWhenDisabled: loading, align: stacked ? 'stretch' as const : 'start' as const, style: split ? shared : form === 'phone' ? {flex: 1} : width ? {width} : undefined};
   // While loading the row keeps its buttons but says nothing it does not know yet (the time left).
-  return <View style={{minHeight: height, alignSelf: stacked ? 'stretch' : undefined, flexDirection: 'row', alignItems: 'center', justifyContent: stacked ? 'center' : 'flex-start', gap: spec.gap[form]}}>
+  const startOver = loading ? undefined : primary?.startOver;
+  const row = <View style={{minHeight: height, alignSelf: stacked ? 'stretch' : undefined, flexDirection: 'row', alignItems: 'center', justifyContent: stacked ? 'center' : 'flex-start', gap: spec.gap[form]}}>
     {lead && (primary.progress !== undefined && !loading
-      ? <ResumeButton {...lead} ref={primaryRef} size="hero" progress={primary.progress} remaining={primary.remaining}>{primary.label}</ResumeButton>
+      ? <ResumeButton {...lead} ref={primaryRef} size="hero" progress={primary.progress} remaining={stacked && startOver ? undefined : primary.remaining}>{primary.label}</ResumeButton>
       : <Button {...lead} ref={primaryRef} variant="primary" size="hero">{primary.label}</Button>)}
-    {primary?.startOver && !loading && <Button focusId="start-over" variant="glass" size="hero" icon="i-restart"
-      onPress={primary.startOver.onPress}>{primary.startOver.label}</Button>}
+    {startOver && !stacked && <Button focusId="start-over" variant="glass" size="hero" icon="i-restart"
+      onPress={startOver.onPress}>{startOver.label}</Button>}
     {actions.filter(action => !action.wide || !stacked).map(side)}
+  </View>;
+  if (!startOver || !stacked) return row;
+  return <View style={{alignSelf: 'stretch', gap: theme.space.tight}}>
+    {row}
+    <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space.sm}}>
+      <Text style={[theme.type.captionStrong, {flexShrink: 1, color: theme.colors.textSecondary}]}>{primary?.remaining}</Text>
+      <Button focusId="start-over" variant="link" size="xs" icon="i-restart" onPress={startOver.onPress}>{startOver.label}</Button>
+    </View>
   </View>;
 }
 

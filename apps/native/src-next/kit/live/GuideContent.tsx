@@ -4,10 +4,11 @@ import {legacyChannel, legacyProgram, legacyProgramme, SLOT_MS} from '../../../.
 import {episodeLabel, programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
 import {channelUnavailableMessage} from '../../../../../packages/client-core/src/presentation/live-availability';
 import {Button, Select} from '../controls';
-import {FocusRegion} from '../focus';
+import {FocusRegion, TV_MINI_PLAYER_REGION} from '../focus';
 import type {LiveFrameProps} from '../frames';
 import {GuideActionRow, GuideDayPicker, GuideFilterStrip, GuideNotices, GuideOnNow, GuideRecordingsButton, GuideSourcePicker, GuideViewport, GuideViewSwitch} from './GuideControls';
 import {NativeLivePhonePicker} from './LivePhonePicker';
+import {guideTimeText} from './guide-time';
 import {NativeGuideGrid} from './NativeGuideGrid';
 import {LiveRow} from './NativeGuideRow';
 import {ProgrammePanel, type LaterProgramme} from './ProgrammePanel';
@@ -78,7 +79,7 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
       ? episodeLabel({mode: 'seasonal', season: airing.programme.episode.season, episode: airing.programme.episode.number}, 'player', runtime.text)?.text
       : undefined;
     const time = clock(Date.parse(airing.programme.start));
-    const range = programmeTimeRange(Date.parse(airing.programme.start), Date.parse(airing.programme.end), {...runtime.text, timeZone: state.options.timezone})?.text;
+    const range = programmeTimeRange(Date.parse(airing.programme.start), Date.parse(airing.programme.end), guideTimeText(runtime.text, state.options.timezone))?.text;
     const recordingOf = laterRecordings.get(airing.programme.id) ?? (airing.programme.recordingId ? {id: airing.programme.recordingId, state: airing.programme.recordingState ?? ''} : undefined);
     const existing = reminders.get(airing.programme.id);
     const mayRecord = !theme.isTV && selected.channel.kind === 'live' && selected.channel.recordAvailable && Date.parse(airing.programme.end) > now;
@@ -139,7 +140,7 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
   // the day, the 2-hour steps with Now between them, and Sort sit under the chips. TV keeps its one controls row.
   const ownerButton = managesServer && <Button testID="live-owner-open" variant="glass" size="small" icon="i-sliders" disabled={theme.isTV && !managementUrl} onPress={() => openManagement()}>{t('settings.server.live')}</Button>;
   // tablet-play6 draws the view choice in the title row as an icon-only Grid / List pair, and no owner button there.
-  const controlsRow = <GuideActionRow region={{id: controls, entry: 'live-source', orientation: 'horizontal', edges: {left: ids.rail, down: filters}, stops: {up: true}}}>
+  const controlsRow = <GuideActionRow region={{id: controls, entry: 'live-source', orientation: 'horizontal', edges: {left: ids.rail, up: TV_MINI_PLAYER_REGION, down: filters}, stops: {up: true}}}>
     {sourcePicker}
     {dayPicker}
     <Button testID="live-now" variant="glass" size="small" onPress={goNow}>{t('guide.now')}</Button>

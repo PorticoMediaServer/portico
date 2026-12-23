@@ -85,7 +85,7 @@ export function useAlbum({controller, entry, runtime, actions, selection, openEn
   const listed = discNumbers.length > 1 ? snapshot.songs.filter(song => (song.discNumber ?? discNumbers[0]) === chosen) : snapshot.songs;
   const byId = new Map(snapshot.songs.map(song => [song.id, song]));
   const albums = snapshot.similar.filter(value => value.kind === 'album' && value.libraryId);
-  const retryRead = {label: t('action.tryAgain'), onPress: () => run(controller.load())};
+  const retryRead = (focusId: string) => ({label: t('action.tryAgain'), focusId, onPress: () => run(controller.load())});
   const tablet = isTabletForm(useTheme().form);
   const date = (value: string | null | undefined) => {
     if (!value) return undefined;
@@ -107,7 +107,7 @@ export function useAlbum({controller, entry, runtime, actions, selection, openEn
     details: details.length ? details : undefined,
     discs: discNumbers.length > 1 ? discNumbers.map(value => ({id: String(value), label: t('title.disc', {number: defaultI18n.number(value, {useGrouping: false})}),
       selected: value === chosen, onPress: () => setDisc(value)})) : undefined,
-    state: snapshot.phase === 'error' ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.error, 'detail').title, action: retryRead} : undefined,
+    state: snapshot.phase === 'error' ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.error, 'detail').title, action: retryRead('album-retry')} : undefined,
     songs: {
       // Numbered by the album's own track numbers, else their place in the album.
       ...songList({songs: listed, number: (value, index) => value.trackNumber ?? page.offset + index + 1, playingId, controller, runtime, actions, selection, table: tablet}),
@@ -124,7 +124,7 @@ export function useAlbum({controller, entry, runtime, actions, selection, openEn
         onNavigate: () => {if (controller.similarCurrent(snapshot, value)) openEntry(value);},
         onMore: anchor => {if (controller.similarCurrent(snapshot, value)) actions.menu(value, anchor, selection?.item(value)?.onEnter);}})),
       ...similarPaging(controller, snapshot)} : undefined,
-    similarState: snapshot.similarError ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.similarError, 'detail').title, action: retryRead} : undefined,
+    similarState: snapshot.similarError ? {kind: 'error', icon: 'i-warn', title: presentError(snapshot.similarError, 'detail').title, action: retryRead('album-similar-retry')} : undefined,
   };
 }
 

@@ -83,3 +83,42 @@ test('a restored grid holds its place while the page settles, and lets go once f
     }
   } finally {collection.dispose(); g.requestAnimationFrame = priorRaf; g.cancelAnimationFrame = priorCancel;}
 });
+
+test('unfolding keeps the title at the top of a scrolled grid through every change the window sends, and puts it back after a clamped scroll', async t => {
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const g = globalThis as any, priorRaf = g.requestAnimationFrame, priorCancel = g.cancelAnimationFrame;
+  g.requestAnimationFrame = (run: () => void) => setTimeout(run, 16); g.cancelAnimationFrame = (id: any) => clearTimeout(id);
+  const collection = createWindowedCollection({fetchPage: async ({start, limit}: any = {start: 0, limit: 100}) => ({items: Array.from({length: limit ?? 100}, (_, i) => `item-${(start ?? 0) + i}`), total: 100}), pageSize: 100, maxResidentPages: 4, keyOf: (value: string) => value});
+  try {
+    collection.ensureRange(0, 99); for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve));
+    const host = hooks(), offset = {value: 0}, moved: number[] = [];
+    const anchor = {offset, scrollRef: {current: null}, move: (value: number) => {moved.push(value);}, anchor() {}, stop() {}};
+    const react = {...host.react, useLayoutEffect: (run: () => void) => run(), forwardRef: (render: unknown) => render, useImperativeHandle: (ref: {current: unknown}, create: () => unknown) => {ref.current = create();}};
+    const {WindowedGrid} = await screenModule(new URL('../src-next/kit/layout/WindowedGrid.tsx', import.meta.url), {
+      react: {...react, default: react}, 'react-native': {View: 'View'},
+      'react-native-reanimated': {default: {ScrollView: 'ScrollView'}, runOnJS: (run: unknown) => run, useAnimatedScrollHandler: (handler: unknown) => handler, useSharedValue: (value: unknown) => ({value})},
+      '../theme': {useTheme: () => createTheme({isTV: false, width: 390})}, './FocusAnchor': {useFocusAnchor: () => anchor},
+      './model': layoutModel, './types': {itemSelection}, '../focus/windowed-slots': {nativeSlotOwnerKey, projectNativeSlots},
+    });
+    const ref: {current: any} = {current: null}, shapes: [number, number][] = [];
+    let itemWidth = 100, itemHeight = 200;
+    const render = () => host.render(() => WindowedGrid({collection, getKey: String, itemWidth, itemHeight, renderPlaceholder: () => null, renderItem: () => null,
+      onGeometry: (columns: number, stride: number) => shapes.push([columns, stride])}, ref));
+    const layout = (width: number) => {render().props.onLayout({nativeEvent: {layout: {width, height: 700}}}); render();};
+    layout(390);
+    const [columns, stride] = shapes.at(-1)!, row = 8, first = row * columns;
+    render().props.onScroll({contentOffset: {x: 0, y: row * stride}}); render(); moved.length = 0;
+    // The cards grow first, then the window: two shapes, one place.
+    itemWidth = 130; itemHeight = 250; render(); render();
+    layout(850);
+    const [wideColumns, wideStride] = shapes.at(-1)!;
+    assert.notEqual(wideColumns, columns, 'the fixture really changes the columns');
+    const target = Math.floor(first / wideColumns) * wideStride;
+    assert.ok(Math.abs(moved.at(-1)! - target) < wideStride, `item ${first} is in the top row: ${moved.at(-1)} for ${target}`);
+    const settled = moved.at(-1)!;
+    // Android clamps the scroll to the content it still has; that position is not the person's own.
+    render().props.onScroll({contentOffset: {x: 0, y: settled - 300}}); moved.length = 0;
+    for (let at = 0; at < 200; at += 20) t.mock.timers.tick(20);
+    assert.ok(moved.length > 0 && moved.every(value => value === settled), 'asked for again once the new rows are laid out');
+  } finally {collection.dispose(); g.requestAnimationFrame = priorRaf; g.cancelAnimationFrame = priorCancel;}
+});

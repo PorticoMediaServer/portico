@@ -6,6 +6,6 @@ export {FilterSheet} from './FilterSheet';
 export {FiltersPane, FiltersDock, FiltersOver, libraryFiltersTabletPane, type FiltersPaneGeometry} from './FiltersPane';
 export {FilteredEmpty, RelaxSuggestions} from './FilteredEmpty';
 export type {RelaxSuggestion} from './FilteredEmpty';
-export {TrackTable, TrackHeader, TrackRow, SongRow, TrackNumber, trackColumns, trackRowHeight} from './Tracks';
+export {TrackTable, TrackHeader, TrackRow, SongRow, TrackNumber, fittingTrackColumns, trackColumns, trackRowHeight} from './Tracks';
 export type {TrackRowData, TrackTableProps, TrackSelection, TrackColumn, TrackVariant} from './Tracks';
 export type {BrowsePlatform, BrowseLabels, LibraryChoice, LibraryHeaderProps, BrowseToolbarProps, AppliedFilterChip, FilterBuilderProps, FilterFieldState, FilterFieldValue, FacetValue, MatchModeValue} from './types';
