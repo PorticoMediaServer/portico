@@ -287,6 +287,9 @@ function validateDiscoverRow(row: ReadingDiscover['rows'][number], libraryId: st
 }
 
 const comicFormat = (s: string) => s === 'cbz' || s === 'cbr' || s === 'cb7';
+/** Whether a place made in one format is a place in the other. A comic's place is a page, and a
+ * server that repackages a CB7 or CBR to be downloaded keeps its pages and their order. */
+const samePlaces = (a: string, b: string) => a === b || comicFormat(a) && comicFormat(b);
 const engineFormat = (s: string) => s === 'epub' || s === 'pdf' || comicFormat(s);
 const convertedSource = (s:string) => s==='mobi'||s==='azw3';
 const sourceFormat = (s:string) => engineFormat(s)||convertedSource(s);
@@ -495,7 +498,7 @@ function validateManifest(m: ReadingManifest, request: PostReadingSessionsReques
 /** Shared bridge validation delegates to the canonical current-manifest location policy. */
 export function validateReadingLocation(location: ReadingLocation, manifest: ReadingManifest) {validateLocation(location, manifest);}
 function validateLocation(location: ReadingLocation, manifest: ReadingManifest, stale = false) {
-  if (location.format !== manifest.format || !Number.isFinite(location.progression) || location.progression < 0 || location.progression > 1) fail('invalid_location');
+  if (!samePlaces(location.format, manifest.format) || !Number.isFinite(location.progression) || location.progression < 0 || location.progression > 1) fail('invalid_location');
   if (location.format === 'epub') {
     if (location.pageIndex !== undefined || !location.cfi?.startsWith('epubcfi(/') || !location.cfi.endsWith(')') || new TextEncoder().encode(location.cfi).length > 4096 || /[\p{Cc}<>]/u.test(location.cfi)) fail('invalid_location');
     if (location.section !== undefined && (!member(location.section) || (!stale && !manifest.wholeFile && !manifest.spine?.includes(location.section)))) fail('invalid_location');
@@ -763,7 +766,7 @@ export function readingPlaceProgress(position: unknown, updatedAt: unknown, mani
   if (!place) return {progress: null};
   const observedAt = Date.parse(typeof updatedAt === 'string' ? updatedAt : '') || Date.now();
   const pages = manifest.pageNames?.length ?? 0, format = manifest.format;
-  const exact = place.fingerprint === manifest.revision && place.format === format;
+  const exact = place.fingerprint === manifest.revision && samePlaces(place.format, format);
   let location: ReadingLocation | undefined;
   if (exact) {
     location = {format, progression: place.progression, ...(place.cfi !== undefined ? {cfi: place.cfi} : {}), ...(place.section !== undefined ? {section: place.section} : {}),

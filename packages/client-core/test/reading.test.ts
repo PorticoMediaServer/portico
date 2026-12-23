@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HttpLocalApi, ReadingError, type Viewer} from '../src/index.ts';
+import {readingPlaceProgress, validateReadingLocation} from '../src/reading.ts';
 
 // The reader against the rebuilt server: a book route says how to read a book, its bytes come
 // from a media address, its place and read mark from the state route, its annotations from theirs.
@@ -10,14 +11,14 @@ const chapter = new TextEncoder().encode('<html xmlns="http://www.w3.org/1999/xh
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}});
 type Call = {url: URL; init: RequestInit; body?: Record<string, unknown>};
 
-function server(format: 'epub' | 'cbz' | 'pdf' = 'epub', saveSize?: number) {
+function server(format: 'epub' | 'cbz' | 'cb7' | 'pdf' = 'epub', saveSize?: number) {
   const calls: Call[] = [];
   let address = 'b.first', position = '', annotations: Record<string, unknown>[] = [];
   const book = () => ({itemId: 'itm_book', version: 'med_one', versions: [{id: 'med_one', format}], format, fingerprint, size: saveSize ?? (format === 'epub' ? 4096 : 131072),
     mediaUrl: '/v1/media/' + address, saveUrl: '/v1/media/' + address + '/source?save=1',
     ...(format === 'epub' ? {openingLines: 'The harbour lamps were still shining.', parts: [{path: 'OEBPS/chapter 1.xhtml', type: 'application/xhtml+xml', size: chapter.length}], spine: ['OEBPS/chapter 1.xhtml'],
       contents: [{title: 'Chapter One', part: 'OEBPS/chapter 1.xhtml', depth: 0}]} : {}),
-    ...(format === 'cbz' ? {pages: ['p1.png', 'p2.png', 'p3.png', 'p4.png']} : {})});
+    ...(format === 'cbz' || format === 'cb7' ? {pages: ['p1.png', 'p2.png', 'p3.png', 'p4.png']} : {})});
   const fetcher: typeof fetch = async (input, init = {}) => {
     const url = new URL(String(input)), body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({url, init, body});
@@ -79,6 +80,26 @@ test('a place is saved through the state route with its file, resumes exactly in
   assert.equal(near.progress?.location.pageIndex, 2, 'half way through four pages');
   await opened.saveProgress({expectedRevision: 0, location: {format: 'cbz', pageIndex: 3, progression: 1}});
   assert.equal(JSON.parse(comic.place).atEnd, true, 'the last page marks the book read');
+});
+
+test('a comic downloaded as a CBZ and the CB7 the server keeps are one book to its place', async () => {
+  const s = server('cb7');
+  const online = await s.client.open({itemId: 'itm_book', sourceId: 'med_one'});
+  // Read offline, in the repackaged copy, then sent by the open CB7.
+  const saved = await online.saveProgress({expectedRevision: 0, location: {format: 'cbz', pageIndex: 2, progression: 0.6}});
+  assert.equal(saved.saved, true);
+  assert.equal(JSON.parse(s.place).fingerprint, fingerprint);
+  const resumed = await online.progress();
+  assert.equal(resumed.progress?.stale, false, 'the same page of the same comic is not a place in an earlier copy');
+  assert.deepEqual({...resumed.progress?.location}, {format: 'cb7', progression: 0.6, pageIndex: 2});
+  // And the other way: read online, then opened from the downloaded CBZ.
+  const downloaded = {...online.manifest, format: 'cbz' as const};
+  const offline = readingPlaceProgress(JSON.stringify({format: 'cb7', pageIndex: 1, progression: 0.3, fingerprint}), '2026-11-11T00:00:00Z', downloaded);
+  assert.equal(offline.progress?.stale, false);
+  assert.deepEqual({...offline.progress?.location}, {format: 'cbz', progression: 0.3, pageIndex: 1});
+  // A page the comic does not have, and a place in another kind of book, are still refused.
+  assert.throws(() => validateReadingLocation({format: 'cbz', pageIndex: 4, progression: 1}, online.manifest), {code: 'invalid_location'});
+  assert.throws(() => validateReadingLocation({format: 'pdf', pageIndex: 1, progression: 0.5}, online.manifest), {code: 'invalid_location'});
 });
 
 test('annotations made in this file are shown, those from an earlier copy stay listed with their provenance, and a highlight is sent whole', async () => {
