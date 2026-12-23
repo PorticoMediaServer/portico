@@ -41,9 +41,13 @@ import org.json.JSONTokener
  * over once (`adopt`), then sends intents and reads snapshots.
  *
  * The engine is the app's one player controller: this builds the command JavaScript would have
- * sent, and reads the controller's facts. Main thread only.
+ * sent, and reads the controller's facts. Main thread only; what it saves is written by
+ * [PorticoListeningJournal], and anything that has to wait for that continues in its answer.
  */
-internal class PorticoListeningOwner(private val context: Context, private val controller: PorticoPlaybackController) {
+internal class PorticoListeningOwner(
+    private val context: Context,
+    private val controller: PorticoPlaybackController,
+    private val journal: PorticoListeningJournal = PorticoListeningJournal.open(context)) {
   var onUserMutation: ((Map<String, Any?>) -> Unit)? = null
   var stopDisposition: Map<String, Any?>? = null
     private set
@@ -66,6 +70,11 @@ internal class PorticoListeningOwner(private val context: Context, private val c
   private var origin = ""
   private var token = ""
   private var journalKey: String? = null
+  /** The handover being taken up. It ends when another one, a retirement or the bridge replaces it. */
+  private var adoption = 0
+  private var adopting: String? = null
+  /** The commit whose token is being saved: it is sent from the answer, never before. */
+  private var commitSaving: Any? = null
   private var error: String? = null
   private var notice: String? = null
   private var audioAttempt: String? = null
@@ -162,8 +171,29 @@ internal class PorticoListeningOwner(private val context: Context, private val c
 
   // --- adoption --------------------------------------------------------------------------
 
-  /** Null when the session is adopted; otherwise why it was refused. */
-  fun adopt(handover: Map<String, Any?>?): String? {
+  /** Answers null when the session is adopted; otherwise why it was refused. */
+  fun adopt(handover: Map<String, Any?>?, done: (String?) -> Unit) {
+    val refused = refusal(handover)
+    if (refused != null) { done(refused); return }
+    activeOwner?.let { retire(it, false) }
+    val turn = ++adoption
+    adopting = handover!!["owner"] as String
+    val received = mono()
+    // What the last owner left is read after everything it asked to save.
+    journal.read("listening-v1:" + handover["principalKey"]) { saved ->
+      if (turn != adoption) { done("Playback owner is closed or invalid."); return@read }
+      begin(handover, saved, received)?.let { reason -> adopting = null; done(reason); return@read }
+      val owner = activeOwner
+      persist { ok ->
+        if (turn != adoption || activeOwner != owner) { done("Playback owner is closed or invalid."); return@persist }
+        adopting = null
+        if (!ok) { retire(owner, false); done("Listening journal could not be saved."); return@persist }
+        done(activate(handover, owner!!))
+      }
+    }
+  }
+
+  private fun refusal(handover: Map<String, Any?>?): String? {
     if (invalidated || handover == null) return "Playback owner is closed or invalid."
     val origin = handover["origin"] as? String
     val token = handover["accessToken"] as? String
@@ -182,17 +212,27 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     if (queueId != null && (!v1Id(queueId) || !v1Revision(queueRevision))) return "Invalid listening queue."
     if (!whole(handover["lastSeq"], 0.0, MAX_INTEGER) || !inRange(handover["leaseMs"], 0.0, 120000.0) || !inRange(handover["durationSeconds"], 0.0, 1e9) ||
         handover["intent"] !in INTENTS || handover["transitions"] !is Boolean) return "Invalid listening handover."
-    activeOwner?.let { retire(it, false) }
+    return null
+  }
+
+  /** Takes up a checked handover. Null, or why its policy was refused. */
+  @Suppress("UNCHECKED_CAST")
+  private fun begin(handover: Map<String, Any?>, journal: Map<String, Any?>?, received: Double): String? {
+    val owner = handover["owner"] as String
+    val session = handover["session"] as Map<String, Any?>
+    val queueId = handover["queueId"]
+    val queueRevision = handover["queueRevision"]
     @Suppress("UNCHECKED_CAST") val mutationScope = handover["mutationScope"] as? Map<String,Any?>
     mutationIssuedBaseMs = System.currentTimeMillis(); mutationClockMono=mono()
     this.mutationScope = mutationScope; stopDisposition = null
     activeOwner = owner
     chapterSteps = null
-    this.origin = origin
-    this.token = token
-    journalKey = "listening-v1:$principal"
+    origin = handover["origin"] as String
+    token = handover["accessToken"] as String
+    journalKey = "listening-v1:" + handover["principalKey"]
+    commitSaving = null
     pausedAt = 0.0; wasPlaying = false
-    this.session = session!!
+    this.session = session
     playbackRun = if(whole(handover["playbackRun"],0.0,MAX_INTEGER)) num(handover["playbackRun"]) else null
     audible = null; end = null; queueHeader = null
     queue = if (queueId != null) hashMapOf("id" to queueId, "revision" to queueRevision) else null
@@ -203,7 +243,7 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     rate = 1.0
     seq = num(handover["lastSeq"])!!.toLong(); audibleSeq = 0
     epoch = null; replaces = (handover["observerEpoch"] as? String)?.takeIf { wireId(it) }; observed = 0; playClock = 0.0; playingSince = -1.0
-    leaseUntil = mono() + num(handover["leaseMs"])!! / 1000.0
+    leaseUntil = received + num(handover["leaseMs"])!! / 1000.0
     nextReport = 0.0; reportEvery = 10.0; retryAt = 0.0; backoff = 0.0; audioCooldown = 0.0
     reportNow = true; patchWanted = false; ended = false; endedReported = false; terminal = false; safetyPaused = false; engineFailed = false; busy = false; rendering = false
     routeReady = true; routeRevision = -1; seekRevision = 0; sequence = 0; ackSequence = 0; transitionSequence = 0; failures = 0; commitTries = 0; actionRevision = 0
@@ -213,7 +253,6 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     actions.clear(); policy = null; timerCustody = null; metadata = null; timerStopped = false; expiredTimerRevision = -1; activityWall = wall() * 1000; policyRateKey = null
     deadlines.clear(); deadlines["sleepAtMs"] = null; deadlines["passoutAtMs"] = null; deadlineMono.clear()
     // A commit whose answer was lost (the app was killed) is replayed: it is idempotent by token.
-    val journal = readJournal()
     @Suppress("UNCHECKED_CAST") val savedCommit = journal?.get("commit") as? Map<String, Any?>
     if (journal?.get("sessionId") == session["id"] && savedCommit != null && savedCommit["queueId"] == queue?.get("id") && wireToken(savedCommit["token"])) {
       prepared = mapOf("token" to savedCommit["token"], "expiresAtMs" to wall() * 1000 + 30000, "entryId" to "", "itemId" to "", "presentation" to emptyMap<String, Any?>(), "recovered" to true)
@@ -224,9 +263,14 @@ internal class PorticoListeningOwner(private val context: Context, private val c
       for (field in DEADLINES) { val at = num(saved[field]); if (at != null && at > wall() * 1000) { deadlines[field] = at; deadlineMono[field] = mono() + Math.max(0.0, at / 1000.0 - wall()) } }
     }
     @Suppress("UNCHECKED_CAST") val handedPolicy = handover["policy"] as? Map<String, Any?>
-    if (handedPolicy != null && !policy(handedPolicy, owner!!)) { retire(owner, false); return "Invalid listening policy." }
-    if (!persist()) { retire(owner!!, false); return "Listening journal could not be saved." }
-    if (transport != null && !route(transport, owner!!)) { retire(owner, false); return "Invalid verified transport." }
+    if (handedPolicy != null && acceptPolicy(handedPolicy, owner) == PolicyAnswer.REFUSED) { retire(owner, false); return "Invalid listening policy." }
+    return null
+  }
+
+  /** The handover is saved: the engine may play it, and the owner reports it from now on. */
+  private fun activate(handover: Map<String, Any?>, owner: String): String? {
+    @Suppress("UNCHECKED_CAST") val transport = handover["transport"] as? Map<String, Any?>
+    if (transport != null && !route(transport, owner)) { retire(owner, false); return "Invalid verified transport." }
     controller.onInterruption = { change -> interruption(change) }
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(context: Context?, intent: Intent?) { activeOwner?.let { action("pause", null, it) } }
@@ -245,22 +289,24 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     override fun run() { if (!ticking) return; tick(); main.postDelayed(this, 500) }
   }
 
-  private fun readJournal(): Map<String, Any?>? {
-    val key = journalKey ?: return null
-    val read = PorticoRecordStore.get(context).read(PorticoRecordStore.QUEUES, key) as? RecordRead.Value ?: return null
-    @Suppress("UNCHECKED_CAST") return try { parse(read.bytes) as? Map<String, Any?> } catch (_: Exception) { null }
-  }
-
-  /** Only what a relaunch or a lost answer needs: the session, the seq reached, a commit in flight. */
-  private fun persist(): Boolean {
-    val key = journalKey ?: return false
-    if (activeOwner == null) return false
+  /**
+   * Only what a relaunch or a lost answer needs: the session, the seq reached, a commit in flight.
+   * [done] says whether this state, or a newer one, is on disk.
+   */
+  private fun persist(done: (Boolean) -> Unit = {}) {
+    val key = journalKey
+    val owner = activeOwner
+    if (key == null || owner == null) { done(false); return }
     val commit = if (commitWanted && prepared != null) mapOf("token" to prepared!!["token"], "queueId" to (queue?.get("id") ?: "")) else lostCommit
     val row = mapOf("version" to 1, "sessionId" to session["id"], "queueId" to queue?.get("id"), "seq" to seq, "commit" to commit, "deadlines" to HashMap(deadlines),
         "timerStopped" to timerStopped, "expiredTimerRevision" to expiredTimerRevision)
-    val ok = PorticoRecordStore.get(context).write(PorticoRecordStore.QUEUES, key, json(row).toByteArray(Charsets.UTF_8))
-    if (!ok) { safetyPaused = true; error = "Playback storage is unavailable. Playback paused."; apply() }
-    return ok
+    // A row without the token takes the place of one that had it: that commit is no longer saved.
+    if (commit?.get("token") != commitSaving) commitSaving = null
+    journal.save(key, row) { saved ->
+      // An owner that has gone has nothing left to pause.
+      if (!saved && activeOwner == owner) { safetyPaused = true; error = "Playback storage is unavailable. Playback paused."; apply(); emit() }
+      done(saved)
+    }
   }
 
   // --- the engine ------------------------------------------------------------------------
@@ -855,6 +901,7 @@ internal class PorticoListeningOwner(private val context: Context, private val c
   private fun commit() {
     val reserved = prepared
     if (reserved == null) { commitWanted = false; return }
+    if (commitSaving != null && commitSaving == reserved["token"]) return // it goes once its token is saved
     val id = session["id"]
     val recovered = reserved["recovered"] == true
     // A commit that can't be confirmed before the current track runs out is given up at once: the
@@ -873,7 +920,20 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     // the commit waits for the album answer while there's time; after that it crossfades.
     if (!recovered && albumFor == reserved["token"] && remaining > 1.5) { commitTries--; return }
     if (recovered && ++commitTries > 4) { commitWanted = false; prepared = null; safetyPaused = false; persist(); apply(); emit(); return }
-    if (!persist()) return // the token is saved before it is sent
+    // The token is saved before it is sent. By then the commit may have been given up, the queue
+    // moved or the route lost; the loop decides again in those cases.
+    commitSaving = reserved["token"]
+    persist { saved ->
+      if (commitSaving != reserved["token"]) return@persist
+      commitSaving = null
+      if (saved && commitWanted && prepared?.get("token") == reserved["token"] && session["id"] == id && routeReady && !terminal && !busy) sendCommit()
+    }
+  }
+
+  private fun sendCommit() {
+    val reserved = prepared ?: return
+    val id = session["id"]
+    val recovered = reserved["recovered"] == true
     fastRetry = true // a lost answer is asked again quickly: the commit is idempotent by token
     send("POST", queuePath("commit-next"), mapOf("token" to reserved["token"]), null) { status, value, started, _ ->
       if (prepared !== reserved || session["id"] != id) return@send
@@ -1202,24 +1262,38 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     } else finishPolicyTimer()
   }
 
-  fun policy(value: Map<String, Any?>?, owner: String): Boolean {
-    if (activeOwner != owner || terminal || value == null || !validPolicy(value)) return false
+  private enum class PolicyAnswer { REFUSED, HELD, CHANGED }
+
+  /** Answers whether the policy is in force and, when it changed anything, saved. */
+  fun policy(value: Map<String, Any?>?, owner: String, done: (Boolean) -> Unit) {
+    when (acceptPolicy(value, owner)) {
+      PolicyAnswer.REFUSED -> done(false)
+      PolicyAnswer.HELD -> done(true)
+      PolicyAnswer.CHANGED -> {
+        persist { saved -> done(saved && activeOwner == owner && !terminal) }
+        apply(); emit()
+      }
+    }
+  }
+
+  private fun acceptPolicy(value: Map<String, Any?>?, owner: String): PolicyAnswer {
+    if (activeOwner != owner || terminal || value == null || !validPolicy(value)) return PolicyAnswer.REFUSED
     val previous = policy
-    if (previous != null && num(value["revision"])!! < num(previous["revision"])!!) return true
-    if (previous != null && num(value["revision"]) == num(previous["revision"])) return previous == value
+    if (previous != null && num(value["revision"])!! < num(previous["revision"])!!) return PolicyAnswer.HELD
+    if (previous != null && num(value["revision"]) == num(previous["revision"])) return if (previous == value) PolicyAnswer.HELD else PolicyAnswer.REFUSED
     val newTimer = previous == null || num(previous["timerRevision"]) != num(value["timerRevision"])
     val timer = value["timer"] as? Map<*, *>
-    if (!newTimer && previous?.get("timer") != value["timer"] && !(value["timer"] == null && num(value["timerRevision"])?.toLong() == expiredTimerRevision)) return false
+    if (!newTimer && previous?.get("timer") != value["timer"] && !(value["timer"] == null && num(value["timerRevision"])?.toLong() == expiredTimerRevision)) return PolicyAnswer.REFUSED
     if (newTimer && timer != null && timer["choice"] in TIMER_CHOICES) {
-      val occurrence = timer["occurrence"] as? Map<*, *> ?: return false
-      if (!matchesTimer(occurrence) || ended || actions.isNotEmpty() || startPending != null || committed != null || audible != null || commitWanted || lostCommit != null || parkedCommit != null) return false
-      val binding = controller.listeningSnapshot()["binding"] as? Map<*, *> ?: return false
-      if(binding["sessionId"] != occurrence["sessionId"] || binding["itemId"] != occurrence["itemId"] || num(binding["generation"]) != num(occurrence["generation"])) return false
+      val occurrence = timer["occurrence"] as? Map<*, *> ?: return PolicyAnswer.REFUSED
+      if (!matchesTimer(occurrence) || ended || actions.isNotEmpty() || startPending != null || committed != null || audible != null || commitWanted || lostCommit != null || parkedCommit != null) return PolicyAnswer.REFUSED
+      val binding = controller.listeningSnapshot()["binding"] as? Map<*, *> ?: return PolicyAnswer.REFUSED
+      if(binding["sessionId"] != occurrence["sessionId"] || binding["itemId"] != occurrence["itemId"] || num(binding["generation"]) != num(occurrence["generation"])) return PolicyAnswer.REFUSED
       val bookParts = (timer["bookBoundary"] as? Map<*, *>)?.get("items") as? List<*>
-      if (timer["choice"] == "book" && bookParts?.contains(heard()["itemId"]) != true) return false
-      if (timer["choice"] != "book" && timer["itemId"] != occurrence["itemId"]) return false
-      if (timer["choice"] == "chapter" && (timer["sessionId"] != occurrence["sessionId"] || num(timer["generation"]) != num(occurrence["generation"]))) return false
-      if (timer["choice"] == "book" && metadata?.containsKey("bookId") == true && metadata?.get("bookId") != timer["bookId"]) return false
+      if (timer["choice"] == "book" && bookParts?.contains(heard()["itemId"]) != true) return PolicyAnswer.REFUSED
+      if (timer["choice"] != "book" && timer["itemId"] != occurrence["itemId"]) return PolicyAnswer.REFUSED
+      if (timer["choice"] == "chapter" && (timer["sessionId"] != occurrence["sessionId"] || num(timer["generation"]) != num(occurrence["generation"]))) return PolicyAnswer.REFUSED
+      if (timer["choice"] == "book" && metadata?.containsKey("bookId") == true && metadata?.get("bookId") != timer["bookId"]) return PolicyAnswer.REFUSED
       @Suppress("UNCHECKED_CAST")
       timerCustody = HashMap(occurrence as Map<String, Any?>)
     } else if(newTimer) timerCustody = null
@@ -1236,8 +1310,8 @@ internal class PorticoListeningOwner(private val context: Context, private val c
       // The plan starts mid-track: from where the listener is.
       nativeSeek = seekTo(num(controller.listeningSnapshot()["positionSeconds"]) ?: 0.0)
     }
-    applyPreferredRate(); checkDeadlines(); if(!persist()) {apply();emit();return false}; apply(); emit()
-    return !terminal
+    applyPreferredRate(); checkDeadlines()
+    return PolicyAnswer.CHANGED
   }
 
   private fun activeTimer(): Map<*, *>? {
@@ -1289,13 +1363,12 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     if (expired) expireListening()
   }
 
-  fun deadlines(value: Map<String, Any?>?, owner: String): Boolean {
-    if (activeOwner != owner || terminal || value == null) return false
-    for (key in DEADLINES) if (value[key] != null && !whole(value[key], 1.0, MAX_INTEGER)) return false
+  /** Answers whether the deadlines are in force and saved. */
+  fun deadlines(value: Map<String, Any?>?, owner: String, done: (Boolean) -> Unit) {
+    if (activeOwner != owner || terminal || value == null || DEADLINES.any { value[it] != null && !whole(value[it], 1.0, MAX_INTEGER) }) { done(false); return }
     for (key in DEADLINES) installDeadline(key, num(value[key]))
-    if (!persist()) return false
+    persist(done)
     checkDeadlines(); emit()
-    return true
   }
 
   // --- snapshot --------------------------------------------------------------------------
@@ -1473,21 +1546,24 @@ internal class PorticoListeningOwner(private val context: Context, private val c
   // --- retirement ------------------------------------------------------------------------
 
   private fun publishStop(status: Map<String, Any?>) { stopDisposition = status; onUserMutation?.invoke(status) }
-  private fun stopAuthorized(entry: Map<String, Any?>): Boolean = try {
-    PorticoUserMutationStore.transact(PorticoRecordStore.get(context), "authorizeStop", JSONObject(json(mapOf("entry" to entry)))) == true
-  } catch(e: Exception) { publishStop(mapOf("key" to entry["key"],"state" to "pending","code" to "mutation_store_unavailable")); false }
-  private fun finishStop(entry: Map<String, Any?>, change: Map<String, Any?>) {
-    try {
-      val saved = PorticoUserMutationStore.transact(PorticoRecordStore.get(context),"finishStop",JSONObject(json(mapOf("key" to entry["key"],"leaseOwner" to entry["leaseOwner"],"change" to change)))) == true
-      publishStop(mapOf("key" to entry["key"],"intentId" to entry["intentId"],"state" to if(saved) change["state"] else "pending","code" to if(saved) (change["errorCode"] ?: "") else "mutation_pending","receipt" to if(saved) change["receipt"] else null,"terminalProof" to if(saved) change["terminalProof"] else null))
-    } catch(e: Exception) { publishStop(mapOf("key" to entry["key"],"state" to "pending","code" to "mutation_store_unavailable")) }
+  private fun storeUnavailable(key: Any?) = publishStop(mapOf("key" to key,"state" to "pending","code" to "mutation_store_unavailable"))
+  private fun finishStop(entry: Map<String, Any?>, change: Map<String, Any?>, then: () -> Unit = {}) {
+    journal.run({ store ->
+      PorticoUserMutationStore.transact(store,"finishStop",JSONObject(json(mapOf("key" to entry["key"],"leaseOwner" to entry["leaseOwner"],"change" to change)))) == true
+    }) { result ->
+      val saved = result.getOrNull()
+      if(saved == null) storeUnavailable(entry["key"])
+      else publishStop(mapOf("key" to entry["key"],"intentId" to entry["intentId"],"state" to if(saved) change["state"] else "pending","code" to if(saved) (change["errorCode"] ?: "") else "mutation_pending","receipt" to if(saved) change["receipt"] else null,"terminalProof" to if(saved) change["terminalProof"] else null))
+      then()
+    }
   }
   private fun stopRetryFloor(headers: Headers?): Long {
     val text = headers?.get("Retry-After") ?: return 0
     text.trim().toLongOrNull()?.takeIf { it >= 0 }?.let { return if(it > Long.MAX_VALUE/1000) Long.MAX_VALUE else it*1000 }
     return try { maxOf(0, java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz",java.util.Locale.US).apply { timeZone=TimeZone.getTimeZone("GMT") }.parse(text)!!.time-(mutationIssuedBaseMs+((mono()-mutationClockMono)*1000).toLong())) } catch(e: Exception) { 0 }
   }
-  private fun reserveStop(position: Double): Map<String,Any?>? {
+  /** The stop of the session being left, read while the engine still shows it. */
+  private fun stopEntry(position: Double): Map<String,Any?>? {
     val scope = mutationScope
     val id=session["id"] as? String; val generation=generation(session)
     if(scope == null || !v1Id(id) || generation == null) { publishStop(mapOf("state" to "not_queued","code" to "mutation_scope_changed")); return null }
@@ -1501,17 +1577,39 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     // All fingerprint object keys recursively sorted, identical to core's canonical JSON.
     val bodyPrint=if(evidence) "{\"positionMs\":${body["positionMs"]}}" else "{}"
     val fingerprint="{\"body\":$bodyPrint,\"headers\":{},\"method\":\"DELETE\",\"operation\":\"stop_playback_session\",\"path\":\"$path\",\"target\":\"$identity\"}"
-    val entry=mapOf("nativeStopOwner" to activeOwner,"key" to key,"operation" to "stop_playback_session","method" to "DELETE","path" to path,"target" to identity,"intentId" to identity,"fingerprint" to fingerprint,"scope" to scope,"body" to body,"headers" to mapOf("Idempotency-Key" to key),"state" to "pending","attempts" to 1,"dueMs" to now,"leaseOwner" to "native:$key","leaseUntilMs" to now+30000)
-    return try {
-      val saved = PorticoUserMutationStore.transact(PorticoRecordStore.get(context),"reserveStop",JSONObject(json(mapOf("entry" to entry)))) as String
-      @Suppress("UNCHECKED_CAST") val result=parse(saved.toByteArray(Charsets.UTF_8)) as Map<String,Any?>
-      publishStop(mapOf("key" to result["key"],"intentId" to identity,"state" to result["state"],"code" to (result["errorCode"] ?: "mutation_pending"),"receipt" to result["receipt"]))
-      if(result["key"] == key && result["leaseOwner"] != null) result else null
-    } catch(e: Exception) { publishStop(mapOf("state" to "not_queued","key" to key,"code" to "mutation_not_queued","draft" to entry)); null }
+    return mapOf("nativeStopOwner" to activeOwner,"key" to key,"operation" to "stop_playback_session","method" to "DELETE","path" to path,"target" to identity,"intentId" to identity,"fingerprint" to fingerprint,"scope" to scope,"body" to body,"headers" to mapOf("Idempotency-Key" to key),"state" to "pending","attempts" to 1,"dueMs" to now,"leaseOwner" to "native:$key","leaseUntilMs" to now+30000)
   }
-  private fun sendStop(entry: Map<String,Any?>, token: String, origin: String, ready: Boolean) {
-    if(!ready || token.isEmpty()) { finishStop(entry,mapOf("state" to "pending","errorCode" to "mutation_pending")); return }
-    if(!stopAuthorized(entry)) return
+
+  /**
+   * Reserves the stop, marks it as this owner's own, and sends it. All of the record work is one
+   * step on the journal's thread, so nothing can come between the reservation and its use.
+   * [done] runs once the stop is safe to leave: sent on its way, or kept for later.
+   */
+  private fun reserveStop(entry: Map<String,Any?>, token: String, origin: String, ready: Boolean, done: () -> Unit) {
+    val key = entry["key"]
+    class Reserved(val saved: Map<String,Any?>, val consumed: Result<Map<String,Any?>?>, val authorized: Result<Boolean>)
+    fun <T> attempt(work: () -> T): Result<T> = try { Result.success(work()) } catch(e: Exception) { Result.failure(e) }
+    journal.run({ store ->
+      val text = PorticoUserMutationStore.transact(store,"reserveStop",JSONObject(json(mapOf("entry" to entry)))) as String
+      @Suppress("UNCHECKED_CAST") val saved = parse(text.toByteArray(Charsets.UTF_8)) as Map<String,Any?>
+      Reserved(saved, attempt { consume(store, saved["key"] as String, emptyList()) },
+        attempt { PorticoUserMutationStore.transact(store,"authorizeStop",JSONObject(json(mapOf("entry" to saved)))) == true })
+    }) { result ->
+      val reserved = result.getOrNull()
+      if(reserved == null) { publishStop(mapOf("state" to "not_queued","key" to key,"code" to "mutation_not_queued","draft" to entry)); done(); return@run }
+      val saved = reserved.saved
+      publishStop(mapOf("key" to saved["key"],"intentId" to entry["intentId"],"state" to saved["state"],"code" to (saved["errorCode"] ?: "mutation_pending"),"receipt" to saved["receipt"]))
+      reserved.consumed.fold({ status -> if(status != null) onUserMutation?.invoke(status) }, { storeUnavailable(saved["key"]) })
+      when {
+        saved["key"] != key || saved["leaseOwner"] == null -> done() // an earlier stop of the same session is already on its way
+        !ready || token.isEmpty() -> finishStop(saved,mapOf("state" to "pending","errorCode" to "mutation_pending"),done)
+        reserved.authorized.isFailure -> { storeUnavailable(saved["key"]); done() }
+        reserved.authorized.getOrThrow() -> { sendStop(saved,token,origin); done() }
+        else -> done()
+      }
+    }
+  }
+  private fun sendStop(entry: Map<String,Any?>, token: String, origin: String) {
     val exchange=Exchange(byteLimit=65536,timeoutMs=10000)
     // A stop is safe to send again, and one for a session the server no longer knows stops fine:
     // any 2xx is the stop, a refusal is shown for review, and no answer is tried again later.
@@ -1533,25 +1631,35 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     exchange.start(origin+entry["path"],token,"DELETE",body,headers)
   }
 
-  fun consumeStop(key: String): Boolean {
-    val state=JSONObject(PorticoUserMutationStore.transact(PorticoRecordStore.get(context),"read",JSONObject()) as String)
-    val entries=state.getJSONArray("entries")
-    val entry=(0 until entries.length()).map { entries.getJSONObject(it) }.firstOrNull { it.getString("key") == key } ?: return false
-    if(entry.optString("nativeStopOwner").isEmpty() || entry.getString("operation") != "stop_playback_session") return false
-    if(activeOwner != null && listOfNotNull(session,audible).any { "stop:${it["id"]}:${generation(it)?.toLong()}" == entry.getString("target") }) return false
-    val consumed=PorticoUserMutationStore.transact(PorticoRecordStore.get(context),"consumeStop",JSONObject().put("key",key).put("owner",entry.getString("nativeStopOwner"))) == true
-    if(consumed) onUserMutation?.invoke(mapOf("key" to key,"state" to entry.getString("state"),"nativeStopConsumed" to true))
-    return consumed
+  /** Answers whether the stop with this key is this owner's own and is now marked as such. */
+  fun consumeStop(key: String, done: (Result<Boolean>) -> Unit) {
+    val playing = if(activeOwner == null) emptyList() else listOfNotNull(session,audible).map { "stop:${it["id"]}:${generation(it)?.toLong()}" }
+    journal.run({ store -> consume(store, key, playing) }) { result ->
+      result.getOrNull()?.let { onUserMutation?.invoke(it) }
+      done(result.map { it != null })
+    }
   }
 
-  fun retire(owner: String?, stop: Boolean) {
-    if (activeOwner == null || activeOwner != owner) return
+  /** On the journal's thread. The status to publish, or null when the stop is not one to take. */
+  private fun consume(store: PorticoRecordStore, key: String, playing: List<String>): Map<String,Any?>? {
+    val entries=JSONObject(PorticoUserMutationStore.transact(store,"read",JSONObject()) as String).getJSONArray("entries")
+    val entry=(0 until entries.length()).map { entries.getJSONObject(it) }.firstOrNull { it.getString("key") == key } ?: return null
+    if(entry.optString("nativeStopOwner").isEmpty() || entry.getString("operation") != "stop_playback_session" || entry.getString("target") in playing) return null
+    val consumed=PorticoUserMutationStore.transact(store,"consumeStop",JSONObject().put("key",key).put("owner",entry.getString("nativeStopOwner"))) == true
+    return if(consumed) mapOf("key" to key,"state" to entry.getString("state"),"nativeStopConsumed" to true) else null
+  }
+
+  /** [done] runs once everything this owner leaves behind is saved; `stopDisposition` is then its own. */
+  fun retire(owner: String?, stop: Boolean, done: () -> Unit = {}) {
+    if (owner != null && owner == adopting) { adoption++; adopting = null }
+    // A stop asked for a moment ago (from the lock screen, say) may still be on its way to disk.
+    if (activeOwner == null || activeOwner != owner) { journal.run({}) { done() }; return }
     val origin = this.origin
     val token = this.token
     val id = session["id"] as? String
     val ready = routeReady
     val position = num(controller.listeningSnapshot()["positionSeconds"]) ?: 0.0
-    val stopEntry = if(stop && !terminal) reserveStop(position) else null
+    val stopEntry = if(stop && !terminal) stopEntry(position) else null
     // Fence locally before any network cleanup: nothing below can play or publish.
     safetyPaused = true
     metadataRequest?.cancel(); metadataRequest = null
@@ -1564,19 +1672,18 @@ internal class PorticoListeningOwner(private val context: Context, private val c
     noisy?.let { try { context.unregisterReceiver(it) } catch (_: Exception) {} }
     noisy = null
     val key = journalKey
-    if (key != null && !commitWanted) PorticoRecordStore.get(context).write(PorticoRecordStore.QUEUES, key, json(mapOf("version" to 1, "sessionId" to id, "retired" to true)).toByteArray(Charsets.UTF_8))
+    commitSaving = null
+    if (key != null && !commitWanted) journal.save(key, mapOf("version" to 1, "sessionId" to id, "retired" to true))
     activeOwner = null
     this.token = ""
     actions.clear(); transition = null; metadata = null; prepared = null; committed = null; audible = null; policy = null; commitWanted = false
     onSystemChange?.invoke()
-    if(stop) (stopDisposition?.get("key") as? String)?.let { key ->
-      try { consumeStop(key) } catch(e: Exception) { publishStop(mapOf("key" to key,"state" to "pending","code" to "mutation_store_unavailable")) }
-    }
-    if(stopEntry != null) sendStop(stopEntry,token,origin,ready)
+    if(stopEntry != null) reserveStop(stopEntry,token,origin,ready,done) else journal.run({}) { done() }
   }
 
   fun invalidate() {
     activeOwner?.let { retire(it, true) }
+    adoption++; adopting = null
     invalidated = true
     onSnapshot = null
     onSystemChange = null

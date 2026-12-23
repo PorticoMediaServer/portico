@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -38,6 +39,18 @@ internal object PorticoListeningSession {
   private var connection: ListenableFuture<MediaController>? = null
   private var lastState: PorticoListeningOwner.SystemState? = null
   private var lastPublishedAtMs: Long = 0L
+  private const val CONNECT_RETRY_MS = 5_000L
+  /** The owner reports twice a second while it plays; a refused connection waits this long between tries. */
+  private var connectAfterMs = 0L
+  private val main = Handler(Looper.getMainLooper())
+
+  /** Opens the controller that starts the service. */
+  internal var connect: (Context) -> ListenableFuture<MediaController> = { context ->
+    MediaController.Builder(context, SessionToken(context, ComponentName(context, PorticoListeningService::class.java))).buildAsync()
+  }
+
+  private fun failed(future: ListenableFuture<MediaController>): Boolean =
+      try { Futures.getDone(future); false } catch (_: Exception) { true }
 
   fun attach(context: Context, owner: PorticoListeningOwner) {
     this.owner = owner
@@ -102,13 +115,20 @@ internal object PorticoListeningSession {
     val active = state != null
     val nowMs = SystemClock.elapsedRealtime()
     val needsRefresh = shouldPublishState(lastState, state, nowMs - lastPublishedAtMs)
-    if (active && connection == null) {
+    if (active && connection == null && nowMs >= connectAfterMs) {
       // Connecting a controller starts the service; the service then keeps itself in the
       // foreground for as long as something plays, which is what keeps music going with the
       // screen off and the app out of sight.
-      connection = try {
-        MediaController.Builder(context, SessionToken(context, ComponentName(context, PorticoListeningService::class.java))).buildAsync()
-      } catch (_: Exception) { null }
+      val opened = try { connect(context) } catch (_: Exception) { null }
+      connection = opened
+      // A connection the service refused (another app had bound it before anything was playing)
+      // is given up, so the owner's next report asks again.
+      opened?.addListener({
+        if (connection === opened && failed(opened)) {
+          connection = null
+          connectAfterMs = SystemClock.elapsedRealtime() + CONNECT_RETRY_MS
+        }
+      }, main::post)
     }
     if (needsRefresh) {
       lastState = state
@@ -119,6 +139,7 @@ internal object PorticoListeningSession {
       resetDedupeState()
       connection?.let { MediaController.releaseFuture(it) }
       connection = null
+      connectAfterMs = 0L
     }
   }
 
@@ -202,22 +223,31 @@ class PorticoListeningService : MediaSessionService() {
 
   override fun onCreate() {
     super.onCreate()
-    // After the process was killed there is no owner and nothing to resume: the service ends.
-    if (PorticoListeningOwner.shared == null) return
+    listeningSession()
+  }
+
+  /**
+   * The session, made once there is a listening owner to speak for. The system or another app can
+   * bind this service before anything has played, and the same instance then serves the owner that
+   * comes later. After the process was killed there is no owner and nothing to resume.
+   */
+  private fun listeningSession(): MediaSession? {
+    session?.let { return it }
+    if (PorticoListeningOwner.shared == null) return null
     val builder = MediaSession.Builder(this, PorticoListeningSession.player())
         .setId("portico.listening")
         .setPeriodicPositionUpdateEnabled(false)
     packageManager.getLaunchIntentForPackage(packageName)?.let { open ->
       builder.setSessionActivity(PendingIntent.getActivity(this, 0, open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
-    session = try { builder.build() } catch (_: Exception) { null }
+    return (try { builder.build() } catch (_: Exception) { null }).also { session = it }
   }
 
-  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = listeningSession()
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val result = super.onStartCommand(intent, flags, startId)
-    if (session == null) stopSelf()
+    if (listeningSession() == null) stopSelf()
     return result
   }
 
