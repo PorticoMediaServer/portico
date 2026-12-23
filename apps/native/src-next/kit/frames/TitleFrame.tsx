@@ -33,25 +33,25 @@ import {QuoteBlock, TitleSectionEdgesContext, seasonColumn, type AboutValue} fro
  * so on a tablet on its side and TV). */
 export type TitleAction = RowAction;
 /** The one flexible button. With `progress` it is Resume. On a tablet on its side and TV the time left is beside its
- * label, the played part runs along its lower edge and Start over is the button after it (detail-desktop 2, detail-tv 2).
+ * label, the played part runs along its lower edge and Start over is the button after it.
  * On a phone, an upright tablet and a cover page the played part, the time left and Start over are one line under the
- * action row (detail-phone 3, desktop-listen book). */
+ * action row. */
 export type TitlePrimary = Omit<RowPrimary, 'focusId'>;
 /** One part of the credits line: "Directed by" and the names; a name with `onPress` opens its page. */
 export type TitleCredit = Readonly<{label: string; names: string | readonly AboutValue[]}>;
-/** The line above the title (desktop-detail f1 "Dune collection · 2 films", f7 "Acting", desktop-listen "Album"). */
+/** The line above the title ("Dune collection · 2 films", "Acting", "Album"). */
 export type TitleKicker = Readonly<{label: string; icon?: IconName; detail?: string; onPress?: () => void;
-  /** Plain words before the label, which is then the link: a magazine's "Magazine" before its library (phone-read 24). */
+  /** Plain words before the label, which is then the link: a magazine's "Magazine" before its library. */
   kind?: string;
-  /** In the accent though it is not a link: an author's or a series' kind over their name (collections 41b, 41c). */
+  /** In the accent though it is not a link: an author's or a series' kind over their name. */
   accent?: boolean}>;
 /** A person's, an artist's, an album's or a book's own picture, beside the words in place of the art box. The frame
  * sizes it per form; a picture that draws to a size (a person's initials) takes it as a function of the width. */
 export type TitleCover = Readonly<{node: ReactNode | ((size: number) => ReactNode); shape: 'poster' | 'square' | 'circle';
   /** An artist's circle: drawn large on a phone, where a person's is small;
-   * on TV at the right, as on touch, with room for its rings (tv-more frame 8), where a person's is at the left. */
+   * on TV at the right, as on touch, with room for its rings, where a person's is at the left. */
   large?: boolean;
-  /** A saved list's cover mosaic (a playlist, collection or saved view, collections 18 to 21): on TV smaller than an
+  /** A saved list's cover mosaic (a playlist, collection or saved view): on TV smaller than an
    * album's, at the head's top, with a smaller name, so the list starts higher. Other forms draw it as any square. */
   mosaic?: boolean}>;
 /** Where the collapsed bar shows, for a page's own scroller (`MusicScrollView`'s `collapseAt` and `onCollapse`). */
@@ -62,8 +62,8 @@ export type TitleFrameProps = Readonly<{
   /** The picture behind the words, as the kit's `AmbientArt` with `treatment="title"`. The frame gives it the box. */
   art?: ReactNode;
   /** In place of `art`: the cover beside the words (a poster or square at the left, a circle at the right; on TV a person's
-   * circle is at the left too, level with the top of the words, as tv-detail frame 10 draws a person). Given both,
-   * `art` is the glow behind a cover's head on touch (phone-detail d3 frame 7: a person's films behind the circle). */
+   * circle is at the left too, level with the top of the words, for a person). Given both,
+   * `art` is the glow behind a cover's head on touch (a person's films behind the circle). */
   cover?: TitleCover;
   /** A glass disc over the art. Not drawn on TV, where the remote's Back leaves the page. */
   back: TopBarBack;
@@ -84,9 +84,9 @@ export type TitleFrameProps = Readonly<{
   kicker?: TitleKicker;
   /** Who made it, under the title in the accent: an album's artist, a link to their page. */
   byline?: Readonly<{text: string; onPress?: () => void;
-    /** A person's initials in a small circle before their name (a reading book's author, phone-read 7 "FH Frank Herbert"). */
+    /** A person's initials in a small circle before their name (a reading book's author: "FH Frank Herbert"). */
     initials?: string}>;
-  /** Where a reader is in a book, one line under the buttons and over the synopsis (phone-read 7): the version they read
+  /** Where a reader is in a book, one line under the buttons and over the synopsis: the version they read
    * (a pill, when there is more than one: it opens the versions), then the place, the first part strong ("Page 248 of
    * 535", "About 7 h left"). */
   place?: Readonly<{version?: Readonly<{label: string; value: string; onPress: () => void}>; facts?: readonly string[]}>;
@@ -103,10 +103,10 @@ export type TitleFrameProps = Readonly<{
   primary?: TitlePrimary;
   /** The buttons after it, in fixed slots. One that the title doesn't support stays in its slot with `disabled`. */
   actions?: readonly TitleAction[];
-  /** One bold line over the synopsis, on a tablet on its side (TV: in About, rule 14). */
+  /** One bold line over the synopsis, on a tablet on its side (TV: in About). */
   tagline?: string;
   synopsis?: string;
-  /** A quiet note under the buttons with ⓘ (phone-detail d3 frame 8: how Portico made an automatic collection). */
+  /** A quiet note under the buttons with ⓘ (how Portico made an automatic collection). */
   note?: string;
   /** A passage set apart under the description, over the tabs (a book's first lines, drawn as `QuoteBlock`). */
   quote?: Readonly<{label: string; text: string}>;
@@ -115,10 +115,10 @@ export type TitleFrameProps = Readonly<{
   readMore?: Readonly<{label: string; onPress: () => void; note?: string; expanded?: boolean}>;
   /** "Directed by" and "Starring", on a tablet on its side and TV. */
   credits?: readonly TitleCredit[];
-  /** The cast circles on the left page when an open foldable lies on its side (foldable f2). Elsewhere the cast is in Details. */
+  /** The cast circles on the left page when an open foldable lies on its side. Elsewhere the cast is in Details. */
   cast?: ReactNode;
   tabs?: Readonly<{items: readonly TabItem[]; value: string; onValueChange: (value: string) => void}>;
-  /** TV, a show's or a season's Episodes tab (detail-tv-5a, 5b): the season column (`SeasonListRow`s and the Hold OK
+  /** TV, a show's or a season's Episodes tab: the season column (`SeasonListRow`s and the Hold OK
    * hint) at the left, and beside it the episodes and the band that describes what holds focus. The frame places it
    * at the top of the panel; the rest of the panel (More like this) runs under both at full width. Touch forms draw the
    * season in the panel's `SeasonBar` instead. */
@@ -128,13 +128,13 @@ export type TitleFrameProps = Readonly<{
   children?: ReactNode;
   /** Beside the panel on a tablet on its side and TV (a collection's About, an album's Details); under it otherwise. */
   aside?: ReactNode;
-  /** On TV, beside a cover at the left: under its words and buttons (tv-more frame 6: an album's songs). Elsewhere it opens the
+  /** On TV, beside a cover at the left: under its words and buttons (an album's songs). Elsewhere it opens the
    * panel. */
   beside?: ReactNode;
-  /** The bar that replaces the hero (desktop-detail f3, phone-detail d1 frame 2, detail-tv-4). The frame sets it itself:
+  /** The bar that replaces the hero. The frame sets it itself:
    * on touch from the scroll, on TV when focus moves into the panel. A screen sets it only to hold it (a tab opened directly). */
   collapsed?: boolean;
-  /** TV: a shorter head, for a page whose first row must show whole on arrival (a collection, tv-detail frame 11). */
+  /** TV: a shorter head, for a page whose first row must show whole on arrival (a collection). */
   shortHead?: boolean;
   state?: Readonly<{kind: 'loading'}> | PageStateProps;
   /** The page's own scroller, in place of the frame's on every form (an album's and artist's song list windows its rows and
@@ -143,7 +143,7 @@ export type TitleFrameProps = Readonly<{
    * `false`. On an open foldable it scrolls the right page (the tabs and their panel). */
   scroller?: (content: ReactNode, contentContainerStyle: ViewStyle, collapse: TitleCollapse) => ReactNode;
   testID?: string;
-  /** TV: the control the page starts on (R1), by `focusId` or `testID`. Left out, it is the primary (Play or Resume). */
+  /** TV: the control the page starts on, by `focusId` or `testID`. Left out, it is the primary (Play or Resume). */
   startFocus?: string;
   /** Stable per-title identity (e.g. entry.id) so TV FocusRegion IDs stay invariant across loading -> ready title arrival. */
   focusScope?: string;
@@ -151,12 +151,12 @@ export type TitleFrameProps = Readonly<{
   onFoldedChange?: (folded: boolean) => void;
 }>;
 
-/** Frame 2, a title page: a film, show, season, episode, person, collection, album, artist or book. Its regions are
+/** A title page: a film, show, season, episode, person, collection, album, artist or book. Its regions are
  * `frameRegions.title` (packages/design). Fixed: the art or cover, Back, the kicker, the title slot (the title sits on
  * its bottom edge and grows upward over the art), the metadata line, the action row, the tabs and the collapsed bar.
  * Flexible: the words and the tab panel. Forms: a phone and an upright tablet are one centred column (ruling 6); an open
  * foldable on its side is two pages; a tablet on its side and TV put the words over the art at the left. The frame
- * draws no page colour: the layer's backdrop shows through it (R10). Loading draws the same boxes. */
+ * draws no page colour: the layer's backdrop shows through it. Loading draws the same boxes. */
 export function TitleFrame({startFocus, ...props}: TitleFrameProps) {
   const failure = props.state && 'title' in props.state ? props.state : undefined;
   const loading = !!props.state && !failure;
@@ -184,11 +184,11 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const [passed, setPassed] = useState(false), [tabsPinned, setTabsPinned] = useState(false), [tabsY, setTabsY] = useState(Number.POSITIVE_INFINITY), [heroEnd, setHeroEnd] = useState(Number.POSITIVE_INFINITY), [wordsTop, setWordsTop] = useState(Number.POSITIVE_INFINITY);
   const passedRef = useRef(false), pinnedRef = useRef(false), lastEndHeight = useRef(-1);
   passedRef.current = passed; pinnedRef.current = tabsPinned;
-  // TV (detail-tv-3): focus moving into the panel folds the hero to the title and the tabs at the top, the art dims, and
+  // TV: focus moving into the panel folds the hero to the title and the tabs at the top, the art dims, and
   // the section that holds focus rises to just under them; focus back on the buttons unfolds it. The head stays laid out
   // (it scrolls under the band, its words faded), so Up from the first row finds the buttons again. `where` is the head or a section's index; focus
   // leaving the page (the rail, an overlay) keeps it. A page with its own scroller (an album's songs) scrolls itself and
-  // does not fold. Nor does a cover page (a person, tv-detail frame 10): its head is short, so the page moves only as far as
+  // does not fold. Nor does a cover page (a person): its head is short, so the page moves only as far as
   // the control in focus needs and the head stays above the first row.
   const motion = useMotion(), [where, setWhere] = useState<'head' | number>('head');
   const [synopsisOverflow, setSynopsisOverflow] = useState<Readonly<{text: string; lines: number; truncated: boolean}>>();
@@ -225,7 +225,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // tvOS moves focus only to what is on screen, and folded, the buttons are scrolled away above: a guide over the first
   // section sends Up to Play (or, with no Play, into the head). It is live only while folded, so Down from Play is untouched.
   // The target goes to the guide as its `destinations` prop (with autoFocus while live): react-native-tvos makes a guide with
-  // neither unselectable on tvOS, so set imperatively this guide was never used (as #5209 found for Discover).
+  // neither unselectable on tvOS, so set imperatively this guide was never used.
   // The primary button and the head are held through callback refs, so the guide always names the view now mounted (the
   // primary button remounts when Play becomes Resume, another component).
   const [primaryNode, setPrimaryNode] = useState<View | null>(null), [headNode, setHeadNode] = useState<View | null>(null);
@@ -305,11 +305,11 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // (the layer stack keeps the control it left only when a region holds it). The page is drawn again on Back, so the
   // region is named by the page itself, not by this mount.
   const headLink = (id: string, link: ReactNode) => tv ? <FocusRegion id={`title.head.${testID ?? 'page'}.${regionScope}.${id}`}>{link}</FocusRegion> : link;
-  // On TV a kicker that opens something (the collection, tv-detail frame 1) is a focus stop of its own, above the buttons:
+  // On TV a kicker that opens something (the collection) is a focus stop of its own, above the buttons:
   // text alone takes no D-pad focus.
   const kickerLine = kicker && (tv && kicker.onPress
     ? headLink('kicker', <Focusable focusId="title-kicker" testID="title-kicker" accessibilityRole="link" accessibilityLabel={[kicker.kind, kicker.label, kicker.detail].filter(Boolean).join(', ')} onPress={kicker.onPress}
-      // The ring is drawn outside the line: its room comes on top of the gap, so it never touches the title (R1).
+      // The ring is drawn outside the line: its room comes on top of the gap, so it never touches the title.
       style={[kickerRow, {alignSelf: 'flex-start', marginBottom: theme.space.controlGap + theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv}]}>{kickerWords}</Focusable>)
     : <View style={[kickerRow, {marginBottom: theme.space.controlGap}]}>{kickerWords}</View>);
   const tvCover = tv && !!cover;
@@ -322,7 +322,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       : logo ? <HeroTitleLogo title={title} logo={logo} logoDimensions={logoDimensions} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} maxHeight={tv ? 160 : undefined} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
       : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
     {byline && tvCover ? <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spec.parts.bylineRowTV.gap, rowGap: theme.space.controlGap, marginTop: theme.space.lg}}>
-      {/* tv-more 6 `.mrow`: the artist (a 44 circle and the name in bold) and the facts on one line, in the line's colours. */}
+      {/* The artist (a 44 circle and the name in bold) and the facts on one line, in the line's colours. */}
       {byline.onPress ? headLink('byline', <Focusable focusId="title-byline" accessibilityRole="link" accessibilityLabel={byline.text} onPress={byline.onPress} focusRadius={spec.parts.bylineRowTV.circle / 2}>{tvByline(byline)}</Focusable>) : tvByline(byline)}
       {!loading && metadata && <Animated.View style={arrivalStyle}>{metadata}</Animated.View>}
     </View> : <>
@@ -340,10 +340,10 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   </>;
   const names = (value: TitleCredit['names']) => typeof value === 'string' ? value : value.map((name, index) => <Text key={index}>{index > 0 ? ', ' : ''}
     {name.onPress && !theme.isTV ? <Text accessibilityRole="link" onPress={name.onPress} style={{textDecorationLine: 'underline', textDecorationColor: alpha(theme.colors.text, .35)}}>{name.text}</Text> : name.text}</Text>);
-  // The synopsis reads from the left on every form, under a centred title on a phone too (detail-phone d1 frames 1 and 3,
-  // as the web page at phone width). Loading keeps the loaded page's boxes (rule 12): the synopsis's lines, so the tabs and the panel do not move when the words arrive.
-  // The synopsis is the type scale's synopsis role (14/21 regular on a phone, phone-app `.tblurb`), not the settings intro (14.5/500),
-  // held to rule 14's two lines. A page with no Read more of its own opens the rest by a press on the paragraph,
+  // The synopsis reads from the left on every form, under a centred title on a phone too (as
+  // the web page at phone width). Loading keeps the loaded page's boxes: the synopsis's lines, so the tabs and the panel do not move when the words arrive.
+  // The synopsis is the type scale's synopsis role (14/21 regular on a phone), not the settings intro (14.5/500),
+  // held to two lines. A page with no Read more of its own opens the rest by a press on the paragraph,
   // so nothing is lost and the page keeps the frame's two lines.
   const synopsisStyle = [theme.type.synopsis, {color: theme.colors.textSecondary, maxWidth: frameSpec.settings.paragraphMax}];
   const synopsisLineHeight = theme.type.intro.lineHeight ?? theme.type.intro.fontSize ?? 20;
@@ -354,18 +354,18 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {note !== undefined && <View style={{alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-start', gap: theme.space.controlGap}}>
       <Icon name="i-info" size={frameSpec.hero.title.parts.listRow.check} color={theme.colors.textTertiary}/>
       <Text style={[theme.type.rowHelp, {flex: 1, color: theme.colors.textTertiary}]}>{note}</Text></View>}
-    {/* TV (rule 14, tv.html 3): no tagline in the hero; About carries it with the whole synopsis. */}
+    {/* TV: no tagline in the hero; About carries it with the whole synopsis. */}
     {!stacked && !tv && tagline !== undefined && <Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{tagline}</Text>}
     {synopsis !== undefined && (readMore && !readMore.expanded
       ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}
           onTruncated={truncated => setSynopsisOverflow(current => current?.text === synopsis && current.lines === spec.readMoreLines[form] && current.truncated === truncated ? current : {text: synopsis, lines: spec.readMoreLines[form], truncated})}/>
-      // TV (rule 14,: "the synopsis keeps two lines"): two lines here, the whole synopsis in About.
+      // TV : two lines here, the whole synopsis in About.
       : tv ? <Text {...textLines?.(spec.synopsisLines.tv)} style={synopsisStyle}>{synopsis}</Text>
       : readMore || synopsisOpen ? <Text style={synopsisStyle}>{synopsis}</Text>
       : <Focusable accessibilityRole="button" accessibilityLabel={synopsis} accessibilityHint={defaultI18n.t('web.person.readMore')} onPress={() => setSynopsisOpen(true)} testID="title-synopsis">
         <PreviewText text={synopsis} lines={spec.synopsisLines[form]} style={synopsisStyle}/></Focusable>)}
     {readMore && (readMore.expanded || synopsisTruncated !== false || readMore.note !== undefined) && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.md}}>
-      {/* A phone's is a plain bold link under the paragraph (frame 7); wider forms keep the chevron. */}
+      {/* A phone's is a plain bold link under the paragraph; wider forms keep the chevron. */}
       {(readMore.expanded || synopsisTruncated !== false) && <Button variant={form === 'phone' ? 'link' : 'text'} size="xs" trailingIcon={form === 'phone' ? undefined : readMore.expanded ? 'i-chup' : 'i-chdown'} textStyle={form === 'phone' ? {color: theme.colors.text} : undefined}
         accessibilityState={readMore.expanded !== undefined ? {expanded: readMore.expanded} : undefined} testID="title-read-more" onPress={readMore.onPress}>{readMore.label}</Button>}
       {readMore.note !== undefined && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{readMore.note}</Text>}
@@ -376,7 +376,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   </Animated.View> : null;
 
   // The played part and the time left are in the button on a tablet on its side and TV; under the row elsewhere, with Start over.
-  // A reading book's place line (phone-read 7) carries where the reader is, so its progress stays in the button.
+  // A reading book's place line carries where the reader is, so its progress stays in the button.
   const resume = primary?.progress !== undefined && !loading, lineUnder = resume && (stacked || !!cover) && !place;
   const actionRow = (primary || actions.length > 0) && <ActionRow loading={loading} actions={actions} primaryRef={setPrimaryNode}
     primary={primary && {...primary, focusId: primary.testID ?? titlePrimaryId,
@@ -400,18 +400,18 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const track = theme.spec.card.progress.height[theme.column];
   const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 100, now: Math.round(primary!.progress! * 100)}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
-  // A phone page with no Start over under its buttons (an audiobook: Start over is in its ⋯, collections 41a) draws the bar
+  // A phone page with no Start over under its buttons (an audiobook: Start over is in its ⋯) draws the bar
   // and the time left on one line.
   const resumeLine = lineUnder && stacked && !primary!.startOver ? <View style={{width: '100%', minHeight: buttonGeometry('xs', theme.column, 'link').height, flexDirection: 'row', alignItems: 'center', gap: theme.space.sm}}>
     {resumeBar}<Text style={[theme.type.captionStrong, {color: theme.colors.textSecondary}]}>{primary!.remaining}</Text></View>
     : lineUnder ? <View style={{gap: theme.space.tight, width: '100%', maxWidth: cover && !stacked ? spec.coverResumeWidth : undefined}}>
     <View style={{flexDirection: 'row'}}>{resumeBar}</View>
-    {/* phone-detail d1 frame 3 `.rsm .rl`: the time left in the secondary caption, Start over a link whose right edge is the bar's. */}
+    {/* The time left in the secondary caption, Start over a link whose right edge is the bar's. */}
     <View style={{minHeight: buttonGeometry('xs', theme.column, 'link').height, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}><Text style={[theme.type.captionStrong, {color: theme.colors.textSecondary}]}>{primary!.remaining}</Text>
       {primary!.startOver && stacked && <Button variant="link" size="xs" icon="i-restart" onPress={primary!.startOver.onPress}>{primary!.startOver.label}</Button>}</View>
   </View> : null;
   const pickerRow = picker && stacked && !loading ? <View style={{alignSelf: 'stretch'}}>{picker}</View> : null;
-  // phone-read 7: the version pill, then where the reader is, on one line under the buttons.
+  // The version pill, then where the reader is, on one line under the buttons.
   const placeRow = place && !loading && (place.version || place.facts?.length) ? <View style={{alignSelf: stacked ? 'stretch' : 'flex-start', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: theme.space.sm, rowGap: theme.space.tight}}>
     {place.version && <Chip testID="title-version" variant="pill" prefix={place.version.label} trailingIcon="i-chdown" onPress={place.version.onPress}
       accessibilityLabel={`${place.version.label} ${place.version.value}`}>{place.version.value}</Chip>}
@@ -423,9 +423,9 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {topControl ?? (topAction && <RoundBarButton ref={topRef} icon={topAction.icon} label={topAction.label} onPress={() => topAction.onPress(topRef)} disabled={topAction.disabled} testID={topAction.testID}/>)}
   </View>;
   const body = <View style={{gap: theme.space.sm, alignItems: stacked ? 'center' : 'flex-start', alignSelf: 'stretch'}}>{stacked ? <>{row}{resumeLine}{placeRow}{words}{pickerRow}</> : <>{words}<View style={{alignSelf: lineUnder ? 'stretch' : undefined, marginTop: spec.actionGap[form] - theme.space.sm, gap: theme.space.sm}}>{row}{resumeLine}{placeRow}</View></>}</View>;
-  // An artist's circle on TV is at the right with its rings drawn around it (tv-more frame 8).
+  // An artist's circle on TV is at the right with its rings drawn around it.
   const artistTV = tv && cover?.shape === 'circle' && !!cover.large, ring = spec.parts.artistCircleTV;
-  // A square cover on TV (an album, tv-more frame 6) sits level with the words, its head starting where an artist's does,
+  // A square cover on TV (an album) sits level with the words, its head starting where an artist's does,
   // and what the page sets `beside` it (the songs) runs under its words.
   const besideCoverTV = tv && (cover?.shape === 'square' || cover?.shape === 'circle' && !cover.large && !!beside);
   const coverSize = mosaicTV ? saved.size : artistTV || besideCoverTV && cover?.shape === 'circle' ? ring.size : cover?.shape === 'circle' && (split || form === 'phone') ? cover.large ? spec.parts.coverCircleLargePhone : spec.parts.coverCirclePhone
@@ -455,7 +455,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       {/* Where the kicker and title start (the art box is the page's first part, so a page offset): the bar takes over as they reach it. */}
       <View pointerEvents="box-none" onLayout={tv ? undefined : event => setWordsTop(event.nativeEvent.layout.y)} style={stacked ? {position: 'absolute', left: frame.gutter, right: frame.gutter, bottom: split ? 0 : spec.copyBottom[form]} : {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}>
         <View style={stacked || tv ? undefined : {maxWidth: theme.spec.hero.copy.titleWidth.web}}>{identity}</View>
-        {/* The words keep the copy width; the action row takes the page's width, so its buttons stay on one line (tablet f6, detail-tv-2). */}
+        {/* The words keep the copy width; the action row takes the page's width, so its buttons stay on one line. */}
         {!stacked && <View style={{marginTop: theme.space.sm}}>{body}</View>}
       </View>
     </View>
@@ -504,18 +504,18 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     style={style} contentContainerStyle={{paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}/>;
 
   // The collapsed bar (touch): it shows once the hero (the art and the title on it) has scrolled away under it, so Back
-  // and the title are never lost (phone-detail d1 frame 2); the tabs join it once the page's own tabs reach it. A phone
+  // and the title are never lost; the tabs join it once the page's own tabs reach it. A phone
   // and an upright tablet: Back, the title centred and Play on, with the tabs under it; a tablet on its side: the title,
   // the tabs, the primary and the pinned actions. A cover page (no art box) shows it at its tabs.
-  const barHeight = insets.top + 56; // R5 interim: rule 3's 56 bar under the status bar
-  // The bar takes over as the title reaches it, never after it has run under Back and the top action (looker, 20 Nov).
+  const barHeight = insets.top + 56; // The 56 bar under the status bar
+  // The bar takes over as the title reaches it, never after it has run under Back and the top action.
   const barAt = Math.min(heroEnd, tabsY, wordsTop) - barHeight;
   const shown = !tv && !split && (collapsed ?? passed);
   // Held collapsed by the screen (a tab's content opened directly): the bar stands in place of the hero and the page's
-  // tabs, and the panel starts under it (phone-detail d1 frame 2, desktop-detail f3).
+  // tabs, and the panel starts under it.
   const held = shown && collapsed === true;
   const pinned = actions.filter(action => action.pinned);
-  // The shared bar surface every pushed page's bar wears (ink over a blur, one hairline; phone-detail `.ph-top.solid`),
+  // The shared bar surface every pushed page's bar wears (ink over a blur, one hairline),
   // so what scrolls under it is not legible through it.
   const bar = shown && <View style={{position: held ? 'relative' : 'absolute', left: 0, right: 0, top: 0, zIndex: theme.layers.sticky}}>
     <BarSurface/>
@@ -530,7 +530,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       <RoundBarButton icon="i-left" label={back.label} onPress={back.onPress}/>
       {/* The rule after the title parts it from the tabs; a page with no tabs (an artist) has none. */}
       <Text accessibilityRole="header" style={[theme.type.barTitle, {color: theme.colors.text}, tabs ? {paddingRight: theme.space.md, borderRightWidth: 1, borderRightColor: theme.colors.line} : undefined]}>{title}</Text>
-      {/* The tabs stand on the bar's lower edge, so their rule is the bar's own and the selected underline meets it (desktop-detail f3). */}
+      {/* The tabs stand on the bar's lower edge, so their rule is the bar's own and the selected underline meets it. */}
       <View style={{flex: 1, minWidth: 0, alignSelf: 'flex-end'}}>{tabs && <Tabs items={tabs.items} value={tabs.value} onValueChange={tabs.onValueChange} contentContainerStyle={{paddingHorizontal: 0}}/>}</View>
       {primary && <Button variant="primary" size="small" align="center" icon={primary.icon} disabled={primary.disabled || loading} onPress={primary.onPress}>{primary.label}</Button>}
       {pinned.map(action => <Button key={action.label} variant="glass" size="small" align="center" iconOnly icon={action.icon} accessibilityLabel={action.label} accessibilityState={{selected: action.active}} disabled={action.disabled || loading} onPress={() => action.onPress()}/>)}
@@ -538,7 +538,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   </View>;
 
   if (split) return <View testID={testID} style={{flex: 1, flexDirection: 'row'}}>
-    {/* An open foldable on its side (foldable f2): the title on the left page, the tabs and their panel on the right; each scrolls on its own, and the crease is the divider. */}
+    {/* An open foldable on its side: the title on the left page, the tabs and their panel on the right; each scrolls on its own, and the crease is the divider. */}
     <ScrollView style={{flex: 1}} contentContainerStyle={{paddingBottom: frame.bottomClear}} showsVerticalScrollIndicator={false}>
       {head}
       {cast && <View style={{paddingHorizontal: frame.gutter, marginTop: frame.sectionGap}}>{cast}</View>}
@@ -605,7 +605,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
           }
         }}><FrameReveal.Provider value={revealTouch}>{page}</FrameReveal.Provider></ScrollView>}
     {band}
-    {/* Back and the top action stay put over the page while the hero scrolls (phone-detail d1); the bar takes their place once it has gone. */}
+    {/* Back and the top action stay put over the page while the hero scrolls; the bar takes their place once it has gone. */}
     {!shown && !split && discs}
     {!held && bar}
   </View>;

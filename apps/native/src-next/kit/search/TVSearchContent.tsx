@@ -31,7 +31,7 @@ import {useFrameMetrics} from '../frames/metrics';
 
 const t = defaultI18n.t;
 const media = (entry: SearchEntry): entry is ContentEntry => entry.kind !== 'person' && entry.kind !== 'channel';
-/** tv.html#f5 draws the top title twice: once as Top result and once in its own
+/** The top title is drawn twice: once as Top result and once in its own
  * section. Both are the product, so the top card needs its own focus identity;
  * sharing the section card's is a duplicate live child in one region. */
 const tvTopResultFocusId = (group: SearchGroup, entry: SearchEntry): string => `top:${nativeSearchEntryKey(group, entry)}`;
@@ -42,7 +42,7 @@ const tvSearchR46 = {
   chipLabel: {flexShrink: 0},
   meta: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 26, rowGap: 10, marginBottom: 14},
   metaProgress: {width: 160},
-  /** tv.html#f5 `.mprog`: the bar, then the drawn resume point, on its own line. */
+  /** The bar, then the drawn resume point, on its own line. */
   resumeLine: {flexDirection: 'row', alignItems: 'center', gap: 14},
   genreClip: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 16, overflow: 'hidden'},
   genreCopy: {position: 'absolute', left: 30, bottom: 26},
@@ -61,7 +61,7 @@ export function TVSearchQuery({text, label, placeholder}: {text: string; label: 
 export function TVSearchVoice({focus, title, description, busy, onPress}: {
   focus: Pick<FocusRegionProps, 'id' | 'edges' | 'enabled'>; title: string; description: string; busy: boolean; onPress: () => void;
 }) {
-  // tv.html 5 `.voice`: 52 under the keyboard (the column already gives the keyboard's gap), a 56 mic, 18 to the words at 20.
+  // 52 under the keyboard (the column already gives the keyboard's gap), a 56 mic, 18 to the words at 20.
   const theme = useTheme(), voice = frameSpec.search.tvVoice, size = voice.mic;
   return <FocusRegion {...focus} entry="voice" style={{marginTop: voice.gap - frameSpec.search.tvKeyboardGap}}>
     <Focusable focusId="voice" disabled={!focus.enabled || busy} focusableWhenDisabled={busy} accessibilityRole="button" accessibilityLabel={title}
@@ -114,7 +114,7 @@ export const TVSearchResults = memo(function TVSearchResults(props: Pick<NativeT
         const group = groups.find(value => value.id === state.group);
         if (group?.nextCursor && contentOffset.y + layoutMeasurement.height >= contentSize.height - 600) run(destination.next(group.id));
       }}><View ref={contentRoot} collapsable={false}>
-        {/* The chips' own ring room sits inside the column's: pulled back by it on the left and the top, so the chips start on the field's line (tv.html#f5). */}
+        {/* The chips' own ring room sits inside the column's: pulled back by it on the left and the top, so the chips start on the field's line. */}
         {chipsDrawn && <FocusRegion id={ids.searchChips} enabled={active.visible} orientation="horizontal" entry={`chip:${state.group}`} stops={{up: true}}
           edges={{left: keyboard, ...(top ? {down: ids.searchTop} : sections[0] ? {down: ids.searchSection(sections[0].id)} : {})}} {...wholeChips.container} style={{maxWidth: resultsWidth, marginLeft: -focusRoom, marginTop: -focusRoom}}>
           <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} {...wholeChips.scroll}
@@ -175,7 +175,7 @@ export function TVSearchGenre({genre, runtime, width, disabled, onPress}: {genre
   </Focusable>;
 }
 
-/** tv.html#f5 draws the season count as .tv .tag; tagSpec is the canonical tag. */
+/** The season count is a tag; tagSpec is the canonical one. */
 export function TVSearchTag({children}: {children: React.ReactNode}) {
   const theme = useTheme(), tag = theme.spec.tag;
   return <View style={{paddingHorizontal: tag.paddingX[theme.column], paddingVertical: tag.paddingY, borderRadius: tag.radius[theme.column],
@@ -185,7 +185,7 @@ export function TVSearchTag({children}: {children: React.ReactNode}) {
 }
 
 export function TVSearchTopResult({entry, group, runtime, actions, selection, disabled}: Pick<NativeTVSearchPageProps, 'runtime' | 'actions'> & {entry: SearchEntry; group: SearchGroup; selection?: ReturnType<NativeSearchSelectionPort['item']>; disabled: boolean}) {
-  // tv.html#f5 calls a show a "TV show"; the shared kind label keeps "Show".
+  // Search calls a show a "TV show"; the shared kind label keeps "Show".
   const theme = useTheme(), content = media(entry) ? entry : undefined,
     kind = group === 'shows' ? 'next.search.tvShow' : topResultKindLabel(group);
   const text = content && cardText(homeSubject(content), 'search', runtime.text), title = content?.displayTitle || entry.title, topArt = runtime.artwork(content?.backdropUrl ?? entry.posterUrl);

@@ -405,7 +405,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
           capabilities:{play:casting&&known&&!cast.cast.controlPending&&observed!.paused,pause:casting&&known&&!cast.cast.controlPending&&!observed!.paused,
             stop:casting&&!cast.cast.controlPending,seek:casting&&known&&!cast.cast.controlPending&&observed!.durationSeconds>0,previous:false,next:false,cast:false}}}};
     })():undefined;
-  // tablet-play9/10: a music or audiobook occupant that the viewer expanded is the
+  // A music or audiobook occupant that the viewer expanded is the
   // listening surface, drawn from the same dock occupant and the listening owner's
   // queue. The dock stays underneath; this never starts a second session.
   const dockedLocal = snapshot.dock.local;

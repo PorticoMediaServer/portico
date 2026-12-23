@@ -1,12 +1,12 @@
 import type {PlatformFold, PlatformPostureSnapshot} from '../platformPostureStore';
 
 export type PlayerRect = Readonly<{x: number; y: number; width: number; height: number}>;
-/** foldable9: one layout cross-fade, omitted entirely with reduced motion. */
+/** One layout cross-fade, omitted entirely with reduced motion. */
 export const playerPostureCrossFadeMs = 250;
-/** foldable5: the frame's own 276 × 234 box, plus our own 20 pt heading where
+/** The frame's own 276 × 234 box, plus our own 20 pt heading where
  * the frame draws a 13 pt one. */
 const TABLETOP_COLUMN_EPISODES = 238;
-/** foldable4's stacked half: the frame's 12+44+12+44+9+80+10+44 steps with a
+/** The stacked half: the frame's 12+44+12+44+9+80+10+44 steps with a
  * 44 pt seek target, then the heading and two compact 66 pt rows with their 10 pt
  * gap. Both must fit before the stack is offered, so nothing is ever clipped. */
 const TABLETOP_STACK_CONTROLS = 255;
@@ -20,9 +20,9 @@ export type PlayerPresentationInput = Readonly<{
   posture: Readonly<Pick<PlatformPostureSnapshot, 'status' | 'window'> & {folds: readonly PlayerFold[]}>;
   docked: boolean;
   panelOpen: boolean;
-  /** foldable5: this session has episodes that follow it, so the tabletop can draw them. */
+  /** This session has episodes that follow it, so the tabletop can draw them. */
   upNext?: boolean;
-  /** The status bar's height. Upright (phone-player 4) the picture starts under it, on a black band, never behind it. */
+  /** The status bar's height. Upright the picture starts under it, on a black band, never behind it. */
   safeTop?: number;
 }>;
 export type PlayerPresentation = Readonly<{
@@ -33,23 +33,23 @@ export type PlayerPresentation = Readonly<{
   controls?: PlayerRect;
   content?: PlayerRect;
   details?: PlayerRect;
-  /** foldable5: the following episodes beside the tabletop's controls column. */
+  /** The following episodes beside the tabletop's controls column. */
   episodes?: PlayerRect;
   panel?: PlayerRect;
-  /** foldable3d/3g: the panel is a physical page, so its edge is the crease. */
+  /** The panel is a physical page, so its edge is the crease. */
   panelPaged?: boolean;
   hingeBand?: PlayerRect;
   hideNavigation: boolean;
   hideStatusBar: boolean;
   controlsAutoHide: boolean;
-  /** foldable3d keeps transport chrome hidden while its side panel is open. */
+  /** Transport chrome stays hidden while the side panel is open. */
   controlsHidden: boolean;
 }>;
 
 const positive = (value: number) => Number.isFinite(value) && value > 0;
 const rect = (x: number, y: number, width: number, height: number): PlayerRect => ({x, y, width, height});
 
-/** tablet-play1/2: aspect-fit the picture; controls occupy the whole picture pane. */
+/** Aspect-fit the picture; controls occupy the whole picture pane. */
 export function letterboxPlayerPicture(pane: PlayerRect): PlayerRect {
   const width = Math.min(pane.width, pane.height * 16 / 9), height = width * 9 / 16;
   return rect(pane.x + (pane.width - width) / 2, pane.y + (pane.height - height) / 2, width, height);
@@ -79,7 +79,7 @@ function currentFold({window, posture}: PlayerPresentationInput): PlayerFold | u
   return valid.length === 1 ? valid[0] : undefined;
 }
 
-/** Q7 is presentation only. This function cannot navigate, mutate watch state or command an engine. */
+/** Presentation only. This function cannot navigate, mutate watch state or command an engine. */
 export function resolvePlayerPresentation(input: PlayerPresentationInput): PlayerPresentation | undefined {
   const {window: {width, height}, docked, panelOpen} = input;
   if (!positive(width) || !positive(height)) return;
@@ -88,11 +88,11 @@ export function resolvePlayerPresentation(input: PlayerPresentationInput): Playe
   const common = {hideNavigation: true, hideStatusBar: false, controlsAutoHide: true, controlsHidden: false};
   if (fold?.state === 'half-opened') {
     const b = fold.bounds;
-    // foldable9: the physical fold plus16pt on each side is reserved in a half fold.
+    // The physical fold plus 16 pt on each side is reserved in a half fold.
     if (fold.orientation === 'vertical') {
       const left = Math.max(0, b.left - 16), right = Math.min(width, b.right + 16);
-      // foldable3g keeps the picture at the physical page width (445pt on
-      // the Duo); .bk insets its controls/seek line16pt from the crease.
+      // The picture keeps the physical page's width; its controls and seek
+      // line are inset 16 pt from the crease.
       const surface = rect(0, 0, b.left, Math.min(height, b.left * 9 / 16)), content = rect(right, 0, width - right, height);
       return {...common, mode: 'book', surface, picture: surface, controls: rect(0, 0, left, surface.height), content,
         details: rect(0, surface.height, left, height - surface.height),
@@ -101,10 +101,10 @@ export function resolvePlayerPresentation(input: PlayerPresentationInput): Playe
     }
     const top = Math.max(0, b.top - 16), bottom = Math.min(height, b.bottom + 16), lower = Math.max(0, height - bottom);
     const surface = rect(0, 0, width, top);
-    // foldable5: at the drawn 880 a show's lower half holds the controls on the
+    // At the drawn 880 a show's lower half holds the controls on the
     // left (508 wide, 16 under the crease) and the episodes that follow on the
-    // right, in the frame's 276 × 234 box. foldable4's narrower half stacks the
-    // same controls over two of frame 5's compact 66 pt rows. A film keeps the
+    // right, in the frame's 276 × 234 box. A narrower half stacks the
+    // same controls over two compact 66 pt rows. A film keeps the
     // one-column controls.
     const wide = width >= 880 && lower >= 240, stack = !wide && lower >= TABLETOP_STACK_CONTROLS + TABLETOP_STACK_EPISODES;
     const split = input.upNext === true && (wide || stack);
@@ -121,20 +121,20 @@ export function resolvePlayerPresentation(input: PlayerPresentationInput): Playe
     const top = Math.max(0, Math.min(input.safeTop ?? 0, height));
     const surface = rect(0, top, width, Math.min(height - top, width * 9 / 16));
     const sheet = rect(0, top + surface.height, width, height - top - surface.height);
-    // phone-player 3/4: upright, the options sheet stops under the picture so a
+    // Upright, the options sheet stops under the picture so a
     // subtitle change shows as it is made; the picture keeps playing behind it.
     return {...common, mode: 'watch', surface, picture: surface, controls: panelOpen ? undefined : surface,
       content: sheet, ...(panelOpen ? {panel: sheet} : {})};
   }
   if (panelOpen && fold?.orientation === 'vertical') {
-    // Q7: the right page exactly, so the divider is the crease; a flat crease does
+    // The right page exactly, so the divider is the crease; a flat crease does
     // not split the unpanelled player. The picture keeps playing on the left page.
     const page = rect(0, 0, fold.bounds.left, height);
     return {...common, mode: 'full-window', surface: page, picture: letterboxPlayerPicture(page), hideStatusBar: true, controlsHidden: true, panelPaged: true,
       panel: rect(fold.bounds.right, 0, width - fold.bounds.right, height)};
   }
   if (panelOpen && width < 900) {
-    // phone-player3: the panel floats 52 in from the right edge, 12 top and bottom,
+    // The panel floats 52 in from the right edge, 12 top and bottom,
     // over the picture that keeps playing across the whole window. It is not a
     // column: the surface is never re-cropped to the panel's left.
     const panelWidth = Math.min(356, Math.max(0, width - 52));
@@ -142,7 +142,7 @@ export function resolvePlayerPresentation(input: PlayerPresentationInput): Playe
       panel: rect(width - 52 - panelWidth, 12, panelWidth, Math.max(0, height - 24))};
   }
   if (panelOpen) {
-    // Q7/tablet-play2: the unhinged full-window panel is380pt, the picture beside it.
+    // The unhinged full-window panel is 380 pt, the picture beside it.
     if (width <= 380) return;
     const surface = rect(0, 0, width - 380, height);
     return {...common, mode: 'full-window', surface, picture: letterboxPlayerPicture(surface), hideStatusBar: true, controlsHidden: true,
@@ -157,7 +157,7 @@ function geometryKey(input: PlayerPresentationInput): string {
   return JSON.stringify([input.window.width, input.window.height, fold?.orientation, fold?.state, b?.left, b?.top, b?.right, b?.bottom]);
 }
 
-/** notes/foldable9/3d: reveal for3s after geometry changes, except under an open full-window panel. */
+/** Reveal for 3 s after geometry changes, except under an open full-window panel. */
 export function playerControlsRevealDeadline(previous: PlayerPresentationInput | undefined, next: PlayerPresentationInput, now: number, deadline = 0): number {
   const presentation = resolvePlayerPresentation(next);
   if (!Number.isFinite(now) || !presentation) return deadline;

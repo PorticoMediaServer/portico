@@ -301,7 +301,7 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
     if (restore) gridRef.current?.scrollToIndex(startingIndex);
     else top();
   }, [gridRef, top, restore, startingIndex]);
-  // F-LIB-13/14: a tab chosen by focus changes the page and focus stays on the tab, so the grid does not take it.
+  // A tab chosen by focus changes the page and focus stays on the tab, so the grid does not take it.
   useDestinationEntryFocus({...active, intent: resource && active.intent === 'restore' ? 'enter' : active.intent}, view.emptyState || view.tabChosen ? undefined : address || undefined, requested);
   useTVPageBack(runtime, {kind: 'library', libraryId: source.library.id}, true, {
     registerTop: true, scope: JSON.stringify([active.revision, source.queryRevision, source.tab.id]),
@@ -318,7 +318,7 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
   const applied = grid.appliedChips.length > 0;
   const count = grid.data.total === undefined ? undefined : view.t(grid.data.totalIsLowerBound ? 'lib.countAtLeast' : 'lib.count', {count: grid.data.total, pivot: source.tab.pivot ?? 'other'});
   const unfiltered = applied && source.unfilteredTotal;
-  // F-LIB-43/44: Down from the toolbar goes to the grid's remembered card. When that card has left the mounted window (after
+  // Down from the toolbar goes to the grid's remembered card. When that card has left the mounted window (after
   // Jump to, say), it falls back to the region's entry, which is then the first card in view, not the first card mounted.
   // When Jump to targets an index that stays inside the mounted window (e.g. smaller libraries), briefly switch entryPolicy
   // to 'entry' so Left from the A–Z bar lands on the jumped-to card instead of an earlier remembered card.
@@ -448,7 +448,7 @@ export function useTVLibrary(props: LibraryProps) {
   }}} : view.failure;
   const firstAction = (failure ?? emptyState)?.primaryAction?.id;
   useDestinationEntryFocus(active, firstAction ? {regionId: stateId, childId: firstAction} : undefined, undefined, request);
-  // F-LIB-13/14: moving along the tabs changes the page as focus lands, and focus stays on the tab. The catalogue and the
+  // Moving along the tabs changes the page as focus lands, and focus stays on the tab. The catalogue and the
   // shelves are different pages, so the tabs are drawn anew; the tab chosen asks for focus as it is drawn, until it has it.
   // Between two catalogues (Artists to Albums) the page is drawn twice, loading then the grid, so the ask lasts until the
   // tab has focus on the loaded page.
@@ -517,7 +517,7 @@ export function useTVLibrary(props: LibraryProps) {
   );
   // A row's region is named by its row, not its place: a row arriving above (Continue Watching on a fresh launch) took the
   // place-named region while the row it pushed down still held the same title there, and TV red-screened on the duplicate
-  // live card (Apple TV, Films › Discover, 21 Nov).
+  // live card.
   const rowId = (index: number) => `${gridId}.row.${rows[index]?.id ?? index}`;
   const mixAfter = recent >= 0 ? rows[0]?.id : undefined;
   const regions = rows.map((_, index) => rowId(index));

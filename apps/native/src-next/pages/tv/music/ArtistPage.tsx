@@ -11,7 +11,7 @@ import {useOpenedReturn} from '../../shared/music/useOpenedReturn';
 
 const t = defaultI18n.t;
 
-/** An artist's page on a TV (tv-more frame 8): `TitleFrame` with "Artist" over their name, the genre, country, active years
+/** An artist's page on a TV: `TitleFrame` with "Artist" over their name, the genre, country, active years
  * and what the server has of theirs, Play, Shuffle, the heart and ⋯, and the circle of their albums at the right with its
  * rings. Under it Top songs, with their Albums as a column beside the panel and Details under that; then their other
  * releases (paged by the server), similar artists, and All songs, read when asked for. Focus starts on Play, or back on

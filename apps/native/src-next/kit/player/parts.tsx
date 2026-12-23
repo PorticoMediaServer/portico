@@ -8,8 +8,7 @@ import {alpha} from '../shell/visual';
 import {useTheme} from '../theme';
 import {useFrameMetrics} from '../frames/metrics';
 
-/** The players' own parts: what a player needs beyond the stock buttons, rows and cards (phone-player, tablet-play
- * and tv-player mock-ups). The frames (`kit/frames` `PlayerChromeFrame`, `AudioPlayerFrame`) place them; a player
+/** The players' own parts: what a player needs beyond the stock buttons, rows and cards. The frames (`kit/frames` `PlayerChromeFrame`, `AudioPlayerFrame`) place them; a player
  * screen supplies their values and handlers. The web has the same parts with the same names in `web/src/kit/player`. */
 
 /** The title block at the top of the video player: the title, then the episode or the year under it. Live TV adds
@@ -30,12 +29,11 @@ export function PlayerTitle({title, lead, subtitle, mark, live, detail, accessor
   </View>;
 }
 
-/** Set by `PlayerChromeFrame` around the upright form's strip, where the controls are the small ones (phone-player 4, tablet-play 3). */
+/** Set by `PlayerChromeFrame` around the upright form's strip, where the controls are the small ones. */
 export const PlayerCompact = createContext(false);
 /** Set by `PlayerChromeFrame` while a panel is open beside the picture: a part marked `spare` makes way, so the bar never overlaps. */
 export const PlayerBeside = createContext(false);
-/** Set by `PlayerChromeFrame` around a TV's transport: a focused control names itself in a tag above it (player-tv 1
- * and 12). The audio player and its card draw no tags (tv 7, player-tv 10). */
+/** Set by `PlayerChromeFrame` around a TV's transport: a focused control names itself in a tag above it. The audio player and its card draw no tags. */
 export const PlayerNameTags = createContext(false);
 
 export type PlayerControlProps = Readonly<{
@@ -48,7 +46,7 @@ export type PlayerControlProps = Readonly<{
   onPicture?: boolean;
   /** TV draws its controls on discs; `plain` is for the ones it draws as bare glyphs (shuffle and repeat). */
   plain?: boolean;
-  /** One of the bar's own tools (subtitles, picture in picture, full screen): R4's secondary class, smaller and dimmer than the transport. */
+  /** One of the bar's own tools (subtitles, picture in picture, full screen): the secondary class, smaller and dimmer than the transport. */
   tool?: boolean;
   /** Back or forward: the seconds it skips, drawn inside the arrow. */
   skip?: number;
@@ -56,15 +54,15 @@ export type PlayerControlProps = Readonly<{
   busy?: boolean;
   /** The audio player's own classes (frameSpec.audio.icons): its box and glyph, and `secondary` for shuffle and repeat. */
   size?: number; iconSize?: number; tone?: 'secondary';
-  /** Its panel is the one open: a raised disc with a dot under it (desktop-player 3, tablet-play 2b). */
+  /** Its panel is the one open: a raised disc with a dot under it. */
   open?: boolean;
-  /** Dropped from the bar while a panel is open beside the picture (tablet-play 2). */
+  /** Dropped from the bar while a panel is open beside the picture. */
   spare?: boolean;
-  /** TV: where Previous or Next goes, after the label in the focused control's name tag (player-tv 1: "Previous  The Fellowship of the Ring"). */
+  /** TV: where Previous or Next goes, after the label in the focused control's name tag ("Previous  The Fellowship of the Ring"). */
   detail?: string;
   testID?: string; focusId?: string; anchorRef?: React.Ref<View>;
 }>;
-/** R4 and R6: the transport's icon classes for this form (frameSpec.player.transport): the strip's own in the upright form. */
+/** The transport's icon classes for this form (frameSpec.player.transport): the strip's own in the upright form. */
 function usePlayerTransport() {
   const {form} = useFrameMetrics(), compact = useContext(PlayerCompact), spec = frameSpec.player.transport;
   if (compact) return spec.upright[form === 'phone' ? 'phone' : 'tablet'];
@@ -73,7 +71,7 @@ function usePlayerTransport() {
 /** One transport or tool button: the kit Button at its round `transport` size. Play or Pause is the white disc. The
  * others are plain white glyphs on a phone and a tablet, and sit on a disc only where the mock-ups draw one: a TV's
  * controls and a tablet's top bar. The 10 and 30 arrows are drawn larger than Previous and Next, with a legible
- * numeral (R6); a tool is the secondary class. A control the title doesn't support stays in its place with `disabled`. */
+ * numeral; a tool is the secondary class. A control the title doesn't support stays in its place with `disabled`. */
 export function PlayerControl({icon, label, onPress, disabled, focusableWhenDisabled, active, primary = false, onPicture = false, plain = false, tool = false, skip, busy = false, size: boxSize, iconSize, tone, open = false, spare = false, detail, testID, focusId, anchorRef}: PlayerControlProps) {
   const theme = useTheme(), {form} = useFrameMetrics(), compact = useContext(PlayerCompact), beside = useContext(PlayerBeside), classes = usePlayerTransport();
   const tags = useContext(PlayerNameTags) && !tool && !plain, [focused, setFocused] = useState(false), window = useWindowDimensions();
@@ -87,7 +85,7 @@ export function PlayerControl({icon, label, onPress, disabled, focusableWhenDisa
     accessibilityLabel={label} accessibilityState={{selected: active, expanded: open || undefined}} disabled={disabled} onPress={onPress} focusableWhenDisabled={busy || focusableWhenDisabled}
     onFocus={tags ? () => setFocused(true) : undefined} onBlur={tags ? () => setFocused(false) : undefined}/>;
   // The name tag rides above the focused disc, centred on it, at its words' width (its box spans the window so the disc's
-  // width never squeezes it), and never takes focus or space (player-tv 1).
+  // width never squeezes it), and never takes focus or space.
   const tag = tags && focused && <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={{position: 'absolute', bottom: (size ?? classes.control) + theme.space.sm, left: -window.width, right: -window.width, alignItems: 'center'}}>
     <View style={{flexDirection: 'row', alignItems: 'baseline', gap: theme.space.controlGap, paddingVertical: theme.space.tight, paddingHorizontal: theme.space.sm,
@@ -109,7 +107,7 @@ export function PlayerControl({icon, label, onPress, disabled, focusableWhenDisa
  * (intro, credits). A player screen's own timeline owns the gestures and keys and draws through this. */
 export function PlayerScrubBar({value, buffered = [], marks = [], preview, filmstrip, labels, tone = 'accent', knob: withKnob = true, liveEdge, from = 0, held = false}: {value: number; /** TV, while scrubbing: `PlayerFilmstrip`, which the bar centres over itself, and the chapters' names, which it sets under itself where each starts (`end` for one that runs to the end). */ filmstrip?: ReactNode; labels?: readonly Readonly<{at: number; text: string; end?: boolean}>[]; /** Live TV: where live is, 0 to 1. A red tick marks it and the bar after it, not yet aired, is dotted. */ liveEdge?: number; /** Live TV: where the kept window starts; what has played is drawn from there. */ from?: number; buffered?: readonly Readonly<{start: number; end: number}>[]; marks?: readonly Readonly<{start: number; end: number}>[]; /** `PlayerScrubPreview`, while scrubbing. */ preview?: ReactNode;
   /** What has played: the accent on video, white on the audio player. */ tone?: 'accent' | 'white'; /** TV's audio player draws a bar with no knob. */ knob?: boolean;
-  /** The finger or the remote is on it: the knob grows (tablet-play 1, tv-player 2). */ held?: boolean}) {
+  /** The finger or the remote is on it: the knob grows. */ held?: boolean}) {
   const theme = useTheme(), {form} = useFrameMetrics(), compact = useContext(PlayerCompact), rest = frameSpec.player.knob[form], knob = held ? frameSpec.player.knobHeld[form] : rest, track = compact ? frameSpec.player.portrait.scrubber : frameSpec.player.track[form];
   const part = (start: number, end: number): {left: `${number}%`; width: `${number}%`} => ({left: `${Math.max(0, start) * 100}%`, width: `${Math.max(0, Math.min(1, end) - Math.max(0, start)) * 100}%`});
   // The bar's box is the knob's height in every state, so nothing moves when the knob is hidden; in the upright strip the box is the track itself and the knob rides over the picture's edge.
@@ -128,13 +126,13 @@ export function PlayerScrubBar({value, buffered = [], marks = [], preview, films
     </>}
     {withKnob && <View pointerEvents="none" style={{position: 'absolute', top: (compact ? track : rest) / 2 - knob / 2, left: `${Math.max(0, Math.min(1, value)) * 100}%`, marginLeft: -knob / 2, width: knob, height: knob, borderRadius: knob / 2, backgroundColor: theme.colors.white}}/>}
     {preview}
-    {/* The landing picture sits over the knob (tv-player 2); the strip's ends run off the screen's edge when the knob is near one. */}
+    {/* The landing picture sits over the knob; the strip's ends run off the screen's edge when the knob is near one. */}
     {filmstrip !== undefined && <View pointerEvents="none" onLayout={event => setStrip(event.nativeEvent.layout.width)} style={{position: 'absolute', bottom: rest + film.lift, left: value * width - strip / 2, opacity: strip > 0 && width > 0 ? 1 : 0}}>{filmstrip}</View>}
     {labels?.map(label => <Text key={label.text} numberOfLines={1} style={[theme.type.playerTime, {position: 'absolute', top: rest + film.labelGap, color: theme.colors.textSecondary}, label.end ? {right: 0} : {left: `${label.at * 100}%`}]}>{label.text}</Text>)}
   </View>;
 }
 
-/** TV scrubbing (tv-player 2): the pictures either side of where the viewer would land, the landing one large in the
+/** TV scrubbing: the pictures either side of where the viewer would land, the landing one large in the
  * middle, each with its time. A picture that is not there leaves its tile dark. */
 export function PlayerFilmstrip({frames}: {frames: readonly Readonly<{time: string; picture?: ReactNode}>[]}) {
   const theme = useTheme(), middle = (frames.length - 1) / 2;
@@ -174,12 +172,12 @@ export function PlayerTimes({position, remaining, middle}: {position: string; re
 /** An options entry point that says what it is and what it is set to: "Subtitles English", "Audio English", and
  * quality as "Auto 1080p". With `name` the name is the strong word and the value follows dimmer; without it the value
  * is the strong word and `qualifier` goes before it. One an item doesn't have keeps its place with `disabled`. */
-export function PlayerPill({name, value, qualifier, icon, tone, label, onPress, disabled, open = false, spare = false, testID}: {name?: string; value?: string; /** Its panel is the one open: the raised fill (tablet-play 2a, desktop-player 6). */ open?: boolean; /** Dropped while a panel is open beside the picture. */ spare?: boolean; /** Before the value, dimmer ("Auto"). */ qualifier?: string; icon?: IconName; /** `record` colours the icon red (Go to live). */ tone?: 'record'; /** For assistive technology. */ label: string; onPress: () => void; disabled?: boolean; testID?: string}) {
+export function PlayerPill({name, value, qualifier, icon, tone, label, onPress, disabled, open = false, spare = false, testID}: {name?: string; value?: string; /** Its panel is the one open: the raised fill. */ open?: boolean; /** Dropped while a panel is open beside the picture. */ spare?: boolean; /** Before the value, dimmer ("Auto"). */ qualifier?: string; icon?: IconName; /** `record` colours the icon red (Go to live). */ tone?: 'record'; /** For assistive technology. */ label: string; onPress: () => void; disabled?: boolean; testID?: string}) {
   const theme = useTheme(), {form} = useFrameMetrics(), beside = useContext(PlayerBeside), spec = frameSpec.player.pill, height = spec.height[form];
   if (spare && beside) return null;
   const fill = alpha(theme.colors.text, open ? tint.open : tint.pill);
   const strong = [theme.type.playerPill, {color: theme.colors.text}], dim = [theme.type.playerPill, {color: theme.colors.textTertiary}];
-  // TV (tv-player 1): a named entry is a tile, its name over its value; one with only a name (Episodes) is the same tile
+  // TV: a named entry is a tile, its name over its value; one with only a name (Episodes) is the same tile
   // with its icon beside the name, the icon at the TV control glyph's size.
   if (form === 'tv' && name !== undefined) return <Focusable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} focusRadius={frameSpec.player.tile.radius}
     style={{height: theme.spec.transport.control.size[theme.column], paddingHorizontal: frameSpec.player.tile.paddingX, borderRadius: frameSpec.player.tile.radius, justifyContent: 'center', backgroundColor: fill, opacity: disabled ? theme.spec.button.disabledOpacity : 1,
@@ -196,7 +194,7 @@ export function PlayerPill({name, value, qualifier, icon, tone, label, onPress, 
 }
 
 /** Skip intro, Up next: the white prompt in the player's prompt corner, with its dismiss beside it on a tablet. */
-export function PlayerPrompt({label, icon = 'i-next', onPress, dismiss, note, testID}: {label: string; icon?: IconName; onPress: () => void; dismiss?: Readonly<{label: string; onPress: () => void}>; /** Said before the button after an automatic skip: "Skipped the intro" beside Undo (desktop-player 2s, phone-player 2b). */ note?: string; testID?: string}) {
+export function PlayerPrompt({label, icon = 'i-next', onPress, dismiss, note, testID}: {label: string; icon?: IconName; onPress: () => void; dismiss?: Readonly<{label: string; onPress: () => void}>; /** Said before the button after an automatic skip: "Skipped the intro" beside Undo. */ note?: string; testID?: string}) {
   const theme = useTheme(), {form} = useFrameMetrics(), compact = useContext(PlayerCompact), spec = frameSpec.player.prompt, small = frameSpec.player.portrait, height = compact ? small.promptHeight : spec.height[form], round = compact ? 0 : spec.dismiss[form];
   return <View style={{flexDirection: 'row', alignItems: 'center', gap: spec.gap}}>
     {note !== undefined && <View style={{height, justifyContent: 'center', paddingHorizontal: compact ? small.promptPaddingX : spec.paddingX[form], borderRadius: compact ? height / 2 : spec.radius[form], backgroundColor: alpha(theme.colors.ink, tint.previewRing)}}>

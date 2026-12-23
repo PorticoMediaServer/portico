@@ -8,7 +8,7 @@ import Animated from 'react-native-reanimated';
 import {playerSurround, type PlayerRect} from '../../platform/layout/player-presentation';
 import {TVPanelTransition, TVPanelSlide, TVPanelScrim, useTVPanelPresence} from '../overlays/TVPanelMotion';
 import {WatchChromePage} from '../../pages/shared/player/WatchChromePage';
-// Named through kit/ so a test that loads the watch host gets the harness's PlaybackWaiting stand-in, as it did before.
+// Named through kit/ so a test that loads the watch host gets the harness's PlaybackWaiting stand-in.
 import {PlaybackWaiting} from '../../kit/states/PlaybackWaiting';
 import {NativeWatchPicture} from '../../shell/watch-picture';
 import {NativeHandheldMiniGuide} from './HandheldMiniGuide';

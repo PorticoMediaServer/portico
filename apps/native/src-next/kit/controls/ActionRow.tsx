@@ -14,18 +14,18 @@ export type RowAction = Readonly<{icon: IconName; label: string;
   anchorRef?: Ref<View>;
   /** Shown with its label where there is room (a tablet on its side and TV): Start over, My List, Shuffle. Round elsewhere. */
   labelled?: boolean;
-  /** The words drawn on a labelled button when they are shorter than `label` (tablet f6, tv-detail 2: "My List", "Watched");
+  /** The words drawn on a labelled button when they are shorter than `label` ("My List", "Watched");
    * `label` stays its spoken name ("Add to My List"). */
   shortLabel?: string;
-  /** On (in My List, watched, a favourite): tinted in the accent (phone-detail d1 frame 3). */
+  /** On (in My List, watched, a favourite): tinted in the accent. */
   active?: boolean;
-  /** Also on a title page's collapsed bar, after the primary (desktop-detail f3: Play and +). */
+  /** Also on a title page's collapsed bar, after the primary (Play and +). */
   pinned?: boolean;
   /** Drawn only on a tablet on its side and TV. On a phone and an upright tablet it is in More, so the primary keeps the
-   * room for its label (phone-detail d1: Play, My List, Download, More; Watched is in More). */
+   * room for its label (Play, My List, Download, More; Watched is in More). */
   wide?: boolean;
-  /** Shares the row with the primary at its width, labelled, on a phone and an upright tablet too (phone-app frames 13 and
-   * 15b: Play and Shuffle side by side, then the round buttons). */
+  /** Shares the row with the primary at its width, labelled, on a phone and an upright tablet too (Play
+   * and Shuffle side by side, then the round buttons). */
   split?: boolean}>;
 /** The one flexible button. With `progress` it is drawn as Resume, the played part along its lower edge and the time
  * left beside its label; with `startOver` that is the button after it. */
@@ -57,7 +57,7 @@ export function ActionRow({primary, actions = [], loading = false, primaryRef}: 
     labelled={Boolean((action.split && stacked) || (action.labelled && !stacked && !(form === 'tv' && action.wide)))}
     style={action.split && stacked ? shared : undefined} round={{width: height, height}} disabled={action.disabled || loading}/>;
   const width = spec.primaryWidth[form];
-  // A split row (frames 13, 15b) halves its width between the primary and the split action, whatever their labels say.
+  // A split row halves its width between the primary and the split action, whatever their labels say.
   // No side padding on either: their words are centred, and padding would count towards one half (on Android a glass
   // button pads its inner face, the primary its own box), leaving the halves unequal.
   const split = stacked && actions.some(action => action.split), shared = {flex: 1, flexBasis: 0, paddingHorizontal: 0};

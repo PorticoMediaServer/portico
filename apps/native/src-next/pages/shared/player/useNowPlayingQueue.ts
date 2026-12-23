@@ -32,11 +32,11 @@ export type NowPlayingQueueProps = Readonly<{
    * Back asks `leaveRowActions` first; it answers true when it returned to the queue. */
   rowActionsInPlace?: boolean;
   leaveRowActions?: {current: (() => boolean) | undefined};
-  /** tablet-play9: this pane is the right column, 366 pt; narrow windows stack it.
+  /** This pane is the right column, 366 pt; narrow windows stack it.
    * The host passes its own artwork resolver so the TV rows can show the covers. */
   onPlay?: (queueId: string, entryId: string, revision: string) => void;
   artwork?: (path: string | undefined) => React.ComponentProps<typeof Artwork>['source'];
-  /** tv#7: the host owns this pane's place in the player's focus composition. It names the one
+  /** The host owns this pane's place in the player's focus composition. It names the one
    * region the rows live in and gives that region the parent edges (Right from the transport,
    * progress line and signal line arrives here). The region's entry is this queue's remembered
    * row, or the first row it actually renders, so entering the region lands there; nothing here
@@ -151,7 +151,7 @@ export function nowPlayingQueueEditPort(view: QueuePlaybackView | undefined, fen
     apply: (intent, queueId, revision) => edit.apply(fence, intent, queueId, revision)} : undefined;
 }
 
-/** tv#7: bounded memory belongs to the actual queue run, including its viewer scope. */
+/** Bounded memory belongs to the actual queue run, including its viewer scope. */
 const rememberedRow = new Map<string, string>();
 
 export function useNowPlayingQueue({view, onPlay, artwork, regionId, focusScopeKey, interactive = true, menuScope, queueEdit, paintOwner, paintScope = '', rowActionsInPlace = false, leaveRowActions, testID = 'now-playing-queue'}: NowPlayingQueueProps, tv: boolean) {

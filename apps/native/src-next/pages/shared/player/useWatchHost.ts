@@ -50,12 +50,12 @@ export type NativeWatchHostBindings = Readonly<{
   liveGuide?: NativeTVLiveGuide;
   content?: (context: NativeWatchHostContext) => React.ReactNode;
   details?: (context: NativeWatchHostContext) => React.ReactNode;
-  /** foldable5: the episodes that follow, beside the tabletop's controls column. */
+  /** The episodes that follow, beside the tabletop's controls column. */
   episodes?: (context: NativeWatchHostContext) => React.ReactNode;
   panel: (context: NativeWatchHostContext) => React.ReactNode;
   /** A title that ended with nothing queued after it: its own end screen. */
   postPlay?: (context: NativeWatchHostContext) => React.ReactNode;
-  /** states 11: the failed-playback state, its own resume port and (where sanctioned) owner facts. */
+  /** The failed-playback state, its own resume port and (where sanctioned) owner facts. */
   failed?: (context: NativeWatchHostContext, failure: NativePlaybackFailure, chromeVisible: boolean) => React.ReactNode;
   /** True when the failure renderer actually offers a retry, details or version control. */
   failureAction?: (context: NativeWatchHostContext, failure: NativePlaybackFailure) => boolean;
@@ -63,7 +63,7 @@ export type NativeWatchHostBindings = Readonly<{
   presentation?: (layout: PlayerPresentation | undefined) => void;
   scrubbing?: boolean;
   focusHeld?: boolean;
-  /** tv-player/phone-player 5 and 13: the committed plan's own loss note, read once per playback. */
+  /** The committed plan's own loss note, read once per playback. */
   noticePreferences?: Readonly<{subscribe: (listener: () => void) => () => void; getSnapshot: () => boolean}>;
   notice?: (fence: PlaybackFence, lifetime: NativePlaybackReadLifetime) => Promise<NativeWatchNotice | undefined>;
 }>;
@@ -276,7 +276,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   useLayoutEffect(() => {
     // Apply suppression/pinning first. Repeated progress and panel close alone
     // cannot issue another fold reveal or extend its three-second deadline.
-    // states 11 keeps the retained bar up while nothing can play, so Minimize/Back and recovery never auto-hide.
+    // The retained bar stays up while nothing can play, so Minimize/Back and recovery never auto-hide.
     setPresentation({autoHide: source.playback.phase === 'error' ? false : layout?.controlsAutoHide ?? false, hiddenByPanel: layout?.controlsHidden ?? false,
       scrubbing: scrubbing === true, focusHeld: focusHeld === true || screenReader, failed: source.playback.phase === 'error'});
     const next = isTV && panelOpen ? 0 : playerControlsRevealDeadline(previous.current, input, Date.now(), deadline.current);
@@ -285,7 +285,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     presentation?.(layout);
   }, [input, layout, fence, controls, setPresentation, scrubbing, focusHeld, screenReader, presentation, isTV, panelOpen, source.playback.phase]);
   const measuredCurrent = useCallback(() => ({authority: current(), fence: playback.getSnapshot().fence, window: Dimensions.get('window')}), [current, playback]);
-  // foldable9: a fold, unfold, turn or panel change re-lays out in one pass and
+  // A fold, unfold, turn or panel change re-lays out in one pass and
   // fades the chrome and pages once for 250ms (none with reduced motion). The
   // picture is the persistent surface below, never part of this fade, and a
   // television keeps its own presentation untouched.
@@ -351,7 +351,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     outlet.setSubtitleTopInset?.(handheldHudTopInset);
   }, [outlet, handheldHudTopInset]);
   useEffect(() => () => {outlet.setSubtitleInset?.(0); outlet.setSubtitleTopInset?.(0);}, [outlet]);
-  // states 11: one failure names one exact fence, session and place. The hook is
+  // One failure names one exact fence, session and place. The hook is
   // declared above every conditional return; it only ever captures with a valid fence.
   const failureRef = useRef<{key: string; failure: NativePlaybackFailure} | undefined>(undefined);
   if (!expanded || !fence || !layout?.surface) return undefined;
@@ -365,7 +365,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   // chrome avoids the crease while transport remains centred in its full pane.
   const chromePane = layout.mode === 'tabletop' ? layout.controls : layout.surface;
   // A title with nothing queued ends on its own card, on the TV and in the phone's
-  // full-window player (phone-player 6); the upright watch page keeps its own page.
+  // full-window player; the upright watch page keeps its own page.
   const postPlay = bindings.postPlay && !panelOpen && (isTV || layout.mode === 'full-window')
     && showsOwnEnd(source.playback.phase, source.playback.itemId, source.queue.view) ? bindings.postPlay(context) : undefined;
   // Capture only when a valid fence names this failure; a render without one leaves
@@ -376,7 +376,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   else if (failureRef.current?.key !== failureKey) failureRef.current = {key: failureKey,
     failure: Object.freeze({fence, sessionId: source.playback.session?.id, positionSeconds: source.playback.positionSeconds, itemId: source.playback.itemId, ...(source.failureReason ? {reason: source.failureReason} : {}),
       ...(source.playback.ended ? {ended: source.playback.ended} : {})})};
-  // states 11 is the ten-foot state: it is drawn on TV only, and phone keeps its own surface.
+  // This is the ten-foot state: it is drawn on TV only, and phone keeps its own surface.
   // The same predicates the module uses to draw a recovery control. The bar points Up
   // to that region only when the control really exists this render.
   const failureAction = isTV && !panelOpen && !!failureRef.current && source.playback.phase === 'error'

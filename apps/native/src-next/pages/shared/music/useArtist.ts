@@ -35,7 +35,7 @@ export type ArtistView = Readonly<{
   /** The page wash: from their first album's cover, else the artist's own art. */
   glow?: AmbientArtSource;
   facts: readonly FactPart[];
-  /** The longer line on TV (tv-more frame 8): the first genre, the country, the active years and "1 album and 4 songs on
+  /** The longer line on TV: the first genre, the country, the active years and "1 album and 4 songs on
    * your server", each only when the read has it. */
   factsTV: readonly FactPart[];
   play: () => void; shuffle: () => void; more: (anchor?: RefObject<View | null>) => void;
@@ -47,7 +47,7 @@ export type ArtistView = Readonly<{
   details: Readonly<{rows: readonly Readonly<{label: string; values: readonly Readonly<{text: string}>[]}>[]; overview?: string; source?: string}>;
   /** The read failed: Try again reads the artist again (the old screen's error view). */
   state?: StateRowProps;
-  /** Top songs, ranked (frame 15b: 1, 2, 3, the playing one with bars). */
+  /** Top songs, ranked (1, 2, 3, the playing one with bars). */
   topSongs?: SongList & Readonly<{title: string}>;
   /** A tablet's Details beside the songs (the old tablet artist page: genres, country, active years); a phone has none. */
   about?: readonly Readonly<{label: string; values: readonly Readonly<{text: string}>[]}>[];
@@ -71,7 +71,7 @@ export function useArtist({controller, entry, runtime, actions, selection, openE
   const covers = useMemo(() => snapshot.albums.flatMap(album => {const source = runtime.artwork(album.posterUrl); return source ? [source] : [];}), [snapshot.albums, runtime]);
   const about = snapshot.artistDetails ?? entry, releases = snapshot.releases;
   const tablet = isTabletForm(useTheme().form);
-  // The albums, the songs and the first genre (frame 15b: "1 album  4 songs  R&B/Soul"), each only when the read has it.
+  // The albums, the songs and the first genre ("1 album  4 songs  R&B/Soul"), each only when the read has it.
   const facts: FactPart[] = [];
   if (about.albumCount !== undefined) facts.push({id: 'albums', text: t('title.albumCount', {count: about.albumCount}), role: 'context'});
   if (snapshot.songTotal) facts.push({id: 'songs', text: t('title.songCount', {count: snapshot.songTotal}), role: 'context'});

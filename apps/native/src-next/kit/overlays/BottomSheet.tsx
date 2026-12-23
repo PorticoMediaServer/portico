@@ -19,7 +19,7 @@ import {releaseSheet, resistSheet, sheetHeights} from './geometry';
 import {alpha, FocusBoundary, OverlayFootRow, PanelBackground, SurfaceHeader, useOverlayRegion, usePresence} from './surface';
 import type {BottomSheetProps, OverlayReason} from './types';
 
-/** A TV side sheet's own inset (detail-tv 5c): its rows start 56 in and stop 96 short of the screen's edge. */
+/** A TV side sheet's own inset: its rows start 56 in and stop 96 short of the screen's edge. */
 const tvPadding = {left: 56, right: 96} as const;
 export function BottomSheet({open, onOpenChange, title, description, children, footer, headerAction, headerContext, headerContent, initialFocusRef, returnFocusRef, restoreFocus = true, accessibilityLabel, testID, style, contentStyle, titleType, titleTextStyle, descriptionTextStyle, detents, width, detent, defaultDetent = 0, onDetentChange, dismissOnOutsidePress = true, dismissOnBack = true, dismissOnGesture = true, scrollable = true, contentClearsBottom = false, contentInset = false, showClose = true, showGrabber = true, fitContent = false, contentFooterGap = 16, keyboardAvoiding = false, footerPadding, showFooterSeparator = true, backdropOpacity = 0.64, host = 'modal', presentation = 'sheet', onExited}: BottomSheetProps) {
   const theme = useTheme(), paint = useOverlayPaintMode();
@@ -96,7 +96,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   const region = useOverlayRegion(testID);
   const layer = useOverlayLifecycle(present && !page, true, dismiss, initialFocusRef ?? closeRef, returnFocusRef, motion.reduce ? 160 : theme.isTV ? 320 : 500, region, restoreFocus && !page);
   useEffect(() => {
-    // tv-more 4.7: a TV side sheet slides at full opacity; reduced motion keeps the fade.
+    // A TV side sheet slides at full opacity; reduced motion keeps the fade.
     opacity.value = motion.reduce ? withTiming(open ? 1 : 0, motion.timing()) : side && theme.isTV ? 1 : open ? withTiming(1, motion.timing('standard')) : 1;
     const target = open ? heights[effectiveIndex] : 0;
     const spring = motion.spring('settle', !open ? -closeVelocity.current : releaseVelocity.current?.index === effectiveIndex ? -releaseVelocity.current.velocity : 0);
@@ -164,7 +164,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   // The room at the top lies under the header, so a list scrolled away from its start would draw its lines over the title.
   // The header covers them then; at the start it stays clear, for the first row's ring.
   const headerCovers = tvRing > 0 && edges.edges.top;
-  // A TV side sheet's list that runs past the sheet fades into it at that edge, as the player panel's does (tv-focus 36).
+  // A TV side sheet's list that runs past the sheet fades into it at that edge, as the player panel's does.
   const body = <View style={[styles.body, !tvRing ? styles.bodyClip : undefined, contentInset && !side && !page ? styles.bodyInset : undefined, contentStyle]}>{scrollable ? <ScrollView ref={scrollRef} onLayout={event => {revealFocusedInput(); if (tvRing) {scrollViewport.current = event.nativeEvent.layout.height; edges.scroll.onLayout?.(event);}}} onScroll={event => {scrollOffset.current = event.nativeEvent.contentOffset.y; if (tvRing) edges.scroll.onScroll?.(event);}} scrollEventThrottle={16} onContentSizeChange={(width, height) => {setBodyHeight(Math.max(0, height - contentPadding)); if (tvRing) {edges.scroll.onContentSizeChange?.(width, height); revealFocused(true, focusedNode.current);}}} scrollEnabled={page || side || settled === heights.length - 1 || effectiveIndex === heights.length - 1} keyboardShouldPersistTaps="handled" style={tvRing ? {marginLeft: -room.left, marginRight: -room.right, marginTop: ringGap - room.top} : undefined} contentContainerStyle={{paddingBottom: page ? 0 : contentPadding, ...(tvRing ? {paddingLeft: room.left, paddingRight: room.right, paddingTop: room.top} : {})}}>{tvRing ? <FocusWithin onChange={revealFocused}><View ref={scrollContent} collapsable={false}>{children}</View></FocusWithin> : children}</ScrollView> : <View style={fitContent ? undefined : [styles.body, {paddingBottom: page || side || contentClearsBottom ? 0 : contentPadding}]} onLayout={event => setBodyHeight(event.nativeEvent.layout.height)}>{children}</View>}
     {tvRing > 0 && edges.edges.top && <ListEdgeFade edge="top" length={spacing.xl} opacity={1} color={theme.colors.raised}/>}
     {tvRing > 0 && edges.edges.bottom && <ListEdgeFade edge="bottom" length={spacing.xl} opacity={1} color={theme.colors.raised}/>}</View>;

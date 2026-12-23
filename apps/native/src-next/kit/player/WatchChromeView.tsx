@@ -153,8 +153,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   // (a television, an unsupported engine) hides the tool it cannot honour.
   const pipOffered = !!props.onPictureInPicture && !!source.pictureInPicture && source.pictureInPicture.state !== 'unavailable';
   const tablet = props.tablet === true, tabletop = props.tabletop, bar = props.bar === true && !tabletop;
-  // foldable5: the 508-wide column is the frame's 46/56/84 transport with space
-  // between its rows; foldable4 stacks the same rows with the frame's 12/12/9/10
+  // The 508-wide column is the frame's 46/56/84 transport with space
+  // between its rows; the stacked half draws the same rows with the frame's 12/12/9/10
   // steps over an 80 centre and keeps the Episodes pill above the two rows.
   const stacked = tabletop === 'stacked';
   const side = tabletop ? 22 : undefined;
@@ -179,13 +179,13 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
       </Focusable>
     </TVControlLabel>;
   };
-  // E-mobile-14b: Minimize is presentation only. It needs this screen current and not retired,
+  // Minimize is presentation only. It needs this screen current and not retired,
   // never the playback-control gates (a stopped or failed session still folds away).
   const minimizeCurrent = () => !source.retired && !playback.getSnapshot().retired;
   const icon = (id: string, name: IconName, label: string, onPress: () => void, primary = false, disabled = false, size?: number, gate: () => boolean = controlsCurrent) => {
     const enabled = gate === minimizeCurrent ? visible && minimizeCurrent() : controlsEnabled;
     return <TVControlLabel focused={enabled && focus?.childId === `watch-${id}`} label={label} primary={primary} align={id === 'options' || id === 'pip' ? 'end' : 'center'}><Button ref={id === 'cast' ? castButton : undefined} focusId={`watch-${id}`} testID={`watch-${id}`} variant={primary ? 'primary' : theme.isTV ? 'glass' : 'text'} iconOnly icon={name} align="center" accessibilityLabel={label}
-      // phone-player `.ib`: the player's own glyphs are the text colour; the `text` variant's accent is for words such as Clear.
+      // The player's own glyphs are the text colour; the `text` variant's accent is for words such as Clear.
       iconColor={primary || theme.isTV ? undefined : theme.colors.text}
       focusable={enabled} disabled={disabled || !enabled} onPress={() => {if (gate()) onPress();}} style={{width: size ?? (primary ? big : small), height: size ?? (primary ? big : small), borderRadius: (size ?? (primary ? big : small)) / 2}}
       iconSize={size ? Math.round(size * .6) : primary ? theme.isTV ? 40 : 28 : theme.isTV ? 26 : 22}/></TVControlLabel>;
@@ -207,7 +207,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
       : {minHeight: 36, paddingHorizontal: 12, paddingVertical: 6, justifyContent: 'center', borderRadius: 8, backgroundColor: theme.colors.raisedHigh}}>
     {({focused}) => theme.isTV ? <><Text {...textLines(1)} style={[shellType(20, 700, 24, 0, theme.textScale), {color: theme.colors.text}]}>{label}</Text>{value && <Text {...textLines(1)} ellipsizeMode="tail" style={[shellType(20, 600, 24, 0, theme.textScale), {color: focused ? theme.colors.white : theme.colors.textSecondary}]}>{value}</Text>}</> : <Text style={[theme.type.caption, {color: theme.colors.text}]}>{value ? label ? `${label} ${value}` : value : label}</Text>}
   </Focusable>;
-  // phone-player 1: the pill row — Episodes, Subtitles, Audio and the Quality chip that
+  // The pill row — Episodes, Subtitles, Audio and the Quality chip that
   // shows the current choice, last on the right.
   const chip = (name: NativeWatchPanel, icon: IconName, label: string, value: string | undefined, onPress?: () => void, tall = false, compactValue = false) => {
     const text = compactValue && value ? undefined : label;
@@ -235,12 +235,12 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   </View>;
   const hint = (index: number, cap: React.ReactNode, text: React.ReactNode, key = String(text)) => <View key={key} style={{flexDirection: 'row', alignItems: 'center', gap: 12, marginLeft: index ? 26 : 0}}>{cap}
     <Text style={[shellType(20, 600, 'normal', 0, theme.textScale), {color: theme.colors.textTertiary}]}>{text}</Text></View>;
-  // states 11: while the failure owns the screen the bar's entry is its first real
+  // While the failure owns the screen the bar's entry is its first real
   // bottom control, and Up reaches the failure block only when it drew one.
   const barEntry = theme.isTV && source.playback.phase === 'error' && fence
     ? fence.kind === 'queue' && fence.showId ? 'watch-option-episodes' : 'watch-option-quality' : 'watch-toggle';
   const barUp = theme.isTV && source.playback.phase === 'error' && props.failureAction === true;
-  // states 11: only the centred transport gives way while nothing can play.
+  // Only the centred transport gives way while nothing can play.
   const isKeplerPlatform = (Platform?.OS as string | undefined) === 'kepler';
   const transport = source.playback.phase === 'error' ? null : <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.isTV ? 22 : bar ? 14 : tabletop ? 36 : compact ? 12 : 38}}>
     {fence.kind === 'channel' ? channelStep(-1) : queue && icon('previous', 'i-prev', t('player.previous'), () => act(playback.previous), false, !source.capabilities.previous, bar ? 48 : theme.isTV || compact ? undefined : 46)}
@@ -253,11 +253,11 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     {skip(true)}
     {fence.kind === 'channel' ? channelStep(1) : queue && icon('next', 'i-next', t('player.next'), () => act(playback.next), false, !source.capabilities.next, bar ? 48 : theme.isTV || compact ? undefined : 46)}
   </View>;
-  // tv-player 3 / phone-player 2: the same prompt, notice and offer on a phone,
+  // The same prompt, notice and offer on a phone,
   // where the controls may be down and the note's line rides its bottom edge.
   const phone = !theme.isTV;
   const endCurrent = () => {const live = playback.getSnapshot();return controlsCurrent() && live.policy?.finished === true && live.policy.attention === policy?.attention && live.queue.view?.next.entryId === nextItem?.entryId;};
-  // phone-player 6e: on handhelds, Still watching? is its own centred question over a dimmed picture.
+  // On handhelds, Still watching? is its own centred question over a dimmed picture.
   const stillWatching = phone && endCard && policy?.attention === 'still-watching' && !!nextItem;
   const stillWatchingNode = stillWatching && nextItem ? <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center'}}>
     <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(3,8,12,.42)'}}/>
@@ -356,11 +356,11 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(3,8,12,0.82) 0%, rgba(3,8,12,0) 36%)'}}/>
     <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.92) 0%, rgba(3,8,12,0) 50%)'}}/>
   </>;
-  // tablet-play1: an expanded window draws the desktop player's two bars — a top
+  // An expanded window draws the desktop player's two bars — a top
   // bar with the way out, the title and the tools, and a bottom bar with the seek,
   // the times and one row holding the pills either side of a centred transport.
   if (bar) return <GestureDetector key="watch-chrome-bar" gesture={minimizeSwipe}><Animated.View testID="watch-chrome" collapsable={false} pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted} importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
-    {/* finisher 21 Nov 14:30: a tap on the picture brings the hidden controls back (and hides them), as on every other form. */}
+    {/* A tap on the picture brings the hidden controls back (and hides them), as on every other form. */}
     <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>
     <Animated.View collapsable={false} pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
@@ -605,7 +605,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
       </FocusWithin>
     </Animated.View></GestureDetector>;
   }
-  // phone-player 1: a phone turns sideways only in the video player, and there it is the frame's sideways form.
+  // A phone turns sideways only in the video player, and there it is the frame's sideways form.
   if (!theme.isTV && !compact && !tablet && !linear && width > height && height < 600) {
     const admitted = !initialPlayer || initialPlayer.controlsAdmitted;
     const pill = (id: NativeWatchPanel, icon: IconName, name: string, value?: string): SidewaysPill => ({id, icon, name, value, open: state.panel === id});
@@ -699,7 +699,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
             <View pointerEvents="none" style={{flex: 1}}/>{qualityChip(true)}
             {props.fullWindowRequest?.() && controls.canFullWindow() && !controls.getSnapshot().fullWindow && icon('fullscreen', 'i-fs', t('next.states.shortcut.fullscreen'), () => {if (current() && props.fullWindowRequest?.()) controls.setFullWindow(fence, true);}, false, false, 36)}
           </View>}
-          {/* phone-player 1b: while you drag, the chips step aside (kept in place, hidden) until you let go. */}
+          {/* While you drag, the chips step aside (kept in place, hidden) until you let go. */}
           {!compact && <View testID="watch-chip-row" pointerEvents={scrubbing ? 'none' : 'box-none'} accessibilityElementsHidden={scrubbing} importantForAccessibility={scrubbing ? 'no-hide-descendants' : 'auto'}
             style={{flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 8, opacity: scrubbing ? 0 : 1}}>
             {linear

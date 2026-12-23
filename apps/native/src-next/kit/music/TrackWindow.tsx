@@ -11,14 +11,14 @@ import {MusicWindow} from './MusicWindow';
 
 export type TrackWindowProps = Readonly<{
   /** A heading over the rows, drawn with them as one section: quiet or a section heading
-   * with muted words at its end (collections 41a's "Chapters  17"), or its count right after the title (collections 43's TV
+   * with muted words at its end ("Chapters  17"), or its count right after the title (TV's
    * "Chapters 17"). */
   heading?: Readonly<{title: string; quiet?: boolean; trailing?: string; count?: string}>;
   rows: readonly TrackRowData[]; variant: Extract<TrackVariant, 'album' | 'top-songs' | 'chapters'>;
   /** A row's place in the page's selection, when the page has one. */
   select?: (id: string) => CardSelection | undefined;
   onPlay: (id: string) => void; onMore?: (id: string, anchor?: RefObject<View | null>) => void;
-  /** A tablet's song table: the heart on each row (tablet-play 11). */
+  /** A tablet's song table: the heart on each row. */
   onFavorite?: (id: string) => void;
   /** Its rows open their place rather than play it (a book's chapters open the reader there). */
   opens?: boolean;
@@ -49,8 +49,8 @@ export function TrackWindow({heading, rows, variant, select, onPlay, onMore, onF
     expanded={current >= 0 ? {index: current, extra: Math.ceil(trackRowHeight(theme, variant, true) * scale) - height} : undefined}
     renderItem={(row, index) => <View onFocus={() => onFocusRow?.(row.id)} onBlur={() => onBlurRow?.(row.id)}>
       <TrackRow row={row} variant={variant} columns={columns} index={index} selection={selection} onPlay={onPlay} onMore={onMore} opens={opens} onToggleFavorite={onFavorite && (id => onFavorite(id))}/></View>}/>;
-  // On TV the rows sit in the page's gutter under their heading (tv-more frame 8); a phone row carries its own padding.
-  // A tablet's songs are a table under its column names (tablet-play 11); the header draws nothing on a phone, TV or chapters.
+  // On TV the rows sit in the page's gutter under their heading; a phone row carries its own padding.
+  // A tablet's songs are a table under its column names; the header draws nothing on a phone, TV or chapters.
   const list = <View onLayout={table ? event => setMeasured(event.nativeEvent.layout.width) : undefined}><TrackHeader variant={variant} columns={columns}/>
     {/* On TV the rows are one region of their own. Straight inside a page's section, every row would take that section's Up
         and Down edges and each press would leave the list. */}

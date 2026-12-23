@@ -13,13 +13,13 @@ import {registerBack} from '../navigation/back';
 import {useOverlayPaintMode} from '../overlays/OverlayPaintContext';
 import {useDockClearance} from '../dock/DockClearance';
 
-/** The Filters pane's own drawn numbers. #4/#5 draw 24 pt padding, a 26 pt title and 50 pt footer buttons over the
+/** The Filters pane's own drawn numbers: 24 pt padding, a 26 pt title and 50 pt footer buttons over the
  * tablet's status bar and home indicator; the reading pane keeps its older numbers by passing none. */
 export type FiltersPaneGeometry = Readonly<{padding: number; titleSize: number; titleTracking: number; headerTop: number; headerBottom: number; footerTop: number; footerBottom: number; gap: number; buttonHeight?: number; safeTop: boolean; safeBottom: boolean}>;
 export const libraryFiltersTabletPane: FiltersPaneGeometry = Object.freeze({padding: 24, titleSize: 26, titleTracking: -.03, headerTop: 16, headerBottom: 6, footerTop: 16, footerBottom: 28, gap: 12, buttonHeight: 50, safeTop: true, safeBottom: true});
 const readingPane: FiltersPaneGeometry = Object.freeze({padding: 20, titleSize: 22, titleTracking: -.02, headerTop: 18, headerBottom: 12, footerTop: 20, footerBottom: 20, gap: 10, safeTop: false, safeBottom: false});
 
-/** The Filters panel beside or over a grid (tablet 4 and 5; moved from screens/library `LibraryFilters`, which draws it):
+/** The Filters panel beside or over a grid:
  * the title and a round close, the count line, the fields scrolling, and Clear all | Done at the foot. BrowseFrame places it. */
 export function FiltersPane({summary, onClose, onClear, onDone, children, geometry, testID}: {
   /** "6 movies match", or "6 of 80 movies". */ summary?: ReactNode; onClose: () => void; onClear: () => void; onDone: () => void;

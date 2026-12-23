@@ -64,7 +64,7 @@ export type NativeUpNextOpening = Readonly<{
 export function useWatchPanels({context, options, playback, reportError}: NativeWatchPanelsProps) {
   const {source, fence, state} = context, theme = useTheme(), t = defaultI18n.t, registry = useFocusRegistry();
   const panelInteractive = useTVPanelInteractive();
-  // tablet-play2b: an expanded-size-class device draws its choice rows at 48 pt
+  // An expanded-size-class device draws its choice rows at 48 pt
   // and its Timing buttons at 44 pt; the phone keeps 52 pt rows.
   const tablet = !theme.isTV && Math.min(context.renderer.width, context.renderer.height) >= 600;
   const choices = useSyncExternalStore(options.subscribe, options.getSnapshot);

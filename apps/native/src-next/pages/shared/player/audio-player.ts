@@ -13,7 +13,7 @@ import type {NativePlaybackReadLifetime, NativeSleepChoice, NativeSleepEnd} from
 import type {BookChaptersView} from '../../../../../../packages/client-core/src/book-chapters';
 import type {NativeListeningSong} from '../../../shell/listening-song-detail';
 
-/** tablet-play9/10: the listening surface for music and audiobooks. The real
+/** The listening surface for music and audiobooks. The real
  * dock occupant supplies the picture, identity, transport capabilities and seek
  * window; the listening owner supplies the queue. Wide windows put the queue
  * beside the now-playing column at 366 pt (the main column never drops below a

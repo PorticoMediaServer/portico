@@ -12,7 +12,7 @@ import {SkeletonBlock} from '../states/SkeletonBlock';
 import {fontFamilies, useTheme} from '../theme';
 import {useFrameMetrics} from './metrics';
 
-/** Rule 12: what an artwork box shows when there is no picture. A diagonal raised fill, a 1 px inner line and the
+/** What an artwork box shows when there is no picture. A diagonal raised fill, a 1 px inner line and the
  * kind's icon at a third of the short side. It fills its parent, so the box is always full. */
 export function ArtPlaceholder({icon}: {icon: IconName}) {
   const theme = useTheme(), [short, setShort] = useState(0);
@@ -45,19 +45,19 @@ export function Section({title, subtitle, trailing, children}: {title: string; /
   </View>;
 }
 
-/** Rule 9, stale data: the section keeps what it last had and says so beside its label. */
+/** Stale data: the section keeps what it last had and says so beside its label. */
 export type SectionStale = Readonly<{label: string; retryLabel: string; onRetry: () => void}>;
 
-/** Rule 7: one group of a settings or owner page. Its label, then one raised card of rows. In-section loading,
+/** One group of a settings or owner page. Its label, then one raised card of rows. In-section loading,
  * empty and error are a `StateRow` as the card's only child. */
 export function SectionCard({label, detail, help, stale, plain = false, children}: {label?: string;
   /** A quieter word after the label ("Demo Main profile"). */ detail?: string;
   /** The section's help paragraph under its label. */ help?: string; stale?: SectionStale;
-  /** A section that is only a note, drawn as text on the page with no card (tv-more 30: Privacy's first line). */
+  /** A section that is only a note, drawn as text on the page with no card (Privacy's first line). */
   plain?: boolean; children: ReactNode}) {
   const theme = useTheme(), frame = useFrameMetrics();
   return <View>
-    {/* TV (tv-more 21-29 `.s-page h3`, `.grp-note`): the label and its note sit 24 in from the card's edge. */}
+    {/* TV: the label and its note sit 24 in from the card's edge. */}
     {label !== undefined && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, marginHorizontal: frame.gutter, paddingLeft: theme.isTV ? frameSpec.settings.tvLabelInset : 0, marginBottom: frame.headingGap, minHeight: stale ? theme.targets.pointer : undefined}}>
       <Text accessibilityRole="header" style={[theme.type.sectionLabel, {flexShrink: 1}]}>{label}</Text>
       {detail !== undefined && <Text style={[theme.type.sectionLabel, {flexShrink: 1, fontFamily: fontFamilies[600]}]}>{detail}</Text>}
@@ -74,7 +74,7 @@ export type StateRowProps =
   | Readonly<{kind: 'loading'}>
   | Readonly<{kind: 'empty' | 'error'; icon: IconName; title: string; reason?: string; action?: Readonly<{label: string; onPress: () => void; focusId?: string}>}>;
 
-/** Rule 9: loading, empty or error inside one section, as one row of the section's own card. It has a list row's
+/** Loading, empty or error inside one section, as one row of the section's own card. It has a list row's
  * shape and height (tile, one bold line, one line of reason, one extra-small button), so nothing jumps when the rows
  * arrive, and the rest of the page carries on. Never a centred block and never a large title. */
 export function StateRow(props: StateRowProps) {

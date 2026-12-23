@@ -70,7 +70,7 @@ export type AudioPlayerFrameProps = Readonly<{
   panelTitle?: string;
   loading?: boolean;
   testID?: string;
-  /** TV: the control the page starts on (R1), by its `focusId` or `testID`. Never in the rail. */
+  /** TV: the control the page starts on, by its `focusId` or `testID`. Never in the rail. */
   startFocus?: string;
 }>;
 
@@ -78,15 +78,15 @@ type AudioFocus = Pick<FocusRegionProps, 'id' | 'entry' | 'order' | 'edges' | 's
 
 const spec = frameSpec.audio, wideSpec = spec.wide, icons = spec.icons, tvSpec = spec.tv;
 
-/** Frame 8, now playing for music and audiobooks (rule 12; R7: each form its own layout). Every region has a fixed
+/** Now playing for music and audiobooks (each form its own layout). Every region has a fixed
  * box, so a missing cover, a long title or a missing control moves nothing. The frame draws no backdrop: the layer's
  * glow from the artwork is the audio player's (`Layer kind="audio"`).
  * - A phone is one column: the bar, the artwork, the title, the scrubber and transport, then
  *   the next line and the bottom row; what is left of the height is shared under the transport and under the next line.
- * - A tablet and the web (desktop-listen "now", tablet-play 9 and 10) put a column as wide as the cover (title with the
+ * - A tablet and the web put a column as wide as the cover (title with the
  *   heart and More, the scrubber with its times at its ends, a compact transport, the pill row) beside a
- *   raised queue panel, under a bar with Close, the context, the device and More. An audiobook (book-player,
- *   tablet-play 12) has its cover beside its title, the chapter line, a book-long scrubber, and Speed and Sleep timer rows.
+ *   raised queue panel, under a bar with Close, the context, the device and More. An audiobook
+ *   has its cover beside its title, the chapter line, a book-long scrubber, and Speed and Sleep timer rows.
  * - TV: the cover, then the title column at the mock-up's places, then the queue to the safe edge. */
 export function AudioPlayerFrame({startFocus, ...props}: AudioPlayerFrameProps) {
   const {form} = useFrameMetrics();
@@ -114,7 +114,7 @@ function Transport({transport, loading, gap}: {transport: AudioPlayerFrameProps[
 
 function Context({context, source, loading, centred}: {context?: string; source?: string; loading: boolean; centred: boolean}) {
   const theme = useTheme();
-  // Rule 10: "Playing from" and its source wrap to another line; nothing is cut.
+  // "Playing from" and its source wrap to another line; nothing is cut.
   return <View style={{flex: 1, minWidth: 0, alignItems: centred ? 'center' : 'flex-start', flexDirection: centred ? 'column' : 'row', flexWrap: centred ? undefined : 'wrap', columnGap: theme.space.tight}}>
     <Text style={[centred ? theme.type.label : theme.type.rowHelp, {color: theme.colors.textSecondary, textAlign: centred ? 'center' : undefined, includeFontPadding: false}]}>{loading ? '' : context}</Text>
     {source !== undefined && !loading && <Text style={[centred ? theme.type.groupLabel : theme.type.rowHelp, {flexShrink: 1, color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily, textAlign: centred ? 'center' : undefined, includeFontPadding: false},
@@ -222,9 +222,9 @@ function PhoneAudio({close, more, context, source, device, artwork, cover, icon,
 
 function WideAudio({close, more, context, source, device, notice, artwork, cover, icon, title, badge, byline = [], favourite, titleMore, chapter, signal, scrubber, times, transport, lyrics, queue, speed, sleep, chapters, panel, loading = false, testID}: AudioPlayerFrameProps) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), form = frame.form === 'medium' ? 'medium' as const : 'expanded' as const;
-  // An upright tablet (tablet-play 10) keeps the device with Lyrics and Up next in a pill row under the transport; a tablet on its side and the web put it at the top right.
+  // An upright tablet keeps the device with Lyrics and Up next in a pill row under the transport; a tablet on its side and the web put it at the top right.
   const upright = window.height > window.width, book = chapter !== undefined, edge = wideSpec.panelInset[form], panelWidth = panel !== undefined ? spec.upNextWidth[form] : 0;
-  // On its side with the panel drawn, Up next and Lyrics are the panel's own tabs (tablet-play 9): no pill row repeats them, and
+  // On its side with the panel drawn, Up next and Lyrics are the panel's own tabs: no pill row repeats them, and
   // its room goes to the cover.
   const tabsInPanel = !upright && panel !== undefined;
   const top = <View style={{height: spec.topBar[form], flexDirection: 'row', alignItems: 'center', gap: theme.space.sm, paddingHorizontal: edge}}>
@@ -288,8 +288,7 @@ function TVAudio({more, context, source, artwork, cover, icon, title, byline = [
   const titleStyle = theme.type.audioTitle, [longTitle, setLongTitle] = useState<string>(), long = longTitle === title;
   const [titleHeight, setTitleHeight] = useState(0);
   // The line floor draws the one-line title in a box taller than the frame's (.98 of its size); the surplus is split above
-  // and below the words and given back, so the title and the artist 18 under it sit on tv.html 7's lines (they were 18 and
-  // 36 low) and the ink keeps its room.
+  // and below the words and given back, so the title and the artist 18 under it sit on their drawn lines and the ink keeps its room.
   const drawnLine = titleStyle.lineHeight, giveBack = typeof drawnLine !== 'number' ? 0 : Math.max(0, (drawnLine - (titleStyle.fontSize ?? 0) * tvSpec.titleLine) / 2);
   const shift = Math.max(0, titleHeight - (tvSpec.scrubberTop - tvSpec.titleTop - theme.space.md));
   const label = (item: AudioControl | AudioOption) => 'value' in item && item.value !== undefined ? `${item.value}  ${item.label}` : item.label;
