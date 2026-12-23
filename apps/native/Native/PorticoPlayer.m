@@ -227,8 +227,19 @@ static UIView *PorticoBootCoverView;
 static BOOL PorticoBootHandedOver;
 static double PorticoBootCoverInstalledAt;
 
+static UIColor *PorticoBootInk(void){
+ return [UIColor colorNamed:@"PorticoInk"]?:[UIColor colorWithRed:7/255.0 green:16/255.0 blue:24/255.0 alpha:1];
+}
+
+void PorticoBootPrepareWindow(UIWindow *window){window.backgroundColor=PorticoBootInk();}
+
 void PorticoBootCoverInstall(UIWindow *window){
  PorticoBootCoverInstalledAt=NSDate.date.timeIntervalSince1970*1000;
+ // React Native gives its root view the system's background. The cover goes when React says it has
+ // drawn, which can be a frame before its views reach the screen, so the root is ink as well.
+ UIView *root=window.rootViewController.view;
+ root.backgroundColor=PorticoBootInk();
+ for(UIView *surface in root.subviews)surface.backgroundColor=PorticoBootInk();
  if(PorticoBootHandedOver||PorticoBootCoverView)return;
  UIView *cover=[[UIStoryboard storyboardWithName:@"LaunchScreen" bundle:nil] instantiateInitialViewController].view;
  if(!cover)return;

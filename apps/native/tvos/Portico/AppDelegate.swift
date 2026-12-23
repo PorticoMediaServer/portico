@@ -38,6 +38,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
   }
   func connect(_ scene: UIWindowScene, options: UIScene.ConnectionOptions) -> UIWindow {
     let window = UIWindow(windowScene: scene)
+    PorticoBootPrepareWindow(window)
     self.window = window
     var launch: [UIApplication.LaunchOptionsKey: Any] = [:]
     if let url = options.urlContexts.first?.url, let route = PorticoURLRoutes.forwarded(url) {

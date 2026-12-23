@@ -95,6 +95,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
   }
   func connect(_ scene: UIWindowScene, options: UIScene.ConnectionOptions) -> UIWindow {
     let window = UIWindow(windowScene: scene)
+    PorticoBootPrepareWindow(window)
     self.window = window
     // The one host the player may turn; a request for any other window is refused.
     PorticoFullWindowAdoptHostWindow(window)
