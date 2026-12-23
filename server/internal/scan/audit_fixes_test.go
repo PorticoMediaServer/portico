@@ -420,6 +420,7 @@ func (c *countingSource) List(ctx context.Context, rel string) ([]scan.Entry, er
 func TestScheduledRescanSkipsUnchangedLeafDirectoryByModTime(t *testing.T) {
 	f := newFixture(t, db.LibraryMovies)
 	f.write("StaticMovie (2015)/StaticMovie (2015).mkv")
+	f.age("StaticMovie (2015)/StaticMovie (2015).mkv")
 	src := &countingSource{Local: scan.Local{Root: f.root}, lists: map[string]int{}}
 	f.s.Source = func(string) scan.Source { return src }
 	f.scan()

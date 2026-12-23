@@ -340,8 +340,10 @@ func RequestID(ctx context.Context) string {
 }
 
 // ServeHTTP gives every request an id, turns a panic into the standard error, and routes.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) ServeHTTP(sent http.ResponseWriter, r *http.Request) {
 	id := db.NewID("req")
+	w, done := limitStalls(sent, r)
+	defer done()
 	w.Header().Set("X-Request-Id", id)
 	ctx := context.WithValue(r.Context(), requestIDKey, id)
 	ctx = context.WithValue(ctx, responseHeaderKey, w.Header())

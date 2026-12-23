@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/PorticoMediaServer/portico/server/internal/db"
 )
 
 // downAfter is how many titles in a row the provider may fail on before a run stops: by then
@@ -45,6 +47,9 @@ type failures struct {
 // took is told what asking about one title gave. It reports handled for a provider's failure,
 // which the run passes over, and an error when the run is to stop.
 func (f *failures) took(ctx context.Context, itemID int64, err error) (handled bool, stop error) {
+	if errors.Is(err, db.ErrMatchChanged) {
+		err = nil // the provider answered; the title has a newer match and is passed over
+	}
 	if !errors.As(err, new(providerError)) {
 		if err != nil {
 			return false, err

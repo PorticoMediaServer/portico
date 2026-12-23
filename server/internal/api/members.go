@@ -311,8 +311,8 @@ func (s *Server) issuePasswordReset(r *http.Request, req PasswordResetCreate) (P
 }
 
 // resetPassword does the one thing a reset code allows: choosing a new password. It answers
-// a wrong code, a used code and a username nobody has the same way. Five wrong codes cancel
-// the account's code, and every wrong one counts against the network it came from.
+// a wrong code, a used code and a username nobody has the same way. Every wrong
+// one counts against the network it came from; none cancels the account's code.
 func (s *Server) resetPassword(r *http.Request, req PasswordResetRequest) (None, error) {
 	ctx, now := r.Context(), s.now()
 	if err := s.refuseOnPortico(r); err != nil {

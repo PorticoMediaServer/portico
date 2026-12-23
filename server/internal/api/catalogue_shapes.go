@@ -213,7 +213,7 @@ type Item struct {
 	Images          map[string]string    `json:"images"`
 	ImageMeta       map[string]ImageMeta `json:"imageMeta,omitempty"`
 	Counts          *ItemCounts          `json:"counts,omitempty"`
-	State           ItemState         `json:"state"`
+	State           ItemState            `json:"state"`
 	// DateBased is an episode placed by its air date (a daily show, a recording): its index and
 	// parentIndex are the day of the year and the year, so apps label it by releaseDate.
 	DateBased bool `json:"dateBased,omitempty"`
@@ -763,19 +763,23 @@ func (s *Server) detailShape(d db.ItemDetail) Item {
 	}
 	out.Credits = s.creditShapes(d.Credits)
 	for _, v := range d.Versions {
-		m := Media{ID: v.PublicID, Available: v.Available, Name: v.Name, Edition: v.Edition, Container: v.Container, DurationMs: v.DurationMS, Bitrate: v.Bitrate,
-			Size: v.Size, Width: v.Width, Height: v.Height, VideoCodec: v.VideoCodec, AudioCodec: v.AudioCodec,
-			AudioChannels: v.AudioChannels, HDR: v.HDR, Parts: []Part{}}
-		for _, p := range v.Parts {
-			m.Parts = append(m.Parts, Part{Size: p.Size, StartMs: p.StartMS, EndMs: p.EndMS, Streams: streamShapes(p.Streams),
-				DurationMs: p.DurationMS, OffsetMs: p.OffsetMS})
-		}
-		for _, k := range v.Markers {
-			m.Markers = append(m.Markers, Marker{Kind: k.Kind.String(), StartMs: k.StartMS, EndMs: k.EndMS, Title: k.Title})
-		}
-		out.Versions = append(out.Versions, m)
+		out.Versions = append(out.Versions, mediaShape(v))
 	}
 	return out
+}
+
+func mediaShape(v db.Version) Media {
+	m := Media{ID: v.PublicID, Available: v.Available, Name: v.Name, Edition: v.Edition, Container: v.Container, DurationMs: v.DurationMS, Bitrate: v.Bitrate,
+		Size: v.Size, Width: v.Width, Height: v.Height, VideoCodec: v.VideoCodec, AudioCodec: v.AudioCodec,
+		AudioChannels: v.AudioChannels, HDR: v.HDR, Parts: []Part{}}
+	for _, p := range v.Parts {
+		m.Parts = append(m.Parts, Part{Size: p.Size, StartMs: p.StartMS, EndMs: p.EndMS, Streams: streamShapes(p.Streams),
+			DurationMs: p.DurationMS, OffsetMs: p.OffsetMS})
+	}
+	for _, k := range v.Markers {
+		m.Markers = append(m.Markers, Marker{Kind: k.Kind.String(), StartMs: k.StartMS, EndMs: k.EndMS, Title: k.Title})
+	}
+	return m
 }
 
 func streamShapes(streams []db.Stream) []Stream {

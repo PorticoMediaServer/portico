@@ -147,7 +147,11 @@ func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindB
 		}
 	}
 	if err := s.db.AccountOpen(r.Context(), v.UserID, s.fromHome(r), s.now()); err != nil {
-		s.viewings.Stop(v.ID, v.UserID)
+		// A device that drops a request halfway, or a read that failed, says nothing about
+		// what the account may watch.
+		if accountRefused(err) {
+			s.viewings.Stop(v.ID, v.UserID)
+		}
 		return liveRewindBounds{}, time.Time{}, time.Time{}, err
 	}
 	view := db.Viewer{UserID: v.UserID, ProfileID: v.ProfileID}
@@ -361,6 +365,7 @@ func (s *Server) liveStreamRoute() {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
+		allowPauses(w)
 		bounds, oldest, now, err := s.liveStreamAllowed(r, v)
 		if err != nil {
 			s.writeError(w, r, err)
@@ -525,8 +530,12 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 		return PlaybackSession{}, ErrConflict("source_sign_in", "This channel's source needs its sign-in again.")
 	}
 	use := &live.Use{UserID: c.Viewer.UserID, Name: device.Name, Away: liveNetwork(asked, c.AtHome) != playback.NetworkLocal}
-	// What this device watches live gives its tuner back first, so it can change channel.
-	s.viewings.StopDevice(c.Viewer.UserID, c.SignInID)
+	// What this device watches live gives its tuner back first, so it can change channel. A
+	// key is not one device: its viewings may be of several, and each ends on its own.
+	caller := CallerFrom(ctx)
+	if !caller.Key {
+		s.viewings.StopDevice(c.Viewer.UserID, c.SignInID)
+	}
 	in, err := s.tuners.TuneWithHeaders(ch.ID, sourceID, tuners, locator, headers, use)
 	var busy *live.NoTuner
 	if errors.As(err, &busy) {
@@ -543,7 +552,6 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 			s.playback.Stop(ctx, other.ID, c.Viewer.UserID, c.SignInID, nil)
 		}
 	}
-	caller := CallerFrom(ctx)
 	v := s.viewings.StartWithAuth(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, caller.Stamp, caller.KeyID, ch.PublicID, in, use, held)
 	s.viewings.SetNetwork(v.ID, liveNetwork(asked, c.AtHome))
 	v.Network = liveNetwork(asked, c.AtHome)

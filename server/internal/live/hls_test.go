@@ -97,3 +97,52 @@ func TestAnHLSChannelWhosePiecesNeverComeStops(t *testing.T) {
 		t.Fatal("a channel whose pieces never came was never said to have stopped")
 	}
 }
+
+// A piece, init segment or key whose address is refused is a moment lost: it may have expired
+// or not be everywhere yet. The channel goes on with the pieces after it.
+func TestAnHLSChannelGoesOnPastARefusedPiece(t *testing.T) {
+	for _, code := range []int{401, 403, 404, 410} {
+		var newest atomic.Int64
+		newest.Store(9)
+		src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var s int
+			switch {
+			case r.URL.Path == "/index.m3u8":
+				n := newest.Add(1)
+				fmt.Fprintf(w, "#EXTM3U\n#EXT-X-TARGETDURATION:0.1\n#EXT-X-MEDIA-SEQUENCE:%d\n", n-3)
+				for s := n - 3; s <= n; s++ {
+					if s == 10 {
+						fmt.Fprint(w, "#EXT-X-KEY:METHOD=AES-128,URI=\"gone.key\"\n")
+					}
+					fmt.Fprintf(w, "#EXTINF:0.1,\npiece-%d.ts\n#EXT-X-KEY:METHOD=NONE\n", s)
+				}
+			case strings.HasPrefix(r.URL.Path, "/piece-"):
+				fmt.Sscanf(r.URL.Path, "/piece-%d.ts", &s)
+				if s == 9 {
+					w.WriteHeader(code)
+					return
+				}
+				piece := make([]byte, packet)
+				piece[0], piece[1] = 0x47, byte(s)
+				w.Write(piece)
+			default:
+				w.WriteHeader(code)
+			}
+		}))
+		tuners := NewTuners(t.TempDir()+"/live", src.Client(), slog.New(slog.DiscardHandler), time.Now, func() Tuning { return DefaultTuning })
+		in, err := tuners.Tune(1, 9, 1, src.URL+"/index.m3u8", &Use{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		out := &firstBytes{want: 3 * packet, done: cancel}
+		in.Read(ctx, time.Time{}, out)
+		cancel()
+		got := out.Bytes()
+		if len(got) < 3*packet || got[1] != 8 || got[packet+1] != 11 || got[2*packet+1] != 12 {
+			t.Errorf("%d: %d bytes came, and the channel says %v", code, len(got), in.Stopped())
+		}
+		tuners.Close()
+		src.Close()
+	}
+}

@@ -287,10 +287,14 @@ func (l *Log) removeOld(now time.Time) {
 
 // days lists the days there are files for, newest first.
 func (l *Log) days() []string {
-	names, _ := filepath.Glob(filepath.Join(l.dir, "server-*.log"))
+	entries, _ := os.ReadDir(l.dir)
 	var days []string
-	for _, name := range names {
-		day := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), "server-"), ".log")
+	for _, e := range entries {
+		day, isLog := strings.CutSuffix(e.Name(), ".log")
+		day, isServer := strings.CutPrefix(day, "server-")
+		if !isLog || !isServer {
+			continue
+		}
 		if _, err := time.Parse(time.DateOnly, day); err == nil {
 			days = append(days, day)
 		}

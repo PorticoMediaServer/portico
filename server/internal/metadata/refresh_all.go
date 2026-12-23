@@ -115,7 +115,7 @@ func (s *Service) RefreshJobTitles(ctx context.Context, v db.Viewer, jobID int64
 				if err := s.DB.RecordMetadataJobOutcome(ctx, jobID, id, "metadata_file_unavailable"); err != nil {
 					return libraries, err
 				}
-			case errors.Is(err, db.ErrNotFound), errors.Is(err, ErrMatchLocked), errors.Is(err, ErrNoProvider):
+			case errors.Is(err, db.ErrNotFound), errors.Is(err, db.ErrMatchChanged), errors.Is(err, ErrMatchLocked), errors.Is(err, ErrNoProvider):
 				if err := s.DB.RecordMetadataJobOutcome(ctx, jobID, id, ""); err != nil {
 					return libraries, err
 				}

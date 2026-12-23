@@ -80,23 +80,6 @@ func (d *DB) writeThen(ctx context.Context, p Priority, fn func(tx *sql.Tx) erro
 	}
 }
 
-// NextCommit returns a channel that closes as soon as the next database write commits
-// (or when the database closes). Call it before reading state so no commit between the
-// read and waiting is ever missed.
-func (d *DB) NextCommit() <-chan struct{} {
-	d.commitMu.Lock()
-	ch := d.commitCh
-	d.commitMu.Unlock()
-	return ch
-}
-
-func (d *DB) notifyCommit() {
-	d.commitMu.Lock()
-	close(d.commitCh)
-	d.commitCh = make(chan struct{})
-	d.commitMu.Unlock()
-}
-
 func (d *DB) writer() {
 	streak := 0
 	var lastBackground time.Time // when background work last finished
@@ -141,7 +124,7 @@ func (d *DB) writer() {
 		if req.person && lastBackground.After(req.queued) {
 			d.personWaited.Store(time.Now().UnixNano())
 		}
-		err := d.run(req)
+		kind, err := d.run(req)
 		if !req.person {
 			lastBackground = time.Now()
 		}
@@ -149,7 +132,7 @@ func (d *DB) writer() {
 			req.after()
 		}
 		if err == nil {
-			d.notifyCommit()
+			d.notifyCommit(kind)
 			select {
 			case d.changed <- struct{}{}:
 			default:
@@ -160,25 +143,27 @@ func (d *DB) writer() {
 	}
 }
 
-func (d *DB) run(req writeRequest) error {
+// run does one write and says what its commit holds.
+func (d *DB) run(req writeRequest) (commitKind, error) {
 	if err := req.ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	if req.raw != nil {
 		conn, err := d.writeConn.Conn(context.WithoutCancel(req.ctx))
 		if err != nil {
-			return err
+			return 0, err
 		}
 		defer conn.Close()
-		return conn.Raw(req.raw)
+		return 0, conn.Raw(req.raw)
 	}
 	tx, err := d.writeConn.BeginTx(context.WithoutCancel(req.ctx), nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := req.fn(tx); err != nil {
 		tx.Rollback()
-		return err
+		return 0, err
 	}
-	return tx.Commit()
+	kind := *d.writeKind // read while the transaction still holds the connection
+	return kind, tx.Commit()
 }

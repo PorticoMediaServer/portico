@@ -30,7 +30,9 @@ func (d *DB) UnprobedFiles(ctx context.Context, libraryID, after int64, limit in
 	return d.UnprobedFolderFiles(ctx, libraryID, 0, after, limit)
 }
 
-// UnprobedFolderFiles restricts the reading pass to one membership; 0 means every folder.
+// UnprobedFolderFiles restricts the reading pass to one membership; 0 means every folder. It
+// leaves out a file the scan could not read (ProblemUnreadable): reading its tracks now would
+// clear the mark that has its names and tags read again.
 func (d *DB) UnprobedFolderFiles(ctx context.Context, libraryID, pathID, after int64, limit int) ([]UnprobedFile, error) {
 	folder := ""
 	args := []any{after, libraryID}
@@ -41,7 +43,7 @@ func (d *DB) UnprobedFolderFiles(ctx context.Context, libraryID, pathID, after i
 	args = append(args, limit)
 	rows, err := d.read.QueryContext(ctx, `SELECT f.id, p.id, p.path, d.rel_path, f.name, f.size, f.modified_ns FROM files f
 		JOIN directories d ON d.id = f.directory_id JOIN library_paths p ON p.id = d.library_path_id
-		WHERE f.probed_at IS NULL AND f.probe_version = 0 AND f.id > ? AND f.role = 1 AND f.missing_since_at IS NULL AND p.library_id = ?
+		WHERE f.probed_at IS NULL AND f.probe_version = 0 AND f.id > ? AND f.role = 1 AND f.missing_since_at IS NULL AND f.problem IS NOT 12 AND p.library_id = ?
 		`+folder+` ORDER BY f.probe_version, f.id LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
@@ -78,7 +80,7 @@ func (d *DB) UnprobedFolderCount(ctx context.Context, libraryID, pathID int64) (
 	}
 	err := d.read.QueryRowContext(ctx, `SELECT count(*) FROM files f
 		JOIN directories d ON d.id = f.directory_id JOIN library_paths p ON p.id = d.library_path_id
-		WHERE f.probed_at IS NULL AND f.probe_version = 0 AND f.role = 1 AND f.missing_since_at IS NULL AND p.library_id = ?`+folder, args...).Scan(&n)
+		WHERE f.probed_at IS NULL AND f.probe_version = 0 AND f.role = 1 AND f.missing_since_at IS NULL AND f.problem IS NOT 12 AND p.library_id = ?`+folder, args...).Scan(&n)
 	return n, err
 }
 

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server/internal/mediaexec"
+	"github.com/PorticoMediaServer/portico/server/internal/mediatools"
 )
 
 // Most IPTV channels are HLS: a playlist naming short MPEG-TS or fMP4 pieces, renewed as
@@ -115,10 +116,10 @@ func (in *Input) followMediaPlaylist(ctx context.Context, address *url.URL, list
 			if piece.initMap != nil {
 				initData, err := in.hlsInitSegment(ctx, piece.initMap, keyCache, initCache)
 				if err != nil {
-					if errors.Is(err, errPermanent) || errors.Is(err, ErrRedirectInward) || ctx.Err() != nil {
+					if endsChannel(err) || ctx.Err() != nil {
 						return err
 					}
-					continue
+					continue // asked for again with the next playlist
 				}
 				mapKey := piece.initMap.uri.String() + "|" + piece.initMap.byteRange
 				if sw != nil {
@@ -133,7 +134,7 @@ func (in *Input) followMediaPlaylist(ctx context.Context, address *url.URL, list
 			// A piece that cannot be fetched is a moment lost, not the channel; but a playlist
 			// whose pieces never come is a channel that stopped.
 			ok, err := in.copyPiece(ctx, piece, keyCache, out, sw)
-			if err != nil && (errors.Is(err, errPermanent) || errors.Is(err, ErrRedirectInward)) {
+			if err != nil && endsChannel(err) {
 				return err
 			}
 			if ok {
@@ -174,11 +175,23 @@ func (in *Input) followMediaPlaylist(ctx context.Context, address *url.URL, list
 	}
 }
 
+// endsChannel says whether a piece, init segment or key which could not be read ends the
+// channel. A refusal of its address does not: a piece may have expired, or not be everywhere
+// yet, and a signed address lasts only so long. The playlist's own address is what says that
+// a channel is gone.
+func endsChannel(err error) bool {
+	var status *streamStatusError
+	if errors.As(err, &status) {
+		return false
+	}
+	return errors.Is(err, errPermanent) || errors.Is(err, ErrRedirectInward)
+}
+
 // tryMuxSeparateAudio muxes separate HLS video and audio media playlists locally via ffmpeg
 // over OS pipes so all HTTP fetches still pass through our dialguard-protected client.
 // Returns (err, true) if muxing was attempted, or (nil, false) to fall back to video-only.
 func (in *Input) tryMuxSeparateAudio(ctx context.Context, videoURL, audioURL *url.URL, w *segmentWriter) (error, bool) {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := exec.LookPath(mediatools.Resolve("ffmpeg"))
 	if err != nil {
 		in.t.log.Warn("ffmpeg unavailable for separate HLS audio rendition; falling back to video only", "channel", in.ChannelID)
 		return nil, false

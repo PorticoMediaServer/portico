@@ -191,6 +191,23 @@ func TestHomeRowsAreWholeQueueSources(t *testing.T) {
 	if got, want := playAll(popularQueue), popularOrder[slices.Index(popularOrder, from):]; !slices.Equal(got, want) {
 		t.Fatalf("Popular from a track: %v; want %v", got, want)
 	}
+	// Turning shuffle on and off again keeps to the row.
+	toggled := th.create(QueueCreate{Source: playqueue.QueueSource{HomeRow: &playqueue.HomeRowSource{ID: "popular", Library: library}}}).Queue
+	for _, shuffle := range []bool{true, false} {
+		if w := th.queue("PATCH", "/v1/queues/"+toggled.ID, toggled.Revision, QueueChange{Shuffle: &shuffle}, &toggled); w.Code != 200 {
+			t.Fatalf("shuffle %t: %d %s", shuffle, w.Code, w.Body)
+		}
+		got := playAll(toggled)
+		for _, id := range got {
+			if !slices.Contains(popularOrder, id) {
+				t.Fatalf("shuffle %t brought in %s, which is not in the row", shuffle, id)
+			}
+		}
+		if len(got) != len(popularOrder) && shuffle {
+			t.Fatalf("shuffled, %d of %d titles played", len(got), len(popularOrder))
+		}
+		toggled = th.create(QueueCreate{Source: playqueue.QueueSource{HomeRow: &playqueue.HomeRowSource{ID: "popular", Library: library}}, Shuffle: shuffle}).Queue
+	}
 	var saved ListCreated
 	if w := th.queue("POST", "/v1/lists", "", ListCreate{Kind: "saved_view", Name: "Albums", Library: library,
 		Query: "kind=album&sort=title&order=desc"}, &saved); w.Code != 201 {

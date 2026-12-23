@@ -274,7 +274,7 @@ func (s *Server) followLog(w http.ResponseWriter, r *http.Request) {
 	defer end.Stop()
 	var seq int64
 	for {
-		dbWake := s.db.NextCommit()
+		accountWake := s.db.NextAccountChange()
 		policyWake := s.feeds.nextWake()
 		if !s.logCallerStillAllowed(ctx, r, c) {
 			return
@@ -305,7 +305,7 @@ func (s *Server) followLog(w http.ResponseWriter, r *http.Request) {
 				return
 			case <-end.C:
 				return
-			case <-dbWake:
+			case <-accountWake:
 				break wait
 			case <-policyWake:
 				break wait

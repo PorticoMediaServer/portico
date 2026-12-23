@@ -1133,6 +1133,7 @@ export interface ApiError {
   retry: boolean;
   fields?: Field[];
   retryAfterMs?: number;
+  current?: unknown;
   requestId: string;
 }
 
@@ -4109,6 +4110,7 @@ export interface Room {
   host: RoomHost;
   members: RoomMember[];
   queue: RoomEntry[];
+  queueRevision?: string;
   cantSee?: number;
   inStepMs: number;
   jumpMs: number;

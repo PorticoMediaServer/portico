@@ -58,6 +58,7 @@ func (s *Server) playbackRoutes() {
 				}
 			}
 		}
+		allowPauses(w)
 		counted := &countingWriter{ResponseWriter: w}
 		var outWriter http.ResponseWriter = counted
 		if info, ok := s.lookupMediaGrant(playbackGrant); ok {

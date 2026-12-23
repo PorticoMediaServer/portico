@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server/internal/db"
+	"github.com/PorticoMediaServer/portico/server/internal/dvr"
 	"github.com/PorticoMediaServer/portico/server/internal/live"
 )
 
@@ -172,6 +173,7 @@ func (s *Server) rulePreviewFor(r *http.Request, lv db.LiveViewer, rule db.Recor
 	}
 	out := &DvrRulePreview{Airings: []DvrAiring{}}
 	watchable := map[int64]bool{}
+	chosen := dvr.Repeats{}
 	for _, a := range airings {
 		if !rated(lv, a.Programme.RatingAge) {
 			continue
@@ -185,7 +187,7 @@ func (s *Server) rulePreviewFor(r *http.Request, lv db.LiveViewer, rule db.Recor
 			ok = err == nil && mayWatch(lv, ch)
 			watchable[a.Channel.ID] = ok
 		}
-		if !ok {
+		if !ok || !chosen.Choose(a) {
 			continue
 		}
 		if a.Programme.Flags&(live.FlagNew|live.FlagRepeat) != 0 {

@@ -54,6 +54,18 @@ func (d *DB) DeleteItem(ctx context.Context, publicID string) error {
 // LabelItem stands in for the label editor, which is not built yet. It writes what that will:
 // the tag on the title, the labels that now cover it and what is under it, and the title's change.
 func (d *DB) LabelItem(ctx context.Context, publicID, tagPublicID string) error {
+	return d.relabelItem(ctx, publicID, tagPublicID, func(b *batchTx, id, tag int64) error { return b.tagItem(id, tag) })
+}
+
+// UnlabelItem takes the label away again.
+func (d *DB) UnlabelItem(ctx context.Context, publicID, tagPublicID string) error {
+	return d.relabelItem(ctx, publicID, tagPublicID, func(b *batchTx, id, tag int64) error {
+		_, err := b.exec(`DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?`, id, tag)
+		return err
+	})
+}
+
+func (d *DB) relabelItem(ctx context.Context, publicID, tagPublicID string, edit func(b *batchTx, id, tag int64) error) error {
 	return d.write(ctx, User, func(tx *sql.Tx) error {
 		var id, library, tag int64
 		if err := tx.QueryRow(`SELECT i.id, i.library_id, t.id FROM items i, tags t WHERE i.public_id = ? AND t.public_id = ?`,
@@ -62,7 +74,7 @@ func (d *DB) LabelItem(ctx context.Context, publicID, tagPublicID string) error 
 		}
 		b := newBatchTx(tx)
 		defer b.close()
-		if err := b.tagItem(id, tag); err != nil {
+		if err := edit(b, id, tag); err != nil {
 			return err
 		}
 		if err := b.labelsChanged(id); err != nil {

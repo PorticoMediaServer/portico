@@ -343,6 +343,21 @@ func TestSearchFollowsALabel(t *testing.T) {
 	s.agrees(child, "breaking", "episode", 0)
 	s.agrees(everyone, "breaking", "episode", 2)
 
+	// Taking the label away gives the episodes back, after a restart too: what the index holds
+	// is then all there is to say which of them the label had hidden.
+	if err := s.d.SearchCaughtUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.d.Close()
+	s.open(true)
+	if err := s.d.UnlabelItem(ctx, seasons[0].PublicID, labels[0].PublicID); err != nil {
+		t.Fatal(err)
+	}
+	s.agrees(child, "breaking", "episode", 2)
+	if err := s.d.LabelItem(ctx, seasons[0].PublicID, labels[0].PublicID); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := s.d.LabelItem(ctx, s.search("breaking bad", "show").Items[0].PublicID, labels[0].PublicID); err != nil {
 		t.Fatal(err)
 	}

@@ -99,13 +99,20 @@ func limitStore(tx *sql.Tx, bucket, key string, failures int, now time.Time, wai
 	return err
 }
 
-// limitFail counts one wrong guess against every limit.
+// limitFail counts one wrong guess against every limit that is not already making its key wait.
 func limitFail(tx *sql.Tx, now time.Time, limits []Limit) error {
 	// Counts that are a day old no longer matter.
 	if _, err := tx.Exec(`DELETE FROM auth_limits WHERE last_failure_at < ?`, now.Add(-limitForget).UnixMilli()); err != nil {
 		return err
 	}
 	for _, l := range limits {
+		// Guesses sent together all pass the check made before them. Once one has started a
+		// wait, the rest must not each lengthen it.
+		if wait, err := limitWait(context.Background(), tx, now, []Limit{l}); err != nil {
+			return err
+		} else if wait > 0 {
+			continue
+		}
 		failures, err := limitCount(tx, l.Bucket, l.Key, now, l.Lasting)
 		if err != nil {
 			return err

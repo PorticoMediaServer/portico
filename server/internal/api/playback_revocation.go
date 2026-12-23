@@ -14,10 +14,11 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/playback"
 )
 
-var (
-	mediaRevocationCheckBytes    int64 = 2 << 20
-	mediaRevocationCheckInterval       = 5 * time.Second
-)
+// mediaRevocationCheckInterval is how often a transfer under way asks the database whether it
+// may go on. A change of policy advances policyEpoch, which it looks at before every write;
+// the interval is for what time alone changes, such as viewing hours. How much is sent makes
+// no difference, so a fast transfer costs no more than a slow one.
+var mediaRevocationCheckInterval = 5 * time.Second
 
 // playbackGuard tracks server-wide policy changes and prepared-next media grants so
 // session revocation, profile restriction tightening, member limit changes, viewing-hours
@@ -331,17 +332,16 @@ func (s *Server) playbackSessionsChanged(ended, changed []int64) {
 }
 
 // policyGuardedWriter re-verifies playback authorization during long media transfers (such as
-// direct-play original files) whenever policyEpoch advances or the byte/time interval elapses,
+// direct-play original files) whenever policyEpoch advances or the interval elapses,
 // cutting off the transfer before sending further bytes.
 type policyGuardedWriter struct {
 	*countingWriter
-	s          *Server
-	r          *http.Request
-	info       mediaGrantInfo
-	epoch      uint64
-	sinceBytes int64
-	lastCheck  time.Time
-	err        error
+	s         *Server
+	r         *http.Request
+	info      mediaGrantInfo
+	epoch     uint64
+	lastCheck time.Time
+	err       error
 }
 
 func (s *Server) newPolicyGuardedWriter(cw *countingWriter, r *http.Request, info mediaGrantInfo) *policyGuardedWriter {
@@ -362,7 +362,6 @@ func (w *policyGuardedWriter) recheck() error {
 	now := w.s.now()
 	curEpoch := w.s.playbackGuard.policyEpoch.Load()
 	due := curEpoch != w.epoch ||
-		(mediaRevocationCheckBytes > 0 && w.sinceBytes >= mediaRevocationCheckBytes) ||
 		(mediaRevocationCheckInterval > 0 && now.Sub(w.lastCheck) >= mediaRevocationCheckInterval)
 	if !due {
 		return nil
@@ -372,51 +371,26 @@ func (w *policyGuardedWriter) recheck() error {
 		return err
 	}
 	w.epoch = curEpoch
-	w.sinceBytes = 0
 	w.lastCheck = now
 	return nil
 }
 
 func (w *policyGuardedWriter) Write(p []byte) (int, error) {
-	total := 0
-	for len(p) > 0 {
-		if err := w.recheck(); err != nil {
-			return total, err
-		}
-		chunk := p
-		if mediaRevocationCheckBytes > 0 {
-			remain := mediaRevocationCheckBytes - w.sinceBytes
-			if remain <= 0 {
-				remain = mediaRevocationCheckBytes
-			}
-			if int64(len(chunk)) > remain {
-				chunk = chunk[:remain]
-			}
-		}
-		n, err := w.countingWriter.Write(chunk)
-		total += n
-		w.sinceBytes += int64(n)
-		if err != nil {
-			return total, err
-		}
-		p = p[n:]
+	if err := w.recheck(); err != nil {
+		return 0, err
 	}
-	return total, nil
+	return w.countingWriter.Write(p)
 }
+
+// transferChunk is how much is sent between looks at whether a transfer may go on.
+const transferChunk = 64 << 10
 
 // ReadFrom copies in bounded chunks rather than delegating to kernel sendfile so mid-transfer
 // revocation, policy tightening, and viewing-hours expiry interrupt long direct-play streams.
 func (w *policyGuardedWriter) ReadFrom(src io.Reader) (int64, error) {
-	bufSize := int64(64 << 10)
-	if mediaRevocationCheckBytes > 0 && mediaRevocationCheckBytes < bufSize {
-		bufSize = mediaRevocationCheckBytes
-	}
-	buf := make([]byte, bufSize)
+	buf := make([]byte, transferChunk)
 	var written int64
 	for {
-		if err := w.recheck(); err != nil {
-			return written, err
-		}
 		n, rerr := src.Read(buf)
 		if n > 0 {
 			nw, werr := w.Write(buf[:n])

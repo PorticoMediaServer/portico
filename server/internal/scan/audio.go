@@ -26,17 +26,20 @@ func (r *run) tagLed() bool {
 }
 
 // tags reads a file's own tags: a small read from the start and end of the file, never the
-// audio. With the file list only, and for a file that cannot be opened, there are none.
-func (r *run) tags(file *found) audiotags.Tags {
+// audio. With the file list only there are none. read is false when the file could not be read:
+// that says nothing about it, and what it plays is left as it is until a scan can read it.
+func (r *run) tags(file *found) (tags audiotags.Tags, read bool) {
 	if r.lib.Options.Depth == db.DepthFiles {
-		return audiotags.Tags{}
+		return audiotags.Tags{}, true
 	}
-	f, err := r.src.Open(r.ctx, file.rel)
+	opened, err := r.src.Open(r.ctx, file.rel)
 	if err != nil {
-		return audiotags.Tags{}
+		return audiotags.Tags{}, !r.unreadable(file.rel, err)
 	}
-	defer f.Close()
-	return audiotags.Read(f, f.Size())
+	defer opened.Close()
+	f := &watched{File: opened}
+	tags = audiotags.Read(f, f.Size())
+	return tags, !r.unreadable(file.rel, f.failed)
 }
 
 // details are a file's tag values by name, one value each, cleaned to show on one line.
@@ -238,7 +241,10 @@ func (r *run) albumRereads(f *folder) []unit {
 	default:
 		return nil
 	}
-	tags := r.tags(f.media[0])
+	tags, read := r.tags(f.media[0])
+	if !read {
+		return nil
+	}
 	d := tagDetails(tags)
 	_, album, _ := r.album(f, folder, f.media[0], tags, d)
 	album.Images = r.albumCover(f, folder, tags)
@@ -265,6 +271,7 @@ func (r *run) musicUnits(f *folder) []unit {
 		sheet  *found
 		reread bool
 		tags   audiotags.Tags
+		read   bool
 	}
 	var work []musicWork
 	for _, v := range versions {
@@ -278,8 +285,8 @@ func (r *run) musicUnits(f *folder) []unit {
 		work = append(work, musicWork{v: v, sheet: sheet, reread: reread})
 	}
 	if len(work) == 1 {
-		work[0].tags = r.tags(work[0].v.parts[0])
-	} else if len(work) > 1 && r.lib.Options.Depth != db.DepthFiles {
+		work[0].tags, work[0].read = r.tags(work[0].v.parts[0])
+	} else if len(work) > 1 {
 		sem := make(chan struct{}, min(8, max(2, runtime.NumCPU()), len(work)))
 		var wg sync.WaitGroup
 		for i := range work {
@@ -287,12 +294,15 @@ func (r *run) musicUnits(f *folder) []unit {
 			wg.Add(1)
 			go func(i int) {
 				defer func() { <-sem; wg.Done() }()
-				work[i].tags = r.tags(work[i].v.parts[0])
+				work[i].tags, work[i].read = r.tags(work[i].v.parts[0])
 			}(i)
 		}
 		wg.Wait()
 	}
 	for _, item := range work {
+		if !item.read {
+			continue
+		}
 		v, sheet, reread, tags := item.v, item.sheet, item.reread, item.tags
 		lead := v.parts[0]
 		d := tagDetails(tags)
@@ -317,7 +327,7 @@ func (r *run) musicUnits(f *folder) []unit {
 		}
 		if sheet != nil {
 			u.files = append(u.files, sheet)
-			if raw, err := readSmall(r.ctx, r.src, sheet.rel, 256<<10); err == nil {
+			if raw, err := r.small(sheet.rel, 256<<10); err == nil {
 				if fromSheet, err := localmetadata.CueTracks(raw, lead.entry.Name, stem(sheet.entry.Name) == stem(lead.entry.Name)); err == nil {
 					chapters = fromSheet
 				}
@@ -448,7 +458,7 @@ func (r *run) audiobookUnits(f *folder) []unit {
 		var units []unit
 		for _, file := range f.media {
 			if file.state == added || file.state == changed && r.tagLed() || file.state == moved && !r.tagLed() {
-				units = append(units, r.audiobookUnit(f, "", []*found{file}, nil))
+				units = append(units, r.audiobook(f, "", []*found{file}, nil)...)
 			}
 		}
 		return units
@@ -479,7 +489,7 @@ func (r *run) audiobookUnits(f *folder) []unit {
 			}
 		}
 	}
-	return []unit{r.audiobookUnit(f, book, parts, earlier)}
+	return r.audiobook(f, book, parts, earlier)
 }
 
 // listedArtwork are the pictures in a folder other than the one being scanned.
@@ -516,19 +526,23 @@ func (r *run) bookFolders(book, scanning string) []string {
 	return out
 }
 
-func (r *run) audiobookUnit(f *folder, book string, here []*found, elsewhere []db.FileRef) unit {
+// audiobook is one book, or nothing when the file that names it cannot be read now.
+func (r *run) audiobook(f *folder, book string, here []*found, elsewhere []db.FileRef) []unit {
 	lead := here[0]
 	for _, candidate := range here[1:] {
 		if natural(candidate.rel) < natural(lead.rel) {
 			lead = candidate
 		}
 	}
-	tags := r.tags(lead)
+	tags, read := r.tags(lead)
+	if !read {
+		return nil
+	}
 	d := tagDetails(tags)
 	var chapters []localmetadata.Chapter
 	if book != "" && r.lib.Options.Depth != db.DepthFiles {
 		for _, name := range []string{"desc.txt", "reader.txt", "metadata.opf", "metadata.json"} {
-			raw, err := readSmall(r.ctx, r.src, path.Join(book, name), 256<<10)
+			raw, err := r.small(path.Join(book, name), 256<<10)
 			if err != nil {
 				continue
 			}
@@ -615,7 +629,7 @@ func (r *run) audiobookUnit(f *folder, book string, here []*found, elsewhere []d
 	if len(refs) == 1 {
 		if sheet := r.cueSheet(f, lead); sheet != nil {
 			u.files = append(u.files, sheet)
-			if raw, err := readSmall(r.ctx, r.src, sheet.rel, 256<<10); err == nil {
+			if raw, err := r.small(sheet.rel, 256<<10); err == nil {
 				if fromSheet, err := localmetadata.CueTracks(raw, lead.entry.Name, true); err == nil && len(fromSheet) > 0 {
 					chapters = fromSheet
 				}
@@ -649,7 +663,7 @@ func (r *run) audiobookUnit(f *folder, book string, here []*found, elsewhere []d
 		u.items = append(u.items, db.ImportItem{Kind: db.KindSeries, Title: series, Keys: []db.ItemKey{seriesKey}})
 	}
 	u.items = append(u.items, item)
-	return u
+	return []unit{u}
 }
 
 // natural pads the numbers in a path so "Part 2" sorts before "Part 10".

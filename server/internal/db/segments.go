@@ -54,7 +54,7 @@ func (d *DB) SegmentEntries(ctx context.Context, library, title string, after in
 }
 
 func (d *DB) SegmentNeighbours(ctx context.Context, e SegmentEntry, mode string) ([]SegmentEntry, error) {
-	return d.segmentEntries(ctx, ` AND `+segmentTop+`=? AND i.id<>(SELECT item_id FROM media WHERE id=?) AND a.mode=? AND a.state='complete'
+	return d.segmentEntries(ctx, ` AND `+segmentTop+`=? AND i.id<>(SELECT item_id FROM media WHERE id=?) AND a.mode=? AND a.state IN ('complete','measured')
  ORDER BY CASE WHEN ifnull(p.index_number,-1)=? THEN 0 ELSE 1 END,abs(ifnull(i.index_number,0)-?),m.id LIMIT 8`,
 		e.TopID, e.MediaID, mode, e.Season, e.Number)
 }
@@ -130,8 +130,14 @@ func (d *DB) SaveSegmentAnalysis(ctx context.Context, e SegmentEntry, mode, stat
 	return d.saveSegments(ctx, e, mode, state, problem, evidence, markers, false)
 }
 
+// SegmentMeasured is the state of an episode that was measured and not yet compared with the
+// rest of its show. It is still pending: its show is compared before it is complete.
+const SegmentMeasured = "measured"
+
+// SaveSegmentComparison stores the markers a comparison with the rest of the show gave an
+// episode. Its state stays what it was until the whole show is done (FinishSegmentShow).
 func (d *DB) SaveSegmentComparison(ctx context.Context, e SegmentEntry, mode string, evidence json.RawMessage, markers []SegmentMarker) error {
-	return d.saveSegments(ctx, e, mode, "complete", "", evidence, markers, true)
+	return d.saveSegments(ctx, e, mode, e.State, "", evidence, markers, true)
 }
 
 func (d *DB) saveSegments(ctx context.Context, e SegmentEntry, mode, state, problem string, evidence json.RawMessage, markers []SegmentMarker, comparison bool) error {
@@ -164,7 +170,7 @@ func (d *DB) saveSegments(ctx context.Context, e SegmentEntry, mode, state, prob
 		if err != nil {
 			return err
 		}
-		if state != "complete" {
+		if state != "complete" && state != SegmentMeasured {
 			return nil
 		}
 		if _, err = tx.Exec(`DELETE FROM media_markers WHERE media_id=? AND source IN (?,?)`, e.MediaID, MarkerFromAnalysis, MarkerConfirmed); err != nil {

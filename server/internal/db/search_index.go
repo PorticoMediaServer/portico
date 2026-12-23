@@ -580,7 +580,7 @@ func (w searchWriter) under(id int64) ([]int64, error) {
 // hasTaggedUnder reports whether any indexed row sitting under id carries a label tag key.
 func (w searchWriter) hasTaggedUnder(id int64) (bool, error) {
 	var one int
-	err := w.queryRow(`SELECT 1 FROM search_titles WHERE search_titles MATCH ? AND keys LIKE '% t%' LIMIT 1`, `"`+searchUnder(id)+`"`).Scan(&one)
+	err := w.queryRow(`SELECT 1 FROM search_titles WHERE search_titles MATCH ? AND instr(keys, ?) > 0 LIMIT 1`, `"`+searchUnder(id)+`"`, searchTagMark).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

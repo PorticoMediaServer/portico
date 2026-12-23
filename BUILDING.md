@@ -17,7 +17,7 @@ cd portico
 npm ci
 ```
 
-Everything lives in this one repository. The server and `apikit` share the root Go workspace, and `apikit` is also published as its own Go module. The web app and shared packages use the root npm lockfile.
+Everything lives in this one repository. The server and `apikit` are separate Go modules, so run Go commands inside `server` or `apikit`. The server does not use `apikit`; the hosted services do. The web app and shared packages use the root npm lockfile.
 
 The native, Vega and website apps each have their own lockfile, so install the ones you need separately:
 
@@ -93,7 +93,7 @@ Toolchains and signing only run for releases. See [ci/README.md](ci/README.md).
 | `packages/client-core` | Client logic shared by the web and native apps |
 | `packages/design`, `packages/i18n` | Design tokens and component specs; text and formatting |
 | `packages/contracts` | TypeScript API types generated from the server |
-| `apikit` | The Go API toolkit (routes, schemas, cursors, idempotency) |
+| `apikit` | The Go API toolkit for the hosted services (routes, schemas, cursors, idempotency). The server has its own in `server/internal/api`; only the TypeScript templates here are used to generate the hosted contracts |
 | `fixtures` | Test data |
 | `third_party` | FFmpeg and media engine recipes, patched hls.js, the subtitle renderer and fonts |
 | `trust` | The Portico Services public key built into release builds |

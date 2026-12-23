@@ -737,9 +737,9 @@ func (f *feeds) joinWithCap(ctx context.Context, key string, cap int) (context.C
 }
 
 // How the change feed behaves. An app reconnects with the id of the last event it saw.
-// Streams wake up directly from database commits, livefeed publishes, and remote-access
-// policy changes; eventsFallback is a slow safety tick for clock-only transitions such as
-// viewing-hours boundaries.
+// Streams wake up directly from commits that added a change or touched an account, from
+// livefeed publishes meant for them, and from remote-access policy changes; eventsFallback is
+// a slow safety tick for clock-only transitions such as viewing-hours boundaries.
 var (
 	eventsFallback  = 15 * time.Second
 	eventsHeartbeat = 20 * time.Second
@@ -835,9 +835,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 	for {
 		// Capture wakeup channels before reading state so no commit, publish, or policy
 		// change occurring during this iteration can be missed.
-		dbWake := s.db.NextCommit()
-		liveWake := s.live.NextPublish()
+		dbWake, accountWake := s.db.NextChange(), s.db.NextAccountChange()
+		liveWake, profileWake := s.live.Next(v.UserID, v.ProfileID)
 		policyWake := s.feeds.nextWake()
+		looked := time.Now()
 		if !s.eventCallerStillAllowed(ctx, r, c) {
 			return
 		}
@@ -884,6 +885,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 		if flusher != nil {
 			flusher.Flush()
 		}
+		gather := false
 	wait:
 		for {
 			select {
@@ -894,8 +896,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 			case <-end.C:
 				return
 			case <-dbWake:
+				gather = true
 				break wait
 			case <-liveWake:
+				gather = true
+				break wait
+			case <-profileWake:
+				gather = true
+				break wait
+			case <-accountWake:
 				break wait
 			case <-policyWake:
 				break wait
@@ -910,6 +919,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 					flusher.Flush()
 				}
 			}
+		}
+		if gather && !s.gatherEvents(ctx, looked, accountWake, policyWake) {
+			return
 		}
 	}
 }

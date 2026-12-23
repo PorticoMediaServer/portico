@@ -98,11 +98,16 @@ func (s *Server) backupRoutes() {
 		if failed := s.backups.LastError(); failed != nil {
 			out.LastError = failed.Error()
 		}
+		if err != nil && out.LastError == "" {
+			// The page still says where backups go, so the owner can put the folder right.
+			s.log.Warn("the backup folder could not be read", "error", err)
+			out.LastError = "The backup folder can't be read, so the backups in it aren't listed."
+		}
 		if next := s.backups.Next(); !next.IsZero() {
 			utc := next.UTC()
 			out.NextAt = &utc
 		}
-		return out, err
+		return out, nil
 	})
 	Handle(s, "POST /v1/admin/backups", Owner, func(r *http.Request, _ None) (BackupStarted, error) {
 		c := CallerFrom(r.Context())

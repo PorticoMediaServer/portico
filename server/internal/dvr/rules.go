@@ -3,8 +3,10 @@ package dvr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,12 +20,14 @@ type RuleAiring struct {
 	Programme db.GuideProgramme
 	Channel   db.LiveChannel
 	Booked    bool
+	ended     bool // booked, and over without a recording
 }
 
 // RuleAirings lists what a rule records over the next 14 days: its airings in the guide, new
 // ones only if it asks, leaving out episodes it already has (in recordings, TV libraries, or
 // pruned history), each on the preferred channel (HD first, then channel number) using
-// batched queries instead of per-airing N+1 lookups.
+// batched queries instead of per-airing N+1 lookups. An episode which airs several times is
+// there each time: Repeats leaves out all but the first that is recorded.
 func (s *Service) RuleAirings(ctx context.Context, rule db.RecordingRule, now time.Time) ([]RuleAiring, error) {
 	airings, err := s.db.GuideAirings(ctx, rule.SeriesKey, rule.Title, now, now.AddDate(0, 0, 14), 2000)
 	if err != nil {
@@ -96,9 +100,30 @@ func (s *Service) RuleAirings(ctx context.Context, rule db.RecordingRule, now ti
 			Programme: item.p,
 			Channel:   item.c,
 			Booked:    exists && state != db.RecordingCancelled,
+			ended:     state == db.RecordingFailed || state == db.RecordingSkipped,
 		})
 	}
 	return out, nil
+}
+
+// Repeats remembers the episodes chosen from a rule's airings, in the order they air.
+type Repeats map[db.EpisodeKey]bool
+
+// Choose says whether an airing is to be recorded: its episode has not been chosen before. An
+// airing which failed or was skipped leaves its episode to the next.
+func (chosen Repeats) Choose(a RuleAiring) bool {
+	if a.Programme.Season == nil || a.Programme.Episode == nil {
+		return true
+	}
+	key := db.EpisodeKey{Season: *a.Programme.Season, Episode: *a.Programme.Episode}
+	if a.ended {
+		return true
+	}
+	if chosen[key] {
+		return false
+	}
+	chosen[key] = true
+	return true
 }
 
 func (s *Service) followRule(ctx context.Context, rule db.RecordingRule, now time.Time) error {
@@ -125,8 +150,10 @@ func (s *Service) followRule(ctx context.Context, rule db.RecordingRule, now tim
 		return err
 	}
 	opts := s.options()
+	chosen := Repeats{}
 	for _, a := range airings {
 		if a.Booked {
+			chosen.Choose(a)
 			continue // booked already: nothing to write
 		}
 		p, c := a.Programme, a.Channel
@@ -141,6 +168,9 @@ func (s *Service) followRule(ctx context.Context, rule db.RecordingRule, now tim
 			return err
 		}
 		if visible.Audience == "owner" && !lv.Owner {
+			continue
+		}
+		if !chosen.Choose(a) {
 			continue
 		}
 		b := db.Booking{ProfileID: rule.ProfileID, ProfileName: profile.Name, ProfilePub: profile.PublicID, RuleID: rule.ID, ChannelID: c.ID,
@@ -262,6 +292,9 @@ func (s *Service) Rescan(ctx context.Context) {
 	}
 }
 
+// ErrFileKept is a recording whose file could not be deleted, so the recording stays too.
+var ErrFileKept = errors.New("the recording's file could not be deleted")
+
 // Delete removes a recording: its file and the guide's details beside it, then its row, and
 // scans the library so its title goes too. Whoever plays it is stopped by the caller.
 func (s *Service) Delete(ctx context.Context, r db.Recording) error {
@@ -294,10 +327,19 @@ func (s *Service) deleteRecord(ctx context.Context, r db.Recording, rescan bool)
 	if r.ItemID != 0 && s.Deleted != nil {
 		s.Deleted(ctx, r.ItemID)
 	}
-	s.removeFilesIn(r, activeFolder)
+	if err := s.removeFilesIn(r, activeFolder); err != nil {
+		// Without its row the file would come back as a title nobody recorded.
+		if current, readErr := s.db.Recording(ctx, r.PublicID); readErr == nil && current.State == db.RecordingRecording {
+			s.finishRecording(context.WithoutCancel(ctx), current, db.RecordingPartial, "Stopped by hand", s.now())
+		}
+		return fmt.Errorf("%w: %w", ErrFileKept, err)
+	}
 	if err := s.db.DeleteRecording(ctx, r.ID); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	delete(s.again, r.ID)
+	s.mu.Unlock()
 	if rescan {
 		go s.Rescan(context.WithoutCancel(ctx))
 	}
@@ -310,7 +352,9 @@ func (s *Service) discardEmpty(ctx context.Context, r db.Recording, why string) 
 	if why == "" {
 		why = "Nothing came from the source"
 	}
-	s.removeFiles(r)
+	if err := s.removeFilesIn(r, ""); err != nil {
+		s.log.Warn("the empty file of a recording could not be removed", "error", err)
+	}
 	if current, err := s.db.Recording(ctx, r.PublicID); err == nil && current.ItemID != 0 {
 		if s.Deleted != nil {
 			s.Deleted(ctx, current.ItemID)
@@ -322,15 +366,14 @@ func (s *Service) discardEmpty(ctx context.Context, r db.Recording, why string) 
 }
 
 // files are a recording's file and the guide's details beside it, where Delete removes them.
-func (s *Service) files(r db.Recording) []string {
+func (s *Service) files(r db.Recording) ([]string, error) {
 	dir, name := Layout(r)
 	var paths []string
 	if r.ItemID != 0 {
 		var err error
 		paths, err = s.db.RecordingFilePaths(context.Background(), r.ItemID, dir, name)
 		if err != nil {
-			s.log.Warn("the files of a recording could not be read", "error", err)
-			return nil
+			return nil, err
 		}
 	}
 	if len(paths) == 0 {
@@ -339,7 +382,11 @@ func (s *Service) files(r db.Recording) []string {
 		s.mu.Unlock()
 		if active != nil && active.folder != "" {
 			paths = []string{filepath.Join(active.folder, filepath.FromSlash(dir), name)}
-		} else if lib, err := s.Library(context.Background()); err == nil {
+		} else {
+			lib, err := s.Library(context.Background())
+			if err != nil {
+				return nil, err
+			}
 			// A finished recording may not have a title yet. Its exact booking-derived
 			// name can still be found under the library's retained recording folders.
 			for _, root := range lib.Paths {
@@ -351,35 +398,42 @@ func (s *Service) files(r db.Recording) []string {
 	for _, path := range paths {
 		files = append(files, path, strings.TrimSuffix(path, filepath.Ext(path))+".nfo")
 	}
-	return files
+	return files, nil
 }
 
-func (s *Service) removeFiles(r db.Recording) {
-	s.removeFilesIn(r, "")
-}
-
-func (s *Service) removeFilesIn(r db.Recording, activeFolder string) {
-	seen := map[string]bool{}
-	for _, path := range s.files(r) {
-		seen[path] = true
-		os.Remove(path)
+// removeFilesIn removes a recording's files, and answers any that is still there.
+func (s *Service) removeFilesIn(r db.Recording, activeFolder string) error {
+	files, err := s.files(r)
+	if err != nil {
+		return err
 	}
 	if activeFolder != "" {
 		dir, name := Layout(r)
 		tsPath := filepath.Join(activeFolder, filepath.FromSlash(dir), name)
 		for _, path := range []string{tsPath, strings.TrimSuffix(tsPath, filepath.Ext(tsPath)) + ".nfo"} {
-			if !seen[path] {
-				os.Remove(path)
+			if !slices.Contains(files, path) {
+				files = append(files, path)
 			}
 		}
 	}
+	var failed []error
+	for _, path := range files {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // Bytes is how much deleting a recording frees: its file and the guide's details beside it,
 // as they are on disk now, so a recording still being made reads what it holds so far.
 func (s *Service) Bytes(r db.Recording) int64 {
 	var n int64
-	for _, path := range s.files(r) {
+	files, err := s.files(r)
+	if err != nil {
+		s.log.Warn("the files of a recording could not be read", "error", err)
+	}
+	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
 			n += info.Size()
 		}
@@ -390,15 +444,13 @@ func (s *Service) Bytes(r db.Recording) int64 {
 // Keep deletes what a keep choice no longer keeps: a series rule's own (its newest few, or its
 // days), and for every other recording the owner's default (the newest few of each show, or
 // so many days). Keep on a recording protects it; nothing is deleted to make room.
-// Deletions coalesce into a single library rescan at the end.
+// Deletions coalesce into a single library rescan at the end. One that cannot be deleted does
+// not hold up the others.
 func (s *Service) Keep(ctx context.Context) error {
-	deletedAny, err := s.keepDefault(ctx)
-	if err != nil {
-		return err
-	}
+	deletedAny, failed := s.keepDefault(ctx)
 	rules, err := s.db.Rules(ctx, 0)
 	if err != nil {
-		return err
+		return errors.Join(failed, err)
 	}
 	for _, rule := range rules {
 		if rule.KeepNewest == nil && rule.KeepDays == nil {
@@ -406,14 +458,15 @@ func (s *Service) Keep(ctx context.Context) error {
 		}
 		recorded, err := s.db.RuleRecordings(ctx, rule.ID)
 		if err != nil {
-			return err
+			return errors.Join(failed, err)
 		}
 		for n, r := range recorded {
 			old := rule.KeepNewest != nil && n >= *rule.KeepNewest ||
 				rule.KeepDays != nil && r.StartsAt.Before(s.now().AddDate(0, 0, -*rule.KeepDays))
 			if old {
 				if err := s.deleteRecord(ctx, r, false); err != nil {
-					return err
+					failed = errors.Join(failed, err)
+					continue
 				}
 				deletedAny = true
 			}
@@ -422,7 +475,7 @@ func (s *Service) Keep(ctx context.Context) error {
 	if deletedAny {
 		go s.Rescan(context.WithoutCancel(ctx))
 	}
-	return nil
+	return failed
 }
 
 func (s *Service) keepDefault(ctx context.Context) (bool, error) {
@@ -435,6 +488,7 @@ func (s *Service) keepDefault(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	deletedAny := false
+	var failed error
 	show, n := "", 0
 	for _, r := range recorded {
 		key := r.SeriesKey
@@ -448,10 +502,11 @@ func (s *Service) keepDefault(ctx context.Context) (bool, error) {
 		old := opts.KeepNewest > 0 && n > opts.KeepNewest || opts.KeepDays > 0 && r.StartsAt.Before(s.now().AddDate(0, 0, -opts.KeepDays))
 		if old {
 			if err := s.deleteRecord(ctx, r, false); err != nil {
-				return deletedAny, err
+				failed = errors.Join(failed, err)
+				continue
 			}
 			deletedAny = true
 		}
 	}
-	return deletedAny, nil
+	return deletedAny, failed
 }

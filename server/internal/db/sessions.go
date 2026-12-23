@@ -124,7 +124,11 @@ func (d *DB) writeSessionsStamped(ctx context.Context, fn func(tx *sql.Tx, c *ch
 		d.marks.mu.RLock()
 		watch := d.sessionWatch
 		d.marks.mu.RUnlock()
-		if watch != nil && len(c.revoked)+len(c.stale) > 0 {
+		if len(c.revoked)+len(c.stale) == 0 {
+			return
+		}
+		d.accountChanged.fire()
+		if watch != nil {
 			watch(c.revoked, c.stale)
 		}
 	})

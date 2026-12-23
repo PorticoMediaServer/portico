@@ -94,8 +94,8 @@ func TestHowLongASignInLasts(t *testing.T) {
 // a file in its data folder and tells the page nothing but the file's name; with the code
 // from the file the owner chooses a new password. The code works once, the file is removed,
 // the old password and the old devices stop, and nobody else's account is touched. Without
-// the file's contents nothing a request says changes the owner's password, and five wrong
-// codes cancel the code.
+// the file's contents nothing a request says changes the owner's password, and wrong
+// codes never cancel the right one.
 func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
@@ -144,24 +144,26 @@ func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 	if finish("AAAA-AAAA-AAAA-AAAA", fresh) == 200 || try("justin", fresh) == 200 || try("justin", testPassword) != 200 {
 		t.Fatal("a wrong code changed the owner's password")
 	}
-	// Five wrong codes cancel the code, the right one included.
-	for n := 0; n < 4; n++ {
+	// Wrong codes slow their network down; the code stays.
+	for n := 0; n < 20; n++ {
 		finish("AAAA-AAAA-AAAA-AAAA", fresh)
 	}
-	if finish(first, fresh) == 200 || try("justin", testPassword) != 200 {
-		t.Fatal("the code still worked after five wrong tries")
+	if again := ask("justin"); code() != first || again != answer {
+		t.Fatal("wrong tries replaced the code, or the answer changed")
 	}
 
-	// A cancelled code is not replaced at once, only after a minute.
-	if again := ask("justin"); code() != first || again != answer {
-		t.Fatal("a new code was written straight after the old one was cancelled, or the answer changed")
-	}
-	clock.Add(2 * time.Minute)
+	// A code which has run out is replaced.
+	clock.Add(11 * time.Minute)
 	ask("justin")
 	second := code()
 	if second == first {
-		t.Fatal("a minute after the old code was cancelled no new one was written")
+		t.Fatal("no new code was written after the old one ran out")
 	}
+	if got := finish(first, fresh); got != 401 {
+		t.Fatalf("a code which has run out answered %d", got)
+	}
+	// That was one more wrong try, so this network waits before the next.
+	clock.Add(time.Minute)
 	if got := finish(second, "short"); got != 400 {
 		t.Fatalf("a password too short to be chosen answered %d", got)
 	}

@@ -641,9 +641,6 @@ type PasswordReset struct {
 	Now            time.Time
 }
 
-// resetAttempts is how many wrong guesses a reset code survives.
-const resetAttempts = 5
-
 // IssuePasswordReset stores a reset code for an account the actor may manage, replacing any
 // earlier one. In the same commit the member is signed out everywhere and the old password
 // stops working: a code is made because the password is lost or has leaked, and waiting
@@ -686,7 +683,8 @@ type ResetRedemption struct {
 }
 
 // RedeemPasswordReset does the one thing a reset code allows: it sets the new password, if
-// the code is this account's and unused. Five wrong codes for an account cancel its code.
+// the code is this account's and unused. A wrong code leaves the right one standing: anyone
+// who knows a username could otherwise cancel each code the member is given.
 // Every refusal is ErrBadCredentials or a *LimitedError, whether or not the account exists.
 func (d *DB) RedeemPasswordReset(ctx context.Context, r ResetRedemption) error {
 	var refused error
@@ -702,24 +700,14 @@ func (d *DB) RedeemPasswordReset(ctx context.Context, r ResetRedemption) error {
 		// The account's pending code, whatever was typed.
 		var userID int64
 		var pending, payload string
-		var attempts int
-		err := tx.QueryRow(`SELECT u.id, c.code_hash, ifnull(c.payload, ''), c.attempts FROM users u JOIN auth_codes c ON c.user_id = u.id
+		err := tx.QueryRow(`SELECT u.id, c.code_hash, ifnull(c.payload, '') FROM users u JOIN auth_codes c ON c.user_id = u.id
 			WHERE u.username = ? AND u.disabled_at IS NULL AND c.kind = 'reset' AND c.used_at IS NULL AND c.expires_at > ?`,
-			r.Username, at).Scan(&userID, &pending, &payload, &attempts)
+			r.Username, at).Scan(&userID, &pending, &payload)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if err != nil || pending != r.CodeHash {
 			refused = ErrBadCredentials
-			if err == nil {
-				query := `UPDATE auth_codes SET attempts = attempts + 1 WHERE code_hash = ?`
-				if attempts+1 >= resetAttempts {
-					query = `DELETE FROM auth_codes WHERE code_hash = ?`
-				}
-				if _, err := tx.Exec(query, pending); err != nil {
-					return err
-				}
-			}
 			return limitFail(tx, r.Now, r.Limits)
 		}
 		if _, err := redeemCode(tx, "reset", r.CodeHash, r.Now); err != nil {

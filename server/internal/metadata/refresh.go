@@ -50,13 +50,11 @@ func (s *Service) refreshJob(ctx context.Context, p Provider, locale Locale, ite
 	stored := details(record, db.MatchNone)
 	stored.JobID = jobID
 	stored.Continuing = &record.Continuing
+	stored.Basis, stored.Unfinished = basisOf(p, item.ID, item.Match, item.ExternalIDs), true
 	if err := s.DB.ApplyDetails(ctx, priority, item.ID, stored); err != nil {
 		return err
 	}
-	if err := s.storeTitlePictures(ctx, item.ID, record); err != nil {
-		return err
-	}
-	return s.children(ctx, p, locale, item.ID, ref)
+	return s.completeTitle(ctx, p, locale, stored.Basis, record, ref, priority)
 }
 
 // Refresh reads one title's metadata again because a person chose Refresh metadata.
@@ -78,7 +76,11 @@ func (s *Service) Refresh(ctx context.Context, itemID string) (bool, error) {
 	if p == nil || ownID(p, item.ExternalIDs) == "" || providerKinds[item.Kind] == "" {
 		return s.Rematch(ctx, itemID)
 	}
-	return true, s.refresh(ctx, p, Locale{Language: src.Language, Region: src.Region}, item, db.User)
+	err = s.refresh(ctx, p, Locale{Language: src.Language, Region: src.Region}, item, db.User)
+	if errors.Is(err, db.ErrMatchChanged) {
+		err = nil // the match chosen meanwhile brings its own details
+	}
+	return true, err
 }
 
 // RefreshLibrary refreshes the library's matched titles that are due at now: each is due a

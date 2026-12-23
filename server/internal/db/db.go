@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,11 +40,11 @@ type DB struct {
 	sessionWatch func(ended, changed []int64)
 	// changed is signalled after every commit, to wake the search indexer. See search_index.go.
 	changed chan struct{}
-	// commitMu guards commitCh, which is closed and replaced after every successful commit
-	// so any number of listeners (such as /v1/events streams) wake up without polling SQLite.
-	commitMu sync.Mutex
-	commitCh chan struct{}
-	search   *searchIndex
+	// What a commit tells those waiting for it: see notices_commit.go. writeKind is what the
+	// transaction on the write connection holds so far.
+	committed, changeAdded, accountChanged signal
+	writeKind                              *commitKind
+	search                                 *searchIndex
 
 	// See checkpoint.go.
 	path       string
@@ -86,14 +85,20 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		return nil, err
 	}
 	profile := currentMemoryProfile()
-	write, err := openWithLimit(path, "rwc", 1, profile.writeCacheKiB, profile.keptStatements)
+	connector, err := sqlite.NewConnector(dataSource(path, "rwc", profile.writeCacheKiB))
+	if err != nil {
+		return nil, err
+	}
+	kind := new(commitKind)
+	write := sql.OpenDB(noticing{Connector: connector, kind: kind})
+	write.SetMaxOpenConns(1)
 	if err != nil {
 		return nil, err
 	}
 	d := &DB{
 		writeConn: write, closed: make(chan struct{}), path: path,
 		helperDone: make(chan struct{}), drainWake: make(chan struct{}, 1),
-		changed: make(chan struct{}, 1), commitCh: make(chan struct{}), profile: profile,
+		changed: make(chan struct{}, 1), writeKind: kind, profile: profile,
 	}
 	d.upgradesDone = make(chan struct{})
 	d.queues[User], d.queues[Background] = make(chan writeRequest), make(chan writeRequest)
@@ -185,7 +190,8 @@ func open(path, mode string, conns, cacheKiB int) (*sql.DB, error) {
 	return openWithLimit(path, mode, conns, cacheKiB, keptStatements)
 }
 
-func openWithLimit(path, mode string, conns, cacheKiB, stmtLimit int) (*sql.DB, error) {
+// dataSource names a database file to the driver, with the settings every connection has.
+func dataSource(path, mode string, cacheKiB int) string {
 	q := url.Values{}
 	q.Set("mode", mode)
 	q.Set("_txlock", "immediate")
@@ -196,7 +202,11 @@ func openWithLimit(path, mode string, conns, cacheKiB, stmtLimit int) (*sql.DB, 
 	if cacheKiB > 0 {
 		q.Add("_pragma", fmt.Sprintf("cache_size(-%d)", cacheKiB))
 	}
-	dsn := "file:" + url.PathEscape(path) + "?" + q.Encode()
+	return "file:" + url.PathEscape(path) + "?" + q.Encode()
+}
+
+func openWithLimit(path, mode string, conns, cacheKiB, stmtLimit int) (*sql.DB, error) {
+	dsn := dataSource(path, mode, cacheKiB)
 	if mode == "ro" {
 		// Read connections keep their statements prepared: see read_statements.go.
 		connector, err := sqlite.NewConnector(dsn)

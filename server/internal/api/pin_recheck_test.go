@@ -72,6 +72,13 @@ func TestARememberedPINAndSensitiveSettings(t *testing.T) {
 		"changing the PIN":      {"PUT", "/v1/profiles/" + main + "/pin", ProfilePIN{PIN: "9999"}},
 		"the sign-in settings":  {"PUT", "/v1/admin/settings/sign-in", map[string]any{"staySignedInDays": 7}},
 		"making a key":          {"POST", "/v1/admin/api-keys", KeyCreate{Name: "Tool", Scopes: []string{"read"}}},
+		"a backup's passphrase": {"PUT", "/v1/admin/backups/passphrase", map[string]any{}},
+		"emptying what is gone": {"DELETE", "/v1/admin/libraries/lib_1/missing?confirm=true", nil},
+		"a remote source":       {"DELETE", "/v1/admin/remote-sources/src_1", nil},
+		"linking the server":    {"POST", "/v1/admin/portico/link", map[string]any{}},
+		"an integration's key":  {"PUT", "/v1/admin/settings/integrations", map[string]any{}},
+		"restarting the server": {"POST", "/v1/admin/restart", nil},
+		"removing a TV source":  {"DELETE", "/v1/admin/live/sources/src_1", nil},
 		"turning the check off": {"PATCH", "/v1/preferences", PreferencesEdit{Scope: "profile-server", DeviceClass: "web", Values: map[string]any{pinRecheckSetting: false}}},
 	} {
 		if got := status(t, s, c.method, c.path, kept.AccessToken, c.body); got != 403 {

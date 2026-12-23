@@ -317,13 +317,14 @@ func (v *Viewings) ApplyFallback(id string, userID int64, expectedGen int, exclu
 }
 
 // Count is how many live viewings an account has on other sign-ins, and the server
-// altogether, for stream limits: the asking device's own is about to be replaced.
+// altogether, for stream limits: the asking device's own is about to be replaced. A key
+// (sign-in 0) replaces nothing, so each of its viewings counts.
 func (v *Viewings) Count(userID, signInID int64) (account, total int) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for _, w := range v.byID {
 		total++
-		if w.UserID == userID && w.SignInID != signInID {
+		if w.UserID == userID && (signInID == 0 || w.SignInID != signInID) {
 			account++
 		}
 	}

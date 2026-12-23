@@ -81,6 +81,7 @@ var (
 	ErrKeyReused   = errors.New("idempotency key reused with a different request")
 	ErrEnded       = errors.New("the group has ended")
 	ErrQueueTooBig = errors.New("the queue holds at most 256 titles")
+	ErrQueueStale  = errors.New("the queue was changed by someone else")
 )
 
 // Member is one profile in a group, on one device.
@@ -147,12 +148,14 @@ type Group struct {
 	Members       []Member
 	// MemberGen increments whenever a member joins or leaves, allowing visibility checks
 	// (SetCantSeeFor) to discard stale snapshots.
-	MemberGen   uint64
-	Queue       []Entry
-	Clock       Clock
-	Code        string
-	CodeExpires time.Time
-	JoinsLeft   int
+	MemberGen uint64
+	Queue     []Entry
+	// QueueRevision counts the changes to the queue, from 1.
+	QueueRevision int64
+	Clock         Clock
+	Code          string
+	CodeExpires   time.Time
+	JoinsLeft     int
 	// CantSee are the members' profiles that may not see the current entry. They are not
 	// waited for once whoever controls says go ahead; until then the title does not start.
 	CantSee []int64
@@ -252,12 +255,11 @@ func New(live *livefeed.Publisher, now func() time.Time) *Service {
 
 // tellLocked asks every member to read the group again, and anyone else named.
 func (s *Service) tellLocked(g *Group, also ...int64) {
+	told := make([]int64, 0, len(g.Members)+len(also))
 	for _, m := range g.Members {
-		s.live.ToProfile(m.ProfileID, livefeed.TopicGroup, livefeed.OpUpdated, g.ID)
+		told = append(told, m.ProfileID)
 	}
-	for _, profileID := range also {
-		s.live.ToProfile(profileID, livefeed.TopicGroup, livefeed.OpUpdated, g.ID)
-	}
+	s.live.ToProfiles(append(told, also...), livefeed.TopicGroup, livefeed.OpUpdated, g.ID)
 }
 
 func copyGroup(g *Group) Group {
@@ -304,13 +306,13 @@ func (s *Service) inGroupsLocked(profileID int64) int {
 }
 
 // Create starts a group with its maker as host and gives it an invitation code. The same key
-// and body sent again return the same group.
+// and body sent again return the same group, unless its maker has left it: then they start another.
 func (s *Service) Create(m Member, name, control, key, hash string) (Group, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if key != "" {
 		for _, g := range s.groups {
-			if g.createdBy == m.ProfileID && g.createKey == key {
+			if g.createdBy == m.ProfileID && g.createKey == key && g.Member(m.ProfileID) != nil {
 				if g.createHash != hash {
 					return Group{}, false, ErrKeyReused
 				}
@@ -333,7 +335,7 @@ func (s *Service) Create(m Member, name, control, key, hash string) (Group, bool
 		return Group{}, false, ErrTooSoon
 	}
 	m.ID, m.SeenAt, m.joinedGen = db.NewID("gm"), s.now(), 1
-	g := &Group{ID: db.NewID("grp"), Name: name, Control: control, Host: m.ProfileID, Members: []Member{m}, MemberGen: 1,
+	g := &Group{ID: db.NewID("grp"), Name: name, Control: control, Host: m.ProfileID, Members: []Member{m}, MemberGen: 1, QueueRevision: 1,
 		createdBy: m.ProfileID, createKey: key, createHash: hash}
 	s.groups[g.ID] = g
 	s.newCodeLocked(g, DefaultJoins)
@@ -735,7 +737,9 @@ func (s *Service) SetCantSee(id, entryID string, profiles []int64) {
 
 // SetQueue replaces the queue with what whoever controls sent: entries with an id it has keep
 // their place in the new order, new ones are added. Removing the current entry stops the clock.
-func (s *Service) SetQueue(id string, profileID int64, entries []Entry) (Group, error) {
+// revision, when not 0, is that of the queue the change was made on: if the queue has changed
+// since, it stays and is returned with ErrQueueStale.
+func (s *Service) SetQueue(id string, profileID, revision int64, entries []Entry) (Group, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, _, err := s.running(id, profileID)
@@ -744,6 +748,8 @@ func (s *Service) SetQueue(id string, profileID int64, entries []Entry) (Group, 
 		return Group{}, err
 	case !g.MayControl(profileID):
 		return Group{}, ErrNotAllowed
+	case revision != 0 && revision != g.QueueRevision:
+		return copyGroup(g), ErrQueueStale
 	case len(entries) > MaxQueue:
 		return Group{}, ErrQueueTooBig
 	}
@@ -764,6 +770,9 @@ func (s *Service) SetQueue(id string, profileID int64, entries []Entry) (Group, 
 		}
 		e.ID = db.NewID("ge")
 		queue = append(queue, e)
+	}
+	if !slices.Equal(g.Queue, queue) {
+		g.QueueRevision++
 	}
 	g.Queue = queue
 	if !slices.ContainsFunc(queue, func(e Entry) bool { return e.ID == g.Clock.EntryID }) {

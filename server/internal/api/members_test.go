@@ -285,7 +285,7 @@ func TestAcceptingAnInvitationAgain(t *testing.T) {
 
 // Making a reset code signs the member out everywhere and stops the old password at once.
 // The code lets them choose a new password, once. A wrong code and an unknown username are
-// answered the same, and five wrong codes cancel the code.
+// answered the same, and wrong codes never cancel the right one.
 func TestPasswordResetByCode(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)
@@ -329,13 +329,13 @@ func TestPasswordResetByCode(t *testing.T) {
 	}
 	signInAs(t, s, "max", "a brand new one", 2)
 
-	// Five wrong guesses and the code is cancelled, for the right code too.
+	// Wrong guesses leave the right code standing.
 	call(t, s, "POST", "/v1/admin/members/"+max.ID+"/password-reset", owner.AccessToken, PasswordResetCreate{}, &reset)
-	for range 5 {
+	for range 10 {
 		redeem("max", "AAAA-AAAA-AAAA")
 	}
-	if code, _ := redeem("max", reset.Code); code != 401 {
-		t.Errorf("a reset code answered %d after five wrong guesses, want 401", code)
+	if code, _ := redeem("max", reset.Code); code != 204 {
+		t.Errorf("the right code answered %d after ten wrong guesses, want 204", code)
 	}
 }
 
@@ -458,23 +458,15 @@ func TestPasswordResetInvalidCodeSkipsBcrypt(t *testing.T) {
 		}
 	}
 
-	// Five wrong codes against an active reset skip bcrypt AND still cancel the reset code.
+	// Wrong codes skip bcrypt while a code is live too.
 	for range 5 {
 		req := PasswordResetRequest{Username: "max", Code: "ZZZZ-ZZZZ-ZZZZ", NewPassword: "a valid new password"}
 		if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", req); code != 401 {
 			t.Fatalf("wrong reset code answered %d, want 401", code)
 		}
 	}
-	// The real code was cancelled by the 5 wrong attempts, so even it now skips bcrypt and returns 401.
-	if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", PasswordResetRequest{Username: "max", Code: reset.Code, NewPassword: "a valid new password"}); code != 401 {
-		t.Fatalf("cancelled reset code answered %d, want 401", code)
-	}
-
-	// Restore hasher and confirm a fresh valid code still works.
+	// With the hasher back, the right code works.
 	s.passwords = orig
-	if w := call(t, s, "POST", "/v1/admin/members/"+max.ID+"/password-reset", owner.AccessToken, PasswordResetCreate{}, &reset); w.Code != 200 {
-		t.Fatalf("issuing fresh reset code answered %d: %s", w.Code, w.Body)
-	}
 	if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", PasswordResetRequest{Username: "max", Code: reset.Code, NewPassword: "a brand new password"}); code != 204 {
 		t.Fatalf("valid reset code answered %d, want 204", code)
 	}

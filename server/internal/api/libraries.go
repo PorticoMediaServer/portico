@@ -170,7 +170,7 @@ type ScanCounts struct {
 }
 
 // SkippedFile is a file the last scan could not use. Reason is damaged, not_supported,
-// not_media, unreadable_name, encrypted_disc or no_disc_reader; Message says it in a sentence.
+// not_media, unreadable_name, unreadable, encrypted_disc or no_disc_reader; Message says it in a sentence.
 type SkippedFile struct {
 	Path    string `json:"path"`
 	Reason  string `json:"reason"`
@@ -252,6 +252,7 @@ var skippedMessages = map[db.FileProblem]string{
 	db.ProblemSTRMPointer:     "This .strm file must contain one HTTP or HTTPS URL of at most 8 KiB.",
 	db.ProblemNoDiscReader:    "This server's media tools can't read discs.",
 	db.ProblemNotMedia:        "This is not a media file.",
+	db.ProblemUnreadable:      "Portico couldn't read this file. It tries again at the next scan.",
 	db.ProblemUnreadableName:  "Portico can't read this file's name. Rename it, then scan again.",
 }
 

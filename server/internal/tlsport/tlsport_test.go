@@ -9,13 +9,18 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -209,11 +214,11 @@ func TestSniffBoundsConcurrentSlowConnections(t *testing.T) {
 
 	// Wait until both sniff slots are occupied.
 	deadline := time.Now().Add(time.Second)
-	for len(wrapped.sem) < maxInFlightSniffs && time.Now().Before(deadline) {
+	for wrapped.slots.inUse() < maxInFlightSniffs && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if len(wrapped.sem) != maxInFlightSniffs {
-		t.Fatalf("expected %d in-flight sniffers, got %d", maxInFlightSniffs, len(wrapped.sem))
+	if wrapped.slots.inUse() != maxInFlightSniffs {
+		t.Fatalf("expected %d in-flight sniffers, got %d", maxInFlightSniffs, wrapped.slots.inUse())
 	}
 
 	// An excess connection while all sniff slots are full is closed immediately rather than
@@ -339,5 +344,90 @@ func TestListenMultiPreservesRelayContext(t *testing.T) {
 	resp.Body.Close()
 	if string(b) != "relayed" {
 		t.Fatalf("aux body = %q, want relayed", string(b))
+	}
+}
+
+func (s *sniffSlots) inUse() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.taken
+}
+
+// failingListener fails its first accepts as a process out of file descriptors does.
+type failingListener struct {
+	net.Listener
+	left atomic.Int32
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	if l.left.Add(-1) >= 0 {
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: syscall.EMFILE}
+	}
+	return l.Listener.Accept()
+}
+
+func TestAFailedAcceptDoesNotCloseThePort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingListener{Listener: ln}
+	failing.left.Store(3)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok") })}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(Listen(failing, &tls.Config{MinVersion: tls.VersionTLS12})) }()
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + ln.Addr().String() + "/")
+	if err != nil {
+		t.Fatalf("the port stopped answering: %v", err)
+	}
+	resp.Body.Close()
+	if left := failing.left.Load(); left >= 0 {
+		t.Fatalf("%d accepts did not fail", left)
+	}
+	// A listener closed under the server does end it.
+	ln.Close()
+	select {
+	case err := <-served:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("Serve ended with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve goes on with a closed listener")
+	}
+}
+
+func TestSilentConnectionsKeepOutOnlyWhoeverOpensThem(t *testing.T) {
+	at := func(text string) source { return sourceOf(net.TCPAddrFromAddrPort(netip.MustParseAddrPort(text))) }
+	s := sniffSlots{most: 64, bySource: map[string]int{}}
+	fill := func(from source) (n int) {
+		for s.take(from) {
+			n++
+		}
+		return n
+	}
+	if n := fill(at("203.0.113.9:1000")); n != 8 {
+		t.Errorf("one outside address holds %d of 64 places", n)
+	}
+	if n := fill(at("203.0.113.9:2000")); n != 0 {
+		t.Errorf("the same address from another port has %d more", n)
+	}
+	if n := fill(at("[2001:db8:1:2::1]:1000")) + fill(at("[2001:db8:1:2::2]:1000")); n != 8 {
+		t.Errorf("one IPv6 network holds %d places", n)
+	}
+	if !s.take(at("198.51.100.7:1000")) {
+		t.Error("another outside address is kept out")
+	}
+	for n := range 32 {
+		fill(at(fmt.Sprintf("198.51.100.%d:1000", 100+n)))
+	}
+	if s.away != 48 {
+		t.Errorf("connections from outside hold %d of 64 places", s.away)
+	}
+	if n := fill(at("192.168.1.20:1000")); n != 16 {
+		t.Errorf("the home network has %d places left", n)
+	}
+	s.give(at("203.0.113.9:1000"))
+	if s.away != 47 || s.taken != 63 || !s.take(at("127.0.0.1:1000")) {
+		t.Errorf("a place given back is not there: %d, %d", s.away, s.taken)
 	}
 }

@@ -25,9 +25,9 @@ func TestAFolderIsFollowedUntilItSettles(t *testing.T) {
 	look := func() int {
 		now = now.Add(settleEvery)
 		before := reports
-		s.poll(now, func(library string) {
-			if library != "lib_a" {
-				t.Fatalf("reported %q", library)
+		s.poll(now, func(f watchedFolder) {
+			if f != (watchedFolder{"lib_a", folder}) {
+				t.Fatalf("reported %q", f)
 			}
 			reports++
 		})
@@ -49,7 +49,7 @@ func TestAFolderIsFollowedUntilItSettles(t *testing.T) {
 	// Before its time has come a folder is not looked at.
 	s.touch(folder, "lib_a", now)
 	write(40)
-	if s.poll(now.Add(settleEvery/2), func(string) { reports++ }); reports != 2 {
+	if s.poll(now.Add(settleEvery/2), func(watchedFolder) { reports++ }); reports != 2 {
 		t.Fatal("a folder was looked at before its time")
 	}
 }

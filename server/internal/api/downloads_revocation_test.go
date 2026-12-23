@@ -21,10 +21,6 @@ func (w *hookResponseWriter) Write(p []byte) (int, error) {
 }
 
 func TestInFlightDownloadStopsOnSessionRevocationAndMemberDisable(t *testing.T) {
-	origBytes := downloadRevocationCheckBytes
-	downloadRevocationCheckBytes = 4096
-	t.Cleanup(func() { downloadRevocationCheckBytes = origBytes })
-
 	rig := newDownloadRig(t)
 	if len(rig.clip) < 16384 {
 		t.Fatalf("expected clip >= 16 KiB, got %d", len(rig.clip))

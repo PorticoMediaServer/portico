@@ -504,6 +504,7 @@ type RefreshItem struct {
 	Continuing  bool         // a show that has not ended
 	Due         int64        // when it is due a refresh: DueForRefresh's order
 	ExternalIDs []ExternalID // filled by RefreshTarget; ToRefresh leaves it for ExternalIDs to answer
+	Match       MatchState   // whether the server or a person chose its match
 	Language    string       // the title's own metadata language; "" for its library's
 }
 
@@ -521,10 +522,11 @@ func (d *DB) ToRefresh(ctx context.Context, libraryID, before int64, after *Refr
 		where += ` AND (refreshed_at, id) > (?, ?)`
 		args = append(args, after.RefreshedAt, after.ID)
 	}
-	items, err := queryAll(ctx, tx, `SELECT id, kind, refreshed_at, added_at, ifnull(extra ->> '$.continuing', 0), ifnull(extra ->> '$.language', '') FROM items WHERE `+where+`
+	items, err := queryAll(ctx, tx, `SELECT id, kind, refreshed_at, added_at, ifnull(extra ->> '$.continuing', 0), match_state,
+		ifnull(extra ->> '$.language', '') FROM items WHERE `+where+`
 		ORDER BY refreshed_at, id LIMIT ?`, append(args, limit),
 		func(r *RefreshItem) []any {
-			return []any{&r.ID, &r.Kind, &r.RefreshedAt, &r.AddedAt, &r.Continuing, &r.Language}
+			return []any{&r.ID, &r.Kind, &r.RefreshedAt, &r.AddedAt, &r.Continuing, &r.Match, &r.Language}
 		})
 	if err != nil {
 		return nil, err
@@ -541,8 +543,8 @@ func (d *DB) RefreshTarget(ctx context.Context, publicID string) (RefreshItem, i
 	defer tx.Rollback()
 	var r RefreshItem
 	var library int64
-	err = tx.QueryRowContext(ctx, `SELECT id, kind, ifnull(refreshed_at, 0), added_at, library_id, ifnull(extra ->> '$.language', '') FROM items
-		WHERE public_id = ?`, publicID).Scan(&r.ID, &r.Kind, &r.RefreshedAt, &r.AddedAt, &library, &r.Language)
+	err = tx.QueryRowContext(ctx, `SELECT id, kind, ifnull(refreshed_at, 0), added_at, library_id, match_state, ifnull(extra ->> '$.language', '') FROM items
+		WHERE public_id = ?`, publicID).Scan(&r.ID, &r.Kind, &r.RefreshedAt, &r.AddedAt, &library, &r.Match, &r.Language)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, 0, ErrNotFound
 	}

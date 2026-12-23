@@ -270,14 +270,23 @@ func (s *Server) remoteHost(r *http.Request) string {
 	return addr.String()
 }
 
+// unnamedBucket counts what connections without an address get wrong.
+const unnamedBucket = "source_unnamed"
+
 // sourceLimit counts everything one network away from home gets wrong: passwords, PINs and
 // codes of every kind. At 30 the network is blocked for 15 minutes, then for twice as long
 // each time it happens again, up to a day. Every proof takes it, so a block refuses them
 // all. The home network is never blocked.
+//
+// A connection which says no address (one through a relay) shares its count with every other
+// such, so it is slowed but never blocked for long: one visitor must not keep out the rest.
 func (s *Server) sourceLimit(r *http.Request) []db.Limit {
 	networks := s.networks()
 	addr, ok := networks.Client(r)
-	if !ok || s.fromHome(r) {
+	if !ok {
+		return []db.Limit{{Bucket: unnamedBucket, Delay: auth.UnnamedDelay}}
+	}
+	if s.fromHome(r) {
 		return nil
 	}
 	return []db.Limit{{Bucket: db.SourceBucket, Key: auth.SourceKey(addr), Delay: auth.SourceDelay, Doubling: true, Shown: true}}
@@ -289,7 +298,7 @@ func (s *Server) sourceLimit(r *http.Request) []db.Limit {
 // against the account, and each new network that guesses wrong starts from that count; a
 // right password from a new network still works at once.
 func (s *Server) passwordLimits(r *http.Request, account string) []db.Limit {
-	source := ""
+	source := "unnamed|" + account // without an address, only guesses at the same account wait
 	if addr, ok := s.networks().Client(r); ok {
 		source = auth.SourceKey(addr)
 	}

@@ -60,6 +60,15 @@ func (l PINLimit) Delay(failures int) time.Duration {
 	return wait
 }
 
+// UnnamedDelay slows everyone whose address is not known, together: a minute between wrong
+// guesses once there have been many.
+func UnnamedDelay(failures int) time.Duration {
+	if failures < SourceFailures {
+		return 0
+	}
+	return time.Minute
+}
+
 // SourceDelay blocks a network that keeps failing at anything.
 func SourceDelay(failures int) time.Duration {
 	if failures < SourceFailures {

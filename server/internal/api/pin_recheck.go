@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server/internal/auth"
@@ -41,9 +42,10 @@ func errPINAgain() *Error {
 
 // sensitiveRoutes are the routes that change something a person would not want changed from
 // a device left on their profile: a profile's PIN and limits, people, a change of owner, the sign-in,
-// network and remote access settings, keys, tokens and webhooks, restoring or deleting a backup, and
-// deleting files (a title, a version, a selection of titles or a whole library). A function narrows a
-// route to some of its requests. Changing the password or two-step sign-in is not here: both already
+// network and remote access settings, linking the server to Portico Services, keys, tokens, webhooks and
+// integrations, a backup's passphrase and restoring or deleting one, where media comes from, restarting the
+// server, and deleting files or what is remembered of them (a title, a version, a selection of titles, a
+// library or its missing titles). A function narrows a route to some of its requests. Changing the password or two-step sign-in is not here: both already
 // ask for the account's password.
 var sensitiveRoutes = map[string]func(*http.Request) bool{
 	"POST /v1/admin/sign-in/preview":                   nil,
@@ -76,6 +78,16 @@ var sensitiveRoutes = map[string]func(*http.Request) bool{
 	"POST /v1/admin/webhooks/{id}/secret":              nil,
 	"POST /v1/admin/backups/restore":                   nil,
 	"DELETE /v1/admin/backups/{id}":                    nil,
+	"PUT /v1/admin/backups/passphrase":                 nil,
+	"DELETE /v1/admin/libraries/{id}/missing":          nil,
+	"POST /v1/admin/remote-sources":                    nil,
+	"PATCH /v1/admin/remote-sources/{id}":              nil,
+	"DELETE /v1/admin/remote-sources/{id}":             nil,
+	"DELETE /v1/admin/live/sources/{id}":               nil,
+	"PUT /v1/admin/settings/integrations":              nil,
+	"POST /v1/admin/portico/link":                      nil,
+	"POST /v1/admin/portico/link/finish":               nil,
+	"POST /v1/admin/restart":                           nil,
 	"DELETE /v1/admin/libraries/{id}":                  nil,
 	"DELETE /v1/admin/items/{id}":                      nil,
 	"DELETE /v1/admin/versions/{id}":                   nil,
@@ -89,11 +101,26 @@ func (s *Server) pinRecheck(r *http.Request, route *Route, c Caller) error {
 	if !c.PINStale {
 		return nil
 	}
-	narrow, listed := sensitiveRoutes[route.Pattern]
-	if !listed || narrow != nil && !narrow(r) {
+	if !asksForPIN(route, r) {
 		return nil
 	}
 	return s.pinStale(r, c)
+}
+
+// asksForPIN says whether this request changes something sensitive. An owner's or
+// administrator's route that changes something and is in neither list asks: a route nobody
+// has decided about is refused to an unattended device, never left open to it.
+func asksForPIN(route *Route, r *http.Request) bool {
+	if narrow, listed := sensitiveRoutes[route.Pattern]; listed {
+		return narrow == nil || narrow(r)
+	}
+	return mustDeclare(route) && !everydayRoutes[route.Pattern]
+}
+
+// mustDeclare says whether a route has to be in sensitiveRoutes or everydayRoutes: every
+// route of the owner's or administrators' that is not a read.
+func mustDeclare(route *Route) bool {
+	return (route.Access == Admin || route.Access == Owner) && !strings.HasPrefix(route.Pattern, "GET ")
 }
 
 // pinStale is the check itself: errPINAgain for a caller whose PIN is stale, unless that

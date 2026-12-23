@@ -269,11 +269,6 @@ func (s *Service) comic(v db.BookVersion, a *archive) (*comic, error) {
 // withArchive opens a version's file through libraryfile and reads its list of entries. The
 // file must still be the one the scanner recorded.
 func (s *Service) withArchive(ctx context.Context, v db.BookVersion, fn func(*archive) error) error {
-	if format := VersionFormat(v); format == FormatCBR || format == FormatCB7 {
-		bounded, cancel := context.WithTimeout(ctx, 90*time.Second)
-		defer cancel()
-		ctx = bounded
-	}
 	f, place, err := s.openFile(ctx, v.FileID)
 	if err != nil {
 		return err
@@ -302,7 +297,14 @@ func (s *Service) bookArchive(ctx context.Context, v db.BookVersion, f *bookFile
 		}
 		cache := s.classics
 		s.mu.Unlock()
-		return cache.open(ctx, s.Copies, key, f, format)
+		return cache.open(ctx, s.Copies, key, func(ctx context.Context) (*bookFile, error) {
+			own, place, err := s.openFile(ctx, v.FileID)
+			if err == nil && (place.Size != v.Size || place.ModifiedNS != v.ModifiedNS) {
+				own.close()
+				return nil, ErrChanged
+			}
+			return own, err
+		}, format)
 	}
 	if fb2Format(format) {
 		key := fmt.Sprint(v.FileID, ":", Fingerprint(v.Size, v.ModifiedNS))

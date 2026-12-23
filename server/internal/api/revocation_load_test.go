@@ -294,10 +294,6 @@ func TestLiveAndSSEImmediateRevocationUnderConcurrentLoad(t *testing.T) {
 // (on session sign-out, homeOnly, and SignInFromOutside="owner") and confirms opening books
 // never creates a stray booktext.db.
 func TestDownloadAndBookSourceMidStreamRevocationUnderLoad(t *testing.T) {
-	origBytes := downloadRevocationCheckBytes
-	downloadRevocationCheckBytes = 4 << 10
-	t.Cleanup(func() { downloadRevocationCheckBytes = origBytes })
-
 	ctx := context.Background()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken

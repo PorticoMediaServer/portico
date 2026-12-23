@@ -17,8 +17,13 @@ contributor would recognise on first read. If in doubt, leave it out.
 2. **One writer.** All writes go through one connection, with people's actions ahead of
    background work. Background work commits in small batches and always keeps a minimum share.
    Reads use a pool and never wait for the writer.
-3. **One request is one transaction.** If it committed, it happened. Every commit to the main
-   database is synced to disk before the reply is sent.
+3. **One request is one transaction.** If it committed, it happened: a crash of the server
+   loses nothing that was answered. Commits go to the write-ahead log with
+   `synchronous(NORMAL)`, which does not sync each one. A checkpoint copies them into the
+   database and syncs both files, normally within about half a second. So a power cut or a
+   crash of the whole machine can lose the last moments of answered changes, never corrupts
+   the database, and never leaves half a transaction. Syncing every commit would cost a disk
+   flush for each, which on a hard drive or an SD card is what a person waits for.
 4. **Writes are safe to repeat.** `PUT`, `PATCH` and `DELETE` set a state, so sending one twice
    changes nothing. A `POST` that creates something takes an `Idempotency-Key`.
 5. **Running state lives in memory**: playback sessions, streams, transcodes, watch-together

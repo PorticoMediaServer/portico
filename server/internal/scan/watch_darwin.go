@@ -12,7 +12,7 @@ import (
 )
 
 // watcher hears of changes in folders through the kernel (kqueue), one open folder for each
-// folder watched. It says which library changed, not what: the scan finds that out. The
+// folder watched. It says which folder changed, not what: the scan finds that out. The
 // kernel tells of a folder's entries changing, not of a file being written, so a folder that
 // changed is followed until it settles (see settling).
 type watcher struct {
@@ -25,8 +25,6 @@ type watcher struct {
 	open    map[string]int        // the descriptor of each folder watched
 	settle  settling
 }
-
-type watchedFolder struct{ library, path string }
 
 // newWatcher returns nil where folders cannot be watched. Each watched folder costs an open
 // file, so the process's limit is raised as far as it may be and most of it is used.
@@ -111,8 +109,8 @@ func (w *watcher) add(library, folder string) (ok, fresh bool) {
 	return true, true
 }
 
-// run calls changed with the library of every change until ctx ends.
-func (w *watcher) run(ctx context.Context, changed func(library string)) {
+// run calls changed with the folder of every change until ctx ends.
+func (w *watcher) run(ctx context.Context, changed func(watchedFolder)) {
 	events := make([]unix.Kevent_t, 64)
 	wait := unix.NsecToTimespec(int64(500 * time.Millisecond))
 	for ctx.Err() == nil {
@@ -121,7 +119,7 @@ func (w *watcher) run(ctx context.Context, changed func(library string)) {
 			return
 		}
 		now := time.Now()
-		told := map[string]bool{}
+		told := map[watchedFolder]bool{}
 		w.mu.Lock()
 		for _, event := range events[:max(n, 0)] {
 			fd := int(event.Ident)
@@ -129,7 +127,7 @@ func (w *watcher) run(ctx context.Context, changed func(library string)) {
 			if !known {
 				continue
 			}
-			told[folder.library] = true
+			told[folder] = true
 			if event.Fflags&(unix.NOTE_DELETE|unix.NOTE_RENAME|unix.NOTE_REVOKE) != 0 {
 				// The folder is gone or moved: its watch goes, and the scan this starts
 				// watches whatever is there now.
@@ -140,10 +138,10 @@ func (w *watcher) run(ctx context.Context, changed func(library string)) {
 			}
 			w.settle.touch(folder.path, folder.library, now)
 		}
-		w.settle.poll(now, func(library string) { told[library] = true })
+		w.settle.poll(now, func(folder watchedFolder) { told[folder] = true })
 		w.mu.Unlock()
-		for library := range told {
-			changed(library)
+		for folder := range told {
+			changed(folder)
 		}
 	}
 }

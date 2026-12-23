@@ -80,7 +80,7 @@ func (r *run) picture(file *found, role db.ImageRole) (db.ImportImage, bool) {
 	if r.s.Pictures == nil || r.lib.Options.Depth == db.DepthFiles {
 		return db.ImportImage{}, false
 	}
-	raw, err := readSmall(r.ctx, r.src, file.rel, maxPicture)
+	raw, err := r.small(file.rel, maxPicture)
 	if err != nil || len(raw) == 0 {
 		return db.ImportImage{}, false
 	}

@@ -24,6 +24,7 @@ type Manager struct {
 	watched    map[string]bool              // the libraries whose every folder is watched
 	watchRoots map[string]map[string]string // library -> root path -> folderID (dev:ino) at watch time
 	running    bool                         // Run is going: what is watched is known
+	heard      map[string]map[string]bool   // library -> folders a change was heard in that no scan has listed since
 	pending    map[string]bool              // library scans not covered by the active job; true follows schedules
 
 	// AfterScan, when set, is called with a library's public id after a scan of it ends
@@ -170,6 +171,40 @@ func (m *Manager) library(ctx context.Context, publicID string) (db.Library, err
 	return db.Library{}, db.ErrNotFound
 }
 
+// maxHeard is the most changed folders of one library remembered one by one. Past it every
+// folder is listed.
+const maxHeard = 10_000
+
+// hear remembers the folder a change was heard in until a scan has listed it.
+func (m *Manager) hear(f watchedFolder) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	folders := m.heard[f.library]
+	if folders == nil || len(folders) >= maxHeard {
+		if m.heard == nil {
+			m.heard = map[string]map[string]bool{}
+		}
+		if len(folders) >= maxHeard {
+			f.path = ""
+		}
+		folders = map[string]bool{}
+		m.heard[f.library] = folders
+	}
+	if !folders[""] {
+		folders[f.path] = true
+	}
+}
+
+// takeHeard hands a scan the folders changes were heard in. One heard from now on is for the
+// scan after it.
+func (m *Manager) takeHeard(library string) map[string]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	heard := m.heard[library]
+	delete(m.heard, library)
+	return heard
+}
+
 func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 	lib, err := m.library(ctx, work.Target.Library)
 	if errors.Is(err, db.ErrNotFound) {
@@ -212,6 +247,9 @@ func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 		m.mu.Unlock()
 		work.Progress(int64(stats.Files), 0)
 	}
+	if params.Folder == nil {
+		scanner.Heard = m.takeHeard(lib.PublicID)
+	}
 	started := time.Now()
 	if m.OnScanStart != nil {
 		m.OnScanStart(lib, params)
@@ -220,6 +258,12 @@ func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 	m.mu.Lock()
 	m.stats[lib.PublicID] = stats
 	m.mu.Unlock()
+	if err != nil {
+		// Not every folder was reached: the next scan looks in them all again.
+		for folder := range scanner.Heard {
+			m.hear(watchedFolder{lib.PublicID, folder})
+		}
+	}
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

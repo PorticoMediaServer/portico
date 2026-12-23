@@ -60,6 +60,7 @@ func (s *Server) startTools(ctx context.Context) error {
 // only. The Jellyfin-compatible routes live outside /v1, whatever their capitals.
 func (s *Server) serveTools(w http.ResponseWriter, r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, dlna.Prefix) {
+		allowPauses(w)
 		s.dlna.ServeHTTP(w, r)
 		return true
 	}

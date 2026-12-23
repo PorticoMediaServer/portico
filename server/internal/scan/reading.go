@@ -43,7 +43,7 @@ func (r *run) bookUnits(f *folder) []unit {
 		}
 		if r.lib.Options.Depth != db.DepthFiles {
 			for _, sidecar := range []string{path.Join(f.rel, "metadata.opf"), strings.TrimSuffix(file.rel, path.Ext(file.rel)) + ".opf"} {
-				if raw, err := readSmall(r.ctx, r.src, sidecar, 256<<10); err == nil {
+				if raw, err := r.small(sidecar, 256<<10); err == nil {
 					if more, err := localmetadata.OPF(raw); err == nil {
 						d.overlay(more)
 					}
@@ -322,11 +322,18 @@ func (r *run) embedded(file *found, wantCover bool) (d details, images []db.Impo
 	if (ext == ".cbr" || ext == ".cb7") && r.path.RemoteID != 0 && r.lib.Options.Depth != db.DepthComplete {
 		return d, nil, false
 	}
-	f, err := r.src.Open(r.ctx, file.rel)
+	opened, err := r.src.Open(r.ctx, file.rel)
 	if err != nil {
+		r.unreadable(file.rel, err)
 		return d, nil, false
 	}
-	defer f.Close()
+	defer opened.Close()
+	f := &watched{File: opened}
+	defer func() {
+		if r.unreadable(file.rel, f.failed) {
+			read = false
+		}
+	}()
 	if pdf {
 		// Extract PDF /Info metadata (title, author, year) and, when needed, draw its first page cover.
 		coverLimit := int64(0)

@@ -15,7 +15,7 @@ func (r *run) nfoRecords(rel string) []localmetadata.VideoNFO {
 	}
 	found, known := r.nfos[rel]
 	if !known {
-		if raw, err := readSmall(r.ctx, r.src, rel, 256<<10); err == nil {
+		if raw, err := r.small(rel, 256<<10); err == nil {
 			if records, err := localmetadata.ParseVideoNFO(raw, r.lib.Kind == db.LibraryAnime); err == nil {
 				found = records
 			}

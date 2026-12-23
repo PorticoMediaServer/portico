@@ -37,7 +37,7 @@ func (d *DB) SegmentWaitingShows(ctx context.Context, library, mode string) (int
 	var n int
 	err := d.read.QueryRowContext(ctx, `SELECT count(DISTINCT `+segmentTop+`)`+segmentJoins+`
  WHERE l.public_id=? AND i.kind=? AND ?<>'off' AND i.missing_since_at IS NULL AND f.missing_since_at IS NULL
- AND (a.media_id IS NULL OR a.mode<>? OR a.source_key<>`+segmentSourceKey+`)`, library, KindEpisode, mode, mode).Scan(&n)
+ AND (a.media_id IS NULL OR a.mode<>? OR a.source_key<>`+segmentSourceKey+` OR a.state='measured')`, library, KindEpisode, mode, mode).Scan(&n)
 	return n, err
 }
 

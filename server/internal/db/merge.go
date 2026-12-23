@@ -13,8 +13,8 @@ import (
 // keeps its details and gains the other's versions, and the other is gone. Nobody loses
 // state: for each profile the merged title is watched if either was, keeps the later progress
 // and last-played date, adds the play counts, and keeps the rating and favourite of the title
-// merged into, else the other's. List entries move, and a list that held both keeps one. Two
-// shows merge season by season and episode by episode. The other title's keys move too, so
+// merged into, else the other's. List entries move, and a list that held both keeps one, and
+// so do bookmarks, highlights, notes, downloads and recordings. Two shows merge season by season and episode by episode. The other title's keys move too, so
 // the merge holds through every scan: its files are this title's from now on.
 func (d *DB) MergeItems(ctx context.Context, fromID, intoID string) error {
 	return d.write(ctx, User, func(tx *sql.Tx) error {
@@ -164,6 +164,9 @@ func mergeInto(b *batchTx, library, from, into, now int64) error {
 		if _, err := b.exec(step.query, step.args...); err != nil {
 			return err
 		}
+	}
+	if err := movePersonal(b, from, into, now); err != nil {
+		return err
 	}
 	// The title now has the other's versions too, and is as wide as the widest of them all.
 	if err := b.versionsChanged(into); err != nil {
