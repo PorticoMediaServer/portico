@@ -1,6 +1,7 @@
 package streaming
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -180,6 +181,22 @@ func hlsTimelineManifest(duration float64) []byte {
 	}
 	b.WriteString("#EXT-X-ENDLIST\n")
 	return []byte(b.String())
+}
+
+// manifestStartingAt tells the player to open the playlist at a stream's own start
+// position. The converter starts there too. A playlist that names the source origin
+// instead makes a player load the opening first: that request moves the converter back
+// to slot zero, the opening is what the viewer sees, and the seek that follows waits for
+// a second conversion. When conversion runs near real time a player may also hold that
+// seek back until it has buffered many slots nobody will watch.
+//
+// A position outside the title keeps the source origin.
+func manifestStartingAt(manifest []byte, position, duration float64) []byte {
+	if !(position > 0 && position < duration) {
+		return manifest
+	}
+	start := "#EXT-X-START:TIME-OFFSET=" + strconv.FormatFloat(position, 'f', -1, 64) + ",PRECISE=YES"
+	return bytes.Replace(manifest, []byte(hlsStartAtSourceOrigin), []byte(start), 1)
 }
 
 // writeTimelineManifest publishes the index atomically. The manifest is a pure

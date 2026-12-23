@@ -121,7 +121,7 @@ func TestNearEOFSeekDoesNotFailStreamOrPoisonRouteFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			manifest := fragmentedManifest(hlsTimelineManifest(plan.Duration))
-			if err := publishRenditionManifests(dir, &plan, manifest); err != nil {
+			if err := publishRenditionManifests(dir, &plan, manifest, 0, plan.Duration); err != nil {
 				t.Fatal(err)
 			}
 			if err := writeNamedManifest(dir, "generation", []byte(outputStamp)); err != nil {

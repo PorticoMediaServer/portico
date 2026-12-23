@@ -96,7 +96,7 @@ func (h *HLS) finishNearEOFEmptyRun(id, dir string, owned *hlsWindow, delivery *
 	if from <= 0 || !h.isCurrentWindow(id, owned) {
 		return false
 	}
-	nextTimeline, truncDur, err := truncatePublishedManifest(dir, delivery, timeline, from-1)
+	nextTimeline, truncDur, err := truncatePublishedManifest(dir, delivery, timeline, from-1, h.initialPosition(id))
 	if err != nil {
 		return false
 	}

@@ -34,7 +34,7 @@ func applyFragmentedCopyOptions(pack []string, fragmented bool) {
 // truncatePublishedManifest rewrites the published VOD playlist to the actual
 // number of segments produced when a clean converter run reaches EOF short of
 // the container header's declared duration.
-func truncatePublishedManifest(dir string, plan *DeliveryPlan, timeline *copyTimeline, produced int) (*copyTimeline, float64, error) {
+func truncatePublishedManifest(dir string, plan *DeliveryPlan, timeline *copyTimeline, produced int, start float64) (*copyTimeline, float64, error) {
 	if produced < 0 {
 		return timeline, 0, nil
 	}
@@ -63,7 +63,7 @@ func truncatePublishedManifest(dir string, plan *DeliveryPlan, timeline *copyTim
 		copied.Duration = truncDuration
 		updatedPlan = &copied
 	}
-	if err := publishRenditionManifests(dir, updatedPlan, manifest); err != nil {
+	if err := publishRenditionManifests(dir, updatedPlan, manifest, start, truncDuration); err != nil {
 		return timeline, 0, err
 	}
 	return truncated, truncDuration, nil

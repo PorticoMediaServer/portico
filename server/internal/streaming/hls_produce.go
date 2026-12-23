@@ -151,7 +151,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		if delivery != nil && delivery.OutputContainer == "fmp4_hls" {
 			manifest = fragmentedManifest(manifest)
 		}
-		if e = publishRenditionManifests(dir, delivery, manifest); e != nil {
+		if e = publishRenditionManifests(dir, delivery, manifest, h.initialPosition(id), duration); e != nil {
 			h.outputSetupFailed(ctx, id)
 			return
 		}
@@ -840,7 +840,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			produced = promoteCopySegments(staging, dir, from, e == nil)
 		}
 		if clean && input.Until == 0 && produced >= from && produced < timeline.count()-1 && from+copyWindowSegments >= timeline.count() && h.isCurrentWindow(id, owned) {
-			nextTimeline, truncDur, truncErr := truncatePublishedManifest(dir, delivery, timeline, produced)
+			nextTimeline, truncDur, truncErr := truncatePublishedManifest(dir, delivery, timeline, produced, h.initialPosition(id))
 			if truncErr != nil {
 				h.outputPublicationFailed(ctx, id, delivery, position, truncErr)
 				return
@@ -875,7 +875,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		// held for the next run. A clean run that wrote nothing at all is counted as a death,
 		// so a slot that cannot be made ends in the plain failure, never in runs without end.
 		if clean && input.Until == 0 && produced >= from && produced < hlsSegmentCount(duration)-1 && h.isCurrentWindow(id, owned) {
-			_, truncDur, truncErr := truncatePublishedManifest(dir, delivery, nil, produced)
+			_, truncDur, truncErr := truncatePublishedManifest(dir, delivery, nil, produced, h.initialPosition(id))
 			if truncErr != nil {
 				h.outputPublicationFailed(ctx, id, delivery, position, truncErr)
 				return

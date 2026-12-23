@@ -611,7 +611,10 @@ func writeNamedManifest(dir, name string, data []byte) error {
 	return os.Rename(path+".tmp", path)
 }
 
-func publishRenditionManifests(dir string, p *DeliveryPlan, video []byte) error {
+// publishRenditionManifests writes a stream's playlists. Every video and audio playlist
+// names the same start position, so a player opens all of them at the same slot.
+func publishRenditionManifests(dir string, p *DeliveryPlan, video []byte, start, duration float64) error {
+	video = manifestStartingAt(video, start, duration)
 	if p == nil || (len(p.Renditions) == 0 && len(p.TextRenditions) == 0 && p.OutputContainer != "fmp4_hls") {
 		return writeManifest(dir, video)
 	}
@@ -623,7 +626,7 @@ func publishRenditionManifests(dir string, p *DeliveryPlan, video []byte) error 
 		if renditionPackaging(r) == "fmp4_hls" {
 			media = strings.ReplaceAll(string(fragmentedManifest([]byte(media))), "init.mp4", renditionInitFile(r.Ordinal))
 		}
-		if err := writeNamedManifest(dir, fmt.Sprintf("audio-%d.m3u8", r.Ordinal), []byte(media)); err != nil {
+		if err := writeNamedManifest(dir, fmt.Sprintf("audio-%d.m3u8", r.Ordinal), manifestStartingAt([]byte(media), start, duration)); err != nil {
 			return err
 		}
 	}

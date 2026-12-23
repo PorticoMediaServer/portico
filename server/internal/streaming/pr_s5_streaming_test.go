@@ -137,11 +137,11 @@ func TestHEVCCodecStringOmissionTierAndQualityBandwidthCap(t *testing.T) {
 func TestTruncatePublishedManifestAndPlanVideoMap(t *testing.T) {
 	dir := t.TempDir()
 	plan := &DeliveryPlan{OutputContainer: "fmp4_hls", Duration: 60}
-	if err := publishRenditionManifests(dir, plan, fragmentedManifest(hlsTimelineManifest(60))); err != nil {
+	if err := publishRenditionManifests(dir, plan, fragmentedManifest(hlsTimelineManifest(60)), 0, 60); err != nil {
 		t.Fatal(err)
 	}
 	// Clean EOF after segment 4 (5 segments instead of 10).
-	_, truncDur, err := truncatePublishedManifest(dir, plan, nil, 4)
+	_, truncDur, err := truncatePublishedManifest(dir, plan, nil, 4, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -117,7 +117,7 @@ func TestVegaH264MOVCopyDowngradeKeepsHardwareAndUpdatesLivePlan(t *testing.T) {
 	if live.OutputContainer == "fmp4_hls" {
 		manifest = fragmentedManifest(manifest)
 	}
-	if err := publishRenditionManifests(outDir, live, manifest); err != nil {
+	if err := publishRenditionManifests(outDir, live, manifest, 0, live.Duration); err != nil {
 		t.Fatal(err)
 	}
 	masterBytes, err := os.ReadFile(filepath.Join(outDir, "master.m3u8"))
