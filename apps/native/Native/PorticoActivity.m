@@ -4,7 +4,7 @@
 #import <UIKit/UIKit.h>
 
 /**
- * Handoff, Spotlight and Siri's title list (OS-08, iOS/iPadOS).
+ * Handoff, Spotlight and Siri's title list (iOS/iPadOS).
  *
  * - The title on screen is advertised as an `NSUserActivity`: Handoff offers it on a Mac (the
  *   page in Portico on the web, when the app knows its address), Spotlight and Siri Suggestions
@@ -39,6 +39,10 @@ static NSDictionary *PorticoActivityTitle(id raw) {
   }
   return out;
 }
+
+/** Main queue only. Counts `indexTitles` and `clear`, so a delete that finishes late never indexes
+ * titles from a list, a sign-in or a profile that has since been replaced. */
+static NSUInteger PorticoActivityIndexGeneration;
 
 @implementation PorticoActivity { NSUserActivity *_current; }
 RCT_EXPORT_MODULE()
@@ -95,8 +99,11 @@ RCT_EXPORT_METHOD(indexTitles:(NSDictionary *)raw) {
     cache[key] = clean;
   }
   CSSearchableIndex *index = CSSearchableIndex.defaultSearchableIndex;
+  NSUInteger generation = ++PorticoActivityIndexGeneration;
   [index deleteSearchableItemsWithDomainIdentifiers:lists.allValues completionHandler:^(NSError *error) {
-    if (items.count) [index indexSearchableItems:items completionHandler:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (items.count && generation == PorticoActivityIndexGeneration) [index indexSearchableItems:items completionHandler:nil];
+    });
   }];
   NSURL *file = [PorticoActivity siriTitlesURL];
   [NSFileManager.defaultManager createDirectoryAtURL:file.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
@@ -108,6 +115,7 @@ RCT_EXPORT_METHOD(indexTitles:(NSDictionary *)raw) {
 }
 
 RCT_EXPORT_METHOD(clear) {
+  PorticoActivityIndexGeneration++;
   [_current invalidate]; _current = nil;
   [CSSearchableIndex.defaultSearchableIndex deleteSearchableItemsWithDomainIdentifiers:@[PorticoContinueDomain, PorticoSavedDomain] completionHandler:nil];
   if (@available(iOS 12.0, *)) [NSUserActivity deleteAllSavedUserActivitiesWithCompletionHandler:^{}];

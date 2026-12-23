@@ -32,7 +32,6 @@
 @property(nonatomic,copy) RCTPromiseRejectBlock openingReject;
 @property(nonatomic,copy) RCTPromiseResolveBlock reading;
 @property(nonatomic,copy) RCTPromiseRejectBlock readingReject;
-@property(nonatomic) NSUInteger received;
 @property(nonatomic) NSTimeInterval startedAt;
 @property(nonatomic) BOOL ended;
 @property(nonatomic) BOOL closed;
@@ -85,8 +84,9 @@ static NSURLSession *PorticoEventStreamSession;
 - (void)handleData:(NSData *)data {
  @synchronized(self){
   if(self.closed)return;
-  if(data.length>1048576-self.received){[self cancel];return;}
-  self.received+=data.length;[self.bytes appendData:data];[self deliver];
+  // The cap is on what is waiting to be read, not on everything a long-lived stream has carried.
+  if(data.length>1048576-self.bytes.length){[self cancel];return;}
+  [self.bytes appendData:data];[self deliver];
  }
 }
 - (void)handleCompleteWithError:(NSError *)error {
@@ -448,7 +448,7 @@ RCT_REMAP_METHOD(networkStreamRead,networkStreamRead:(NSString *)identifier reso
 - (void)submitBoundedBytes:(NSString *)identifier target:(NSURL *)target method:(NSString *)method headers:(NSDictionary *)headers data:(NSData *)data fullAPI:(BOOL)fullAPI subtitleUpload:(BOOL)subtitleUpload resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject {
  PorticoQueueRequest *request=[PorticoQueueRequest new];request.identifier=identifier;request.resolve=resolve;request.reject=reject;request.data=[NSMutableData data];request.owner=self;
  request.subtitleUpload=subtitleUpload;
- // PERF-S18: API reads that grow with the library (Home rows, queue views, admin pages) get 8 MB;
+ // API reads that grow with the library (Home rows, queue views, admin pages) get 8 MB;
  // writes and the narrow queue-control surface keep the 1 MB bound.
  request.responseLimit=(fullAPI&&[method isEqualToString:@"GET"])?8388608:1048576;
  NSMutableURLRequest *wire=[NSMutableURLRequest requestWithURL:target];wire.HTTPMethod=method;wire.HTTPBody=data;wire.cachePolicy=NSURLRequestReloadIgnoringLocalCacheData;

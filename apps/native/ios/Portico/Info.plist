@@ -76,6 +76,7 @@
 		<string>_portico-tv._tcp</string>
 		<string>_portico-player._tcp</string>
 		<string>_googlecast._tcp</string>
+		<string>_$(PORTICO_CAST_APPLICATION_ID:default=CC1AD845)._googlecast._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a QR code you choose. Camera images stay on this device.</string>
