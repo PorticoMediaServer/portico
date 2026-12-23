@@ -834,6 +834,7 @@ impl Mpv {
         self.load_files_with_title(files, subtitles, &[], start_ms, None, None, extra)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn load_files_with_title(
         &self,
         files: &[std::path::PathBuf],
