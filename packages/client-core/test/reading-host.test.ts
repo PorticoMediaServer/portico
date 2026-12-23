@@ -124,3 +124,43 @@ test('a Reader that cannot start or read the book hands the reader back: the hos
   host.receive(JSON.stringify({v: 1, kind: 'failed'}));
   assert.equal(unavailable, 1);
 });
+
+/** A comic whose page reads end only when the test says so, cancelled or not, as a native file read does. */
+function slowPages(f: ReturnType<typeof pair>) {
+  const reads: {index: number; end: () => void}[] = [];
+  f.facade.page = async index => {
+    await new Promise<void>(resolve => {reads.push({index, end: resolve});});
+    return {index, name: 'page.png', mime: 'image/png', bytes: f.payload.slice()};
+  };
+  return reads;
+}
+
+test('a page asked for while a cancelled one is still letting go waits its turn and is delivered', async t => {
+  const f = pair('cbz'), reads = slowPages(f), guest = await f.connection.ready;
+  t.after(() => {guest.dispose(); f.host.dispose();});
+  const first = new AbortController(), second = new AbortController();
+  const abandoned = guest.session.page(0, {width: 320, signal: first.signal});
+  await nextTurn(); first.abort(); await assert.rejects(abandoned, /cancelled/);
+  // A second change of mind while the first read still holds the source leaves the third its turn too.
+  const alsoAbandoned = guest.session.page(1, {width: 320, signal: second.signal});
+  await nextTurn(); second.abort(); await assert.rejects(alsoAbandoned, /cancelled/);
+  const wanted = guest.session.page(2, {width: 320});
+  await nextTurn();
+  assert.deepEqual(reads.map(read => read.index), [0], 'the source never carries two reads at once');
+  reads[0]!.end(); await nextTurn();
+  assert.deepEqual(reads.map(read => read.index), [0, 2], 'a read cancelled while it waited is never started');
+  reads[1]!.end();
+  assert.deepEqual((await wanted).bytes, f.payload);
+  assert.equal(f.sent.some(message => message.includes('bridge_busy')), false);
+});
+
+test('a read beside one that is still wanted is refused, and a retired host answers no waiting read', async t => {
+  const f = pair('cbz'), reads = slowPages(f), guest = await f.connection.ready;
+  t.after(() => {guest.dispose(); f.host.dispose();});
+  const request = (id: number, index: number) => f.host.receive(JSON.stringify({v: 1, channel: 'captured_unique_channel', kind: 'request', id, method: 'page', args: {index, width: 320}}));
+  request(100, 0); await nextTurn(); request(101, 1); await nextTurn();
+  assert.deepEqual(f.sent.map(message => JSON.parse(message)).find(message => message.id === 101)?.error, {code: 'bridge_busy'});
+  f.host.receive(JSON.stringify({v: 1, channel: 'captured_unique_channel', kind: 'cancel', id: 100}));
+  request(102, 2); await nextTurn(); f.retire(); reads[0]!.end(); await nextTurn();
+  assert.deepEqual(reads.map(read => read.index), [0], 'the waiting read does not start for a retired host');
+});

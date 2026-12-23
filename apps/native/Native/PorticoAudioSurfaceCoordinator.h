@@ -8,6 +8,12 @@ typedef NS_ENUM(NSInteger, PorticoAudioSurface) {
  PorticoAudioSurfaceMusic
 };
 
+/** The address of a picture the server stores, `/v1/images/{hash}`: 16 to 64 lower-case hex digits, so
+ * it can name nothing else on the server and cannot lead the viewer's bearer to another origin. */
+static inline BOOL PorticoStoredPicture(id value) {
+ return [value isKindOfClass:NSString.class]&&[value rangeOfString:@"\\A/v1/images/[a-f0-9]{16,64}\\z" options:NSRegularExpressionSearch].location!=NSNotFound;
+}
+
 /** Posted on the main queue when music or an audiobook takes, or gives up, the system's surfaces. */
 FOUNDATION_EXPORT NSNotificationName const PorticoAudioSurfaceChanged;
 

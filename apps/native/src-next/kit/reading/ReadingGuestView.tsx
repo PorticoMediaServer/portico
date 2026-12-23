@@ -1,6 +1,7 @@
 import React, {useEffect, useRef} from 'react';
 import {registerBack} from '../navigation/back';
 import {createReaderBack} from './reader-back';
+import {copySelection, hiddenSelectionMenu, readerSelectionMessage, readerSelectionScript} from './reader-selection';
 import WebView from 'react-native-webview';
 import {createReadingHost, readingPreferences, type PreferenceSnapshot} from '../../../../../packages/client-core/src';
 import {routeBase64} from '../../../../../packages/client-core/src/route-identity';
@@ -23,6 +24,12 @@ export function readingThemeBackground(snapshot?: PreferenceSnapshot): string {
   }
 }
 
+/** Whether an open book's page is a light one, which the system's status icons must be dark to show on. */
+export function readingPageIsLight(snapshot: PreferenceSnapshot): boolean {
+  const background = readingThemeBackground(snapshot);
+  return background === READER_THEME_BACKGROUNDS.light || background === READER_THEME_BACKGROUNDS.sepia;
+}
+
 function readingThemeInk(backgroundColor: string): string {
   for (const key of Object.keys(READER_THEME_BACKGROUNDS) as (keyof typeof READER_THEME_BACKGROUNDS)[]) {
     if (READER_THEME_BACKGROUNDS[key] === backgroundColor) return READER_THEME_INKS[key];
@@ -30,7 +37,9 @@ function readingThemeInk(backgroundColor: string): string {
   return READER_THEME_INKS.dark;
 }
 
-type Reader = ReturnType<typeof createReadingHost> & Readonly<{themeBackground?: string}>;
+type Reader = ReturnType<typeof createReadingHost> & Readonly<{themeBackground?: string;
+  /** The page offers its own bar for marked words: colours, a note, Copy and Search. */ marksWords?: boolean;
+  /** The page is drawn in the viewer's reading theme. A PDF's or a comic's stays dark around its pages. */ themed?: boolean}>;
 
 /** Sets the guest document's initial background and ink before first paint so WebView never flashes white. */
 export function nativeThemeStyle(backgroundColor: string) {
@@ -41,7 +50,7 @@ export function nativeThemeStyle(backgroundColor: string) {
 
 /** Credential-free native view. The captured reader must still own this view
  * when a message or an error arrives; an old view cannot address its successor. */
-export function ReadingGuestView({url, view, reader, currentReader, backgroundColor, observeBridge, onFailure, onBack, active = true, safeTop: top = 0}: {
+export function ReadingGuestView({url, view, reader, currentReader, backgroundColor, observeBridge, onFailure, onBack, active = true, safeTop: top = 0, typing = false, onTyping}: {
   url: string; view: React.RefObject<WebView | null>; reader: Reader;
   currentReader: () => Reader | undefined; backgroundColor: string;
   observeBridge: (direction: 'guest-to-host' | 'host-to-guest', message: string) => void;
@@ -50,6 +59,8 @@ export function ReadingGuestView({url, view, reader, currentReader, backgroundCo
   onBack?: () => void; active?: boolean;
   /** The app's top inset in points, which the page runs under. */
   safeTop?: number;
+  /** A note or the search field in the page is being typed in, as the page last said through `onTyping`. */
+  typing?: boolean; onTyping?: (typing: boolean) => void;
 }) {
   // The page runs under the status bar. Android's WebView gives env(safe-area-inset-top) only for a display cutout, so a tablet
   // without one drew the reader's bar under the status bar: the page is told the app's own top inset (reader.module.css).
@@ -68,14 +79,18 @@ export function ReadingGuestView({url, view, reader, currentReader, backgroundCo
   // containerStyle's theme-matched background shows immediately with zero startup white flash.
   return <WebView ref={view} source={{uri: url}} containerStyle={{flex: 1, backgroundColor: surfaceColor}} style={{flex: 1, backgroundColor: 'transparent'}}
     originWhitelist={['*']} onShouldStartLoadWithRequest={request => readerNavigationAllowed(url, request.url, request.isTopFrame)}
-    injectedJavaScriptBeforeContentLoaded={(__DEV__ ? readerStartupProbe : '') + themeInit + safeTop}
+    injectedJavaScriptBeforeContentLoaded={(__DEV__ ? readerStartupProbe : '') + readerSelectionScript + themeInit + safeTop}
     injectedJavaScriptBeforeContentLoadedForMainFrameOnly
     injectedJavaScript={safeTop}
     injectedJavaScriptForMainFrameOnly
+    {...(reader.marksWords && !typing ? hiddenSelectionMenu() : {})}
     onMessage={event => {if (currentReader() === reader && readerNavigationAllowed(url, event.nativeEvent.url, true)) {
       if (__DEV__) {const diagnostic = readerStartupDiagnostic(event.nativeEvent.url, event.nativeEvent.data);
         if (diagnostic) {console.warn('portico_reader_startup', JSON.stringify(diagnostic)); return;}}
       if (hardwareBack.current?.receive(event.nativeEvent.url, event.nativeEvent.data)) return;
+      const selection = readerSelectionMessage(event.nativeEvent.url, event.nativeEvent.data);
+      if (selection?.kind === 'reader-typing') {onTyping?.(selection.typing); return;}
+      if (selection) {if (shown.current) copySelection(selection.text); return;}
       observeBridge('guest-to-host', event.nativeEvent.data); reader.receive(event.nativeEvent.data);
     }}}
     renderError={() => <></>} incognito cacheEnabled={false} sharedCookiesEnabled={false} thirdPartyCookiesEnabled={false} domStorageEnabled={false}
@@ -97,5 +112,7 @@ export function createReadingGuestBridge(options: Omit<Parameters<typeof createR
     send: message => {observe('host-to-guest', message); view.current?.injectJavaScript(readerDelivery(message));}});
   let themeBackground: string | undefined;
   try {themeBackground = readingThemeBackground(options.preferences());} catch {themeBackground = READER_THEME_BACKGROUNDS.dark;}
-  return Object.freeze({...host, themeBackground});
+  const {manifest, annotations, mutateAnnotation} = options.session, themed = manifest.format === 'epub';
+  const marksWords = manifest.canAnnotate === true && !!annotations && !!mutateAnnotation && (themed || manifest.format === 'pdf');
+  return Object.freeze({...host, themeBackground, marksWords, themed});
 }

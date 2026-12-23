@@ -23,7 +23,7 @@ export async function readerFixtureModule(name, previous) {
   });
   const isGuest = name === 'Guest';
   const hook = await load(`pages/shared/reading/useReader${isGuest ? 'Guest' : 'Session'}.ts`, {
-    ...bindings, '../../../kit/reading/ReadingGuestView': lookup('./ReadingGuestView'),
+    ...bindings, '../../../kit/reading/ReadingGuestView': {readingPageIsLight: () => false, ...lookup('./ReadingGuestView')},
   });
   const copy = isGuest ? undefined : await load('pages/touch/reading/useDownloadedCopy.ts', bindings);
   const page = await load(`pages/touch/reading/Reader${isGuest ? 'Guest' : ''}Page.tsx`, {

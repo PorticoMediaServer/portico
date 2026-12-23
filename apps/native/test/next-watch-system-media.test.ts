@@ -154,7 +154,19 @@ test('a film shows its year, Live TV its programme over the channel, and nothing
   assert.deepEqual(nowPlayingLines({kind: 'video', item: {id: 'm', kind: 'movie', title: 'Heat'}} as any, undefined), {title: 'Heat'});
   assert.deepEqual(nowPlayingLines({kind: 'channel', id: 'c', sourceId: 's', channelName: 'Northwind News', programmeTitle: 'World Tonight'} as any, undefined), {title: 'World Tonight', subtitle: 'Northwind News'});
   assert.deepEqual(nowPlayingLines({kind: 'channel', id: 'c', sourceId: 's', channelName: 'Northwind News'} as any, undefined), {title: 'Northwind News'});
-  assert.equal(artworkPath({posterUrl: 'https://elsewhere/x.jpg'} as any), undefined, 'only the protected path the natives accept');
+  assert.equal(artworkPath({posterUrl: 'https://elsewhere/x.jpg'} as any), undefined, 'only the addresses the natives accept');
+});
+
+test('the lock screen is given a stored picture or a title\'s own, and never another address', async () => {
+  const {artworkPath} = await import('../src-next/screens/watch/system-media.ts');
+  const hash = 'a1'.repeat(32);
+  assert.equal(artworkPath({posterUrl: `/v1/images/${hash}`} as any), `/v1/images/${hash}`);
+  assert.equal(artworkPath({posterUrl: '/v1/images/0123456789abcdef?w=300'} as any), '/v1/images/0123456789abcdef', 'the natives choose the size');
+  assert.equal(artworkPath({stillUrl: `/v1/images/${hash}`, posterUrl: '/v1/items/show/art/poster'} as any), `/v1/images/${hash}`, 'an episode shows its own still');
+  assert.equal(artworkPath({posterUrl: '/v1/items/item/art/poster?v=3'} as any), '/v1/items/item/art/poster');
+  for (const refused of ['/v1/images/../admin/settings', '/v1/images/0123456789abcdef/../../admin', '/v1/images/%2e%2e/admin', '/v1/images/0123456789ABCDEF', '/v1/images/0123456789abcde',
+    '/v1/images/' + 'a'.repeat(65), '/v1/images/0123456789abcdef\n', '//elsewhere/v1/images/0123456789abcdef', 'https://elsewhere/v1/images/0123456789abcdef', '/v1/items/../art/poster'])
+    assert.equal(artworkPath({posterUrl: refused} as any), undefined, refused);
 });
 
 test('the end of a call resumes only a video the call itself paused', () => {

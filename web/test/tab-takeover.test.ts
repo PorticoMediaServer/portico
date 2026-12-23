@@ -58,6 +58,38 @@ test('a video another tab took over says so, and Resume takes it back where it w
   } finally { t.dispose(); }
 });
 
+test('a takeover first noticed as refused media says so, also after the title was already restarted once', async () => {
+  const t = tab();
+  try {
+    await t.queue.playSegments([{source: {items: {ids: ['film-1', 'film-2', 'film-3']}}}]);
+    await settle();
+    const first = t.service.getSnapshot().session!.id;
+    // The media address ran out while the session lived on: the title starts again by itself.
+    await t.own.refuse(410); await settle();
+    const second = t.service.getSnapshot();
+    assert.notEqual(second.session?.id, first, 'the title was restarted once');
+    assert.equal(second.ended, undefined);
+    // The server ends the new session and refuses its media, and no notice of the ending arrives.
+    t.server.endSession(second.session!.id, 'replaced');
+    await t.own.refuse(410); await settle();
+    const over = t.service.getSnapshot();
+    assert.deepEqual([over.phase, over.ended?.reason], ['error', 'replaced']);
+  } finally { t.dispose(); }
+});
+
+test('media refused for a session the server still has fails as an unavailable stream after its one restart', async () => {
+  const t = tab();
+  try {
+    await t.queue.playSegments([{source: {items: {ids: ['film-1', 'film-2', 'film-3']}}}]);
+    await settle();
+    await t.own.refuse(410); await settle();
+    const second = t.service.getSnapshot().session!.id;
+    await t.own.refuse(410); await settle();
+    const over = t.service.getSnapshot();
+    assert.deepEqual([over.phase, over.error, over.ended, over.session?.id], ['error', 'stream_gone', undefined, second]);
+  } finally { t.dispose(); }
+});
+
 test('the queue moving on is not a takeover, even when the notice overtakes its answer', async () => {
   const t = tab();
   try {

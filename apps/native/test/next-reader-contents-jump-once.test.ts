@@ -11,7 +11,7 @@ test('a chapter chosen on the book page is opened once; a page built again goes 
     react, 'react-native': {NativeModules: {PorticoReaderAssets: {bundle: async () => ({url: 'reader'})}}, useWindowDimensions: () => ({width: 390, height: 844})},
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0})}, '../../../platform/platformPosture': {usePlatformPosture: () => ({status: 'unavailable'})},
     '../../../screens/read/asset-origin': {readerAssetEntry: () => true},
-    '../../../kit/reading/ReadingGuestView': {nativeSafeTop: () => '', createReadingGuestBridge: (options: any) => {built.push(options); return {dispose() {}, setActive() {}, setCrease() {}, confirm() {}};}},
+    '../../../kit/reading/ReadingGuestView': {nativeSafeTop: () => '', readingPageIsLight: () => false, createReadingGuestBridge: (options: any) => {built.push(options); return {dispose() {}, setActive() {}, setCrease() {}, confirm() {}};}},
   });
   const owner = () => ({current: () => true, attach: () => ({current: () => true, onRetire() {}, release() {}, initialProgress: {progress: null},
     session: {manifest: {}, signal: new AbortController().signal, saveProgress: async (request: any) => ({saved: saves, progress: request})}})});

@@ -88,6 +88,7 @@ test(`actual retained Read components cap guest residency and restore original s
     return React.createElement('RCTWebView', {...props, testID: 'reading-webview'});
   });
   const {ReadingGuestView, createReadingGuestBridge} = await screenModule(new URL('../src-next/kit/reading/ReadingGuestView.tsx', import.meta.url), {
+    './reader-selection': await import('../src-next/kit/reading/reader-selection.ts'),
     './reader-back': await import('../src-next/kit/reading/reader-back.ts'),
     react, 'react-native-webview': {default: WebView}, '../../../../../packages/client-core/src': {createReadingHost},
     '../../../../../packages/client-core/src/route-identity': {routeBase64}, '../../platform/server-connections': {nativeRouteCrypto: {random: () => new Uint8Array(24).fill(7)}},

@@ -92,6 +92,15 @@ class PorticoSystemMediaTest {
 
   private fun video(id: String) = mapOf<String, Any?>("itemId" to id, "title" to "Movie $id", "subtitle" to "2026")
 
+  @Test fun artworkIsAskedForOnlyFromAStoredPictureOrATitlesOwn() {
+    for (path in listOf("/v1/images/0123456789abcdef", "/v1/images/" + "a".repeat(64), "/v1/items/film-1/art/poster", "/v1/items/film-1/art/thumb"))
+      assertTrue(path, PorticoSystemMedia.artworkPath(path))
+    for (path in listOf("/v1/images/0123456789abcde", "/v1/images/" + "a".repeat(65), "/v1/images/0123456789ABCDEF", "/v1/images/../admin/settings",
+        "/v1/images/0123456789abcdef/../../admin", "/v1/images/0123456789abcdef?w=9999", "/v1/images/0123456789abcdef\n", "//elsewhere/v1/images/0123456789abcdef",
+        "https://elsewhere/v1/images/0123456789abcdef", "@elsewhere/v1/images/0123456789abcdef", "/v1/items/../art/poster", "/v1/items/film-1/art/logo", ""))
+      assertFalse(path, PorticoSystemMedia.artworkPath(path))
+  }
+
   @Test fun queuedReattachAndLateSetVideoAfterInvalidateNeverResurrectDeadSession() {
     val first = newModule()
     first.setVideoMap(video("v1"))

@@ -71,7 +71,7 @@ export async function offlineFixture(options = {}) {
   const reading = await offlineModule(new URL('../../src-next/platform/offline-reading.ts', import.meta.url), {
     'react-native': {NativeModules: {PorticoDownloads: native}, Platform: {OS: 'android', isTV: false}},
     '../../../../packages/contracts/src': contracts,
-    '../../../../packages/client-core/src/reading': {ReadingError: class extends Error {}, parseReadingManifest: value => value, validateReadingLocation: () => {}},
+    '../../../../packages/client-core/src/reading': {ReadingError: class extends Error {}, parseReadingManifest: value => value, samePlaces: (a, b) => a === b, validateReadingLocation: () => {}},
     './server-connections': {nativeRouteCrypto: crypto},
   });
   const serviceListeners = new Set();

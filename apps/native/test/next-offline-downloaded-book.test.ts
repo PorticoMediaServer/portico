@@ -132,3 +132,14 @@ test('a whole download is confirmed, retrying failed contact or local acknowledg
   assert.equal(device.metaOf('film').received, true);
   assert.equal(store.getSnapshot().entries.find((entry: {id: string}) => entry.id === 'film')?.state, 'ready');
 });
+
+test('a place made in the original CB7 or CBR is a place in the CBZ a comic is downloaded as', () => {
+  const comic = {format: 'cbz', pageNames: ['1.jpg', '2.jpg', '3.jpg']};
+  for (const format of ['cbz', 'cb7', 'cbr'])
+    assert.deepEqual(reading.validateOfflineLocation({format, pageIndex: 2, progression: .6}, comic), {format: 'cbz', pageIndex: 2, progression: .6}, format);
+  const refused = (location: object, manifest: object = comic) => assert.throws(() => reading.validateOfflineLocation(location, manifest), {code: 'invalid_location'});
+  refused({format: 'cb7', pageIndex: 3, progression: 1});
+  refused({format: 'pdf', pageIndex: 0, progression: 0});
+  refused({format: 'cb7', pageIndex: 0, progression: 0}, {format: 'pdf'});
+  refused({format: 'cb7', pageIndex: 0, progression: 0}, {format: 'epub', spine: []});
+});

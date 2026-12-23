@@ -1,4 +1,4 @@
-import {useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {NativeModules, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type WebView from 'react-native-webview';
@@ -7,7 +7,7 @@ import type {ReadingHostContentsTarget} from '../../../../../../packages/client-
 import {usePlatformPosture} from '../../../platform/platformPosture';
 import type {ReaderHintMemory} from '../../../platform/reader-hint-memory';
 import {readerAssetEntry} from '../../../screens/read/asset-origin';
-import {createReadingGuestBridge, nativeSafeTop} from '../../../kit/reading/ReadingGuestView';
+import {createReadingGuestBridge, nativeSafeTop, readingPageIsLight} from '../../../kit/reading/ReadingGuestView';
 import type {createReadingSessionOwner} from '../../../screens/read/reading-session-owner';
 
 type Owner = ReturnType<typeof createReadingSessionOwner>;
@@ -104,5 +104,12 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
   // The inset can change while the page is open (split screen, a fold's posture): the open page is told again.
   const toldTop = useRef(safeTop);
   useLayoutEffect(() => {if (toldTop.current === safeTop) return; toldTop.current = safeTop; view.current?.injectJavaScript(nativeSafeTop(safeTop));}, [safeTop, view]);
-  return {state, view, currentReader: () => reader.current, onFailure: failure, back, retryDisabled, retryOriginal, safeTop};
+  // The theme can change while the book is open, and only the book on screen speaks for the status bar.
+  // Preferences refuse to be read once their viewer has left, a moment before this page is taken down.
+  const lightTheme = useSyncExternalStore(preferences.subscribe, () => {try {return readingPageIsLight(preferences.getSnapshot());} catch {return false;}});
+  const lightPage = lightTheme && active && !!state.reader?.themed;
+  // What the open page last said about its fields; a page built again starts with none in use.
+  const [typed, setTyped] = useState<Readonly<{reader?: Reader; typing: boolean}>>({typing: false});
+  const typing = typed.typing && typed.reader === state.reader, onTyping = (now: boolean) => setTyped({reader: state.reader, typing: now});
+  return {state, view, lightPage, typing, onTyping, currentReader: () => reader.current, onFailure: failure, back, retryDisabled, retryOriginal, safeTop};
 }

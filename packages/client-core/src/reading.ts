@@ -289,7 +289,7 @@ function validateDiscoverRow(row: ReadingDiscover['rows'][number], libraryId: st
 const comicFormat = (s: string) => s === 'cbz' || s === 'cbr' || s === 'cb7';
 /** Whether a place made in one format is a place in the other. A comic's place is a page, and a
  * server that repackages a CB7 or CBR to be downloaded keeps its pages and their order. */
-const samePlaces = (a: string, b: string) => a === b || comicFormat(a) && comicFormat(b);
+export const samePlaces = (a: string, b: string) => a === b || comicFormat(a) && comicFormat(b);
 const engineFormat = (s: string) => s === 'epub' || s === 'pdf' || comicFormat(s);
 const convertedSource = (s:string) => s==='mobi'||s==='azw3';
 const sourceFormat = (s:string) => engineFormat(s)||convertedSource(s);
