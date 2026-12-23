@@ -498,12 +498,12 @@
    ]
   },
   {
-   "id": "engine:ffmpeg@8.1.2",
+   "id": "engine:ffmpeg@8.1.3",
    "name": "FFmpeg",
-   "version": "8.1.2",
+   "version": "8.1.3",
    "licence": "LGPL-2.1-or-later",
    "group": "engine",
-   "url": "https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz",
+   "url": "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz",
    "text": 10
   },
   {
@@ -2421,6 +2421,6 @@
   "apps/native/package-lock.json": "f46ef2ae844d7fc50db35bd24f092057021d775d9023be65cfc9e1d3c26e6e55",
   "LICENSE": "89846531ec8ef0f54a147d33fcab9be487220fc1d0344b6b0d9e2fe2113736a6",
   "packages/design/LICENSE-LUCIDE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
-  "third_party/media-engine/sources.lock.json": "db7ab9e25035ccf80f87127d9f40dff5328d0892606c44d535d16b6580ba4cf3"
+  "third_party/media-engine/sources.lock.json": "2e6b64097082a25c44a7eb961e9880617c095e3f0c36d4a3c2097c2ea11c2986"
  }
 }

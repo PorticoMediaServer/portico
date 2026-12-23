@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "revision": 4,
-  "policy": "Every source and tool the Android Media3 native audio/subtitle engine is built from, pinned by version and SHA-256. Change a pin only on purpose, bump revision; rebuild and verify the Android closure at the next checkpoint. FFmpeg must match the server's third_party/ffmpeg/sources.lock.json (check-ffmpeg-pin.py).",
+  "revision": 5,
+  "policy": "Every source and tool the Android Media3 native audio/subtitle engine is built from, pinned by version and SHA-256. Change a pin only on purpose, bump revision; rebuild and verify the Android closure at the next checkpoint. FFmpeg is the upstream LGPL release from ffmpeg.org, at the same upstream version the server's third_party/ffmpeg/sources.lock.json is based on; it is never the server's GPL jellyfin-ffmpeg tree (check-ffmpeg-pin.py).",
   "components": {
     "ffmpeg": {
-      "version": "8.1.2",
-      "tag": "n8.1.2",
-      "url": "https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz",
-      "file": "ffmpeg-8.1.2.tar.xz",
-      "sha256": "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c",
+      "version": "8.1.3",
+      "tag": "n8.1.3",
+      "url": "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz",
+      "file": "ffmpeg-8.1.3.tar.xz",
+      "sha256": "7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3",
       "licence": "LGPL-2.1-or-later (as configured here: no gpl, version3 or nonfree parts; patent-clean audio decoders only)",
       "licenceFiles": ["COPYING.LGPLv2.1", "LICENSE.md", "CREDITS"],
       "platforms": ["android"],

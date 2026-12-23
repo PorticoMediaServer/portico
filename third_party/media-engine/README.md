@@ -22,7 +22,7 @@ and the source bundle a release must carry.
 
 | Component | Version | Licence | Why |
 |---|---|---|---|
-| FFmpeg | 8.1.2 | LGPL-2.1-or-later | Audio decoding for Media3: `libavcodec`, `libswresample` and `libavutil` only. |
+| FFmpeg | 8.1.3 | LGPL-2.1-or-later | Audio decoding for Media3: `libavcodec`, `libswresample` and `libavutil` only. |
 | libass | 0.17.5 | ISC | Styled (ASS/SSA) subtitles. Built with a patch that falls back to any loaded font (see Patches). |
 | FreeType | 2.15.0 | FTL | Font rasterising for libass. |
 | HarfBuzz | 14.6.0 | MIT | Text shaping for libass. |
@@ -54,7 +54,7 @@ build-android.sh       four ABIs, one .so per library
 patches/               changes to upstream sources (see below)
 verify.py              checks a finished build (licences, linking, contents, manifest)
 manifest/android.json  the recorded dependency graph verify.py compares a build with
-check-ffmpeg-pin.py    compares this FFmpeg with the one the server builds
+check-ffmpeg-pin.py    checks that this FFmpeg and the server's share an upstream version
 collect-notices.sh     licence notices and the corresponding source bundle
 test_source_bundle.py  tests for the source bundle checks
 work/  out/            build products (not in Git)
@@ -138,10 +138,10 @@ folder, and package the app again with the result.
 
 1. Change its `version`, `url`, `file` and `sha256` in `sources.lock.json` (download it and run
    `sha256sum`), and bump `revision`.
-2. FFmpeg: look at the server's (`third_party/ffmpeg/sources.lock.json`) at the same time.
-   `./check-ffmpeg-pin.py ../ffmpeg/sources.lock.json` compares the two. It reports a difference
-   while the server builds Jellyfin's FFmpeg and this folder the upstream release, whose audio
-   decoders are all the app needs; what matters then is that neither falls behind on fixes.
+2. FFmpeg: keep it on the upstream version the server's build is based on (`upstreamVersion` in
+   `third_party/ffmpeg/sources.lock.json`), so a decoder fix taken for one is not missing from the
+   other. `./check-ffmpeg-pin.py ../ffmpeg/sources.lock.json` fails when they differ. Take the archive
+   from ffmpeg.org and check its signature; never use the server's Jellyfin tree, which is GPL.
 3. Check that the patches still apply (the build stops if one does not).
 4. Rebuild; `verify.py android` must pass. If the dependency graph changed on purpose, review it
    and run `verify.py android --update-expected`.

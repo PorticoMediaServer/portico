@@ -136,7 +136,7 @@ For patent-clean software audio decoding (expired-patent AC-3 and open/PCM codec
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| FFmpeg (`libavcodec`, `libswresample`, `libavutil`; patent-clean audio decoders only, no encoders/muxers/demuxers or software E-AC-3/TrueHD/MLP/DTS decoders) | 8.1.2 | LGPL-2.1-or-later |
+| FFmpeg (`libavcodec`, `libswresample`, `libavutil`; patent-clean audio decoders only, no encoders/muxers/demuxers or software E-AC-3/TrueHD/MLP/DTS decoders) | 8.1.3 | LGPL-2.1-or-later |
 | libass | 0.17.5 | ISC |
 | FreeType | 2.15.0 | FTL |
 | HarfBuzz | 14.6.0 | MIT |

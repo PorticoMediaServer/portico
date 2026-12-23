@@ -108,51 +108,52 @@ Xcode resolves Node through the checked `.xcode.env` and the build's `PATH`. A d
 create an ignored `.xcode.env.local` for their own Node path; machine-specific paths are not
 part of the checked source.
 
-## The mpv player engine (Android, Android TV, Fire TV)
+## Android playback (phones, tablets, Android TV, Fire TV)
 
-Android supports the system's Media3 player and mpv behind the engine contract and Player
-setting. The Kotlin is in
-`android/app/src/main/java/tv/getportico/portico/native/PorticoMpv*.kt`; libmpv and the small JNI
-bridge to it are their own Gradle module, `android/portico-mpv`.
+Android plays everything with Media3 (ExoPlayer); there is no second engine and no Player setting.
+`PorticoPlaybackModule`, `PorticoPlaybackController` and `PorticoPlayerView`, in
+`android/app/src/main/java/tv/getportico/portico/native/`, put it behind
+`Native/ENGINE-CONTRACT.md`. The device decodes video. Two things Media3 does not do on its own come
+from the Gradle module `android/portico-media`:
 
-**Where libmpv comes from.** The Android media engine
-([`third_party/media-engine`](../../third_party/media-engine/README.md)), built for the four
-architectures the app ships (`arm64-v8a armeabi-v7a x86 x86_64`) with the NDK the app uses.
-Each library is its own `.so` (libmpv.so, libavcodec.so, libssl.so, libass.so, ...; 21 to 35
-MB per architecture before compression, 29 MB for arm64). `android/portico-mpv/build.gradle` packages them
-from `third_party/media-engine/out/android`, with the engine's licence notices as
-`assets/media-engine/THIRD-PARTY-NOTICES.txt`, and stops with instructions when they are
-missing. The bridge (`portico-mpv/src/main/cpp/portico_mpv_jni.c`, compiled by the NDK
-through CMake) is ours; it compiles against the engine's own `mpv/client.h`.
+- **Audio the device has no decoder for.** `PorticoFfmpegAudioRenderer` decodes AC-3, ALAC, FLAC,
+  Opus, Vorbis, MP2, MP3, AAC and PCM with an LGPL-2.1 FFmpeg. E-AC-3, TrueHD, MLP and DTS are never
+  decoded in software, because those formats are under patent: the device's own decoder or a
+  receiver plays them (`PorticoPassthroughAudio.kt`), or the server converts the audio.
+- **Styled ASS/SSA subtitles.** `PorticoLibassController` and `PorticoLibassSubtitleView` draw them
+  with libass, using the fonts attached to the title. Media3 itself reads plain text and bitmap
+  subtitles (PGS, VobSub, DVB).
+
+**Where the libraries come from.** The Android media engine
+([`third_party/media-engine`](../../third_party/media-engine/README.md)) builds FFmpeg's
+`libavcodec`, `libswresample` and `libavutil`, and libass with its text libraries, from pinned source
+for the four architectures the app ships (`arm64-v8a armeabi-v7a x86 x86_64`), with the NDK the app
+uses. Each is its own `.so`, so the LGPL ones can be replaced. `android/portico-media/build.gradle`
+packages them from `third_party/media-engine/out/android`, with the licence notices as
+`assets/media-engine/THIRD-PARTY-NOTICES.txt`, and stops with instructions when they are missing. The
+JNI bridges (`portico-media/src/main/cpp/portico_ffmpeg_audio_jni.c` and `portico_libass_jni.c`,
+compiled by the NDK through CMake into `libportico_media_jni.so`) are ours.
 
 ```bash
-third_party/media-engine/build-android.sh   # from the repository root, once (about half an hour)
+third_party/media-engine/build-android.sh   # from the repository root, once
 cd apps/native/android
-./gradlew :app:assembleGoogleDebug          # as before
+./gradlew :app:assembleGoogleDebug
 ```
 
 Notes:
 
 - **One emulator architecture**: `build-android.sh --abis x86_64` and build the app with
   `-PreactNativeArchitectures=x86_64`.
-- **A build elsewhere**: `-PporticoLibmpvDir=/path/to/out/android` (the folder holding
-  `lib/<abi>/*.so`, `include/mpv/` and `notices/`).
-- **Architectures.** One APK still carries all of them. `-PporticoAbiSplits=true` also writes
-  one APK per architecture beside it; an app bundle is split by the store without that.
-- **A build without mpv.** If `libmpv.so` or the bridge cannot be loaded on a device, the module
-  reports `available: false`, the Player setting is not offered and everything plays in Media3.
-- **libc++.** libplacebo and uchardet use the NDK's `libc++_shared.so`, which React Native
-  already packages in the app; the engine does not ship its own copy.
-- **What the engine does not do on Android**, and therefore declares it does not do: bitstream
-  passthrough (sound is decoded to PCM; FFmpeg has no muxers), deinterlacing (the engine does
-  not ask for it; the build has FFmpeg's bwdif and yadif filters, so it could), and Dolby
-  Vision profile 5 colours (mpv draws with `vo=gpu`; libplacebo's Dolby Vision reshaping is
-  used only by `vo=gpu-next`). See the engine's capability profile in
-  `src-next/platform/playback/mpv-profile.ts`.
-- **Network.** mpv only ever reads `http://127.0.0.1:<port>/...` from the in-app relay
-  (`PorticoMpvRelay`), which fetches from the server with OkHttp, so the server's certificate is
-  checked exactly as for the rest of the app. mpv's own protocols are limited to plain HTTP and
-  files, and it is set to verify certificates should it ever be given an HTTPS address.
+- **A build elsewhere**: `-PporticoMediaEngineDir=/path/to/out/android` (the folder holding
+  `lib/<abi>/*.so`, `include/` and `notices/`).
+- **What a device can play** is reported to the server from its decoders, its audio output and these
+  libraries (`PorticoCapabilities.kt`, `src-next/platform/playback/capability-document.ts`). If the
+  JNI library cannot be loaded, the app does not claim software audio decoding or ASS/SSA, and the
+  server converts instead.
+- **Which FFmpeg.** The engine builds the plain ffmpeg.org release under LGPL 2.1 or later. The server
+  runs Jellyfin's patched FFmpeg, under the GPL, as a separate program; that tree must never be linked
+  into the app. Both are kept on the same upstream version:
+  `python3 third_party/media-engine/check-ffmpeg-pin.py third_party/ffmpeg/sources.lock.json`.
 
 ## Android
 
@@ -188,7 +189,7 @@ adb reverse tcp:19424 tcp:19424                       # Metro, for a debug build
   Reader tree it staged, writes exactly the bytes it verified, and prints one
   JSON summary with the artifact's SHA-256. Release variants embed the bundle
   already; the variable the Reader stager reads is `PORTICO_READER_BUNDLE_DIR`. A worktree does not carry `third_party/media-engine/out`,
-  so point `--libmpv-dir` at an engine build verified by `verify.py` (for example
+  so point `--media-engine-dir` at an engine build verified by `verify.py` (for example
   the main checkout's) when the one here is absent.
 - **A server on the development machine**: plain HTTP is accepted only for
   loopback at sign-in, so forward it (`adb reverse tcp:32500 tcp:32500`) and
