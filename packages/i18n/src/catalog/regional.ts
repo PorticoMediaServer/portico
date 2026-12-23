@@ -1,4 +1,5 @@
 import {enUS, type MessageId} from './en-US.ts';
+import {lazyTable, once} from './lazy-table.ts';
 
 /**
  * Regional English, derived from the en-US source by spelling rules.
@@ -7,7 +8,7 @@ import {enUS, type MessageId} from './en-US.ts';
  * says "favorite": the trial en-CA catalogue listed seven messages while the
  * source used the word in forty. A rule cannot miss one. Each regional
  * catalogue is every en-US message whose text a rule changes; everything else
- * falls back to en-US as before (A11Y-14.1: exact locale → en-US).
+ * falls back to en-US as before.
  *
  * Only spelling is regional. Vocabulary ("Movies", "Trash") is the product's
  * own and stays the same everywhere.
@@ -66,22 +67,27 @@ function matcher(rules: Rules): (text: string) => string {
 /** The names of the languages themselves are never respelled. */
 const fixed = (id: string) => id.startsWith('locale.');
 
-function derive(rules: Rules): Partial<Record<MessageId, string>> {
-  const respell = matcher(rules);
-  const out: Partial<Record<MessageId, string>> = {};
-  for (const [id, source] of Object.entries(enUS) as [MessageId, string][]) {
-    if (fixed(id)) continue;
-    const text = respell(source);
-    if (text !== source) out[id] = text;
-  }
-  return out;
+/**
+ * The messages these rules change, each respelled when it is first read and kept. Respelling runs a
+ * long pattern over the text: doing the whole catalogue at once would hold up the first words on
+ * screen for everyone outside the United States. Listing the table still gives every message.
+ */
+function regional(rules: Rules): Partial<Record<MessageId, string>> {
+  const respell = once(() => matcher(rules)), read = new Map<string, string | undefined>();
+  const one = (id: string): string | undefined => {
+    if (read.has(id)) return read.get(id);
+    const source = fixed(id) ? undefined : enUS[id as MessageId] as string | undefined;
+    const text = source === undefined ? undefined : respell()(source), changed = text === source ? undefined : text;
+    read.set(id, changed);
+    return changed;
+  };
+  const all = once(() => {
+    const out: Partial<Record<MessageId, string>> = {};
+    for (const id of Object.keys(enUS) as MessageId[]) {const text = one(id); if (text !== undefined) out[id] = text;}
+    return out;
+  });
+  return lazyTable(all, one);
 }
 
-/** Derived on first use: a device that reads US English never pays for the others. */
-function lazy(rules: Rules): () => Partial<Record<MessageId, string>> {
-  let made: Partial<Record<MessageId, string>> | undefined;
-  return () => (made ??= derive(rules));
-}
-
-export const canadianEnglish = lazy(commonwealth);
-export const britishEnglish = lazy(british);
+export const canadianEnglish = once(() => regional(commonwealth));
+export const britishEnglish = once(() => regional(british));

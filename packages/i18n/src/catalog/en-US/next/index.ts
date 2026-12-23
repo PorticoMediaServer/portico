@@ -31,7 +31,8 @@ import {homeNativeMessages} from './home-native.ts';
 import {ownerLibrariesMessages} from './owner-libraries.ts';
 import {dashboardMessages} from './dashboard.ts';
 import {settingsMessages} from './settings.ts';
-import {settingsSpecMessages} from './settings-spec.ts';
+import {settingsSpecTable} from './settings-spec.ts';
+import {lazyTable, once} from '../../lazy-table.ts';
 import {readerMessages} from './reader.ts';
 import {searchMessages} from './search.ts';
 import {showMessages} from './show.ts';
@@ -89,48 +90,15 @@ export const nextCoreMessages = {
   ...accountPagesMessages,
 } as const satisfies Record<`next.${string}`, string>;
 
-/** Deferred accessor so Metro inlineRequires keeps the 324 KB settings-spec catalog off cold boot. */
-export function getSettingsSpecMessages(): typeof settingsSpecMessages {
-  return settingsSpecMessages;
-}
+type FullNextMessages = typeof nextCoreMessages & ReturnType<typeof settingsSpecTable>;
 
-type FullNextMessages = typeof nextCoreMessages & typeof settingsSpecMessages;
-let mergedNextMessages: FullNextMessages | undefined;
-const materializeNextMessages = (): FullNextMessages =>
-  mergedNextMessages ??= {...nextCoreMessages, ...settingsSpecMessages};
+/** Settings' own copy, made on first use. */
+export const getSettingsSpecMessages = settingsSpecTable;
 
-export const nextMessages: FullNextMessages = new Proxy(
-  {} as FullNextMessages,
-  {
-    get(_target, prop) {
-      if (typeof prop !== 'string') return undefined;
-      if (Object.prototype.hasOwnProperty.call(nextCoreMessages, prop)) {
-        return (nextCoreMessages as Record<string, string>)[prop];
-      }
-      if (prop.startsWith('next.settings')) {
-        return (settingsSpecMessages as Record<string, string>)[prop];
-      }
-      return undefined;
-    },
-    has(_target, prop) {
-      if (typeof prop !== 'string') return false;
-      if (Object.prototype.hasOwnProperty.call(nextCoreMessages, prop)) return true;
-      return prop.startsWith('next.settings') && Object.prototype.hasOwnProperty.call(settingsSpecMessages, prop);
-    },
-    ownKeys() {
-      return Reflect.ownKeys(materializeNextMessages());
-    },
-    getOwnPropertyDescriptor(_target, prop) {
-      const value = typeof prop === 'string'
-        ? (Object.prototype.hasOwnProperty.call(nextCoreMessages, prop)
-            ? (nextCoreMessages as Record<string, string>)[prop]
-            : prop.startsWith('next.settings') && Object.prototype.hasOwnProperty.call(settingsSpecMessages, prop)
-              ? (settingsSpecMessages as Record<string, string>)[prop]
-              : undefined)
-        : undefined;
-      return value !== undefined ? {configurable: true, enumerable: true, writable: false, value} : undefined;
-    },
-  },
+const inSettings = (id: string) => (id.startsWith('next.settings') ? (settingsSpecTable() as Record<string, string>)[id] : undefined);
+export const nextMessages: FullNextMessages = lazyTable<FullNextMessages>(
+  once(() => ({...nextCoreMessages, ...settingsSpecTable()})),
+  id => (Object.prototype.hasOwnProperty.call(nextCoreMessages, id) ? (nextCoreMessages as Record<string, string>)[id] : inSettings(id)),
 );
 
 export type NextMessageId = keyof FullNextMessages;

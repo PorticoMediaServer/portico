@@ -271,3 +271,26 @@ test('formatters made once per locale and options still format each locale and z
     assert.equal(de.number(1234.5, {maximumFractionDigits: 0}), '1.235');
   }
 });
+
+test('catalogue: a region respells the messages it shows, not all of them at start-up', () => {
+  // A copy of its own, so no other test has read from it already.
+  const replace = String.prototype.replace; let respelled = 0;
+  String.prototype.replace = function (this: string, ...args: Parameters<typeof replace>) {if (args[0] instanceof RegExp && args[0].source.includes('favorit')) respelled++; return replace.apply(this, args);} as typeof replace;
+  try {
+    for (const locale of ['en-CA', 'en-GB']) {
+      const {t, has} = createI18n(resolveRegion({locale}, {locales: ['en-US']}));
+      const id = 'next.settingsSpec.server.storage.groups.0.rows.3.help' as MessageId;
+      assert.ok(has(id)); t(id); t(id);
+    }
+    assert.ok(respelled <= 2, `${respelled} messages respelled for the one shown in each`);
+  } finally {String.prototype.replace = replace;}
+});
+
+test('catalogue: a regional table reads the same message by message as it lists', () => {
+  for (const locale of ['en-CA', 'en-GB'] as const) {
+    const table = catalogue(locale), listed = Object.entries(table);
+    assert.ok(listed.length > 50 && listed.length < Object.keys(enUS).length);
+    for (const [id, text] of listed) assert.equal(table[id as MessageId], text);
+    assert.ok('saved.tab.favorites' in table); assert.ok(!('locale.en-US' in table)); assert.ok(!('no.such.message' in table));
+  }
+});
