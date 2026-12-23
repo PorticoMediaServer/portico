@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bindVideoSystemMedia, type NativeVideoSystemMediaPort} from '../src-next/screens/watch/system-media.ts';
+import {NativeModules, Platform} from 'react-native';
+import {bindNativeVideoSystemMedia, bindVideoSystemMedia, type NativeVideoSystemMediaPort} from '../src-next/screens/watch/system-media.ts';
 import {playbackFence} from '../../../packages/player-core/src/identity.ts';
 
 const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'viewer'};
 const fence = playbackFence({kind: 'queue', playback: {scope: {serverId: 'server', accountId: 'account', profileId: 'profile', controllerId: 'controller', controllerEpoch: 'epoch', commandLaneId: 'lane', authority: 'local'}, run: 1}, sessionId: 'session', itemId: 'item', sourceId: 'version', entryId: 'entry', generation: 1});
 
-function fixture() {
+function fixture(audio?: boolean) {
   let live = true, state: any = {authority, fence, lease: 'lease', retired: false, dock: {local: {kind: 'video', fence, expanded: true}},
     entry: {id: 'item', title: 'Episode', kind: 'episode', show: {id: 'show', name: 'Show'}, posterUrl: '/v1/items/item/art/poster?v=3'}, effectiveRate: 1,
     subject: {kind: 'video', item: {id: 'item', kind: 'episode', title: 'Episode', show: {title: 'Show'}, episode: {mode: 'seasonal', season: 1, episode: 1}}},
@@ -20,7 +21,7 @@ function fixture() {
   const playback: any = {getSnapshot: () => state, subscribe, toggle: action('toggle'), seek: action('seek'), skip: action('skip'), next: action('next'), previous: action('previous')};
   const context: any = {playback, current: () => live, authority: () => authority, subscribeAuthority: subscribe, preferences: () => preferences, subscribePreferences: subscribe,
     session: () => ({accessToken: 'bearer-token'}), api: {baseUrl: 'https://media.example:32400'}};
-  const port: NativeVideoSystemMediaPort = {setVideo: value => {metadata.push(value);}, clear: () => {clears++;}, subscribe: handler => {
+  const port: NativeVideoSystemMediaPort = {audio, setVideo: value => {metadata.push(value);}, clear: () => {clears++;}, subscribe: handler => {
     handlers.add(handler); captured.push(handler); return () => {handlers.delete(handler);};
   }};
   const stop = bindVideoSystemMedia(context, port, error => {errors.push(error);});
@@ -36,7 +37,7 @@ test('video metadata and dedicated keys use the single existing playback adapter
     assert.equal(f.handlers.size, 1);
     const {sourceToken, ...published} = f.metadata[0];
     assert.match(sourceToken, /^video-\d+$/, 'the token is opaque and carries no identity');
-    // N1-1 and notes/system-copy.md §4: the show over "S1 E1, <episode>"; the poster, chapters and markers the natives read.
+    // The show over "S1 E1, <episode>"; the poster, chapters and markers the natives read.
     assert.deepEqual(published, {itemId: 'item', title: 'Show', subtitle: 'S1 E1, Episode',
       durationSeconds: 300, live: false, canNext: true, canPrevious: true, skipBackSeconds: 10, skipForwardSeconds: 30,
       origin: 'https://media.example:32400', bearer: 'bearer-token', posterPath: '/v1/items/item/art/poster',
@@ -82,7 +83,7 @@ test('transport refuses malformed, unavailable, ended and retired-source command
   } finally {f.stop();}
 });
 
-test('music and native listening never acquire a second media session', () => {
+test('music and native listening never acquire a second media session where the module takes only video', () => {
   const f = fixture();
   try {
     f.replace({...f.state(), dock: {local: {kind: 'music', fence}}});
@@ -90,6 +91,50 @@ test('music and native listening never acquire a second media session', () => {
     f.replace({...f.state(), dock: {local: {kind: 'video', fence}}, playback: {...f.state().playback, nativeListening: {}}});
     assert.equal(f.handlers.size, 0); assert.equal(f.metadata.length, 1);
   } finally {f.stop();}
+});
+
+test('a module that takes audio is told what kind of sound plays, and its commands reach the same adapter', () => {
+  const f = fixture(true);
+  try {
+    assert.equal(f.metadata[0].kind, 'video');
+    const video = f.state();
+    f.replace({...video, dock: {local: {kind: 'music', fence}}, entry: {id: 'item', title: 'Song', kind: 'song'},
+      subject: {kind: 'music', item: {id: 'item', kind: 'song', title: 'Song', artist: 'Artist', album: 'Album'}}, options: undefined});
+    assert.equal(f.clears(), 0, 'the same source keeps its binding');
+    const {sourceToken: _, ...song} = f.metadata.at(-1);
+    assert.deepEqual(song, {itemId: 'item', kind: 'music', title: 'Song', subtitle: 'Artist', album: 'Album',
+      durationSeconds: 300, live: false, canNext: true, canPrevious: true, skipBackSeconds: 10, skipForwardSeconds: 30});
+    f.emit({itemId: 'item', command: 'play'}); f.emit({itemId: 'item', command: 'next'});
+    assert.deepEqual(f.commands, [['toggle', fence], ['next', fence]]);
+
+    const book = {...video, dock: {local: {kind: 'audiobook', fence}}, options: undefined,
+      subject: {kind: 'audiobook', item: {id: 'item', kind: 'audiobook_file', title: 'Book', author: 'Author'}}};
+    f.replace(book);
+    assert.deepEqual([f.metadata.at(-1).kind, f.metadata.at(-1).title, f.metadata.at(-1).subtitle], ['audiobook', 'Book', 'Author']);
+    assert.deepEqual([f.metadata.at(-1).skipBackSeconds, f.metadata.at(-1).skipForwardSeconds], [15, 30], 'a book skips by its own lengths');
+    Object.assign(f.preferences.effective, {'audiobooks.skipBackMs': 30000, 'audiobooks.skipForwardMs': 60000}); f.update();
+    assert.deepEqual([f.metadata.at(-1).skipBackSeconds, f.metadata.at(-1).skipForwardSeconds], [30, 60]);
+
+    f.replace({...book, playback: {...book.playback, nativeListening: {}}});
+    assert.equal(f.clears(), 1, 'the native listening owner has a session of its own'); assert.equal(f.handlers.size, 0);
+  } finally {f.stop();}
+});
+
+test('only Android hands its module music', () => {
+  const previous = NativeModules.PorticoSystemMedia, os = Platform.OS;
+  try {
+    for (const [platform, kinds] of [['android', ['music']], ['ios', []]] as const) {
+      const sent: any[] = [];
+      (Platform as {OS: string}).OS = platform;
+      NativeModules.PorticoSystemMedia = {setVideo: (value: unknown) => {sent.push(value);}, clear() {}, addListener() {}, removeListeners() {}};
+      const state: any = {authority, fence, lease: 'lease', dock: {local: {kind: 'music', fence}}, capabilities: {},
+        playback: {phase: 'ready', intent: 'playing', duration: 200}, subject: {kind: 'music', item: {id: 'item', kind: 'song', title: 'Song'}}};
+      const subscribe = () => () => {};
+      bindNativeVideoSystemMedia({playback: {getSnapshot: () => state, subscribe}, current: () => true, authority: () => authority, subscribeAuthority: subscribe,
+        preferences: () => ({effective: {}}), subscribePreferences: subscribe} as any, error => {throw error;})();
+      assert.deepEqual(sent.map(value => value.kind), kinds, platform);
+    }
+  } finally {NativeModules.PorticoSystemMedia = previous; (Platform as {OS: string}).OS = os;}
 });
 
 test('current adapter command errors are reported and late retired errors are ignored', async () => {
@@ -103,7 +148,7 @@ test('current adapter command errors are reported and late retired errors are ig
   } finally {f.stop();}
 });
 
-test('N1-1: a film shows its year, Live TV its programme over the channel, and nothing is ever said twice', async () => {
+test('a film shows its year, Live TV its programme over the channel, and nothing is ever said twice', async () => {
   const {nowPlayingLines, artworkPath} = await import('../src-next/screens/watch/system-media.ts');
   assert.deepEqual(nowPlayingLines({kind: 'video', item: {id: 'm', kind: 'movie', title: 'Heat', year: 1995}} as any, undefined), {title: 'Heat', subtitle: '1995'});
   assert.deepEqual(nowPlayingLines({kind: 'video', item: {id: 'm', kind: 'movie', title: 'Heat'}} as any, undefined), {title: 'Heat'});
