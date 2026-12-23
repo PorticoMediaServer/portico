@@ -214,6 +214,9 @@ const uint8_t *ps_render(PSRenderer *r,int64_t us,int width,int height,int *ow,i
             avcodec_free_context(&r->decoder);avformat_close_input(&r->format);
             if(r->io){av_freep(&r->io->buffer);avio_context_free(&r->io);}
             r->bytes.at=r->pair.at=0;if(!ps_bitmap_open(r))return NULL;
+            /* The canvas still holds the later composition. Until something is drawn for the
+             * new position, no kept frame may be reported as unchanged. */
+            r->last_us=-1;
         }
         int replaced=0;while(r->has_pending||(!r->eof&&ps_decode(r))){
             if(r->pending_start>us)break;

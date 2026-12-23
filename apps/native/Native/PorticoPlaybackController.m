@@ -3,6 +3,7 @@
 #import "PorticoServerTrust.h"
 #import "PorticoAudioSelection.h"
 #import "PorticoAudioRender.h"
+#import "PorticoAudioSurfaceCoordinator.h"
 #import "PorticoSubtitleSelection.h"
 #import "PorticoSubtitleOverlay.h"
 #import "PorticoPlaybackObservation.h"
@@ -18,7 +19,7 @@
  *   phone costs bandwidth, decode power and battery for nothing).
  * - Apple TV HD and other 2 GB devices: cap the forward buffer at 30 s so a high-bitrate stream
  *   can't take memory the UI needs; newer devices keep AVPlayer's automatic buffering. */
-/** OS-07: a downloaded title plays in this controller like a streamed one. A file source is
+/** A downloaded title plays in this controller like a streamed one. A file source is
  * accepted only inside the app's own Downloads folder (PorticoDownloads' root), resolved and
  * checked after symlinks, and never from anywhere else on the device. */
 static BOOL PorticoAllowedLocalSource(NSURL *url) {
@@ -83,9 +84,9 @@ static void PorticoConfigureItem(AVPlayerItem *item) {
  BOOL _routeSuspended; BOOL _routeResume; BOOL _routeSeeking; BOOL _routeFailed; NSInteger _routeEpoch; double _routePosition;
  NSInteger _acceptedSeekRevision; double _acceptedSeekTarget; BOOL _seekRetired; BOOL _invalidated;
  NSString *_itemInstanceId; NSString *_source; NSString *_instanceId; NSInteger _intentId; NSInteger _seekRevision; BOOL _paused; BOOL _observing; BOOL _seeking; NSNumber *_timelineOriginMS;
- NSTimeInterval _lastSeekIssuedAt; NSTimer *_seekCoalesceTimer;
+ NSTimeInterval _lastSeekIssuedAt;
  NSInteger _handledAudioTrackRevision;
- /** N-A3: `ready` for this item waits for its opening seek, so it never describes 0:00. */
+ /** `ready` for this item waits for its opening seek, so it never describes 0:00. */
  BOOL _readyAfterSeek;
  NSArray<NSDictionary *> *_localParts; NSUInteger _localPart; BOOL _localOpening;
  // The item whose status is observed, held so the observer always comes off the item it went on.
@@ -100,32 +101,20 @@ static void PorticoConfigureItem(AVPlayerItem *item) {
 #if TARGET_OS_TV
  AVDisplayCriteria *_ownedDisplayCriteria; __weak AVDisplayManager *_ownedDisplayManager;
 #endif
- // This controller activated the audio session for a video and has not yet given it back.
- BOOL _videoSessionActive;
  PorticoPiPState _pipState; NSInteger _pipStopTimeoutEpoch;
  BOOL _interruptedBySystem; BOOL _suppressTimeControlKVO;
  NSInteger _decoderRetryCount;
+ // The item a retry is already scheduled for. One fault reaches us twice, as a failed status and as
+ // a failure to play to the end; the second must not count as the retry having failed.
+ __weak AVPlayerItem *_decoderRetryItem;
 #if DEBUG
  BOOL _testSeekInjected; BOOL _testForceClamp;
 #endif
 }
-/** KVO context for the AirPlay route (`externalPlaybackActive`, SUP-007). */
+/** KVO context for the AirPlay route (`externalPlaybackActive`). */
 static void *PorticoExternalPlaybackContext=&PorticoExternalPlaybackContext;
-/** KVO context for external system pause/resume (`timeControlStatus`, L-7). */
+/** KVO context for external system pause/resume (`timeControlStatus`). */
 static void *PorticoTimeControlStatusContext=&PorticoTimeControlStatusContext;
-static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#if !TARGET_OS_TV
- if(@available(iOS 14.5, *)){
-  NSNumber *reason=note.userInfo[AVAudioSessionInterruptionReasonKey];
-  if(reason&&reason.unsignedIntegerValue==AVAudioSessionInterruptionReasonAppWasSuspended)return YES;
- }
-#endif
- if([note.userInfo[AVAudioSessionInterruptionWasSuspendedKey] boolValue])return YES;
-#pragma clang diagnostic pop
- return NO;
-}
 - (void)pausePlayerInternally {
  BOOL prev=_suppressTimeControlKVO;_suppressTimeControlKVO=YES;
  [_player pause];
@@ -137,7 +126,7 @@ static BOOL PorticoInterruptionWasSuspended(NSNotification *note) {
  _suppressTimeControlKVO=prev;
 }
 - (void)attachPlayerObservers {
- // S-3: prevent AVPlayer from auto-selecting embedded subtitle tracks and flashing unstyled captions.
+ // Prevent AVPlayer from auto-selecting embedded subtitle tracks and flashing unstyled captions.
  _player.appliesMediaSelectionCriteriaAutomatically=NO;
  [_player addObserver:self forKeyPath:@"externalPlaybackActive" options:0 context:PorticoExternalPlaybackContext];
  [_player addObserver:self forKeyPath:@"timeControlStatus" options:(NSKeyValueObservingOptionOld|NSKeyValueObservingOptionNew) context:PorticoTimeControlStatusContext];
@@ -304,6 +293,8 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  if(!_lease.length||![_binding[@"lease"] isEqual:_lease]||_invalidated||_audioRender.active||_displayWaiting||_routeSuspended||_routeResume||_routeSeeking||_routeFailed||_seeking||[_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]||!_player.currentItem||_player.currentItem.status!=AVPlayerItemStatusReadyToPlay||_observedItem!=_player.currentItem)return nil;
  return [_binding copy];
 }
+- (NSDictionary *)playbackBinding {return !_invalidated&&_lease.length&&[_binding[@"lease"] isEqual:_lease]?[_binding copy]:nil;}
+- (BOOL)playbackIntended {return !_invalidated&&!_listeningOwner&&!_audioRender.active&&_lease.length>0&&_source.length>0&&!_paused;}
 - (void)clearCapturedVideoFrame {
  if(_capturedVideoFrame){CVPixelBufferRelease(_capturedVideoFrame);_capturedVideoFrame=NULL;}
  _capturedVideoTime=kCMTimeInvalid;
@@ -345,7 +336,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  if(_invalidated)return nil;
  if(![owner isKindOfClass:NSString.class]||owner.length<1||owner.length>128)return nil;
  if(_lease && ![_owner isEqual:owner]) return nil;
- if(!_lease){_owner=[owner copy];_lease=NSUUID.UUID.UUIDString;_commandRevision=0;_factSequence=0;}
+ if(!_lease){_owner=[owner copy];_lease=NSUUID.UUID.UUIDString;_commandRevision=0;_factSequence=0;[PorticoAudioSurfaceCoordinator.shared videoWillStart];}
  return @{ @"lease":_lease, @"instanceId":_instanceId, @"engine":@"native" };
 }
 - (void)releaseLease:(NSString *)lease {
@@ -361,17 +352,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [[NSNotificationCenter defaultCenter] postNotificationName:@"PorticoPlaybackAttachmentChanged" object:self];
  // The audio session a video activated is given back, so music another app was playing may
  // resume. Not while this app plays on: its own music, the next title, or the other engine.
- if(_videoSessionActive){
-  _videoSessionActive=NO;__weak PorticoPlaybackController *weakSelf=self;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-   PorticoPlaybackController *view=weakSelf;
-   if(!view||view->_lease||view->_listeningOwner||view->_audioRender.active)return;
-   NSError *deactivateError=nil;
-   if(![[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:&deactivateError]&&deactivateError){
-    NSLog(@"[PorticoPlaybackController] audio session deactivate failed: %@",deactivateError);
-   }
-  });
- }
+ [PorticoAudioSurfaceCoordinator.shared videoEndedForOwner:self];
 }
 /** Audio session interruptions (calls, Siri, alarms) and media-services resets. */
 - (void)audioSessionInterrupted:(NSNotification *)note {
@@ -379,7 +360,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  if(_invalidated||_listeningOwner||_audioRender.active||!_lease||!_source.length)return;
  NSUInteger type=[note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
  if(type==AVAudioSessionInterruptionTypeBegan){
-  if(PorticoInterruptionWasSuspended(note))return;
+  if([PorticoAudioSurfaceCoordinator interruptionWasSuspended:note])return;
   if(!_paused){
    _interruptedBySystem=YES;
    [self pausePlayerInternally];
@@ -407,9 +388,8 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 - (void)mediaServicesWereReset:(NSNotification *)note {
  if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self mediaServicesWereReset:note];});return;}
  if(_invalidated||_listeningOwner||_audioRender.active)return;
- double position=[self sourcePosition];
- BOOL hadItem=_player.currentItem!=nil;
- NSString *source=[_source copy];
+ double position=(_routeResume||_routeFailed)?_routePosition:[self sourcePosition];
+ BOOL reopen=_player.currentItem!=nil&&_lease.length&&_source.length;
  [self pausePlayerInternally];
  [_player.currentItem cancelPendingSeeks];
  [self removeObservation];
@@ -418,15 +398,28 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  [self attachPlayerObservers];
  _pipState=PorticoPiPStateIdle;_pipStopTimeoutEpoch++;_interruptedBySystem=NO;
  [[NSNotificationCenter defaultCenter] postNotificationName:@"PorticoPlaybackAttachmentChanged" object:self];
- if(_lease.length&&hadItem&&source.length){
-  NSURL *url=[NSURL URLWithString:source];
-  if(url&&PorticoAllowedSource(url)){
-   _routePosition=isfinite(position)&&position>=0?position:0;
-   _routeResume=_routePosition>0.5;
-   _routeFailed=NO;_routeEpoch++;
-   [self openItem:url];
-  }
- }
+ _routeEpoch++;reopen=reopen&&[self reopenAt:position];
+#if TARGET_OS_TV
+ if(!reopen)[self clearOwnedDisplayCriteria];
+#else
+ (void)reopen;
+#endif
+}
+/** What the player holds now: the downloaded part being played, or the source itself. */
+- (NSURL *)activeURL {
+ NSString *part=_localPart<_localParts.count?_localParts[_localPart][@"url"]:nil;
+ return [NSURL URLWithString:part?:_source?:@""];
+}
+/** Opens the same media again after the player or its decoder was lost, and carries on where it was.
+ * A seek that had not landed is asked for again on the new item: its answer went with the old one. */
+- (BOOL)reopenAt:(double)position {
+ NSURL *url=[self activeURL];if(!url||!PorticoAllowedSource(url))return NO;
+ NSDictionary *pending=[_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?_command[@"pendingSeek"]:nil;
+ BOOL unsettled=pending&&((_seeking&&!_localOpening)||[pending[@"revision"] integerValue]>_seekRevision);
+ if(unsettled)_seekRevision=-1;
+ _routePosition=isfinite(position)&&position>=0?position:0;
+ _routeResume=!unsettled&&_routePosition>0.5;_routeSeeking=NO;_routeFailed=NO;
+ [self openItem:url];return YES;
 }
 - (NSString *)acceptCommand:(NSDictionary *)command {
  if(_invalidated)return @"Playback controller is closed.";
@@ -485,9 +478,9 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  }
  NSDictionary *render=[command[@"audioRender"]isKindOfClass:NSDictionary.class]?command[@"audioRender"]:nil;
  if(command[@"audioRender"]&&command[@"audioRender"]!=NSNull.null&&!render)return @"Invalid audio render command.";
- if(render){if(linear||[command[@"rate"]doubleValue]<.25||[command[@"rate"]doubleValue]>4)return @"Unsupported audio render context.";// A v1 plan names its own media (spec §18.1 amendment: opaque ids, not the session's); the
+ if(render){if(linear||[command[@"rate"]doubleValue]<.25||[command[@"rate"]doubleValue]>4)return @"Unsupported audio render context.";// A v1 plan names its own media (amendment: opaque ids, not the session's); the
   // listening owner has already bound it to the session it plays.
-  // Only the v1 owner's bindings say so; a /v2 plan keeps the plan-vs-binding check (INT T12).
+  // Only the v1 owner's bindings say so; a /v2 plan keeps the plan-vs-binding check.
   NSDictionary *renderBinding=binding;if(_applyingListening&&[render[@"opaqueBinding"] isEqual:@YES]&&[render[@"plan"] isKindOfClass:NSDictionary.class])renderBinding=@{@"sessionId":render[@"plan"][@"sessionId"]?:@"",@"generation":render[@"plan"][@"generation"]?:@0};
   NSString *error=[PorticoAudioRender validate:render source:command[@"source"] binding:renderBinding];if(error)return error;}
  // All validation precedes mutation. Equal live seek permits newer pause/rate commands.
@@ -510,7 +503,11 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 }
 - (void)listeningOwner:(NSString *)owner state:(NSDictionary *)state origin:(NSString *)origin allowed:(BOOL)allowed seek:(NSDictionary *)seek render:(NSDictionary *)render {
  BOOL changed=![_listeningOwner isEqual:owner];
- if(changed){[_player pause];[_audioRender pauseOutput];}
+ if(changed){[_player pause];[_audioRender pauseOutput];
+#if TARGET_OS_TV
+  [self clearOwnedDisplayCriteria];
+#endif
+ }
  _listeningOwner=[owner copy];_listeningState=[state copy];_listeningOrigin=[origin copy];_listeningAllowed=allowed;_listeningSeek=[seek copy];_listeningRender=[render copy];
  [self updateSubtitleTimeObserver];
  if(!_listeningAllowed){[_player pause];[_audioRender pauseOutput];}
@@ -583,7 +580,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
 }
 - (void)openItem:(NSURL *)url {
  [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[self pausePlayerInternally];
- _seeking=NO; _firstFrameEmitted=NO; _displayReady=NO; _localOpening=_localParts.count&&[_localParts[_localPart][@"startSeconds"]doubleValue]>0;
+ _seeking=NO; _readyAfterSeek=NO; _firstFrameEmitted=NO; _displayReady=NO; _localOpening=_localParts.count&&[_localParts[_localPart][@"startSeconds"]doubleValue]>0;
    [self configureVideoAudioSession];
    // Keep AVPlayer on its zero-copy YUV10/HDR/Dolby Vision hardware path; attach an
    // AVPlayerItemVideoOutput lazily only when an explicit frame capture is requested.
@@ -633,6 +630,9 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
   _routeSuspended=YES;return;
  }
  if([command[@"audioRender"]isKindOfClass:NSDictionary.class]){
+#if TARGET_OS_TV
+  [self clearOwnedDisplayCriteria];
+#endif
   if(nextId!=_intentId||![_source isEqual:source])_itemInstanceId=NSUUID.UUID.UUIDString;
   [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];[_player pause];[_player replaceCurrentItemWithPlayerItem:nil];[self updateSubtitleTimeObserver];
   _intentId=nextId;_source=[source copy];_seeking=NO;NSMutableDictionary *routed=[command mutableCopy];
@@ -649,17 +649,25 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
   [self endDisplayObservation];
 #endif
   [_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[_player.currentItem cancelPendingSeeks];_seeking=NO;_routeSeeking=NO;[self pausePlayerInternally];[_player replaceCurrentItemWithPlayerItem:nil];_intentId=nextId;_source=[source copy];_seekRevision=-1;_readyAfterSeek=NO;
-  if(source.length){NSURL *url=[NSURL URLWithString:source];if(!url||!PorticoAllowedSource(url)){[self emit:@"error" error:@"playback_source_invalid"];return;}
+  if(source.length){NSURL *url=[NSURL URLWithString:source];if(!url||!PorticoAllowedSource(url)){
+#if TARGET_OS_TV
+    [self clearOwnedDisplayCriteria];
+#endif
+    [self emit:@"error" error:@"playback_source_invalid"];return;}
    _localParts=[command[@"localParts"]isKindOfClass:NSArray.class]?command[@"localParts"]:nil; _localPart=0;
    double target=_routeResume?_routePosition:[command[@"pendingSeek"]isKindOfClass:NSDictionary.class]?[command[@"pendingSeek"][@"positionSeconds"]doubleValue]:0;
    if(_localParts.count){_localPart=[self localPartAt:target];url=[NSURL URLWithString:_localParts[_localPart][@"url"]];}
    [self openItem:url]; AVPlayerItem *item=_player.currentItem;
    if(_routeResume){NSInteger routeEpoch=_routeEpoch;__weak PorticoPlaybackController *weakSelf=self;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{PorticoPlaybackController *view=weakSelf;if(view&&!view->_invalidated&&view->_routeEpoch==routeEpoch&&view->_player.currentItem==item&&view->_routeResume){view->_routeResume=NO;view->_routeSeeking=NO;view->_routeFailed=YES;view->_routeEpoch++;[view->_player.currentItem cancelPendingSeeks];[view->_player pause];[view emit:@"error" error:@"playback_retained_position_unavailable"];}});}
   }
+#if TARGET_OS_TV
+  else [self clearOwnedDisplayCriteria];
+#endif
  }
  NSDictionary *pending=[command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?command[@"pendingSeek"]:nil;
  if(pending&&(_routeResume||_routeSeeking||_routeFailed)){_routeResume=NO;_routeSeeking=NO;_routeFailed=NO;_routeEpoch++;[_player.currentItem cancelPendingSeeks];}
- if(!pending&&_seeking){_seeking=NO;[_player.currentItem cancelPendingSeeks];}
+ // Moving to where a downloaded part begins is the item opening, not a seek to be withdrawn.
+ if(!pending&&_seeking&&!_localOpening){_seeking=NO;[_player.currentItem cancelPendingSeeks];}
  [_audioSelection apply:[self scopedAudio:command[@"audio"] binding:_binding] item:_player.currentItem];
  [_localAudioSelection apply:[command[@"localAudioTrack"]isKindOfClass:NSDictionary.class]?command[@"localAudioTrack"]:nil item:_player.currentItem];
  [self applyAudioTrack:command[@"audioTrack"] item:_player.currentItem];
@@ -707,7 +715,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  if(!PorticoPlaybackInteger(track[@"revision"],1)||!PorticoPlaybackInteger(track[@"streamIndex"],0))return;
  NSInteger revision=[track[@"revision"] integerValue];
  NSInteger streamIndex=[track[@"streamIndex"] integerValue];
- // T-1: MP4 tkhd track_ID is 1-based (`streamIndex + 1` unless explicit container track ID is supplied).
+ // MP4 tkhd track_ID is 1-based (`streamIndex + 1` unless explicit container track ID is supplied).
  // Never match `trackID == streamIndex` or index `group.options` by raw `streamIndex`.
  NSInteger expectedTrackID=streamIndex+1;
  if(PorticoPlaybackInteger(track[@"containerTrackId"],1))expectedTrackID=[track[@"containerTrackId"] integerValue];
@@ -795,6 +803,11 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  else [_player seekToTime:CMTimeMakeWithSeconds([self localFilePosition:target],600) toleranceBefore:CMTimeMakeWithSeconds(1.0,600) toleranceAfter:CMTimeMakeWithSeconds(1.0,600) completionHandler:complete];
 }
 
+/** Whether the seek issued for this revision is still the one the command in force asks for. */
+- (BOOL)seekIsWanted:(NSInteger)revision binding:(NSDictionary *)binding intent:(NSInteger)intent {
+ NSDictionary *pending=[_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?_command[@"pendingSeek"]:nil;
+ return pending&&[pending[@"revision"] integerValue]==revision&&_intentId==intent&&[_binding isEqual:binding];
+}
 - (void)applyPendingSeek {
  if(_audioRender.active)return;
  NSDictionary *pending=[_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?_command[@"pendingSeek"]:nil;
@@ -803,18 +816,11 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  double target=[pending[@"positionSeconds"] doubleValue];if(!isfinite(target)||(!_timelineOriginMS&&target<0))return;
  if(_timelineOriginMS&&!_player.currentItem.currentDate)return;
  if(_localParts.count){NSUInteger part=[self localPartAt:target];if(part!=_localPart){_localPart=part;[self openItem:[NSURL URLWithString:_localParts[part][@"url"]]];return;}}
+ // One seek at a time. Cancelling the one in flight for every step of a scrub would leave the player
+ // chasing targets and showing none; its completion goes straight to the newest target instead.
+ if(_seeking)return;
  NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
- BOOL rapidScrub=_seeking||(now-_lastSeekIssuedAt<0.25);
- if(_seeking&&!_seekCoalesceTimer){
-  // Coalesce rapid scrub seeks while an earlier seek is still in flight so AVPlayer is not flooded.
-  __weak PorticoPlaybackController *weakSelf=self;
-  _seekCoalesceTimer=[NSTimer timerWithTimeInterval:0.06 repeats:NO block:^(NSTimer *t){
-   PorticoPlaybackController *view=weakSelf;if(!view)return;view->_seekCoalesceTimer=nil;[view applyPendingSeek];
-  }];
-  [NSRunLoop.mainRunLoop addTimer:_seekCoalesceTimer forMode:NSRunLoopCommonModes];
-  return;
- }
- [_seekCoalesceTimer invalidate];_seekCoalesceTimer=nil;
+ BOOL rapidScrub=now-_lastSeekIssuedAt<0.25;
  _lastSeekIssuedAt=now;
  _seekRevision=revision;_seeking=YES;[self clearCapturedVideoFrame];[_player.currentItem cancelPendingSeeks];[_player pause];
  NSDictionary *capturedBinding=_binding;NSInteger intent=_intentId;AVPlayerItem *item=_player.currentItem;__weak PorticoPlaybackController *weakSelf=self;
@@ -825,10 +831,17 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
 #endif
  void (^completion)(BOOL)=^(BOOL finished){
   dispatch_async(dispatch_get_main_queue(), ^{
-   PorticoPlaybackController *view=weakSelf;if(!view)return;
-   NSDictionary *current=[view->_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?view->_command[@"pendingSeek"]:nil;
-   if(![view->_binding isEqual:capturedBinding]||view->_intentId!=intent||view->_player.currentItem!=item||view->_seekRevision!=revision||!current||[current[@"revision"] integerValue]!=revision)return;
+   PorticoPlaybackController *view=weakSelf;
+   // Another item, or a later seek, has its own completion. An item about to be opened again keeps
+   // its seek unsettled, so the new item is asked for it.
+   if(!view||view->_player.currentItem!=item||view->_seekRevision!=revision||view->_decoderRetryItem==item)return;
    view->_seeking=NO;
+   if(![view seekIsWanted:revision binding:capturedBinding intent:intent]){
+    // Replaced while it was in flight: nobody waits for its result, only for the newest one.
+    [view applyPendingSeek];
+    if(!view->_seeking&&view->_player.currentItem==item){[view announceReadyAfterSeek];[view applyIntent];}
+    return;
+   }
    [view tickPlainTextSubtitlesOnce];
    if(view->_subtitleOverlay.active)[[NSNotificationCenter defaultCenter]postNotificationName:@"PorticoPlaybackSubtitleChanged" object:view];
    [view announceReadyAfterSeek];
@@ -846,9 +859,9 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
   NSDate *date=[NSDate dateWithTimeIntervalSince1970:[_timelineOriginMS doubleValue]/1000.0+seekTarget];
   [_player seekToDate:date completionHandler:^(BOOL finished){
    dispatch_async(dispatch_get_main_queue(), ^{
-    PorticoPlaybackController *view=weakSelf;if(!view)return;
-    NSDictionary *current=[view->_command[@"pendingSeek"] isKindOfClass:NSDictionary.class]?view->_command[@"pendingSeek"]:nil;
-    if(![view->_binding isEqual:capturedBinding]||view->_intentId!=intent||view->_player.currentItem!=item||view->_seekRevision!=revision||!current||[current[@"revision"] integerValue]!=revision)return;
+    PorticoPlaybackController *view=weakSelf;
+    if(!view||view->_player.currentItem!=item||view->_seekRevision!=revision)return;
+    if(![view seekIsWanted:revision binding:capturedBinding intent:intent]){completion(finished);return;}
     // Date seeking can land on a nearby keyframe. Refine once using the actual
     // post-seek date/time pair, never an assumed playlist start or duration.
     double observed=[view sourcePosition],mediaTime=CMTimeGetSeconds(item.currentTime),delta=target-observed;
@@ -913,7 +926,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self observeValueForKeyPath:keyPath ofObject:object change:change context:context];});return;}
  // AirPlay video started or ended: JavaScript burns in the captions this app draws while it lasts.
  if(context==PorticoExternalPlaybackContext){if(object==_player)[self emit:@"externalPlayback" error:nil];return;}
- // L-7: single authority for external system pause/resume (PiP controls, Control Center, backgrounding).
+ // Single authority for external system pause/resume (PiP controls, Control Center, backgrounding).
  if(context==PorticoTimeControlStatusContext){
   if(object!=_player||_invalidated||_listeningOwner||_audioRender.active||!_lease.length||!_source.length||_seeking||_localOpening||_routeSuspended||_routeResume||_routeSeeking||_routeFailed||_displayWaiting||_suppressTimeControlKVO)return;
   if([_command[@"pendingSeek"] isKindOfClass:NSDictionary.class])return;
@@ -944,7 +957,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  }
  else if(_player.currentItem.status==AVPlayerItemStatusFailed)[self publishFailure:_player.currentItem.error];
 }
-/** E-3: verify that enabled video/audio tracks are actually playable and decodable once ReadyToPlay,
+/** Verify that enabled video/audio tracks are actually playable and decodable once ReadyToPlay,
  * catching silent/black direct-play failures before clearing startup fallback. */
 - (void)verifyTracksForItem:(AVPlayerItem *)item {
  if(!item||_listeningOwner||_audioRender.active||_timelineOriginMS)return;
@@ -1006,7 +1019,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
   if(_seeking)return;
   AVPlayerItem *item=_player.currentItem;_seeking=YES;__weak PorticoPlaybackController *weakSelf=self;
   [_player seekToTime:CMTimeMakeWithSeconds([_localParts[_localPart][@"startSeconds"]doubleValue],60000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished){dispatch_async(dispatch_get_main_queue(),^{
-   PorticoPlaybackController *view=weakSelf;if(!view||view->_player.currentItem!=item)return;view->_localOpening=NO;view->_seeking=NO;
+   PorticoPlaybackController *view=weakSelf;if(!view||view->_player.currentItem!=item||view->_decoderRetryItem==item)return;view->_localOpening=NO;view->_seeking=NO;
    if(!finished){[view emit:@"error" error:@"playback_seek_unavailable"];return;}[view itemReady];
   });}];return;
  }
@@ -1051,7 +1064,7 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  if(_displayWaiting&&_displayMatchedItem==item)return YES;
  if(!item||_displayMatchedItem==item||_listeningOwner||_audioRender.active)return NO;
  AVDisplayManager *manager=[self displayManager];
- if(!manager||!manager.isDisplayCriteriaMatchingEnabled){_displayMatchedItem=item;return NO;}
+ if(!manager||!manager.isDisplayCriteriaMatchingEnabled){[self clearOwnedDisplayCriteria];_displayMatchedItem=item;return NO;}
  _displayMatchedItem=item;_displayWaiting=YES;NSInteger epoch=++_displayEpoch;[_player pause];
  __weak PorticoPlaybackController *weakSelf=self;
  void (^finish)(void)=^{
@@ -1071,10 +1084,11 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
   view->_displayStartObserver=[[NSNotificationCenter defaultCenter]addObserverForName:AVDisplayManagerModeSwitchStartNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){started=YES;}];
   // The picture is steady a moment after the switch is reported over.
   view->_displayEndObserver=[[NSNotificationCenter defaultCenter]addObserverForName:AVDisplayManagerModeSwitchEndNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.3*NSEC_PER_SEC)),dispatch_get_main_queue(),finish);}];
-  [view clearOwnedDisplayCriteria];
+  // Straight from the last title's request to this one's. Withdrawing it in between would send the
+  // television back to its default mode and out again, two switches where most titles need none.
   AVDisplayCriteria *criteria=item.asset.preferredDisplayCriteria;
-  display.preferredDisplayCriteria=criteria;
-  view->_ownedDisplayManager=display;view->_ownedDisplayCriteria=display.preferredDisplayCriteria;
+  if(!criteria||view->_ownedDisplayManager!=display)[view clearOwnedDisplayCriteria];
+  if(criteria){display.preferredDisplayCriteria=criteria;view->_ownedDisplayManager=display;view->_ownedDisplayCriteria=display.preferredDisplayCriteria;}
   // A switch, when one is needed, begins at once. None begun shortly after asking: none is coming.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
    PorticoPlaybackController *owner=weakSelf;if(!owner||owner->_displayEpoch!=epoch)return;
@@ -1090,23 +1104,24 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  * underlying code, so the app can tell the server which route failed and ask for the next one
  * instead of showing the viewer an error. */
 - (void)publishFailure:(NSError *)top {
- // E-4: transient decoder lifecycle faults (-11839, -12903 kVTInvalidSessionErr, -12911)
+ AVPlayerItem *failed=_player.currentItem;
+ if(failed&&_decoderRetryItem==failed)return;
+ // Transient decoder lifecycle faults (-11839, -12903 kVTInvalidSessionErr, -12911)
  // retry once in place after 500 ms (and never classify as a 7-day decode_error if exhausted).
  if(PorticoErrorIsTransientDecoder(top)&&_decoderRetryCount<1&&_lease.length&&_source.length&&!_routeSuspended&&!_invalidated){
-  NSURL *url=[NSURL URLWithString:_source];
-  if(url&&PorticoAllowedSource(url)){
-   _decoderRetryCount++;
-   double position=[self sourcePosition];
-   NSInteger epoch=++_routeEpoch;
+  NSURL *url=[self activeURL];
+  if(failed&&url&&PorticoAllowedSource(url)){
+   _decoderRetryCount++;_decoderRetryItem=failed;
+   double position=(_routeResume||_routeFailed)?_routePosition:[self sourcePosition];
+   _routeEpoch++;
    NSString *expectedSource=[_source copy];
    __weak PorticoPlaybackController *weakSelf=self;
    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
     PorticoPlaybackController *view=weakSelf;
-    if(!view||view->_invalidated||view->_routeEpoch!=epoch||![view->_source isEqualToString:expectedSource])return;
-    view->_routePosition=isfinite(position)&&position>=0?position:0;
-    view->_routeResume=view->_routePosition>0.5;
-    view->_routeFailed=NO;
-    [view openItem:url];
+    if(!view||view->_decoderRetryItem!=failed)return;
+    view->_decoderRetryItem=nil;
+    if(view->_invalidated||view->_routeSuspended||view->_player.currentItem!=failed||![view->_source isEqualToString:expectedSource])return;
+    [view reopenAt:position];
    });
    return;
   }
@@ -1125,25 +1140,10 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
 /** Video never configured the audio session, so on iOS the default category applied: the silent
  * switch muted a film, and nothing told the system this is long-form, multichannel content. */
 - (void)configureVideoAudioSession {
- AVAudioSession *audio=[AVAudioSession sharedInstance];NSError *error=nil;
-#if TARGET_OS_TV
- [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&error];
-#else
- if(@available(iOS 13.0, *))[audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormVideo options:0 error:&error];
-#endif
- if(error){error=nil;[audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&error];}
- if(error)NSLog(@"[PorticoPlaybackController] audio session category failed: %@",error);
- if(@available(iOS 15.0, tvOS 15.0, *)){
-  NSError *multichannelError=nil;
-  if(![audio setSupportsMultichannelContent:YES error:&multichannelError]&&multichannelError){
-   NSLog(@"[PorticoPlaybackController] audio session setSupportsMultichannelContent failed: %@",multichannelError);
-  }
- }
+ // Music can play through this player too. Its owner has already asked for long-form audio.
+ if(_listeningOwner)return;
  NSError *activeError=nil;
- if(![audio setActive:YES error:&activeError]&&activeError){
-  NSLog(@"[PorticoPlaybackController] audio session setActive:YES failed: %@",activeError);
- }
- _videoSessionActive=YES;
+ if(![PorticoAudioSurfaceCoordinator.shared activateVideoForOwner:self error:&activeError]&&activeError)NSLog(@"[PorticoPlaybackController] audio session activation failed: %@",activeError);
 }
 - (void)ended:(NSNotification *)note{if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self ended:note];});return;}if(note.object==_player.currentItem){
  if(_localParts.count&&_localPart+1<_localParts.count){_localPart++;[self openItem:[NSURL URLWithString:_localParts[_localPart][@"url"]]];return;}
@@ -1181,14 +1181,17 @@ static NSString *PorticoAssetTrackTitle(AVAssetTrack *track) {
  if(isfinite(now)){for(NSValue *value in item.loadedTimeRanges){CMTimeRange range=value.CMTimeRangeValue;double start=CMTimeGetSeconds(range.start),end=CMTimeGetSeconds(CMTimeRangeGetEnd(range));if(isfinite(start)&&isfinite(end)&&start<=now+0.5&&end>now){fact[@"bufferedSeconds"]=@(end-now);break;}}}
 }
 - (void)removeObservation{
- [_seekCoalesceTimer invalidate];_seekCoalesceTimer=nil;
- [_localAudioSelection invalidate];
+ [_localAudioSelection invalidate];_decoderRetryItem=nil;
 #if TARGET_OS_TV
- // Every retired item also retires its pending match callback and owned criteria.
- // Audio and a verifying replacement must never inherit the previous title's request.
+ // Every retired item also retires its pending match callback. What the display was asked for stays:
+ // the next title replaces it, and whatever ends the video for good withdraws it.
  _displayWaiting=NO;_displayMatchedItem=nil;_displayEpoch++;
- [self endDisplayObservation];[self clearOwnedDisplayCriteria];
+ [self endDisplayObservation];
 #endif
  [self clearCapturedVideoFrame];if(_videoOutput&&[_observedItem.outputs containsObject:_videoOutput])[_observedItem removeOutput:_videoOutput];_videoOutput=nil;if(_observing){[_observedItem removeObserver:self forKeyPath:@"status"];[_observedItem removeObserver:self forKeyPath:@"seekableTimeRanges"];_observing=NO;_observedItem=nil;}}
-- (void)dealloc{[self detachPlayerObservers];[_audioRender invalidate];[_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[[NSNotificationCenter defaultCenter] removeObserver:self];[_player pause];}
+- (void)dealloc{
+#if TARGET_OS_TV
+ [self clearOwnedDisplayCriteria];
+#endif
+ [self detachPlayerObservers];[_audioRender invalidate];[_subtitleSelection invalidate];[_subtitleOverlay invalidate];[_audioSelection invalidate];[self removeObservation];[[NSNotificationCenter defaultCenter] removeObserver:self];[_player pause];}
 @end

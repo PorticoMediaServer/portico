@@ -100,7 +100,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
 @implementation PorticoSubtitleOverlay {
  dispatch_queue_t _queue;PSRenderer *_renderer;NSMutableArray<PSSubtitleBuffer *> *_bufferPool;NSDictionary *_command;NSString *_source,*_loadedKey;NSUInteger _epoch;
  NSMutableArray<PSFetch *> *_fetches;BOOL _active,_busy,_loading,_loaded;NSUInteger _imageRevision;NSTimer *_retryTimer;
- BOOL _hasPendingRender;double _pendingSeconds;CGSize _pendingSize;
+ BOOL _hasPendingRender,_redeliver;double _pendingSeconds;CGSize _pendingSize;
 }
 - (instancetype)init {if((self=[super init])){_queue=dispatch_queue_create("tv.getportico.subtitles.render",DISPATCH_QUEUE_SERIAL);_bufferPool=[NSMutableArray new];_fetches=[NSMutableArray new];}return self;}
 - (BOOL)active {return _active;}
@@ -108,6 +108,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  _imageRevision++;_loaded=NO;_loadedKey=nil;_hasPendingRender=NO;
  dispatch_async(_queue,^{ps_close(self->_renderer);self->_renderer=NULL;[self->_bufferPool removeAllObjects];});if(self.onImage)self.onImage(nil);
 }
+- (void)imageDiscarded {_redeliver=YES;}
 - (void)invalidate {
  _epoch++;_active=NO;_command=nil;_source=nil;_loading=NO;
  [_retryTimer invalidate];_retryTimer=nil;
@@ -193,7 +194,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  NSUInteger epoch=_epoch;NSDictionary *render=_command[@"render"];NSString *kind=render[@"kind"];
  NSDictionary *style=[_command[@"style"] isKindOfClass:NSDictionary.class]?_command[@"style"]:@{};
  BOOL overrideStyle=[style[@"keepStyling"] isEqual:@NO]||[style[@"useSystemCaptionStyle"] isEqual:@YES];
- // S-4: 18 at PlayResY 360 equals 5.0% of picture height, matching Portico's inline text overlay scale.
+ // 18 at PlayResY 360 equals 5.0% of picture height, matching Portico's inline text overlay scale.
  UILabel *appearance=[UILabel new];[PorticoSubtitleSelection applyCaptionAppearanceToLabel:appearance baseSize:18 style:style italic:NO];
  CGFloat red=1,green=1,blue=1,alpha=1;[appearance.textColor getRed:&red green:&green blue:&blue alpha:&alpha];
  uint32_t foreground=((uint32_t)lround(red*255)<<24)|((uint32_t)lround(green*255)<<16)|((uint32_t)lround(blue*255)<<8)|(uint32_t)lround((1-alpha)*255);
@@ -275,11 +276,12 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  NSNumber *offset=PorticoSubtitleOverlayOffsetUS(_command);
  if(!offset){[self invalidate];if(self.onStatus)self.onStatus(@"subtitle_source_invalid");return;}
  int64_t us=(int64_t)llround(seconds*1000000-offset.doubleValue);
- if(us<0){if(self.onImage)self.onImage(nil);return;}
- NSUInteger epoch=_epoch,imageRevision=_imageRevision;_busy=YES;
+ if(us<0){_redeliver=YES;if(self.onImage)self.onImage(nil);return;}
+ NSUInteger epoch=_epoch,imageRevision=_imageRevision;BOOL redeliver=_redeliver;_redeliver=NO;_busy=YES;
  __weak PorticoSubtitleOverlay *weakSelf=self;
  dispatch_async(_queue,^{
   int w=0,h=0,changed=0;const uint8_t *rgba=ps_render(self->_renderer,us,width,height,&w,&h,&changed);
+  if(redeliver)changed=1;
   UIImage *image=nil;if(rgba&&changed&&w>0&&h>0){
    size_t byteSize=(size_t)w*(size_t)h*4;
    PSSubtitleBuffer *buf=[self checkoutBufferForSize:byteSize];
@@ -297,7 +299,8 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
    }
   }
   dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *s=weakSelf;if(!s)return;s->_busy=NO;
-   if(s->_active&&s->_loaded&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&changed&&s.onImage)s.onImage(image);
+   if(s->_active&&s->_loaded&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&s.onImage){if(changed)s.onImage(image);}
+   else if(changed)s->_redeliver=YES;
    if(s->_hasPendingRender){double pendingSeconds=s->_pendingSeconds;CGSize pendingSize=s->_pendingSize;s->_hasPendingRender=NO;[s renderAtSourceTime:pendingSeconds size:pendingSize];}
   });
  });

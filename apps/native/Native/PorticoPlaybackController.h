@@ -15,6 +15,14 @@ typedef NS_ENUM(NSInteger, PorticoPiPState) {
 @property(nonatomic,readonly) NSString *lease;
 /** Current source-ready video binding; nil while replanning, seeking, suspended or unready. */
 @property(nonatomic,copy,readonly) NSDictionary *externalPresentationBinding;
+/** The binding of the lease in force, ready or not. It stays through a seek or a new plan, so it
+ * answers "is this still the same playback?" where the binding above answers "can it be shown now?". */
+@property(nonatomic,copy,readonly) NSDictionary *playbackBinding;
+/** The player view that shows the picture. Two can exist while one screen replaces another; only this
+ * one receives subtitle images, and only its removal may withdraw the display request or PiP state. */
+@property(nonatomic,weak) UIView *presentingView;
+/** A video is open here and the viewer means it to be playing, whatever the system has done since. */
+@property(nonatomic,readonly) BOOL playbackIntended;
 /** Actual decoded current-item frame, independent of the presentation view's bounds.
  * Main queue only. Caller owns the returned buffer. Never seeks or replaces the output.
  * The snapshot module may recover from this exact item's asset, with the same attachment,
@@ -30,7 +38,7 @@ typedef NS_ENUM(NSInteger, PorticoPiPState) {
 /** The window the picture is shown in, whose display is asked to match the title. The player
  * view sets it; without one the app's key window is used. */
 @property(nonatomic,weak) UIWindow *displayWindow;
-/** Withdraws display criteria only when this controller still owns the active request (D-1). */
+/** Withdraws display criteria only when this controller still owns the active request. */
 - (void)clearOwnedDisplayCriteria;
 #endif
 // Canonical audio controls belong to the native listening owner. JS supplies only
@@ -58,9 +66,9 @@ typedef NS_ENUM(NSInteger, PorticoPiPState) {
 @property(nonatomic,readonly) BOOL listeningActive;
 - (double)currentSourcePosition;
 - (double)currentSubtitlePosition;
-/** OS-02: the chosen subtitles are drawn by the app, so PiP and AirPlay won't carry them. */
+/** The chosen subtitles are drawn by the app, so PiP and AirPlay won't carry them. */
 @property(nonatomic,readonly) BOOL subtitleOverlayActive;
-/** Controller-owned PiP lifecycle state machine (L-1). */
+/** Controller-owned PiP lifecycle state machine. */
 @property(nonatomic,readonly) PorticoPiPState pipState;
 @property(nonatomic,readonly) BOOL pictureInPictureActive;
 - (void)transitionPiPState:(PorticoPiPState)state;
