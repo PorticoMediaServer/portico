@@ -1,5 +1,6 @@
 import {subscribePresentation} from '../../shell/fact-hooks';
-import {lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
+import {memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
+import {lazy} from '../../shell/lazy-part';
 import {defaultI18n} from '@i18n';
 import {playbackIdentity} from '@core/presentation/kit-model/index.ts';
 import {sameFence, type PlaybackFence} from '../../../../packages/player-core/src/index.ts';
@@ -30,6 +31,7 @@ import {fenceKey, localVideoSurfaceActive, playbackPresentation, PlaybackPresent
 import {PlaybackMediaOwner} from '../../shell/playback-media-owner';
 import {useShellWidth} from '../../shell/viewport';
 import {ExpandedPlaybackFocus} from './expanded-focus';
+import {useLivePlayback, usePlayback, wholePlayback} from '../../platform/playback/use-playback';
 import {playbackStructuralEqual} from './playback-snapshot-selector';
 import styles from './playback-host.module.css';
 
@@ -37,45 +39,11 @@ const LazyWatchVideoHost = lazy(() => import('./WatchVideoHost').then(module => 
 const LazyWatchStartStates = lazy(() => import('./WatchStartStates').then(module => ({default: module.WatchStartStates})));
 const LazyCastPlayback = lazy(() => import('../../kit/player/CastPlayback').then(module => ({default: module.CastPlayback})));
 
-function useSelectedRuntimeSnapshot(
-  runtime: WebShellPlaybackRuntime | undefined,
-  equal: (previous: WebPlaybackRuntimeSnapshot, next: WebPlaybackRuntimeSnapshot) => boolean,
-): WebPlaybackRuntimeSnapshot | undefined {
-  const retained = useRef<{runtime: WebShellPlaybackRuntime | undefined; value: WebPlaybackRuntimeSnapshot | undefined}>({runtime: undefined, value: undefined});
-  const subscribe = useCallback((notify: () => void) => {
-    if (!runtime) return () => {};
-    return runtime.subscribe(() => {
-      const next = runtime.getSnapshot();
-      const current = retained.current;
-      if (current.runtime === runtime && current.value && equal(current.value, next)) return;
-      notify();
-    });
-  }, [runtime, equal]);
-  const getSnapshot = useCallback((): WebPlaybackRuntimeSnapshot | undefined => {
-    if (!runtime) {
-      retained.current = {runtime: undefined, value: undefined};
-      return undefined;
-    }
-    const next = runtime.getSnapshot();
-    const current = retained.current;
-    if (current.runtime === runtime && current.value && equal(current.value, next)) return current.value;
-    retained.current = {runtime, value: next};
-    return next;
-  }, [runtime, equal]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
-
-function useLiveRuntimeSnapshot(runtime: WebShellPlaybackRuntime | undefined, fallback: WebPlaybackRuntimeSnapshot, active: boolean): WebPlaybackRuntimeSnapshot {
-  const subscribe = useCallback((notify: () => void) => active && runtime ? runtime.subscribe(notify) : () => {}, [active, runtime]);
-  const read = useCallback(() => active && runtime ? runtime.getSnapshot() : fallback, [active, runtime, fallback]);
-  return useSyncExternalStore(subscribe, read, read);
-}
-
 /** Tick-isolated expanded music surface: receives live ticks only when music Now Playing is open or transitioning. */
 const LiveMusicNowPlaying = memo(function LiveMusicNowPlaying({runtime, fallback, active, ...props}: Omit<ComponentProps<typeof WatchMusicNowPlaying>, 'snapshot'> & {
   runtime: WebShellPlaybackRuntime | undefined; fallback: WebPlaybackRuntimeSnapshot; active: boolean;
 }) {
-  const live = useLiveRuntimeSnapshot(runtime, fallback, active);
+  const live = useLivePlayback(runtime, fallback, active);
   return <WatchMusicNowPlaying {...props} snapshot={live} />;
 });
 
@@ -83,7 +51,7 @@ const LiveMusicNowPlaying = memo(function LiveMusicNowPlaying({runtime, fallback
 const LiveAudiobookHost = memo(function LiveAudiobookHost({runtime, fallback, active, ...props}: Omit<ComponentProps<typeof AudiobookHost>, 'snapshot'> & {
   runtime: WebShellPlaybackRuntime | undefined; fallback: WebPlaybackRuntimeSnapshot; active: boolean;
 }) {
-  const live = useLiveRuntimeSnapshot(runtime, fallback, active);
+  const live = useLivePlayback(runtime, fallback, active);
   return <AudiobookHost {...props} snapshot={live} />;
 });
 
@@ -219,7 +187,7 @@ function CurrentListeningNotice({snapshot, phone}: {snapshot: WebPlaybackRuntime
 /** This parent and its one video stay mounted through routes AND authority handovers. */
 export function WatchPlayback({binding, context, surfaces, geometry, live}: WatchPlaybackProps) {
   const runtime = binding?.runtime;
-  const snapshot = useSelectedRuntimeSnapshot(runtime, playbackStructuralEqual);
+  const snapshot = usePlayback(runtime, wholePlayback, playbackStructuralEqual);
   const canReport = useSyncExternalStore(subscribeFeedback, feedbackAvailable, () => false);
   const feedbackTarget = binding && snapshot ? watchFeedbackTarget(binding, snapshot) : undefined;
   const width = useShellWidth(), phone = width < 1024;
@@ -318,7 +286,10 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const noticeIdentity = snapshot?.fence ? JSON.stringify([noticeRuntime.current.epoch, fenceKey(snapshot.fence),
     snapshot.playback.intentId, snapshot.playback.playbackRun]) : undefined;
   const activeVideo = localVideoSurfaceActive(snapshot) && !remotePlaying;
-  const fullscreen = useSyncExternalStore(subscribeFullscreen, fullscreenSnapshot, noFullscreen);
+  const pageFullscreen = useSyncExternalStore(subscribeFullscreen, fullscreenSnapshot, noFullscreen);
+  // A player with a window of its own fills the screen with that window, never with this page.
+  const windowFullscreen = runtime && snapshot?.fence && !snapshot.disposed ? runtime.playerWindowFullscreen(snapshot.fence) : undefined;
+  const fullscreen = windowFullscreen ?? pageFullscreen;
   const [pipActive, setPipActive] = useState(false);
   const pipOwner = useRef<WebShellPlaybackRuntime | undefined>(undefined);
   const pipLive = useRef<{runtime?: WebShellPlaybackRuntime; snapshot?: WebPlaybackRuntimeSnapshot}>({});
@@ -426,7 +397,9 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const toggleFullscreen = async () => {
     const live = runtime?.getSnapshot();
     if (!runtime || !snapshot?.fence || !live?.fence || live.disposed || !live.dock.local?.expanded || !localVideoSurfaceActive(live) || live.authority !== snapshot.authority || fenceKey(live.fence) !== fenceKey(snapshot.fence)) return;
-    if (document.fullscreenElement) await document.exitFullscreen();
+    const ownWindow = runtime.playerWindowFullscreen(live.fence);
+    if (ownWindow !== undefined) runtime.setPlayerWindowFullscreen(live.fence, !ownWindow);
+    else if (document.fullscreenElement) await document.exitFullscreen();
     else {
       const target = host.current;
       if (!target?.isConnected) throw new DOMException('Playback surface retired', 'AbortError');
@@ -455,7 +428,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
     artwork: subject ? binding.artwork.foreground(item?.posterUrl ?? item?.backdropUrl ?? source?.posterUrl ?? source?.backdropUrl ?? described?.artworkPath, 256, 16 / 9, {group: 'playback', priority: 'high'}) : undefined,
     skipBackSeconds: binding.skips.back, skipForwardSeconds: binding.skips.forward} : undefined;
   const windowPort = typeof document !== 'undefined' ? {
-    ...(document.fullscreenEnabled ? {fullscreen: {active: fullscreen, toggle: toggleFullscreen}} : {}),
+    ...(document.fullscreenEnabled || windowFullscreen !== undefined ? {fullscreen: {active: fullscreen, toggle: toggleFullscreen}} : {}),
     ...(pipOperations && (pipReady || pipActive) ? {pictureInPicture: {active: pipActive, toggle: () => pipOperations.toggle()}} : {}),
   } : undefined;
   const listeningPlayOn=drawnSurfaces.playOn?.open;

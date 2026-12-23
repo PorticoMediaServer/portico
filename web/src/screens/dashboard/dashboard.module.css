@@ -195,6 +195,9 @@
 .personRow > b { font-size: var(--type-chip-size); line-height: var(--type-chip-line); font-weight: var(--type-chip-weight); }
 .avatar { font-size: var(--type-report-avatar-size); line-height: var(--type-report-avatar-line); font-weight: var(--type-report-avatar-weight); }
 
+.staleRead { margin: 0 0 12px; color: var(--color-text-secondary); font-size: var(--type-fixed-size-13px); }
+.staleRead button { color: var(--color-text); cursor: pointer; }
+.staleRead button:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .pageFailure { height: 600px; min-height: 560px; border-radius: var(--radius-overlay); }
 
 /* ================= The drawn phone Dashboard (owner-dashboard.html#9, mobile web) =================

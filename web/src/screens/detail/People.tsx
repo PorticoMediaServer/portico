@@ -43,7 +43,7 @@ export function CreditLine({message, ...props}: {message: 'title.directedBy' | '
 export function TitlePeople({binding, data, episode = false}: {binding: DetailBindings; data: DetailProjection; episode?: boolean}) {
   const phone = useShellWidth() < 1024;
   const [open, setOpen] = useState(false), trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => setOpen(false), [data]);
+  useEffect(() => setOpen(false), [data.item.id]);
   const cast = data.metadata.credits.filter(castCredit), crew = data.metadata.credits.filter(credit => !castCredit(credit));
   const totals = data.metadata.creditTotals, total = totals ? totals.cast + totals.crew : undefined;
   const rendered = Math.min(6, cast.length) + Math.min(6, crew.length);
@@ -63,7 +63,10 @@ export function TitlePeople({binding, data, episode = false}: {binding: DetailBi
 }
 
 function CreditWindow({binding, data, group}: {binding: DetailBindings; data: DetailProjection; group: 'cast' | 'crew'}) {
-  const collection = useMemo(() => titleCreditsWindow(binding, data, group), [binding, data, group]);
+  const read = useRef(data); read.current = data;
+  // The list belongs to the title and its number of people: a new reading of the same title leaves it where it was scrolled to.
+  const id = data.item.id, count = data.metadata.creditTotals?.[group];
+  const collection = useMemo(() => {void id; void count; return titleCreditsWindow(binding, read.current, group);}, [binding, id, count, group]);
   const snapshot = useSyncExternalStore(collection.subscribe, collection.getSnapshot, collection.getSnapshot);
   useEffect(() => () => collection.dispose(), [collection]);
   const label = t(group === 'cast' ? 'title.cast' : 'title.crew');
@@ -84,7 +87,7 @@ function ShowPerson({credit, binding, data}: {credit: WorkspaceShowCredit; bindi
 /** The workspace producer publishes the show's complete cast and crew, not a credit preview. */
 export function ShowPeople({binding, data}: {binding: ShowBindings; data: ShowWorkspaceData}) {
   const [open, setOpen] = useState(false), trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => setOpen(false), [data]);
+  useEffect(() => setOpen(false), [data.show.id]);
   const credits = data.show.credits ?? [], preview = showPeople(credits, 6);
   const rendered = Math.min(6, preview.cast.length) + preview.crew.length;
   if (!credits.length) return null;
@@ -98,14 +101,14 @@ export function ShowPeople({binding, data}: {binding: ShowBindings; data: ShowWo
 }
 
 function ShowCreditWindow({binding, data}: {binding: ShowBindings; data: ShowWorkspaceData}) {
+  const credits = data.show.credits;
   const collection = useMemo(() => createWindowedCollection<WorkspaceShowCredit>({
     pageSize: 40, maxConcurrent: 1, maxResidentPages: 5, keyOf: showCreditKey,
     async fetchPage(start, count, signal) {
-      binding.current(data); signal.throwIfAborted();
-      const credits = data.show.credits ?? [];
-      return {items: credits.slice(start, start + count), total: credits.length};
+      signal.throwIfAborted();
+      return {items: (credits ?? []).slice(start, start + count), total: credits?.length ?? 0};
     },
-  }), [binding, data]);
+  }), [credits]);
   useEffect(() => () => collection.dispose(), [collection]);
   return <WindowedGrid collection={collection} label={t('title.allPeople')} cardWidth={120} rowHeight={180} height={480} gap={20} rowGap={16}
     renderPlaceholder={index => <span className={styles.creditPlaceholder} key={index} />} renderItem={credit => <div className={styles.people}><ShowPerson binding={binding} data={data} credit={credit} /></div>} />;

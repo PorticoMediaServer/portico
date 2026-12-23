@@ -1,4 +1,5 @@
-import {lazy, Suspense} from 'react';
+import {Suspense} from 'react';
+import {lazy} from '../../../shell/lazy-part';
 import {defaultI18n} from '@i18n';
 import {settingsRowIndex} from '@core/presentation/settings-spec.ts';
 import {OwnerRemoteSettings} from '@core/server-admin/remote-settings.ts';

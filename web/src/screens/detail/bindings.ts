@@ -34,7 +34,7 @@ export function createDetailBindings(context: ScreenContext) {
   const offSubject = service.subscribe(() => { const data = service.getSnapshot().data; if (data && service.getSnapshot().phase === 'ready') subject = {itemId: data.item.id, libraryId: data.scope.libraryId, title: data.item.title}; });
   /** Unmount cleanup may follow the route's dispose; it must never revive a retired read. */
   const cancel = () => { if (!disposed) {intent++; selected = undefined; recommendations.clear(); service.cancel();} };
-  const previews = new WeakMap<VersionDeletion, DetailProjection>();
+  const previews = new WeakMap<VersionDeletion, string>();
   /** Deleting a version is the owner's alone (the server's routes are owner-only): an administrator is never asked. */
   const ownerCommand = (data: DetailProjection, signal?: AbortSignal) => {
     fileCommand(data, signal);
@@ -44,6 +44,12 @@ export function createDetailBindings(context: ScreenContext) {
   const current = (data: DetailProjection) => {
     life.assert();
     if (service.getSnapshot().phase !== 'ready' || service.getSnapshot().data !== data) throw new DOMException('Title revision changed', 'AbortError');
+  };
+  /** The title is still the one open, whatever has been read about it since. A command the server has already answered,
+   * or a page of a list, is about the title, not about one reading of it. */
+  const open = (data: DetailProjection) => {
+    life.assert();
+    if (service.getSnapshot().target?.itemId !== data.item.id) throw new DOMException('Title changed', 'AbortError');
   };
   /** `fresh`: read the title from the server even when the viewer's cache holds it, for a check that gates an action (a play permission). */
   const select = async (target: WebDetailTarget, signal?: AbortSignal, options: Readonly<{fresh?: boolean}> = {}) => {
@@ -99,12 +105,12 @@ export function createDetailBindings(context: ScreenContext) {
     await service.select(selected, {related});
     if (!disposed && generation === intent && life.current()) embeddedFallback = service.getSnapshot().data ?? undefined;
   };
-  /** One File info opening, made from the accepted Detail the page shows. It never adopts a
-   * newer Detail: a later one is a new opening. Retire it with its panel. */
+  /** One File info opening, for the title the page shows. A later reading of the same title leaves it open; another
+   * title is another opening. Retire it with its panel. */
   const openFileInfo = (data: DetailProjection, signal?: AbortSignal) => {
     current(data);
     return new FileInfoSession({api: life.api, itemId: data.item.id, role: context.identity?.viewer.role ?? 'member',
-      isCurrent: () => life.current() && service.getSnapshot().data === data, signal: life.signal(signal)});
+      isCurrent: () => life.current() && service.getSnapshot().target?.itemId === data.item.id, signal: life.signal(signal)});
   };
   const fileCommand = (data: DetailProjection, signal?: AbortSignal) => {current(data); signal?.throwIfAborted();};
   const commandApi = (signal?: AbortSignal) => ({request: <T,>(path: string, method?: string, body?: unknown) => life.api.request<T>(path, method, body, signal)});
@@ -153,36 +159,36 @@ export function createDetailBindings(context: ScreenContext) {
     async previewDelete(data: DetailProjection, file: FileInfoFileRow, signal?: AbortSignal) {
       ownerCommand(data, signal);
       const preview = await previewVersionDeletion(commandApi(signal), file.id, signal);
-      current(data); signal?.throwIfAborted();
-      previews.set(preview, data); return preview;
+      open(data); signal?.throwIfAborted();
+      previews.set(preview, data.item.id); return preview;
     },
     async deleteVersion(data: DetailProjection, preview: VersionDeletion, signal?: AbortSignal) {
-      if (previews.get(preview) !== data) throw new DOMException('Delete preview changed', 'AbortError');
+      if (previews.get(preview) !== data.item.id) throw new DOMException('Delete preview changed', 'AbortError');
       ownerCommand(data, signal);
       const result = await deleteVersionFiles(commandApi(signal), preview, signal);
-      current(data); signal?.throwIfAborted(); return result;
+      open(data); signal?.throwIfAborted(); return result;
     },
     /** Split the selected whole version; the server does not accept a file occurrence. */
     async splitVersion(data: DetailProjection, versionId: string, signal?: AbortSignal) {
       fileCommand(data, signal);
       if (!SPLITTABLE_KINDS.includes(data.item.kind)) throw new Error('Title cannot be split');
       const itemId = await splitTitleVersion(commandApi(signal), versionId);
-      current(data); signal?.throwIfAborted(); return resolveEntry(itemId, signal);
+      open(data); signal?.throwIfAborted(); return resolveEntry(itemId, signal);
     },
     /** Keep either title's details while merging all the versions. */
     async mergeTitle(data: DetailProjection, candidate: ContentEntry, keepId: string, signal?: AbortSignal) {
       fileCommand(data, signal);
       if (!canMergeTitles(data.item, candidate) || ![data.item.id, candidate.id].includes(keepId) || candidate.libraryId !== data.scope.libraryId) throw new Error('Merge target changed');
-      const fresh = await resolveEntry(candidate.id, signal); current(data);
+      const fresh = await resolveEntry(candidate.id, signal); open(data);
       if (!canMergeTitles(data.item, fresh) || fresh.libraryId !== data.scope.libraryId) throw new Error('Merge target changed');
       const fromId = keepId === data.item.id ? candidate.id : data.item.id;
       const itemId = await mergeTitles(commandApi(signal), fromId, keepId);
-      current(data); signal?.throwIfAborted(); return resolveEntry(itemId, signal);
+      open(data); signal?.throwIfAborted(); return resolveEntry(itemId, signal);
     },
     async readCredits(data: DetailProjection, group: 'cast' | 'crew', cursor?: string, signal?: AbortSignal) {
-      current(data);
+      open(data);
       const page = await readCreditPage(life.api, data.item.id, group, {limit: 40, cursor}, signal);
-      current(data);
+      open(data);
       return page;
     },
     mutate: async (data: DetailProjection, action: PersonalIntent) => { current(data); await service.mutate(action); },

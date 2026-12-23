@@ -86,7 +86,7 @@ function Narrators({names, linked, onOpen, locale, bare = false}: {names: readon
 function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: Props['onMore']}) {
   const phone = useShellWidth() < 1024;
   const state = useSyncExternalStore(binding.service.subscribe, binding.service.getSnapshot, binding.service.getSnapshot);
-  const [expanded, setExpanded] = useState(false), [chaptersExpanded, setChaptersExpanded] = useState(false), [finished, setFinished] = useState<boolean>(), [watchlisted, setWatchlisted] = useState<boolean>(), [filters, setFilters] = useState<Readonly<{narrator: boolean; series: boolean}>>({narrator: false, series: false}), [moreBooks, setMoreBooks] = useState<Readonly<{token: object; page: ContentProjection; value: RelationPage}>>();
+  const [expanded, setExpanded] = useState(false), [chaptersExpanded, setChaptersExpanded] = useState(false), [finished, setFinished] = useState<boolean>(), [watchlisted, setWatchlisted] = useState<boolean>(), [filters, setFilters] = useState<Readonly<{narrator: boolean; series: boolean}>>({narrator: false, series: false}), [moreBooks, setMoreBooks] = useState<Readonly<{binding: AudiobookBindings; value: RelationPage}>>();
   // One captured page operation at a time, claimed synchronously before any I/O.
   const operation = useRef<Operation | undefined>(undefined), [busy, setBusy] = useState<Operation['kind'] | undefined>(undefined);
   const owns = (op: Operation) => {
@@ -115,31 +115,36 @@ function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: 
   const page = state.projection, entity = page?.entity;
   // The page's own read lifetime and operation are retired in layout, never after paint.
   const reads = useRef<{token: object} | undefined>(undefined);
+  const latest = useRef(page); latest.current = page;
+  const book = page?.scope.view === 'book';
+  // The binding is this one book, author or series: only another one starts the page afresh. What the library offers
+  // and its related books are read once for it.
   useLayoutEffect(() => {
-    const token = {}, pageAtRender = page, live = () => {
-      if (!pageAtRender || reads.current?.token !== token) return false;
-      try { binding.current(pageAtRender); } catch { return false; }
-      return binding.context.isCurrent();
-    };
+    let mounted = true;
+    const live = () => mounted && binding.context.isCurrent();
+    setExpanded(false); setChaptersExpanded(false); setFinished(undefined); setWatchlisted(undefined); setFilters({narrator: false, series: false}); setMoreBooks(undefined);
+    if (book && latest.current) {
+      const optional = (error: unknown) => {
+        // A server that does not offer the row or the filter withholds it; a real failure reports.
+        if (!live() || error instanceof ApiError && [403, 404, 405, 501].includes(error.status)) return;
+        binding.context.effects.reportError(error);
+      };
+      // The drawn More audiobooks row is the server's own related books, never a guessed list.
+      void binding.moreBooks(latest.current).then(value => {if (live()) setMoreBooks({binding, value});}, optional);
+      // Narrator and series links appear only when this library's Books pivot publishes each filter.
+      void binding.filterSupport(latest.current).then(value => {if (live()) setFilters(value);}, optional);
+    }
+    return () => {mounted = false;};
+  }, [binding, book]);
+  // The book read again (its place moved, here or on another device) asks for its two marks again and leaves the rest.
+  useLayoutEffect(() => {
+    const token = {}, pageAtRender = page, live = () => reads.current?.token === token && binding.context.isCurrent();
     reads.current = {token};
     operation.current = undefined; setBusy(undefined);
-    setExpanded(false); setChaptersExpanded(false); setFinished(undefined); setWatchlisted(undefined); setFilters({narrator: false, series: false}); setMoreBooks(undefined);
     if (pageAtRender?.scope.view === 'book') {
       void binding.finished(pageAtRender).then(value => {if (live()) setFinished(value.watched);}, error => {if (live()) binding.context.effects.reportError(error);});
       // A server that does not offer the container flag withholds the button; a real failure reports.
       void binding.watchlisted(pageAtRender).then(value => {if (live()) setWatchlisted(value);}, error => {
-        if (!live()) return;
-        if (error instanceof ApiError && [403, 404, 405, 501].includes(error.status)) return;
-        binding.context.effects.reportError(error);
-      });
-      // The drawn More audiobooks row is the server's own related books, never a guessed list.
-      void binding.moreBooks(pageAtRender).then(value => {if (live() && reads.current?.token === token) setMoreBooks({token, page: pageAtRender, value});}, error => {
-        if (!live()) return;
-        if (error instanceof ApiError && [403, 404, 405, 501].includes(error.status)) return;
-        binding.context.effects.reportError(error);
-      });
-      // Narrator and series links appear only when this library's Books pivot publishes each filter.
-      void binding.filterSupport(pageAtRender).then(value => {if (live()) setFilters(value);}, error => {
         if (!live()) return;
         if (error instanceof ApiError && [403, 404, 405, 501].includes(error.status)) return;
         binding.context.effects.reportError(error);
@@ -151,7 +156,7 @@ function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: 
     ? <ScreenProblem context={binding.context} error={state.error} retry={() => {void binding.load().catch(binding.context.effects.reportError);}}/> : <DetailLoading/>;
   try {binding.current(page);} catch (error) {return state.phase === 'loading' ? <DetailLoading/> : <ScreenProblem context={binding.context} error={state.error ?? error} retry={() => {void binding.load().catch(binding.context.effects.reportError);}}/>;}
   const run = (command: () => unknown) => runScreenCommand(binding.context, command);
-  const book = page.scope.view === 'book', author = page.scope.view === 'author';
+  const author = page.scope.view === 'author';
   const chapters = state.appended.find(section => section.id === 'chapters'), files = state.appended.find(section => section.id === 'files');
   const rows = book ? chapters?.entries.length ? chapters : files : state.appended.find(section => section.id === 'books');
   const chapterCount = audiobookChapterCount(chapters, entity.count);
@@ -234,10 +239,9 @@ function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: 
     </section>}
     </div></PanelBlock>
   </TitleFrame>
-    {book && moreBooks && moreBooks.page === page && moreBooks.token === reads.current?.token && <MoreAudiobooksRow binding={binding} page={page} first={moreBooks.value} guard={() => {
-      // A retained card belongs to this exact page and read receipt; it may not open after either was replaced.
-      if (reads.current?.token !== moreBooks.token) throw new DOMException('Book page changed', 'AbortError');
-      binding.current(moreBooks.page);
+    {book && moreBooks && moreBooks.binding === binding && <MoreAudiobooksRow binding={binding} page={page} first={moreBooks.value} guard={() => {
+      // A retained card belongs to this book; it may not open after another page took its place.
+      binding.current(page);
     }} />}
   </>;
 }

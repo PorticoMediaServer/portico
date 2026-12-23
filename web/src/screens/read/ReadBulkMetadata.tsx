@@ -19,10 +19,12 @@ type Operation = Readonly<{bodies: readonly BulkEdit[]; draft: BulkEditorDraft; 
 type Open = Readonly<{life: ReturnType<typeof screenLifetime>; preview: BulkMetadataPreview}>;
 
 /** Explicit Reading selections only. The server previews every target and owns each revision/CAS. */
-export function ReadBulkMetadata({context, items, kind, anchor, onClose}: {context: ScreenContext; items: readonly ReadingLibraryItem[]; kind: 'ebook' | 'comic'; anchor: RefObject<HTMLElement | null>; onClose: () => void}) {
+export function ReadBulkMetadata({context, items, kind, anchor, onClose}: {context: ScreenContext; items: readonly ReadingLibraryItem[]; kind: 'ebook' | 'comic'; anchor: RefObject<HTMLElement | null>; 
+  /** `changed`: a change was sent while the editor was open, whether or not its answer came. */ onClose: (changed: boolean) => void}) {
   const [order, setOrder] = useState<readonly string[]>(() => Object.freeze(items.map(item => item.id)));
   const [open, setOpen] = useState<Open>(), [draft, setDraft] = useState<BulkEditorDraft>(emptyDraft), [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false), [retry, setRetry] = useState(0), [uncertain, setUncertain] = useState(false), [receipts, setReceipts] = useState<readonly BulkReceipt[]>([]);
+  const changed = useRef(false);
   const operation = useRef<{capture: Operation; next: number} | undefined>(undefined), pending = useRef<ReturnType<typeof screenLifetime> | undefined>(undefined);
   useEffect(() => {
     const life = screenLifetime(context); let active = true;
@@ -39,6 +41,7 @@ export function ReadBulkMetadata({context, items, kind, anchor, onClose}: {conte
       while (pendingOperation.next < pendingOperation.capture.bodies.length) {
         if (!held.life.current() || operation.current !== pendingOperation) return;
         const body = pendingOperation.capture.bodies[pendingOperation.next];
+        changed.current = true;
         const raw = await submitMetadataBulk(held.life.api, body, held.life.signal());
         if (!held.life.current() || operation.current !== pendingOperation) return;
         const receipt = validateBulkReceipt(raw, body);
@@ -78,7 +81,7 @@ export function ReadBulkMetadata({context, items, kind, anchor, onClose}: {conte
     pending.current = held.life; setBusy(true);
     try {await send(held, captured);} finally {if (pending.current === held.life) pending.current = undefined; if (held.life.current()) setBusy(false);}
   };
-  const close = (value: boolean) => {if (!value && !busy) onClose();};
+  const close = (value: boolean) => {if (!value && !busy) onClose(changed.current);};
   if (!open || uncertain) return <Dialog open title={t('next.home.editSelection')} onOpenChange={close} returnFocusRef={anchor}
     footer={failed || uncertain ? <Button disabled={busy} onClick={() => {if (uncertain) void retryUncertain(); else setRetry(value => value + 1);}}>{t('next.states.tryAgain')}</Button> : undefined}>
     <p role={failed || uncertain ? 'alert' : 'status'}>{t(failed || uncertain ? 'next.states.pageFailedBody' : 'next.selection.checking')}</p>

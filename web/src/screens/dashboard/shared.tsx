@@ -18,12 +18,14 @@ export function Section({title, extra, actions, children, id, phone = false}: {t
   return <section className={phone ? styles.phoneSection : styles.section} id={id}><div className={phone ? styles.phoneHeading : styles.heading}><Heading>{title}</Heading>{extra}<div className={styles.filters}>{actions}</div></div>{children}</section>;
 }
 export function ReadFeedback({state, openHome, height = 156}: {openHome: () => void; height?: number; state: ReadState<unknown> & {refresh: () => void}}) {
-  const pending = state.loading && !state.value;
+  const pending = state.loading && state.value === undefined;
   const [shapes, showShapes] = useState(false);
   useEffect(() => {
     if (!pending) {showShapes(false); return;}
     const timer = setTimeout(() => showShapes(true), 300);
     return () => clearTimeout(timer);
   }, [pending]);
+  // A re-read that failed leaves what was read before on screen, with one line above it.
+  if (state.failed && state.value !== undefined) return <p className={styles.staleRead} role="status">{t('next.states.pageFailed')} <button type="button" onClick={state.refresh}>{t('next.dashboard.retry')}</button></p>;
   return state.failed ? <div role="alert"><StateLayout className={styles.pageFailure} title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} icon="i-alert" tone="warning" secondary={{id: 'home', label: t('next.states.goHome'), onPress: openHome}} primary={{id: 'retry', label: t('next.dashboard.retry'), icon: 'i-refresh', onPress: state.refresh}} /></div> : pending && shapes ? <div aria-busy="true"><Skeleton height={height} sheen /></div> : null;
 }

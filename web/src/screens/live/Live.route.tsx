@@ -1,7 +1,7 @@
 import {enterRecordingsPage, leaveRecordingsPage, type RecordingsNavigation, type RecordingsView} from './recordings-history';
 import {serverNow} from '@core/server-clock.ts';
 import {liveGuideStale, liveServerWideNotice} from '@core/presentation/live-availability.ts';
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {useLocation, useSearch} from '@tanstack/react-router';
 import {defaultI18n} from '@i18n';
 import {clampGuideStart, guideDayMenu, guideNowStart, guideRange, localDayStart, legacyChannel, pxPerMsFor, type GuideChannelRow, type GuideProgram} from '@core/guide/index.ts';
@@ -29,7 +29,8 @@ import {parseLiveScreenSearch, type LiveScreenSearch} from './route-search';
 import {liveProgramWindow} from './program-window';
 import {useGuideViewPreference} from './guide-view-preference';
 import {LiveOnNow} from './OnNow';
-import {GuideScreen, channelKey, type GuideRowData} from './GuideScreen';
+import {GuideScreen, channelKey} from './GuideScreen';
+import {createGuideRows} from './guide-rows';
 import {startReminderScheduler} from './reminders';
 import {guideChannelEditorDestination, guideChannelMenuEntries} from './channel-menu';
 import {useLiveLease, type LiveLease} from './useLiveLease';
@@ -40,7 +41,13 @@ const t = defaultI18n.t;
 const liveDependencies = [dependsOn.list('guide'), dependsOn.list('liveSources'), dependsOn.list('libraryChannels'), dependsOn.list('myRecordings'), dependsOn.personal(), dependsOn.event('stream.resync')];
 type Selected = Readonly<{lease: LiveLease; channel: GuideChannelRow; programme?: GuideProgram; admission: SelectionAdmission; openSeries?: boolean}>;
 type ReadAttempt = Readonly<{current: () => boolean; retire: () => void}>;
-type CommittedSelection = {selection: Selected; live: boolean; admission: SelectionAdmission};
+/** `renewed`: the guide was read again while this panel was open and its channel is still there. The row object it was opened
+ * from is gone, so the opening itself, not that row, admits its commands from then on. */
+type CommittedSelection = {selection: Selected; live: boolean; renewed?: boolean; admission: SelectionAdmission};
+type GuideCommands = Readonly<{
+  select: (channel: GuideChannelRow, programme?: GuideProgram, witness?: RowWitness) => void; play: (channel: GuideChannelRow, admission?: SelectionAdmission) => void;
+  favorite: (channel: GuideChannelRow, witness?: RowWitness) => void; hidden: (channel: GuideChannelRow, hidden: boolean, witness?: RowWitness) => void;
+  edit: (channel: GuideChannelRow) => void; retry: () => void}>;
 const noSubscribe = () => () => {};
 const emptySnapshot = Object.freeze({version: 0, channelsError: false});
 const noSnapshot = () => emptySnapshot;
@@ -120,6 +127,8 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   const [committedSelection, setCommittedSelection] = useState<CommittedSelection>();
   const committedSelectionRef = useRef<CommittedSelection | undefined>(undefined);
   const reads = useRef<ReadAttempt | undefined>(undefined);
+  // A link whose panel was closed is used up: it must not open the panel again while the address still names it.
+  const closedLink = useRef<string>(undefined);
   const selectRow = useCallback((selection: Selected) => {
     // A row choice replaces any deep-link read still in flight.
     reads.current?.retire();reads.current = undefined;setSelected(selection);
@@ -131,7 +140,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
     // A stable admission for every retained panel command: the original row
     // admission plus this exact committed selection's own live flag.
     const committed: CommittedSelection = {selection: selected, live: true,
-      admission: {row: selected.channel, current: () => committed.live && selected.admission.current()}};
+      admission: {row: selected.channel, current: () => committed.live && (selected.admission.current() || committed.renewed === true && lease.live && lease.life.current() && lease.routeCurrent())}};
     committedSelectionRef.current = committed;
     setCommittedSelection(committed);
     return () => {
@@ -145,8 +154,11 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
     if (!committed?.live || committed.selection !== target) return;
     // Consume before dispatch so a retained same-tick callback refuses.
     committedSelectionRef.current = undefined;committed.live = false;
+    if (search.channelId) {closedLink.current = linkKey(search.sourceId, search.channelId, search.kind);navigate({channelId: undefined});}
     setSelected(current => current === target ? undefined : current);
   };
+  const setupPorts = useRef({closeSelection});
+  useLayoutEffect(() => {setupPorts.current = {closeSelection};});
   useEffect(() => {const timer = setInterval(() => setNow(serverNow()), 30_000);return () => clearInterval(timer);}, []);
   useLayoutEffect(() => {
     // A link names the channel by its id (Search, a notice); the guide answers it whatever source it is on.
@@ -185,7 +197,8 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   const first = visible.first, last = visible.last;
   useEffect(() => {if (lease) lease.bindings.store.setViewport({firstRow: first, lastRow: last, start: readStart, end: readEnd});}, [lease, first, last, readStart, readEnd]);
   useEffect(() => {
-    if (!lease || !search.channelId || selected?.lease === lease) return;
+    if (!search.channelId) closedLink.current = undefined;
+    if (!lease || !search.channelId || selected?.lease === lease || closedLink.current === linkKey(search.sourceId, search.channelId, search.kind)) return;
     for (let index = first; index <= last; index++) {
       const channel = lease.bindings.store.channelAt(index);
       if (channel?.id !== search.channelId || !admittedChannel(lease.options, channel)) continue;
@@ -193,15 +206,15 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
       if (programme) selectRow({lease, channel, programme, admission: guideWitness(lease, index, channel)});
       return;
     }
-  }, [lease, snapshot.version, search.channelId, selected, first, last, readStart, readEnd, now, selectRow]);
+  }, [lease, snapshot.version, search.channelId, search.sourceId, search.kind, selected, first, last, readStart, readEnd, now, selectRow]);
   // Drawn for the committed page even when a row witness has since retired;
   // every retained action checks that exact admission again.
   const currentSelection = committedSelection?.live && committedSelection.selection === selected && lease && committedSelection.selection.lease === lease
     && lease.live && lease.routeCurrent() && committedSelection.admission.row === committedSelection.selection.channel ? committedSelection : undefined;
   useQuietRefresh('live-guide', async refresh => {
     if (!lease) return;
-    // Only the committed selection that existed when this refresh began may be
-    // retired when it ends. A row or deep link opened while it awaited stays.
+    // The panel open when this refresh began stays open while its channel and programme still exist: what someone is part way
+    // through filling in is not lost to unrelated changes. A row or deep link opened while it awaited is not touched.
     const originalCommitted = committedSelectionRef.current, originalRead = reads.current;
     await refresh.settle();
     if (refresh.signal.aborted || !lease.life.current()) return;
@@ -209,14 +222,27 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
     if (!refresh.signal.aborted && lease.life.current()) {
       // A deep link that was already pending when this refresh began cannot
       // publish after it. A read opened while we awaited is not touched.
-      if (originalRead && reads.current === originalRead) {originalRead.retire();reads.current = undefined;}
-      if (originalCommitted && committedSelectionRef.current === originalCommitted) {
-        committedSelectionRef.current = undefined;originalCommitted.live = false;
-        setSelected(current => current === originalCommitted.selection ? undefined : current);
-      }
+      const opened = originalCommitted?.selection.admission;
+      if (originalRead && reads.current === originalRead && opened?.current !== originalRead.current) {originalRead.retire();reads.current = undefined;}
+      const held = () => !!originalCommitted?.live && committedSelectionRef.current === originalCommitted;
+      if (originalCommitted && held() && !opened?.retire) originalCommitted.renewed = true;
       setSummary({lease, value});setFailed(undefined);
+      if (!originalCommitted || !held()) return;
+      const found = await lease.bindings.selectedChannel({channelId: originalCommitted.selection.channel.id}, refresh.signal).catch(() => true);
+      if (!found && held()) closeSelection(originalCommitted.selection);
     }
   }, () => !!lease && summary?.lease === lease, {dependencies: liveDependencies, everyMs: 0});
+  // The same for its programme, once the guide has read that stretch of the channel again.
+  useEffect(() => {
+    const committed = committedSelectionRef.current, programme = committed?.selection.programme;
+    if (!lease || !committed?.renewed || !programme || committed.selection.lease !== lease) return;
+    for (let index = first; index <= last; index++) {
+      if (lease.bindings.store.channelAt(index)?.id !== committed.selection.channel.id) continue;
+      const row = lease.bindings.store.programsFor(index, programme.start, programme.end);
+      if (row.complete && !row.programs.some(value => value.id === programme.id)) setupPorts.current.closeSelection(committed.selection);
+      return;
+    }
+  }, [lease, snapshot.version, first, last]);
   const onChanged = useCallback(() => {
     if (!lease || !lease.life.current() || !lease.routeCurrent()) return;
     lease.bindings.store.invalidate();
@@ -265,10 +291,22 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
       || target.admission.row !== target.channel || !target.admission.current()) return;
     // Consume before dispatch so a retained same-tick callback refuses.
     committedSelectionRef.current = undefined;committed.live = false;
+    closedLink.current = currentLink();
     setSelected(current => current === target ? undefined : current);
     if (context.isCurrent()) void enterRecordings(JSON.parse(searchKey), 'upcoming').catch(context.effects.reportError);
   }, [context, searchKey]);
-  if (!lease) return null;
+  const rowsOf = useMemo(() => lease && createGuideRows((index, start, end) => ({channel: lease.bindings.store.channelAt(index), ...lease.bindings.store.programsFor(index, start, end)}),
+    (index, channel) => guideWitness(lease, index, channel)), [lease]);
+  // What a guide row is given stays the same function between renders and acts on the page as it is when it is called.
+  const commands = useRef<GuideCommands>(undefined);
+  const selectCell = useCallback<GuideCommands['select']>((channel, programme, witness) => commands.current?.select(channel, programme, witness), []);
+  const playRow = useCallback<GuideCommands['play']>((channel, admission) => commands.current?.play(channel, admission), []);
+  const retryRows = useCallback(() => commands.current?.retry(), []);
+  const channelLogo = useCallback((url: string | undefined) => context.artwork.foreground(url, 92, 1), [context.artwork]);
+  const menuBusy = !!lease && preferenceBusy === lease;
+  const channelMenu = useCallback((channel: GuideChannelRow, witness?: RowWitness) => guideChannelMenuEntries(channel, {owner, busy: menuBusy,
+    onFavorite: row => commands.current?.favorite(row, witness), onHidden: (row, hidden) => commands.current?.hidden(row, hidden, witness), onEdit: row => commands.current?.edit(row)}), [owner, menuBusy]);
+  if (!lease || !rowsOf) return null;
   if (authorityFailure) return <ScreenProblem context={lease.screen} error={authorityFailure} retry={() => {if (context.isCurrent()) setReopen(value => value + 1);}}/>;
   if (!lease.live || !lease.life.current() || !lease.routeCurrent()) return null;
   // Watching a channel is the ordinary player: a new-server row is started by its id, an old-guide row as before.
@@ -280,7 +318,12 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
     if (!current()) return;
     void playback.playFromGuide(actual, {signal: lease.life.signal(), isCurrent: current}).catch(lease.screen.effects.reportError);
   };
-  const onPlay = lease.playbackOwner ? play : undefined;
+  const onPlay = lease.playbackOwner ? playRow : undefined;
+  commands.current = {play,
+    select: (channel, programme, witness) => {if (!witness || witness.row !== channel || !witness.current() || !admittedChannel(lease.options, channel)) return;selectRow({lease, channel, ...(programme ? {programme} : {}), admission: witness});},
+    favorite: (row, witness) => channelPreference(row, witness, {favorite: !row.favorite, hidden: legacyChannel(row)?.hidden ?? liveChannel(row)?.hidden ?? false}),
+    hidden: (row, hidden, witness) => channelHidden(row, hidden, witness), edit: editChannel,
+    retry: () => {if (lease.life.current()) lease.bindings.store.retry();}};
   const sources = summary?.lease === lease ? summary.value.sources : undefined;
   const selectedSources = selectGuideSources(sources, search);
   const groupCounts = new Map<string, number>();
@@ -311,11 +354,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
     {stale && <Banner icon="i-clock" {...(owner ? {action: {label: t('guide.openSource'), onAction: openLiveSettings}} : {})}>{t('guide.stale')}</Banner>}
   </> : undefined;
   const total = snapshot.total ?? Math.max(1, last + 1);
-  const rows: GuideRowData[] = [];
-  for (let index = first; index <= last; index++) {
-    const channel = lease.bindings.store.channelAt(index), page = lease.bindings.store.programsFor(index, readStart, readEnd);
-    rows.push({index, ...(channel ? {channel, witness: guideWitness(lease, index, channel)} : {}), programs: page.programs, complete: page.complete, failed: page.failed});
-  }
+  const rows = rowsOf(first, last, readStart, readEnd);
   // The count of favourites is the server's, from its sources list; a server without that list gives none to show.
   const favoriteCount = selectedSources.reduce((sum, source) => sum + source.favoriteCount, 0);
   const chips = [
@@ -336,7 +375,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   return <>
     {failed === lease ? <div className={styles.guideState}><StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => {if (lease.life.current() && lease.routeCurrent()) setAttempt(value => value + 1);}}}/></div>
       : noChannels && !owner ? <div className={styles.guideState}><StateView title={t('channels.noSourcesTitle')} body={t(context.identity?.viewer.role === 'owner' ? 'channels.noSourcesOwner' : 'channels.noSourcesMember')}/></div>
-        : <GuideScreen title={t('next.home.shell.live')} channelLogo={url => context.artwork.foreground(url, 92, 1)}
+        : <GuideScreen title={t('next.home.shell.live')} channelLogo={channelLogo}
           switcher={hasSources ? {value: search.sourceId ? JSON.stringify(['source', selectedSources[0]?.provenance, search.sourceId]) : 'all', options: sourceOptions, onChange: switchSource} : undefined}
           summary={hasSources ? {name: sourceName ?? t('channels.all'), ...(snapshot.total !== undefined ? {channels: snapshot.total} : {}), ...(throughDay ? {through: t('next.live.guideThrough', {day: throughDay})} : {})} : undefined}
           onTabChange={() => {if (context.isCurrent()) void enterRecordings(JSON.parse(searchKey), 'upcoming').catch(context.effects.reportError);}}
@@ -364,12 +403,9 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
           span={{start, end, now, scale, column, rowHeight, timezone}}
           rows={rows} total={total}
           selected={currentSelection ? {channelKey: channelKey(currentSelection.selection.channel), channelId: currentSelection.selection.channel.id, ...(currentSelection.selection.programme ? {programmeId: currentSelection.selection.programme.id} : {})} : undefined}
-          onSelect={(channel, programme, witness) => {if (!witness || witness.row !== channel || !witness.current() || !admittedChannel(lease.options, channel)) return;selectRow({lease, channel, ...(programme ? {programme} : {}), admission: witness});}}
-          channelMenu={(channel, witness) => guideChannelMenuEntries(channel, {owner, busy: preferenceBusy === lease,
-            onFavorite: row => channelPreference(row, witness, {favorite: !row.favorite, hidden: legacyChannel(row)?.hidden ?? liveChannel(row)?.hidden ?? false}),
-            onHidden: (row, hidden) => channelHidden(row, hidden, witness),
-            onEdit: editChannel})}
-          onVisibleWindow={onVisibleWindow} onRetry={() => {if (lease.life.current()) lease.bindings.store.retry();}}/>}
+          onSelect={selectCell}
+          channelMenu={channelMenu}
+          onVisibleWindow={onVisibleWindow} onRetry={retryRows}/>}
     {currentSelection && <ProgrammePanel key={JSON.stringify([currentSelection.selection.lease.id, currentSelection.selection.channel.sourceId, currentSelection.selection.channel.id, currentSelection.selection.programme?.id, currentSelection.selection.programme?.start])} context={lease.screen} admission={currentSelection.admission} channel={currentSelection.selection.channel} programme={currentSelection.selection.programme}
       now={now} timezone={timezone} open initialSeriesOpen={currentSelection.selection.openSeries} onClose={() => closeSelection(currentSelection.selection)}
       onWatch={onPlay ? () => onPlay(currentSelection.selection.channel, currentSelection.admission) : undefined} onChanged={onChanged} onViewRecordings={() => openRecordings(currentSelection.selection)}/>}

@@ -5,7 +5,7 @@ import type {BrowseQuery} from './controller';
 /**
  * A browse grid's toolbar filters and order are the page's own state, so its address carries
  * them: Back from a title, a reload and a copied link land on the same filtered, sorted grid
- * (LB-1). The library grid and a Home row's See all share this one vocabulary. The address is
+ * itself. The library grid and a Home row's See all share this one vocabulary. The address is
  * the source: the toolbar writes it, and the grid follows it.
  */
 export type AddressedQuery = BrowseQuery;

@@ -1,3 +1,4 @@
+import {rebaseDraft} from '@core/freshness-actions.ts';
 import type {RepairData} from '@core/metadata-repair.ts';
 
 /** Lock-only edits must retain a list's values, just as the visible Tags field does. */
@@ -16,4 +17,16 @@ export function patchMetadataDraft(data: RepairData | null | undefined, field: s
   return {value: values ? values.join(', ') : patch.value ?? current?.value ?? metadataDraftValue(data, field),
     ...(values ? {values: [...values]} : {}),
     locked: patch.locked ?? (patch.value !== undefined || patch.values !== undefined ? true : current?.locked ?? data?.snapshot.fields[field]?.locked ?? false)};
+}
+
+/** Edits carried onto a newer read of the same title, after a save that was refused or had no answer. What the person
+ * changed keeps their value; a lock they only toggled takes the title's new value; a field the title no longer has is dropped. */
+export function rebaseMetadataDraft(before: RepairData, after: RepairData, draft: Readonly<Record<string, MetadataFieldDraft>>): Readonly<Record<string, MetadataFieldDraft>> {
+  const rebased: Record<string, MetadataFieldDraft> = {};
+  for (const [field, edited] of Object.entries(draft)) {
+    if (!after.schema.some(spec => spec.field === field)) continue;
+    const {merged} = rebaseDraft(patchMetadataDraft(before, field, undefined, {}), edited, patchMetadataDraft(after, field, undefined, {}));
+    rebased[field] = merged.values ? {...merged, value: merged.values.join(', ')} : merged;
+  }
+  return rebased;
 }

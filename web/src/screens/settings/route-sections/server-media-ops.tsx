@@ -1,4 +1,5 @@
-import {lazy, Suspense, type MutableRefObject} from 'react';
+import {Suspense, type MutableRefObject} from 'react';
+import {lazy} from '../../../shell/lazy-part';
 import {defaultI18n} from '@i18n';
 import {captureReportContext, type ReportContext} from '@core/report-context.ts';
 import type {ShellAssemblyContext} from '../../../shell/bootstrap';
@@ -64,7 +65,7 @@ export function createServerMediaOpsSection(
       context: report, role: role as 'owner' | 'admin', isCurrent: current,
       isMainProfile: () => current() && context.facts.identity.primaryProfile === true,
       artwork: context.artwork.foreground,
-      effects: {openHome, openSettings, reportError, openHistory: next => {if (current()) {historyContexts.set(context, next); openSettings('history');}}},
+      effects: {openHome, openSettings, reportError: reportActionError, openHistory: next => {if (current()) {historyContexts.set(context, next); openSettings('history');}}},
     });
   }
 

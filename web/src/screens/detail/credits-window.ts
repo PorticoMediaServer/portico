@@ -9,11 +9,11 @@ export function titleCreditsWindow(binding: DetailBindings, data: DetailProjecti
   return createWindowedCollection<DetailCredit>({
     pageSize, maxConcurrent: 1, maxResidentPages: 5, keyOf: credit => credit.id,
     async fetchPage(start, _count, signal) {
-      binding.current(data); signal.throwIfAborted();
+      signal.throwIfAborted();
       const page = Math.floor(start / pageSize);
       if (!cursors.has(page)) throw new DOMException('Credit cursor unavailable', 'AbortError');
       const value = await binding.readCredits(data, group, cursors.get(page), signal);
-      binding.current(data); signal.throwIfAborted();
+      signal.throwIfAborted();
       if (value.credits.length > pageSize) throw new Error('Credit page exceeded its requested bound');
       if (value.nextCursor) {
         if ([...cursors].some(([address, cursor]) => address !== page + 1 && cursor === value.nextCursor)) throw new Error('Repeated credit cursor');

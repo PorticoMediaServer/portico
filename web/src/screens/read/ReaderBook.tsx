@@ -2,7 +2,7 @@ import {ReaderHighlightsExport} from './ReaderHighlightsExport';
 import type {ReadingAnnotationPort} from '@core/reading-annotations.ts';
 import {randomId} from '@core/random-id.ts';
 import {isReaderComicFormat, readingLocationFromReader, readerErrorCode, readerLocationFromReading} from '@portico/reader-core';
-import {ReaderAnnotationActions, ReaderAnnotationList, useReaderAnnotations, useAnnotationLease, usePlaceEarlierCopies} from './ReaderAnnotations';
+import {changeAnnotation, ReaderAnnotationActions, ReaderAnnotationList, useReaderAnnotations, useAnnotationLease, usePlaceEarlierCopies} from './ReaderAnnotations';
 import {readingSearchStepIndex} from './search-step';
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {defaultI18n} from '@i18n';
@@ -73,6 +73,8 @@ export function readerCurrentContentsId(items: readonly ReaderTocItem[], locatio
   const start = current.location.progression;
   if (flat.filter(item => item.location.progression === start).length === 1) return current.id;
 }
+/** The pause in typing after which a book is searched. */
+const searchPauseMs = 250;
 type ReaderSearchScope = Readonly<{query: string; active: boolean; abort: AbortController}>;
 export type ReaderBookState = Readonly<{publication: ReadingPublication; controller: ReadingController; authority: ReaderMountAuthority; location?: ReaderLocation; contentsTarget?: ReaderContentsTarget; annotations?: ReadingAnnotationPort;
   /** The book behind the reader, for its ⋯ More. */
@@ -138,6 +140,8 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
   const searchScopeRef = useRef<ReaderSearchScope | undefined>(undefined);
   const [hitsScope, setHitsScope] = useState<ReaderSearchScope>();
   const visibleHits = hitsQuery === query && hitsScope === searchScope ? hits : [];
+  // While other words are being looked for, the last matches stay on screen; they cannot be opened.
+  const updating = hits.length > 0 && !!query.trim() && hitsScope !== searchScope && searchFailed !== searchScope;
   useLayoutEffect(() => {
     const scope: ReaderSearchScope = Object.freeze({query, active, abort: new AbortController()});
     searchScopeRef.current = scope; setSearchScope(scope);
@@ -256,24 +260,29 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
   };
   useEffect(() => {
     const scope = searchScope;
-    setCurrentHit(undefined); setHitsQuery(query); setHitsScope(scope);
+    const accept = (found: readonly ReaderSearchResult[]) => {setHits(found); setHitsQuery(query); setHitsScope(scope);};
+    setCurrentHit(undefined);
+    // The words have just changed: their own scope arrives in this same commit.
+    if (active && query.trim() && scope && searchScopeRef.current !== scope) return;
     if (!scope || searchScopeRef.current !== scope || scope.query !== query || !scope.active || scope.abort.signal.aborted || !active || !query.trim()
-      || snapshot.status !== 'ready' || snapshot.sourceId !== publication.source.id || snapshot.sourceRevision !== publication.source.revision) {setHits([]); setSearching(false); return;}
+      || snapshot.status !== 'ready' || snapshot.sourceId !== publication.source.id || snapshot.sourceRevision !== publication.source.revision) {accept([]); setSearching(false); return;}
     const life = new AbortController(), signal = AbortSignal.any([life.signal, scope.abort.signal]); let queryCurrent = true;
-    setSearching(true); setHits([]);
-    void (async () => {
+    setSearching(true);
+    // Each letter typed would otherwise start a reading of the whole book and throw the last one away.
+    const timer = setTimeout(() => void (async () => {
       const found: ReaderSearchResult[] = [];
       for await (const hit of controller.search(query, {signal, limit: 100})) {
         if (!queryCurrent || searchScopeRef.current !== scope || signal.aborted || queryRef.current !== query || !authority.isCurrent()) return;
-        found.push(hit); setHits([...found]);
+        found.push(hit); accept([...found]);
       }
+      if (queryCurrent && searchScopeRef.current === scope && !found.length) accept([]);
       // Iterator exhaustion can be a bounded indexed-search stop. It does not
       // establish a complete book-wide count or a no-matches claim.
     // A search that can't finish (the bridge busy with the book's own reads, a page that wouldn't load) says so in the
     // search panel with Try again. It never ends the reader: the book open behind it is still fine.
     })().catch(() => {if (queryCurrent && searchScopeRef.current === scope && !signal.aborted && authority.isCurrent()) setSearchFailed(scope);})
-      .finally(() => {if (queryCurrent && searchScopeRef.current === scope) setSearching(false);});
-    return () => {queryCurrent = false; life.abort();};
+      .finally(() => {if (queryCurrent && searchScopeRef.current === scope) setSearching(false);}), searchPauseMs);
+    return () => {queryCurrent = false; clearTimeout(timer); life.abort();};
   }, [searchScope, controller, authority, active, query, reportError, snapshot.status, snapshot.sourceId, snapshot.sourceRevision, publication]);
   const openSearchHit = (hit: ReaderSearchResult) => {
     const scope = searchScope, current = controller.getSnapshot();
@@ -306,11 +315,11 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
     page: item.location.pageLabel, current: item.id === currentContentsId,
     remaining: item.id === currentContentsId && snapshot.location?.pagesLeftInSection !== undefined
       ? t('next.reader.sectionRemaining', {count: snapshot.location.pagesLeftInSection}) : undefined, onNavigate: () => navigate(item.location), children: item.children ? contents(item.children) : undefined}));
-  const searchHits: ReaderSearchHit[] = visibleHits.map(hit => {
+  const searchHits: ReaderSearchHit[] = (updating ? hits : visibleHits).map(hit => {
     const match = hit.match;
     const context = !match ? [{text: hit.excerpt}] : [{text: hit.excerpt.slice(0, match.start)},
       {text: hit.excerpt.slice(match.start, match.start + match.length), match: true}, {text: hit.excerpt.slice(match.start + match.length)}];
-    return {id: hit.id, chapter: hit.chapter, page: hit.location?.pageLabel, context, ...(hit.location ? {onNavigate: () => openSearchHit(hit)} : {})};
+    return {id: hit.id, chapter: hit.chapter, page: hit.location?.pageLabel, context, ...(hit.location && !updating ? {onNavigate: () => openSearchHit(hit)} : {})};
   });
   const annotationPane = notes.service && (fixedPane === 'bookmarks' || fixedPane === 'highlights') ? fixedPane : undefined;
   const panelContent = !active ? undefined : panel === 'contents' ? <ReaderPanel label={t('next.reader.contents')} returnFocusRef={anchor}
@@ -324,7 +333,7 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
         : <FixedPagesPanel controller={controller} authority={authority} format={publication.format} reportError={engineError} onJump={recordJump} onNavigate={() => {if (presentation === 'phone') setPanel(undefined);}}/>}
   </ReaderPanel>
     : panel === 'search' ? <ReaderPanel label={t('next.reader.search')} returnFocusRef={anchor} tabs={[{id: 'search', label: t('next.reader.search')}]}
-      selected="search" onSelect={() => {}} onClose={() => setPanel(undefined)}><ReaderSearch query={query} onQuery={changeQuery} hits={searchHits} current={currentHit} loading={searching}
+      selected="search" onSelect={() => {}} onClose={() => setPanel(undefined)}><ReaderSearch query={query} onQuery={changeQuery} hits={searchHits} current={currentHit} loading={searching || updating}
         resultSummary={searchFailed && searchFailed === searchScope && !searching ? t('next.reader.searchFailed')
           : hitsQuery === query && query.trim() && !searching && visibleHits.length > 0 ? t('next.reader.matchesShown', {count: visibleHits.length}) : undefined}
         retry={searchFailed && searchFailed === searchScope && !searching ? {label: t('next.states.tryAgain'), onPress: () => {
@@ -369,7 +378,7 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
         ...(notes.service ? [{id:'bookmark',label:t('next.reader.addBookmark'),icon:'i-bookmark' as const,
           disabled:notes.state.loading || notes.state.saving || notes.state.revision === undefined || !value.location,
           onPress:()=>{if (!notes.service?.current() || controller.getSnapshot() !== value || !value.location) return;
-            if(annotationLease&&!annotationLease.retired)void notes.service.write({id:randomId(),kind:'bookmark',location:readingLocationFromReader(value.location),text:'',note:'',colour:''},{revision:notes.state.revision,signal:annotationLease.life.signal,isCurrent:()=>!annotationLease.retired&&authority.isCurrent()&&controller.getSnapshot()===value});}}] : []),
+            if(annotationLease&&!annotationLease.retired)void changeAnnotation(notes.service,{id:randomId(),kind:'bookmark',location:readingLocationFromReader(value.location),text:'',note:'',colour:''},{revision:notes.state.revision,signal:annotationLease.life.signal,isCurrent:()=>!annotationLease.retired&&authority.isCurrent()&&controller.getSnapshot()===value}).catch(error=>{if(!annotationLease.retired)reportError(error);});}}] : []),
         ...(!compactDocument ? [{id: 'contents', label: t('next.reader.contents'), icon: 'i-chapters' as const, expanded: panel === 'contents', onPress: (element: HTMLButtonElement) => {anchor.current = element; setPanel(panel === 'contents' ? undefined : 'contents');}}] : []),
         ...(!comic && !compactDocument ? [{id: 'search', label: t('next.reader.search'), icon: 'i-search' as const, expanded: panel === 'search', onPress: (element: HTMLButtonElement) => {anchor.current = element; setPanel(panel === 'search' ? undefined : 'search');}}] : []),
         ...(publication.format === 'epub' ? [{id: 'display', label: t('next.reader.displayAction'), text: <ReaderDisplayMark sample={t('next.reader.sample')}/>, expanded: panel === 'display', onPress: (element: HTMLButtonElement) => {anchor.current = element; setPanel(panel === 'display' ? undefined : 'display');}}] : []),

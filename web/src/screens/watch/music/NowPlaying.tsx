@@ -7,6 +7,7 @@ import {AudioPanelSurface, PlayerVolume} from '../../../kit/player';
 import {Menu, Dialog, Banner} from '../../../kit/overlays';
 import {router} from '../../../router';
 import {ListeningNotice, SeekLine, SignalLine, SignalPath} from '../../../kit/media';
+import {useAudioScrub} from '../use-audio-scrub';
 import {dispatchWatch, watchClock, watchSeek, watchSeekBounds, type WatchIntent} from '../model';
 import {ListeningPanels,ListeningTabs} from '../listening/ListeningPanels';
 import type {ListeningHost} from '../listening/use-listening-owner';
@@ -113,10 +114,12 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
     latchedNotice.current = {runtime: binding.runtime, identity: noticeIdentity, value: Object.freeze({code: noticeCode, sequence: snapshot.sequence})};
   }
   useEffect(() => () => { radioController.current?.abort(); radioController.current = null; }, [binding.runtime, fenceAt, playbackRun, open]);
+  const send = (intent: WatchIntent) => { if (!open || motion?.scope && !motion.scope.current()) return;void dispatchWatch(binding.runtime, snapshot, intent).catch(binding.reportError); };
+  const seek = (seconds: number) => { const value = watchSeek(snapshot, seconds); if (value !== null) send({kind: 'seek', seconds: value}); };
+  const line = useAudioScrub(presentation?.fence ? fenceKey(presentation.fence) : '', presentation?.positionSeconds ?? 0, seek);
   const present = motion ? motion.present : open;
   if (!present || !presentation || !identity || isCurrent && !isCurrent()) return null;
-  const send = (intent: WatchIntent) => { if (!open || motion?.scope && !motion.scope.current()) return;void dispatchWatch(binding.runtime, snapshot, intent).catch(binding.reportError); };
-  const bounds = watchSeekBounds(snapshot), at = presentation.positionSeconds, duration = presentation.durationSeconds;
+  const bounds = watchSeekBounds(snapshot), duration = presentation.durationSeconds;
   const can = (kind: string) => presentation.controls.includes(kind as never);
   const canSeek = can('seek') && !!bounds;
   const from = musicQueueOrigin(snapshot), nextTitle = phone ? musicQueueNext(snapshot) : undefined;
@@ -136,7 +139,6 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
     if (!open || !favorite || motion?.scope && !motion.scope.current()) return;
     void (retry ? favorite.owner.retry(favorite.state) : favorite.owner.toggle(favorite.state)).catch(error => {if (favorite.owner.current()) binding.reportError(error);});
   };
-  const seek = (seconds: number) => { const value = watchSeek(snapshot, seconds); if (value !== null) send({kind: 'seek', seconds: value}); };
   const eqPanel=eqOpen&&equalizer&&facts&&hostReceipt&&eqReceipt?<WatchEqualizerPanel receipt={eqReceipt} rendered={eqReceipt} published={publishedEq}
     host={facts} hostReceipt={hostReceipt} publishedHost={publishedHost}
     runtime={binding.runtime} port={equalizer} {...(isCurrent?{isCurrent}:{})} {...(scope?{scope}:{})}
@@ -177,7 +179,7 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
   ] : [];
   const playOnHere = playOn && listenOwner && listenState ? (button: HTMLButtonElement) => {if (open) listenOwner.external(listenState, snapshot, () => playOn(button));} : undefined;
   const repeat = queue?.repeat ?? 'off';
-  const scrub = bounds ? Math.min(bounds.end, Math.max(bounds.start, at)) : at;
+  const scrub = bounds ? Math.min(bounds.end, Math.max(bounds.start, line.position)) : line.position;
   // The kit's AudioPlayerFrame places every region. The screen keeps its own
   // cover view (the box the dock's artwork morphs into), the More menu and the equaliser, the signal path, and the phone's sheet.
   return <section ref={motion?.scope ? motion.frame : undefined} className={`portico-cover ${styles.frame}`} data-cover={glowSource ? 'audio' : undefined} data-music-motion-owned={!!motion?.scope || undefined} inert={!open || undefined} aria-hidden={!open || undefined} aria-label={t('next.music.nowPlaying')} tabIndex={-1} data-watch-music data-phone={phone || undefined}>
@@ -203,7 +205,7 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
       scrubber={<SeekLine variant="player" value={duration > 0 ? scrub / duration : 0}
         input={{min: bounds?.start ?? 0, max: bounds?.end ?? Math.max(duration, 1), step: 1, value: scrub, disabled: !canSeek, 'aria-label': t('player.position'),
           'aria-valuetext': t('player.clockOf', {position: watchClock(scrub), duration: watchClock(duration)}),
-          onChange: event => {const value = event.currentTarget.valueAsNumber; if (canSeek && Number.isFinite(value)) seek(value);}}} />}
+          ...line.input}} />}
       times={{position: watchClock(scrub), end: phone ? `−${watchClock(Math.max(0, duration - scrub))}` : watchClock(duration)}}
       transport={[
         {icon: 'i-shuffle', label: t(queue?.shuffled ? 'player.opt.shuffleOn' : 'player.opt.shuffleOff'), active: queue?.shuffled === true, disabled: policyBusy || !!queue?.radio, onPress: () => policy({action: 'shuffle', shuffled: !queue?.shuffled})},

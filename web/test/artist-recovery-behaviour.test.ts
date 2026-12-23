@@ -73,7 +73,7 @@ test('Artist Back and retry keep their committed entry and never adopt successor
     '../../shell/viewport': {useShellWidth: () => 1440}, './context': {...identity, screenLifetime, runScreenCommand},
     '../detail/context': identity, '../../shell/title-menu': {useTitleMenu: () => ({open() {}, menu: null, play: () => undefined})},
     './ScreenProblem': {ScreenProblem: problem.ScreenProblem}, './Detail': {TitleRow: 'TitleRow', SimilarTitleRow: 'SimilarTitleRow'}, './model': {entrySubject: () => ({}), entryCard: (entry: any) => ({title: entry.title})},
-    './MusicEntryMenu': {MusicEntryMenu: 'MusicEntryMenu'}, './MusicLoading': {MusicDetailLoading: 'MusicDetailLoading'}, './artist.module.css': {default: {}},
+    './MusicEntryMenu': {MusicEntryMenu: 'MusicEntryMenu'}, './artist.module.css': {default: {}},
   });
   const context: any = {scope: {serverId: 's', viewerId: 'v'}, isCurrent: () => contextCurrent, api: {}, artwork: {ambient: () => undefined, foreground: () => undefined}, effects: {reportError: (e: unknown) => reports.push(e), back: () => backs.push('one')}};
   let artistId = 'one', libraryId = 'lib';

@@ -1,5 +1,6 @@
 import {defaultI18n} from '@i18n';
 import {ApiError} from '@core/index.ts';
+import {isFatalSettingsError} from '../fatal-error';
 import {
   approveSegments, editSegmentMarker, readSegmentStatus, readSegmentTitle, readSegmentTitles, redetectSegments, segmentKinds, segmentRequestId,
   type SegmentApi, type SegmentKind, type SegmentReviewEntry, type SegmentReviewMarker, type SegmentStatus, type SegmentTitlePage, type SegmentTitleReview, type SegmentTitleSummary,
@@ -107,8 +108,10 @@ export class SegmentIntrosSource {
     this.state = Object.freeze({...this.state, ...patch});
     for (const listener of [...this.listeners]) listener();
   }
+  /** Every failure is already shown where it happened. Only one that ends the owner's access replaces the page: that
+   * retires this source, and with it an open marker form and the request id that makes repeating its save safe. */
   private report(error: unknown): void {
-    if (this.current()) this.options.reportError?.(error);
+    if (this.current() && isFatalSettingsError(error)) this.options.reportError?.(error);
   }
   private stopPolling(): void {
     if (this.poll !== undefined) clearTimeout(this.poll);

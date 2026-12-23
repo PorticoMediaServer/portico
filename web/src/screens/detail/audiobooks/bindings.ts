@@ -18,26 +18,28 @@ export function createAudiobookBindings(context: ScreenContext, input: Audiobook
       || page.scope.libraryKind !== 'audiobook' || page.scope.view !== target.view || page.scope.entityId !== target.entityId
       || page.entity?.id !== target.entityId || page.entity.kind !== target.view) throw new DOMException('Audiobook page changed', 'AbortError');
   };
+  /** An answer about the book itself, whatever has been read of its page since it was asked for. */
+  const open = () => {life.assert();};
   const entries = () => service.getSnapshot().appended.flatMap(section => section.entries);
   /** Keep the source cursor even when every entry in this bounded page is filtered out.
    * The visible shelf, rather than an eager scan, asks for each following source page. */
   /** More audiobooks: the server's own list of the library's other audiobooks (`GET /v1/items/{id}/related`, the
    * `more_audiobooks` group, newest first, at most twenty, never the book's own series). One read, no continuation. */
   const readMoreBooks = async (page: ContentProjection, cursor?: string, signal?: AbortSignal): Promise<RelationPage> => {
-    current(page);
+    open();
     if (target.view !== 'book' || cursor) return Object.freeze({entries: Object.freeze([])});
     const related = await readRelatedItems(life.api, target.entityId, life.signal(signal));
-    current(page);
+    open();
     const group = related?.groups?.find(value => value.relation === 'more_audiobooks');
     const entries = entriesFromItems(group?.items ?? [], target.libraryId).filter(entry => entry.kind === 'book' && entry.id !== target.entityId
       && entry.libraryId === target.libraryId && entry.available !== false && !entry.missing);
     return Object.freeze({entries: Object.freeze(entries)});
   };
-  // The exact page whose checked filters may act, and the one opener both links use.
-  let filterFact: Readonly<{page: ContentProjection; capabilities: BrowseCapabilities}> | undefined;
+  // The library's checked filters, and the one opener both links use.
+  let filterFact: Readonly<{capabilities: BrowseCapabilities}> | undefined;
   const openFilter = async (page: ContentProjection, field: 'narrator' | 'series', name: string, member: boolean) => {
     current(page);
-    if (target.view !== 'book' || !filterFact || filterFact.page !== page || !member || typeof name !== 'string' || !name.trim()) throw new DOMException('Book filter unavailable', 'AbortError');
+    if (target.view !== 'book' || !filterFact || !member || typeof name !== 'string' || !name.trim()) throw new DOMException('Book filter unavailable', 'AbortError');
     const open = context.effects.openBrowse;
     if (!open) throw new DOMException('Browse unavailable', 'AbortError');
     // validateBrowseQuery does not check kind applicability: the requested field itself must be
@@ -59,7 +61,7 @@ export function createAudiobookBindings(context: ScreenContext, input: Audiobook
   return {
     context, service, current,
     async load() {await service.select(target); const page = service.getSnapshot().projection; if (page) current(page);},
-    async finished(page: ContentProjection) {current(page);if (target.view !== 'book') throw new DOMException('Not a book', 'AbortError');const state = await getContainerState(life.api, 'book', target.entityId, life.signal());current(page);return state;},
+    async finished(page: ContentProjection) {current(page);if (target.view !== 'book') throw new DOMException('Not a book', 'AbortError');const state = await getContainerState(life.api, 'book', target.entityId, life.signal());open();return state;},
     async markFinished(page: ContentProjection) {
       current(page);
       if (target.view !== 'book') throw new DOMException('Not a book', 'AbortError');
@@ -82,7 +84,7 @@ export function createAudiobookBindings(context: ScreenContext, input: Audiobook
       current(page);
       if (target.view !== 'book' || !context.effects.openBrowse) return none;
       const capabilities = parseBrowseCapabilities(await readBrowseCapabilitiesResponse(life.api, target.libraryId, 'books'));
-      current(page);
+      open();
       if (capabilities.library.id !== target.libraryId || capabilities.library.kind !== page.scope.libraryKind) return none;
       const pivot = capabilities.resolvedPivot;
       if (!pivot || pivot.id !== 'books' || !pivot.browsable) return none;
@@ -91,7 +93,7 @@ export function createAudiobookBindings(context: ScreenContext, input: Audiobook
         return !!field && field.applicableKinds.includes('book') && field.operators.includes('equals');
       };
       const support = Object.freeze({narrator: offers('narrator'), series: offers('series')});
-      if (support.narrator || support.series) filterFact = Object.freeze({page, capabilities});
+      if (support.narrator || support.series) filterFact = Object.freeze({capabilities});
       return support;
     },
     /** Opens this library's Books filtered by the exact narrator the page drew. */
@@ -113,7 +115,7 @@ export function createAudiobookBindings(context: ScreenContext, input: Audiobook
       current(page);
       if (target.view !== 'book') throw new DOMException('Not a book', 'AbortError');
       const state = await getContainerState(life.api, 'book', target.entityId, life.signal());
-      current(page);
+      open();
       return state.watchlisted;
     },
     /** One plain flag write; the server treats it as last-write-wins, so no revision is claimed. */

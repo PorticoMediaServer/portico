@@ -1,6 +1,6 @@
 import {serverNow} from '@core/server-clock.ts';
 import {homeLayout} from './layout';
-import {Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
+import {Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
 import {defaultI18n, type I18n} from '@i18n';
 import {useI18n} from '../../shell/i18n';
 import {generatedCoverTint} from '@design';
@@ -121,6 +121,8 @@ export function HomeScreen(bindings: HomeBindings) {
     return () => {if (timer !== undefined) clearTimeout(timer); globalThis.document.removeEventListener('visibilitychange', schedule);};
   }, [hub]);
   const refreshLive = useCallback(() => display.invalidate(), [display]);
+  const {reportError} = bindings.effects;
+  const onMore = useCallback((rowId: string) => { void service.more(rowId).catch(reportError); }, [service, reportError]);
   const [now, setNow] = useState(serverNow);
   const document = snapshot.document;
   const liveSchedule = useRef<HomeLiveSchedule>({streak: 0}), liveReadAt = useRef(0);
@@ -156,7 +158,7 @@ export function HomeScreen(bindings: HomeBindings) {
     secondary={{id: 'home', label: t('next.states.goHome'), onPress: bindings.effects.openHome ?? (() => {void service.retry().catch(bindings.effects.reportError);})}}/>;
   if (!document) return <HomeSkeleton elapsedMs={elapsed} thumbnails={false} window={{width, height: window.innerHeight, scrollTop: window.scrollY}}
     slowNotice={bindings.serverName ? <div className={styles.slowNotice} role="status"><span className={styles.waitingDot}/><span><b>{t('next.states.stillLoading')}</b>{' '}{t('next.states.slowConnection', {server: bindings.serverName})}</span></div> : undefined}/>;
-  return <HomeView {...bindings} document={document} nowMs={now} refreshLive={refreshLive} onMore={rowId => { void service.more(rowId).catch(bindings.effects.reportError); }} />;
+  return <HomeView {...bindings} document={document} nowMs={now} refreshLive={refreshLive} onMore={onMore} />;
 }
 
 const noSubscription = () => () => {};
@@ -166,7 +168,7 @@ const heroSelectionKey = (ref: HomeHeroSelectionRef) => ref.entryId;
 export function HomeView({service, customization, document, nowMs, onMore, refreshLive, artwork, effects, selection, time, reducedMotion, appearance, musicMixes, musicMixesMore, notice}: HomeBindings & {document: HomeDocument; nowMs: number; onMore: (rowId: string) => void; refreshLive: () => void}) {
   const i18n = useI18n() ?? defaultI18n, t = i18n.t;
   const locale = i18n === defaultI18n ? time.locale : i18n.region.formatLocale;
-  const width = useShellWidth(), layout = homeLayout(width), {platform, sizeClass} = layout;
+  const width = useShellWidth(), layout = useMemo(() => homeLayout(width), [width]), {platform, sizeClass} = layout;
   const heroPixels = heroBackdropPixels(width, platform, sizeClass);
   const hero = useVisible(), env = useMemo(() => ({t, locale}), [t, locale]);
   const hoverCapable = useHoverCapable();
@@ -179,6 +181,8 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
     interactive: interactiveHero,
     resetKey: service,
   });
+  // The selection redraws Home on every hover or focus move, so rows only ever get these steady callbacks.
+  const {hoverEnter, hoverLeave: onHeroHoverLeave, focus} = heroSelection;
   const rows = useMemo(() => document.rows.filter(row => !row.platforms || row.platforms.includes('web')), [document.rows]);
   const activeHero = useMemo(() => resolveHomeHeroCandidate(document, rows, heroSelection.selected, env, i18n), [document, rows, heroSelection.selected, env, i18n]);
   useEffect(() => {
@@ -188,15 +192,12 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
   }, [document.spotlight, hero.visible, selection]);
   const onHeroHoverEnter = useCallback((row: HomeRow, entry: ContentEntry) => {
     if (!interactiveHero || !hoverCapable) return;
-    heroSelection.hoverEnter({rowId: row.id, entryId: entry.id});
-  }, [heroSelection, hoverCapable, interactiveHero]);
-  const onHeroHoverLeave = useCallback((entryId: string) => {
-    heroSelection.hoverLeave(entryId);
-  }, [heroSelection]);
+    hoverEnter({rowId: row.id, entryId: entry.id});
+  }, [hoverEnter, hoverCapable, interactiveHero]);
   const onHeroFocus = useCallback((row: HomeRow, entry: ContentEntry) => {
     if (!interactiveHero || lastInputRef.current === 'pointer') return;
-    heroSelection.focus({rowId: row.id, entryId: entry.id});
-  }, [heroSelection, interactiveHero]);
+    focus({rowId: row.id, entryId: entry.id});
+  }, [focus, interactiveHero]);
   // A saved view's row the server deferred is read when it comes near the screen, and the read stops if it leaves.
   const near = useRef(new Set<string>());
   const onNear = useCallback((rowId: string, isNear: boolean) => {
@@ -256,7 +257,7 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
       }} /></div> : null}>
     {notice}
     {selection.toolbar}
-      {rows.map((row, index) => <Fragment key={row.id}><HomeRowView focusScope={service} row={row} rowIndex={index} platform={platform} layout={layout} nowMs={nowMs} refreshLive={refreshLive} onMore={() => onMore(row.id)} onNear={onNear}
+      {rows.map((row, index) => <Fragment key={row.id}><HomeRowView focusScope={service} row={row} rowIndex={index} platform={platform} layout={layout} nowMs={nowMs} refreshLive={refreshLive} onMore={onMore} onNear={onNear}
         onHeroHoverEnter={onHeroHoverEnter} onHeroHoverLeave={onHeroHoverLeave} onHeroFocus={onHeroFocus}
         artwork={artwork} effects={effects} selection={selection} time={time} appearance={appearance} reducedMotion={appearance?.reducedMotion ?? reducedMotion} />{index === mixesAfter && mixes}</Fragment>)}
       {mixesAfter < 0 && mixes}
@@ -273,10 +274,11 @@ type HomeHeroLinks = Readonly<{
   onHeroHoverLeave?: (entryId: string) => void;
   onHeroFocus?: (row: HomeRow, entry: ContentEntry) => void;
 }>;
-type HomeRowProps = HomePresentation & HomeHeroLinks & {focusScope: object; row: HomeRow; rowIndex: number; platform: LayoutPlatform; layout: ReturnType<typeof homeLayout>; nowMs: number; onMore: () => void; refreshLive: () => void};
+type HomeRowProps = HomePresentation & HomeHeroLinks & {focusScope: object; row: HomeRow; rowIndex: number; platform: LayoutPlatform; layout: ReturnType<typeof homeLayout>; nowMs: number; onMore: (rowId: string) => void; refreshLive: () => void};
 /** How far ahead of the screen a deferred row is read, so its titles are there by the time it scrolls in. */
 const NEAR_MARGIN = '800px 0px';
-function HomeRowView({onNear, ...props}: HomeRowProps & {onNear: (rowId: string, near: boolean) => void}) {
+/** Memoised: a move across the cards of one row must not redraw every other row. */
+const HomeRowView = memo(function HomeRowView({onNear, ...props}: HomeRowProps & {onNear: (rowId: string, near: boolean) => void}) {
   const {row, rowIndex, selection, refreshLive} = props;
   const interest = useVisible(), [range, setRange] = useState<readonly [number, number]>(props.row.collection ? [0, 0] : [-1, -1]);
   const onRange = useCallback((first: number, last: number) => setRange(before => before[0] === first && before[1] === last ? before : [first, last]), []);
@@ -295,10 +297,10 @@ function HomeRowView({onNear, ...props}: HomeRowProps & {onNear: (rowId: string,
     return () => { stop(); onNear(rowId, false); };
   }, [deferred, rowId, onNear, slot]);
   return <div ref={interest.ref} className={styles.rowSlot} data-home-row={props.row.id} data-deferred={deferred || undefined}><HomeRowContents {...props} nowMs={props.row.live ? nowMs : props.nowMs} onRange={onRange} /></div>;
-}
+});
 function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRange, focusScope, ...bindings}: HomeRowProps & {onRange: (first: number, last: number) => void}) {
   const i18n = useI18n() ?? defaultI18n, t = i18n.t;
-  const phone = platform !== 'desktop';
+  const phone = platform !== 'desktop', more = () => onMore(row.id);
   // The On now row's drawn trailing link is "Guide", not "See all", and it stays visible
   // beside the heading instead of waiting for the row's hover.
   const guide = !phone && row.seeAll?.type === 'guide';
@@ -321,7 +323,7 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
     if (!live) return null;
     const marks = channelMonograms({kind: 'authoritative', channels: live.channels.map(({channel}) => ({sourceId: channel.sourceId, id: channel.id, mark: channel.mark}))});
     const liveWidth = (platform === 'desktop' ? 316 : 244) * scale, liveHeight = (platform === 'desktop' ? 178 : 140) * scale;
-    return <PagedShelf {...header} focusScope={focusScope} items={live.channels} hasMore={!!row.nextCursor} continuation={row.nextCursor} onMore={onMore} cardWidth={liveWidth} artworkRatio={liveWidth / liveHeight} getKey={value => JSON.stringify([value.channel.sourceId, value.channel.id])} reducedMotion={bindings.reducedMotion}
+    return <PagedShelf {...header} focusScope={focusScope} items={live.channels} hasMore={!!row.nextCursor} continuation={row.nextCursor} onMore={more} cardWidth={liveWidth} artworkRatio={liveWidth / liveHeight} getKey={value => JSON.stringify([value.channel.sourceId, value.channel.id])} reducedMotion={bindings.reducedMotion}
       onVisibleRange={onRange}
       renderItem={(item, context) => <VisibleLive item={item} mark={marks.get(item.channel.sourceId)!.get(item.channel.id)!} nowMs={nowMs} order={rowIndex * 1000 + context.index} row={row} {...bindings} />} />;
   }
@@ -330,7 +332,7 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
   }
   // A deferred row draws its heading and the shelf's one pending card until its titles arrive (HomeService.demand).
   if (!row.entries.length && !row.deferred) return null;
-  return <PagedShelf {...header} focusScope={focusScope} items={row.entries} hasMore={!!row.nextCursor || !!row.deferred} continuation={row.nextCursor} onMore={row.deferred ? noMore : onMore} cardWidth={cardWidth} artworkRatio={books ? cardWidth / bookHeight : ranked ? cardWidth / ((platform === 'desktop' ? 255 : 174) * scale) : wide ? 16 / 9 : square ? 1 : 2 / 3} getKey={entry => entry.id} reducedMotion={bindings.reducedMotion} onVisibleRange={onRange}
+  return <PagedShelf {...header} focusScope={focusScope} items={row.entries} hasMore={!!row.nextCursor || !!row.deferred} continuation={row.nextCursor} onMore={row.deferred ? noMore : more} cardWidth={cardWidth} artworkRatio={books ? cardWidth / bookHeight : ranked ? cardWidth / ((platform === 'desktop' ? 255 : 174) * scale) : wide ? 16 / 9 : square ? 1 : 2 / 3} getKey={entry => entry.id} reducedMotion={bindings.reducedMotion} onVisibleRange={onRange}
     onItemFocus={entry => bindings.onHeroFocus?.(row, entry)}
     renderItem={(entry, context) => books ? <VisibleBookCard entry={entry} row={row} rowIndex={rowIndex} index={context.index} {...bindings} /> : <VisibleCard entry={entry} row={row} rowIndex={rowIndex} index={context.index} layout={layout} {...bindings} />} />;
 }

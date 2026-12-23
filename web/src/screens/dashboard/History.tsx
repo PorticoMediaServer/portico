@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PlayHistoryEntry, PlayHistoryPeriod} from '@core/play-history.ts';
 import {SettingsGroup, SettingsTable, type SettingsTableRow, type TableQuery} from '../../kit/settings';
 import type {DashboardBindings, DashboardFilters} from './bindings';
-import {useDashboardAccounts, useDashboardAuthority, useDashboardRead} from './use-read';
+import {historyChanges, useDashboardAccounts, useDashboardAuthority, useDashboardRead} from './use-read';
 import {mediaKinds} from './model';
 import {formatHistoryDuration, formatHistoryStarted} from './format';
 import type {MessageId} from '@i18n';
@@ -10,7 +10,6 @@ import {mediaLabel, ReadFeedback, t} from './shared';
 import styles from './dashboard.module.css';
 /** How a play was delivered, in the words Now playing uses. */
 const deliveryWords: Readonly<Record<string, MessageId>> = {original: 'next.dashboard.original', repackaged: 'next.dashboard.copy', converted: 'next.dashboard.converted'};
-const historyChanges: readonly string[] = ['playback.history', 'stream.resync'];
 const noHistoryChanges: readonly string[] = [];
 export function HistoryScreen({bindings: b, embedded = false}: {bindings: DashboardBindings; embedded?: boolean}) {
   const current = useDashboardAuthority(b);
@@ -39,7 +38,8 @@ function HistoryTable({bindings: b}: {bindings: DashboardBindings}) {
     });
   }, [state.value, cursor, b.context, settledQuery]);
   const people = useDashboardAccounts(b);
-  const failed = state.failed || people.failed;
+  // The plays already listed stay through a failed re-read, a failed next page and a failed People filter.
+  const failed = state.failed || people.failed, shown = rows.length ? rows : state.value;
   const tableRows = useMemo(() => rows.map((entry): SettingsTableRow => {
     const artwork = b.artwork(entry.image, 400, entry.kind === 'song' || entry.kind === 'audiobook_file' ? 1 : 2 / 3);
     return {id: entry.id, label: entry.title, cells: {
@@ -55,7 +55,7 @@ function HistoryTable({bindings: b}: {bindings: DashboardBindings}) {
       ...(entry.location === 'local' || entry.location === 'remote' ? {where: {title: t(entry.location === 'local' ? 'next.dashboard.home' : 'next.dashboard.away'), tone: 'quiet' as const}} : {}),
     }};
   }), [rows, b]);
-  return <SettingsGroup title={t('next.dashboard.playsHeading')} plain><ReadFeedback openHome={b.effects.openHome} state={failed ? {loading: false, failed: true, refresh: () => {state.refresh(); people.refresh();}} : state} />{!failed && <SettingsTable label={t('next.dashboard.history')} searchLabel={t('next.dashboard.search')} rows={tableRows}
+  return <SettingsGroup title={t('next.dashboard.playsHeading')} plain><ReadFeedback openHome={b.effects.openHome} state={failed ? {value: shown, loading: false, failed: true, refresh: () => {state.refresh(); people.refresh();}} : state} />{(!failed || shown) && <SettingsTable label={t('next.dashboard.history')} searchLabel={t('next.dashboard.search')} rows={tableRows}
     // Phone width: each play is a card, as People's rows are (the scrolled desktop table hid Played, Played for and Where).
     phoneCards={{rowHeight: 172}}
     columns={[

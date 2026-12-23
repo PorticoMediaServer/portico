@@ -1,4 +1,5 @@
 import type {DownloadTitle} from '@core/downloads.ts';
+import type {LocalAudioControlsPort, LocalAudioState} from '../../shell/offline-downloads';
 import type {SettingsViewerScope} from '../../platform/settings-platform';
 
 /** Structural subset of the Settings parent scope. Family fences this binding only;
@@ -88,6 +89,9 @@ export type SavedDownloadsPort = Readonly<{
   loadMore(signal: AbortSignal): Promise<void>;
   action(id: string, expectedRevision: number, action: 'pause' | 'resume' | 'retry' | 'remove', signal: AbortSignal): Promise<void>;
   play(id: string, signal: AbortSignal): Promise<void>;
+  /** Songs and books this computer plays by itself, outside the app's player. Their controls are
+   * drawn with the list, so leaving the list pauses them. */
+  localAudio?: Readonly<{subscribe(listener: () => void): () => void; getSnapshot(): LocalAudioState; controls: LocalAudioControlsPort}>;
   /** Actual persisted bounded bundle artwork. No path, token or network fallback. */
   getArtwork(id: string, signal: AbortSignal): Promise<Blob | null>;
   actionGroup(selector: SavedLocalGroupSelector, expectedRevision: string, action: 'remove' | 'pause' | 'resume' | 'retry', signal: AbortSignal): Promise<void>;

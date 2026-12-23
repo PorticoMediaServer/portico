@@ -1,5 +1,6 @@
-import {memo, useCallback, useMemo, useSyncExternalStore, type ComponentProps} from 'react';
+import {memo, useMemo, type ComponentProps} from 'react';
 import type {WebPlaybackRuntimeSnapshot, WebShellPlaybackRuntime} from '../../platform/playback';
+import {useLivePlayback} from '../../platform/playback/use-playback';
 import {WatchScreen} from './WatchScreen';
 import {WatchSkipPrompt} from './SkipPrompt';
 import {WatchUndoPrompt} from './UndoPrompt';
@@ -7,12 +8,6 @@ import {WatchMetadataPrompt} from './MetadataPrompt';
 import {WatchUpNextPrompt} from './UpNextPrompt';
 import {WatchStillWatchingPrompt} from './StillWatchingPrompt';
 import type {WatchSurfaces} from './types';
-
-function useLiveRuntimeSnapshot(runtime: WebShellPlaybackRuntime | undefined, fallback: WebPlaybackRuntimeSnapshot, active: boolean): WebPlaybackRuntimeSnapshot {
-  const subscribe = useCallback((notify: () => void) => active && runtime ? runtime.subscribe(notify) : () => {}, [active, runtime]);
-  const read = useCallback(() => active && runtime ? runtime.getSnapshot() : fallback, [active, runtime, fallback]);
-  return useSyncExternalStore(subscribe, read, read);
-}
 
 export type WatchVideoHostProps = Omit<ComponentProps<typeof WatchScreen>, 'snapshot'> & {
   runtime: WebShellPlaybackRuntime | undefined;
@@ -25,7 +20,7 @@ export type WatchVideoHostProps = Omit<ComponentProps<typeof WatchScreen>, 'snap
 
 /** Tick-isolated video player + prompts: lazy-loaded on first video playback and subscribes to 2-4 Hz ticks only while active. */
 export const WatchVideoHost = memo(function WatchVideoHost({runtime, fallback, active, policy, controlsVisible, promptLayout, surfaces, ...props}: WatchVideoHostProps) {
-  const live = useLiveRuntimeSnapshot(runtime, fallback, active);
+  const live = useLivePlayback(runtime, fallback, active);
   const {binding, expanded} = props;
   const surfacesWithPrompts: WatchSurfaces = useMemo(() => {
     const prompts = active && policy ? <>{surfaces?.prompts}<WatchSkipPrompt binding={policy} snapshot={live} expanded={expanded} controlsVisible={controlsVisible} layout={promptLayout} />

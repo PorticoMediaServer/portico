@@ -7,21 +7,32 @@ import {Icon} from '../../kit/Icon';
 import {Button, Segmented, TextField} from '../../kit/controls';
 import {SectionCard, SettingsPageFrame, StateRow} from '../../kit/frames';
 import {SettingsRow} from '../../kit/shell/SettingsSurfaces';
+import type {WebPlaybackRuntimeSnapshot} from '../../platform/playback';
+import {usePlayback} from '../../platform/playback/use-playback';
 import {usePhone} from '../../kit/overlays/shared';
 import {Banner, Dialog, Menu, type MenuEntry} from '../../kit/overlays';
 import type {TogetherBindings} from './bindings';
 import {watchClock} from '../watch/model';
+import {sameOptionalFence} from '../watch/playback-snapshot-selector';
 import {memberAlias, memberName, memberStatusKey, togetherCanMakeHost, togetherHostNotice, togetherInviteVisible, togetherPlayLabel, togetherStateKey} from './together-model';
 import styles from './together.module.css';
 
-/** tv-more desktop19–21 and states27. Room, membership, item facts and actions are real. */
+/** What the group's page draws of playback: which one it is, and its clock to the second. */
+const playingHere = ({fence, presentation}: WebPlaybackRuntimeSnapshot) => ({fence, positionSeconds: Math.floor(presentation?.positionSeconds ?? 0), durationSeconds: presentation?.durationSeconds});
+type PlayingHere = ReturnType<typeof playingHere>;
+const samePlayingHere = (a: PlayingHere, b: PlayingHere) => a.positionSeconds === b.positionSeconds && a.durationSeconds === b.durationSeconds && sameOptionalFence(a.fence, b.fence);
+/** Watch Together: the lobby, and the group once in one. Room, membership, item facts and actions are the server's. */
 export function TogetherScreen({binding}: {binding: TogetherBindings}) {
   useEffect(() => {if (binding.isCurrent()) void binding.service.refreshDirectory();}, [binding]);
   const snapshot = useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot), room = snapshot.room, group = room.group;
-  const playback = useSyncExternalStore(binding.runtime.subscribe, binding.runtime.getSnapshot, binding.runtime.getSnapshot);
+  const playback = usePlayback(binding.runtime, playingHere, samePlayingHere)!;
   const phone = usePhone();
   const [sheet, setSheet] = useState<'start' | 'join' | null>(null);
   const [roomView, setRoomView] = useState(true);
+  // Which form was sent since its sheet opened: a refusal is said in it, not on the page the sheet covers.
+  const [sent, setSent] = useState<'start' | 'join'>();
+  const refusal = (form: 'start' | 'join') => sheet === form && sent === form && !room.busy ? room.error ?? undefined : undefined;
+  const openSheet = (form: 'start' | 'join') => {setSent(undefined);setSheet(form);};
   const t = binding.t, [name, setName] = useState(''), [displayName, setDisplayName] = useState(binding.profileName), [code, setCode] = useState('');
   const [authority, setAuthority] = useState<'host' | 'everyone'>('host'), [confirm, setConfirm] = useState<'leave' | 'end' | null>(null);
   const [menu, setMenu] = useState<string | null>(null), menuAnchor = useRef<HTMLButtonElement | null>(null), cancel = useRef<HTMLButtonElement | null>(null), trigger = useRef<HTMLButtonElement | null>(null);
@@ -66,7 +77,7 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
   ] : [];
   // The forms are the same fields wide and in the phone's sheet; wide, each is its own section card (desktop-settings rows).
   const joinFields = <>
-    <TextField label={t('web.together.hostCode')} autoComplete="off" placeholder={t('web.together.codeExample')} value={code} onChange={event => setCode(event.target.value)} maxLength={32} required />
+    <TextField label={t('web.together.hostCode')} autoComplete="off" placeholder={t('web.together.codeExample')} value={code} onChange={event => setCode(event.target.value)} maxLength={32} error={refusal('join')} required />
     {phone && <TextField label={t('web.together.yourName')} value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={80} required />}
     <Button type="submit" variant="primary" disabled={room.busy || !code.trim() || !displayName.trim()}>{t('web.together.join')}</Button></>;
   const startFields = <>
@@ -75,15 +86,15 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
     <div className={styles.field}><span className={styles.fieldLabel} id="together-control">{t(phone ? 'web.together.whoControlsPhone' : 'web.together.whoControls')}</span>
       <Segmented aria-labelledby="together-control" value={authority} onValueChange={value => setAuthority(value === 'everyone' ? 'everyone' : 'host')} items={[{value: 'host', label: t('web.together.onlyMe')}, {value: 'everyone', label: t('web.together.everyone')}]} /></div>
     <Button type="submit" variant="primary" disabled={room.busy || !name.trim() || !displayName.trim()}>{t('web.together.start')}</Button></>;
-  const submitJoin = (event: FormEvent) => {event.preventDefault();act(async () => {if (await binding.service.join(code, displayName)) {setSheet(null);setRoomView(true);}});};
-  const submitStart = (event: FormEvent) => {event.preventDefault();act(async () => {if (await binding.service.create({name, displayName, control: authority})) {setSheet(null);setRoomView(true);}});};
+  const submitJoin = (event: FormEvent) => {event.preventDefault();setSent('join');act(async () => {if (await binding.service.join(code, displayName)) {setSheet(null);setRoomView(true);}});};
+  const submitStart = (event: FormEvent) => {event.preventDefault();setSent('start');act(async () => {if (await binding.service.create({name, displayName, control: authority})) {setSheet(null);setRoomView(true);}});};
   const shareButton = <Button size="small" icon="i-share" disabled={typeof navigator.share !== 'function' && !navigator.clipboard} onClick={() => act(() => typeof navigator.share === 'function' ? navigator.share({text: t('web.together.shareMessage', {code: group?.invitation?.code ?? ''})}) : navigator.clipboard.writeText(group?.invitation?.code ?? ''))}>{t('web.together.shareCode')}</Button>;
   if (!binding.isCurrent()) return null;
   const toLobby = () => {setRoomView(false);act(() => binding.service.refreshDirectory());};
   const notices = <>
     {inRoom && hostNotice && <Banner icon="i-warn">{t('web.together.hostDropped')} {t(hostNotice.key, {time: watchClock(hostNotice.seconds)})}{hostNotice.takeOver && <> {t('web.together.takeOver')}</>}
       {hostNotice.canClaim && <Button size="xs" variant="primary" className={styles.noticeAction} disabled={room.busy} onClick={() => act(() => binding.service.makeHost(group.you.memberId))}>{t('web.together.becomeHost')}</Button>}</Banner>}
-    {(room.error || room.directoryError) && <Banner icon="i-warn">{room.error ?? room.directoryError}</Banner>}
+    {!(sheet && sent) && (room.error || room.directoryError) && <Banner icon="i-warn">{room.error ?? room.directoryError}</Banner>}
     {inRoom && !!group.cantSee && <Banner icon="i-warn">{t('web.together.refused')}
       {group.you.mayControl && <Button size="xs" variant="primary" className={styles.noticeAction} disabled={room.busy} onClick={() => act(() => binding.service.transport('goAhead'))}>{t('web.together.goAhead')}</Button>}</Banner>}
     {room.phase === 'reconnecting' && <Banner icon="i-refresh">{t('web.together.reconnecting')}</Banner>}
@@ -104,8 +115,8 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
           <div className={styles.column}>
             <div className={styles.now}><Artwork source={source} alt="" saturation={.85} brightness={.7} /><div className={styles.nowText}>
               <span className={styles.status}>{t(togetherStateKey(group))}</span><b>{identity?.title}</b><small>{identity?.subtitle.map(part => part.text).join(' ')}
-                {currentPlayback && playback.presentation && <>{identity?.subtitle.length ? <i /> : null}{t('web.together.positionOf', {position: watchClock(playback.presentation.positionSeconds), duration: watchClock(playback.presentation.durationSeconds)})}</>}
-              </small>{playback.presentation && currentPlayback && playback.presentation.durationSeconds > 0 && <div className={styles.progress}><i style={{width: `${Math.min(1, playback.presentation.positionSeconds / playback.presentation.durationSeconds) * 100}%`}} /></div>}
+                {currentPlayback && playback.durationSeconds !== undefined && <>{identity?.subtitle.length ? <i /> : null}{t('web.together.positionOf', {position: watchClock(playback.positionSeconds), duration: watchClock(playback.durationSeconds)})}</>}
+              </small>{currentPlayback && !!playback.durationSeconds && <div className={styles.progress}><i style={{width: `${Math.min(1, playback.positionSeconds / playback.durationSeconds) * 100}%`}} /></div>}
             </div></div>
             <div className={styles.actions}>{group.you.mayControl ? <Button variant="primary" icon={group.clock.playing && !group.clock.waitUntil ? 'i-pause' : 'i-play'} disabled={room.busy || !currentEntry?.itemId}
               onClick={() => act(() => binding.service.transport(group.clock.waitUntil ? 'goAhead' : group.clock.playing ? 'pause' : 'play'))}>{t(togetherPlayLabel(group))}</Button>
@@ -144,7 +155,7 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
           {!phone && <SectionCard><SettingsRow label={<span className={styles.you}><ProfileFace initial={displayName.trim().slice(0, 1).toUpperCase()} art={binding.profileArt} size={36} />{t('web.together.yourName')}</span>}>
             <TextField aria-label={t('web.together.yourName')} value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={80} /></SettingsRow></SectionCard>}
           {phone ? <SectionCard><div className={styles.phoneIntro}><b>{t('web.together.tagline')}</b><p>{t('web.together.taglineBody')}</p>
-            <Button variant="primary" icon="i-together" onClick={() => setSheet('start')}>{t('web.together.startTitle')}</Button><Button icon="i-kbd" onClick={() => setSheet('join')}>{t('web.together.joinWithCode')}</Button></div></SectionCard>
+            <Button variant="primary" icon="i-together" onClick={() => openSheet('start')}>{t('web.together.startTitle')}</Button><Button icon="i-kbd" onClick={() => openSheet('join')}>{t('web.together.joinWithCode')}</Button></div></SectionCard>
             : <div className={styles.two}>
               <SectionCard label={t('web.together.joinTitle')} help={t('web.together.joinHelp')}><form className={styles.form} onSubmit={submitJoin}>{joinFields}</form></SectionCard>
               <SectionCard label={t('web.together.startTitle')} help={t('web.together.startHelp')}><form className={styles.form} onSubmit={submitStart}>{startFields}</form></SectionCard>
@@ -155,7 +166,7 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
         </>}
     </SettingsPageFrame>
     <Dialog footerDismisses open={sheet !== null} onOpenChange={open => {if (!open) setSheet(null);}} title={t(sheet === 'join' ? 'web.together.joinWithCode' : 'web.together.startTitle')}>
-      {sheet === 'join' ? <form className={styles.form} onSubmit={submitJoin}>{joinFields}</form> : <form className={styles.form} onSubmit={submitStart}><p className={styles.sheetHelp}>{t('web.together.startHelpPhone')}</p>{startFields}</form>}</Dialog>
+      {sheet === 'join' ? <form className={styles.form} onSubmit={submitJoin}>{joinFields}</form> : <form className={styles.form} onSubmit={submitStart}><p className={styles.sheetHelp}>{t('web.together.startHelpPhone')}</p>{refusal('start') && <Banner icon="i-warn">{refusal('start')}</Banner>}{startFields}</form>}</Dialog>
     <Menu open={menu !== null} onOpenChange={open => {if (!open) setMenu(null);}} title={t('web.together.queue')} items={entries} anchorRef={menuAnchor} returnFocusRef={menuAnchor} />
     <Dialog footerDismisses open={confirm !== null} onOpenChange={open => {if (!open) setConfirm(null);}} title={t(confirm === 'end' ? 'confirm.endGroup.title' : 'confirm.leaveAsHost.title')}
       description={t(confirm === 'end' ? 'confirm.endGroup.body' : 'confirm.leaveAsHost.body')} initialFocusRef={cancel} returnFocusRef={trigger}

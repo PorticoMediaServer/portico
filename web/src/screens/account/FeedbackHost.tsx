@@ -1,4 +1,5 @@
-import {lazy, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy} from '../../shell/lazy-part';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
 import type {ShellAssemblyContext} from '../../shell/bootstrap';
 import {ViewerFeedback} from './feedback-controller';

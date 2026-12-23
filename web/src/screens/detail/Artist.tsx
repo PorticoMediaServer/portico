@@ -38,7 +38,7 @@ export type ArtistScreenProps = Readonly<{context: ScreenContext; libraryId: str
  * layout effect so a replayed setup never reuses a disposed one. */
 type Lease = {service: LibraryContentService; api: LibraryContentApi; signal: AbortSignal; context: ScreenContext; libraryId: string; artistId: string; entry: typeof router.state.location; retry: number; onBack?: () => void; live: boolean; claimed: boolean; isCurrent: () => boolean; dispose: () => void};
 type Witness = () => boolean;
-type Similar = Readonly<{page: ContentProjection; token: object; value: ListeningSimilarRead; scope: ListeningViewerScope}>;
+type Similar = Readonly<{token: object; value: ListeningSimilarRead; scope: ListeningViewerScope}>;
 
 /** desktop-listen's artist page on its canonical library route (`?view=artist&entityId=`): the
  * artist's circle, the facts the view publishes, Play/Shuffle of the whole server-side artist
@@ -102,7 +102,9 @@ function ArtistBody({context, libraryId, artistId, lease, retry, back}: {context
   useLayoutEffect(() => {
     const token = {};similarRead.current = token;
     return () => {if (similarRead.current === token) similarRead.current = undefined;};
-  }, [lease, projection, artistId, libraryId, context]);
+  }, [lease, artistId, libraryId, context]);
+  // Similar artists belong to the artist, not to one reading of the page.
+  const readable = !!admitted;
   // Publish only at commit, then sample once for this setup's original lifetime.
   const setupPorts1 = useRef({admitted, service});
   useEffect(() => {setupPorts1.current = {admitted, service};});
@@ -110,20 +112,20 @@ function ArtistBody({context, libraryId, artistId, lease, retry, back}: {context
     const {admitted, service} = setupPorts1.current;
     setSimilar(undefined);
     const viewer = context.identity?.viewer;
-    const page = projection, token = similarRead.current;
-    if (!page || !token || !admitted || !viewer || (viewer.authority !== 'local' && viewer.authority !== 'hosted')) return;
+    const token = similarRead.current;
+    if (!token || !readable || !admitted || !viewer || (viewer.authority !== 'local' && viewer.authority !== 'hosted')) return;
     const request = new AbortController();
     const current = () => !request.signal.aborted && lease.isCurrent() && context.isCurrent() && similarRead.current === token &&
-      service.getSnapshot().phase === 'ready' && service.getSnapshot().projection === page;
+      service.getSnapshot().phase === 'ready' && service.getSnapshot().projection?.scope.entityId === artistId;
     if (!current()) return;
     const scope: ListeningViewerScope = {serverId: context.scope.serverId, authority: viewer.authority, accountId: viewer.accountId, profileId: viewer.profileId};
     void readListeningSimilar(lease.api, scope, artistId, {limit: 12, by: 'sound', signal: AbortSignal.any([lease.signal, request.signal])})
       .then(value => {
         if (!current() || value.itemId !== artistId || value.libraryId !== libraryId) return;
-        setSimilar({page, token, value, scope});
+        setSimilar({token, value, scope});
       }, error => {if (current()) context.effects.reportError(error);});
     return () => request.abort();
-  }, [lease, artistId, libraryId, context, projection, admitted]);
+  }, [lease, artistId, libraryId, context, readable]);
   const section = (id: string): ContentSection | undefined => projection && admitted
     ? (content.appended.find(value => value.id === id) ?? projection.sections.find(value => value.id === id)) : undefined;
   const recoveryContext: ScreenContext = forwardIdentity(context, {isCurrent: lease.isCurrent, effects: {...context.effects,
@@ -211,7 +213,7 @@ function ArtistBody({context, libraryId, artistId, lease, retry, back}: {context
         {top && <ArtistTopSongs context={context} lease={lease} libraryId={libraryId} top={top} witness={witness} phone={phone} artistId={popular ? undefined : artistId}
           heading={popular ? serverTextLabel(serviceI18n(), popular.heading) : t('music.topSongs')} preview={popular ? undefined : TOP_SONGS_PREVIEW} />}
     </PanelBlock>
-    {similar?.page === projection && similarRead.current === similar.token && <SimilarTitleRow heading={t('music.similarArtists')} subtitle={similar.value.bySound ? t('music.moreLikeThisBySound') : undefined}
+    {similar && similarRead.current === similar.token && <SimilarTitleRow heading={t('music.similarArtists')} subtitle={similar.value.bySound ? t('music.moreLikeThisBySound') : undefined}
       first={similar.value} scope={similar.scope} binding={{context}} guard={() => {
         if (!witness() || similarRead.current !== similar.token) throw new DOMException('Artist related read changed', 'AbortError');
       }} />}

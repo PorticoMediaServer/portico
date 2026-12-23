@@ -5,7 +5,7 @@ import {STATISTICS_KINDS, type PlaySummary, type ServerStatistics, type Statisti
 import {Select, Button, Segmented} from '../../kit/controls';
 import {Icon} from '../../kit/Icon';
 import type {DashboardBindings} from './bindings';
-import {useDashboardRead, type DashboardAccounts} from './use-read';
+import {historyChanges, useDashboardRead, type DashboardAccounts} from './use-read';
 import {fmtDur, fmtHrs, formatQuietHours, heatMapLabels} from './format';
 import {hours, quietestHours} from './model';
 import {Chart} from './Chart';
@@ -17,7 +17,6 @@ import styles from './dashboard.module.css';
 export const statisticsMedia = {film: 'movies', episode: 'tv', music: 'music', audiobook: 'audiobooks', other: 'other'} as const;
 const summaryRanges: readonly StatisticsRange[] = ['7d', '30d', '90d', 'all'];
 const historyRanges: readonly StatisticsRange[] = ['7d', '30d', '90d', '1y', 'all'];
-const statisticsChanges = ['playback.history', 'stream.resync'];
 const duration = (ms: number) => fmtHrs(hours(ms));
 const watchedDuration = (ms: number) => fmtDur(hours(ms));
 type TopKind = keyof typeof SUMMARY_KINDS;
@@ -25,11 +24,11 @@ type TopKind = keyof typeof SUMMARY_KINDS;
 /** One summary read (Top people, Top played, Busiest times) for its own range and filters. */
 export function useSummary(b: DashboardBindings, range: StatisticsRange, kind?: TopKind, person?: string) {
   const load = useCallback((signal: AbortSignal) => b.read.summary({range, kind, person}, signal), [b, range, kind, person]);
-  return useDashboardRead<PlaySummary>(b, load, true, 0, statisticsChanges);
+  return useDashboardRead<PlaySummary>(b, load, true, 0, historyChanges);
 }
 export function useStatistics(b: DashboardBindings, range: StatisticsRange, enabled = true) {
   const load = useCallback((signal: AbortSignal) => b.read.statistics(range, signal), [b, range]);
-  return useDashboardRead<ServerStatistics>(b, load, enabled, 0, statisticsChanges);
+  return useDashboardRead<ServerStatistics>(b, load, enabled, 0, historyChanges);
 }
 
 /** "From the latest 20,000 plays, since …": the summary counted only the newest plays of a long range. */

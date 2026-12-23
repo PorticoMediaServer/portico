@@ -48,8 +48,10 @@ export function watchClock(seconds: number): string {
 export function watchIsPortrait(width: number, height: number): boolean {
   return width < 1024 && height > width;
 }
-/** Shortcut capture stays out of text fields, sliders, menus and other modal surfaces. */
-export function watchShortcutTarget(target: EventTarget | null): boolean {
+/** Shortcut capture stays out of text fields, sliders, menus and other modal surfaces. `timeline` is the player's own
+ * position line: it keeps the focus after a click and takes its own arrow keys, so every other key is still the player's. */
+export function watchShortcutTarget(target: EventTarget | null, timeline?: EventTarget | null): boolean {
+  if (timeline && target === timeline) return false;
   return typeof Element !== 'undefined' && target instanceof Element && !!target.closest('input,textarea,select,[contenteditable="true"],[role="slider"],[role="menu"],[role="dialog"],[role="alertdialog"]');
 }
 

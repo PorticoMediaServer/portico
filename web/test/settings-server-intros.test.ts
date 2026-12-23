@@ -60,3 +60,17 @@ test('library replacement discards a late paged answer', async () => {
     assert.equal(source.getSnapshot().titlesCursor, 'next');
   } finally {source.dispose();}
 });
+
+test('a busy server leaves the review open; only an error that ends the owner\'s access replaces the page', async () => {
+  const reported: unknown[] = []; let failure: unknown = Object.assign(new Error('busy'), {status: 503, code: 'server_busy'});
+  const reads = {status: async () => status, title: async (id: string) => title(id), approveSeason: async () => {throw failure;}} as unknown as SegmentIntrosReads;
+  const source = new SegmentIntrosSource({api: {request: async () => {throw new Error('Unexpected API request');}}, isCurrent: () => true, reads, pollMs: 0, reportError: error => {reported.push(error);}});
+  try {
+    await source.openTitle('show');
+    await source.approve();
+    assert.deepEqual(reported, []); assert.equal(source.getSnapshot().title?.id, 'show'); assert.equal(source.getSnapshot().busy, undefined);
+    failure = Object.assign(new Error('ended'), {status: 401, code: 'session_ended'});
+    await source.approve();
+    assert.deepEqual(reported, [failure]);
+  } finally {source.dispose();}
+});

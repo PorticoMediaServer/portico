@@ -3,7 +3,7 @@ import {defaultI18n} from '@i18n';
 import type {Library} from '@core/index.ts';
 import type {BrowseCount, BrowseNode} from '@core/browse.ts';
 import {Chip, RadioGroup, RadioItem} from '../../kit/controls';
-import type {BrowseController, BrowseState} from './controller';
+import {chosenQuery, type BrowseController, type BrowseState} from './controller';
 import {scopeTypes, type ScopeType} from './scope-types';
 import styles from './browse.module.css';
 
@@ -13,9 +13,10 @@ import styles from './browse.module.css';
  * card shape; undefined while the row is mixed or not yet counted. */
 export function BrowseScopeChips({controller, libraries, reportError, labelFor, onKind}: Readonly<{controller: BrowseController; libraries?: readonly Library[]; reportError: (error: unknown) => void; labelFor?: (kind: string) => string; onKind?: (kind: string | undefined) => void}>) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const {predicates} = chosenQuery(state);
   const [scope, setScope] = useState<Readonly<{owner: BrowseController; query: BrowseState; counts: readonly BrowseCount[]; signature: string}> | undefined>(undefined);
   const offered = !!libraries && controller.source.libraryId === '*' && state.capabilities?.fields.some(field => field.id === 'library' && field.operators.includes('in'));
-  const signature = JSON.stringify({predicates: state.predicates.filter(node => !('field' in node) || node.field !== 'library'), groups: scopeTypes(libraries ?? [])});
+  const signature = JSON.stringify({predicates: predicates.filter(node => !('field' in node) || node.field !== 'library'), groups: scopeTypes(libraries ?? [])});
   // Publish only at commit, then sample once for this setup's original lifetime.
   const setupPorts = useRef({state});
   useLayoutEffect(() => {setupPorts.current = {state};});
@@ -39,7 +40,7 @@ export function BrowseScopeChips({controller, libraries, reportError, labelFor, 
   }, [controller, offered, signature, reportError, state.queryRevision, state.capabilities]);
   const counted = offered && !!scope && scope.owner === controller && scope.signature === signature && controller.acceptsQuery(scope.query) ? scope : undefined;
   const groups = scopeTypes(libraries ?? []), all = counted?.counts.find(count => count.id === 'all');
-  const selected = state.predicates.find(node => 'field' in node && node.field === 'library');
+  const selected = predicates.find(node => 'field' in node && node.field === 'library');
   const values = selected && 'field' in selected && selected.operator === 'in' ? Array.isArray(selected.value) ? selected.value : [selected.value] : [];
   const checked = (group: ScopeType) => group.libraryIds.length === values.length && group.libraryIds.every(id => values.includes(id));
   const held = counted ? groups.filter(group => (counted.counts.find(count => count.id === group.kind)?.total ?? 0) > 0) : [];
@@ -48,7 +49,7 @@ export function BrowseScopeChips({controller, libraries, reportError, labelFor, 
   if (!counted || !all) return null;
   const label = (count: BrowseCount) => count.totalIsLowerBound ? defaultI18n.t('next.browse.countAtLeast', {count: count.total}) : defaultI18n.number(count.total);
   const change = (libraryIds?: readonly string[]) => {
-    try {controller.setQuery([...state.predicates.filter(node => !('field' in node) || node.field !== 'library'),
+    try {controller.setQuery([...predicates.filter(node => !('field' in node) || node.field !== 'library'),
       ...(libraryIds ? [controller.parseNode({field: 'library', operator: 'in', value: libraryIds})] : [])], undefined, state);}
     catch (error) {reportError(error);}
   };

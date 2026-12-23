@@ -1,4 +1,5 @@
-import {lazy, Suspense} from 'react';
+import {Suspense} from 'react';
+import {lazy} from '../../../shell/lazy-part';
 import {defaultI18n} from '@i18n';
 import {createDirectMember, type NewDirectMember} from '@core/direct-member-create.ts';
 import {uploadOwnerMemberAvatar} from '@core/owner-upload-requests.ts';

@@ -298,9 +298,9 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const onKeydown = useRef<(event: KeyboardEvent) => void>(undefined);
   onKeydown.current = (event: KeyboardEvent) => {
     if (current.current.gestureActive) return;
-    if (!panel && !externalPanel && !more && !shortcuts && !stillWatching && !watchShortcutTarget(event.target)
+    if (!panel && !externalPanel && !more && !shortcuts && !stillWatching && !watchShortcutTarget(event.target, promptSeek.current)
       && revealVideoControlsOnTab(event, chromeVisible, backwards => {reveal(); requestControlsFocus({backwards});})) return;
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || watchShortcutTarget(event.target) || panel || externalPanel || more || shortcuts || liveGuideOpen) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || watchShortcutTarget(event.target, promptSeek.current) || panel || externalPanel || more || shortcuts || liveGuideOpen) return;
     if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof Element && event.target.closest('button,a')) return;
     const step = liveChrome ? null : watchStepIntent(current.current.binding.runtime, current.current.snapshot, event.key);
     if (step) { event.preventDefault(); send(step); reveal(); return; }

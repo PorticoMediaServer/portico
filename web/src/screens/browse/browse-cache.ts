@@ -55,6 +55,9 @@ export function useBrowseController(queries: ViewerQueries, queryKey: QueryKey |
   const previous = shown.current && shown.current !== latest && !shown.current.isDisposed() ? shown.current : undefined;
   const controller = queryKey === undefined ? undefined : latest && (ready || !previous) ? latest : previous;
   useLayoutEffect(() => {shown.current = controller;}, [controller]);
+  // The address names this grid's own query again, or the grid leaves the screen: a choice that was on its way elsewhere is over.
+  useLayoutEffect(() => {if (controller && controller === latest) controller.dropAsked();}, [controller, latest]);
+  useLayoutEffect(() => () => controller?.dropAsked(), [controller]);
   // On screen: the hub reads it in place when something it shows moves.
   useLayoutEffect(() => controller?.show(), [controller]);
   return {controller, placeholder: !!controller && controller !== latest};

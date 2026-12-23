@@ -6,7 +6,8 @@ import {useGuardedLibraryContext, useLibraryRouteGuard} from './library-route-gu
 import {useRouteLibrary} from './route-library';
 import {useShellFacts} from '../../shell/fact-hooks';
 import type {ReadingPeriodicalType} from '@portico/client-core';
-import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {lazy} from '../../shell/lazy-part';
 import {ToastHost, type ToastData} from '../../kit/overlays';
 import {copyLink} from '../../shell/copy-link';
 import {useLocation, useParams, useSearch} from '@tanstack/react-router';
@@ -30,7 +31,6 @@ import {DetailLoading} from '../detail/Loading';
 import {useShowRoute} from '../detail/use-show-route';
 import type {ScreenContext} from '../detail/context';
 import {screenLifetime} from '../detail/context';
-import type {WebPlaybackRuntimeSnapshot} from '../../platform/playback/types';
 import {useBrowseLease, type BrowseLease} from './useBrowseLease';
 import {createLibraryPlaySelection} from './play-selection';
 import {createLibrarySelection} from './selection';
@@ -47,6 +47,8 @@ import {useScreenAppearance} from './screen-preferences';
 import {browseConjunction, defaultLibraryView, libraryContentRoute, libraryTabAddress, parseLibraryScreenSearch, selectedLibraryTab, type LibraryScreenSearch} from './route-search';
 import {addressCacheKey, addressedSearch, appliedSorts, libraryAddressKey} from './address-query';
 import type {BrowseSource, BrowseState, BrowseController, BrowseMember} from './controller';
+import {usePlayback} from '../../platform/playback/use-playback';
+import {playingEntry, samePlayingEntry} from './playing-entry';
 import {useBrowseController} from './browse-cache';
 import {queryKeys} from '@core/query/keys.ts';
 import {SaveView} from './SaveView';
@@ -70,8 +72,6 @@ const LazyReadingAuthorOpen = lazy(() => import('../read/ReadingAuthorOpen').the
 
 const t = defaultI18n.t;
 const noSelectionSubscribe = () => () => {};
-const noPlaybackSubscribe = () => () => {};
-const noPlaybackSnapshot = () => undefined;
 const noGridSubscribe = () => () => {};
 const noGrid: BrowseState = Object.freeze({phase: 'loading', predicates: [], queryRevision: 0});
 const noGridSnapshot = () => noGrid;
@@ -300,7 +300,7 @@ function useBoundLibraryFrame({captured, library, search, tabs: offered, musicLo
   const musicSummary = musicLookup?.library ?? musicRead.library;
   const pivot = search.pivot ?? requested?.pivot;
   const browse = !!pivot && !search.entityId && !search.category && !search.q && view !== 'discover';
-  // The grid is the address's, filters and order included (LB-1): one grid per query in the
+  // The grid is the address's, filters and order included: one grid per query in the
   // viewer's cache, so Back to it, or to an order chosen before, draws it with no request. The tab's
   // own opening order is part of it, because two tabs can read one pivot (Shows, Recently aired).
   const defaultSorts = requested?.defaultSort ? [requested.defaultSort] : undefined;
@@ -354,7 +354,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
   const raw = useMemo(() => (context.api.requestRaw as typeof context.api.requestRaw | undefined)?.bind(context.api), [context]);
   const {controller} = useBrowseController(context.queries, frame.gridKey, frame.gridSource, raw);
   const state = useSyncExternalStore(controller?.subscribe ?? noGridSubscribe, controller?.getSnapshot ?? noGridSnapshot, controller?.getSnapshot ?? noGridSnapshot);
-  // LB-1: the address owns the grid's filters and order. The toolbar writes them there (a replace
+  // The address owns the grid's filters and order. The toolbar writes them there (a replace
   // that keeps the scroll), and the address's query picks the grid, whether the toolbar,
   // Back/Forward or a link put it there. An absent order is the tab's own, else the pivot's.
   const routing = useRef({search, requested});
@@ -366,34 +366,15 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
     const defaults = appliedSorts(requested?.defaultSort ? [requested.defaultSort] : pivot?.defaultSort ?? []);
     const {query: _query, sort: _sort, ...rest} = search;
     void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {...rest, ...addressedSearch(query, defaults)}, replace: true, resetScroll: false})
-      .catch(error => {if (resources.life.current() && context.isCurrent()) context.effects.reportError(error);});
+      .catch(error => {controller.dropAsked();if (resources.life.current() && context.isCurrent()) context.effects.reportError(error);});
   }) : undefined, [browse, controller, resources, context, library.id]);
   // The library's ⋯ copies its shareable address (this server's, on Hosted).
   const [linkToast, setLinkToast, copyLibraryLink] = useCopyLibraryLink(library.id);
   // Edit pins in the library's ⋯.
   const pins = usePinEditor(context, () => {if (captured.context.isCurrent()) captured.context.retryLibraries?.();});
   const runtime = captured.binding.playback?.runtime;
-  // Frame 7's Recently played mark belongs to the queue session this snapshot actually
-  // describes: the current entry is the queue's own currentEntryId, and the published
-  // presentation must be that same session and generation, still playing and not
-  // finished, with the runtime healthy and this screen still current. A local, channel
-  // or other session's playback is never substituted for it.
-  const playbackSnapshot = useSyncExternalStore<WebPlaybackRuntimeSnapshot | undefined>(runtime?.subscribe ?? noPlaybackSubscribe,
-    runtime?.getSnapshot ?? noPlaybackSnapshot, runtime?.getSnapshot ?? noPlaybackSnapshot);
-  const nowPlaying = useMemo(() => {
-    const snapshot = playbackSnapshot;
-    if (!snapshot || snapshot.disposed || snapshot.problem || !context.isCurrent()) return undefined;
-    // A retained dock snapshot must not mark a remote (Cast/Play on) session as local playback.
-    if (snapshot.dock.remote?.phase === 'playing') return undefined;
-    const view = snapshot.queueView, current = view?.current, presentation = snapshot.presentation;
-    if (!view || !current || !presentation || presentation.fence.kind !== 'queue') return undefined;
-    if (presentation.fence.sessionId !== current.id || presentation.fence.generation !== current.generation) return undefined;
-    if (!presentation.playing || presentation.finished || snapshot.playback.phase !== 'ready') return undefined;
-    const entryId = view.queue.currentEntryId;
-    if (!entryId || presentation.fence.entryId !== entryId) return undefined;
-    const item = view.items.find(item => item.entryId === entryId);
-    return item ? {albumId: item.albumId, itemId: item.itemId} : undefined;
-  }, [playbackSnapshot, context]);
+  // Playback is read only for the Recently played mark: its several updates a second must not draw this page and its cards again.
+  const playing = usePlayback(runtime, playingEntry, samePlayingEntry), nowPlaying = context.isCurrent() ? playing : undefined;
   const nowPlayingAlbumId = nowPlaying?.albumId;
   type SelectionLease = Readonly<{resources: BrowseLease; controller: BrowseController; runtime: typeof runtime; queryRevision: number; current: () => boolean; playSelection: ReturnType<typeof createLibraryPlaySelection>; selection: ReturnType<typeof createLibrarySelection>}>;
   const [selectionLease, publishSelection] = useState<SelectionLease>();
@@ -597,7 +578,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
 function LibraryRouteScreen() {
   const [readingGeneration, setReadingGeneration] = useState(0);
   const protectedContext = useProtectedWebScreenContext(), {libraryId} = useParams({from: '/library/$libraryId'});
-  // The toolbar's filters and order live in the address too (LB-1); changing them is the same opening.
+  // The toolbar's filters and order live in the address too; changing them is the same opening.
   const addressKey = useLocation({select: libraryAddressKey});
   const opening = useMemo(() => ({addressKey}), [addressKey]);
   const guard = useLibraryRouteGuard(protectedContext?.context, opening, () => libraryAddressKey(router.state.location) === addressKey, {libraryId}, error => protectedContext?.binding.home.effects.reportError(error));

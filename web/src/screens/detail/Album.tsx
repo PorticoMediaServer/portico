@@ -38,7 +38,7 @@ export type AlbumScreenProps = Readonly<{context: ScreenContext; libraryId: stri
   /** The song playing now (its item), when it is one of this page's: its row is marked. */
   playingItemId?: string}>;
 type Page = Readonly<{context: ScreenContext; libraryId: string; albumId: string; life: ReturnType<typeof screenLifetime>; service: LibraryContentService; snapshot: LibraryContentSnapshot}>;
-type Similar = Readonly<{life: Page['life']; projection: ContentProjection; value: ListeningSimilarRead; scope: ListeningViewerScope}>;
+type Similar = Readonly<{life: Page['life']; value: ListeningSimilarRead; scope: ListeningViewerScope}>;
 type OpenMenu = Readonly<{page: Page; projection: ContentProjection; seed: ContentEntry; anchor: HTMLButtonElement}>;
 
 /** The canonical album route owns a fresh service/lease on each effect setup,
@@ -49,7 +49,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   const [page, setPage] = useState<Page>(), [retry, setRetry] = useState(0);
   const [similar, setSimilar] = useState<Similar>(), [menu, setMenu] = useState<OpenMenu>(), [fileInfo, setFileInfo] = useState(false);
   /** The album's artist's other albums, read once the album is (the artist page's own read). */
-  const [moreBy, setMoreBy] = useState<Readonly<{life: Page['life']; projection: ContentProjection; artistId: string; albums: readonly ContentEntry[]}>>();
+  const [moreBy, setMoreBy] = useState<Readonly<{life: Page['life']; artistId: string; albums: readonly ContentEntry[]}>>();
   /** The favourite as this page last set it, until the album is read again. */
   const [favourite, setFavourite] = useState<Readonly<{album: string; value: boolean}>>();
   useEffect(() => {
@@ -63,49 +63,50 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   }, [context, libraryId, albumId, retry]);
   const active = page?.context === context && page.libraryId === libraryId && page.albumId === albumId && page.life.current() ? page : undefined;
   const projection = active?.snapshot.projection;
+  // These rows belong to the album, not to one reading of it: a play or a rating read again leaves them drawn.
+  const ready = active?.snapshot.phase === 'ready' && !!projection, albumArtist = projection?.entity?.kind === 'album' ? projection.entity.artist?.id : undefined;
   // Publish only at commit, then sample once for this setup's original lifetime.
   const setupPorts = useRef({active});
   useEffect(() => {setupPorts.current = {active};});
   useEffect(() => {
     const {active} = setupPorts.current;
-    setSimilar(undefined);
-    if (!active || active.snapshot.phase !== 'ready' || !projection) return;
+    setSimilar(held => held?.life === active?.life ? held : undefined);
+    if (!active || !ready) return;
     const viewer = context.identity?.viewer;
     if (!viewer || (viewer.authority !== 'local' && viewer.authority !== 'hosted')) return;
     const request = new AbortController(), {life, service} = active;
     const scope: ListeningViewerScope = {serverId: context.scope.serverId, authority: viewer.authority, accountId: viewer.accountId, profileId: viewer.profileId};
     void readListeningSimilar(life.api, scope, albumId, {limit: 12, by: 'sound', signal: life.signal(request.signal)})
       .then(value => {
-        if (!request.signal.aborted && life.current() && service.getSnapshot().projection === projection
+        if (!request.signal.aborted && life.current() && service.getSnapshot().projection?.entity?.id === albumId
           && value.itemId === albumId && value.libraryId === libraryId)
-          setSimilar({life, projection, value, scope});
+          setSimilar({life, value, scope});
       }, error => {if (!request.signal.aborted && life.current()) context.effects.reportError(error);});
     return () => request.abort();
-  }, [active?.life, active?.snapshot.phase, projection, context, libraryId, albumId]);
+  }, [active?.life, ready, context, libraryId, albumId]);
   useEffect(() => {
-    const {active} = setupPorts.current;
-    setMoreBy(undefined);
-    const entity = projection?.entity, artistId = entity?.kind === 'album' ? entity.artist?.id : undefined;
-    if (!active || active.snapshot.phase !== 'ready' || !projection || !artistId) return;
+    const {active} = setupPorts.current, artistId = albumArtist;
+    setMoreBy(held => held?.life === active?.life && held?.artistId === artistId ? held : undefined);
+    if (!active || !ready || !artistId) return;
     const {life} = active, artists = new LibraryContentService({queries: context.queries, scope: context.scope});
     let live = true;
     const off = artists.subscribe(() => {
       const read = artists.getSnapshot(), page = read.projection;
       if (!live || !life.current() || read.phase !== 'ready' || !page || page.entity?.kind !== 'artist' || page.entity.id !== artistId) return;
       const releases = read.appended.find(section => section.id === 'releases') ?? page.sections.find(section => section.id === 'releases');
-      setMoreBy({life, projection, artistId, albums: (releases?.entries ?? []).filter(entry => entry.kind === 'album' && entry.id !== albumId)});
+      setMoreBy({life, artistId, albums: (releases?.entries ?? []).filter(entry => entry.kind === 'album' && entry.id !== albumId)});
     });
     // An extra: a failed read leaves the page without the row, and says nothing.
     void artists.select({libraryId, view: 'artist', entityId: artistId}).catch(() => {});
     return () => {live = false; off(); artists.dispose();};
-  }, [active?.life, active?.snapshot.phase, projection, context, libraryId, albumId]);
+  }, [active?.life, ready, albumArtist, context, libraryId, albumId]);
   const snapshot = active?.snapshot, album = projection?.entity;
   if (!active || !snapshot || !projection || !album || album.id !== albumId || album.kind !== 'album' || album.libraryId !== libraryId) {
     if (snapshot?.phase === 'error' || snapshot?.phase === 'refresh-required') return <ScreenProblem context={context} error={snapshot.error} retry={() => setRetry(value => value + 1)}/>;
     return <TitleFrame title="" cover={{shape: 'square', node: null}} state={{kind: 'loading'}} />;
   }
   const {life, service} = active;
-  const artistMore = moreBy && moreBy.life === life && moreBy.projection === projection ? moreBy : undefined;
+  const artistMore = moreBy && moreBy.life === life && moreBy.artistId === album.artist?.id ? moreBy : undefined;
   const current = () => life.current() && service.getSnapshot().phase === 'ready' && service.getSnapshot().projection === projection;
   const groups = albumTrackGroups(snapshot.appended), songs = groups.flatMap(group => group.entries);
   const discNumbers = new Set(groups.flatMap(group => group.discNumber === undefined ? [] : [group.discNumber]));
@@ -132,7 +133,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
   const menuCurrent = () => !!menu && menu.page.life === life && menu.projection === projection && current()
     && (menu.seed === album || songs.includes(menu.seed));
   const menuAnchor = {current: menu?.anchor ?? null};
-  const recommendations = similar?.life === life && similar.projection === projection ? similar : undefined;
+  const recommendations = similar?.life === life ? similar : undefined;
   const locale = env.locale ?? 'en', genres = album.genres?.filter(Boolean) ?? [];
   // desktop-listen#album: artist, year, genre, then the song count.
   const metaParts: FactPart[] = [...parts.filter(part => part.id === 'year'), ...(genres.length ? [{id: 'genres', role: 'supplement' as const, text: genres.join(', ')}] : []), ...parts.filter(part => part.id !== 'year')];

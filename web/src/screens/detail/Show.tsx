@@ -88,7 +88,7 @@ export function seasonMenuDescription(season: WorkspaceSeason): ReactNode {
 function ShowMore({binding, data, personal, busy, watchedInMenu = false, trigger: drawn}: {binding: ShowBindings; data: ShowWorkspaceData; personal?: ContainerState; busy: boolean; watchedInMenu?: boolean;
   /** The title frame's own More button. */ trigger?: ReactElement}) {
   const [open, setOpen] = useState(false), anchor = useRef<HTMLButtonElement>(null), owner = binding.canManage();
-  useEffect(() => { setOpen(false); }, [data]);
+  useEffect(() => { setOpen(false); }, [data.show.id]);
   if (!personal && !owner) return null;
   return <>
     <Menu open={open} onOpenChange={setOpen} title={data.show.title} trigger={drawn ? cloneElement(drawn as ReactElement<{ref?: RefObject<HTMLButtonElement | null>}>, {ref: anchor}) : <Button ref={anchor} icon="i-more" iconOnly aria-label={t('next.controls.more')} />}>
