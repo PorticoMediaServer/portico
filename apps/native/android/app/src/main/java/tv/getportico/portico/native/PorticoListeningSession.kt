@@ -29,12 +29,22 @@ import com.google.common.util.concurrent.ListenableFuture
  * a car. The Android counterpart of the Now Playing and remote-command half of
  * `Native/PorticoListeningOwner.m`.
  *
- * The system talks to a player that plays nothing. It shows what the listening owner reports and
- * turns every press into the owner's ordinary intent, so the timeline, the lease and the queue
- * have one author whether a press comes from the app, the lock screen or a steering wheel.
+ * The system talks to a player that plays nothing. It shows what its [Source] reports and turns
+ * every press into that source's ordinary intent, so the timeline, the lease and the queue have one
+ * author whether a press comes from the app, the lock screen or a steering wheel. The source is the
+ * native listening owner while it holds a session, and otherwise the sound JavaScript is playing
+ * and has described ([PorticoSystemMedia]).
  */
 internal object PorticoListeningSession {
+  /** What the system is shown, and where its presses go. */
+  internal interface Source {
+    fun systemState(): PorticoListeningOwner.SystemState?
+    fun remote(action: String, value: Double?)
+  }
+
   private var owner: PorticoListeningOwner? = null
+  private var described: Source? = null
+  private val source: Source? get() = owner?.takeIf { it.systemState() != null } ?: described
   private var facade: Facade? = null
   private var connection: ListenableFuture<MediaController>? = null
   private var lastState: PorticoListeningOwner.SystemState? = null
@@ -63,6 +73,21 @@ internal object PorticoListeningSession {
     this.owner = null
     changed(context)
   }
+
+  /** Sound that JavaScript plays and describes takes the session, unless the listening owner has it. */
+  fun describe(context: Context, source: Source) {
+    described = source
+    changed(context)
+  }
+
+  fun withdraw(context: Context, source: Source) {
+    if (described !== source) return
+    described = null
+    changed(context)
+  }
+
+  /** What [describe]d sound reports may have changed. */
+  fun refresh(context: Context) = changed(context)
 
   /** The player the service's media session is built on. */
   fun player(): Player = facade ?: Facade(Looper.getMainLooper()).also { facade = it }
@@ -93,6 +118,10 @@ internal object PorticoListeningSession {
         previous.ended != next.ended ||
         Math.abs(previous.rate - next.rate) > 0.0001f ||
         previous.queue != next.queue ||
+        previous.canNext != next.canNext ||
+        previous.canPrevious != next.canPrevious ||
+        previous.adjustableRate != next.adjustableRate ||
+        previous.spoken != next.spoken ||
         previous.skipBackMs != next.skipBackMs ||
         previous.skipForwardMs != next.skipForwardMs) {
       return true
@@ -111,7 +140,7 @@ internal object PorticoListeningSession {
   }
 
   private fun changed(context: Context) {
-    val state = owner?.systemState()
+    val state = source?.systemState()
     val active = state != null
     val nowMs = SystemClock.elapsedRealtime()
     val needsRefresh = shouldPublishState(lastState, state, nowMs - lastPublishedAtMs)
@@ -147,12 +176,15 @@ internal object PorticoListeningSession {
     fun refresh() = invalidateState()
 
     override fun getState(): State {
-      val state = owner?.systemState() ?: return State.Builder().setAvailableCommands(Player.Commands.EMPTY).setPlaybackState(Player.STATE_IDLE).build()
+      val state = source?.systemState() ?: return State.Builder().setAvailableCommands(Player.Commands.EMPTY).setPlaybackState(Player.STATE_IDLE).build()
       val commands = Player.Commands.Builder().addAll(
           Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
-          Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TIMELINE, Player.COMMAND_SET_SPEED_AND_PITCH)
-      if (state.queue) commands.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-      val metadata = MediaMetadata.Builder().setTitle(state.title).setArtist(state.artist).setAlbumTitle(state.album).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+          Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TIMELINE)
+      if (state.adjustableRate) commands.add(Player.COMMAND_SET_SPEED_AND_PITCH)
+      if (state.canNext) commands.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+      if (state.canPrevious) commands.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+      val metadata = MediaMetadata.Builder().setTitle(state.title).setArtist(state.artist).setAlbumTitle(state.album)
+          .setMediaType(if (state.spoken) MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER else MediaMetadata.MEDIA_TYPE_MUSIC)
       state.artwork?.let { metadata.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
       val described = metadata.build()
       val current = MediaItemData.Builder(state.sessionId)
@@ -163,14 +195,14 @@ internal object PorticoListeningSession {
           .build()
       // The system only offers Next and Previous when the playlist has neighbours: the queue is
       // the server's, so the neighbours here are stand-ins and a press is the owner's "next".
-      val playlist = if (state.queue) listOf(neighbour("portico.previous"), current, neighbour("portico.next")) else listOf(current)
+      val playlist = listOfNotNull(if (state.canPrevious) neighbour("portico.previous") else null, current, if (state.canNext) neighbour("portico.next") else null)
       val moving = state.playing && !state.buffering && !state.ended
       return State.Builder()
           .setAvailableCommands(commands.build())
           .setPlayWhenReady(state.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
           .setPlaybackState(if (state.ended) Player.STATE_ENDED else if (state.buffering) Player.STATE_BUFFERING else Player.STATE_READY)
           .setPlaylist(playlist)
-          .setCurrentMediaItemIndex(if (state.queue) 1 else 0)
+          .setCurrentMediaItemIndex(if (state.canPrevious) 1 else 0)
           .setContentPositionMs(if (moving) PositionSupplier.getExtrapolating(state.positionMs, state.rate) else PositionSupplier.getConstant(state.positionMs))
           .setPlaybackParameters(PlaybackParameters(state.rate))
           .setSeekBackIncrementMs(state.skipBackMs)
@@ -184,31 +216,31 @@ internal object PorticoListeningSession {
     private fun done(): ListenableFuture<*> = Futures.immediateVoidFuture()
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-      owner?.remote(if (playWhenReady) "resume" else "pause", null)
+      source?.remote(if (playWhenReady) "resume" else "pause", null)
       return done()
     }
 
     override fun handlePrepare(): ListenableFuture<*> = done()
 
     override fun handleStop(): ListenableFuture<*> {
-      owner?.remote("stop", null)
+      source?.remote("stop", null)
       return done()
     }
 
     override fun handleRelease(): ListenableFuture<*> = done()
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
-      val current = if (owner?.systemState()?.queue == true) 1 else 0
+      val current = if (source?.systemState()?.canPrevious == true) 1 else 0
       when {
-        seekCommand == Player.COMMAND_SEEK_TO_NEXT || seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM || mediaItemIndex > current -> owner?.remote("next", null)
-        seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS || seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM || mediaItemIndex < current -> owner?.remote("previous", null)
-        positionMs != C.TIME_UNSET -> owner?.remote("seek", positionMs / 1000.0)
+        seekCommand == Player.COMMAND_SEEK_TO_NEXT || seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM || mediaItemIndex > current -> source?.remote("next", null)
+        seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS || seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM || mediaItemIndex < current -> source?.remote("previous", null)
+        positionMs != C.TIME_UNSET -> source?.remote("seek", positionMs / 1000.0)
       }
       return done()
     }
 
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
-      owner?.remote("rate", playbackParameters.speed.toDouble())
+      source?.remote("rate", playbackParameters.speed.toDouble())
       return done()
     }
   }

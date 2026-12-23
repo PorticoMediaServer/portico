@@ -28,9 +28,11 @@ import okhttp3.Request
 import okhttp3.Response
 
 /**
- * `NativeModules.PorticoSystemMedia`: a video in the system — the media session that headset
- * buttons, a television remote's transport keys, Bluetooth and other controllers talk to, audio
- * interruptions, and headphones being unplugged.
+ * `NativeModules.PorticoSystemMedia`: what JavaScript plays, in the system — the media session that
+ * headset buttons, a television remote's transport keys, Bluetooth and other controllers talk to,
+ * audio interruptions, and headphones being unplugged. A video has a session of its own, which ends
+ * with it. Music and audiobooks (`kind` is `music` or `audiobook`) use the listening session, whose
+ * service shows the media notification and keeps the app running while they play out of sight.
  *
  * Native never drives the player. Every press and every interruption arrives in JavaScript as a
  * `PorticoSystemMediaCommand`, which the player turns into its ordinary intent, so Watch
@@ -56,6 +58,19 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
    * call stopped from one the viewer had paused. Main thread only.
    */
   private var interruptedWhilePlaying = false
+  /** The listening session shows what is described here. */
+  private var listening = false
+  /**
+   * A track has ended out of sight and JavaScript is choosing the next. The session is kept, because
+   * a service that left the foreground there may not come back to it until the app is opened again.
+   */
+  private var betweenTracks = false
+  private val endBetweenTracks = Runnable { if (betweenTracks) { betweenTracks = false; info = null; artwork = null; close() } }
+  private val background = PorticoBackgroundScript(context)
+  private val visibility: (Boolean) -> Unit = { visible ->
+    if (visible) endBetweenTracks.run()
+    background.visibilityChanged()
+  }
   internal var sendCommand: (Map<String, Any?>) -> Unit = { emit("PorticoSystemMediaCommand", Arguments.makeNativeMap(it)) }
   internal var playerProvider: () -> Player? = { defaultActivePlayer() }
   internal var sessionFactory: (Context, Player, String) -> SessionHandle = { ctx, player, id ->
@@ -78,9 +93,12 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
           .setPeriodicPositionUpdateEnabled(false)
           .build()
   /** The player that has the video changed (a lease taken or given up). */
-  internal val reattach: () -> Unit = { main.post { if (!invalidated && info != null && activePlayer() !== wrapped) publish() } }
+  internal val reattach: () -> Unit = { main.post { if (!invalidated && info != null && (listening || activePlayer() !== wrapped)) publish() } }
 
-  init { current = this }
+  init {
+    current = this
+    main.post { if (!invalidated) PorticoAppVisibility.listeners.add(visibility) }
+  }
 
   override fun getName(): String = "PorticoSystemMedia"
 
@@ -92,6 +110,9 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     invalidated = true
     if (current === this) current = null
     val teardown = {
+      PorticoAppVisibility.listeners.remove(visibility)
+      main.removeCallbacks(endBetweenTracks)
+      betweenTracks = false
       info = null
       artwork = null
       close()
@@ -113,7 +134,10 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     main.post {
       if (invalidated) return@post
       val previous = info
+      main.removeCallbacks(endBetweenTracks)
+      betweenTracks = false
       info = value
+      PorticoPlaybackController.shared?.spokenAudio = value?.get("kind") == "audiobook"
       if (previous?.get("itemId") != value?.get("itemId") || previous?.get("sourceToken") != value?.get("sourceToken")) interruptedWhilePlaying = false
       if (previous?.get("itemId") != value?.get("itemId") || previous?.get("posterPath") != value?.get("posterPath")) loadArtwork()
       publish()
@@ -122,7 +146,62 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
 
   @ReactMethod
   fun clear() {
-    main.post { info = null; artwork = null; close() }
+    main.post {
+      main.removeCallbacks(endBetweenTracks)
+      if (listening && !PorticoAppVisibility.visible && PorticoPlaybackController.shared?.lease != null) {
+        betweenTracks = true
+        background.needed()
+        main.postDelayed(endBetweenTracks, PorticoBackgroundScript.GRACE_MS)
+        PorticoListeningSession.refresh(reactApplicationContext)
+      } else {
+        betweenTracks = false
+        info = null
+        artwork = null
+        close()
+      }
+    }
+  }
+
+  /** What the listening session shows, and what its buttons ask of JavaScript. */
+  private val sound = object : PorticoListeningSession.Source {
+    override fun systemState(): PorticoListeningOwner.SystemState? {
+      val item = info ?: return null
+      val player = wrapped ?: return null
+      val controller = PorticoPlaybackController.shared
+      val playing = betweenTracks || controller?.paused == false
+      val ended = !betweenTracks && player.playbackState == Player.STATE_ENDED
+      val seconds = { name: String, fallback: Double -> PorticoPlaybackController.number(item[name]) ?: fallback }
+      val duration = seconds("durationSeconds", 0.0).takeIf { it > 0 } ?: player.duration.takeIf { it != C.TIME_UNSET }?.let { it / 1000.0 } ?: 0.0
+      val position = controller?.sourcePosition()?.takeIf { it.isFinite() && it >= 0 } ?: 0.0
+      return PorticoListeningOwner.SystemState(
+          sessionId = item["itemId"] as? String ?: return null, title = item["title"] as? String ?: "", artist = item["subtitle"] as? String ?: "",
+          album = item["album"] as? String ?: "", artwork = artwork, durationMs = Math.round(duration * 1000), positionMs = Math.round(position * 1000),
+          playing = playing, buffering = playing && !ended && player.playbackState != Player.STATE_READY, ended = ended,
+          rate = player.playbackParameters.speed, queue = false, skipBackMs = Math.round(seconds("skipBackSeconds", 10.0) * 1000),
+          skipForwardMs = Math.round(seconds("skipForwardSeconds", 30.0) * 1000), canNext = item["canNext"] == true,
+          canPrevious = item["canPrevious"] == true, adjustableRate = false, spoken = item["kind"] == "audiobook")
+    }
+
+    override fun remote(action: String, value: Double?) {
+      // The press may need the server (Next), and the app may be out of sight.
+      background.needed()
+      when (action) {
+        "resume" -> command("play", "remote")
+        // The viewer's own pause outlasts whatever has the audio now.
+        "pause", "stop" -> { interruptedWhilePlaying = false; command("pause", "remote") }
+        "next", "previous" -> command(action, "remote")
+        "seek" -> if (value != null) command("seek", "remote", mapOf("positionSeconds" to value))
+      }
+    }
+  }
+
+  private fun refreshSound() {
+    if (!listening) return
+    val sounding = wrapped?.isPlaying == true
+    background.playing(sounding)
+    // Buffering, or ended with the next track still to be chosen.
+    if (!sounding && PorticoPlaybackController.shared?.paused == false) background.needed()
+    PorticoListeningSession.refresh(reactApplicationContext)
   }
 
   /** Android plays where the system sends audio; there is no external video route to name here. */
@@ -178,8 +257,9 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       if (video != null) watch(true)
       return
     }
-    if (wrapped !== player) {
-      close(stopArtwork = false)
+    val sounds = video["kind"] == "music" || video["kind"] == "audiobook"
+    if (wrapped !== player || listening != sounds) {
+      close(stopArtwork = false, keepListening = sounds)
       // Release any previous module instance still holding the singleton "portico.video" session
       // before constructing the replacement, preventing duplicate session ID crashes on reload.
       val previousOwner = activeSessionOwner
@@ -187,7 +267,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       watch(true)
       wrapped = player
       player.addListener(interruptions)
-      session = sessionFactory(reactApplicationContext, Proxy(player), "portico.video")
+      if (!sounds) session = sessionFactory(reactApplicationContext, Proxy(player), "portico.video")
       activeSessionOwner = this
       val receiver = object : BroadcastReceiver() {
         // Headphones unplugged: never carry on through the speaker.
@@ -199,11 +279,21 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
       noisy = receiver
       reactApplicationContext.registerReceiver(receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     }
+    if (sounds) {
+      if (!listening) { listening = true; PorticoListeningSession.describe(reactApplicationContext, sound) }
+      refreshSound()
+      return
+    }
     // The session reads the item's description from the player; say it changed.
     (session?.player as? Proxy)?.describe()
   }
 
-  private fun close(stopArtwork: Boolean = true) {
+  private fun close(stopArtwork: Boolean = true, keepListening: Boolean = false) {
+    if (listening && !keepListening) {
+      listening = false
+      background.stop()
+      PorticoListeningSession.withdraw(reactApplicationContext, sound)
+    }
     if (stopArtwork) {
       artworkCall?.cancel()
       artworkCall = null
@@ -220,6 +310,8 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   }
 
   private val interruptions = object : Player.Listener {
+    override fun onEvents(player: Player, events: Player.Events) = refreshSound()
+
     // A call or another app took the audio for a moment, then gave it back.
     override fun onPlaybackSuppressionReasonChanged(reason: Int) {
       if (invalidated) return
@@ -279,7 +371,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
           } catch (_: IOException) { null }
         }
         if (bytes == null || bytes.size > ARTWORK_LIMIT) return
-        main.post { if (!invalidated && info?.get("itemId") == item && artworkCall === call) { artwork = bytes; (session?.player as? Proxy)?.describe() } }
+        main.post { if (!invalidated && info?.get("itemId") == item && artworkCall === call) { artwork = bytes; (session?.player as? Proxy)?.describe(); refreshSound() } }
       }
     })
   }

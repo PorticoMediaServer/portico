@@ -47,7 +47,7 @@ import org.json.JSONTokener
 internal class PorticoListeningOwner(
     private val context: Context,
     private val controller: PorticoPlaybackController,
-    private val journal: PorticoListeningJournal = PorticoListeningJournal.open(context)) {
+    private val journal: PorticoListeningJournal = PorticoListeningJournal.open(context)) : PorticoListeningSession.Source {
   var onUserMutation: ((Map<String, Any?>) -> Unit)? = null
   var stopDisposition: Map<String, Any?>? = null
     private set
@@ -60,7 +60,8 @@ internal class PorticoListeningOwner(
 
   /** What the lock screen, the notification and a headset see. */
   class SystemState(val sessionId: String, val title: String, val artist: String, val album: String, val artwork: ByteArray?, val durationMs: Long,
-      val positionMs: Long, val playing: Boolean, val buffering: Boolean, val ended: Boolean, val rate: Float, val queue: Boolean, val skipBackMs: Long, val skipForwardMs: Long)
+      val positionMs: Long, val playing: Boolean, val buffering: Boolean, val ended: Boolean, val rate: Float, val queue: Boolean, val skipBackMs: Long, val skipForwardMs: Long,
+      val canNext: Boolean = queue, val canPrevious: Boolean = queue, val adjustableRate: Boolean = true, val spoken: Boolean = false)
 
   private val main = Handler(Looper.getMainLooper())
   private var skipBackSeconds = 30.0
@@ -1510,7 +1511,7 @@ internal class PorticoListeningOwner(
   }
 
   /** A lock-screen, notification or headset command. */
-  fun remote(action: String, value: Double?) {
+  override fun remote(action: String, value: Double?) {
     val owner = activeOwner ?: return
     if (terminal) return
     if (action == "stop") { retire(owner, true); return }
@@ -1522,7 +1523,7 @@ internal class PorticoListeningOwner(
     action(resolved, amount, owner)
   }
 
-  fun systemState(): SystemState? {
+  override fun systemState(): SystemState? {
     if (activeOwner == null || terminal) return null
     val engine = controller.listeningSnapshot()
     val heard = heard()

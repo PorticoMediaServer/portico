@@ -2,12 +2,18 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The camera only reads a code while pairing. The CAMERA permission alone would make a rear camera and
+         autofocus required, and Google Play would hide the app from every television without them. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Music and audiobooks go on with the screen off: a media-playback foreground service, awake while it plays. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The media notification of what is playing. The system shows it without asking the viewer first. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A download goes on with the app out of sight (phones and tablets). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- The download job is persisted, so it carries unfinished downloads on after a restart of the device. -->
