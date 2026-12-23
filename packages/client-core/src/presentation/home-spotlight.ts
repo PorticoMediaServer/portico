@@ -47,7 +47,7 @@ export type HomeSpotlightModel = Readonly<{
 export function homeSpotlightModels(document:Pick<HomeDocument,'spotlight'>):readonly HomeSpotlightModel[] {
   return Object.freeze(document.spotlight.map(slide=>{
     const entry=slide.entry,target=slide.resumeTarget??entry;
-    const resume=(target.progressSeconds??target.playback?.startSeconds??0)>0&&!target.watched;
+    const resume=(target.progressSeconds??target.playback?.startSeconds??0)>0;
     const episode=target.kind==='episode'&&target.seasonNumber!==undefined&&target.episodeNumber!==undefined;
     const label:HomeMessage=episode
       ? {key:resume?'next.home.resumeEpisode':'next.home.playEpisode',params:{season:target.seasonNumber!,episode:target.episodeNumber!}}

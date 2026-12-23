@@ -60,15 +60,22 @@ var (
 		// its show's match and a song by its album's; "Keep as is" is still unmatched.
 		"matched": fmt.Sprintf(`(SELECT mt.match_state FROM items mt WHERE mt.id = CASE WHEN i.kind IN (%d, %d) THEN i.root_id
 			WHEN i.kind = %d THEN i.parent_id ELSE i.id END) IN (%d, %d)`, KindSeason, KindEpisode, KindTrack, MatchFound, MatchChosen),
-		"inProgress": fmt.Sprintf(`i.id IN (SELECT p.item_id FROM user_item_state p
-            CROSS JOIN items r ON r.id = p.item_id
-            WHERE p.profile_id = @viewer_profile AND p.played = 0
-            AND (p.position_ms > 0 OR p.position_text IS NOT NULL) AND
-            CASE WHEN r.kind IN (%d, %d, %d) THEN
-                json_extract(p.position_text, '$.progression') > 0 AND json_extract(p.position_text, '$.progression') < 1
-            ELSE p.position_ms > 0 END)`, KindBook, KindComic, KindIssue),
+		"inProgress": "i.id IN (" + inProgressItems("p.played = 0 AND (p.position_ms > 0 OR p.position_text IS NOT NULL)") +
+			" UNION ALL " + inProgressItems(playedAgain("p")) + ")",
 	}
 )
+
+// inProgressItems reads the viewer's titles in one kind of started state: a book is in progress
+// between its first and last words, anything else once it holds a position. The two kinds are
+// separate reads so that the titles not finished yet still come from their own index.
+func inProgressItems(state string) string {
+	return fmt.Sprintf(`SELECT p.item_id FROM user_item_state p
+            CROSS JOIN items r ON r.id = p.item_id
+            WHERE p.profile_id = @viewer_profile AND %s AND
+            CASE WHEN r.kind IN (%d, %d, %d) THEN
+                json_extract(p.position_text, '$.progression') > 0 AND json_extract(p.position_text, '$.progression') < 1
+            ELSE p.position_ms > 0 END`, state, KindBook, KindComic, KindIssue)
+}
 
 // stateValue reads one column of the viewer's own state for the item.
 func stateValue(column string) string {
@@ -531,36 +538,34 @@ func externalIDTest(w *query, provider, id string) string {
 
 // progressHolderIDs starts from the profile's episode state, never from the show's whole
 // episode list. Deduplicating candidate holders before checking their own watched mark avoids
-// repeated lookups when a profile has watched many episodes of the same show.
+// repeated lookups when a profile has watched many episodes of the same show. A finished show
+// or season is in progress again while one of its episodes is being played again.
 func progressHolderIDs(acc access, library int64, wantShow, wantSeason bool) string {
 	lib := ""
 	if library != 0 {
 		lib = fmt.Sprintf(" AND e.library_id = %d", library)
 	}
-	base := fmt.Sprintf(` FROM user_item_state p
+	from := func(state string) string {
+		return fmt.Sprintf(` FROM user_item_state p
 		CROSS JOIN items e ON e.id = p.item_id AND e.kind = %d%s
-		WHERE p.profile_id = @viewer_profile AND (p.played = 1 OR p.position_ms > 0) AND %s`,
-		KindEpisode, lib, acc.visibleLeaf("e"))
-	switch {
-	case wantShow && wantSeason:
+		WHERE p.profile_id = @viewer_profile AND %s AND %s`, KindEpisode, lib, state, acc.visibleLeaf("e"))
+	}
+	base, again := from("(p.played = 1 OR p.position_ms > 0)"), from(playedAgain("p"))
+	unfinished := `NOT EXISTS (SELECT 1 FROM user_item_state hs
+				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`
+	if wantShow && wantSeason {
 		return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT e.parent_id, e.root_id%s) c
 			CROSS JOIN items h ON h.id IN (c.parent_id, c.root_id) AND h.kind IN (%d, %d)
-			WHERE NOT EXISTS (SELECT 1 FROM user_item_state hs
-				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`,
-			base, KindShow, KindSeason)
-	case wantShow:
-		return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT e.root_id AS id%s AND e.root_id IS NOT NULL) c
-			CROSS JOIN items h ON h.id = c.id AND h.kind = %d
-			WHERE NOT EXISTS (SELECT 1 FROM user_item_state hs
-				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`,
-			base, KindShow)
-	default:
-		return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT e.parent_id AS id%s AND e.parent_id IS NOT NULL) c
-			CROSS JOIN items h ON h.id = c.id AND h.kind = %d
-			WHERE NOT EXISTS (SELECT 1 FROM user_item_state hs
-				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`,
-			base, KindSeason)
+			WHERE %s UNION SELECT e.parent_id%[5]s AND e.parent_id IS NOT NULL UNION SELECT e.root_id%[5]s AND e.root_id IS NOT NULL`,
+			base, KindShow, KindSeason, unfinished, again)
 	}
+	column, kind := "e.parent_id", KindSeason
+	if wantShow {
+		column, kind = "e.root_id", KindShow
+	}
+	return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT %[1]s AS id%[2]s AND %[1]s IS NOT NULL) c
+			CROSS JOIN items h ON h.id = c.id AND h.kind = %[3]d
+			WHERE %[4]s UNION SELECT %[1]s%[5]s AND %[1]s IS NOT NULL`, column, base, kind, unfinished, again)
 }
 
 // ownState reads one value of the viewer's own state for the item being listed.

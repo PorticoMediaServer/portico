@@ -78,7 +78,8 @@ async function readShow(api:ServerRequester,r:ShowWorkspaceRoute,s:ContentScope,
  const pool=[...seasons.filter(season=>season.number>0)].sort((a,b)=>a.number-b.number),left=(season:WorkspaceSeason)=>(season.unwatchedCount??0)>0;
  const nextEpisodeSeason=show.nextEpisode?.parentId?pool.find(season=>season.id===show.nextEpisode!.parentId):undefined;
  const last=recent?.items.find(item=>item.rootId===showId&&!!item.state?.lastPlayedAt);
- const playing=last&&!last.state?.watched&&(last.state?.positionMs??0)>0?pool.find(season=>season.id===last.parentId):undefined;
+ // Finishing or marking an episode clears its place, so a place in a watched one is a rewatch in progress.
+ const playing=last&&(last.state?.positionMs??0)>0?pool.find(season=>season.id===last.parentId):undefined;
  const anchor=last?pool.findIndex(season=>season.id===last.parentId):pool.reduce((found,season,n)=>(season.watchedCount??0)>0?n:found,-1);
  const continues=nextEpisodeSeason??playing??(anchor<0?pool.find(left):left(pool[anchor]!)?pool[anchor]:pool.slice(anchor+1).find(left)??pool.find(left));
  const selected=seasons.find(season=>season.id===wanted)??continues??pool[0]??seasons[0];
@@ -91,7 +92,7 @@ async function readShow(api:ServerRequester,r:ShowWorkspaceRoute,s:ContentScope,
   ?(canUseEmbeddedEpisodes?embeddedEpisodes!:await readItems(api,{...childrenQuery(selected.id,'episode'),order:direction,...(r.playState==='played'?{watched:true}:r.playState==='unplayed'?{watched:false}:{})},{cursor:cursor??undefined,limit:pageSize,total:true},signal))
   :{items:[]};
  let entries=entriesFromItems(page.items,r.libraryId).filter(entry=>entry.kind==='episode');
- if(r.playState==='in-progress')entries=entries.filter(entry=>!!entry.progressSeconds&&!entry.watched);
+ if(r.playState==='in-progress')entries=entries.filter(entry=>!!entry.progressSeconds);
  const heading=Object.freeze({key:'library.episodes',fallback:'Episodes'});
  const episodes:ContentProjection=Object.freeze({heading,scope:Object.freeze({serverId:s.serverId,libraryId:r.libraryId,libraryKind:'tv',view:selected?'season':'show',entityId:selected?.id??showId}),navigation:Object.freeze([]),
   query:Object.freeze({sort:'episode',direction,category:'',q:'',limit:pageSize,searchMode:'none'}),sorts:Object.freeze([]),filters:Object.freeze([]),
@@ -113,7 +114,7 @@ async function readShow(api:ServerRequester,r:ShowWorkspaceRoute,s:ContentScope,
  // The episode the main action plays: the one in progress, else the next not yet watched after the last one
  // watched, in the show's order whatever order the list is in (rule 23), else the first not yet watched.
  const ordered=direction==='desc'?[...entries].reverse():entries,lastSeen=ordered.reduce((found,entry,n)=>entry.watched?n:found,-1);
- const nextUp=ordered.find(entry=>!!entry.progressSeconds&&!entry.watched)??ordered.slice(lastSeen+1).find(entry=>!entry.watched)??ordered.find(entry=>!entry.watched);
+ const nextUp=ordered.find(entry=>!!entry.progressSeconds)??ordered.slice(lastSeen+1).find(entry=>!entry.watched)??ordered.find(entry=>!entry.watched);
  return Object.freeze({scope:Object.freeze({serverId:s.serverId,libraryId:r.libraryId}),show:parsedShow,seasons:Object.freeze(seasons),seasonTotalCount:seasons.length,nextSeasonCursor:'',groups:Object.freeze([]),
   selected:Object.freeze({seasonId:selected?.id??null,...(r.episodeId?{episodeId:r.episodeId}:{})}),episodes,...(nextUp?{nextUp}:{}),settings:defaultShowSettings});
 }

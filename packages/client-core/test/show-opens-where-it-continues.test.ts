@@ -39,6 +39,8 @@ test('a show opens on the season where it continues, with that episode as its ma
   assert.deepEqual(await open([[seen, fresh, seen, fresh]]), {season: 's1', next: 's1e4'}, 'the next unwatched after the last one watched');
   assert.deepEqual(await open([[seen, fresh, seen, fresh]], {episodeDirection: 'desc'}), {season: 's1', next: 's1e4'}, 'in the show\'s order whatever order the list is in');
   assert.deepEqual(await open([[seen, {positionMs: 5000}, fresh]]), {season: 's1', next: 's1e2'}, 'the episode in progress first');
+  assert.deepEqual(await open([[seen, {watched: true, positionMs: 5000}, seen, fresh]]), {season: 's1', next: 's1e2'}, 'an episode being watched again is in progress too');
+  assert.deepEqual(await open([[seen, {watched: true, positionMs: 5000, playedAt: 9}], [fresh]]), {season: 's1', next: 's1e2'}, 'and its season is where the show continues');
   // The Simpsons on the demo: only S7 E25 started, nothing marked watched.
   assert.deepEqual(await open([[fresh, fresh], [fresh, {positionMs: 9000, playedAt: 10}]]), {season: 's2', next: 's2e2'}, 'the season of the episode in progress');
   assert.deepEqual(await open([[seen, seen], [{watched: true, playedAt: 5}, fresh], [{watched: true, playedAt: 3}]]), {season: 's2', next: 's2e2'}, 'from the season last played, not the last with a watched episode');

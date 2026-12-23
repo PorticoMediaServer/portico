@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -180,5 +181,168 @@ func TestHomeReadsTheFirstPageOfContinueWatching(t *testing.T) {
 	rest, err := d.HomeRowItems(ctx, viewer, "continue", ItemQuery{Limit: 200, Cursor: home.NextCursor})
 	if err != nil || len(rest.Items) != 10 || rest.Items[0].ID != whole.Items[40].ID {
 		t.Fatalf("See all after Home: %d, %v", len(rest.Items), err)
+	}
+}
+
+// A finished title played again is both watched and in progress. It is offered to resume, and
+// listed as in progress, from its first new resume point until it is finished or marked again.
+func TestAFinishedTitlePlayedAgainIsInProgress(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	viewer, err := d.CreateSeedProfile(ctx, SeedProfile{Name: "viewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	films, err := d.CreateLibrary(ctx, "Films", LibraryMovies, "en", []string{"/films"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shows, err := d.CreateLibrary(ctx, "Shows", LibraryShows, "en", []string{"/shows"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, two := 1, 2
+	season := ItemKey{Kind: KeyName, Key: "show/1"}
+	for _, batch := range []ImportBatch{
+		{LibraryID: films.ID, PathID: films.Paths[0].ID, Items: []ImportItem{
+			{Kind: KindMovie, Title: "Fresh", Keys: []ItemKey{{Kind: KeyFile, Key: "fresh"}}},
+			{Kind: KindMovie, Title: "Again", Keys: []ItemKey{{Kind: KeyFile, Key: "again"}}},
+		}},
+		{LibraryID: shows.ID, PathID: shows.Paths[0].ID, Items: []ImportItem{
+			{Kind: KindShow, Title: "Show", Keys: []ItemKey{{Kind: KeyFolder, Key: "show"}}},
+			{Kind: KindSeason, Title: "Season 1", IndexNumber: &one, Keys: []ItemKey{season}, Parent: &ItemKey{Kind: KeyFolder, Key: "show"}},
+			{Kind: KindEpisode, Title: "First", IndexNumber: &one, ParentIndex: &one, Keys: []ItemKey{{Kind: KeyFile, Key: "e1"}}, Parent: &season},
+			{Kind: KindEpisode, Title: "Second", IndexNumber: &two, ParentIndex: &one, Keys: []ItemKey{{Kind: KeyFile, Key: "e2"}}, Parent: &season},
+		}},
+	} {
+		batch.Scan, batch.Dirs = 1, []ImportDir{{}}
+		if _, err := d.Import(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	titles := func(q ItemQuery) string {
+		t.Helper()
+		page, err := d.Items(ctx, viewer, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, item := range page.Items {
+			names = append(names, item.Title)
+		}
+		return strings.Join(names, ", ")
+	}
+	id := map[string]string{}
+	for _, lib := range []Library{films, shows} {
+		page, err := d.Items(ctx, viewer, ItemQuery{Library: lib.PublicID, Kinds: []ItemKind{KindMovie, KindShow, KindEpisode}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range page.Items {
+			id[item.Title] = item.PublicID
+		}
+	}
+	at := time.Now().Add(-24 * time.Hour).UnixMilli()
+	editAt := func(when int64, title string, change StateEdit) {
+		t.Helper()
+		if err := d.write(ctx, User, func(tx *sql.Tx) error {
+			w, err := newStateWriter(ctx, tx, viewer)
+			if err != nil {
+				return err
+			}
+			w.now = when
+			if _, _, err = w.apply(id[title], change); err != nil {
+				return err
+			}
+			return settleWatched(w.batchTx, w.access, viewer.ProfileID, w.marks, when)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit := func(title string, change StateEdit) { t.Helper(); at++; editAt(at, title, change) }
+	// Continue Watching is in the order played, newest first; lists are by title.
+	expect := func(continuing, filmsInProgress, holders string) {
+		t.Helper()
+		rows, err := d.ContinueWatching(ctx, viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, item := range rows {
+			names = append(names, item.Title)
+		}
+		if got := strings.Join(names, ", "); got != continuing {
+			t.Errorf("Continue Watching offers %q, want %q", got, continuing)
+		}
+		progress := []Condition{{Field: "inProgress", Values: []string{"true"}}}
+		if got := titles(ItemQuery{Library: films.PublicID, Kinds: []ItemKind{KindMovie}, Conditions: progress}); got != filmsInProgress {
+			t.Errorf("films in progress are %q, want %q", got, filmsInProgress)
+		}
+		for _, kinds := range [][]ItemKind{{KindShow}, {KindSeason}} {
+			got := titles(ItemQuery{Library: shows.PublicID, Kinds: kinds, Conditions: progress})
+			if (got != "") != (holders != "") || got != "" && !strings.Contains(holders, got) {
+				t.Errorf("holders in progress are %q, want one of %q", got, holders)
+			}
+		}
+		if got := titles(ItemQuery{Library: shows.PublicID, Kinds: []ItemKind{KindShow, KindSeason}, Conditions: progress, Sort: SortTitle}); got != holders {
+			t.Errorf("shows and seasons in progress are %q, want %q", got, holders)
+		}
+	}
+	position, yes := int64(60_000), true
+	edit("Fresh", StateEdit{PositionMS: &position})
+	edit("Again", StateEdit{Watched: &yes})
+	expect("Fresh", "Fresh", "")
+
+	edit("Again", StateEdit{PositionMS: &position})
+	expect("Again, Fresh", "Again, Fresh", "")
+	if again, err := d.Item(ctx, viewer, id["Again"]); err != nil || !again.State.Watched || again.State.PositionMS != position {
+		t.Fatalf("a rewatch kept %+v, %v; want watched, at its new place", again.State, err)
+	}
+	edit("Again", StateEdit{DismissContinue: &yes})
+	expect("Fresh", "Again, Fresh", "")
+	edit("Again", StateEdit{Watched: &yes})
+	expect("Fresh", "Fresh", "")
+	// A place from before the finish, sent late by a device that was offline, is not a rewatch.
+	editAt(at-2, "Again", StateEdit{PositionMS: &position})
+	expect("Fresh", "Fresh", "")
+
+	edit("First", StateEdit{Watched: &yes})
+	edit("Second", StateEdit{Watched: &yes})
+	expect("Fresh", "Fresh", "")
+	edit("First", StateEdit{PositionMS: &position})
+	expect("First, Fresh", "Fresh", "Season 1, Show")
+	show, err := d.Item(ctx, viewer, id["Show"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func() string {
+		t.Helper()
+		tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		acc, err := loadAccess(ctx, tx, viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item, err := showNextEpisode(ctx, tx, viewer, acc, show.ID)
+		if err != nil || item == nil {
+			t.Fatalf("the show's next episode: %v, %v", item, err)
+		}
+		return item.Title
+	}
+	edit("Second", StateEdit{PositionMS: &position})
+	if got := next(); got != "Second" {
+		t.Errorf("the show resumes %q, want the episode being played again", got)
+	}
+	edit("Second", StateEdit{Watched: &yes})
+	if got := next(); got != "First" {
+		t.Errorf("the show resumes %q, want the episode still being played again", got)
 	}
 }
