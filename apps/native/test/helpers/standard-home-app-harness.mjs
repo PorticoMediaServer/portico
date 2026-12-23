@@ -831,8 +831,7 @@ export async function standardHomeApp({
     exports,
     fabric,
   );
-  if (setup) await import('../../setup-sign-in-r25.tsx');
-  else await import('../../index.js');
+  await import('../../index.js');
   const App = state.registrations.get('Portico')?.();
   if (!App) throw Error('Standard index did not register Portico');
   const subscriptions = () => ({

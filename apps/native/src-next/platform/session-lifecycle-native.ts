@@ -140,7 +140,7 @@ export const renewalMovedProfile = (held: LocalSession, renewed: LocalSession): 
   && (['serverId', 'accountId', 'authority'] as const).every(key => held.viewer[key] === renewed.viewer[key]) && held.viewer.profileId !== renewed.viewer.profileId;
 
 const cancelled = () => Object.assign(new Error('native_session_lifecycle_cancelled'), {name: 'AbortError', code: 'cancelled'});
-// CC-03: the server may change this account's role; it is reconciled into the session, so it is not another viewer.
+// The server may change this account's role; it is reconciled into the session, so it is not another viewer.
 const sameViewer = (a: LocalSession, b: LocalSession): boolean => a.sessionFamilyId === b.sessionFamilyId
   && (['serverId', 'accountId', 'profileId', 'authority'] as const).every(key => a.viewer[key] === b.viewer[key]);
 const viewerRef = (session: LocalSession) => Object.freeze({accountId: session.viewer.accountId, profileId: session.viewer.profileId,
@@ -150,9 +150,9 @@ const viewerRef = (session: LocalSession) => Object.freeze({accountId: session.v
 type ConnectContext = Readonly<{server: NativeIdentityServer; hint?: NativeSignInHint; expiresAt: string; facts?: ConnectedFacts}>;
 
 /**
- * The native side of the session lifecycle (planning/v3/rebuilds/C-DESIGN.md §10, C2a): wraps today's
- * owners (accounts, profile selection, revocation, forget, sign-in ended, identity failure, protected
- * records) as `LifecyclePorts`. Nothing calls it yet; C2b moves the shell onto it.
+ * The native side of the session lifecycle: wraps the owners of accounts, profile selection,
+ * revocation, forget, sign-in ended, identity failure and protected records as `LifecyclePorts`.
+ * The restored shell opens, switches and leaves a server through it.
  */
 export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 'fenceShell'> & Partial<NativeLifecycleDeps>): NativeLifecyclePorts {
   const deps: NativeLifecycleDeps = {...defaults(), ...overrides};
@@ -230,7 +230,7 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
         {authority: 'local', serverId, accountId: restored.session.viewer.accountId}, true); check();
       const profiles: readonly PickerProfile[] = Object.freeze(snapshot.profiles.map(value => Object.freeze({
         id: value.id, name: value.name, primary: value.primary, pinRequired: value.pinRequired})));
-      // PR-1: whether management needs the main profile's PIN is the server's answer, never assumed from the profile.
+      // Whether management needs the main profile's PIN is the server's answer, never assumed from the profile.
       const facts: ConnectedFacts = {profiles, rememberProfiles: snapshot.rememberProfiles === true, manageLocked: snapshot.managePinRequired === true};
       // A refusal after this point (profile_pin_reentry) names its PIN screen from this account.
       context = Object.freeze({...context!, facts});
@@ -401,7 +401,7 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       const read = await readHeld();
       return {outcome: reset ? 'reset' : 'ok', ...read};
     },
-    // False means the key answered after all; either way the device is reopened from the top (C2b).
+    // False means the key answered after all; either way the device is reopened from the top.
     async resetRecords() {await deps.resetSecureRecords();},
     readHeld,
     connect,
