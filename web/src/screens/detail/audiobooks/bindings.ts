@@ -1,10 +1,11 @@
 import {readBrowseCapabilitiesResponse} from '@core/query/browse-reads.ts';
 import {LibraryContentService, type ContentEntry, type ContentProjection} from '@core/library-content.ts';
 import {entriesFromItems, readRelatedItems} from '@core/items.ts';
-import {getContainerState, setContainerFlag, setContainerState} from '@core/container-state.ts';
+import {getContainerState, setContainerState} from '@core/container-state.ts';
 import {parseBrowseCapabilities, validateBrowseQuery, type BrowseCapabilities} from '@core/browse.ts';
 import {RelationRowPager, type RelationPage} from '@core/relation-rows.ts';
 import {screenLifetime, type ScreenContext} from '../context';
+import {setTitleFlag} from '../kept-edit';
 
 export type AudiobookTarget = Readonly<{libraryId: string; view: 'book' | 'author' | 'book_series'; entityId: string}>;
 export function createAudiobookBindings(context: ScreenContext, input: AudiobookTarget) {
@@ -122,9 +123,9 @@ export function createAudiobookBindings(context: ScreenContext, input: Audiobook
     async setWatchlisted(page: ContentProjection, value: boolean) {
       current(page);
       if (target.view !== 'book' || typeof value !== 'boolean') throw new DOMException('Not a book', 'AbortError');
-      const state = await setContainerFlag(life.api, 'book', target.entityId, 'watchlisted', value, life.signal());
+      const watchlisted = await setTitleFlag(context, life.api, target.entityId, 'watchlisted', value, life.signal());
       current(page);
-      return state.watchlisted;
+      return watchlisted;
     },
     async primary(page: ContentProjection, restart = false) {
       current(page);
