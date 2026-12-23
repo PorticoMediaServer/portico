@@ -2,7 +2,13 @@
  * abort-controller runtime. Every composed operation owns its own listeners
  * and optional deadline, and releases them on cancellation or completion. */
 const reasons = new WeakMap<AbortSignal, unknown>();
-const cancellation = () => Object.assign(new Error('The operation was aborted.'), {name: 'AbortError'});
+/** A cancellation: a `DOMException` where the runtime has one, and an equally named `Error` where
+ * it does not (Hermes defines no global `DOMException`, so constructing one there would turn a
+ * cancelled operation into a `ReferenceError` that reads as a real failure). */
+export const abortError = (message = 'The operation was aborted.'): Error =>
+  typeof DOMException === 'function' ? new DOMException(message, 'AbortError') : Object.assign(new Error(message), {name: 'AbortError'});
+/** The default reason is always a plain `Error`: it is what a native signal without `reason` reports. */
+const cancellation = (): Error => Object.assign(new Error('The operation was aborted.'), {name: 'AbortError'});
 const reasonOf = (signal: AbortSignal): unknown => signal.reason === undefined ? reasons.get(signal) : signal.reason;
 
 export function linkAbortSignals(signals: readonly (AbortSignal | undefined)[], timeoutMs?: number): Readonly<{signal: AbortSignal; dispose: () => void}> {

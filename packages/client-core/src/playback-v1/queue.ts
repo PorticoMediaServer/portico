@@ -202,8 +202,8 @@ export class QueueClient {
 }
 
 /**
- * One queue on screen: the header and a windowed collection of its entries. `queue.updated`
- * events (or a command's result) swap in the new header; entries refetch as a new generation
+ * One queue on screen: the header and a windowed collection of its entries. A command's result
+ * (or a re-read) swaps in the new header; entries refetch as a new generation
  * while the old ones stay on screen.
  */
 export class QueueView {
@@ -230,7 +230,7 @@ export class QueueView {
   get header(): QueueHeader { return this.current; }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
 
-  /** Adopt a newer header (a command result or a `queue.updated` re-read). Older revisions are ignored. */
+  /** Adopt a newer header (a command result or a re-read). Older revisions are ignored. */
   adopt(header: QueueHeader, entriesChanged = true): void {
     if (header.id !== this.current.id || header.revision === this.current.revision) return;
     this.current = header;
@@ -238,7 +238,7 @@ export class QueueView {
     for (const l of [...this.listeners]) l();
   }
 
-  /** A `queue.updated` event for this queue: re-read the header if the revision moved. */
+  /** Something may have moved this queue: re-read the header unless the revision named is the one held. */
   async updated(revision?: string, signal?: AbortSignal): Promise<void> {
     if (revision !== undefined && revision === this.current.revision) return;
     this.adopt(await this.client.header(this.current.id, signal));

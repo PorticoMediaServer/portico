@@ -54,7 +54,7 @@ function harness(handler: (request: V1Request, index: number) => V1Response | Pr
 
 test('inactive, anonymous, member and administrator stores never read or subscribe to owner hints', async () => {
   for (const initial of [null, {...scope, role: 'member'}, {...scope, role: 'admin'}, {...scope, role: 'administrator'}]) {
-    const h = harness(undefined, initial); h.activate(); await h.service.load(); await h.service.revalidate(); h.feed.emit('job.updated'); await h.clock.advance(2000);
+    const h = harness(undefined, initial); h.activate(); await h.service.load(); await h.service.revalidate(); h.feed.emit('admin.sessions'); await h.clock.advance(2000);
     assert.equal(h.requests.length, 0); assert.equal(h.feed.count(), 0); assert.deepEqual(h.service.getSnapshot(), {phase: 'unavailable'}); h.service.dispose();
   }
   const h = harness(); await h.service.load(); h.service.attach(h.feed);
@@ -101,7 +101,7 @@ test('denial never retains private owner body or error current payload and block
     h.activate(); await h.service.load(); await h.service.revalidate();
     assert.deepEqual(h.service.getSnapshot(), {phase: 'error', error: {code: 'not_permitted'}});
     assert.equal(JSON.stringify(h.service.getSnapshot()).includes('private'), false);
-    h.feed.emit('job.updated'); await h.service.load(); await h.clock.advance(10_000); assert.equal(h.requests.length, 2); assert.equal(h.feed.count(), 0);
+    h.feed.emit('admin.sessions'); await h.service.load(); await h.clock.advance(10_000); assert.equal(h.requests.length, 2); assert.equal(h.feed.count(), 0);
     h.source.set({http: h.http, scope: {...scope, authorizationEpoch: '2'}}); assert.equal(h.service.getSnapshot().document, undefined); h.service.dispose();
   }
 });
@@ -176,7 +176,7 @@ test('a background refresh keeps the shown document instead of withdrawing it to
   const shown = h.service.getSnapshot(), published: ActivitySummarySnapshot[] = [];
   const stop = h.service.subscribe(() => published.push(h.service.getSnapshot()));
   // The scan hint that used to collapse the popover to its skeleton mid-read.
-  h.feed.emit('library.scan.updated'); await h.clock.advance(1000);
+  h.feed.emit('admin.sessions'); await h.clock.advance(1000);
   assert.equal(h.requests.length, 2);
   for (const snapshot of published) assert.equal(snapshot.document, shown.document, 'no published snapshot withdraws the rows');
   assert.equal(h.service.getSnapshot().document?.scans[0]?.libraryName, 'Movies');
@@ -187,14 +187,14 @@ test('a background refresh keeps the shown document instead of withdrawing it to
   assert.ok(published.every(snapshot => snapshot.document !== undefined), 'every intermediate snapshot still carries a document');
   stop(); h.service.dispose();
 });
-test('real administrative hint types coalesce at most once per second and resync rereads without opening a feed', async () => {
+test('activity hints coalesce at most once per second and resync rereads without opening a feed', async () => {
   const h = harness(); h.activate(); await h.service.load();
-  for (const type of ['admin.sessions', 'library.scan.updated', 'job.updated', 'operation.updated', 'server.updated', 'list.changed']) h.feed.emit(type);
+  for (let n = 0; n < 6; n++) h.feed.emit('admin.sessions');
   await h.clock.advance(999); assert.equal(h.requests.length, 1);
   await h.clock.advance(1); assert.equal(h.requests.length, 2);
   for (const fn of h.feed.resync) fn(); await h.clock.advance(999); assert.equal(h.requests.length, 2);
   await h.clock.advance(1); assert.equal(h.requests.length, 3);
-  h.feed.emit('personal.changed'); await h.clock.advance(20_000); assert.equal(h.requests.length, 3); assert.equal(h.clock.tasks.size, 0); h.service.dispose();
+  h.feed.emit('personal.changed'); h.feed.emit('list.changed'); await h.clock.advance(20_000); assert.equal(h.requests.length, 3); assert.equal(h.clock.tasks.size, 0); h.service.dispose();
 });
 test('an activity change from the server reaches Activity as its sessions hint and makes it read again', async () => {
   const h = harness(); h.activate(); await h.service.load();
@@ -205,14 +205,14 @@ test('an activity change from the server reaches Activity as its sessions hint a
 });
 test('hints during a slow read produce one trailing current-source read, with no burst or polling', async () => {
   const pending = deferred<V1Response>(), h = harness((_r, n) => n === 1 ? pending.promise : ok()); h.activate(); const read = h.service.load(); await flush();
-  for (let n = 0; n < 20; n++) h.feed.emit('job.updated'); await h.clock.advance(600); assert.equal(h.requests.length, 1);
+  for (let n = 0; n < 20; n++) h.feed.emit('admin.sessions'); await h.clock.advance(600); assert.equal(h.requests.length, 1);
   pending.resolve(ok()); await read; await h.clock.advance(399); assert.equal(h.requests.length, 1);
   await h.clock.advance(1); assert.equal(h.requests.length, 2); await h.clock.advance(20_000); assert.equal(h.requests.length, 2); h.service.dispose();
 });
 test('actual Retry-After limits subsequent hint refresh and creates no automatic retry loop', async () => {
   const h = harness((_r, n) => n === 1 ? {status: 429, headers: {'Retry-After': '3'}, body: {error: {code: 'busy', current: wire()}}} : ok());
   h.activate(); await h.service.load(); assert.deepEqual(h.service.getSnapshot(), {phase: 'error', error: {code: 'request_failed', retryAfterMs: 3000}});
-  await h.clock.advance(1000); assert.equal(h.requests.length, 1); h.feed.emit('operation.updated'); await h.clock.advance(1999); assert.equal(h.requests.length, 1);
+  await h.clock.advance(1000); assert.equal(h.requests.length, 1); h.feed.emit('admin.sessions'); await h.clock.advance(1999); assert.equal(h.requests.length, 1);
   await h.clock.advance(1); assert.equal(h.requests.length, 2); await h.clock.advance(20_000); assert.equal(h.requests.length, 2); h.service.dispose();
 });
 test('malformed refreshes and generic failures clear old body and expose only a safe error code', async () => {

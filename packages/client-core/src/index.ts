@@ -1,6 +1,6 @@
 export {appLog, AppLog, APP_LOG_BYTES, APP_LOG_AGE_MS} from './app-log.ts';
 /** Everything the apps import from client-core. This file only re-exports. */
-export {linkAbortSignals, throwIfAborted} from './abort-lifetime.ts';
+export {abortError, linkAbortSignals, throwIfAborted} from './abort-lifetime.ts';
 export {releaseAll, releaseQuietly, releaseQuietlyAsync, releaseThenRethrow, setCleanupLog} from './cleanup.ts';
 export * from './read-preparation.ts';
 export * from './server-links.ts';
@@ -27,7 +27,6 @@ export * from './owner-recovery-contact.ts';
 export * from './identity-restrictions.ts';
 export * from './identity-devices.ts';
 export * from './account-notifications.ts';
-export * from './account-capacity.ts';
 export * from './route-connection.ts';
 export * from './portico-servers.ts';
 export * from './remote-source-choice.ts';

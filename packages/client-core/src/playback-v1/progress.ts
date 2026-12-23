@@ -25,6 +25,9 @@ export type ProgressReporterOptions = Readonly<{
   send: (report: ProgressReport) => Promise<ProgressAnswer>;
   /** How often to report until the server says otherwise (the session's `lease.reportEveryMs`). */
   everyMs?: number;
+  /** Played time an earlier reporter of the same session already counted. The server credits a
+   * session by its highest clock, so one that began again at zero would earn nothing until it caught up. */
+  playClockMs?: number;
   /** The server no longer knows the session (404) or has ended it (410). */
   onEnded?: (status: 404 | 410) => void;
   /** Permanent policy/client refusal (4xx other than 404/408/410/429, e.g. 403 account_unavailable). */
@@ -92,6 +95,7 @@ export class ProgressReporter {
     this.o = o;
     this.now = o.now ?? (() => globalThis.performance?.now() ?? Date.now());
     if (o.everyMs !== undefined && Number.isFinite(o.everyMs) && o.everyMs >= 1000) this.everyMs = o.everyMs;
+    if (o.playClockMs !== undefined && Number.isFinite(o.playClockMs) && o.playClockMs > 0) this.playClock = o.playClockMs;
     // A reporter never keeps a process alive by itself (Node hosts, tests); browsers have no unref.
     this.setTimer = o.setTimer ?? ((fn, ms) => { const t = setTimeout(fn, ms); (t as {unref?: () => void}).unref?.(); return t; });
     this.clearTimer = o.clearTimer ?? (t => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -140,6 +144,9 @@ export class ProgressReporter {
 
   /** No more reports for this session. */
   stop(): void {
+    if (!this.stopped) this.mark();
+    // What plays after this is not this reporter's to count.
+    this.playingSince = undefined;
     this.stopped = true;
     this.followUp = false;
     if (this.timer !== undefined) this.clearTimer(this.timer);

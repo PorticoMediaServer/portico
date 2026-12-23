@@ -1,5 +1,5 @@
 import {serverNow} from './server-clock.ts';
-import {linkAbortSignals} from './abort-lifetime.ts';
+import {abortError, linkAbortSignals} from './abort-lifetime.ts';
 import {normalizePrograms} from './guide/layout.ts';
 import {nextOnNowSource} from './guide/next-source.ts';
 import type {GuideChannelRow, GuideProgram} from './guide/types.ts';
@@ -16,7 +16,7 @@ export type SearchOnNowSnapshot = Readonly<{
   error?: unknown;
 }>;
 const empty = (): SearchOnNowSnapshot => Object.freeze({phase: 'idle', cards: Object.freeze([]), sourceNames: Object.freeze([])});
-const cancelled = () => new DOMException('Search Live TV changed', 'AbortError');
+const cancelled = () => abortError('Search Live TV changed');
 
 /** Four drawn channels from one rebuilt On now page.
  * Favourite order is the server's existing order; this class never

@@ -1,7 +1,7 @@
 import {call, PlaybackApiError, type V1Http, type V1Request, type V1Response} from './http.ts';
 import {playbackFailurePermanent} from '../playback-messages.ts';
 import {playbackControlsService, type AccountStreamLimit, type RemotePlaybackControls} from '../playback-controls.ts';
-import {capacityChangedEventType, parseCapacityChangedEvent} from '../account-capacity.ts';
+import {playbackChangedEvent} from '../server-events.ts';
 import type {HttpLocalApi, PageVisibility} from '../index.ts';
 import type {EventsClient} from './events.ts';
 import {routePath} from '../../../contracts/src/routes.ts';
@@ -184,11 +184,11 @@ export function startFailureHttp(input: Readonly<{
           const epoch = visibilityEpoch, remaining = await completeRead();check();
           if (!foreground() || epoch !== visibilityEpoch) {invalidate();return;}
           // A complete fresh account read after the original offered row's Stop
-          // acknowledgement (or its newer ended event) is the capacity evidence.
+          // acknowledgement is the capacity evidence.
           if (supportsRecovery(remaining, [row])) resume(false);
           else publishSessions(remaining.items, remaining.streamLimit);
         };
-        // Hints, reconnect, foreground and the existing ended-event path all use
+        // Hints, reconnect and foreground all use
         // one read/admission gate. Never issue a POST from an event callback.
         const invalidate = () => {
           if (scope !== 'account' || !shown() || exhausted()) return;
@@ -235,19 +235,10 @@ export function startFailureHttp(input: Readonly<{
           },
         });
         mine = active = failure;
-        // A revisioned ended event is only a hint to reread. It is never permission
-        // to retry a session not present in this failure's own scoped offered rows.
-        const offEnded = scope === 'account' ? input.events.on('session.updated', event => {
-          if (scope !== 'account' || !shown() || !foreground() || event.resource?.kind !== 'session') return;
-          const row = offered.find(value => value.sessionId === event.resource?.id);
-          const data = event.data as {state?: unknown} | undefined;
-          if (!row || data?.state !== 'ended' || !/^\d{1,32}$/.test(event.revision ?? '') || BigInt(event.revision!) <= BigInt(row.revision)) return;
-          if (consume(event.id)) invalidate();
-        }) : () => {};
-        const offCapacity = scope === 'account' ? input.events.on(capacityChangedEventType, event => {
-          if (!shown() || !foreground()) return;
-          const hint = parseCapacityChangedEvent(event);
-          if (hint && consume(hint.id)) invalidate();
+        // One of the account's sessions started, paused, resumed or ended, which may have freed a
+        // slot. It is only a hint to reread: the complete account read decides, never the event.
+        const offPlayback = scope === 'account' ? input.events.on(playbackChangedEvent, event => {
+          if (shown() && foreground() && consume(event.id)) invalidate();
         }) : () => {};
         const offVisible = scope === 'account' ? input.visibility?.onVisible(() => {visibilityEpoch++;invalidate();}) : undefined;
         const offResync = scope === 'account' ? input.events.onResync?.(() => {if (foreground()) invalidate();}) : undefined;
@@ -265,7 +256,7 @@ export function startFailureHttp(input: Readonly<{
             signal.addEventListener('abort', abort, {once: true});
             if (signal.aborted) abort();else if (requested) wake();
           });
-        } finally {offEnded();offCapacity();offVisible?.();offResync?.();offStatus?.();sessionListeners.clear();}
+        } finally {offPlayback();offVisible?.();offResync?.();offStatus?.();sessionListeners.clear();}
       }
     } finally {joined.close();uncurrent();if (active === mine && mine) {active = undefined;input.publish(undefined);}}
   }};

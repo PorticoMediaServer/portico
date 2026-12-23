@@ -65,7 +65,6 @@ export function isTransientFailurePatchError(error: unknown): boolean {
   if (error instanceof PlaybackApiError) {
     return error.status === 408 || error.status === 429 || error.status >= 500 || error.code === 'conversion_capacity';
   }
-  if (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError') return false;
   if (error instanceof Error && error.name === 'AbortError') return false;
   return error instanceof Error;
 }

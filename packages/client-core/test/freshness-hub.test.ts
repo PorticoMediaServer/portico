@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventsClient} from '../src/playback-v1/events.ts';
-import {FreshnessHub, dependsOn, listedTitlesWithPersonalState, readsPersonalState, titleWithPersonalState, titlesWithPersonalState} from '../src/freshness-hub.ts';
+import {FreshnessHub, dependsOn, listedTitlesWithPersonalState, readsPersonalState, titleIdsOf, titleWithPersonalState, titlesWithPersonalState} from '../src/freshness-hub.ts';
+import {serverEventsFrom} from '../src/server-events.ts';
 
 /** A clock the test moves by hand; timers fire in order as it advances. */
 function clock() {
@@ -325,15 +326,92 @@ test('a list of titles moves only for the titles it holds, unless its query read
   assert.equal(readsPersonalState(['genre', 'lastPlayedAt']), true);
 });
 
-test('a list hint for the viewer moves only the screens that depend on that list', async () => {
+test('a move of one list moves only the screens that depend on that list', async () => {
   const c = clock(), hub = new FreshnessHub(c.env);
   let guide = 0, downloads = 0;
   hub.document({dependencies: [dependsOn.list('guide'), dependsOn.list('myRecordings')], revalidate: async () => { guide++; }}).setOpen(true);
   hub.document({dependencies: [dependsOn.list('myDownloads')], revalidate: async () => { downloads++; }}).setOpen(true);
-  hub.accept({id: 'r1', type: 'list.changed', resource: {kind: 'list', id: 'myRecordings'}, revision: '1'});
+  hub.note(dependsOn.list('myRecordings'));
   await c.advance(1000);
   assert.deepEqual([guide, downloads], [1, 0]);
-  hub.accept({id: 'd1', type: 'list.changed', resource: {kind: 'list', id: 'myDownloads'}, revision: '2'});
+  hub.note(dependsOn.list('myDownloads'));
   await c.advance(1000);
   assert.deepEqual([guide, downloads], [1, 1]);
+});
+
+test('a playlist or collection edited anywhere moves the screens built from the profile\'s lists', async () => {
+  const c = clock(), hub = new FreshnessHub(c.env);
+  let saved = 0, films = 0;
+  hub.document({dependencies: [dependsOn.lists], revalidate: async () => { saved++; }}).setOpen(true);
+  hub.document({dependencies: titlesWithPersonalState('films'), revalidate: async () => { films++; }}).setOpen(true);
+  for (const event of serverEventsFrom({id: '9', event: 'change', data: JSON.stringify({topic: 'list', op: 'updated', id: 'pls_1'})})) hub.accept(event);
+  await c.advance(1000);
+  assert.deepEqual([saved, films], [1, 0]);
+  hub.dispose();
+});
+
+test('a title played on another device moves its own page, a grid holding it and a grid of shows, not another title\'s page', async () => {
+  const c = clock(), hub = new FreshnessHub(c.env), reads = {own: 0, other: 0, films: 0, shows: 0, otherLibrary: 0};
+  const open = (name: keyof typeof reads, dependencies: readonly string[]) => hub.document({dependencies, revalidate: async () => { reads[name]++; }}).setOpen(true);
+  open('own', titleWithPersonalState('lib', ['itm_ep', 'itm_show', 'itm_season']));
+  open('other', titleWithPersonalState('lib', ['itm_film']));
+  open('films', listedTitlesWithPersonalState('lib', titleIdsOf([{id: 'itm_film', kind: 'movie'}]), false));
+  open('shows', listedTitlesWithPersonalState('lib', titleIdsOf([{id: 'itm_show', kind: 'show'}]), false));
+  open('otherLibrary', listedTitlesWithPersonalState('lib_2', titleIdsOf([{id: 'itm_show_2', kind: 'show'}]), false));
+  for (let i = 0; i < 60; i++) {
+    for (const event of serverEventsFrom({id: String(i), event: 'change', data: JSON.stringify({topic: 'state', op: 'updated', id: 'itm_ep', libraryId: 'lib'})})) hub.accept(event);
+    await c.advance(10_000);
+  }
+  assert.equal(reads.other, 0); assert.equal(reads.films, 0); assert.equal(reads.otherLibrary, 0);
+  assert.ok(reads.own > 0); assert.ok(reads.shows > 0, 'an episode\'s hint does not name its show, and the show\'s card counts it');
+  hub.dispose();
+});
+
+test('several moves noted together ask each document for its dependencies once and read it once', async () => {
+  const c = clock(), hub = new FreshnessHub(c.env);
+  let asked = 0, reads = 0, heard = 0;
+  hub.document({dependencies: () => { asked++; return titleWithPersonalState('films', ['t1', 't150']); }, revalidate: async () => { reads++; }}).setOpen(true);
+  hub.watch(['personal:title:t3', 'personal:title:t4'], () => { heard++; });
+  hub.noteAll(Array.from({length: 200}, (_, i) => `personal:title:t${i}`));
+  assert.deepEqual([asked, heard], [1, 1]);
+  await c.advance(1000);
+  assert.equal(reads, 1);
+  hub.noteAll([]);
+  assert.equal(asked, 1);
+  hub.dispose();
+});
+
+test('hints about titles nothing here shows do not fill the history or put anything out of date', async () => {
+  const c = clock(), hub = new FreshnessHub(c.env);
+  let reads = 0;
+  hub.document({dependencies: titleWithPersonalState('films', ['mine']), revalidate: async () => { reads++; }}).setOpen(true);
+  const before = hub.version('personal:title:unheld');
+  for (let i = 0; i < 5000; i++) for (const event of serverEventsFrom({id: String(i), event: 'change', data: JSON.stringify({topic: 'state', op: 'updated', id: `itm_${i}`, libraryId: 'films'})})) hub.accept(event);
+  await c.advance(1000);
+  assert.equal(reads, 0);
+  assert.ok(hub.version('personal:title:unheld') > before, 'a name with no entry of its own never looks unmoved');
+  hub.dispose();
+});
+
+test('a full history is trimmed once, not again on every new name', () => {
+  const c = clock(), hub = new FreshnessHub(c.env);
+  let heard = 0;
+  hub.watch(['unrelated'], () => { heard++; });
+  for (let i = 0; i < 2049 + 500; i++) hub.note(`transient:${i}`);
+  assert.equal(heard, 1);
+  hub.dispose();
+});
+
+test('an event is an answer: it takes the unreachable state down although the connection status never changed', async () => {
+  const c = clock(), hub = new FreshnessHub(c.env), listeners = new Set<() => void>();
+  let any: ((event: never) => void) | undefined;
+  let status = {mode: 'stream', connected: true, cursor: '', failures: 0};
+  hub.attach({getStatus: () => status, subscribeStatus: (l: () => void) => { listeners.add(l); return () => listeners.delete(l); },
+    onAny: (l: (event: never) => void) => { any = l; return () => {}; }, onResync: () => () => {}} as never);
+  status = {...status, connected: false, failures: 1}; for (const l of listeners) l();
+  await c.advance(20_000);
+  assert.equal(hub.getReachability(), 'unreachable');
+  any!({id: '1', type: 'notification.changed'} as never);
+  assert.equal(hub.getReachability(), 'reachable');
+  hub.dispose();
 });

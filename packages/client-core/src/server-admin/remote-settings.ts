@@ -7,7 +7,7 @@ import {settingsBinding, type SettingsBindingValue} from '../presentation/settin
 import {settingsRowIndex} from '../presentation/settings-spec.ts';
 import type {ConfigurationValue, SettingsConfiguration} from '../settings-configuration.ts';
 import {unreadableServerResponse} from '../server-messages.ts';
-import {throwIfAborted} from '../abort-lifetime.ts';
+import {abortError, throwIfAborted} from '../abort-lifetime.ts';
 import {linkNativeAbortSignals} from '../native-abort-signals.ts';
 
 export type OwnerRemoteStatus = RemoteAccessStatus & {
@@ -84,7 +84,7 @@ export class OwnerRemoteSettings {
     source: JSON.stringify(current) === JSON.stringify(original) ? 'default' : 'server', configOnly: false, applicationMode: 'next-operation'});
   }
   throwIfAborted(signal);
-  if (!this.current()) throw new DOMException('Remote Settings retired', 'AbortError');
+  if (!this.current()) throw abortError('Remote Settings retired');
   this.network = {values, etag};
   this.configuration = {revision: Number(interfaces.etag.slice(1, -1)), registryRevision: 'remote-access', path: '', signInPolicyRevision: '', fields};
   this.publish({interfaces, status: {...status, warnings: [...new Map([...status.warnings, ...values.warnings].map(warning => [warning.code, warning])).values()]}, blocks: blocked.items, error: undefined, needsRefresh: false});
@@ -100,7 +100,7 @@ export class OwnerRemoteSettings {
   }
  }
  save = async (id: string, value: unknown, signal?: AbortSignal): Promise<void> => {
-  if (!this.current() || this.life.signal.aborted) throw new DOMException('Remote Settings retired', 'AbortError');
+  if (!this.current() || this.life.signal.aborted) throw abortError('Remote Settings retired');
   const row = rows[id], remote = this.state.interfaces;if (!row || !remote || !this.network || this.state.confirmation || this.state.needsRefresh) return invalid();
   const [name, key] = row;
   if (id === 'remote.interface') {

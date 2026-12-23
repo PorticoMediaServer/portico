@@ -1,10 +1,11 @@
+import {activityChangedEvent} from '../server-events.ts';
 import type {ResyncReadContext, ResyncRegistration} from '../resync-coordinator.ts';
 /**
  * Server › Overview Now Playing (spec §14): `GET /v1/admin/sessions`, and Stop is
  * `DELETE /v1/admin/sessions/{id}`.
  *
  * Refreshing never storms: while the device's v1 event feed is connected the list re-reads on
- * `admin.sessions` / `session.updated` (and a resync), coalesced by the store; otherwise it
+ * `admin.sessions` (and a resync), coalesced by the store; otherwise it
  * re-reads every 10 s while the tab is visible, and once when the tab is shown again.
  */
 import type {AdminSession} from '../playback-v1/types.ts';
@@ -45,12 +46,12 @@ export function driveNowPlaying(refresh: () => void | Promise<void>, events: Eve
   };
   const offs: (() => void)[] = [];
   if (events) {
-    offs.push(events.on('admin.sessions', refresh), events.on('session.updated', refresh));
+    offs.push(events.on(activityChangedEvent, refresh));
     recovery = events.onResyncRead?.(async context => {if (!stopped && !context.signal.aborted) await refresh();}, {open: !env.hidden()});
     if (recovery) offs.push(() => recovery!.dispose());
     else if (events.onResync) offs.push(events.onResync(refresh));
     let was = live();
-    // The status also moves with every event's cursor; only a change of connection matters here.
+    // Only a change of connection matters here, not a failure count.
     offs.push(events.subscribeStatus(() => { const now = live(); if (now !== was) { was = now; arrange(); } }));
   }
   offs.push(env.onVisibility(() => { recovery?.setOpen(!env.hidden()); if (!env.hidden() && !live()) refresh(); arrange(); }));

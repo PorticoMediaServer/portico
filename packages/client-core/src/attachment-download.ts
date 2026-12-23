@@ -3,7 +3,7 @@ import {downloadReasonMessage, parseDownloadOptions, type DownloadOptionsView} f
 import {parseMediaItem} from './media-item.ts';
 import {readAttachmentDownloadItemResponse, readDownloadOptionsResponse} from './query/download-documents.ts';
 import {askForDownload, readDownload, readDownloadedItem} from './device-downloads.ts';
-import {linkAbortSignals} from './abort-lifetime.ts';
+import {abortError, linkAbortSignals} from './abort-lifetime.ts';
 
 export type BrowserDownloadTarget = Readonly<{libraryId: string; itemId: string}>;
 /** Capture one target object and caller lifetime per open sheet. save resolves when
@@ -18,7 +18,7 @@ type Attempt = {target: BrowserDownloadTarget; body: Readonly<{operationId: stri
 function pause(signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const done = () => {clearTimeout(timer); signal.removeEventListener('abort', abort); resolve();};
-    const abort = () => {clearTimeout(timer); signal.removeEventListener('abort', abort); reject(new DOMException('Download closed', 'AbortError'));};
+    const abort = () => {clearTimeout(timer); signal.removeEventListener('abort', abort); reject(abortError('Download closed'));};
     const timer = setTimeout(done, 1500);
     signal.addEventListener('abort', abort, {once: true});
     if (signal.aborted) abort();
@@ -36,7 +36,7 @@ export function browserAttachmentAddress(href: string): string {
 export function createAttachmentDownloadPort(api: Pick<HttpLocalApi, 'request' | 'mediaUrl'>, authorityCurrent: () => boolean, lifetime: AbortSignal, handoff: (href: string, filename: string, check: () => void) => void): BrowserDownloadPort {
   const attempts = new WeakMap<BrowserDownloadTarget, Map<string, Attempt>>();
   const assert = (signal: AbortSignal, current: () => boolean) => {
-    if (lifetime.aborted || signal.aborted || !authorityCurrent() || !current()) throw new DOMException('Download authority changed', 'AbortError');
+    if (lifetime.aborted || signal.aborted || !authorityCurrent() || !current()) throw abortError('Download authority changed');
   };
   const options = async (target: BrowserDownloadTarget, signal: AbortSignal, current: () => boolean) => {
     target = Object.freeze({...target});

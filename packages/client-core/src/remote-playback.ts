@@ -1,3 +1,5 @@
+import {abortError} from './abort-lifetime.ts';
+import {playbackChangedEvent, receiverChangedEvent} from './server-events.ts';
 import type {AccountStream, ReceiverItem, ReceiverRequest as WireRequest, Routes} from '../../contracts/src/next/api.ts';
 import {serviceProblem, serviceText} from './presentation/service-text.ts';
 import {serverNow} from './server-clock.ts';
@@ -6,7 +8,7 @@ import {audioTrackLabel} from './playback-service.ts';
 import {subtitleTrackNames} from './presentation/title-files.ts';
 import {defaultI18n} from '../../i18n/src/index.ts';
 
-/** Playing on another of the account's devices, and being that device (area 8, rules 21 to 30).
+/** Playing on another of the account's devices, and being that device.
  *
  * The sending device asks the other one to play (`POST /v1/receivers/{id}/requests`). The other
  * device's person allows it once per sending sign-in, and the device remembers that itself. The
@@ -31,13 +33,12 @@ export type RemoteEvents = Readonly<{
   getStatus(): Readonly<{connected: boolean}>;
 }>;
 
-/** Event types the change feed's `receiver` and `playback` topics arrive as (server-events.ts). */
-export const receiverChangedEvent = 'receiver.changed';
-export const playbackChangedEvent = 'playback.changed';
+/** Event types the change feed's `receiver` and `playback` topics arrive as. */
+export {receiverChangedEvent, playbackChangedEvent};
 
 const status = (e: unknown) => (e as {status?: number} | null)?.status ?? 0;
 const code = (e: unknown) => {const v = e as {code?: unknown; body?: {code?: unknown}} | null; return typeof v?.code === 'string' ? v.code : typeof v?.body?.code === 'string' ? v.body.code : '';};
-const retired = () => new DOMException('Remote playback retired', 'AbortError');
+const retired = () => abortError('Remote playback retired');
 const str = (v: unknown) => typeof v === 'string' ? v : '';
 const ms = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0;
 /** A route of the rebuilt server by its registered name, with its placeholders filled in. */
@@ -46,7 +47,7 @@ const at = (route: Route, params: Readonly<Record<string, string>> = {}) => ({me
   path: route.slice(route.indexOf(' ') + 1).replace(/\{([a-zA-Z]+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? ''))});
 
 /** What another device is playing, as the account's playback list shows it. A title the asking
- * profile may not see has no id or name (rule 30). */
+ * profile may not see has no id or name. */
 export type RemoteStream = Readonly<{
   sessionId: string; deviceName: string; state: 'playing' | 'paused' | 'ended' | 'other';
   itemId?: string; title?: string; positionMs: number; durationMs?: number;
@@ -143,13 +144,13 @@ export type HandoffSnapshot = Readonly<{
   /** The other device's session, once it plays what was sent: what the bar controls. */
   receiverPlaybackId?: string; remote?: RemoteStream; controlling?: boolean;
 }>;
-/** What this device plays now, which moves with it (rule 26): the title, the place, the audio and
+/** What this device plays now, which moves with it: the title, the place, the audio and
  * subtitle picks (`''` is subtitles off) and the queue. */
 export type HandoffSource = Readonly<{playbackId: string; itemId: string; positionSeconds: number; audioTrackId?: string; subtitleTrackId?: string; queueId?: string}>;
 /** Checked before and after every call a send or a control makes; false retires it. */
 export type RemoteGuard = () => boolean;
 
-/** A move not playing in two minutes has failed (rule 25); a little more covers a slow answer. */
+/** A move not playing in two minutes has failed; a little more covers a slow answer. */
 const MOVE_LIMIT_MS = 130_000;
 
 export class HandoffController {
@@ -235,7 +236,7 @@ export class HandoffController {
       }
       switch (asked.state) {
         case 'playing':
-          // What moved with it (rule 26) is what it now plays, as far as this device can know.
+          // What moved with it is what it now plays, as far as this device can know.
           this.picks = {itemId: source.itemId, ...(source.audioTrackId ? {audioId: source.audioTrackId} : {}), ...(source.subtitleTrackId !== undefined ? {subtitleId: source.subtitleTrackId || null} : {}), unconfirmed: 0};
           this.controlGuard = controlGuard;
           this.publish({phase: 'done', receiverPlaybackId: asked.sessionId, message: serviceText('playOn.playingOn', device)});
@@ -275,7 +276,7 @@ export class HandoffController {
     return asked;
   }
 
-  /** Controls what another of the account's devices plays (rule 28), after the same permission
+  /** Controls what another of the account's devices plays, after the same permission
    * as a move: a device that remembers this sign-in answers by itself, otherwise its person is
    * asked. This device's own playback carries on. Resolves true once the bar follows it. */
   async control(target: PlayOnDevice, guard: RemoteGuard = () => true): Promise<boolean> {
@@ -328,7 +329,7 @@ export class HandoffController {
     return this.command({seek: {positionMs: Math.round(positionSeconds * 1000)}});
   }
   next() {return this.command({skip: 'next'});}
-  /** Chooses the other device's audio or subtitle track (rule 27); `null` is subtitles off. The device carries it out. */
+  /** Chooses the other device's audio or subtitle track; `null` is subtitles off. The device carries it out. */
   async audio(trackId: string) {const itemId = this.state.remote?.itemId, done = await this.command({audio: {trackId}}); if (done) this.pick(itemId, {audioId: trackId}); return done;}
   async subtitles(trackId: string | null) {const itemId = this.state.remote?.itemId, done = await this.command({subtitles: {trackId}}); if (done) this.pick(itemId, {subtitleId: trackId}); return done;}
   /** A choice belongs to the title it was made on: after Next, or when the device's queue moves on, it no longer says what plays. */
@@ -389,7 +390,7 @@ export class HandoffController {
         try {await this.call(this.controlGuard, 'PATCH /v1/playback/sessions/{id}', {id}, change);}
         catch (e) {
           // The server forgets who may control a device when it restarts; the device remembers,
-          // so it is asked once more and answers by itself (rule 42), and the command is sent again.
+          // so it is asked once more and answers by itself, and the command is sent again.
           if (status(e) !== 403 || code(e) !== 'control_not_allowed' || !this.state.target || (await this.askControl(this.state.target)).state !== 'allowed') throw e;
           await this.call(this.controlGuard, 'PATCH /v1/playback/sessions/{id}', {id}, change);
         }
@@ -419,7 +420,7 @@ export type ReceiverPlayer = Readonly<{
   /** Carries out a command on the session it plays. */
   command(sessionId: string, command: ReceiverCommand): void;
 }>;
-/** The sign-ins this device's person allowed, kept by the device itself (rule 23), with the
+/** The sign-ins this device's person allowed, kept by the device itself, with the
  * name each device had when it was allowed, so This device can list them and forget one. */
 export type AllowedDevices = Readonly<{
   has(signInId: string): boolean;
@@ -538,13 +539,15 @@ export class ReceiverHost {
   private followEvents(signal: AbortSignal) {
     const events = this.events!;
     const read = () => {if (!signal.aborted) void this.readRequests(signal).catch(() => {});};
+    let connected = events.getStatus().connected;
     const offs = [
       events.on(receiverChangedEvent, read),
       events.on(playbackChangedEvent, e => {const id = this.player.state().playbackId; if (id && (!e.resource?.id || e.resource.id === id)) void this.readCommand(signal).catch(() => {});}),
       // Read everything again: after a server restart, which forgot this device, it says at once
-      // that it accepts playback, so it is listed again within moments (rule 42).
+      // that it accepts playback, so it is listed again within moments.
       events.onResync(() => {this.renewAt = 0; this.sleeper.wake();}),
-      events.subscribeStatus(() => this.sleeper.wake()),
+      // Only a connection that came back is worth another read: what was asked meanwhile may have been missed.
+      events.subscribeStatus(() => {const now = events.getStatus().connected; if (now && !connected) this.sleeper.wake(); connected = now;}),
     ];
     this.releaseEvents = () => {for (const off of offs) off();};
   }

@@ -6,9 +6,9 @@
  *   `fetch`, the apps' native reader, Vega's) into the opener `EventsClient` takes. It adds what
  *   every platform needs and none of them gives for free: the resume header, a refusal read as a
  *   status, and a watchdog. A proxy that holds the response back, or a connection that has died
- *   without closing, looks like a stream with nothing to say; the server sends a line every 25
+ *   without closing, looks like a stream with nothing to say; the server sends a line every 20
  *   seconds, so silence for much longer than that is a failure and the client goes on to its
- *   next attempt (and, when streams keep failing, to the long poll the server kept).
+ *   next attempt.
  * - `runEventFeed` starts the feed while the app is in front (or playing) and stops it a little
  *   after it leaves. A stopped feed makes no requests; a restarted one resumes from the last
  *   event it saw, so nothing in between is lost.
@@ -53,9 +53,10 @@ export async function openBrowserEventFeed(
   return response;
 }
 
-/** Server SSE heartbeat cadence (25 seconds). */
+/** How long after its last frame a stream is still taken to be alive when the app comes back to the
+ * front: the server's 20-second heartbeat and an allowance for delivery. */
 export const EVENT_STREAM_HEARTBEAT_MS = 25_000;
-/** Default watchdog silence limit for an open SSE stream (under two heartbeats). */
+/** Default watchdog silence limit for an open SSE stream (two missed heartbeats and an allowance). */
 export const EVENT_STREAM_QUIET_MS = 45_000;
 
 export type NativeEventStreamOptions = EventStreamOpenerOptions & Readonly<{
@@ -87,7 +88,7 @@ export function nativeEventStream(
 export type EventStreamOpenerOptions = Timers & Readonly<{
   /** The longest the first bytes may take once the response has begun. */
   firstByteMs?: number;
-  /** The longest an open stream may say nothing at all (the server's heartbeat is 25 seconds). */
+  /** The longest an open stream may say nothing at all (the server's heartbeat is 20 seconds). */
   quietMs?: number;
   /** Clock for recording the last received frame/heartbeat timestamp. */
   now?: () => number;

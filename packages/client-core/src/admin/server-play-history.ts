@@ -1,6 +1,7 @@
 import {callServer, type ServerRequester} from '../query/server-api.ts';
 import type {PlayHistoryEntry, PlayHistoryPeriod} from '../play-history.ts';
 import {dependsOn} from '../freshness-hub.ts';
+import {activityChangedEvent, historyChangedEvent} from '../server-events.ts';
 import {queryKeys} from '../query/keys.ts';
 import type {ViewerQueryOptions} from '../query/react.ts';
 
@@ -72,7 +73,7 @@ export async function readServerPlayHistory(api: ServerRequester, filters: Serve
 /** The first page for these filters in the viewer's cache; later pages are read on from it, never cached. */
 export function serverPlayHistoryQuery(api: ServerRequester, filters: ServerPlayFilters): ViewerQueryOptions<ServerPlayPage> {
   return {queryKey: queryKeys.adminPlayHistory(filters, ''), queryFn: ({signal}) => readServerPlayHistory(api, filters, '', signal),
-    meta: {dependencies: ['playback.history', 'session.updated'].map(type => dependsOn.event(type))}};
+    meta: {dependencies: [dependsOn.event(historyChangedEvent), dependsOn.event(activityChangedEvent)]}};
 }
 
 /** Every account on the server, for the person filter. */

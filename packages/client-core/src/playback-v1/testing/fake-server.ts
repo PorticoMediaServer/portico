@@ -1,28 +1,31 @@
 import {canonicalQualityLadder} from '../../../../contracts/src/types.ts';
 import {routePath, encodedRoutePath} from "../../../../contracts/src/route-paths.ts";
 /**
- * A fake Portico playback server built from `Spec — Playback Protocol v1.md` (§3–§9, §14, §15, §16)
- * and the API style guide, for client tests before lane C's server exists. In memory; enforces
- * what a client must live with:
- * - idempotent start (422 idempotency_key_reused on a reused key with a different body; spec §17.1), 202 preparation;
- * - `If-Match` on sessions and queues (412 `revision_mismatch` with `current`; §16.2);
- * - generations bump only for byte changes; timeline ignores lower `seq` or other generations (§16.3);
- * - idempotent `DELETE`; lease expiry (§16.4); `replacesSessionId`;
+ * A fake Portico playback server that follows the playback protocol, for client tests
+ * that need no real server. In memory; enforces what a client must live with:
+ * - idempotent start (422 idempotency_key_reused on a reused key with a different body), 202 preparation;
+ * - `If-Match` on sessions and queues (412 `revision_mismatch` with `current`);
+ * - generations bump only for byte changes; timeline ignores lower `seq` or other generations;
+ * - idempotent `DELETE`; lease expiry; `replacesSessionId`;
  * - queues from selectors with lazily generated keys (a 10M-entry queue costs nothing), windows
- *   ≤ 200 (§16.8), seeded shuffle with the current entry first, move/remove as tombstones;
- * - device commands and transfers (commit on the target's first playing report; §16.9);
- * - `/v1/events` long-poll (parks until an event or `waitMs`) and a stream opener, with a
- *   bounded ring (`stream.resync` for cursors older than it) and `stream.closed`;
+ *   ≤ 200, seeded shuffle with the current entry first, move/remove as tombstones;
+ * - device commands and transfers (commit on the target's first playing report);
+ * - the change feed as a stream opener that sends the server's own frames (`ready`, `change` with a
+ *   topic, `resync` for cursors older than its bounded ring), so what a client hears has come through
+ *   the same reading of the wire (`serverEventsFrom`) as in the apps, and a topic the server does
+ *   not have cannot be published;
  * - admin Now Playing and terminate.
  * Not for production.
  */
 import {ShufflePermutation} from '../shuffle.ts';
 import {qualityLadder} from '../quality.ts';
 import {playbackPath} from '../routes.ts';
+import type {ServerTopic} from '../../server-events.ts';
 
 export type FakeResponse = Readonly<{status: number; headers: Readonly<Record<string, string>>; body?: unknown}>;
 export type FakeRequest = Readonly<{method: string; path: string; headers?: Readonly<Record<string, string>>; body?: unknown; signal?: AbortSignal}>;
-export type FakeEvent = {variant: 'change'; id: string; type: string; at: string; resource?: {kind: string; id: string}; revision?: string; data?: unknown};
+/** One frame of the feed, as the server writes it. */
+export type FakeEvent = Readonly<{id: string; event: 'ready' | 'change' | 'resync'; data: string}>;
 
 type Session = {
   id: string; revision: number; state: 'playing' | 'paused'; kind: 'vod' | 'audio' | 'channel'; itemId: string; versionId: string;
@@ -38,7 +41,7 @@ type Session = {
  * split (a move inserts beside its target) keeps every surrounding entry's id. */
 type Segment = {id: string; snapshot: string; first: number; kind: 'items' | 'selector'; label: string; count: number; keyAt: (i: number) => string; removals: Set<number>};
 type Queue = {id: string; revision: number; deviceId: string; ownerKind: 'device' | 'group'; authority: string; accountId: string; profileId: string; updatedAt: number; segments: Segment[]; current: number; repeat: 'off' | 'one' | 'all'; shuffle?: {seed: number; lap: number; domain: number; first: number}; sessionId?: string;
-  /** §18: the prepared next entry (private until committed), and committed answers by token. */
+  /** The prepared next entry (private until committed), and committed answers by token. */
   prepared?: {token: string; sessionId: string; sessionGeneration: number; nextPosition: number; nextSessionId: string; expiresAt: number; revision: number};
   committed?: Map<string, FakeResponse>};
 
@@ -49,7 +52,7 @@ export type FakeServerOptions = Readonly<{
   /** The device making requests (the "current" device). */
   deviceId?: string;
   devices?: readonly {id: string; name: string; form: string}[];
-  /** Refuse a start (admission, spec §5.1): return an error code, or undefined to allow. */
+  /** Refuse a start (admission): return an error code, or undefined to allow. */
   admit?: (body: Record<string, unknown>) => string | undefined;
   /** Optional policy refusal for progress reports (e.g. 403 account_unavailable). */
   refuseProgress?: (session: Readonly<Session>) => Readonly<{status: number; code: string; message?: string}> | undefined;
@@ -61,9 +64,7 @@ export type FakeServerOptions = Readonly<{
   containerSize?: (kind: string, id: string) => number;
   /** Events kept for resume (default 1000). */
   ring?: number;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (t: unknown) => void;
-  /** Items that play as audio sessions with a render plan (§18.1; default: ids starting "song"). */
+  /** Items that play as audio sessions with a render plan (default: ids starting "song"). */
   audioItem?: (itemId: string) => boolean;
   /** An audio item's kind on the wire (`song`, `audiobook_file`…); default `song` for audio, else `movie`. */
   itemKind?: (itemId: string) => string | undefined;
@@ -76,7 +77,7 @@ export type FakeServerOptions = Readonly<{
   /** An item's file and facts (e.g. a `fixtures/audio-gapless/` file and its sidecar),
    * served with Range at the plan's `url`. Without one, a synthetic three-minute FLAC plan. */
   audioSource?: (itemId: string) => FakeAudioSource | undefined;
-  /** Choose the mode from the device's published `audioDecode` (spec §3, §18.1): `direct`
+  /** Choose the mode from the device's published `audioDecode`: `direct`
    * for a declared pair within its limits, else `converted` to FLAC when flac/flac is declared,
    * else `unavailable`. Off by default (every plan is `direct`, as before). */
   modeFromCapabilities?: boolean;
@@ -88,7 +89,7 @@ export type FakeAudioSource = Readonly<{
   gain?: Readonly<{trackDb?: number; albumDb?: number; trackPeak?: number; albumPeak?: number; source: string}>;
 }>;
 
-/** Strong quoted ETag of the revision; `If-Match` accepts either form (spec §17). */
+/** Strong quoted ETag of the revision; `If-Match` accepts either form. */
 const etag = (revision: number) => `"${revision}"`;
 const unquote = (v: string) => v.replace(/^W\//, '').replace(/^"(.*)"$/, '$1');
 const BYTES_CHANGING = ['versionId', 'audio', 'subtitles', 'quality'] as const;
@@ -107,7 +108,7 @@ function hasUnknownKeys(body: Record<string, unknown>, allowed: ReadonlySet<stri
 
 export class FakePlaybackServer {
   readonly capabilities = new Map<string, unknown>();
-  /** §18 counters for tests. */
+  /** Counters for tests. */
   preparations = 0;
   commits = 0;
   readonly commands: {deviceId: string; command: Record<string, unknown>}[] = [];
@@ -117,8 +118,7 @@ export class FakePlaybackServer {
   private queueKeys = new Map<string, {body: string; response: FakeResponse; createdAt: number}>();
   private events: FakeEvent[] = [];
   private eventSeq = 0;
-  private waiters = new Set<() => void>();
-  private streams = new Set<{push: (e: FakeEvent) => void; close: (reconnectAfterMs: number) => void; fail: (status: number) => void}>();
+  private streams = new Set<{push: (e: FakeEvent) => void; close: () => void; fail: (status: number) => void}>();
   private streamRefusal?: number;
   private accountUnavailableMessage?: string;
   private failures: (number | 'offline')[] = [];
@@ -127,8 +127,6 @@ export class FakePlaybackServer {
   private set nextId(value: number) { this.ids.next = value; }
   private o: FakeServerOptions & {reportEveryMs: number; leaseMs: number; deviceId: string; ring: number};
   private now: () => number;
-  private setTimer: (fn: () => void, ms: number) => unknown;
-  private clearTimer: (t: unknown) => void;
 
   /** The server restarted: sessions it was running are no longer known to it. */
   restart(): void { this.sessions.clear(); this.keys.clear(); }
@@ -136,8 +134,6 @@ export class FakePlaybackServer {
   constructor(options: FakeServerOptions = {}) {
     this.o = {reportEveryMs: 10_000, leaseMs: 120_000, deviceId: 'this-device', ring: 1000, ...options};
     this.now = options.now ?? Date.now;
-    this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-    this.clearTimer = options.clearTimer ?? (t => clearTimeout(t as ReturnType<typeof setTimeout>));
   }
 
   // ── Test controls ───────────────────────────────────────────────
@@ -163,41 +159,39 @@ export class FakePlaybackServer {
     for (const q of this.queues.values()) if (q.ownerKind === 'device' && q.updatedAt < this.now() - 90 * 24 * 60 * 60 * 1000) this.queues.delete(q.id);
     for (const [key, receipt] of this.queueKeys) if (receipt.createdAt < this.now() - 24 * 60 * 60 * 1000) this.queueKeys.delete(key);
   }
-  /** Publish an event (tests may also publish their own). */
-  publish(type: string, resource?: {kind: string; id: string}, revision?: string, data?: unknown): FakeEvent {
-    const e: FakeEvent = {variant: 'change', id: String(++this.eventSeq), type, at: new Date(this.now()).toISOString(), ...(resource ? {resource} : {}), ...(revision ? {revision} : {}), ...(data !== undefined ? {data} : {})};
+  /** Publish a change (tests may also publish their own). Only the server's own topics exist. */
+  publish(topic: ServerTopic, about: Readonly<{op?: 'created' | 'updated' | 'deleted'; id?: string; libraryId?: string}> = {}): FakeEvent {
+    const e: FakeEvent = Object.freeze({id: String(++this.eventSeq), event: 'change', data: JSON.stringify({topic, op: about.op ?? 'updated', ...(about.id ? {id: about.id} : {}), ...(about.libraryId ? {libraryId: about.libraryId} : {})})});
     this.events.push(e);
     if (this.events.length > this.o.ring) this.events.shift();
-    for (const w of [...this.waiters]) w();
     for (const s of [...this.streams]) s.push(e);
     return e;
   }
-  /** End every open stream with `stream.closed`. */
-  closeStreams(reconnectAfterMs = 0): void { for (const s of [...this.streams]) s.close(reconnectAfterMs); }
+  /** End every open stream, as the server does after a while. */
+  closeStreams(): void { for (const s of [...this.streams]) s.close(); }
   /** Refuse (or fail) streams with an HTTP status, e.g. 409 `stream_exists`. `undefined` allows them again. */
   refuseStreams(status: number | undefined): void { this.streamRefusal = status; if (status) for (const s of [...this.streams]) s.fail(status); }
 
   /** A `StreamOpener` over this fake (what a platform's SSE adapter provides). */
-  openStream = (lastEventId: string | undefined, onEvent: (e: {id?: string; event?: string; data: string}) => void, signal: AbortSignal): Promise<void> =>
+  openStream = (lastEventId: string | undefined, onEvent: (e: FakeEvent) => void, signal: AbortSignal): Promise<void> =>
     new Promise((resolve, reject) => {
       if (this.streamRefusal) { reject(Object.assign(new Error('stream refused'), {status: this.streamRefusal})); return; }
-      const send = (e: FakeEvent) => onEvent({id: e.id, event: e.type, data: JSON.stringify(e)});
-      for (const e of this.since(lastEventId)) send(e);
+      for (const e of this.since(lastEventId)) onEvent(e);
       const handle = {
-        push: send,
-        close: (after: number) => { send({variant: 'change', id: String(++this.eventSeq), type: 'stream.closed', at: new Date(this.now()).toISOString(), data: {reconnectAfterMs: after}}); },
+        push: onEvent,
+        close: () => { this.streams.delete(handle); resolve(); },
         fail: (status: number) => { this.streams.delete(handle); reject(Object.assign(new Error('stream failed'), {status})); },
       };
       this.streams.add(handle);
       signal.addEventListener('abort', () => { this.streams.delete(handle); resolve(); }, {once: true});
     });
 
-  /** Events after a cursor; a cursor older than the ring yields one `stream.resync`. */
+  /** What a stream opened from a cursor starts with: where the feed stands, what was missed, or one `resync` when that is gone. */
   private since(after: string | undefined): FakeEvent[] {
-    if (after === undefined) return [];
+    if (after === undefined) return [{id: String(this.eventSeq), event: 'ready', data: '{}'}];
     const n = Number(after);
     const oldest = this.events[0] ? Number(this.events[0].id) : this.eventSeq + 1;
-    if (Number.isFinite(n) && n < oldest - 1) return [{variant: 'change', id: String(this.eventSeq), type: 'stream.resync', at: new Date(this.now()).toISOString()}];
+    if (Number.isFinite(n) && n < oldest - 1) return [{id: String(this.eventSeq), event: 'resync', data: '{}'}];
     return this.events.filter(e => Number(e.id) > n);
   }
 
@@ -216,7 +210,6 @@ export class FakePlaybackServer {
     if ((match = /^\/v1\/media\/grant-([^/]+)\/audio$/.exec(pathOnly)) && (m === 'GET' || m === 'HEAD')) return this.audioBytes(match[1]!, h('Range'), m === 'HEAD');
     if ((match = /^\/v1\/media\/grant-([^/]+)\/(\d+)\//.exec(pathOnly)) && (m === 'GET' || m === 'HEAD')) return this.mediaGrant(match[1]!, Number(match[2]!));
     if (m === 'PUT' && pathOnly === playbackPath('PUT /v1/devices/{id}/capabilities', {id: 'current'})) { this.capabilities.set(this.o.deviceId, body); return {status: 204, headers: {}}; }
-    if (m === 'GET' && pathOnly === routePath("get_events")) return this.poll(q, r.signal);
     // Listening (music and books): the viewer's preferences and an item's context.
     if (m === 'GET' && pathOnly === routePath("get_listening_preferences")) return {status: 200, headers: {}, body: {scope: this.viewerScope(), data: {revision: 1, bookRate: 1, passoutMinutes: 0}}};
     if ((match = /^\/v1\/items\/([^/]+)\/listening$/.exec(pathOnly)) && m === 'GET') {
@@ -249,7 +242,7 @@ export class FakePlaybackServer {
     return {status, headers: {}, body: {error: {code, message: code, retry: status === 412 || status === 409 ? 'after_refresh' : status >= 500 ? 'same_request' : 'never', requestId: 'req', ...extra}}};
   }
 
-  // ── Options (§4.1) ──────────────────────────────────────────────
+  // ── Options ──────────────────────────────────────────────
   private options(itemId: string, q: URLSearchParams) {
     const mode = q.get('quality') ?? 'original', qualityId = q.get('qualityId') ?? undefined;
     const limited = mode === 'limit' || mode === 'fixed';
@@ -272,7 +265,7 @@ export class FakePlaybackServer {
     };
   }
 
-  // ── Sessions (§5) ───────────────────────────────────────────────
+  // ── Sessions ───────────────────────────────────────────────
   private view(s: Session) {
     const quality = (s.quality ?? {mode: 'original'}) as {mode?: string; id?: string};
     const transcoded = quality.mode === 'limit' || quality.mode === 'fixed' || quality.mode === 'automatic' && !!quality.id || (s.failures ?? 0) > 1;
@@ -305,7 +298,7 @@ export class FakePlaybackServer {
 
   private viewerScope() { return this.o.viewer ?? {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile'}; }
 
-  /** Bytes served to a prepared (private) presentation, by its session id: capped at prefetchBytes (§18.1). */
+  /** Bytes served to a prepared (private) presentation, by its session id: capped at prefetchBytes. */
   private prefetched = new Map<string, number>();
   /** Version 2 direct audio: the file with Range (206), or the prepared grant's prefetch cap (403 prepared_limit). */
   private audioBytes(sessionId: string, range: string | undefined, head: boolean): FakeResponse {
@@ -333,7 +326,7 @@ export class FakePlaybackServer {
     return {status: r ? 206 : 200, headers, body: head ? undefined : src.bytes.subarray(start, end + 1)};
   }
 
-  /** A render plan (§18.1 version 2): the item's file (direct, Range) with its exact trim and gains. */
+  /** A render plan (version 2): the item's file (direct, Range) with its exact trim and gains. */
   renderPlan(sessionId: string, generation: number, itemId = '') {
     const src = this.o.audioSource?.(itemId);
     const bytes = src?.bytes.length ?? 180 * 44100 * 2;
@@ -366,28 +359,30 @@ export class FakePlaybackServer {
     return undefined;
   }
 
-  /** Any change to the queue or its current session cancels a preparation (§18.2). */
+  /** Any change to the queue or its current session cancels a preparation. */
   private cancelPrepared(sessionId?: string) {
     for (const q of this.queues.values()) if (q.prepared && (sessionId === undefined || q.prepared.sessionId === sessionId)) q.prepared = undefined;
   }
 
   private expire(s: Session) { if (!s.ended && this.now() - s.lastActivity > this.o.leaseMs) this.end(s, 'lease_expired'); }
 
-  /** Ends a session and says why, like the server: the event and a re-read both carry the reason and code. */
+  /** Ends a session, like the server: the event only names it, and a re-read carries the reason and code. */
   private end(s: Session, reason = 'stopped', code?: string) {
     if (s.ended) return;
     s.ended = true;
     s.endReason = reason;
     if (code) s.endCode = code;
-    this.publish('session.updated', {kind: 'session', id: s.id}, String(++s.revision), {state: 'ended', reason, ...(s.endCode ? {code: s.endCode} : {}), ...(s.terminatedMessage ? {message: s.terminatedMessage} : {})});
-    this.publish('admin.sessions');
+    s.revision++;
+    this.publish('playback', {id: s.id});
+    this.publish('activity');
   }
 
   private newSession(itemId: string, fields: Partial<Session>): Session {
-    const id = fields.id ?? `s${++this.nextId}`; // a committed preparation reserved its id (§18.3)
+    const id = fields.id ?? `s${++this.nextId}`; // a committed preparation reserved its id
     const s: Session = {id, revision: 1, state: 'playing', kind: (this.o.audioItem ?? (i => i.startsWith('song')))(itemId) ? 'audio' : 'vod', itemId, versionId: 'v1', quality: {mode: 'original'}, generation: 1, positionMs: 0, deviceId: this.o.deviceId, replacedGenerations: new Set(), lastSeq: 0, lastActivity: this.now(), ended: false, reports: [], startedAt: this.now(), ...fields};
     this.sessions.set(id, s);
-    this.publish('admin.sessions');
+    this.publish('playback', {id});
+    this.publish('activity');
     return s;
   }
 
@@ -473,7 +468,7 @@ export class FakePlaybackServer {
     if (!s) return this.error(404, 'session_not_found');
     const unknown = hasUnknownKeys(body, CHANGE_KEYS);
     if (unknown) return this.error(400, 'invalid_request', {field: unknown});
-    this.cancelPrepared(s.id); // §18.2: a change to the current session cancels its preparation
+    this.cancelPrepared(s.id); // a change to the current session cancels its preparation
     this.expire(s);
     if (s.ended) return this.error(410, 'session_ended');
     let bytes = false;
@@ -518,7 +513,7 @@ export class FakePlaybackServer {
   bump(sessionId: string, change: Record<string, unknown> = {state: 'paused'}): void {
     const s = this.sessions.get(sessionId)!;
     this.patch(s, change);
-    this.publish('session.updated', {kind: 'session', id: s.id}, String(s.revision));
+    this.publish('playback', {id: s.id});
   }
 
   /** Progress report (`PUT /v1/playback/sessions/{id}/progress`). */
@@ -551,7 +546,7 @@ export class FakePlaybackServer {
     return {status: 204, headers: {}};
   }
 
-  // ── Devices, commands, transfers (§9) ───────────────────────────
+  // ── Devices, commands, transfers ───────────────────────────
   private nowPlaying(deviceId: string) {
     const s = [...this.sessions.values()].find(x => x.deviceId === deviceId && !x.ended);
     return s ? {itemId: s.itemId, state: s.state, positionMs: s.positionMs} : undefined;
@@ -562,29 +557,12 @@ export class FakePlaybackServer {
     if (typeof body.type !== 'string') return this.error(400, 'invalid_request');
     const commandId = `c${++this.nextId}`;
     this.commands.push({deviceId, command: body});
-    this.publish('device.command', {kind: 'device', id: deviceId}, undefined, {...body, commandId, fromDeviceId: this.o.deviceId, targetDeviceId: deviceId});
+    const playing = [...this.sessions.values()].find(s => s.deviceId === deviceId && !s.ended);
+    if (playing) this.publish('playback', {id: playing.id});
     return {status: 202, headers: {}, body: {commandId}};
   }
 
-  // ── Events (§15) ────────────────────────────────────────────────
-  private poll(q: URLSearchParams, signal?: AbortSignal): Promise<FakeResponse> | FakeResponse {
-    const after = q.get('after') ?? undefined;
-    const wait = Math.max(0, Math.min(Number(q.get('waitMs') ?? 25000), 55000));
-    const answer = (): FakeResponse => {
-      const events = this.since(after ?? String(this.eventSeq));
-      return {status: 200, headers: {}, body: {events, nextAfter: events.length ? events[events.length - 1]!.id : after ?? String(this.eventSeq)}};
-    };
-    if (after !== undefined && this.since(after).length) return answer();
-    return new Promise(resolve => {
-      let timer: unknown;
-      const done = () => { this.waiters.delete(done); this.clearTimer(timer); resolve(answer()); };
-      this.waiters.add(done);
-      timer = this.setTimer(done, wait);
-      signal?.addEventListener('abort', () => { this.waiters.delete(done); this.clearTimer(timer); resolve({status: 499, headers: {}}); }, {once: true});
-    });
-  }
-
-  // ── Queues (§8) ─────────────────────────────────────────────────
+  // ── Queues ─────────────────────────────────────────────────
   private segmentFrom(source: Record<string, unknown>): Segment | undefined {
     const id = `g${++this.nextId}`;
     const rawItems = source.items;
@@ -824,7 +802,7 @@ export class FakePlaybackServer {
     let match: RegExpExecArray | null;
     let session: Session | undefined;
     if (m === 'POST' && rest === ':prepare-next') return this.prepareNext(q, body);
-    q.prepared = undefined; // any other command cancels a preparation (§18.2)
+    q.prepared = undefined; // any other command cancels a preparation
     if (m === 'POST' && rest === '/segments') {
       const seg = this.segmentFrom((body.source ?? {}) as Record<string, unknown>);
       if (!seg) return this.error(422, 'unsupported_selector');
@@ -881,8 +859,8 @@ export class FakePlaybackServer {
       if (q.sessionId) {
         const cur = this.entryAt(q, q.current)!;
         const old = this.sessions.get(q.sessionId);
-        // §18.5: the successor inherits state, quality and audio track, even after an `ended` report.
-        // A chosen entry may start at a chosen position (MU-7: a chapter in another book part).
+        // the successor inherits state, quality and audio track, even after an `ended` report.
+        // A chosen entry may start at a chosen position (a chapter in another book part).
         const at = reason === 'entry' && typeof body.startPositionMs === 'number' ? {positionMs: body.startPositionMs} : {};
         session = this.newSession(cur.itemId, {queue: {queueId: q.id, entryId: cur.entryId}, ...(old ? {state: old.state, quality: old.quality, audio: old.audio} : {}), ...at});
         if (old) this.end(old);
@@ -891,11 +869,10 @@ export class FakePlaybackServer {
     } else return this.error(404, 'not_found');
     q.revision++;
     q.updatedAt = this.now();
-    this.publish('queue.updated', {kind: 'queue', id: q.id}, String(q.revision), {current: q.current});
     return {status: 200, headers: {ETag: etag(q.revision)}, body: {queue: this.header(q), ...(session ? {session: this.view(session)} : {})}};
   }
 
-  // ── Queue transitions (§18) ─────────────────────────────────────
+  // ── Queue transitions ─────────────────────────────────────
   private prepareNext(q: Queue, body: Record<string, unknown>): FakeResponse {
     const current = q.sessionId ? this.sessions.get(q.sessionId) : undefined;
     if (current) this.expire(current);
@@ -933,13 +910,12 @@ export class FakePlaybackServer {
     q.revision++;
     q.updatedAt = this.now();
     this.commits++;
-    this.publish('queue.updated', {kind: 'queue', id: q.id}, String(q.revision), {current: q.current});
     const response: FakeResponse = {status: 200, headers: {ETag: etag(q.revision)}, body: {queue: this.header(q), session: this.view(session)}};
     (q.committed ??= new Map()).set(token, response);
     return response;
   }
 
-  // ── Admin (§14) ─────────────────────────────────────────────────
+  // ── Admin ─────────────────────────────────────────────────
   private adminList(q: URLSearchParams): FakeResponse {
     const active = [...this.sessions.values()].filter(s => { this.expire(s); return !s.ended; });
     const limit = Math.max(1, Math.min(Number(q.get('limit') ?? 10), 200));

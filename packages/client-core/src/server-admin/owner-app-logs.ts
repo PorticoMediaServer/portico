@@ -1,6 +1,6 @@
 import type {HttpLocalApi} from '../index.ts';
 import {callServer, type ServerRequester} from '../query/server-api.ts';
-import {linkAbortSignals} from '../abort-lifetime.ts';
+import {abortError, linkAbortSignals} from '../abort-lifetime.ts';
 import type {ProblemReport, ServerSkippedFile, LogLine, ActivityEntry} from '../../../contracts/src/next/api.ts';
 export type AppReport=ProblemReport;
 export type RecordLane='runtime'|'audit';
@@ -20,8 +20,8 @@ export class OwnerAppLogsSource {
  }
  private current(){if(this.lifetime.signal.aborted)return false;if(!this.isCurrent()){this.dispose();return false;}return true;}
  private async request<T>(input:AbortSignal|undefined,send:(signal:AbortSignal)=>Promise<T>):Promise<T>{
-  if(!this.current()||input?.aborted)throw new DOMException('Report scope ended','AbortError');const link=input?linkAbortSignals([input,this.lifetime.signal]):undefined,signal=link?link.signal:this.lifetime.signal;
-  try{const result=await send(signal);if(!this.current()||signal.aborted)throw new DOMException('Report scope ended','AbortError');return result;}
+  if(!this.current()||input?.aborted)throw abortError('Report scope ended');const link=input?linkAbortSignals([input,this.lifetime.signal]):undefined,signal=link?link.signal:this.lifetime.signal;
+  try{const result=await send(signal);if(!this.current()||signal.aborted)throw abortError('Report scope ended');return result;}
   catch(error){const e=error as {status?:number;statusCode?:number;code?:string};if(this.current()&&([e?.status,e?.statusCode].some(status=>status===401||status===403)||['unauthorized','forbidden','not_permitted'].includes(e?.code??''))){this.dispose();this.reportError(Object.assign(new Error('reports_authority_ended'),{status:e.status===401||e.statusCode===401?401:403}));}throw error;}
   finally{link?.dispose();}
  }
@@ -40,10 +40,10 @@ export class OwnerAppLogsSource {
  };
  more=async()=>{const cursor=this.state.next;if(!this.current()||this.reading||!cursor)return;this.publish({...this.state,phase:'loading'});try{const page=await this.reports(cursor);if(!this.current())return;const known=new Set(this.state.reports.map(row=>row.id));this.publish({...this.state,phase:'ready',reports:[...this.state.reports,...page.items.filter(row=>!known.has(row.id))],next:page.nextCursor});}catch{if(this.current())this.publish({...this.state,phase:'error'});}};
  async read(id:string,signal:AbortSignal,expected?:AppReport):Promise<AppReport&{log?:string}>{
-  const selected=this.state.reports.find(row=>row.id===id);if(!selected||expected&&selected!==expected||!this.listed(selected)||signal.aborted)throw new DOMException('Report selection ended','AbortError');
-  const report=await callServer(this.transport,'GET /v1/admin/reports/{id}',{id,signal});if(!this.listed(selected)||signal.aborted||report.id!==id)throw new DOMException('Report selection ended','AbortError');
+  const selected=this.state.reports.find(row=>row.id===id);if(!selected||expected&&selected!==expected||!this.listed(selected)||signal.aborted)throw abortError('Report selection ended');
+  const report=await callServer(this.transport,'GET /v1/admin/reports/{id}',{id,signal});if(!this.listed(selected)||signal.aborted||report.id!==id)throw abortError('Report selection ended');
   if(!report.hasLog)return report;if(!this.api.readReportLog)throw new Error('Report log transport is unavailable.');
-  const log=await this.request(signal,current=>this.api.readReportLog!(id,current));if(!this.listed(selected)||signal.aborted)throw new DOMException('Report selection ended','AbortError');return {...report,log};
+  const log=await this.request(signal,current=>this.api.readReportLog!(id,current));if(!this.listed(selected)||signal.aborted)throw abortError('Report selection ended');return {...report,log};
  }
  async remove(id:string,expected?:AppReport,caller?:Readonly<{signal:AbortSignal;isCurrent:()=>boolean}>):Promise<boolean>{
   const selected=this.state.reports.find(row=>row.id===id),admitted=()=>!caller||!caller.signal.aborted&&caller.isCurrent();if(!selected||expected&&selected!==expected||!this.listed(selected)||this.removing||!admitted())return false;

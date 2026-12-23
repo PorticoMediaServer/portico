@@ -1,5 +1,5 @@
 import {readPlaybackItem, type PlaybackItem} from '../playback-v1/item.ts';
-import {linkAbortSignals} from '../abort-lifetime.ts';
+import {abortError, linkAbortSignals} from '../abort-lifetime.ts';
 
 /** Uncached playing-item read, preserving the original retry and timer budget. */
 export async function readPlaybackItemBounded(api: {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>}, itemId: string, signal: AbortSignal, current: () => boolean, timers: {setTimer(run: () => void, ms: number): unknown; clearTimer(timer: unknown): void}): Promise<PlaybackItem> {
@@ -15,7 +15,7 @@ export async function readPlaybackItemBounded(api: {request<T>(path: string, met
       if (attempt >= 2 || !passing || failure?.name === 'AbortError' && !timedOut || signal.aborted || !current()) throw error;
       await new Promise<void>((resolve, reject) => {
         const timer = timers.setTimer(() => {signal.removeEventListener('abort', stop); resolve();}, attempt ? 3000 : 1000);
-        const stop = () => {timers.clearTimer(timer); reject(new DOMException('Playback metadata read stopped', 'AbortError'));};
+        const stop = () => {timers.clearTimer(timer); reject(abortError('Playback metadata read stopped'));};
         signal.addEventListener('abort', stop, {once: true});
       });
     } finally { link.dispose(); timers.clearTimer(expiry); }

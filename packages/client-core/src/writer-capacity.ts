@@ -1,3 +1,4 @@
+import {abortError} from './abort-lifetime.ts';
 /**
  * `writer_capacity` is the server's answer when its database writer refused a change before it
  * began: the queue was full, or the write met a lock it should never meet. Nothing was saved, and
@@ -28,15 +29,11 @@ export function writerRetryDelayMs(retryAfterMs: number | undefined): number {
   return Math.min(Math.max(asked, WRITER_RETRY_MIN_MS), WRITER_RETRY_MAX_MS);
 }
 
-function cancelled(): Error {
-  return new DOMException('The request was cancelled.', 'AbortError');
-}
-
 /** Waits `ms`, or rejects as soon as `signal` aborts. */
 export function writerRetryWait(ms: number, signal?: AbortSignal, timers: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout'> = globalThis): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) { reject(cancelled()); return; }
-    const onAbort = () => { timers.clearTimeout(timer); reject(cancelled()); };
+    if (signal?.aborted) { reject(abortError('The request was cancelled.')); return; }
+    const onAbort = () => { timers.clearTimeout(timer); reject(abortError('The request was cancelled.')); };
     const timer = timers.setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
     signal?.addEventListener('abort', onAbort, {once: true});
   });

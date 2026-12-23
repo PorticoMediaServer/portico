@@ -185,7 +185,7 @@ function retryAfter(response: Response): number | undefined {
   const ms = retryAfterFrom(response.headers);
   return ms === undefined ? undefined : Math.min(Math.ceil(ms / 1000), 86400);
 }
-/** RD-8 (DECISIONS W-19): only the server-wide cap answers busy; wait as asked, briefly. */
+/** Only the server-wide cap answers busy; wait as asked, briefly. */
 const BUSY_WAIT_DEFAULT_S = 2, BUSY_WAIT_MAX_S = 10;
 const waitFor = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal?.aborted) {reject(cancellation(signal)); return;}
@@ -732,7 +732,7 @@ export class ReadingClient {
     }) as unknown as ReadingManifest;
     this.check(signal);
     const state = isRecord(item.state) ? item.state : {};
-    // The book's copies still kept, when the server names every one (10-reading rule 27).
+    // The book's copies still kept, when the server names every one.
     const kept = book.versions.every(v => typeof v.fingerprint === 'string' && v.fingerprint) ? new Set(book.versions.map(v => v.fingerprint!)) : undefined;
     const session = new ReadingSession(this, manifest, {mediaUrl: book.mediaUrl, saveUrl: book.saveUrl}, typeof state.position === 'string' ? state.position : '', kept);
     this.#sessions.add(session); return session;
@@ -778,12 +778,14 @@ export function readingPlaceProgress(position: unknown, updatedAt: unknown, mani
   }
   return {progress: {location, observedAt, revision: 1, sourceId: manifest.sourceId, sourceRevision: manifest.revision, stale: !exact}};
 }
-/** The state's position for a place in this book. Reaching the last page, or the very end of the
- * text, marks the book read too. For EPUBs, records the human chapter title (when known from the
+/** The state's position for a place in this book. A place at the end of the book marks it read too:
+ * the reader says so, since only it knows whether another screen follows. A place from anything that
+ * does not say is judged by its page, or by a percentage no reader's last screen can be relied on to reach. For EPUBs, records the human chapter title (when known from the
  * book's contents or location) so Continue Reading cards can display it instead of a package path. */
-export function readingPlacePosition(location: ReadingLocation, manifest: ReadingManifest): string {
+export function readingPlacePosition(location: ReadingLocation & Readonly<{atEnd?: boolean}>, manifest: ReadingManifest): string {
   const pages = manifest.pageNames?.length ?? 0;
-  const atEnd = comicFormat(location.format) && pages > 0 ? location.pageIndex === pages - 1 : location.progression >= 0.999;
+  const {atEnd: reached, ...place} = location;
+  const atEnd = typeof reached === 'boolean' ? reached : comicFormat(location.format) && pages > 0 ? location.pageIndex === pages - 1 : location.progression >= 0.999;
   let chapter: string | undefined;
   if (location.format === 'epub') {
     const raw = (location as {chapter?: unknown}).chapter;
@@ -792,7 +794,7 @@ export function readingPlacePosition(location: ReadingLocation, manifest: Readin
     const candidate = rawChapter || fromContents;
     if (candidate && candidate.length <= 256 && !/[\p{Cc}]/u.test(candidate)) chapter = candidate;
   }
-  return JSON.stringify({...location, ...(chapter ? {chapter} : {}), fingerprint: manifest.revision, ...(atEnd ? {atEnd: true} : {})});
+  return JSON.stringify({...place, ...(chapter ? {chapter} : {}), fingerprint: manifest.revision, ...(atEnd ? {atEnd: true} : {})});
 }
 
 /** One of the profile's bookmarks, highlights and notes as the server lists it, as the reader takes it
@@ -999,13 +1001,15 @@ export class ReadingSession {
     this.#check();
     return readingPlaceProgress(state.position, state.updatedAt, this.manifest);
   };
-  /** Saves the place; the later place wins on the server. Reaching the last page, or the very
-   * end of the text, marks the book read there too. saved:false means a later place, saved on
+  /** Saves the place; the later place wins on the server. A place the reader calls the end of the
+   * book (`atEnd`) marks the book read there too. saved:false means a later place, saved on
    * another device, stands. */
   saveProgress = async (request: PutReadingSessionsSessionIdProgressRequest, signal?: AbortSignal): Promise<ReadingSavedProgress> => {
     this.#check(); const expectedRevision = request.expectedRevision, location = {...request.location};
     if (!integer(expectedRevision, 0, Number.MAX_SAFE_INTEGER)) fail('invalid_revision'); validateLocation(location, this.manifest);
     const place = readingPlacePosition(location, this.manifest);
+    // What the reader said about the end is for the server; the place itself is what comes back.
+    delete (location as {atEnd?: boolean}).atEnd;
     let state: {position?: string};
     try { state = await this.#client.setState(this.manifest.itemId, {position: place}, signal); }
     catch (error) {

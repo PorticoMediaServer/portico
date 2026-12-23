@@ -17,7 +17,7 @@ test('a session with a length has a position bar and Forward stops short of the 
   assert.equal(offersScrubber({kind: 'vod', durationMs: 1}, ['pause']), false);
 });
 
-test('a list hint is a dependency on its own event', () => {
-  assert.equal(dependsOn.list('apiKeys'), 'event:list.changed:apiKeys');
-  assert.equal(dependsOn.list('apiKeys'), dependsOn.event('list.changed', 'apiKeys'));
+test('playlists and collections depend on the feed\'s list topic; the console\'s lists on this device\'s own writes', () => {
+  assert.equal(dependsOn.lists, dependsOn.event('list.changed'));
+  assert.equal(dependsOn.list('apiKeys'), 'list:apiKeys');
 });

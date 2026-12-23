@@ -45,7 +45,7 @@ export class FreshnessSharedReads {
     this.serverNotBefore[key] = Math.max(this.serverNotBefore[key], deadline);
   }
   move(dependencies?: readonly string[]): void {
-    if (!dependencies || dependencies.some(d => d === 'settings:server' || d === 'event:list.changed:liveSources' || d === 'event:list.changed:libraryChannels')) this.versions.guide++;
+    if (!dependencies || dependencies.some(d => d === 'settings:server' || d === 'list:liveSources' || d === 'list:libraryChannels')) this.versions.guide++;
     if (!dependencies || dependencies.some(d => d === 'settings:server' || d === 'settings:preferences')) this.versions['preferences:web']++;
     // A completed old projection must not block newer network demand while its
     // former display borrower is still settling or awaiting an independent input.

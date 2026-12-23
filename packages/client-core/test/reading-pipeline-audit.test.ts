@@ -62,3 +62,17 @@ test('readingPlacePosition stores human EPUB chapter title and readingResumeChap
   assert.equal(readingResumeChapter({stale: false, location: {format: 'pdf', chapter: 'Ignored'}}), undefined);
   assert.equal(readingResumePage({stale: false, location: {format: 'pdf', pageIndex: 11}}), 12);
 });
+
+test('a place marks its book read when the reader says it is the end, whatever its percentage', () => {
+  const book = (format: string, pages = 0) => ({itemId: 'i1', sourceId: 'v1', revision: '0123456789abcdef', format, size: 1000, sessionId: 's1',
+    metadata: {title: 'Test'}, contents: [], ...(pages ? {pageNames: Array.from({length: pages}, (_, i) => `${i}.jpg`)} : {})} as unknown as ReadingManifest);
+  const epub = {format: 'epub', cfi: 'epubcfi(/6/2!/4)'}, ends = (location: Parameters<typeof readingPlacePosition>[0], manifest: ReadingManifest) => (JSON.parse(readingPlacePosition(location, manifest)) as {atEnd?: boolean}).atEnd;
+  assert.equal(ends({...epub, progression: 299 / 300, atEnd: true}, book('epub')), true, 'the last of 300 screens');
+  assert.equal(ends({...epub, progression: 0.9995, atEnd: false}, book('epub')), undefined, 'one more screen follows');
+  assert.equal(ends({format: 'cbz', pageIndex: 198, progression: 198 / 199, atEnd: true}, book('cbz', 200)), true, 'the last spread starts one page early');
+  assert.equal(ends({format: 'cbz', pageIndex: 0, progression: 0, atEnd: true}, book('cbz', 2)), true, 'two pages, one spread');
+  assert.equal(ends({format: 'pdf', pageIndex: 0, progression: 0, atEnd: true}, book('pdf')), true, 'a single page');
+  // A place from something that does not say is judged as before.
+  assert.equal(ends({format: 'cbz', pageIndex: 199, progression: 1}, book('cbz', 200)), true);
+  assert.equal(ends({format: 'pdf', pageIndex: 0, progression: 0}, book('pdf')), undefined);
+});

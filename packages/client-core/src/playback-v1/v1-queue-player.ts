@@ -11,7 +11,9 @@ import {defaultPostPlay, postPlayFor, type PostPlaySettings} from './post-play.t
  * (`advance`, naming the entry this device is on) and then start the new current entry; the
  * server ends the session this device was playing when the new one starts.
  *
- * `queue.updated` events (the device's `/v1/events` stream) refresh the view.
+ * The change feed has no topic for a queue. A session starting, ending or moving on another of the
+ * account's devices (`playback.changed`) is the one hint that such a device moved this queue, so
+ * the header's revision is checked then; an edit it never hinted at is found by the next command's 412.
  *
  * Rendered audio (spec §18; gapless, crossfade): near the end of a track the player prepares the
  * next entry's audio (`:prepare-next`), the engine buffers its first window, and at the audio
@@ -57,11 +59,14 @@ import type {NativeListeningV1Control, NativeListeningV1Event} from '../playback
 import {playableAudio} from './audio-render.ts';
 import {ContractError, consecutiveOnAlbum, id, parseDiscTitleRef, queueEntryFacts, type DiscTitleRef, type QueueEntry, type QueueHeader, type Selector, type ServerEvent, type Session} from './types.ts';
 import {serverNow} from '../server-clock.ts';
-import {linkAbortSignals} from '../abort-lifetime.ts';
+import {abortError, linkAbortSignals} from '../abort-lifetime.ts';
+import {playbackChangedEvent} from '../server-events.ts';
 
 /** Items per `items` selector segment, and segments per create (spec §8). */
 const SEGMENT_ITEMS = 500, MAX_SEGMENTS = 16;
 const WINDOW_BEFORE = 20, WINDOW_AFTER = 50;
+/** The ends of a native session that the device itself caused. */
+const OWN_SESSION_ENDS: ReadonlySet<string> = new Set(['ended', 'completed', 'replaced', 'stopped']);
 const MUSIC_CONTAINERS = ['album', 'artist', 'disc'];
 
 export type V1Viewer = Readonly<{serverId: string; authority: 'local' | 'hosted'; accountId: string; profileId: string}>;
@@ -139,9 +144,9 @@ export type V1QueuePlayerOptions = Readonly<{
   key?: () => string;
   /** Poll interval while a start waits for its snapshot (tests shorten it). */
   pendingPollMs?: number;
-  /** The device's `/v1/events` subscription: `queue.updated` refreshes the view (another
-   * device's edit, a building segment growing) and wakes a start waiting for its snapshot. A
-   * resync (updates were missed) does the same, since any of them may have been this queue's. */
+  /** The device's change feed: `playback.changed` says one of the account's sessions moved, this
+   * device's native one (stopped by someone else) or another device's (which may play from this
+   * queue). A resync (updates were missed) reads the queue again, since any of them may have been its. */
   events?: Readonly<{on(typeOrPrefix: string, listener: (event: ServerEvent) => void): () => void; onResync?(listener: () => void): () => void; onResyncRead?(read: (context: ResyncReadContext) => Promise<void>, options?: {priority?: number}): Pick<ResyncRegistration, 'dispose'>}>;
   /** How long a command retries while its entry is still being snapshotted (queue_building). */
   buildingRetryMs?: number;
@@ -203,7 +208,7 @@ export class V1QueuePlayer implements QueueController {
   private qualityOverrideFromRecovery = false;
   /** Queue moves run one at a time: a second Next waits for the first and moves on from there. */
   private moves: Promise<unknown> = Promise.resolve();
-  /** The playing book's chapters across its parts, read once per book (MU-7). */
+  /** The playing book's chapters across its parts, read once per book. */
   private nativeChapterInputs?: readonly unknown[];
   private nativeChapterKey?: string;
   private book?: {bookId: string; phase: 'loading' | 'ready' | 'error'; chapters: readonly BookChapter[]; attemptItem: string; abort: AbortController};
@@ -236,11 +241,11 @@ export class V1QueuePlayer implements QueueController {
   private unsubscribe?: () => void;
   private readonly events?: V1QueuePlayerOptions['events'];
   private unlisten?: () => void;
-  private unlistenSessions?: () => void;
   private unlistenResync?: () => void;
   private unlistenChanged?: () => void;
-  private wakePending?: () => void;
   private refreshTimer?: ReturnType<typeof setTimeout>;
+  /** One read of the native session at a time; a hint during it asks for one more. */
+  private nativeRead?: 'reading' | 'again';
   private readonly buildingRetryMs: number;
   // Rendered-audio edges (§18): one try per track; the prepared token until its boundary.
   /** Read when used: a queue made before the server's capabilities arrived follows them once they do. */
@@ -334,7 +339,12 @@ export class V1QueuePlayer implements QueueController {
     this.listening.connect();
     this.unlistenBook = this.listening.subscribe(() => { this.followBook(); this.syncNativeChapters(); });
     this.unsubscribe = this.playback.subscribe(() => { this.observed(); this.syncNativeChapters(); });
-    this.unlisten = this.events?.on('queue.updated', event => this.queueEvent(event));
+    this.unlisten = this.events?.on(playbackChangedEvent, event => {
+      const id = event.resource?.id;
+      if (this.nativeOwns() && id === this.nativeSession) void this.nativeSessionMoved();
+      // This device's own session says nothing about the queue that this player did not do itself.
+      else if (id !== this.session?.id) this.checkQueue();
+    });
     // Rereads the queue as it is now: the header and the window around its actual current entry.
     // It never advances, commits or starts anything.
     if (this.events?.onResyncRead) {
@@ -344,15 +354,6 @@ export class V1QueuePlayer implements QueueController {
       // Compatibility ports still recover state through the same read-only path.
       void this.resyncCurrent({signal: new AbortController().signal, isCurrent: () => !this.disposed}).catch(() => {});
     });
-    // An administrator's terminate reaches a native owner at once, not at its next report.
-    this.unlistenSessions = this.events?.on('session.updated', event => {
-      if (!this.nativeOwns() || event.resource?.id !== this.nativeSession) return;
-      // The owner's own doing is not news to it: a track it reported finished ("ended"), or one a
-      // gapless commit moved past ("completed"). Told about those, it would stop instead of advancing.
-      const data = event.data as {state?: unknown; reason?: unknown} | undefined;
-      if (data?.state === 'ended' && (data.reason === 'ended' || data.reason === 'completed')) return;
-      void this.native!.sessionUpdated?.(this.nativeSession!).catch(() => {});
-    });
     return () => this.dispose();
   }
 
@@ -360,7 +361,6 @@ export class V1QueuePlayer implements QueueController {
     if (this.disposed || context.signal.aborted) return;
     const epoch = this.nativeEpoch, generation = this.generation;
     const current = () => !this.disposed && context.isCurrent() && !context.signal.aborted && epoch === this.nativeEpoch && generation === this.generation;
-    this.wakePending?.();
     // Adopt a committed native successor first. Never ask the owner to reconcile
     // the predecessor JS last saw, or infer normal EOS from a missed hint.
     if (this.nativeOwns()) {
@@ -384,14 +384,35 @@ export class V1QueuePlayer implements QueueController {
     if (current()) await this.refresh(context.signal);
   }
 
-  /** Another device's edit, a building segment growing, or the server choosing a waiting
-   * start: refresh the view once (coalesced), and wake a start that waits. */
-  private queueEvent(event: ServerEvent) {
-    if (this.disposed || !this.header || event.resource?.id !== this.header.id) return;
-    this.wakePending?.();
-    if (event.revision !== undefined && event.revision === this.header.revision) return;
-    if (this.refreshTimer) return;
-    this.refreshTimer = setTimeout(() => { this.refreshTimer = undefined; void this.refresh().catch(() => {}); }, 100);
+  /** Another device's session moved: read this queue's header once (coalesced), and rebuild the
+   * view only when its revision did. */
+  private checkQueue() {
+    if (this.disposed || !this.header || this.refreshTimer) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = undefined;
+      const held = this.header;
+      if (this.disposed || !held) return;
+      void this.client.header(held.id).then(header => {
+        if (!this.disposed && this.header?.id === header.id && this.header.revision === held.revision && header.revision !== held.revision) return this.refresh();
+      }).catch(() => {});
+    }, 100);
+  }
+
+  /** The native owner's session moved. The hint does not say how, so the session is read, and the
+   * owner is told only of an end it did not cause: an administrator's stop then reaches it at once,
+   * not at its next report. */
+  private async nativeSessionMoved(): Promise<void> {
+    if (this.nativeRead) { this.nativeRead = 'again'; return; }
+    do {
+      this.nativeRead = 'reading';
+      const sessionId = this.nativeSession!;
+      const session = await new SessionsClient(this.http).get(sessionId).catch(() => undefined);
+      const still = !this.disposed && this.nativeOwns() && this.nativeSession === sessionId;
+      // Told of its own doing (a track it finished, one a gapless commit moved past, a stop or a
+      // start it asked for), the owner would stop instead of advancing.
+      if (still && session?.state === 'ended' && !OWN_SESSION_ENDS.has(session.end?.reason ?? '')) await this.native!.sessionUpdated?.(sessionId).catch(() => {});
+    } while ((this.nativeRead as string) === 'again' && !this.disposed && this.nativeOwns());
+    this.nativeRead = undefined;
   }
 
   /** Runs a queue command, retrying while its entry is still being snapshotted (503
@@ -511,7 +532,7 @@ export class V1QueuePlayer implements QueueController {
     await this.playEntry(header.id,found.entryId,revision,startSeconds);
   }
 
-  // ── Book chapters (MU-7) ────────────────────────────────────────────
+  // ── Book chapters ────────────────────────────────────────────
 
   /** A book part started: read that book's chapters once, in the background. A failed read is
    * tried again when the next part starts, never in a loop. */
@@ -543,7 +564,7 @@ export class V1QueuePlayer implements QueueController {
     return bookChapterTarget(book.chapters, p.itemId, p.positionSeconds, direction);
   }
 
-  /** The playing book's chapter list (MU-2): every part's chapters and the playing one, or null
+  /** The playing book's chapter list: every part's chapters and the playing one, or null
    * when no book part is playing. A list with nothing for the playing part is `error`, so the
    * player falls back to the part's own chapters. */
   bookChaptersView(): BookChaptersView | null {
@@ -554,7 +575,7 @@ export class V1QueuePlayer implements QueueController {
   }
 
   /** The native owner answers the lock screen's, a headset's and a car's Previous and Next
-   * itself, so it holds the playing part's chapter steps (MU-7): sent when the part, the book's
+   * itself, so it holds the playing part's chapter steps: sent when the part, the book's
    * list or the queue window around it changes, and cleared (`null`) off a book. */
   private syncNativeChapters() {
     const native = this.native;
@@ -645,7 +666,7 @@ export class V1QueuePlayer implements QueueController {
       if (context?.propagateError && current() && (!adopted || !adoptedSession)) throw new ContractError('queue playback adoption');
       if (current()) this.publish({phase: 'ready'});
     } catch (e) {
-      if (!current()) {if (context?.propagateError) throw new DOMException('Playback start retired', 'AbortError'); return;}
+      if (!current()) {if (context?.propagateError) throw abortError('Playback start retired'); return;}
       this.fail(entry?.itemId ?? '', e, serviceText('queuePlayer.startFailed'));
       if (context?.propagateError) throw e;
     } finally { context?.signal?.removeEventListener('abort', cancel); }
@@ -684,7 +705,7 @@ export class V1QueuePlayer implements QueueController {
       && (!context || sequence === this.changeSequence && sessionChangeCurrent(context)
         && this.session.presentation.generation === session.presentation.generation
         && !!session.queue && this.header?.id === session.queue.queueId && this.header.current?.entryId === session.queue.entryId);
-    const check = () => {if (!live()) throw new DOMException('Playback change retired', 'AbortError');};
+    const check = () => {if (!live()) throw abortError('Playback change retired');};
     if (context) check();
     const captured = context ? {...context, isCurrent: live} : undefined;
     // The server cancels a prepared next track when the session changes; so does this device.
@@ -709,7 +730,7 @@ export class V1QueuePlayer implements QueueController {
         await this.restartCurrent(this.playback.recoveryTarget() ?? (p.phase === 'idle' ? undefined : p.positionSeconds), {...this.playback.playbackChoices(), ...choices, ...retained}, p.intent === 'paused' ? 'paused' : 'playing', true, context);
         requireSessionChangeCurrent(context);
         if (context && (this.disposed || sequence !== this.changeSequence || this.generation !== generation + 1
-          || this.header?.id !== session.queue?.queueId || this.header?.current?.entryId !== session.queue?.entryId)) throw new DOMException('Playback change retired', 'AbortError');
+          || this.header?.id !== session.queue?.queueId || this.header?.current?.entryId !== session.queue?.entryId)) throw abortError('Playback change retired');
         return context && this.session?.id !== session.id ? this.session : undefined;
       }
       throw e;
@@ -1072,7 +1093,7 @@ export class V1QueuePlayer implements QueueController {
       body: Object.freeze({reason: 'entry' as const, entryId: id(request.entryId, 'queue selection entry')})});
     const openingGeneration = this.generation, openingEpoch = this.epoch, changes = this.changeSequence;
     const openingPlayback = this.playback.getSnapshot(), opening = this.header;
-    const retired = () => new DOMException('Queue selection retired', 'AbortError');
+    const retired = () => abortError('Queue selection retired');
     const ownsOpeningOutput = () => {
       const p = this.playback.getSnapshot(), session = this.session;
       return p.playbackRun === target.playbackRun && p.itemId === target.itemId && p.intentId === openingPlayback.intentId
@@ -1287,7 +1308,7 @@ export class V1QueuePlayer implements QueueController {
         && header?.id === expected.queueId && header.current?.entryId === expected.entryId
         && (header.revision === expectedRevision || acceptedRevision !== undefined && header.revision === acceptedRevision);
     };
-    const check = () => {if (!current()) throw new DOMException('Queue policy retired', 'AbortError');};
+    const check = () => {if (!current()) throw abortError('Queue policy retired');};
     check(); ++this.refreshSequence;
     const change = intent.action === 'repeat' ? {repeat: intent.repeat} : {shuffle: {on: intent.shuffled}};
     const result = await this.client.update(expected.queueId, expectedRevision, change, context.signal);
@@ -1297,7 +1318,7 @@ export class V1QueuePlayer implements QueueController {
     // Reordering changes the window. Read it under the accepted revision, then prove that revision still holds.
     const window = await this.client.window(expected.queueId, WINDOW_BEFORE, WINDOW_AFTER, context.signal); check();
     const header = await this.client.header(expected.queueId, context.signal); check();
-    if (header.revision !== acceptedRevision || header.current?.entryId !== expected.entryId) throw new DOMException('Queue policy changed', 'AbortError');
+    if (header.revision !== acceptedRevision || header.current?.entryId !== expected.entryId) throw abortError('Queue policy changed');
     this.invalidateAudioPreparation();
     check(); ++this.refreshSequence; this.accept(header, window);
   }
@@ -1320,7 +1341,7 @@ export class V1QueuePlayer implements QueueController {
     let navigation: V1QueueEditPage | undefined; const history: number[] = [];
     const invalidate = () => {resident.length = 0; navigation = undefined; history.length = 0;};
     const retire = () => {live = false; invalidate(); readerLife.abort(); readerLink?.dispose();};
-    const retired = () => new DOMException('Queue edit reader retired', 'AbortError');
+    const retired = () => abortError('Queue edit reader retired');
     // The window stays readable after the queue's last title ends (the end of a book or album): same
     // session, run and anchor, so Up next still draws its rows instead of a refusal.
     const stable = () => {
@@ -1430,7 +1451,7 @@ export class V1QueuePlayer implements QueueController {
         && header.current.position === opening?.current?.position
         && (header.revision === expectedRevision || acceptedRevision !== undefined && header.revision === acceptedRevision);
     };
-    const check = () => {if (!current()) throw new DOMException('Queue edit retired', 'AbortError');};
+    const check = () => {if (!current()) throw abortError('Queue edit retired');};
     check();
     if (!opening?.current || opening.revision !== expectedRevision) throw new ContractError('queue edit revision');
     queueEditWindow(opening, drawn, target);
@@ -1450,7 +1471,7 @@ export class V1QueuePlayer implements QueueController {
     // Read exactly this loaded span, then prove the window belonged to the accepted revision.
     const window = await this.client.window(target.queueId, before, after, lifetime.signal); check();
     const header = await this.client.header(target.queueId, lifetime.signal); check();
-    if (!accepted(header)) throw new DOMException('Queue edit changed', 'AbortError');
+    if (!accepted(header)) throw abortError('Queue edit changed');
     queueEditWindow(header, window, target);
     verifyQueueEdit(plan, window);
     check(); this.invalidateAudioPreparation();
@@ -1645,7 +1666,6 @@ export class V1QueuePlayer implements QueueController {
     this.unlistenBook?.();
     this.book?.abort.abort();
     this.unlisten?.();
-    this.unlistenSessions?.();
     this.unlistenResync?.();
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.detach?.();
@@ -1659,7 +1679,7 @@ export class V1QueuePlayer implements QueueController {
 
   // ── Rendered-audio edges (spec §18) ─────────────────────────────────
 
-  /** The server's music preferences are the effects (X-02); nothing is kept per device here. */
+  /** The server's music preferences are the effects; nothing is kept per device here. */
   async saveAudioEffects(): Promise<void> {}
 
   /** Near a music track's end, prepare its successor even when this cold first track
@@ -1705,7 +1725,9 @@ export class V1QueuePlayer implements QueueController {
       try { r = await this.client.commitNext(prepared.queueId, token); }
       // A lost answer: the commit is idempotent by token, so asking again gets the same session.
       catch (e) { if (e instanceof PlaybackApiError) throw e; r = await this.client.commitNext(prepared.queueId, token); }
-      if (this.disposed || generation !== this.generation) return;
+      // The server started the next session whether or not the viewer has since done something else;
+      // left alone it would hold a stream slot until its lease ran out.
+      if (this.disposed || generation !== this.generation) { this.abandon(r.session); return; }
       this.listening.acceptAutomaticTransition(r.session);
       const old = this.session;
       this.header = r.queue;

@@ -74,7 +74,7 @@ export class ViewDestinationJob {
     } else await this.read();
     while (!terminal(this.job!)) {
       this.publish();
-      await waitForSelectionJob(this.o.signal, this.job!.id, this.o.events); await this.read();
+      await waitForSelectionJob(this.o.signal, this.o.events); await this.read();
     }
     await this.failures();
     this.row = await readDestination(this.o.api, this.o.kind, this.row.id, this.o.signal);

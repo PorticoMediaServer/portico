@@ -76,14 +76,14 @@ test('a hint reads again while the document stays on screen, and a popover opene
   const w = world();
   const open = w.popover(); await open.service.load();
   const phases: string[] = []; open.service.subscribe(() => phases.push(open.service.getSnapshot().phase + ':' + (open.service.getSnapshot().document?.serverName ?? '')));
-  w.rename('Second'); open.feed.emit('job.updated');
+  w.rename('Second'); open.feed.emit('admin.sessions');
   await open.clock.advance(1500);
   assert.equal(w.requests.length, 2, 'the hint read the server');
   assert.equal(open.service.getSnapshot().document?.serverName, 'Second');
   assert.ok(!phases.some(p => p.startsWith('loading')), 'the shown document was never replaced by loading');
   assert.ok(phases.every(p => p.endsWith(':First') || p.endsWith(':Second')), 'a document was always on screen');
   // A hint nobody had open since: the next popover reads it again.
-  w.rename('Third'); w.hub.accept({id: 'e2', type: 'server.updated', revision: '2'} as never);
+  w.rename('Third'); w.hub.accept({id: 'e2', type: 'admin.sessions'} as never);
   const later = w.popover(); await later.service.load();
   assert.equal(w.requests.length, 3); assert.equal(later.service.getSnapshot().document?.serverName, 'Third');
   open.service.dispose(); later.service.dispose();

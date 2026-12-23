@@ -13,7 +13,7 @@ import {QueryObserver} from '@tanstack/query-core';
 import type {ViewerQueries} from './query/viewer-queries.ts';
 import type {ViewerQueryOptions} from './query/react.ts';
 import {queryKeys} from './query/keys.ts';
-import {dependsOn, personalChangedHere, titlesWithPersonalState} from './freshness-hub.ts';
+import {dependsOn, mayHoldTitles, personalChangedHere, titlesWithPersonalState, titleWithPersonalState} from './freshness-hub.ts';
 import {linkAbortSignals} from './abort-lifetime.ts';
 export type DetailExtraType = 'trailer' | 'featurette' | 'deleted_scene' | 'behind_the_scenes' | 'interview' | 'scene' | 'short' | 'other';
 export type DetailExtra = Readonly<{ type: DetailExtraType; label: string; items: readonly ContentEntry[] }>;
@@ -128,12 +128,12 @@ export function detailProjection(item: Item, scope: DetailScope): DetailProjecti
   const position = seconds(state.positionMs), playable = plays && media.available;
   const actions: DetailAction[] = [{id: 'watchlist', labelKey: 'action.watchlist', enabled: true}, {id: 'favorite', labelKey: 'action.favorite', enabled: true}, {id: 'rating', labelKey: 'action.rating', enabled: true, min: 0, max: 10, step: 1}];
   if (plays && item.kind !== 'track') actions.push({id: 'watched', labelKey: 'action.watched', enabled: true});
-  // Any profile may add a title to its own playlists and collections, and to those shared with it to edit (area 6 rules
-  // 25, 27); which lists it may change is each list's own role, shown in the add-to sheet. A playlist takes a show,
-  // season or album as its playable titles (rule 24); a collection holds each title once (rule 33).
+  // Any profile may add a title to its own playlists and collections, and to those shared with it to edit;
+  // which lists it may change is each list's own role, shown in the add-to sheet. A playlist takes a show,
+  // season or album as its playable titles; a collection holds each title once.
   actions.push({id: 'add_to_playlist', labelKey: 'action.add_to_playlist', enabled: true}, {id: 'add_to_collection', labelKey: 'action.add_to_collection', enabled: true});
   // Edit metadata is offered with the title; the screens show it to the owner, and the server's editor routes admit only the
-  // owner and administrators (area 4).
+  // owner and administrators.
   actions.push({id: 'metadata_edit', labelKey: 'entry.editMetadata', enabled: true});
   if (playable && position > 0) actions.push({id: 'resume', labelKey: 'action.resume', enabled: true, playback: {itemId: item.id, startSeconds: position}}, {id: 'start_over', labelKey: 'action.start_over', enabled: true, playback: {itemId: item.id, startSeconds: 0}});
   else if (playable) actions.push({id: 'play', labelKey: 'action.play', enabled: true, playback: {itemId: item.id, startSeconds: 0}});
@@ -177,8 +177,10 @@ export function itemDetailQuery(queries: ViewerQueries, itemId: string, related:
       return detailProjection(item, queries.scope);
     },
     meta: {dependencies: data => {
-      const libraryId = (data as DetailProjection | undefined)?.scope.libraryId;
-      return [dependsOn.libraries, ...(libraryId ? titlesWithPersonalState(libraryId) : []), dependsOn.event('stream.resync')];
+      const page = data as DetailProjection | undefined, libraryId = page?.scope.libraryId, episode = page?.item.episode;
+      const state = !page || !libraryId ? [] : mayHoldTitles(page.item.kind) ? titlesWithPersonalState(libraryId)
+        : titleWithPersonalState(libraryId, [page.item.id, episode?.showId ?? '', episode?.seasonId ?? '']);
+      return [dependsOn.libraries, ...state, dependsOn.event('stream.resync')];
     }},
   };
 }

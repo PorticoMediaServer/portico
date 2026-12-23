@@ -356,3 +356,35 @@ test('a pinned item keeps its page past the budget, is loaded when absent, and a
   c.pin(-1); c.pin(Number.NaN); c.pin(undefined);
   c.dispose();
 });
+
+test('a quiet reading keeps the object of every unchanged item and replaces only what changed', async () => {
+  let watched = false;
+  const kept: Item[] = [];
+  const read: FetchPage<Item & {state: {watched: boolean}}> = Object.assign(async (start: number, count: number) => ({total: 4,
+    items: [0, 1, 2, 3].slice(start, start + count).map(n => ({id: `i${n}`, n, state: {watched: watched && n === 2}}))}), {kept: (item: Item) => { kept.push(item); }});
+  const c = createWindowedCollection({fetchPage: read, pageSize: 4, maxResidentPages: 2, keyOf: i => i.id});
+  c.ensureRange(0, 3); await settle();
+  const before = [...c.residentItems()];
+  watched = true;
+  await c.revalidate();
+  const after = c.residentItems();
+  assert.deepEqual(after.map((item, i) => item === before[i]), [true, true, false, true]);
+  assert.equal(after[2]!.state.watched, true);
+  assert.deepEqual(kept.map(item => item.id), ['i0', 'i1', 'i3'], 'the source is told which objects its reading keeps');
+});
+
+test('a quiet reading waits for the pinned page, so the focused item never turns into a placeholder', async () => {
+  const s = server(1000, {delay: true});
+  const c = createWindowedCollection({fetchPage: s.fetchPage, pageSize: 10, maxResidentPages: 6, prefetchPages: 0, maxConcurrent: 1, keyOf: i => i.id});
+  c.pin(55); c.ensureRange(0, 9);
+  for (let i = 0; i < 4; i++) { s.release(); await settle(); }
+  assert.equal(c.keyAt(55), 'i55');
+  let done = false;
+  void c.revalidate().then(() => { done = true; });
+  await settle(); s.release(); await settle();
+  assert.equal(done, false, 'the page in view arrived, the pinned one has not');
+  assert.equal(c.keyAt(55), 'i55');
+  s.release(); await settle();
+  assert.equal(done, true);
+  assert.equal(c.keyAt(55), 'i55');
+});

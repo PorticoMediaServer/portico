@@ -3,7 +3,7 @@ import {type V1Http, type V1Response} from './http.ts';
 import type {Timers} from './sessions.ts';
 import type {PageVisibility} from '../index.ts';
 import {routePath} from '../../../contracts/src/routes.ts';
-import {linkAbortSignals, throwIfAborted} from '../abort-lifetime.ts';
+import {abortError, linkAbortSignals, throwIfAborted} from '../abort-lifetime.ts';
 
 /** One server-directed wait on one original idempotent start, never a new Play. */
 export type WebPlaybackCapacityWait = Readonly<{
@@ -43,7 +43,7 @@ export function capacityRetryHttp(input: Readonly<{
     const captured = {...request, headers: {...request.headers}, body: request.body === undefined ? undefined : JSON.parse(JSON.stringify(request.body)), signal};
     const started = now();
     const current = () => !signal.aborted && serial === generation && input.isCurrent() && originalCurrent();
-    const check = () => {throwIfAborted(signal); if (!current()) throw new DOMException('Playback start retired', 'AbortError');};
+    const check = () => {throwIfAborted(signal); if (!current()) throw abortError('Playback start retired');};
     const waitForForeground = async () => {
       while (input.visibility?.hidden()) {
         check();
@@ -52,7 +52,7 @@ export function capacityRetryHttp(input: Readonly<{
           const finish = (aborted = false) => {
             if (settled) return;
             settled = true; off?.(); signal.removeEventListener('abort', abort);
-            if (aborted) reject(new DOMException('Playback start retired', 'AbortError')); else resolve();
+            if (aborted) reject(abortError('Playback start retired')); else resolve();
           };
           const abort = () => finish(true);
           off = input.visibility!.onVisible(() => {if (!input.visibility!.hidden()) finish();});
@@ -93,7 +93,7 @@ export function capacityRetryHttp(input: Readonly<{
         check(); // Publishing may synchronously retire or replace the playback.
         await new Promise<void>((resolve, reject) => {
           let timer: unknown;
-          const abort = () => {clearTimer(timer); signal.removeEventListener('abort', abort); reject(new DOMException('Playback start retired', 'AbortError'));};
+          const abort = () => {clearTimer(timer); signal.removeEventListener('abort', abort); reject(abortError('Playback start retired'));};
           wake = () => {clearTimer(timer); signal.removeEventListener('abort', abort); resolve();};
           timer = setTimer(wake, delay);
           signal.addEventListener('abort', abort, {once: true});
