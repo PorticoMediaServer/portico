@@ -89,7 +89,8 @@ test('the keyboard keeps focus while results arrive under it, and Back gives it 
     assert.equal(s.h.typing.isTyping(), false);
     await wait(300);
     assert.equal(s.focused, 'result');
-    assert.equal(s.input()[1].autoFocus, false, 'the field is drawn at rest again');
+    // Volta would let Up and Down into it, and bring the keyboard up over a field nobody opened.
+    assert.deepEqual([...s.h.propsByTag.values()].filter(props => props.nativeID === 'input' && !props.autoFocus), [], 'a field at rest has no input on the screen');
     await wait(400);
     assert.equal(s.h.backHandler.press(), false, 'the next Back is the screen\'s');
   } finally {

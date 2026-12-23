@@ -168,8 +168,18 @@ const Summoned = forwardRef<SdkInput, SdkProps>(function Summoned({onBlur, onSub
   );
 });
 
+/**
+ * The shared TV field also keeps an input mounted between turns at typing: neither focusable nor
+ * accessible, drawn as nothing, and replaced by another when Select is pressed. Volta lets the
+ * remote's directions into it all the same, and the keyboard comes up over a press of Up. There is
+ * nothing in it to see or to reach, so it is left out.
+ */
+const isIdle = (props: SdkProps): boolean => props.focusable === false && props.accessible === false && props.autoFocus !== true;
+
 const TextInputShim = forwardRef<SdkInput, SdkProps>(function TextInput(props, ref) {
-  return useContext(Unreachable) ? <Summoned ref={ref} {...props} /> : <Typed ref={ref} {...props} />;
+  const unreachable = useContext(Unreachable);
+  if (!unreachable && isIdle(props)) return null;
+  return unreachable ? <Summoned ref={ref} {...props} /> : <Typed ref={ref} {...props} />;
 });
 export const TextInput = TextInputShim as unknown as typeof Vega.TextInput;
 export type TextInput = Vega.TextInput;
