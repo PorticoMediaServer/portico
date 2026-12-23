@@ -15,11 +15,15 @@ object PorticoLibassNative {
   const val RENDER_UNCHANGED = 0
   const val RENDER_DRAWN = 1
   const val RENDER_EMPTY = 2
+  /** No track was ready, so `libass` was not asked: its idea of the last frame drawn has not moved on. */
+  const val RENDER_INACTIVE = 3
 
   /** Injectable backend seam so unit tests can exercise libass lifecycle without native `.so`. */
   interface Backend {
     fun isAvailable(): Boolean
     fun create(): Long
+    /** Caps the renderer's caches: [glyphMax] outlines, and [bitmapMaxMb] megabytes of drawn glyphs in all. */
+    fun setCacheLimits(handle: Long, glyphMax: Int, bitmapMaxMb: Int)
     fun setFontsDir(handle: Long, fontsDir: String?)
     fun addFont(handle: Long, name: String, data: ByteArray)
     fun configureFonts(handle: Long, defaultFontPath: String?, defaultFamily: String?)
@@ -40,6 +44,7 @@ object PorticoLibassNative {
   val nativeBackend: Backend = object : Backend {
     override fun isAvailable(): Boolean = PorticoLibassNative.isAvailable()
     override fun create(): Long = nativeCreate()
+    override fun setCacheLimits(handle: Long, glyphMax: Int, bitmapMaxMb: Int) = nativeSetCacheLimits(handle, glyphMax, bitmapMaxMb)
     override fun setFontsDir(handle: Long, fontsDir: String?) = nativeSetFontsDir(handle, fontsDir)
     override fun addFont(handle: Long, name: String, data: ByteArray) = nativeAddFont(handle, name, data)
     override fun configureFonts(handle: Long, defaultFontPath: String?, defaultFamily: String?) =
@@ -70,6 +75,7 @@ object PorticoLibassNative {
   fun isAvailable(): Boolean = availabilityOverride ?: PorticoMediaNativeLoader.load()
 
   @JvmStatic external fun nativeCreate(): Long
+  @JvmStatic external fun nativeSetCacheLimits(handle: Long, glyphMax: Int, bitmapMaxMb: Int)
   @JvmStatic external fun nativeSetFontsDir(handle: Long, fontsDir: String?)
   @JvmStatic external fun nativeAddFont(handle: Long, name: String, data: ByteArray)
   @JvmStatic external fun nativeConfigureFonts(handle: Long, defaultFontPath: String?, defaultFamily: String?)

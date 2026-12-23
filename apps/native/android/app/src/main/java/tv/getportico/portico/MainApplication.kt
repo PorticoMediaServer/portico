@@ -1,17 +1,24 @@
 package tv.getportico.portico
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
 import com.facebook.drawee.backends.pipeline.Fresco
+import com.facebook.imagepipeline.cache.DefaultBitmapMemoryCacheParamsSupplier
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BridgeReactContext
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.facebook.react.modules.fresco.FrescoModule
+import com.facebook.react.shell.MainPackageConfig
+import tv.getportico.portico.native.PorticoDeviceMemory
 import tv.getportico.portico.native.PorticoPackage
+import tv.getportico.portico.native.PorticoPlaybackController
 import tv.getportico.portico.native.PorticoServerTrust
 
 class MainApplication : Application(), ReactApplication {
@@ -19,11 +26,26 @@ class MainApplication : Application(), ReactApplication {
   private val reactHostDelegate: Lazy<ReactHost> = lazy {
     getDefaultReactHost(
       context = applicationContext,
-      packageList = PackageList(this).packages.apply { add(PorticoPackage()) },
+      packageList = PackageList(this, imageLimits()).packages.apply { add(PorticoPackage()) },
       // An APK that carries its JavaScript must not look for Metro: the debug build type sets
       // `BuildConfig.DEBUG` in both cases, so the packaging flag is the only reliable answer.
       useDevSupport = !BuildConfig.PORTICO_EMBEDDED_JAVASCRIPT,
     )
+  }
+
+  /**
+   * A smaller cache of decoded pictures on a device with little memory; null leaves React
+   * Native's own set-up. The rest of its configuration is kept as it is. React Native builds that
+   * for a React context, which does not exist yet, and reads only the application from it.
+   */
+  @Suppress("DEPRECATION")
+  private fun imageLimits(): MainPackageConfig? {
+    if (!PorticoDeviceMemory.isLow(this)) return null
+    val usual = DefaultBitmapMemoryCacheParamsSupplier(getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+    return MainPackageConfig(
+        FrescoModule.getDefaultConfigBuilder(BridgeReactContext(this))
+            .setBitmapMemoryCacheParamsSupplier { PorticoDeviceMemory.lowImageCache(usual.get()) }
+            .build())
   }
 
   override val reactHost: ReactHost by reactHostDelegate
@@ -43,6 +65,9 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
+    // The levels below this one stopped arriving in Android 14: what an app on screen may hold is
+    // limited when it is made (PorticoDeviceMemory), and this gives back what waits behind it.
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) PorticoPlaybackController.shared?.releaseInBackground()
     if (shouldEvictMemoryCaches(level)) {
       handleMemoryPressure(level)
     }
@@ -50,6 +75,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onLowMemory() {
     super.onLowMemory()
+    PorticoPlaybackController.shared?.releaseInBackground()
     handleMemoryPressure(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
   }
 
