@@ -1,4 +1,4 @@
-/** RD-2: the server rejected one EPUB asset or comic page as content (422
+/** The server rejected one EPUB asset or comic page as content (422
  * `reading_member_unreadable`, retry never) and kept the session open. The reader
  * shows that one member as unreadable and keeps every other page reachable. */
 export const MEMBER_UNREADABLE = 'reading_member_unreadable';

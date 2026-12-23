@@ -65,7 +65,7 @@ export function hardwareMethodName(method: string | undefined, t: Translate = de
 export function hardwareFormatName(format: string, t: Translate = defaultI18n.t): string {
   return formatNames[format] ? t(formatNames[format]!) : codecName(format) ?? format;
 }
-/** What went wrong in one plain sentence, then the server's own remedy for this kind of install (HW-7). */
+/** What went wrong in one plain sentence, then the server's own remedy for this kind of install. */
 export function hardwareFaultText(hardware: OwnerStreamingHardware, t: Translate = defaultI18n.t): string | undefined {
   const fault = hardware.lastError;
   if (!fault) return undefined;

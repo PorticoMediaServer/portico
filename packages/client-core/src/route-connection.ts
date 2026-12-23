@@ -48,7 +48,7 @@ export interface RouteConnectionOptions {
  policy?:()=>ConnectionPolicy;
  /** Reads `/v1/networking/connection` at an origin without credentials. When supplied, the chosen
   * route's facts are read in the background (home or away, Secure connections); a stored policy's
-  * LAN networks are still honoured, though the public answer no longer publishes them (O-169).
+  * LAN networks are still honoured, though the public answer no longer publishes them.
   * An insecure route's confirmation falls back to `fetcher` without it. */
  readConnection?:(origin:string,signal:AbortSignal)=>Promise<unknown>;
 }
@@ -220,7 +220,7 @@ export class RouteConnection {
  /** The policy and server facts every decision reads. */
  private connectionPolicy():ConnectionPolicy{try{return this.options.policy?.()??DEFAULT_CONNECTION_POLICY;}catch{return DEFAULT_CONNECTION_POLICY;}}
  private serverPolicy():ServerNetworkPolicy|undefined{return this.memory.policy;}
- /** What a signed-in read of the server's connection facts says (O-169): the owner's home networks, so a VPN or tailnet
+ /** What a signed-in read of the server's connection facts says: the owner's home networks, so a VPN or tailnet
   * range the owner added counts as home for routing from the first sign-in on. An unreadable answer leaves the remembered
   * policy as it was. */
  learnSignedInFacts(raw:unknown){if(!this.disposed)this.learnPolicy(parseNetworkFacts(raw).policy);}

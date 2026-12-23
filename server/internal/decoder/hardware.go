@@ -432,7 +432,7 @@ func (d *HardwareDetector) run(ctx context.Context, executable string, args []st
 
 // runObserved is the same bounded probe as run, plus the tail of what the tool
 // wrote. The verdict still comes from the exit status alone; the words are only
-// kept for the message log and the owner's hardware facts (HW-5b), because
+// kept for the message log and the owner's hardware facts, because
 // FFmpeg states a refusal on its last line and then the process is gone.
 func (d *HardwareDetector) runObserved(ctx context.Context, executable string, args, readPaths []string) (string, error) {
 	cmd, err := probeCommand(ctx, executable, args, d.Libraries, readPaths)
@@ -606,7 +606,7 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		out.Reason = ProbeEncodeFailed
 	}
 	// One observed answer per cell, whatever later filter or codec probing
-	// decides: HW-5b keeps what the tool said for the log and Server › Streaming.
+	// decides: what the tool said is kept for the log and Server › Streaming.
 	defer func() { noteProbeObservation(out, detail) }()
 	// A backend whose encoder works may still lack its own filters in this
 	// build. Confirm them with the real production chain rather than assume.

@@ -24,7 +24,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** Verifies PorticoSystemMedia teardown/reload ordering never resurrects a dead session or duplicates "portico.video" (A7 P1-7). */
+/** Verifies PorticoSystemMedia teardown/reload ordering never resurrects a dead session or duplicates "portico.video". */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
 class PorticoSystemMediaTest {

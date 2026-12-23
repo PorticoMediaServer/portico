@@ -102,7 +102,7 @@ func TestDeclaredProfile7OriginalRemainsOriginal(t *testing.T) {
 
 // A repackaged profile 7 source keeps its enhancement layer for a device that
 // declares profile 7, even when the bundle would be able to strip or rewrite
-// it (VIDEO §3 VS-1c). The untouched stream exists only in fMP4, so that
+// it. The untouched stream exists only in fMP4, so that
 // transport is chosen even when another one is offered first.
 func TestDeclaredProfile7RepackageKeepsTheSourceUntouched(t *testing.T) {
 	for name, facts := range map[string]*decoder.ToolchainFacts{

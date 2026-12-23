@@ -2,7 +2,7 @@ import {DAY_MS, dayStarts, localDayStart, spanAt} from './time.ts';
 
 /** The published guide range: the union of every selected source's finite bounds (spec §3.4).
  *  A source with no published horizon (channels but no guide yet) adds nothing; it never erases
- *  the other sources' range (LT-6). Either side is open when no source bounds it. */
+ *  the other sources' range. Either side is open when no source bounds it. */
 export type GuideRange = Readonly<{start?: number; end?: number; days?: number}>;
 type Bounded = Readonly<{availableStart: string; availableEnd: string; guideDays?: number}>;
 

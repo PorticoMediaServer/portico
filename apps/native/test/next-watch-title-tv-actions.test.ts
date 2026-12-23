@@ -12,7 +12,7 @@ import {sameFence} from '../../../packages/player-core/src/index.ts';
 import {cardText, episodeLabel, playbackIdentity, titleFactParts} from '../../../packages/client-core/src/presentation/kit-model/index.ts';
 import {durationText} from '../../../packages/client-core/src/presentation/kit-model/text.ts';
 import {defaultI18n} from '../../../packages/i18n/src/index.ts';
-// W-17: OK on a TV tab enters its section through the registry.
+// OK on a TV tab enters its section through the registry.
 const enteredRegions: string[] = [];
 let capturedFocus: any = undefined;
 const focusRegistry = {subscribe: () => () => {}, getSnapshot: () => 0, capture: () => capturedFocus, focusRegion: (id: string) => {enteredRegions.push(id); return true;}};
@@ -70,7 +70,7 @@ test('TV title resume, Start over, watched and Play menu bind actual current tit
   } finally {await host.unmount();}
 });
 
-test('TV Down from the hero buttons goes straight to the first row; the sticky header strip has the tab stops while browsing (W-17)', async () => {
+test('TV Down from the hero buttons goes straight to the first row; the sticky header strip has the tab stops while browsing', async () => {
   const entry = {id: 'inside-out', kind: 'movie', title: 'Inside Out'};
   const snapshot = {retired: false, entry, place: {tab: 'related', anchor: {itemId: null, offset: 0}}, episodes: [], seasons: [],
     detail: {phase: 'ready', data: {item: entry, actions: [{id: 'play', enabled: true, playback: {itemId: entry.id, startSeconds: 0}}], personal: {progressSeconds: 0},
@@ -93,7 +93,7 @@ test('TV Down from the hero buttons goes straight to the first row; the sticky h
     assert.equal(row.props.edges.up, actions.props.id);
     assert.equal(actions.props.entry, 'watch-title-play');
     assert.deepEqual(posters().map((node: React.ReactElement<{focusId: string}>) => node.props.focusId), ['first', 'second']);
-    // W-17 (follow tv-detail): Down from the hero buttons goes straight into the first row, so the strip
+    // Down from the hero buttons goes straight into the first row, so the strip
     // under the hero is a visible marker with no stops; the sticky header's copy has the tab stops while browsing.
     const strips = () => descendants(tree).filter(node => node.props.testID === 'watch-title-tabs');
     assert.deepEqual(strips().map(node => node.props.passive), [true, true], 'on the hero, neither strip takes focus: no stop between Play and the first row');

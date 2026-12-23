@@ -60,7 +60,7 @@ export function HomeSelectionOverlays({controller, runtime, ownerTag, reportErro
     onSelect: () => {controller.closeMenu(); runtime.actions.seeAll(row.seeAll!, rowTitle);}}] : [];
   const items: MenuEntry[] = menu ? titleMenuItems(menu.groups, {tv: theme.isTV, run: action => {void controller.executeMenu(action).then(outcome => {
       if (!outcome) return;
-      // HM-1: the card leaves; a note with Undo stays 8 s.
+      // The card leaves; a note with Undo stays 8 s.
       setToast({id: `${outcome.kind}:${Date.now()}`, durationMs: 8000, message: t('next.home.removedFromContinue', {title: outcome.title}),
         action: {label: t('action.undo'), onPress: () => {void outcome.undo().catch(reportError);}}});
     }).catch(reportError);},

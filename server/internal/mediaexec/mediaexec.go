@@ -4,8 +4,7 @@
 // dropped in a library folder, a tuner stream, a remote object. A demuxer bug
 // in any of them is code execution as the server, which can read the database,
 // the TLS seal key, backup keys and the server identity key, and can reach the
-// home network. So there is one policy, applied here, whatever subsystem asks
-// (ARCH-MEDIA-09, SEC-11, D-MEDIA-6):
+// home network. So there is one policy, applied here, whatever subsystem asks:
 //
 //   - Sandboxed where the platform can: bubblewrap on Linux (new user, PID,
 //     IPC, UTS and network namespaces; only the executable, its exact

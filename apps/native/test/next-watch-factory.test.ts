@@ -422,7 +422,7 @@ test('the shared leaf menu opens the real playlist picker only for playable leav
   } finally {detailProjection = null; d.screens.dispose();}
 });
 
-// FX-S3/FX-S4: the single-title actions the shared menu adds to the Watch menu.
+// The single-title actions the shared menu adds to the Watch menu.
 const grantedProjection = (ids: string[], more: Record<string, unknown> = {}) => ({
   item: {id: 'episode', kind: 'episode', title: 'Actual episode'}, languages: {audio: [], subtitles: []},
   scope: {serverId: 'server', libraryId: 'library', itemId: 'episode', viewerFence: 'viewer'}, revision: {catalog: 1, viewer: 1}, markers: [],

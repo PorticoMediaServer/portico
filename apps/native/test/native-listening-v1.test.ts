@@ -135,10 +135,10 @@ test('the adapter hands the session over once, acknowledges snapshots and follow
   assert.equal(events.length, 4);
   await adapter.advance('entry', 'e-9');
   assert.ok(x.calls.some(c => c.name === 'advance' && c.args[1] === 'entry' && c.args[2] === 'e-9' && c.args[3] === null));
-  // MU-7: a chapter in another book part starts that entry at the chapter.
+  // A chapter in another book part starts that entry at the chapter.
   await adapter.advance('entry', 'e-9', 754);
   assert.deepEqual(x.calls.filter(c => c.name === 'advance').at(-1)?.args.slice(1), ['entry', 'e-9', 754]);
-  // MU-7: the playing part's chapter steps reach the owner for the lock screen's Previous and Next.
+  // The playing part's chapter steps reach the owner for the lock screen's Previous and Next.
   const plan = {sessionId: 's3', itemId: 'item', before: 'end' as const, after: 'end' as const, steps: [{startSeconds: 0, entryId: null}, {startSeconds: 30, entryId: 'e-9'}]};
   await adapter.chapters(plan); await adapter.chapters(null);
   assert.deepEqual(x.calls.filter(c => c.name === 'chapters').map(c => c.args), [['owner-1', plan], ['owner-1', null]]);

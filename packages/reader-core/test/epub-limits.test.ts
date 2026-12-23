@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EPUB_LIMITS, epubLimits} from '../src/epub/limits.ts';
 import {resourceAssets} from '../src/epub/resources.ts';
 
-// RD-5 (#684): accepted EPUB sessions carry the server's `limits`; the reader's checks use them, so the
+// Accepted EPUB sessions carry the server's `limits`; the reader's checks use them, so the
 // two can't disagree. A local file without a manifest uses the same defaults.
 const MiB = 1024 * 1024;
 const source = (sizes: number[], limits?: {memberBytes: number; totalBytes: number}) => ({id: 'book', revision: 'r', size: 1, ...(limits ? {limits} : {}),

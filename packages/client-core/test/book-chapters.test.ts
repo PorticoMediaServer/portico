@@ -7,7 +7,7 @@ import {V1QueuePlayer} from '../src/playback-v1/v1-queue-player.ts';
 import {queueItemInput} from '../src/queue-controller.ts';
 import type {V1Http} from '../src/playback-v1/http.ts';
 
-// MU-7 / MU-2: a book's chapters are read across its parts and Previous/Next chapter crosses them.
+// A book's chapters are read across its parts and Previous/Next chapter crosses them.
 const wire = [
   {id: 'part-a:1', itemId: 'part-a', index: 1, number: 1, title: 'One', startMs: 0, endMs: 600_000},
   {id: 'part-a:2', itemId: 'part-a', index: 2, number: 2, title: 'Two', startMs: 600_000, endMs: 1_200_000},
@@ -46,7 +46,7 @@ test('Previous and Next chapter step through the book, across parts', () => {
   assert.equal(bookChapterTarget(chapters, 'part-z', 2, 'next'), undefined, 'a part the list doesn\'t know moves the queue instead');
 });
 
-test('MU-7: the steps a native player holds move exactly as Previous and Next chapter do in the app', () => {
+test('the steps a native player holds move exactly as Previous and Next chapter do in the app', () => {
   // Three parts, the middle one with a gap before its first chapter, so every edge is covered.
   const chapters: BookChapter[] = [
     ...rows(),
@@ -71,7 +71,7 @@ test('MU-7: the steps a native player holds move exactly as Previous and Next ch
 });
 
 
-test('MU-2: the playing chapter is drawn only when it is in the playing part', () => {
+test('the playing chapter is drawn only when it is in the playing part', () => {
   const chapters = rows();
   assert.equal(playingBookChapter({bookId: 'book', itemId: 'part-b', phase: 'ready', chapters, current: 3})?.id, 'part-b:2');
   assert.equal(playingBookChapter({bookId: 'book', itemId: 'part-b', phase: 'ready', chapters, current: 1}), undefined, 'before part B\'s first chapter, part A\'s last doesn\'t apply');

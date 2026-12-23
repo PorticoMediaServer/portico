@@ -710,7 +710,7 @@ test('lane A bindAuthority over the lifecycle: survives nothing but the same sig
   life.dispose();
 });
 
-// ---- Remember this profile on this device (J-31) ---------------------------------------------
+// ---- Remember this profile on this device ---------------------------------------------
 
 test('a ticked pick asks the port to remember; an unticked one does not', async () => {
   for (const ticked of [true, false]) {

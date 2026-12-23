@@ -204,8 +204,8 @@ func TestPlaybackComparisonOmitsPartialOrUnappliedRoutesAndRates(t *testing.T) {
 	}
 }
 
-// VIDEO.md VS-10 asks for the sound's format and whether it is passed through
-// or decoded. The committed recipe knows which: a passthrough route hands the
+// The panel reports the sound's format and whether it is passed through or
+// decoded. The committed recipe knows which: a passthrough route hands the
 // bitstream to the sink, everything else is decoded to PCM first.
 func TestPlaybackInfoReportsTheSoundDelivery(t *testing.T) {
 	plan := DeliveryPlan{Strategy: DeliveryOriginal, VideoAction: "original", AudioAction: "original", OutputAudioCodec: "eac3", AudioPassthrough: true,
@@ -225,7 +225,7 @@ func TestPlaybackInfoReportsTheSoundDelivery(t *testing.T) {
 
 // A device that decodes E-AC-3 or TrueHD but renders no objects plays the
 // channel bed. The plan records that, and the panel says Atmos was lost rather
-// than claiming it on the delivered track (VIDEO.md VS-3c and VC-8).
+// than claiming it on the delivered track.
 func TestPlaybackInfoDoesNotClaimObjectsTheEngineCannotRender(t *testing.T) {
 	plan := DeliveryPlan{Strategy: DeliveryOriginal, VideoAction: "original", AudioAction: "original", OutputAudioCodec: "eac3",
 		Trace: &DecisionTrace{Audio: &TraceAudio{Codec: "eac3", Variant: "eac3_joc", ObjectAudio: "atmos", Channels: 8, Layout: "7.1"}, Notes: []string{NoteObjectAudioDecoded}}}
@@ -303,8 +303,8 @@ func TestCopiedObjectsAreLostOnlyWhereTheEngineCannotRenderThem(t *testing.T) {
 }
 
 // A device that shows HDR10 but not HDR10+ plays the HDR10 base picture. The
-// panel keeps the base picture and reports the dynamic metadata as lost
-// (VIDEO.md VS-2b), while a device that declares HDR10+ keeps it.
+// panel keeps the base picture and reports the dynamic metadata as lost,
+// while a device that declares HDR10+ keeps it.
 func TestHDR10PlusMetadataLossIsReportedOnlyWhereItIsLost(t *testing.T) {
 	device := func(ranges string) ClientProfile {
 		t.Helper()

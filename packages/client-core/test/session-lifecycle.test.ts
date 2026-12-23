@@ -101,7 +101,7 @@ const cases: readonly Case[] = [
   {name: 'row 7: connected with a valid marker, the server says management needs the PIN → ready, remembered, management locked', row: 7,
     from: snap(connecting({held: held({remembered: true})})), event: {type: 'connected', facts: {...facts(), manageLocked: true}},
     state: {kind: 'ready', remembered: true, manageLocked: true, canRemember: true, viewer: viewer()}, effects: [drain]},
-  // PR-1: inside the server's hour (manage_until) a remembered main profile with a PIN may still manage. The lock is the server's
+  // Inside the server's hour (manage_until) a remembered main profile with a PIN may still manage. The lock is the server's
   // answer (managePinRequired), never assumed from the profile being main with a PIN.
   {name: 'row 7: a remembered main profile with a PIN inside its management hour → manageLocked false', row: 7,
     from: snap(connecting({held: held({remembered: true})})), event: {type: 'connected', facts: facts()},
@@ -312,7 +312,7 @@ const cases: readonly Case[] = [
     from: snap(ready({remembered: true, manageLocked: true}), {pending: 'unlock'}), event: {type: 'managementUnlocked', facts: {viewer: viewer('main', 'f1'), remembered: true}},
     state: {kind: 'ready', manageLocked: false, viewer: viewer('main', 'f1')}},
 
-  // J-31: Remember this profile on this device.
+  // Remember this profile on this device.
   {name: 'row 16: a ticked no-PIN pick remembers at once (remember true on the select)', row: 16,
     from: snap(choosing()), event: {type: 'profileTapped', profileId: 'kids', remember: true},
     state: {kind: 'choosingProfile'}, effects: [{kind: 'select', serverId: 's1', profileId: 'kids', remember: true}], pending: 'pick'},

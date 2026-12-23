@@ -189,15 +189,15 @@ const codeBodies: Record<string, MessageId> = {
   password_wrong: 'next.account.problem.passwordWrong',
   two_step_wrong: 'next.account.problem.twoStepWrong',
   sign_in_again: 'next.account.problem.signInAgain',
-  // AU-3: what was typed can't be a server address at all (not one that didn't answer).
+  // What was typed can't be a server address at all (not one that didn't answer).
   invalid_address: 'web.signIn.error.address',
-  // OW-4: the metadata editor's own answers. A write the server didn't confirm, and an image it can't keep.
+  // The metadata editor's own answers. A write the server didn't confirm, and an image it can't keep.
   unconfirmed_change: 'error.unconfirmedChange',
   // 05-browse rule 44: at most 20 saved views on one Home.
   home_views_full: 'home.customize.viewsFull',
   artwork_cap_unreachable: 'error.artworkTooDetailed',
   unsupported_artwork: 'web.metadata.uploadImageLimit',
-  // PR-1: a remembered main profile past its management hour; the app asks for the PIN (it keeps watching).
+  // A remembered main profile past its management hour; the app asks for the PIN (it keeps watching).
   profile_pin_manage: 'error.profilePinManage',
   queue_too_large: 'error.queueTooLarge',
   // A whole view of more titles than one addition takes (`home-selection/list-destinations.ts`).

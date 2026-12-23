@@ -418,7 +418,7 @@ test('a SessionLifecycle over these ports: remembered launch reaches ready, unre
   picker.dispose(); plain.ports.releaseConnection();
 });
 
-// ---- J-31: Remember this profile on this device ------------------------------------------------
+// ---- Remember this profile on this device ------------------------------------------------
 
 const marker = {profileId: 'p1', familyId: 'family-a', pinToken: 'pin-grant'};
 const wrongPin = () => new core.ApiError(401, 'profile_pin_invalid', 'That PIN is not right.');

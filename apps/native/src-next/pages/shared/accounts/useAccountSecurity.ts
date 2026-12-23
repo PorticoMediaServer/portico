@@ -18,7 +18,7 @@ export const accountSecurityTitles: Record<NativeAccountSecurityKind, MessageId>
 /** Pure availability shared by the account workspace and server Settings. */
 export function accountSecurityAvailability(security: Pick<SecurityState, 'hasPassword' | 'providers'>,
   bridge: Readonly<{canOpenBrowser?: boolean; canSignInApple?: boolean}> | undefined) {
-  // Root §70: a Google- or Apple-only account confirms credential changes with that provider.
+  // A Google- or Apple-only account confirms credential changes with that provider.
   const providerProof = !security.hasPassword && security.providers.length > 0 && (bridge?.canOpenBrowser === true || bridge?.canSignInApple === true);
   return {providerProof, credentialLocked: !security.hasPassword && !providerProof};
 }

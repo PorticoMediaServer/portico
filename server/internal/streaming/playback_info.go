@@ -258,7 +258,7 @@ func PlaybackInfoForPlan(p DeliveryPlan, subtitle *PlaybackSubtitleFacts) *Playb
 			dst.MasterDisplay, dst.MaxCLL = "", ""
 		}
 		// The base picture survives where the dynamic metadata does not, so
-		// say which one the device actually shows (VIDEO.md VS-2b).
+		// say which one the device actually shows.
 		if containsString(p.Trace.Notes, NoteHDR10PlusLost) {
 			dst.HDR10Plus = nil
 		}

@@ -3,7 +3,7 @@ package tv.getportico.portico.native
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Ensures every Android JobScheduler service in the package owns a unique job ID (A7 P1-6). */
+/** Ensures every Android JobScheduler service in the package owns a unique job ID; two services sharing one would cancel each other's jobs. */
 class PorticoJobIdsTest {
   @Test fun backgroundDownloadAndHomeShelfHaveDistinctJobIds() {
     assertNotEquals(

@@ -17,7 +17,7 @@ const t = defaultI18n.t;
  * releases (paged by the server), similar artists, and All songs, read when asked for. Focus starts on Play, or back on
  * the album this page opened. */
 export function ArtistPage(props: ArtistPageProps) {
-  // W-12: Back from an album this page opened starts on its card (`useOpenedReturn`).
+  // Back from an album this page opened starts on its card (`useOpenedReturn`).
   const {returning, openEntry, pageKey} = useOpenedReturn(props.entry, props.openEntry);
   const view = useArtist({...props, openEntry}), songs = view.topSongs, pages = view.releasePages, all = view.allSongs;
   // That card is the start while the releases load and once drawn; if it is gone, Play is.

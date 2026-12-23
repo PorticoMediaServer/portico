@@ -20,7 +20,7 @@ type Of<K extends SetupInput['kind']> = Extract<SetupInput, {kind: K}>;
 export type SetupPortContext = Readonly<{signal: AbortSignal; intentId: string}>;
 /** Handed to the one effect that needs them and held in memory only until that effect succeeds or the person leaves. */
 export type SetupCredentials = Readonly<{username: string; password: string}>;
-/** Step 1's choices about outside connections (O-169), sent with setup's initialize request. */
+/** Step 1's choices about outside connections, sent with setup's initialize request. */
 export type SetupRemoteChoices = Readonly<{remoteAccess: 'on' | 'private' | 'off'; remoteSecurity: 'enhanced' | 'standard'; /** The lockout warning's Keep allowing this address. */ allowAddress?: string}>;
 /** The first library, as entered: a folder path, or folders picked from the owner's own listing. */
 export type SetupLibrary = Readonly<{kind: string; name: string; path: string; folders?: readonly string[]}>;
@@ -84,7 +84,7 @@ export interface SetupController {
   subscribe(listener: () => void): () => void;
   /** Pair, read the local record and the server, and land where the reducer's reconcile rows say. */
   start(): void;
-  /** `remote`: step 1's Remote access and Remote security (O-169); the server's defaults when absent. */
+  /** `remote`: step 1's Remote access and Remote security; the server's defaults when absent. */
   submitHosted(name: string, options: Readonly<{navigate: boolean; remote?: SetupRemoteChoices}>): void;
   /** The credentials go to the S5 port call and nowhere else. */
   submitLocal(name: string, username: string, password: string, remote?: SetupRemoteChoices): void;

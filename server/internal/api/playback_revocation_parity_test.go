@@ -14,7 +14,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/playqueue"
 )
 
-// TestPlaybackRevocationParity verifies A1 P1-2 across active VOD sessions, in-flight
+// TestPlaybackRevocationParity verifies that losing access ends playback across active VOD sessions, in-flight
 // direct-play transfers, prepared queue grants, and Watch Together member limit tightening.
 func TestPlaybackRevocationParity(t *testing.T) {
 	t.Run("profile_restriction_downgrade_cuts_off_vod_immediately", func(t *testing.T) {

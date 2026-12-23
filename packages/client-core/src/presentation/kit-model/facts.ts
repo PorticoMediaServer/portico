@@ -170,11 +170,11 @@ export function cardText(subject: CardSubject, context: CardContext, env: TextEn
   } else {
     const year = integer(subject.year) ? part('year', String(subject.year), 'supplement') : undefined;
     const seasons = subject.kind === 'show' && integer(subject.seasonCount) ? part('season-count', t('next.kit.seasons', {count: subject.seasonCount}), 'supplement') : undefined;
-    // W2-A4: each frame's own line. Search's Shows draw the year and the season count
+    // Each frame's own line. Search's Shows draw the year and the season count
     // ("2024 · 1 season", desktop-search); elsewhere a show with a published count (Recently
     // Added's whole-show addition) reads "6 seasons", and any other title its year (Home).
     // Saved names what each title is (desktop-search Saved): "1982 · Movie", "Show · 1 season",
-    // and a show in an Anime library "Anime · 1 season" (W2-A13).
+    // and a show in an Anime library "Anime · 1 season".
     const kind = subject.kind === 'movie' ? 'movie' : subject.kind === 'show' ? (subject.libraryKind === 'anime' ? 'anime' : 'show') : undefined;
     const label = kind ? part('kind', t('next.kit.kind', {kind}), 'context') : undefined;
     caption = context === 'saved' ? (subject.kind === 'show' ? compact([label, seasons]) : compact([year, label]))

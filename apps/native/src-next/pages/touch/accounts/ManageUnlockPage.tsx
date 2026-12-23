@@ -5,7 +5,7 @@ import {Button, FormError} from '../../../kit/controls';
 import {PhonePINEntry} from '../../../kit/accounts/PhonePINEntry';
 import {useManageUnlock} from '../../shared/accounts/useManageUnlock';
 
-/** The PIN prompt a management refusal opens on phones and tablets (PR-1). TV manages on a phone or computer, so the
+/** The PIN prompt a management refusal opens on phones and tablets. TV manages on a phone or computer, so the
  * shell never mounts this there. */
 export function ManageUnlockPage() {
   const unlock = useManageUnlock();

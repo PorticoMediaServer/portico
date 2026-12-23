@@ -43,9 +43,9 @@ async function loadFocusRegion(os: 'android' | 'ios' | 'kepler' = 'android') {
   return {mod, contexts};
 }
 
-// ── Bug 1 — Pixel 6a P0-1: Rotation Crash During Upright Watch Playback ────
+// ── Rotation Crash During Upright Watch Playback ────
 
-test('Bug 1 (Pixel 6a P0-1): PorticoFullWindow resets PhoneUpright on invalidate and Watch rotation surfaces guard Fabric ViewFlattening', () => {
+test('PorticoFullWindow resets PhoneUpright on invalidate and Watch rotation surfaces guard Fabric ViewFlattening', () => {
   const fullWindowKotlin = fs.readFileSync(
     new URL('../android/app/src/main/java/tv/getportico/portico/native/PorticoFullWindow.kt', import.meta.url),
     'utf8',
@@ -85,9 +85,9 @@ test('Bug 1 (Pixel 6a P0-1): PorticoFullWindow resets PhoneUpright on invalidate
   assert.match(chromeFrameSource, /const stage = <View collapsable=\{false\}/);
 });
 
-// ── Bug 2 — Android TV P1-1: Idle Home Focus/Scroll Stability & Hero Sync ──
+// ── Android TV: Idle Home Focus/Scroll Stability & Hero Sync ──
 
-test('Bug 2 (onn. P1-1): FocusAnchor clears driving on settle, TV Row drops MotionItem layout worklet, PreviewDebounce preserves same-id debounce, and CardFrame clears stale focus', async () => {
+test('FocusAnchor clears driving on settle, TV Row drops MotionItem layout worklet, PreviewDebounce preserves same-id debounce, and CardFrame clears stale focus', async () => {
   const focusAnchorSource = fs.readFileSync(
     new URL('../src-next/kit/layout/FocusAnchor.ts', import.meta.url),
     'utf8',
@@ -136,9 +136,9 @@ test('Bug 2 (onn. P1-1): FocusAnchor clears driving on settle, TV Row drops Moti
   assert.match(focusRegionSource, /os === 'kepler' && ownsFocus && entryPolicy !== 'entry'/);
 });
 
-// ── Bug 3 — Android TV P1-2: Down From Popular Escapes Into TVRail ─────────
+// ── Android TV: Down From Popular Escapes Into TVRail ─────────
 
-test('Bug 3 (onn. P1-2): BrowseFrame traps vertical focus on Android TV rows viewport, useTVHome eagerly mounts/shows lower shelves, and FocusRegion clamps render-0 vertical edges', async () => {
+test('BrowseFrame traps vertical focus on Android TV rows viewport, useTVHome eagerly mounts/shows lower shelves, and FocusRegion clamps render-0 vertical edges', async () => {
   const browseFrameSource = fs.readFileSync(
     new URL('../src-next/kit/frames/BrowseFrame.tsx', import.meta.url),
     'utf8',
@@ -185,9 +185,9 @@ test('Bug 3 (onn. P1-2): BrowseFrame traps vertical focus on Android TV rows vie
   }
 });
 
-// ── Bug 4 — Android TV P1-3: Player Control-Row Focus & Panels ─────────────
+// ── Android TV: Player Control-Row Focus & Panels ─────────────
 
-test('Bug 4 (onn. P1-3): Android TV watch-transport wires explicit sequential Left/Right handles across transport and trailing options', async () => {
+test('Android TV watch-transport wires explicit sequential Left/Right handles across transport and trailing options', async () => {
   const {mod, contexts} = await loadFocusRegion('android');
   const registry = registryModule.createFocusRegistry();
   contexts[0]!.current = registry;
@@ -244,7 +244,7 @@ test('Bug 4 (onn. P1-3): Android TV watch-transport wires explicit sequential Le
   }
 });
 
-test('Bug 4 (onn. P1-3): useWatchChrome resets auto-hide deadline on every control focus/key move, WatchTimeline reveals on scrub, and TVPanelTransition/OverlayHost stay responsive', async () => {
+test('useWatchChrome resets auto-hide deadline on every control focus/key move, WatchTimeline reveals on scrub, and TVPanelTransition/OverlayHost stay responsive', async () => {
   const registry = registryModule.createFocusRegistry();
   const theme = createTheme({isTV: true, width: 1920});
   let keyListener: ((event: {key: string; phase: string; repeat?: boolean}) => void) | undefined;
@@ -347,7 +347,7 @@ test('Bug 4 (onn. P1-3): useWatchChrome resets auto-hide deadline on every contr
 
 // ── Bug 5 — Compound Region Ownership in FocusRegistry ─────────────────────
 
-test('Bug 5 (Vega P0-B): FocusRegistry.hasActiveDescendant recognizes focus inside child regions of compound watch-controls', () => {
+test('FocusRegistry.hasActiveDescendant recognizes focus inside child regions of compound watch-controls', () => {
   const registry = registryModule.createFocusRegistry();
   registry.configure({id: 'watch-controls', entryRegion: 'watch-transport', enabled: true});
   registry.configure({id: 'watch-transport', parent: 'watch-controls', orientation: 'horizontal', order: ['watch-toggle'], enabled: true});

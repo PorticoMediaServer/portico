@@ -90,7 +90,7 @@ test('after the retries run out the key is failed for a cooldown', async () => {
   assert.equal(h.started.filter(k => k === 'x').length, 6);
 });
 
-// J-25: the first retry comes after about 1.5 s, then the old 5 s, 15 s, 45 s backoff.
+// The first retry comes after about 1.5 s, then the old 5 s, 15 s, 45 s backoff.
 test('the first retry comes after 1.5 s and the backoff after it is unchanged', async () => {
   const h = harness();
   void h.scheduler.load('x').catch(() => {});

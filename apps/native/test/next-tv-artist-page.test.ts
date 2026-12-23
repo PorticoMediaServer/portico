@@ -4,8 +4,8 @@ import {defaultI18n} from '../../../packages/i18n/src';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 // The TV artist page (pages/tv/music/ArtistPage.tsx) is TitleFrame filled from `useArtist` (its own test holds the data).
-// This holds what the TV page adds (tv-more frame 8): the circle at the right, Play / Shuffle / the heart / ⋯, Top songs with
-// the Albums column and Details beside them, the other releases, similar artists and All songs; and W-12, Back to the page
+// This holds what the TV page adds: the circle at the right, Play / Shuffle / the heart / ⋯, Top songs with
+// the Albums column and Details beside them, the other releases, similar artists and All songs; and Back to the page
 // starting on the album it opened. Seen on the Android TV emulator.
 
 const t = defaultI18n.t;
@@ -65,7 +65,7 @@ test('Top songs, then the other releases, their paging, similar artists and All 
   assert.deepEqual(aside.map(node => node.type), ['AsideSection', 'AsideSection']);
   const column = [aside[0]!.props.children].flat(2).find((node: any) => node?.type === 'PosterColumn') as Node;
   assert.deepEqual((column.props.items as {key: string}[]).map(item => item.key), ['abbey']);
-  // W-12 on tvOS: the page drawn again on Back has the same region names, so the layer stack finds the card that opened it.
+  // On tvOS the page drawn again on Back has the same region names, so the layer stack finds the card that opened it.
   assert.equal(column.props.focusKey, `music-releases-albums.${JSON.stringify(['music', 'beatles'])}`);
   assert.equal(parts[1]!.props.focusKey, `music-releases-singles.${JSON.stringify(['music', 'beatles'])}`);
   const note = [aside[1]!.props.children].flat(2).find((node: any) => node?.type === 'AboutNote') as Node;
@@ -81,7 +81,7 @@ test('All songs once read: their rows, paged by the server, the focused row kept
   assert.equal(parts.at(-1)!.type, 'PanelBlock');
 });
 
-test('W-12: Back to the artist starts on the album card it opened, once; a later visit starts on Play', async () => {
+test('Back to the artist starts on the album card it opened, once; a later visit starts on Play', async () => {
   const opened: unknown[] = [];
   await page({}, value => opened.push(value));
   given.openEntry!({id: 'abbey', kind: 'album'});

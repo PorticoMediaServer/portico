@@ -49,12 +49,31 @@ class OssHygieneTests(unittest.TestCase):
                     f'expected {expected_rule} for {text!r}, got {findings}',
                 )
 
-    def test_catches_private_codes_only_where_the_tree_is_clean(self):
+    def test_catches_private_finding_codes_in_every_tree(self):
         cases = [
-            ('web/src/screens/a.tsx', '// J-29: keep the gutter\n', 'private-finding-code'),
-            ('web/test/a.test.ts', '// Justin: members keep Select\n', 'private-finding-code'),
-            ('web/src/kit/a.module.css', '/* FX-S2: the touch menu */\n', 'private-finding-code'),
-            ('apps/desktop/src-tauri/src/a.rs', '/// P1-3: remove() keeps the file\n', 'private-finding-code'),
+            ('web/src/screens/a.tsx', '// J-29: keep the gutter\n'),
+            ('web/test/a.test.ts', '// Justin: members keep Select\n'),
+            ('web/src/kit/a.module.css', '/* FX-S2: the touch menu */\n'),
+            ('apps/desktop/src-tauri/src/a.rs', '/// P1-3: remove() keeps the file\n'),
+            ('apps/native/src-next/kit/a.tsx', '/** W-9: a covered control never acts. */\n'),
+            ('apps/native/Native/A.m', '// SEC-19: the token stays in the keychain\n'),
+            ('apps/native/android/app/src/main/java/A.kt', '/** The equalizer (MC-7). */\n'),
+            ('apps/vega/src/bridge/a.ts', '// P0-2: read the JSON error code\n'),
+            ('apps/roku/components/A.brs', "' A track's name (VS-3e)\n"),
+            ('packages/client-core/src/a.ts', '// Root §3: the server decides the pivots\n'),
+            ('packages/i18n/src/a.ts', '// ST-8, Pause when idle\n'),
+            ('server/internal/streaming/a.go', '// The base picture shows too (VS-2a).\n'),
+            ('server/internal/db/schema.sql', '-- W2-A6: chapters across parts\n'),
+            ('docs/guide.md', 'The bar drops its spare parts (SC-10).\n'),
+            ('.github/workflows/a.yml', '# pushed once Justin publishes\n'),
+        ]
+        for path, text in cases:
+            with self.subTest(path=path, text=text):
+                rules = [rule for _, _, rule, _ in oss_hygiene.scan_text(path, text)]
+                self.assertEqual(rules, ['private-finding-code'])
+
+    def test_catches_private_design_references_only_where_the_tree_is_clean(self):
+        cases = [
             ('web/src/screens/a.tsx', "/* the series' rows (phone-read 4) */\n", 'private-design-reference'),
             ('web/src/screens/a.tsx', '// desktop-player f4b: the end card\n', 'private-design-reference'),
             ('web/src/platform/a.ts', '// a stopped stream is kept (rule 50)\n', 'private-design-reference'),
@@ -68,15 +87,22 @@ class OssHygieneTests(unittest.TestCase):
 
     def test_ordinary_technical_prose_is_not_a_private_code(self):
         for text in (
-            '// CRC-8 over a UTF-8 header, then SHA-256\n',
+            '// CRC-8 over a UTF-8 (utf-8) header, then SHA-256, SHA-1 or MD-5\n',
+            '// An ISO-8601 date over TLS 1.3 (TLS-1.2 before), sealed with AES-256 and RSA-2048\n',
+            '// H-264, H.265, MPEG-2, MPEG-4, AC-3, E-AC-3 and AV1 in fMP4; BT-2020, ST-2084 and P3-D65 colour\n',
+            '// Windows-1252 and ISO-8859-1 text, UTF-16LE and Latin-1, a P-256 key, IEEE-754 floats\n',
             '// RFC 6716 §3.1 gives the packet length\n',
             '// Before commit only frame 0 is served\n',
             '// Copyright (c) 2026 Justin Ehler\n',
             '// Shift+F10 opens the menu; a phone-sized window has 2 columns\n',
             "const id = 'J-29';\n",
         ):
-            with self.subTest(text=text):
-                self.assertEqual(oss_hygiene.scan_text('web/src/screens/a.ts', text), [])
+            for path in (
+                'web/src/screens/a.ts', 'apps/native/src-next/kit/a.ts', 'packages/player-core/src/a.ts',
+                'server/internal/streaming/a.go',
+            ):
+                with self.subTest(path=path, text=text):
+                    self.assertEqual(oss_hygiene.scan_text(path, text), [])
 
     def test_catches_personal_paths_and_private_hosts_everywhere(self):
         cases = [

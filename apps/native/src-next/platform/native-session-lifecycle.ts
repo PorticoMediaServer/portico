@@ -81,7 +81,7 @@ export async function switchNativeProfile(familyId: string, profileId: string, p
 }
 
 /**
- * PR-1: the management unlock. A remembered main profile with a PIN that is past the server's management hour enters
+ * The management unlock. A remembered main profile with a PIN that is past the server's management hour enters
  * its PIN; the lifecycle chooses the same profile again (remembered), which opens management for the hour. Resolves once
  * the new sign-in is published (the root then reopens on it); a wrong PIN rejects with the server's refusal.
  */

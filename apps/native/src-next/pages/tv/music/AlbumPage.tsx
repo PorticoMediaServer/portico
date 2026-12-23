@@ -20,7 +20,7 @@ export type TVAlbumPageProps = AlbumPageProps & Readonly<{
  * playlist and ⋯; its songs under the words beside the cover (a multi-disc album's Disc choices over them), paged by the
  * server; then More like this. Focus starts on Play, or back on the album this page opened. */
 export function AlbumPage(props: TVAlbumPageProps) {
-  // W-12: Back from an album this page opened (More like this) starts on its card (`useOpenedReturn`).
+  // Back from an album this page opened (More like this) starts on its card (`useOpenedReturn`).
   const {returning, openEntry, pageKey} = useOpenedReturn(props.entry, props.openEntry);
   const view = useAlbum({...props, openEntry}), songs = view.songs;
   // That card is the start while More like this is still to come and once it is drawn; if it is gone, Play is.

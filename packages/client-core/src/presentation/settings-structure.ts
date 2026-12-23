@@ -262,14 +262,14 @@ const accountPages: readonly AuthoredPage[] = [
       ]},
       {id: 'subtitles', title: 'settings.section.subtitles', rows: [
         pref('playback.subtitleMode', 'settings.row.subtitleMode', {type: 'choice', choices: [
-          // ST-1: every value the registry publishes, including its default (`foreign`), so the row is never blank.
+          // Every value the registry publishes, including its default (`foreign`), so the row is never blank.
           {value: 'off', label: 'settings.subtitleMode.off'}, {value: 'foreign', label: 'next.settingsSpec.account.audio-subtitles.groups.1.rows.1.control.options.1.label'},
           {value: 'forced', label: 'settings.subtitleMode.forced'}, {value: 'always', label: 'settings.subtitleMode.always'},
         ]}, {help: 'settings.help.subtitleMode'}),
         pref('playback.preferredSubtitleLanguages', 'pref.label.playback.preferredSubtitleLanguages', {type: 'languages'}, {help: 'settings.help.subtitleLanguages'}),
       ]},
       // Every player engine draws captions in this style, on top of the device's own Accessibility caption settings; every
-      // client draws the preview above the choices (web, and the phone, tablet and TV mock-ups: tv-more 24).
+      // client draws the preview above the choices (web, phone, tablet and TV).
       {id: 'appearance', title: 'settings.section.subtitleAppearance', rows: [
         custom('subtitlePreview', 'settings.section.subtitleAppearance'),
         pref('playback.subtitleSize', 'settings.row.subtitleSize', {type: 'choice', choices: (['small', 'medium', 'large', 'extra-large'] as const).map(value => ({value, label: `settings.subtitleSize.${value}` as MessageId}))}),
@@ -278,8 +278,7 @@ const accountPages: readonly AuthoredPage[] = [
           {value: 'shadow', label: 'next.settingsSpec.account.audio-subtitles.groups.2.rows.3.control.options.2.label'},
           {value: 'translucent', label: 'settings.subtitleBackground.translucent'}, {value: 'opaque', label: 'settings.subtitleBackground.opaque'},
         ]}),
-        // ST-3 (DECISIONS 2 Nov, "TV subtitle style controls follow the TV mock-up"): phones and tablets draw
-        // the spec's full appearance group; TV keeps Size and Background (tv-more f25), and what is set
+        // Phones and tablets draw the full appearance group; TV keeps only Size and Background, and what is set
         // here applies on every device.
         pref('playback.subtitleColor', 'next.settingsSpec.account.audio-subtitles.groups.2.rows.2.label', {type: 'choice', choices: (['white', 'yellow', 'cyan', 'green', 'pink'] as const)
           .map((value, index) => ({value, label: `next.settingsSpec.account.audio-subtitles.groups.2.rows.2.control.options.${index}.label` as MessageId}))}, {platforms: ['phone']}),
@@ -302,10 +301,10 @@ const accountPages: readonly AuthoredPage[] = [
       {id: 'limits', title: 'settings.section.qualityLimits', rows: [
         pref('quality.home', 'settings.row.qualityHome', {type: 'choice', choices: qualityChoices}, {scope: 'device', help: 'settings.help.qualityHome'}),
         pref('quality.remote', 'settings.row.qualityAway', {type: 'choice', choices: qualityChoices}, {scope: 'device', help: 'settings.help.qualityAway'}),
-        // ST-6: the phone is where cellular transport happens (the server applies `quality.mobile` then).
+        // The phone is where cellular transport happens (the server applies `quality.mobile` then).
         pref('quality.mobile', 'next.settingsSpec.account.quality.groups.0.rows.2.label', {type: 'choice', choices: qualityChoices}, {scope: 'device', help: 'next.settingsSpec.account.quality.groups.0.rows.2.help', platforms: ['phone']}),
       ]},
-      // ST-6: the quality new downloads are made in (`downloads.quality`, read by the download planner).
+      // The quality new downloads are made in (`downloads.quality`, read by the download planner).
       {id: 'downloads', title: 'next.settingsSpec.account.quality.groups.1.title', platforms: ['phone'], rows: [
         pref('downloads.quality', 'next.settingsSpec.account.quality.groups.1.rows.0.label', {type: 'choice', choices: downloadQualityChoices}, {scope: 'device', help: 'next.settingsSpec.account.quality.groups.1.rows.0.help'}),
       ]},
@@ -386,7 +385,7 @@ const accountPages: readonly AuthoredPage[] = [
         toggle('music.neverBoost', 'next.settingsSpec.account.music.advanced.groups.0.rows.1.label', {help: 'next.settingsSpec.account.music.advanced.groups.0.rows.1.help', needs: c => c.audioEffects !== false}),
         pref('music.dsdGainDb', 'next.settingsSpec.account.music.advanced.groups.0.rows.2.label', {type: 'choice', choices: [0, -3, -6, -9, -12].map((value, index) => ({value, label: `next.settingsSpec.account.music.advanced.groups.0.rows.2.control.options.${index}.label` as MessageId}))}, {help: 'next.settingsSpec.account.music.advanced.groups.0.rows.2.help'}),
       ]},
-      // ST-8, Pause when idle: the listening engine pauses music and audiobooks after this many
+      // Pause when idle: the listening engine pauses music and audiobooks after this many
       // quiet minutes (listening.ts passoutMinutes). The saved rule, not the in-player Sleep timer.
       {id: 'listeningSessions', title: 'next.settingsSpec.account.music.advanced.groups.1.title', advanced: true, rows: [
         pref('playback.sleepTimerMinutes', 'next.settingsSpec.account.music.advanced.groups.1.rows.0.label', {type: 'choice', choices: [0, 30, 60, 90, 120].map((value, index) => ({value, label: `next.settingsSpec.account.music.advanced.groups.1.rows.0.control.options.${index}.label` as MessageId}))}, {help: 'next.settingsSpec.account.music.advanced.groups.1.rows.0.help'}),
@@ -498,7 +497,7 @@ const accountPages: readonly AuthoredPage[] = [
         // No time zone: every client shows times in the device's own zone.
         pref('region.hourCycle', 'pref.label.region.hourCycle', {type: 'choice', choices: (['auto', 'h12', 'h23'] as const).map(value => ({value, label: `pref.value.region.hourCycle.${value}` as MessageId}))}),
       ]},
-      // ST-4: the spec's four format rows; the native runtime already builds dates, numbers, the
+      // The spec's four format rows; the native runtime already builds dates, numbers, the
       // week and file sizes from them (screens/settings/runtime-region.ts). Labels and choices are the spec's.
       {id: 'formats', title: 'next.settingsSpec.account.language.advanced.groups.0.title', advanced: true, rows: [
         pref('region.formats', 'next.settingsSpec.account.language.advanced.groups.0.rows.0.label', {type: 'choice', choices: (['auto', 'en-US', 'en-CA', 'en-GB', 'en-AU', 'fr-FR', 'de-DE', 'es-ES', 'ru-RU'] as const).map((value, index) => ({value, label: `next.settingsSpec.account.language.advanced.groups.0.rows.0.control.options.${index}.label` as MessageId}))}),

@@ -13,7 +13,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/mediafacts"
 )
 
-// Wave 4 P0-2: When an H.264 MOV initially plans as copy_remux / mpegts_hls / video copy h264
+// When an H.264 MOV initially plans as copy_remux / mpegts_hls / video copy h264
 // on Fire TV Vega and copy-timeline indexing fails at produce time, downgradeCopyPlan must
 // preserve the server's hardware probe (selecting h264_vaapi rather than software libx265)
 // and update the live stream plan so Status() matches the actual converter & master playlist.

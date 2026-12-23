@@ -20,7 +20,7 @@ export function nativeScreenErrorPage(service: ErrorPresenter, context: ErrorCon
   return (error: unknown, retry: () => void) => <ScreenErrorPage {...service.error(error, retry, context)}/>;
 }
 
-/** The full-page form for a screen that renders its own state content (the person page, W-2 sweep). */
+/** The full-page form for a screen that renders its own state content (the person page). */
 export function ScreenErrorPage(props: StateContentProps) {
   const theme = useTheme();
   return <StateLayout {...props} testID={props.testID ?? 'screen-error-page'} contentTop={theme.isTV ? undefined : 250}/>;

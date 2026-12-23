@@ -35,7 +35,7 @@ export class NativeReadingDiscovery {
   private listeners = new Set<() => void>();
   private disposed = false;
   private opened = false;
-  /** Each paged row's own next cursor, and the rows asking for it now (WEB-053). */
+  /** Each paged row's own next cursor, and the rows asking for it now. */
   private cursors = new Map<'recent' | 'short-reads', string>();
   private loadingMore = new Set<'recent' | 'short-reads'>();
 

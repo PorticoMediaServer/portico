@@ -12,7 +12,7 @@ export function TVShelf<T>({items, getKey, renderItem, itemWidth, itemHeight, ga
   paging?: RowProps<T>['paging']; refocus?: RowProps<T>['refocus'];
   itemWidth: number; itemHeight: number; gap?: number; onVisibleRange?: (first: number, last: number) => void;
 }) {
-  // W-11: the focused card scales up and draws its ring outside its edge. The track reserves that
+  // The focused card scales up and draws its ring outside its edge. The track reserves that
   // room on both sides (as Row already does above it) and is pulled out by the same amount, so
   // the cards' drawn edge stays where the composition puts it and the ring is never clipped.
   const bleed = tvShelfBleed(useTheme(), itemWidth);

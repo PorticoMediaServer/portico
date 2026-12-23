@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-// Walk W-15 (2 Nov): on Android TV an item with no artwork drew an empty dark frame (search movie and episode
-// cards, the artist page's album cards, the audiobook cover).: a picture that was never
-// served is the generated cover of the title. Cards take it by default; a surface's own fallback still wins.
+// On Android TV an item with no artwork drew an empty dark frame (search movie and episode
+// cards, the artist page's album cards, the audiobook cover). A picture that was never
+// served is now the generated cover of the title. Cards take it by default; a surface's own fallback still wins.
 const react = {
   createElement: (type: any, props: any, ...children: any[]) => ({type, props: {...props, ...(children.length ? {children: children.length === 1 ? children[0] : children} : {})}}),
   useState: (value: unknown) => [value, () => {}], createContext: () => ({}), useContext: () => 0,
@@ -39,7 +39,7 @@ function mediaArt(card: any) {
   return art.props;
 }
 
-test('W-15: missing art is the typographic cover for portrait and square, the tinted wash for 16:9', async () => {
+test('missing art is the typographic cover for portrait and square, the tinted wash for 16:9', async () => {
   const {art} = await modules();
   const poster = art.missingArt({title: 'Multiple Audio', shape: 'poster', width: 214, height: 321});
   assert.equal(poster.type, 'GeneratedCover');
@@ -56,7 +56,7 @@ test('W-15: missing art is the typographic cover for portrait and square, the ti
   assert.equal(art.missingArt({title: '  ', shape: 'poster', width: 214, height: 321}), undefined, 'a waiting slot has no title and draws no cover');
 });
 
-test('W-15: a poster, square, wide or episode card with no picture draws the generated cover by default', async () => {
+test('a poster, square, wide or episode card with no picture draws the generated cover by default', async () => {
   const {cards} = await modules();
   assert.equal(mediaArt(cards.PosterCard({title: 'Multiple Audio', width: 214})).fallback.type, 'GeneratedCover');
   assert.equal(mediaArt(cards.PosterCard({title: 'Multiple Audio', width: 214, artwork: null})).fallback.type, 'GeneratedCover');
@@ -69,7 +69,7 @@ test('W-15: a poster, square, wide or episode card with no picture draws the gen
   assert.deepEqual([episode.fallback.props.width, episode.fallback.props.height], [384, 216]);
 });
 
-test('W-15: a card with a picture keeps a fallback for error recovery; explicit fallback, null, or no title keep what they had', async () => {
+test('a card with a picture keeps a fallback for error recovery; explicit fallback, null, or no title keep what they had', async () => {
   const {cards} = await modules();
   const picture = {uri: 'https://server/art.jpg', cacheKey: 'art'};
   assert.equal(mediaArt(cards.PosterCard({title: 'Has art', width: 214, artwork: picture})).fallback.type, 'GeneratedCover', 'art present: generated cover is supplied for error recovery (Artwork hides it while loading)');

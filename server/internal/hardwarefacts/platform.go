@@ -1,6 +1,6 @@
 // Package hardwarefacts names the install this server runs on and the V1
 // hardware target matrix. The platform supplies the one plain remedy the owner
-// sees when no GPU is usable (HARDWARE HW-7); the matrix is the target each
+// sees when no GPU is usable; the matrix is the target each
 // vendor is measured against in Settings.
 //
 // Neither is a claim about this host. The decoder's probes decide what this

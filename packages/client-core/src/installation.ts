@@ -18,7 +18,7 @@ export function validInstallationId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 32 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value);
 }
 
-/** Header values must be ASCII for fetch ("Justin’s iPhone" would throw), so names are folded. */
+/** Header values must be ASCII for fetch ("Sam’s iPhone" would throw), so names are folded. */
 const clean = (value: string, max: number) => value.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** Set the claim (apps call this at startup). An invalid id is refused, so sign-in never sends a claim the server would reject. */

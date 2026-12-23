@@ -15,7 +15,7 @@ export type ComicAdapterOptions=Readonly<{
   pages?:(source:Source,signal:AbortSignal)=>Promise<ComicPageProvider>;
   /** Explicitly opt in for local/offline files; never a remote-browser fallback. */
   localArchive?:boolean;
-  /** RD-2: the host's catalogue line for a page the server rejected as content. With it, that
+  /** The host's catalogue line for a page the server rejected as content. With it, that
    * page draws as unreadable and Next/Previous carry on; without it the page fails as before. */
   unreadable?:string;
 }>;

@@ -295,7 +295,7 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 		shown := effectiveRange(v, c, client)
 		// An HDR10+ picture is a plain HDR10 picture with dynamic metadata on
 		// top, so a decoder or display that declares HDR10+ covers the base
-		// picture (VIDEO.md VS-2a). The reverse is not true: a plain HDR10
+		// picture. The reverse is not true: a plain HDR10
 		// picture needs HDR10, not only an HDR10+ claim.
 		plus := shown == mediafacts.RangeHDR10 && v.HDR10Plus
 		decoded := containsString(c.DynamicRanges, shown) || plus && containsString(c.DynamicRanges, "hdr10plus")

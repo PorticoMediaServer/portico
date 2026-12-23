@@ -23,7 +23,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    // PERF-03: artwork responses revalidate (ETag) instead of re-downloading on every remount;
+    // Artwork responses revalidate (ETag) instead of re-downloading on every remount;
     // React Native's image loader uses the shared URL cache. tvOS may purge Caches; that's fine.
     URLCache.shared = URLCache(memoryCapacity: 32 << 20, diskCapacity: 128 << 20)
 

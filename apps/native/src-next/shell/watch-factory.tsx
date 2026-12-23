@@ -74,7 +74,7 @@ export type NativeWatchMenuEntry = Readonly<{
   editMetadata?: () => void;
   refreshMetadata?: () => Promise<void>;
   deleteTitle?: () => void;
-  /** music-plus (MC-9): the server builds a radio queue from this song, album or artist. */
+  /** The server builds a radio queue from this song, album or artist. */
   startRadio?: () => Promise<void>;
   goToArtist?: () => void;
   /** TV episodes: the season the episode belongs to (tv-detail.html, episode menu). */

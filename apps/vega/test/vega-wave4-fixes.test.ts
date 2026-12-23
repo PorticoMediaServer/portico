@@ -110,9 +110,9 @@ async function loadPressableShim() {
   return mod.exports;
 }
 
-// ── P0-2: 410 stream_replaced JSON error parsing & httpCode propagation ────
+// ── 410 stream_replaced JSON error parsing & httpCode propagation ────
 
-test('P0-2: parseHttpErrorCode extracts nested and top-level JSON codes from text and ArrayBuffer bodies cleanly', () => {
+test('parseHttpErrorCode extracts nested and top-level JSON codes from text and ArrayBuffer bodies cleanly', () => {
   const nested = JSON.stringify({error: {code: 'stream_replaced', message: 'Replaced by newer seek', owner: 'sess-2'}});
   const flat = JSON.stringify({code: 'stream_replaced'});
   const encode = (value: string) => new TextEncoder().encode(value).buffer;
@@ -131,7 +131,7 @@ test('P0-2: parseHttpErrorCode extracts nested and top-level JSON codes from tex
   assert.equal(parseHttpErrorCode(null), '');
 });
 
-test('P0-2: 410 stream_replaced segment response propagates httpCode to playback error fact and classifier', async () => {
+test('410 stream_replaced segment response propagates httpCode to playback error fact and classifier', async () => {
   film(20);
   const text = JSON.stringify({
     error: {code: 'stream_replaced', message: 'The stream was replaced by a newer seek.'},
@@ -152,7 +152,7 @@ test('P0-2: 410 stream_replaced segment response propagates httpCode to playback
   assert.deepEqual(classifyPlaybackFailure(error), {network: false, engine: null});
 });
 
-test('P0-2: 410 stream_replaced playlist response propagates httpCode and live recovery does not swallow it', async () => {
+test('410 stream_replaced playlist response propagates httpCode and live recovery does not swallow it', async () => {
   const originMs = Date.UTC(2026, 0, 1, 12, 0, 0);
   const livePlaylist = [
     '#EXTM3U',
@@ -189,9 +189,9 @@ test('P0-2: 410 stream_replaced playlist response propagates httpCode and live r
   assert.equal(failures[0]!.httpCode, 'stream_replaced');
 });
 
-// ── P0-1: Seek-burst coalescing & macrotask yielding ──────────────────────
+// ── Seek-burst coalescing & macrotask yielding ──────────────────────
 
-test('P0-1: rapid HlsSource.seek burst aborts superseded fetches and commits only one flush after coalesce window', async () => {
+test('rapid HlsSource.seek burst aborts superseded fetches and commits only one flush after coalesce window', async () => {
   film(80);
   const vp = new VideoPlayer();
   await vp.initialize();
@@ -232,7 +232,7 @@ test('P0-1: rapid HlsSource.seek burst aborts superseded fetches and commits onl
   }
 });
 
-test('P0-1: rapid PorticoPlaybackModule seek burst coalesces native currentTime writes and settles on final revision', async () => {
+test('rapid PorticoPlaybackModule seek burst coalesces native currentTime writes and settles on final revision', async () => {
   film(80);
   await acquire();
   await engine.command(command());
@@ -264,7 +264,7 @@ test('P0-1: rapid PorticoPlaybackModule seek burst coalesces native currentTime 
   assert.ok(Math.abs(finalSeek.position - 240) < 0.5);
 });
 
-test('P0-1: multi-MB SourceBuffer.appendBuffer yields a macrotask turn so watchdog timers run between appends', async () => {
+test('multi-MB SourceBuffer.appendBuffer yields a macrotask turn so watchdog timers run between appends', async () => {
   film(6, 512 * 1024); // 512 KiB segments (>= 256 KiB large-append threshold)
   const vp = new VideoPlayer();
   await vp.initialize();
@@ -291,9 +291,9 @@ test('P0-1: multi-MB SourceBuffer.appendBuffer yields a macrotask turn so watchd
   assert.ok(ticksBeforeSecondAppend > 0, 'macrotask timer must run between multi-MB appendBuffer calls');
 });
 
-// ── P0-3 & P0-5 & P1: Focus restoration & post-commit setNextFocus ─────────
+// ── Focus restoration & post-commit setNextFocus ─────────
 
-test('P0-3 / P0-5: focusHostWithRetry retries until Volta commits focusable=true and cancels on superseding focus', async () => {
+test('focusHostWithRetry retries until Volta commits focusable=true and cancels on superseding focus', async () => {
   let focusedTag: number | undefined;
   let attempts = 0;
   const manager: KeplerFocusManagerLike = {
@@ -324,7 +324,7 @@ test('P0-3 / P0-5: focusHostWithRetry retries until Volta commits focusable=true
   assert.deepEqual(calls, [100, 200], 'superseded retry must not steal focus back to tag 100');
 });
 
-test('P0-5: recoverLostFocus reclaims focus when native getFocused() is undefined and leaves live focus untouched', () => {
+test('recoverLostFocus reclaims focus when native getFocused() is undefined and leaves live focus untouched', () => {
   let nativeTag: number | undefined = 500;
   const focusCalls: number[] = [];
   const manager: KeplerFocusManagerLike = {
@@ -534,7 +534,7 @@ test('P1/P2: mid-play freeze watchdog logs once when armed (never per-tick spam)
   assert.equal(armedLogs.length, 1, `expected exactly 1 armed log, got ${armedLogs.length}: ${warnings.join(' | ')}`);
 });
 
-test('P0-1 regression: cancelPendingSeek followed by in-buffer seek restarts the HLS pump', async () => {
+test('cancelPendingSeek followed by in-buffer seek restarts the HLS pump', async () => {
   film(30);
   const vp = new VideoPlayer();
   await vp.initialize();
@@ -558,7 +558,7 @@ test('P0-1 regression: cancelPendingSeek followed by in-buffer seek restarts the
   }
 });
 
-test('P0-2 regression: late seeked event during burst coalesce window does not cancel or fail the queued seek', async () => {
+test('late seeked event during burst coalesce window does not cancel or fail the queued seek', async () => {
   film(60);
   await acquire();
   await engine.command(command());
@@ -581,7 +581,7 @@ test('P0-2 regression: late seeked event during burst coalesce window does not c
   assert.ok(Math.abs(applied.position - 20) < 0.5);
 });
 
-test('P1-3 regression: recoverLostFocus returns false when getFocused is missing or throws', () => {
+test('recoverLostFocus returns false when getFocused is missing or throws', () => {
   let focused = 0;
   const member: Member = {
     prefers: true,

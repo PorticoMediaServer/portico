@@ -7,10 +7,10 @@ import type {ShellAuthority} from '../../shell/model';
 
 // The Home card's words and play target live in client-core so the kit's Home rows can use them.
 export {homeCardText, homePlayTarget, homeSubject};
-/** A Saved card names what the title is: "1982 · Movie", "Show · 1 season" (W2-A13). */
+/** A Saved card names what the title is: "1982 · Movie", "Show · 1 season". */
 export const savedCardText = (entry: ContentEntry, env: TextEnvironment) => cardText(homeSubject(entry), 'saved', env);
 /** A native search card: TV Search (tv.html f5) draws a show's year, with the season count as a
- *  tag on the top result only, so the row's own season count is not its caption here (W2-A4). */
+ *  tag on the top result only, so the row's own season count is not its caption here. */
 export const nativeSearchCardText = (entry: ContentEntry, env: TextEnvironment) => homeCardText(entry.kind === 'show' ? {...entry, seasonCount: undefined} : entry, false, env);
 /**
  * The Home document as this viewer's latest answer, or nothing. `authority.viewerFence` is a live getter that follows

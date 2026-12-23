@@ -3,7 +3,7 @@ package tv.getportico.portico.native
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Property matrix verifying matchesResumeEtag aligns with resumeIfRangeHeader (A7 P1-8). */
+/** Property matrix verifying matchesResumeEtag aligns with resumeIfRangeHeader, so a resumed download accepts exactly the entity it asked for. */
 class PorticoResumeEtagPropertyTest {
   @Test fun matchesResumeEtagAlwaysAcceptsExactIfRangeValidatorAndRejectsMismatches() {
     val digestLower = "a1b2c3d4".repeat(8)

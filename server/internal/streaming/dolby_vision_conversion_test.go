@@ -10,7 +10,7 @@ import (
 )
 
 // A device without Dolby Vision but with an HDR10 display gets a reshaped
-// HDR10 picture from profile 5, not SDR (VIDEO §3 VS-1e). This is the conversion-device
+// HDR10 picture from profile 5, not SDR. This is the conversion-device
 // setting at Automatic: the Vulkan filter is used, as a hardware job.
 // profile5Plan plans a Dolby Vision profile 5 film for a device with an HDR10 display and no
 // Dolby Vision, on a server whose FFmpeg has the reshaping filter and a working Vulkan device.

@@ -57,7 +57,7 @@ function Marks({progress, watched, isNew, onNewBadge, insetProgress = false}: Me
   </View>;
 }
 
-/** Where a card's New badge ends, for a generated cover beneath it (W-1); a small gap below the badge. */
+/** Where a card's New badge ends, for a generated cover beneath it; a small gap below the badge. */
 function useBadgeClearance(isNew: boolean | undefined) {
   const t = useTheme(), [bottom, setBottom] = useState(0);
   return [isNew && bottom > 0 ? bottom + t.spec.card.badge.inset[t.column] / 2 : 0, setBottom] as const;
@@ -232,10 +232,10 @@ export type EpisodeTileProps = CardProps & Media & {
 
 export function EpisodeTile(props: EpisodeTileProps) {
   const t = useTheme(), row = props.layout === 'row' || (!t.isTV && props.layout !== 'tile');
-  // Rule R7: a row on a tablet is its own layout, not the phone's widened: the synopsis beside the picture under the
-  // title, the length on the picture (tablet f8, tablet-play 3; tablets.md SC-5).
+  // A row on a tablet is its own layout, not the phone's widened: the synopsis beside the picture under the
+  // title, the length on the picture.
   const wide = row && t.column === 'tablet';
-  // A phone's row (phone-detail d2 frame 4 `.epr`): the number and the length under the title are the small tertiary help line, and the row has no synopsis.
+  // A phone's row: the number and the length under the title are the small tertiary help line, and the row has no synopsis.
   const phoneRow = row && !wide && !t.isTV;
   const width = props.width ?? (row ? 350 : t.spec.episode.width[t.column]), artWidth = row ? props.artWidth ?? 136 : width, height = artWidth * 9 / 16;
   // Where the length sits on the picture (a tile, a tablet row), Playing or Watched is a labelled chip at the picture's

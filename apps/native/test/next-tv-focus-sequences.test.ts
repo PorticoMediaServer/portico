@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tvFocusKit} from './helpers/tv-focus-kit.mjs';
 
-// The walk findings W-9, W-12, W-14 and W-17 as scripted D-pad sequences through the fake native focus
+// TV focus faults once seen on real devices, as scripted D-pad sequences through the fake native focus
 // engine, using the real focus kit. Each pins the fix that closed it on main and shows the failure it
-// closed, so a later change to the same seam is checked here instead of on a device walk.
-// Device checks these depend on: D1 (Android covering keeps focus), D7 (tvOS covering moves it), D10.
+// closed, so a later change to the same seam is checked here instead of on a device.
+// The fake engine relies on platform behaviour confirmed on devices: covering a layer keeps focus on Android
+// and moves it on tvOS.
 
 const card = {w: 300, h: 170};
 
@@ -33,7 +34,7 @@ async function shell(platform: 'android' | 'tvos' = 'android') {
   return {...kit, Scene, registry};
 }
 
-test('W-9: a route opened over the page takes focus into itself; nothing on the covered page can be reached, drawn or pressed', async () => {
+test('a route opened over the page takes focus into itself; nothing on the covered page can be reached, drawn or pressed', async () => {
   const s = await shell(), {engine, e, Scene} = s;
   await engine.render(e(Scene, {}));
   await engine.focus('artist-card');
@@ -48,7 +49,7 @@ test('W-9: a route opened over the page takes focus into itself; nothing on the 
   for (const id of ['switch-library', 'jump-to', 'artist-card']) assert.equal(engine.focusable(id), false, `${id} is covered`);
 });
 
-test('W-9 (2eec0520): without the claim, Android strands focus on the covered card (D1): no ring, no OK, and no D-pad way out', async () => {
+test('without the claim, Android strands focus on the covered card: no ring, no OK, and no D-pad way out', async () => {
   const s = await shell(), {engine, e, Scene} = s;
   await engine.render(e(Scene, {}));
   await engine.focus('artist-card');
@@ -63,7 +64,7 @@ test('W-9 (2eec0520): without the claim, Android strands focus on the covered ca
   }
 });
 
-test('W-9 on tvOS: covering moves focus out of the page by itself (D7), and the claim agrees', async () => {
+test('on tvOS covering moves focus out of the page by itself, and the claim agrees', async () => {
   const s = await shell('tvos'), {engine, e, Scene} = s;
   await engine.render(e(Scene, {}));
   await engine.focus('artist-card');
@@ -71,7 +72,7 @@ test('W-9 on tvOS: covering moves focus out of the page by itself (D7), and the 
   assert.equal(engine.focused, 'artist-play');
 });
 
-test('W-9/W-12: the empty route layer is covered, so it can never hold focus over the page', async () => {
+test('the empty route layer is covered, so it can never hold focus over the page', async () => {
   const s = await shell(), {engine, e, Scene} = s;
   await engine.render(e(Scene, {route: 'artist', claim: true}));
   assert.equal(engine.focused, 'artist-play');
@@ -80,7 +81,7 @@ test('W-9/W-12: the empty route layer is covered, so it can never hold focus ove
   assert.equal(engine.focusable('native-shell-routes'), false);
 });
 
-test('W-12: Back returns to the title it was opened from even when the windowed grid re-used that slot for another title', async () => {
+test('Back returns to the title it was opened from even when the windowed grid re-used that slot for another title', async () => {
   const kit = await tvFocusKit(), {e, engine, focus, Stop} = kit, n = engine.native;
   const registry = focus.createFocusRegistry();
   // A natively windowed grid: focus ids name recycled slots; the title in each slot is its entity (#333).
@@ -124,11 +125,11 @@ async function settings({matrixTop = 200}: {matrixTop?: number} = {}) {
   return {...kit, Scene};
 }
 
-test('W-14: Left from any Settings row returns to the page it belongs to, never to search', async () => {
+test('Left from any Settings row returns to the page it belongs to, never to search', async () => {
   const {engine} = await settings();
   await engine.focus('page-playback');
   await engine.press('right');
-  assert.match(engine.focused ?? '', /^row-/, 'W-14 reopened (#339): Right from the page column enters its rows');
+  assert.match(engine.focused ?? '', /^row-/, 'Right from the page column enters its rows');
   await engine.focus('row-skip-intro');
   await engine.press('left');
   assert.equal(engine.focused, 'page-playback', 'Left lands on the column\'s remembered page (#318), now by inherited edge');
@@ -155,7 +156,7 @@ async function titlePage(rule: boolean) {
   return {...kit, Page};
 }
 
-test('W-17: Down from Play skips a row with nothing focusable in it and lands on the next real card', async () => {
+test('Down from Play skips a row with nothing focusable in it and lands on the next real card', async () => {
   const {engine, ring} = await titlePage(true);
   await engine.focus('title-play');
   await engine.press('down');
@@ -163,7 +164,7 @@ test('W-17: Down from Play skips a row with nothing focusable in it and lands on
   assert.equal(ring('related-1'), true);
 });
 
-test('W-17 (step 5): TVRow counts its own focus stops: disabled cards are no stop, a row that fills becomes one', async () => {
+test('TVRow counts its own focus stops: disabled cards are no stop, a row that fills becomes one', async () => {
   const {engine, e, Page} = await titlePage(true);
   await engine.render(e(Page, {loading: ['loaded-1', 'loaded-2'], inert: true}));
   await engine.focus('title-play'); await engine.press('down');
@@ -173,7 +174,7 @@ test('W-17 (step 5): TVRow counts its own focus stops: disabled cards are no sto
   assert.equal(engine.focused, 'loaded-1', 'once its cards are live the row is entered normally');
 });
 
-test('W-17: without the scroller rule, focus lands on the empty row itself and nothing on screen is drawn focused', async () => {
+test('without the scroller rule, focus lands on the empty row itself and nothing on screen is drawn focused', async () => {
   const {engine, ring} = await titlePage(false);
   await engine.focus('title-play');
   await engine.press('down');

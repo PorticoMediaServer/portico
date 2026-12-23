@@ -1,6 +1,6 @@
 import type {DockRect} from './types';
 
-/** FX-064 cover paint: transform-only placement of one persistent cover between a
+/** Cover paint: transform-only placement of one persistent cover between a
  * measured full frame and a measured mini frame.
  *
  * Everything here comes from the caller's own measurements. A missing or

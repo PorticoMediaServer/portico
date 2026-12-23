@@ -62,7 +62,7 @@ export function useTVAudioPlayer({occupant, queue, width, height, onAction, onAd
   const currentItem = (fenceEntryId ? queue?.items.find(item => item.entryId === fenceEntryId) : undefined)
     ?? queue?.items.find(item => item.entryId === queue.queue.currentEntryId);
   const playingFrom = nowPlayingSource(queue);
-  // W-9: the player is the top layer on TV; everything under it is covered and cannot hold focus,
+  // The player is the top layer on TV; everything under it is covered and cannot hold focus,
   // so it takes focus itself as it opens: Play/Pause, or (at the end of a track, when that is not
   // available) the first control that is. Nothing else asks for it, and focus otherwise stayed on
   // the covered page underneath, with nothing visible focused.

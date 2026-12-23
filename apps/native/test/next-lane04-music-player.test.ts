@@ -116,7 +116,7 @@ test('audiobook controls use configured skips and canonical chapter/rate/sleep p
   assert.equal(f.button('shuffle'), undefined); assert.equal(f.button('repeat'), undefined);
   f.button('skip-back').props.onPress(); f.button('skip-forward').props.onPress();
   assert.deepEqual(f.commands.map(command => command.seconds), [55, 100]);
-  // MU-7: the chapter arrows are the runtime's Previous/Next, which move by book chapter across parts.
+  // The chapter arrows are the runtime's Previous/Next, which move by book chapter across parts.
   f.button('next-chapter').props.onPress(); f.button('previous-chapter').props.onPress();
   assert.deepEqual(f.commands.slice(-2).map(command => command.type), ['next', 'previous']);
   f.button('speed').props.onPress(); f.render();
@@ -152,7 +152,7 @@ test('landscape audiobook uses its horizontal cover/identity composition and a C
 });
 
 
-test('MU-2: with the whole book known, the Chapters pane lists every part\'s chapters numbered through the book, and a row plays that chapter', async () => {
+test('with the whole book known, the Chapters pane lists every part\'s chapters numbered through the book, and a row plays that chapter', async () => {
   const f = await fixture(true, 1180), played: string[] = [];
   const row = (id: string, itemId: string, number: number, title: string, start: number, end: number) => ({id, itemId, index: 1, number, title, startSeconds: start, endSeconds: end});
   const view = {bookId: 'book', itemId: 'item', phase: 'ready', current: 2,

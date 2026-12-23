@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {MEMBER_UNREADABLE, memberUnreadable, orUnreadable, unreadablePageSurface, unreadableSectionXhtml, unreadableEpubMember, unreadableEpubText, UnreadableSections, settleUnreadableSection} from '../src/unreadable.ts';
 import {rasterInfo} from '../src/comic/image.ts';
 
-// RD-2 (#669): the server rejects one EPUB asset or comic page as content with 422
+// The server rejects one EPUB asset or comic page as content with 422
 // `reading_member_unreadable` (retry never) and keeps the reading session open.
 const rejected = Object.assign(new Error(MEMBER_UNREADABLE), {name: 'ReadingError', code: MEMBER_UNREADABLE, status: 422});
 
@@ -50,7 +50,7 @@ test('an unreadable EPUB section is a small well-formed XHTML page whose line is
   assert.doesNotMatch(page, /<script|on\w+=/i);
 });
 
-test('#699 review: an unreadable EPUB image is left out as a transparent pixel, not a broken-image "null" body; a section is the placeholder; anything else is empty', async () => {
+test('an unreadable EPUB image is left out as a transparent pixel, not a broken-image "null" body; a section is the placeholder; anything else is empty', async () => {
   const image = unreadableEpubMember('OEBPS/images/plate.png', 'image/png', 'unused');
   const bytes = new Uint8Array(await image.arrayBuffer());
   assert.equal(image.type, 'image/gif');
@@ -63,7 +63,7 @@ test('#699 review: an unreadable EPUB image is left out as a transparent pixel, 
   assert.equal(font.size, 0); assert.equal(font.type, 'font/otf');
 });
 
-test('#699 review: a Contents #fragment inside a placeholder section opens at its start; placeholders are never searched', () => {
+test('a Contents #fragment inside a placeholder section opens at its start; placeholders are never searched', () => {
   const sections = new UnreadableSections();
   sections.add('OEBPS/ch2.xhtml');
   assert.equal(sections.fragment('OEBPS/ch2.xhtml', 'part-two'), undefined, 'the placeholder has none of the book\'s ids');
@@ -72,7 +72,7 @@ test('#699 review: a Contents #fragment inside a placeholder section opens at it
   assert.equal(sections.has('OEBPS/ch2.xhtml'), true, 'local search skips it'); assert.equal(sections.has('OEBPS/ch3.xhtml'), false); assert.equal(sections.has(undefined), false);
 });
 
-test('#699 review: a placeholder\'s line can\'t be selected (so never highlighted) and stays centred whatever the reader\'s text rules say', () => {
+test('a placeholder\'s line can\'t be selected (so never highlighted) and stays centred whatever the reader\'s text rules say', () => {
   const set: [string, string, string][] = [];
   const note = {style: {setProperty: (name: string, value: string, priority: string) => {set.push([name, value, priority]);}}};
   settleUnreadableSection({querySelectorAll: (selector: string) => selector === '[data-reader-unreadable]' ? [note] : []} as unknown as Document);

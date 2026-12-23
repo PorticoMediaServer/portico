@@ -556,7 +556,7 @@ func hlsMasterManifest(p *DeliveryPlan) []byte {
 				dr = "PQ"
 			case mediafacts.RangeDolbyVision:
 				// Dolby Vision 8.4 sits on an HLG base picture; Apple's
-				// authoring specification names its range as HLG (VS-1d).
+				// authoring specification names its range as HLG.
 				dr = "PQ"
 				if profile, compatibility := deliveredDolbyVision(p); profile == 8 && compatibility == 4 {
 					dr = "HLG"

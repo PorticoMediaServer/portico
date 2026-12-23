@@ -11,7 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Verifies PorticoServerTrust fails closed on transient RecordRead.Unreadable without wiping pinned certs (A7 P1-9). */
+/** Verifies PorticoServerTrust fails closed on transient RecordRead.Unreadable without wiping pinned certs. */
 class PorticoServerTrustUnreadableTest {
   @get:Rule val temporary = TemporaryFolder()
 

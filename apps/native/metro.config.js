@@ -25,7 +25,7 @@ module.exports = mergeConfig(defaults, {
       react: path.resolve(__dirname, 'node_modules/react'),
       'react-native': path.resolve(__dirname, 'node_modules/react-native'),
     },
-    // PERF-15: keep react-native-svg's CSS/XML parsers out of the bundle (see metro/svg-lite.js).
+    // Keep react-native-svg's CSS/XML parsers out of the bundle (see metro/svg-lite.js).
     resolveRequest: (context, moduleName, platform) => {
       if (moduleName.startsWith('@/')) return context.resolveRequest(context, path.resolve(__dirname, 'src-next', moduleName.slice(2)), platform);
       if (moduleName === 'react-native-svg' && !context.originModulePath.includes(`${path.sep}node_modules${path.sep}react-native-svg${path.sep}`)) return {type: 'sourceFile', filePath: svgLite};

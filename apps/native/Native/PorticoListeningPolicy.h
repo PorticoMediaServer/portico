@@ -64,7 +64,7 @@ static inline NSNumber *PorticoPreferredListeningRate(NSString *kind,id preferen
 static inline BOOL PorticoPolicyWireID(id value) {
  return [value isKindOfClass:NSString.class]&&[value length]>=1&&[value length]<=128&&[value rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"] invertedSet]].location==NSNotFound;
 }
-/** A book part's chapter steps for the lock screen's Previous and Next (MU-7): the shape
+/** A book part's chapter steps for the lock screen's Previous and Next: the shape
  * client-core's bookChapterSteps sends, `{sessionId, itemId, steps, before, after}`. */
 static inline BOOL PorticoChapterStepsValid(id value) {
  if(![value isKindOfClass:NSDictionary.class]||[value count]!=5||!PorticoPolicyWireID(value[@"sessionId"])||!PorticoPolicyWireID(value[@"itemId"])

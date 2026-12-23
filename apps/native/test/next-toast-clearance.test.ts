@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {TOAST_GAP, toastClearance} from '../src-next/kit/overlays/toast-clearance';
 
-/** Controlled source fixtures for FX-075's toast clearance. These are the reviewed
+/** Controlled source fixtures for the toast clearance. These are the reviewed
  * vectors, not measured device geometry: the helper is pure, so every case below is
  * the exact arithmetic the host now performs. */
 test('without an obstruction the original fallback is preserved (safe 34, base 84 -> 130)', () => {

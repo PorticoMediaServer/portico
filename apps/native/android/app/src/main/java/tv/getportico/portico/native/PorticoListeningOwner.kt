@@ -81,7 +81,7 @@ internal class PorticoListeningOwner(
   // The session reported for now; while a committed edge drains, `audible` is the one heard.
   private var session: Map<String, Any?> = emptyMap()
   private var audible: Map<String, Any?>? = null
-  /** The playing book part's chapter steps, for remote Previous and Next (MU-7). */
+  /** The playing book part's chapter steps, for remote Previous and Next. */
   private var chapterSteps: Map<String, Any?>? = null
   private var end: Map<String, Any?>? = null
   private var queueHeader: Map<String, Any?>? = null
@@ -1117,7 +1117,7 @@ internal class PorticoListeningOwner(
     return true
   }
 
-  /** The app's chapter steps for the playing book part, or null off a book (MU-7). */
+  /** The app's chapter steps for the playing book part, or null off a book. */
   fun chapters(value: Map<String, Any?>?, owner: String): Boolean {
     if (activeOwner != owner || terminal) return false
     if (value != null && !PorticoListeningPolicy.validChapterSteps(value)) return false

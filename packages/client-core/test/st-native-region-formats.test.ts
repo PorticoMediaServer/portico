@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {settingsStructure, type SettingsPage, type SettingsRow} from '../src/presentation/settings-structure.ts';
 
-// ST-4: the native Region page draws the four format rows the native runtime applies, with every published value.
+// The native Region page draws the four format rows the native runtime applies, with every published value.
 const published = (key: string) => ({'region.dateOrder': ['auto', 'dmy', 'mdy', 'ymd'], 'region.firstDay': ['auto', 'mon', 'sun', 'sat'], 'region.sizeUnits': ['binary', 'decimal']}[key]);
 
 for (const platform of ['phone', 'tv'] as const) test(`${platform}: Region offers formats, date order, first day and size units`, () => {

@@ -56,7 +56,7 @@ export function nativeAccountMenu(account: DirectSnapshot, open: (route: NativeS
   });
 }
 
-/** W-9: an account destination (Switch profile, Switch server, notifications…) opened while the TV music or
+/** An account destination (Switch profile, Switch server, notifications…) opened while the TV music or
  * audiobook player is expanded folds it away first, so the page opens on top and holds focus. TV video has no
  * collapsed state (its Back closes it) and phones keep their own dock, so neither is touched. */
 export function nativeAccountOpenTransition(dock: NativeShellPlaybackAdapter['dock'], snapshot: Pick<NativeShellPlaybackSnapshot, 'fence' | 'dock'>, isTV: boolean): DockTransition | undefined {

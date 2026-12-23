@@ -6,7 +6,7 @@
 #endif
 
 /** Hands the home-screen shelf what it needs and nothing more: the server's address (shared
- * defaults, not secret) and a token that reads one small feed. SEC-19: the token lives in the
+ * defaults, not secret) and a token that reads one small feed. The token lives in the
  * shared keychain access group `$(AppIdentifierPrefix)group.tv.getportico.app` declared in both
  * the app and shelf extension entitlements, never in shared defaults in Release builds. */
 @interface PorticoTopShelf : NSObject <RCTBridgeModule> @end
@@ -115,7 +115,7 @@ RCT_REMAP_METHOD(configure, configure:(NSString *)baseUrl token:(NSString *)toke
   NSLog(@"[TopShelf] shared keychain unavailable; storing the feed token in shared defaults (Debug only)");
   [defaults setObject:token forKey:@"topshelf.token"];
 #else
-  // SEC-19: Release builds must never persist the bearer token in plaintext NSUserDefaults.
+  // Release builds must never persist the bearer token in plaintext NSUserDefaults.
   [defaults removeObjectForKey:@"topshelf.token"];
   NSLog(@"[TopShelf] shared keychain unavailable; refusing plaintext defaults fallback");
   reject(@"topshelf_keychain_unavailable", @"The shared keychain access group is unavailable.", nil);

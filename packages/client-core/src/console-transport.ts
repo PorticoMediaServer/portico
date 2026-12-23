@@ -60,7 +60,7 @@ export async function readConsoleJson<T>(response:Response,signal:AbortSignal):P
  if(!response.ok){
   const e=(value&&typeof value==='object'&&!Array.isArray(value)?(value as {error?:unknown}).error:undefined);
   const data=e&&typeof e==='object'&&!Array.isArray(e)?e as Record<string,unknown>:{};
-  // Every refusal reads as `unauthorized`, except the management PIN (PR-1): that sign-in may still manage once its PIN is entered.
+  // Every refusal reads as `unauthorized`, except the management PIN: that sign-in may still manage once its PIN is entered.
   const code=response.status===403&&normalizeManagementPin(data.code)==='profile_pin_manage'?'profile_pin_manage':response.status===401||response.status===403?'unauthorized':typeof data.code==='string'?data.code:'console_unavailable';
   const current=data.current&&typeof data.current==='object'&&!Array.isArray(data.current)?data.current as Record<string,unknown>:{};
   const revisionValue=data.currentRevision??current.revision;

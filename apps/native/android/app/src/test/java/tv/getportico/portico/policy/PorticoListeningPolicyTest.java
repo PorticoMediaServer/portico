@@ -157,7 +157,7 @@ public final class PorticoListeningPolicyTest {
     return move == null ? null : move.kind + (move.kind.equals("queue") ? "" : " " + (move.entryId == null ? "" : move.entryId + " ") + move.seconds);
   }
 
-  // MU-7: the lock screen's Previous and Next move by book chapter as client-core's bookChapterMove does.
+  // The lock screen's Previous and Next move by book chapter as client-core's bookChapterMove does.
   @Test
   public void chapterStepsMoveByChapterAcrossParts() {
     Map<String, Object> partB = chapters("end", "end", List.of(step(0, "e-a"), step(600, "e-a"), step(30, null), step(900, null)));

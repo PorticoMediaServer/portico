@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DraftForm, FormSet} from '../../../packages/client-core/src/server-admin/draft-form';
 
-// FX-224 source: real draft-form/FormSet behavior behind the General and Remote
+// Real draft-form/FormSet behavior behind the General and Remote
 // save-error projection. These cases exercise actual retained drafts, saveError
 // and the FormSet's first-failure stop; no presenter strings or fake forms.
 type Doc = {value: string};

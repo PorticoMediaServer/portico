@@ -100,7 +100,7 @@ func probeArgs(input string) []string {
 	return []string{"-v", "error", "-protocol_whitelist", "file,pipe,http,tcp", "-show_entries", "format=format_name", "-of", "csv=p=0", input}
 }
 
-// SEC-11: the sandbox a decoder gets reads the input it was handed and nothing
+// The sandbox a decoder gets reads the input it was handed and nothing
 // else, writes only its own folder, and has no network.
 func TestSandboxConfinesReadsWritesAndNetwork(t *testing.T) {
 	resetForTest(t)

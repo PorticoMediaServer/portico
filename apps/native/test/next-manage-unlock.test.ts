@@ -4,7 +4,7 @@ import test from 'node:test';
 import {standardHomeApp} from './helpers/standard-home-app-harness.mjs';
 import type {NativeShellBootstrapContext, RestoredNativeShellRuntime} from '../src-next/shell/bootstrap';
 
-// PR-1 (review sweep 2 Nov): a remembered main profile with a PIN, past its one-hour management window, is refused with
+// A remembered main profile with a PIN, past its one-hour management window, is refused with
 // profile_pin_manage on every management request. Nothing asked for the PIN, so every write failed until sign-out.
 // The shell now hears those refusals on its own sign-in, keeps running (they are not a re-entry, a sign-out or a role
 // change) and asks for the PIN, which chooses the same profile again.

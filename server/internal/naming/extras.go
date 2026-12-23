@@ -34,7 +34,7 @@ func extraFolder(s string, episodic bool) (string, bool) {
 func ReadExtras(relative, kind string) []Evidence[Extra] {
 	// Extras are a video convention. In a music, audiobook or reading library
 	// "Bonus", "Extras", "Other" or "Shorts" is a disc, part or volume folder,
-	// and its files belong to the album or book that holds it (SC-5).
+	// and its files belong to the album or book that holds it.
 	if kind != "movie" && kind != "tv" && kind != "anime" {
 		return nil
 	}

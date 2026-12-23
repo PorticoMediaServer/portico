@@ -32,7 +32,7 @@ export function TVTitleCompactHeader({title, browsing, top, children}: {title: s
   /** Where browsed rows start: the band above it is ink, so nothing that scrolls up is drawn behind the title and tabs. */
   top: number; children: ReactNode}) {
   const theme = useTheme(), fade = useBrowseOpacity(browsing), gradient = useId();
-  // W-17: while browsing, its tabs are the strip's real stops, so the header lets their presses through.
+  // While browsing, its tabs are the strip's real stops, so the header lets their presses through.
   return <Animated.View pointerEvents={browsing ? 'box-none' : 'none'} accessibilityElementsHidden={!browsing} importantForAccessibility={browsing ? 'auto' : 'no-hide-descendants'}
     testID="watch-title-compact" style={[{position: 'absolute', left: 0, right: 0, top: 0, height: top, zIndex: 4}, fade]}>
     <Svg pointerEvents="none" width="100%" height={top} accessible={false} style={{position: 'absolute', left: 0, top: 0}}>

@@ -946,7 +946,7 @@ test('channelMonograms and channelArtMark disambiguate Northwind 24 vs Northwind
   assert.equal(channelArtMark({id: 'c1', number: '42', mark: {text: ' ', seed: 's:c1'}}).text, '42');
 });
 
-test('A4 #7: concurrent Outbox.add coalescing and per-target barrier never reorder older writes after newer writes', async () => {
+test('concurrent Outbox.add coalescing and per-target barrier never reorder older writes after newer writes', async () => {
   const scope: OutboxScope = {serverId: 'srv-1', authority: 'local', accountId: 'acc-1', profileId: 'prof-1'};
   const stored = new Map<string, OutboxEntry>();
   const sent: {id: string; body: unknown}[] = [];
@@ -999,7 +999,7 @@ test('A4 #7: concurrent Outbox.add coalescing and per-target barrier never reord
     await settle();
     assert.deepEqual(sent.map(s => s.body), [{favorite: false}, {favorite: true}], 'older concurrent write must never be reordered after newer write');
 
-    // A3 P1-8 support: POST /v1/items/state:batch single-play entries with matching (itemId, playId) coalesce in the Outbox.
+    // POST /v1/items/state:batch single-play entries with matching (itemId, playId) coalesce in the Outbox.
     online = false;
     sent.length = 0;
     for (let i = 0; i < 5; i++) {

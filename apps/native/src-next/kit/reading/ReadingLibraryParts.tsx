@@ -23,7 +23,7 @@ import {formatShelfHeading} from '../layout/cinematic';
 import {usePageWidth} from '../layout/page-inset';
 import {useTheme} from '../theme';
 
-/** Where a Continue card's book is (SRV-A2): its page for a page book, or human chapter title for an EPUB. */
+/** Where a Continue card's book is: its page for a page book, or human chapter title for an EPUB. */
 function resumeDetail(progress: Parameters<typeof readingResumePage>[0] & Parameters<typeof readingResumeChapter>[0]): {id: string; text: string; role: 'context'}[] {
   const page = readingResumePage(progress);
   if (page !== undefined) return [{id: 'section', text: defaultI18n.t('next.reader.pageLabel', {page: defaultI18n.number(page)}), role: 'context'}];
@@ -122,7 +122,7 @@ function DiscoveryRow({title, sub, first = false, onSeeAll, onNearEnd, children}
       </Focusable> : <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, {color: theme.colors.text}]}>{displayTitle}</Text>}
       {sub ? <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, flexShrink: 1}]}>{sub}</Text> : null}
     </View>
-    {/* Within about two screens of the end, the row asks for its next page (WEB-053). */}
+    {/* Within about two screens of the end, the row asks for its next page. */}
     <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} scrollEventThrottle={200}
       onScroll={onNearEnd ? ({nativeEvent: {contentOffset, layoutMeasurement, contentSize}}) => {
         if (contentOffset.x + layoutMeasurement.width * 3 >= contentSize.width) onNearEnd();

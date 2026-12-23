@@ -5,7 +5,7 @@ import type {GuideSourceSummary} from '../../../../../packages/client-core/src/g
 export type NativeGuidePanRange = Readonly<{first: number; last: number}>;
 
 /** The selected sources' published coverage bounds this local viewport: their union, so a source
- *  with no guide yet never erases the others' range (LT-6, shared with web through guideRange). */
+ *  with no guide yet never erases the others' range (shared with web through guideRange). */
 export function nativeGuidePanRange(sources: readonly GuideSourceSummary[], span: number): NativeGuidePanRange | undefined {
   if (!sources.length || !Number.isFinite(span) || span <= 0) return undefined;
   const range = guideRange(sources);

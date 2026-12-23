@@ -25,7 +25,7 @@ const bodies: Readonly<Record<string, MessageId>> = {
   'This title needs converting, and converting is turned off for this account.': 'web.player.error.conversionOff',
   'This item isn’t available.': 'web.player.error.notAvailable',
   not_found: 'web.player.error.notAvailable',
-  // A start refused before its session existed (J-17): the server's own answer, in plain words.
+  // A start refused before its session existed: the server's own answer, in plain words.
   internal: 'web.player.error.notReady',
   playback_start_failed: 'web.player.error.notReady',
   playback_metadata_failed: 'web.player.error.notReady',

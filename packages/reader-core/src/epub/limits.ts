@@ -1,6 +1,6 @@
 import {ReaderError} from '../errors.ts';
 
-/** RD-5: the EPUB size bounds. An online session's manifest carries the server's own `limits`
+/** The EPUB size bounds. An online session's manifest carries the server's own `limits`
  * (`memberBytes`, `totalBytes`), and every reader check uses them, so the reader and the server
  * can't disagree; a local or offline file without a manifest uses these defaults (the server's). */
 export type EpubLimits = Readonly<{memberBytes: number; totalBytes: number}>;

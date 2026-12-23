@@ -5,7 +5,7 @@ import {standardHomeApp} from './helpers/standard-home-app-harness.mjs';
 import type {NativeShellBootstrapContext, RestoredNativeShellRuntime} from '../src-next/shell/bootstrap';
 
 /**
- * NM-ID-02 / BLK-TV-005 / FX-155 Settings confirmation source. The actual
+ * The TV Settings confirmation owns its focus region. The actual
  * NativeSettingsScreen runs on the installed Fabric reconciler with its real
  * controller, lifetime and Settings ports, the product focus registry and a
  * healthy in-memory reset-recommendations receipt. It proves the confirmation

@@ -85,7 +85,7 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
   const side = canShowSide && sheet !== null, position = playbackPosition(occupant);
   const bookFacts = bookSnapshot.phase === 'current' ? bookSnapshot : undefined;
   const chapterData = bookFacts?.chapters.data;
-  // MU-2: the whole book's chapters when known (every part, numbered through the book); the
+  // The whole book's chapters when known (every part, numbered through the book); the
   // playing part's own chapter pages otherwise.
   const bookView = book ? audiobook?.bookChapters?.(playback.fence) : null, bookList = audiobook?.playBookChapter ? bookView : null, wholeBook = bookList?.phase === 'ready' ? bookList : null;
   // Previous and Next move by chapter only when the book's list covers this part; else by part, as for a track.
@@ -115,7 +115,7 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
     const command = seekTo(occupant, seconds); if (command) onAction(command);
   };
   const sleepMinutes = sleepAtMs === null ? null : Math.max(0, Math.ceil((sleepAtMs - Date.now()) / 60_000));
-  // A book's timer: off, minutes, or the end of this chapter or the book (MU-6, FACTS §5).
+  // A book's timer: off, minutes, or the end of this chapter or the book.
   const sleepSelected = (choice: NativeSleepChoice) => typeof choice === 'string' ? sleepEnd === choice : !sleepEnd && sleepMinutes === choice;
   const skipBack = (bookFacts?.preferences.audiobook?.skipBackMs ?? p.skipBackSeconds * 1000) / 1000;
   const skipForward = (bookFacts?.preferences.audiobook?.skipForwardMs ?? (p.skipForwardSeconds ?? p.skipBackSeconds) * 1000) / 1000;

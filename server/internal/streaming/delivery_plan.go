@@ -400,7 +400,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 				}
 			}
 			// Conversion drops HDR10+ metadata. A copied picture keeps it
-			// only on a device that declares HDR10+ (VIDEO.md VS-2b).
+			// only on a device that declares HDR10+.
 			if v := videoOf(source); v != nil && v.HDR10Plus && (p.VideoAction == "convert" || !declaresHDR10Plus(client, p.OutputVideoCodec)) {
 				p.Trace.Notes = append(p.Trace.Notes, NoteHDR10PlusLost)
 			}

@@ -18,7 +18,7 @@ export type SignalStep = Readonly<{id: string; label: string; value?: string; no
 export type SignalPathView = Readonly<{healthy: boolean; pill: string; source?: string; state?: string; accessibleName?: string;
   steps: readonly SignalStep[]}>;
 
-/** music-plus (MC-8) 3/5: the one line under the title. TV takes the caption size and a chevron; a phone rests on a faint chip
+/** The one line under the title. TV takes the caption size and a chevron; a phone rests on a faint chip
  * because touch has no hover. */
 export function SignalLine({path, onPress, focusRef}: {path: SignalPathView; onPress?: () => void; focusRef?: React.Ref<View>}) {
   const theme = useTheme(), tv = theme.isTV;

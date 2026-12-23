@@ -8,8 +8,7 @@ import (
 // profile7Passthrough reports whether this device should receive profile 7 as
 // it is in the file: the operating point that serves this picture declares
 // profile 7, shows Dolby Vision and accepts the dvhe sample entry. A repackage
-// must then keep the enhancement layer instead of stripping to the base picture
-// (VIDEO §3 VS-1c).
+// must then keep the enhancement layer instead of stripping to the base picture.
 func profile7Passthrough(video *SourceVideo, client ClientProfile) bool {
 	// An untouched stream is the CopyDolbyVision target: HEVC, ten bits.
 	if video == nil || video.Codec != "hevc" || video.BitDepth != 10 || video.DynamicRange != mediafacts.RangeDolbyVision || video.DolbyVisionProfile != 7 {

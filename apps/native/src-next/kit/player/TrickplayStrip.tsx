@@ -17,7 +17,7 @@ export const scrubCardCentre = cardCentre;
  * tile dark rather than inventing a picture. The middle tile is the one the
  * viewer would land on. */
 export type NativeTrickplayStripProps = Readonly<{
-  /** The playing session's preview set (PB-2); absent or null leaves the tiles dark. */
+  /** The playing session's preview set; absent or null leaves the tiles dark. */
   set?: TrickplaySet | null;
   /** The authority's image resolver: sheets are authenticated server paths. */
   artwork?: (path?: string) => ArtworkSource | undefined;

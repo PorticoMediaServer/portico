@@ -135,7 +135,7 @@ export class InboxService{
  /** Loads the first page of a view. What is on screen stays until the new page arrives. */
  async load(audience:NotificationAudience=this.state.audience,view:InboxView=this.state.view):Promise<void>{return this.read(audience,view,PAGE,false);}
  /**
-  * A `notification.changed` hint (OW-5): quietly reread the view on screen, keeping its rows
+  * A `notification.changed` hint: quietly reread the view on screen, keeping its rows
   * until the new page arrives. A revision this page already holds (the echo of its own write)
   * reads nothing. While a read, a continuation or a write is out, one reread follows it rather
   * than cancelling it. A view that has paged on rereads as many rows as it shows, up to the

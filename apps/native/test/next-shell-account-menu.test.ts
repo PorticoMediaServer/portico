@@ -51,9 +51,9 @@ test('TV Server settings has its own registered route and preserves the phone Da
   } finally {offDashboard();}
 });
 
-// W-9 (the audiobook player over Switch profile): an account destination opened while the TV music or
+// The audiobook player over Switch profile: an account destination opened while the TV music or
 // audiobook player is expanded folds it away first, so the page opens on top and holds focus.
-test('W-9: an account destination folds an expanded TV music or audiobook player away first, never video', () => {
+test('an account destination folds an expanded TV music or audiobook player away first, never video', () => {
   const fence = {sessionId: 'session'} as never;
   const dock = {collapse: (value: unknown) => ({kind: 'collapse', fence: value}), close: () => assert.fail('never closes')} as never;
   const snapshot = (kind: string, expanded = true) => ({fence, dock: {local: {kind, expanded}}}) as never;

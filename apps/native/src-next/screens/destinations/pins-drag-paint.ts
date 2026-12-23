@@ -2,7 +2,7 @@ import {useCallback, useMemo} from 'react';
 import {useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
 
 /**
- * UI-thread paint for the pinned-row drag (FX-067). It owns only the visual
+ * UI-thread paint for the pinned-row drag. It owns only the visual
  * transform/opacity of the row being dragged and its floating overlay; the
  * authoritative drag model, `nativePinDrop`, moveable/busy admission and the
  * place/drop/cancel callbacks stay in the existing group code. A gesture writes

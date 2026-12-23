@@ -1,4 +1,4 @@
-/** FX-075 toast clearance: the one place that turns explicit caller geometry
+/** Toast clearance: the one place that turns explicit caller geometry
  * into the distance a toast keeps from the viewport bottom.
  *
  * Every input is a real value the caller already has: the existing bottomOffset

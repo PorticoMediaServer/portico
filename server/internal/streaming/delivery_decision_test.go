@@ -488,7 +488,7 @@ func TestCapabilityDocumentParsing(t *testing.T) {
 }
 
 // A device that declares HDR10+ (and not HDR10 on its own) shows the HDR10
-// base picture with the dynamic metadata (VIDEO §3 VS-2a).
+// base picture with the dynamic metadata.
 func TestHDR10PlusDeclarationCoversTheHDR10Base(t *testing.T) {
 	detail := hdr10Detail
 	detail.HDR10Plus = true

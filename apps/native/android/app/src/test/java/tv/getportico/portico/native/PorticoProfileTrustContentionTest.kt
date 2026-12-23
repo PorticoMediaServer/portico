@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Verifies PBKDF2 key derivation in PorticoProfileTrust runs off PorticoRecordStore's global lock (A7 P1-10). */
+/** Verifies PBKDF2 key derivation in PorticoProfileTrust runs off PorticoRecordStore's global lock, so a slow derivation never blocks other record reads. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
 class PorticoProfileTrustContentionTest {

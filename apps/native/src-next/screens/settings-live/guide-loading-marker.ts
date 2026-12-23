@@ -1,4 +1,4 @@
-/** FX-072: the guide's programme loading marker keeps the exact cell footprint.
+/** The guide's programme loading marker keeps the exact cell footprint.
  * The quiet window and the static paint are LoadingPaint's (ready=false); this
  * model owns geometry only, so no per-cell clock, timer or visibility state is
  * introduced here. */

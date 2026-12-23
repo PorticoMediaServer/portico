@@ -7,7 +7,7 @@ import {readBulkMetadataPreview} from '../metadata-bulk-rebuilt.ts';
 
 export type BulkMetadataPreviewTarget = Readonly<{kind: 'item' | 'show' | 'season' | 'album' | 'artist' | 'book'; contentKind: string; id: string; libraryId: string}>;
 export type BulkMetadataPreviewRequest = Readonly<{targets: readonly BulkMetadataPreviewTarget[]; selector?: never; expected?: never} | {targets?: never; selector: JobSelector; expected: {catalogRevision: string}}>;
-/** `titles` names up to five of the titles holding a scalar value (OW-6): display only, never a
+/** `titles` names up to five of the titles holding a scalar value: display only, never a
  * target. The list is complete only when its length equals `count`. List entries carry none. */
 export type BulkMetadataValueCount = Readonly<{value: string; count: number; titles?: readonly string[]}>;
 /** Exact small cardinalities and a lower bound are deliberately different states. */

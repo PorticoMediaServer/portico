@@ -11,14 +11,14 @@ import {useTheme} from '../theme';
  * The element stays the same covered or not, so the page underneath keeps its state, scroll
  * and the focus it returns to. It has no guide destinations of its own.
  *
- * Every TV layer is an `autoFocus` guide (W-9, W-12; TV focus review step 0): it remembers the
+ * Every TV layer is an `autoFocus` guide: it remembers the
  * element last focused inside it and returns D-pad entry there, and a layer with nothing focusable
  * inside never takes focus itself (without it, Android focuses the empty container). On tvOS it is
  * also what keeps an uncovered layer alive: react-native-tvos makes a guide without `autoFocus` or
  * destinations unselectable (`isTVSelectable=false`), and uncovering changes no layout, so its
- * native guide is never removed and the whole page stays hidden from the focus engine (§4.4.1).
+ * native guide is never removed and the whole page stays hidden from the focus engine.
  */
-/** W-9 (2eec0520): whether this subtree is under a covered layer. A control in it never acts and never draws
+/** Whether this subtree is under a covered layer. A control in it never acts and never draws
  * its focus ring, even if native focus was left on it when its layer was covered (covering blocks new focus but
  * cannot move focus that is already there). So OK can never reach a page the user can't see, and the ring
  * drawn on screen is always the control that answers. */
@@ -30,9 +30,9 @@ const LayerCovered = createContext(false);
 export function useLayerCovered(): boolean {return useContext(LayerCovered);}
 
 /** Says a subtree is covered without blocking it natively: the shell's layers while a TV page `Modal` is over them
- * (`tv-page-modal`). The platform already keeps D-pad focus out of them; this keeps W-9 and the preferred asks
- * quiet, so nothing under the page claims focus in its own window. Blocking natively under a `Modal` would move tvOS
- * focus (D7). It adds no view. */
+ * (`tv-page-modal`). The platform already keeps D-pad focus out of them; this keeps controls inert and
+ * preferred-focus requests quiet, so nothing under the page claims focus in its own window. Blocking natively under a `Modal` would move tvOS
+ * focus. It adds no view. */
 export function CoveredSignal({covered, children}: {covered: boolean; children: React.ReactNode}) {
   const outer = useContext(Covered);
   return <Covered.Provider value={covered || outer}>{children}</Covered.Provider>;
@@ -45,7 +45,7 @@ export function UncoveredWindow({children}: {children: React.ReactNode}) {
 }
 
 export function CoveredLayer({covered, children, style, testID, hostRef}: {covered: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; testID?: string;
-  /** The layer's own native host, for a caller that claims focus into it (W-12: the shell's last fallback). */
+  /** The layer's own native host, for a caller that claims focus into it (the shell's last fallback). */
   hostRef?: React.Ref<View>}) {
   const {isTV} = useTheme();
   const outer = useContext(Covered), outerLayer = useContext(LayerCovered), inside = covered || outer, layer = covered || outerLayer;

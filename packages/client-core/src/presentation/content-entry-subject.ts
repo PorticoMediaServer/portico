@@ -57,7 +57,7 @@ export function contentEntrySubject(entry: ContentEntry): CardSubject {
     positionSeconds: entry.progressSeconds, genres: entry.genres, seasonCount: entry.seasonCount, ...(entry.libraryKind ? {libraryKind: entry.libraryKind} : {}),
     artist: entry.artist?.name, album: entry.album?.name, author: entry.author,
     show: entry.show ? {id: entry.show.id, title: entry.show.name} : undefined, episode,
-    // W2-A6: a book's current chapter counts across the whole book, never within one part.
+    // A book's current chapter counts across the whole book, never within one part.
     ...(entry.bookProgress?.chapter ? {chapterNumber: entry.bookProgress.chapter.number} : {})};
 }
 

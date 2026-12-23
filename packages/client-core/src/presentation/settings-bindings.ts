@@ -60,7 +60,7 @@ const bindings:Readonly<Record<string,SettingsBinding>>={
  'streaming.downloadQuality':{form:'runtime',key:'downloadMaxQuality',codec:'video-quality-choice'},
  'streaming.uploadSpeed':{form:'connectivity',key:'uploadCapacityKbps',scale:1000},
  'streaming.awayQuality':{form:'connectivity',key:'remoteBitrateLimitKbps',codec:'away-quality'},
- // ST-7: the owner sees that same server limit on their own Quality page; it is changed only on Streaming.
+ // The owner sees that same server limit on their own Quality page; it is changed only on Streaming.
  // Its own optional read (`awayLimit`): a refusal leaves the row out and never fails the page.
  'quality.awayLimit':{form:'awayLimit',key:'awayVideoKbps',codec:'away-quality',readOnly:true},
  'streaming.awayExact':{form:'connectivity',key:'remoteBitrateLimitKbps',scale:1000},

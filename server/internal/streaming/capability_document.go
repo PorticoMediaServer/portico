@@ -832,7 +832,7 @@ func (p ClientProfile) RendersSubtitle(kind string) bool {
 // tone-maps for it: decoding HDR is not the same as showing it.
 func (p ClientProfile) presents(dynamicRange string) bool {
 	// HDR10+ is HDR10 with dynamic metadata: a display that declares the
-	// extension shows the base picture too (VIDEO §3 VS-2a).
+	// extension shows the base picture too.
 	hdr10Plus := dynamicRange == "hdr10" && containsString(p.Display.DynamicRanges, "hdr10plus")
 	return dynamicRange == "" || dynamicRange == "sdr" || p.ToneMapsHDR || containsString(p.Display.DynamicRanges, dynamicRange) || hdr10Plus
 }

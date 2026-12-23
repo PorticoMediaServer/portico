@@ -104,7 +104,7 @@ export interface NativeShellRuntime {
   setHomeWindow: (row: HomeRow, sectionOrder: number, first: number, last: number, visible: boolean, physicalIds?: readonly string[], retainedIds?: readonly string[], visibleIds?: readonly string[]) => void;
   homeMenuRow?: (windowId: string) => HomeRow | undefined;
   renderSelection: () => ReactNode;
-  /** `listening`: the TV listening screen is up (W-9). It covers the route pages like the expanded
+  /** `listening`: the TV listening screen is up. It covers the route pages like the expanded
    * player does, even before or without the dock's own expanded flag. */
   /** TV: `covered` comes from the shell's layer stack (true unless a route is the top layer); `hostRef` is the route layer's host. */
   renderRoutes: (options?: Readonly<{covered?: boolean; hostRef?: React.Ref<import('react-native').View>;
@@ -156,7 +156,7 @@ export interface NativeShellRuntime {
   onArtworkError: (error: unknown, entry: ContentEntry) => void;
   /** Resolve an authorized Music library, open Discover and target its profile Mixes row. */
   musicDiscover?: () => void;
-  /** music-plus (MC-9): the profile's own Mixes row, read from /v1/music/mixes. Absent
+  /** The profile's own Mixes row, read from /v1/music/mixes. Absent
    * until the shell binds a real API and authority. */
   mixes?: import('../screens/destinations/music/mixes').NativeMusicMixesPort;
   playback?: NativeShellPlaybackAdapter;

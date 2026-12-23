@@ -16,14 +16,14 @@ export const tvMoreMessages = {
   'music.moreBy': 'More by {name}',
   'music.onlyAlbumBy': '{title} is the only album by {name} on your server.',
   'music.goToArtist': 'Go to {name}',
-  // music-plus f7 (MC-9): the same row's line once the album is analyzed and ranked by sound.
+  // The same row's line once the album is analyzed and ranked by sound.
   'music.moreLikeThisBySound': 'Closest in sound',
   'music.onServer': '{albums, plural, one {# album} other {# albums}} and {songs, plural, one {# song} other {# songs}} on your server',
   'music.songCountAndDuration': '{songs, plural, one {# song} other {# songs}}, {minutes} min',
   'music.shuffleArtist': 'Shuffle {artist}',
   'music.playArtist': 'Play {artist}',
   'music.playAlbum': 'Play {album}',
-  // music-plus (MC-9): the first music action in a song, album or artist menu.
+  // The first music action in a song, album or artist menu.
   'music.startRadio': 'Start radio',
   'music.radioNamed': '{name} radio',
   'music.radio': 'Radio',

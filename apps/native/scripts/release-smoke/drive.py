@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""O-158 release boot smoke: one emulator, one release APK, one throwaway server.
+"""Release boot smoke: one emulator, one release APK, one throwaway server.
 
     python3 drive.py --serial emulator-5554 --apk app-google-release.apk \
         --fixture <work>/fixture.json --out <dir>

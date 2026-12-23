@@ -24,7 +24,7 @@ import {NativeScreenServices} from '../src-next/screens/screen-services.ts';
 import type {NativeShellBootstrapContext} from '../src-next/shell/bootstrap.ts';
 import type {NativeSelection} from '../src-next/shell/native-selection.ts';
 
-// W-18: DESIGN puts Select in every card's hold-OK menu. The shared builder draws the
+// Select belongs in every card's hold-OK menu. The shared builder draws the
 // row (WatchOverlays) and each surface hands it the card's own selection entry; the
 // show page's episode list is the surface that used to hand it nothing.
 const {react} = hooks();

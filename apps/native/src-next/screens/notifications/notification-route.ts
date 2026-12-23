@@ -9,7 +9,7 @@ export type NotificationCommandTarget = Readonly<{kind: 'archive'}> | Readonly<{
   | Readonly<{kind: 'report'; reportId: string}>;
 
 /** The real surface a notice action opens on this device, or nothing when this build has none
- * (the action is then left out rather than drawn disabled). The meaning is shared with web (OW-1). */
+ * (the action is then left out rather than drawn disabled). The meaning is shared with web. */
 export function notificationRoute(action: NotificationAction, hasLiveTV: boolean, note?: Notification): NativeShellRoute | undefined {
   const intent = notificationIntent(action, note);
   switch (intent?.kind) {

@@ -42,7 +42,7 @@ type Options = Readonly<{
 
 const retired = () => Object.assign(new Error('native_music_mixes_retired'), {name: 'AbortError'});
 
-/** music-plus (MC-9): one profile's own Mixes row. The shared controller owns the read,
+/** One profile's own Mixes row. The shared controller owns the read,
  * validation, naming and mix play; this port only projects the server's real covers and
  * tint onto the drawn card and keeps the row inside the session that made it. */
 export function createNativeMusicMixes(options: Options): NativeMusicMixesPort {
