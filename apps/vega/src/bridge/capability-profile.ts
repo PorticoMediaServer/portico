@@ -7,8 +7,14 @@ import type {AudioDecodeCapability} from '../../../../packages/client-core/src/p
 export type DeclaredOutputs = Readonly<{hdr?: boolean; surround?: boolean}>;
 const noDeclaredOutputs: DeclaredOutputs = Object.freeze({});
 
-/** Conservative MSE working-set bitrate ceiling (40 Mbps) aligned with Vega's 128 MB HLS budget. */
-export const VEGA_MAX_BITRATE_BPS = 40_000_000;
+/**
+ * The most the app's HLS reader can keep playing, whatever the decoder says it takes. The reader
+ * holds the stream in 128 MiB (`hls.ts`): the segment being played, one behind it that the
+ * element has not let go of and the next one arriving. At this rate three segments of six seconds
+ * come to about 107 MiB, which leaves room for the peaks an average hides. A title above it is
+ * converted by the server, instead of stopping every few seconds here.
+ */
+export const VEGA_MAX_BITRATE_BPS = 50_000_000;
 
 /** What `PorticoCapabilities.facts()` answers on Vega. */
 export type VegaFacts = Readonly<{model?: string; osVersion?: string; deviceName?: string; appVersion?: string}>;
@@ -173,9 +179,7 @@ function vegaDocument(
     ...declared,
     display: overrides?.disableHdr === true ? {...baseDisplay, dynamicRanges: ['sdr' as const]} : baseDisplay,
     audioOutput: asked ? (probed?.audioOutput ?? {maxChannels: 2}) : {maxChannels: 2},
-    ...(asked
-      ? (typeof probed?.maxBitrateBps === 'number' ? {maxBitrateBps: probed.maxBitrateBps} : {})
-      : {maxBitrateBps: VEGA_MAX_BITRATE_BPS}),
+    maxBitrateBps: Math.min(asked && probed?.maxBitrateBps || VEGA_MAX_BITRATE_BPS, VEGA_MAX_BITRATE_BPS),
     engines: {native},
   }, settings);
   if (!capabilityDocumentProblem(stamped)) return stamped;
@@ -189,7 +193,7 @@ function vegaDocument(
     engines: {native: fallback},
   }, settings);
   return capabilityDocumentProblem(tabled)
-    ? withViewerSettings({...declared, display: {dynamicRanges: ['sdr']}, audioOutput: {maxChannels: 2}, engines: {native: fallback}}, settings)
+    ? withViewerSettings({...declared, maxBitrateBps: VEGA_MAX_BITRATE_BPS, display: {dynamicRanges: ['sdr']}, audioOutput: {maxChannels: 2}, engines: {native: fallback}}, settings)
     : tabled;
 }
 

@@ -34,6 +34,27 @@ function safeDisplayProbe(probe: () => VegaDisplayProbeResult | null): VegaDispl
 }
 
 /**
+ * The document with the television's part of it: its size, and the HDR modes it shows of those
+ * this device decodes, so an SDR-only decoder never claims HDR presentation. Asking the display
+ * is one cheap call that touches no decoder, so it can be done while a title plays. A display that
+ * does not answer (switching modes, unplugged) leaves what the document said.
+ */
+export function withDisplayFacts(document: CapabilityDocument, info: VegaDisplayProbeResult | null): CapabilityDocument {
+  if (!info) return document;
+  const decoded = new Set<DynamicRange>(document.engines.native.video?.flatMap(codec => codec.dynamicRanges ?? []));
+  return {
+    ...document,
+    display: {
+      ...document.display,
+      ...(info.width ? {width: info.width} : {}),
+      ...(info.height ? {height: info.height} : {}),
+      dynamicRanges: ['sdr', ...info.dynamicRanges.filter((range, index, all) => range !== 'sdr' && all.indexOf(range) === index
+        && decoded.has(range === 'hdr10plus' ? 'hdr10' : range))],
+    },
+  };
+}
+
+/**
  * Probes exact Vega decoder and display output facts without inventing HDMI audio routes,
  * passthrough, or Atmos support.
  *
@@ -104,32 +125,13 @@ export async function probeVegaOutputs(
   const supportsTs = supportsMediaSource('video/mp2t') || supportsMediaSource('video/mp2t; codecs="avc1.640028,mp4a.40.2"');
   const transports = (native.transports ?? []).filter(transport => transport.transport !== 'hls_ts' || supportsTs);
 
-  // Query native Kepler Graphics display config (`IDisplayConfig#getSupportedHdrType`) with strict
-  // fallback to SDR if unavailable, disconnected, disabled in system settings, or throwing.
-  // Intersect native display HDR modes with probed hardware decoder support so an SDR-only
-  // decoder never claims HDR presentation.
-  const decoderRanges = new Set<DynamicRange>(video.flatMap(codec => codec.dynamicRanges ?? ['sdr']));
-  const displayInfo = safeDisplayProbe(displayProbe);
-  const displayRanges: DynamicRange[] = ['sdr'];
-  if (displayInfo) {
-    for (const range of displayInfo.dynamicRanges) {
-      if (range === 'sdr' || displayRanges.includes(range)) continue;
-      const decoded = range === 'hdr10plus' ? decoderRanges.has('hdr10') : decoderRanges.has(range);
-      if (decoded) displayRanges.push(range);
-    }
-  }
-  const display = {
-    ...document.display,
-    ...(displayInfo?.width ? {width: displayInfo.width} : {}),
-    ...(displayInfo?.height ? {height: displayInfo.height} : {}),
-    dynamicRanges: displayRanges,
-  };
   // Decoder channel counts must not inflate `audioOutput.maxChannels`: Vega `decodingInfo` does
   // not inspect HDMI AVR channel capability. Keep stereo (`2`) until explicitly opted in.
-  return {
+  // The display itself stays at SDR when it does not answer (`display-hdr.ts`).
+  return withDisplayFacts({
     ...document,
-    display,
+    display: {...document.display, dynamicRanges: ['sdr']},
     audioOutput: {maxChannels: 2},
     engines: {native: {...native, video, audio, audioPassthrough: [], transports}},
-  };
+  }, safeDisplayProbe(displayProbe));
 }

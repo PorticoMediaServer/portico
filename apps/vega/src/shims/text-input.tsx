@@ -1,5 +1,5 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
-import React, {forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState} from 'react';
+import React, {forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
 import {Unreachable, focusHolder, seekFocus, type Member} from './focus';
 import {takePreferred, typingEnded, typingStarted} from './typing';
 
@@ -15,6 +15,70 @@ const Input = forwardRef<SdkInput, SdkProps>(function Input(props, ref) {
   return props.enablesReturnKeyAutomatically && props.auxOptions === undefined
     ? <Vega.TextInput ref={ref} {...({auxOptions: ''} as object)} {...props} />
     : <Vega.TextInput ref={ref} {...props} />;
+});
+
+/** An input that asked for focus as it was mounted has this long to get it. */
+const FOCUS_ARRIVES_MS = 1500;
+/** Stops the last hand-over of focus from a keyboard that closed: typing again ends it. */
+let handingOver: (() => void) | undefined;
+
+/**
+ * An input focused where it is (the shared TV field mounts one with `autoFocus` when Select is
+ * pressed on it). While it has the keyboard, the app is told that a field is being typed into
+ * (see `typing.ts`): requests for focus wait, and Back is the keyboard's.
+ *
+ * Typing starts with the mount, not with the first focus event: the button that opened the
+ * keyboard loses focus before the input reports having it, and in between focus looks lost and
+ * would be put back on the button.
+ */
+const Typed = forwardRef<SdkInput, SdkProps>(function Typed({onFocus, onBlur, ...props}, ref) {
+  const input = useRef<SdkInput | null>(null);
+  const stop = useRef<(() => void) | undefined>(undefined);
+  const arrived = useRef(false);
+  const attach = useCallback((node: SdkInput | null) => {
+    input.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  }, [ref]);
+  const end = useCallback(() => {
+    const ended = stop.current;
+    stop.current = undefined;
+    ended?.();
+  }, []);
+  const start = useCallback(() => {
+    if (stop.current) return;
+    handingOver?.();
+    handingOver = undefined;
+    typingStarted();
+    // After `typingStarted`, so asked before its guard. The system closes the keyboard with this
+    // press but does not always say so: without this, typing would go on and Back be lost to it.
+    const back = Vega.BackHandler.addEventListener('hardwareBackPress', () => { input.current?.blur(); end(); return true; });
+    // Before this input has focus, the keyboard that hides is that of the field before it.
+    const hidden = Vega.Keyboard.addListener('keyboardDidHide', () => { if (arrived.current) end(); });
+    const never = setTimeout(() => { if (!arrived.current) end(); }, FOCUS_ARRIVES_MS);
+    stop.current = () => {
+      clearTimeout(never);
+      back.remove();
+      hidden.remove();
+      typingEnded();
+      // A control that asked for focus under the keyboard has it now, as for `Summoned`.
+      const to = takePreferred<Member>();
+      if (to) handingOver = seekFocus(() => to, () => focusHolder() === to, [0, 100, 250, 500, 800], () => { handingOver = undefined; });
+    };
+  }, [end]);
+  const focusesOnMount = useRef(props.autoFocus === true).current;
+  useLayoutEffect(() => {
+    if (focusesOnMount) start();
+    return end;
+  }, [focusesOnMount, start, end]);
+  return (
+    <Input
+      {...props}
+      ref={attach}
+      onFocus={event => { arrived.current = true; start(); onFocus?.(event); }}
+      onBlur={event => { arrived.current = false; end(); onBlur?.(event); }}
+    />
+  );
 });
 
 let editingNow = 0;
@@ -105,7 +169,7 @@ const Summoned = forwardRef<SdkInput, SdkProps>(function Summoned({onBlur, onSub
 });
 
 const TextInputShim = forwardRef<SdkInput, SdkProps>(function TextInput(props, ref) {
-  return useContext(Unreachable) ? <Summoned ref={ref} {...props} /> : <Input ref={ref} {...props} />;
+  return useContext(Unreachable) ? <Summoned ref={ref} {...props} /> : <Typed ref={ref} {...props} />;
 });
 export const TextInput = TextInputShim as unknown as typeof Vega.TextInput;
 export type TextInput = Vega.TextInput;

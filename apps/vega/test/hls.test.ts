@@ -234,6 +234,40 @@ test('what has been watched on a channel is given back', async () => {
   near(source.position(), 100 * 4 + 70);
 });
 
+test('a channel plays on while its playlist cannot be read, and stops only when little is left', async () => {
+  const window = {first: 100, count: 12};
+  channel(window);
+  const {player, source, failures} = start(base + 'index.m3u8', origin);
+  await source.open(NaN);
+  await until(() => spans(player)[0]?.[1] === 12);
+  const list = server.routes.get(base + 'index.m3u8');
+  const asked = () => server.log.filter(url => url === base + 'index.m3u8').length;
+
+  // The server restarts: some answers are errors, some connections give no answer at all.
+  let answers = 0;
+  server.routes.set(base + 'index.m3u8', () => { server.offline = ++answers % 2 === 0; return {status: 502}; });
+  const before = asked();
+  await until(() => asked() >= before + 3, 8000);
+  server.offline = false;
+  assert.deepEqual(failures, []);
+  assert.equal(player.source.readyState, 'open');
+
+  // It comes back, and the channel goes on where it was.
+  window.first = 103;
+  server.routes.set(base + 'index.m3u8', list);
+  await until(() => spans(player)[0]?.[1] === 24, 8000);
+  assert.deepEqual(failures, []);
+
+  // Gone for good: said when the media held is about to run out, not before.
+  server.routes.set(base + 'index.m3u8', {status: 502});
+  const failing = asked();
+  await until(() => asked() >= failing + 2, 8000);
+  assert.deepEqual(failures, []);
+  player.currentTime = 22.5;
+  await until(() => failures.length === 1, 8000);
+  assert.deepEqual((failures as SourceError[]).map(failure => [failure.status, failure.network]), [[502, true]]);
+});
+
 test('each way a stream stops is told apart', async () => {
   // The server refuses: its answer is kept.
   film();
@@ -888,7 +922,7 @@ function observeRetainedCohortRemovals(hls: any, player: any, buffer: any) {
   return () => removals;
 }
 
-test('the actual pump continues beyond 128 MiB through repeated 36 MB and 80 MB cohorts', async () => {
+test('the actual pump continues beyond 128 MiB: 36 MB segments go one by one, 80 MB ones a whole buffer at a time', async () => {
   for (const bytes of [36_000_000, 80_000_000]) {
     resetServer(); resetWorld(); film(9, bytes);
     const {source, player, failures} = start(base + 'index.m3u8');
@@ -910,7 +944,9 @@ test('the actual pump continues beyond 128 MiB through repeated 36 MB and 80 MB 
       assert.ok(hls.retainedBytes() <= 128 * 1024 * 1024);
     }
     assert.ok(bytes * 9 > 128 * 1024 * 1024);
-    assert.ok(removals() >= 2, 'played cohorts are reclaimed before further admission');
+    // Two 80 MB segments never fit together; 36 MB ones leave room to drop only what was played.
+    if (bytes === 80_000_000) assert.ok(removals() >= 2, 'played cohorts are reclaimed before further admission');
+    else assert.equal(removals(), 0, 'the buffer is never cleared under the playhead while segments can go one by one');
     assert.ok([...hls.retained].some((entry: any) => entry.kind === 'init'), 'media retirement preserves initialization dependency charges');
     assert.deepEqual(failures, []);
     source.close(); assert.equal(hls.retainedBytes(), 0); assert.equal(hls.mediaBusy, false);
@@ -1028,9 +1064,8 @@ test('other-buffer retirement cannot unfreeze a video cohort during changing-siz
   const {source, player, failures} = start(base + 'index.m3u8');
   await source.open(0); player.currentTime = source.elementTime(0);
   const hls = source as any, video = player.source.buffers[0], audio = player.source.buffers[1];
-  // Left alone, the pump takes audio's second segment first (it enters the window first), and
-  // that overflow seals both buffers before video's download can start. Hold the pump and run
-  // the real admissions in the order this race needs; the pump resumes for playback below.
+  // Left alone, the pump would not seal video while it still has media to play. Hold the pump
+  // and run the real admissions in the order this race needs; it resumes for playback below.
   await stopTestPump(hls); source.settled();
   const [videoTrack, audioTrack] = hls.tracks;
   if (!audio.spans.length) await hls.feed(audioTrack, segmentNumbered(audioTrack.playlist, audioTrack.next), hls.generation);
@@ -1050,6 +1085,7 @@ test('other-buffer retirement cannot unfreeze a video cohort during changing-siz
   player.advance(1); // video36 is now inside measured ahead, audio36 is still current.
   const admission = hls.feed(videoTrack, segmentNumbered(videoTrack.playlist, videoTrack.next), hls.generation);
   await until(() => downloaded, 15000);
+  await hls.sealCohorts(hls.generation, videoTrack);
   player.advance(2); // audio reaches4 while video80 remains current until7.
   release();
   assert.equal(await admission, 'deferred', 'freeing audio\'s bytes does not unseal video');
@@ -1064,7 +1100,7 @@ test('other-buffer retirement cannot unfreeze a video cohort during changing-siz
     assert.deepEqual(failures, []);
     assert.ok(hls.retainedBytes() <= 128 * 1024 * 1024);
   }
-  assert.ok(removals.every(count => count() >= 2));
+  assert.ok(removals.every(count => count() >= 1));
   assert.ok(video.appended.filter((value: any) => !value.init).length >= 4);
   assert.ok(video.appended.reduce((bytes: number, value: any) => bytes + (value.bytes ?? 0), 0) > 128 * 1024 * 1024);
 });

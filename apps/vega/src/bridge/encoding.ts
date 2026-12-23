@@ -102,3 +102,23 @@ export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
+
+/**
+ * Whether `text` takes more than `limit` bytes as UTF-8, without building the encoding. A UTF-16
+ * code unit never takes more than three bytes, nor fewer than one, so the length alone settles
+ * nearly every body; the characters are read only when it cannot. A lone surrogate counts as the
+ * three bytes of its replacement.
+ */
+export function utf8Exceeds(text: string, limit: number): boolean {
+  if (text.length * 3 <= limit) return false;
+  if (text.length > limit) return true;
+  let bytes = 0;
+  for (let i = 0; i < text.length && bytes <= limit; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < text.length && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) < 0xe000) { bytes += 4; i++; }
+    else bytes += 3;
+  }
+  return bytes > limit;
+}

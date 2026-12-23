@@ -1,4 +1,5 @@
 import {vegaControlHeaderEntries} from '../../../../packages/client-core/src/vega-control-transport';
+import {utf8Exceeds} from './encoding';
 import {failure} from './events';
 import {checkResponse, forgetSession, jsonValue, onCredentialExposure, rememberCredentials, requestCredentials} from './credential-boundary';
 import {detachXhr, markXhrAborted, safeAbortXhr} from './xhr';
@@ -56,19 +57,6 @@ function limitFor(url: string): number {
   if (PROGRESS.test(url)) return PROGRESS_TIMEOUT_MS;
   const asked = /[?&]waitMs=(\d{1,5})(&|$)/.exec(url);
   return asked ? Math.max(TIMEOUT_MS, Number(asked[1]) + 10_000) : TIMEOUT_MS;
-}
-
-/** Bytes of `text` as UTF-8, without building the encoding. */
-export function utf8Length(text: string): number {
-  let n = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < text.length && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) < 0xe000) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
 }
 
 function start(pending: Pending): void {
@@ -129,7 +117,7 @@ function start(pending: Pending): void {
       if (pending.done) return;
       if (!verify()) return;
       const body = xhr.responseText ?? '';
-      if (utf8Length(body) > pending.limit) { finish(pending, 'Queue response exceeded its limit.'); return; }
+      if (utf8Exceeds(body, pending.limit)) { finish(pending, 'Queue response exceeded its limit.'); return; }
       if (xhr.status >= 200 && xhr.status < 300) {
         if (pending.method === 'DELETE') {
           const path = new URL(pending.url).pathname;
