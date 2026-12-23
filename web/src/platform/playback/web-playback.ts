@@ -46,6 +46,7 @@ import type {QueueSessionTransport} from '@core/playback-v1/v1-queue-player.ts';
 import {QueueSelectionRegistrations, type QueueSelectionRegistration} from '@core/playback-v1/selection-registration.ts';
 import type {AirPlaySource} from './airplay.ts';
 import {EngineSwitch} from './engine-switch.ts';
+import {OwnStarts} from './own-starts.ts';
 import {WebMediaPlayer, type HlsModule, type SubtitleTimeline, type VideoLike, type WebPlayerNotice, type WebPlayerTimers, type WebMediaPlayerOptions} from './web-media-player.ts';
 import type {WebPreparingStarts, WebStartRegistration} from './preparing-start';
 
@@ -285,8 +286,8 @@ export class PlayerSlot implements MediaPlayer {
   resume(): void { this.real?.resume(); }
 }
 
-/** Ends this device caused itself: a queue move replaced the session, or the title played out. */
-const OWN_ENDS: readonly string[] = ['replaced', 'completed', 'ended'];
+/** Ends that are always this tab's own doing: the title played out. A `replaced` session may be another tab's (`OwnStarts`). */
+const OWN_ENDS: readonly string[] = ['completed', 'ended'];
 
 type Lease = {recoverLease(sessionId: string, positionSeconds: number): Promise<boolean>};
 export type AutomaticConfig = Readonly<{steps: readonly FixedQuality[]; originalKbps?: number}>;
@@ -295,6 +296,9 @@ export class WebPlayback implements PlaybackAdapter {
   readonly slot = new PlayerSlot();
   readonly controller: PlaybackSessionController;
   readonly transport: PlaybackApi & QueueSessionTransport & {sessionUpdated(sessionId: string, revision?: string, data?: unknown): void; sessionChanged(sessionId: string): Promise<void>; session(id: string): Session | undefined};
+  /** The transport the queue must also send its moves through, so an end they cause is known as this tab's own. */
+  readonly http: V1Http;
+  private readonly ownStarts: OwnStarts;
   private readonly host: WebPlaybackHost;
   private readonly client: SessionsClient;
   private readonly options: PlaybackOptionsClient;
@@ -347,10 +351,12 @@ export class WebPlayback implements PlaybackAdapter {
 
   constructor(host: WebPlaybackHost) {
     this.host = host;
-    this.client = new SessionsClient(host.http, host.timers);
-    this.options = new PlaybackOptionsClient(host.http);
+    this.ownStarts = new OwnStarts(host.http, () => [this.controller.getSnapshot().session?.id, this.service?.getSnapshot().session?.id]);
+    this.http = this.ownStarts.http;
+    this.client = new SessionsClient(this.http, host.timers);
+    this.options = new PlaybackOptionsClient(this.http);
     this.controller = new PlaybackSessionController({
-      http: host.http, player: this.slot, timers: host.timers, key: host.key,
+      http: this.http, player: this.slot, timers: host.timers, key: host.key,
       // The server publishes the whole timeline and follows segment requests: a seek is local.
       serverSeek: () => false,
       wantsPlaying: () => this.service?.getSnapshot().intent === 'playing',
@@ -929,13 +935,17 @@ export class WebPlayback implements PlaybackAdapter {
 
   private serverEnded(sessionId: string, end: SessionEndInfo) {
     if (this.retired.has(sessionId)) return;
-    // This device's own doing (the queue moved on, the title finished) is not news to it, even
+    // This tab's own doing (the queue moved on, the title finished) is not news to it, even
     // when the server's notice of it overtakes the answer that carries the next session.
-    if (OWN_ENDS.includes(end.reason)) return;
+    if (this.ownEnd(sessionId, end.reason, () => this.serverEnded(sessionId, end))) return;
     this.registrations.changed(sessionId);
     this.known.delete(sessionId);
     this.startRegistration?.forget(sessionId);
     for (const l of [...this.endedListeners]) l(sessionId, end);
+  }
+
+  private ownEnd(sessionId: string, reason: string, tell: () => void): boolean {
+    return OWN_ENDS.includes(reason) || reason === 'replaced' && this.ownStarts.replacing(sessionId, () => {if (!this.disposed) tell();});
   }
 
   /** The lease lapsed while this device could not report (a sleeping laptop): the queue starts
@@ -1179,7 +1189,7 @@ export class WebPlayback implements PlaybackAdapter {
       sessionUpdated(sessionId: string, revision?: string, data?: unknown) {
         if (self.retired.has(sessionId)) return;
         const d = data && typeof data === 'object' ? data as {state?: unknown; reason?: unknown} : undefined;
-        if (d?.state === 'ended' && typeof d.reason === 'string' && OWN_ENDS.includes(d.reason)) return;
+        if (d?.state === 'ended' && typeof d.reason === 'string' && self.ownEnd(sessionId, d.reason, () => this.sessionUpdated(sessionId, revision, data))) return;
         void self.controller.sessionUpdated(sessionId, revision, data);
       },
       /** One of the account's sessions moved. The notice says only which, and this device's own

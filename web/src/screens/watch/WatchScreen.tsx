@@ -298,6 +298,11 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const onKeydown = useRef<(event: KeyboardEvent) => void>(undefined);
   onKeydown.current = (event: KeyboardEvent) => {
     if (current.current.gestureActive) return;
+    // Opening a panel leaves the focus on the picture or its button, outside the panel, whose own Escape hears only
+    // what is inside it. Escape closes the panel first; the player itself collapses on the next one.
+    if (event.key === 'Escape' && panel && !event.defaultPrevented && !externalPanel && !more && !shortcuts) {
+      event.preventDefault(); setPanel(null); reveal(); return;
+    }
     if (!panel && !externalPanel && !more && !shortcuts && !stillWatching && !watchShortcutTarget(event.target, promptSeek.current)
       && revealVideoControlsOnTab(event, chromeVisible, backwards => {reveal(); requestControlsFocus({backwards});})) return;
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || watchShortcutTarget(event.target, promptSeek.current) || panel || externalPanel || more || shortcuts || liveGuideOpen) return;
@@ -475,18 +480,19 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const promptHost = useMemo<PromptFocusHost | undefined>(() => promptSource ? {...promptSource, source: promptSource, seekPresent,
     controlsVisible: chromeVisible, focusAllowed: promptFocusAllowed} : undefined,
   [promptSource, seekPresent, chromeVisible, promptFocusAllowed]);
-  return <div ref={attachRoot} className={styles.watch} hidden={!open && !closing && !videoGesture?.preview} inert={!open || undefined} aria-hidden={!open || undefined} data-video-preview={!open && videoGesture?.preview || undefined} tabIndex={-1} data-watch-screen data-mode={mode} data-still-watching={stillWatching || undefined} data-touch-expanded={coarsePointer && width >= 1024 || undefined} data-controls-visible={chromeVisible} data-live-guide-open={liveGuideOpen || undefined} data-controls-exit={closing ? 'close' : controlsExit} data-panel-open={!!panel} data-scrubbing={!!activeScrub && mobile}
+  return <div ref={attachRoot} className={styles.watch} hidden={!open && !closing && !videoGesture?.preview} inert={!open || undefined} aria-hidden={!open || undefined} data-video-preview={!open && videoGesture?.preview || undefined} tabIndex={-1} data-watch-screen data-mode={mode} data-finished={!!endCard || undefined} data-still-watching={stillWatching || undefined} data-touch-expanded={coarsePointer && width >= 1024 || undefined} data-controls-visible={chromeVisible} data-live-guide-open={liveGuideOpen || undefined} data-controls-exit={closing ? 'close' : controlsExit} data-panel-open={!!panel} data-scrubbing={!!activeScrub && mobile}
     onBlurCapture={event => {if (!chrome.current?.contains(event.relatedTarget as Node | null)) reveal();}}
     onPointerMove={event => { if (event.pointerType === 'mouse') reveal(); }} onFocusCapture={reveal}>
     <div ref={surfaceSlotRef} className={styles.pictureSlot} style={rectStyle(geometry?.picture)} data-watch-picture-slot data-media-slot="expanded" aria-hidden="true" />
     <div ref={chrome} data-video-gesture-copy className={styles.chrome} style={rectStyle(geometry?.controls)} inert={stillWatching || undefined}>
-      {open && snapshot.playback.phase === 'error' && <PlaybackFailure key={playbackKey} phone={mobile} portrait={portrait} owner={surfaces?.failureOwner} error={snapshot.playback.error}
+      {open && snapshot.playback.phase === 'error' && <PlaybackFailure key={`failure:${playbackKey}`} phone={mobile} portrait={portrait} owner={surfaces?.failureOwner} error={snapshot.playback.error}
         onRetry={fence && binding.runtime.canRetryFailure(fence) ? () => binding.runtime.retryFailure(fence) : undefined}
+        retryLabel={snapshot.playback.ended?.reason === 'replaced' ? t('next.dock.resume') : undefined}
         onVersions={surfaces?.available.includes('versions') ? () => showPanel('versions') : undefined}
         onReport={surfaces?.more?.find(action => action.id === 'report-problem') ? () => effect(() => surfaces.more!.find(action => action.id === 'report-problem')!.action()) : undefined}
         closeLabel={surfaces?.convertingOwnerAction ? t('web.player.error.turnOnConverting') : undefined}
         onClose={surfaces?.convertingOwnerAction ?? onCollapse} onError={binding.reportError}>{surfaces?.streamLimit}</PlaybackFailure>}
-      <PlaybackWaiting key={playbackKey} {...playbackWaiting(open, snapshot)}/>
+      <PlaybackWaiting key={`waiting:${playbackKey}`} {...playbackWaiting(open, snapshot)}/>
       <button type="button" className={styles.pictureTap} style={videoGesture?.port ? {touchAction: 'none'} : undefined} aria-label={t('player.stageLabel', {title: identity?.title ?? ''})}
         onPointerDown={event => {
           if (gestureInput.current) return;
@@ -649,7 +655,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
       const anchor = Array.from(element.querySelectorAll<HTMLElement>('[data-episode-id],[data-entry-id],[data-item-id],h2,h3')).find(value => value.getBoundingClientRect().bottom > top);
       bodyScroll.current = {identity: surfaces?.bodyIdentity, top: element.scrollTop, left: element.scrollLeft, anchor, offset: anchor ? anchor.getBoundingClientRect().top - top : undefined};
     }}>
-      {/* A live channel has no title page: under an upright picture the watch page is the channel's (the owner's 18 Nov ruling). */}
+      {/* A live channel has no title page: under an upright picture the watch page is the channel's. */}
       {surfaces?.body ?? (liveChrome && <LivePage port={liveChrome} reportError={binding.reportError}/>)}
     </div>
     {panelPresence.shown === 'chapters' ? <PanelPresence leaving={panelPresence.leaving}><WatchChaptersDrawer chapters={chapters} onSeek={seconds => send({kind: 'seek', seconds})} onClose={() => setPanel(null)} returnFocusRef={panelAnchor} /></PanelPresence>

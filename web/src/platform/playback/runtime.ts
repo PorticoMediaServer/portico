@@ -336,7 +336,7 @@ export class WebShellPlaybackRuntime {
         if (published === 'failed') problem('capability_rejected');
       } catch (error) {stackReference.capabilityRejected = true;throw error;}
     }});
-    const queue = new V1QueuePlayer({http, api: web.transport, playback: service, viewer: this.source.authority, events: this.source.events, transitions: () => this.queueTransitions, key: this.env.key, musicDefaults: this.source.settings.musicDefaults, audiobookPreferences: this.source.settings.audiobookPreferences, quality: this.source.settings.defaultQuality, retainQueueIds: () => this.retainedQueueIds(stackReference),
+    const queue = new V1QueuePlayer({http: web.http, api: web.transport, playback: service, viewer: this.source.authority, events: this.source.events, transitions: () => this.queueTransitions, key: this.env.key, musicDefaults: this.source.settings.musicDefaults, audiobookPreferences: this.source.settings.audiobookPreferences, quality: this.source.settings.defaultQuality, retainQueueIds: () => this.retainedQueueIds(stackReference),
       retireQueuedSelection: async (session, isUnowned) => {
         // Use this stack's original viewer-bound API, never a latest transport or
         // raw stop fallback. The private registration guard survives every await.
@@ -1198,11 +1198,12 @@ export class WebShellPlaybackRuntime {
       }
     } finally {finishRetention();}
   }
-  /** Explicit UI recovery only; the existing service retains position and intent. */
+  /** Explicit UI recovery only; the existing service retains position and intent. A session the server ended stays ended,
+   * except one another tab of this browser took over: this tab may take playback back. */
   canRetryFailure(fence: PlaybackFence): boolean {
     const playback = this.snapshot.playback;
     return this.current() && this.matches(fence) && fence.kind === 'queue' && this.stack.mode === 'server' && !this.group
-      && playback.phase === 'error' && !playback.ended && !playbackFailurePermanent(playback.error);
+      && playback.phase === 'error' && (!playback.ended || playback.ended.reason === 'replaced') && !playbackFailurePermanent(playback.error);
   }
   async retryFailure(fence: PlaybackFence): Promise<void> {
     if (!this.canRetryFailure(fence)) problem('playback_command_unavailable');

@@ -62,6 +62,8 @@
 .watch[data-mode='portrait'] .pictureSlot, .watch[data-mode='portrait'] .chrome { top: var(--watch-picture-top); bottom: auto; height: var(--watch-picture-height); }
 .watch[data-mode='portrait'] .together { display: none; }
 .watch[data-mode='portrait'] .body { inset: calc(var(--watch-picture-top) + var(--watch-picture-height)) 0 0; visibility: visible; pointer-events: auto; overflow: auto; background: var(--color-ink); }
+.watch[data-mode='portrait'][data-finished] .chrome { bottom: 0; height: auto; }
+.watch[data-mode='portrait'][data-finished] .body { visibility: hidden; pointer-events: none; }
 .watch[data-mode='portrait'] .notices { top: calc(var(--watch-picture-top) + 52px); right: 14px; left: 14px; }
 .watch[data-mode='book'] .body, .watch[data-mode='tabletop'] .body { visibility: visible; overflow: auto; pointer-events: auto; background: var(--color-ink); }
 .watch[data-mode='tabletop'] .pictureTap { pointer-events: none; }
