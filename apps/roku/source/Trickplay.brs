@@ -90,9 +90,9 @@ function trickplayDisplaySize(frameW as integer, frameH as integer, maxW = 320 a
     return {width: w, height: h}
 end function
 
-' Caps sprite-sheet decode dimensions to <= maxDim (default 2048 px) preserving aspect ratio,
+' Caps sprite-sheet decode dimensions to <= maxDim (default 1920 px, what Roku keeps in memory without a warning) preserving aspect ratio,
 ' keeping GPU texture memory safe on low-end Roku sticks.
-function trickplaySheetLoadSize(sheetW as integer, sheetH as integer, maxDim = 2048 as integer) as object
+function trickplaySheetLoadSize(sheetW as integer, sheetH as integer, maxDim = 1920 as integer) as object
     if sheetW <= 0 or sheetH <= 0 then return {width: 1, height: 1}
     w = sheetW
     h = sheetH

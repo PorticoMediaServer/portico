@@ -104,7 +104,7 @@
         <Poster id="scrubPlate" uri="pkg:/images/round-10.9.png"/>
         <Rectangle id="scrubBack"/>
         <Group id="scrubClip" clippingRect="[0, 0, 320, 180]">
-          <Poster id="scrubSheet" loadWidth="2048" loadHeight="1152" loadDisplayMode="scaleToFill"/>
+          <Poster id="scrubSheet" loadWidth="1920" loadHeight="1080" loadDisplayMode="scaleToFill"/>
         </Group>
         <Label id="scrubTime" horizAlign="center" vertAlign="center"/>
         <Poster id="scrubBorder" uri="pkg:/images/line-10.9.png"/>

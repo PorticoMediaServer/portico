@@ -124,9 +124,9 @@ sub main()
     dScope = trickplayDisplaySize(320, 134, 320, 180)
     check("2.39:1 320x134 fits width-limited to 320x134", dScope.width = 320 and dScope.height = 134)
 
-    capLarge = trickplaySheetLoadSize(3200, 1800, 2048)
-    check("3200x1800 sheet load size caps proportionally to 2048x1152", capLarge.width = 2048 and capLarge.height = 1152)
-    capSmall = trickplaySheetLoadSize(1600, 900, 2048)
+    capLarge = trickplaySheetLoadSize(3200, 1800)
+    check("3200x1800 sheet load size caps proportionally to 1920x1080", capLarge.width = 1920 and capLarge.height = 1080)
+    capSmall = trickplaySheetLoadSize(1600, 900)
     check("1600x900 sheet load size stays unscaled at 1600x900", capSmall.width = 1600 and capSmall.height = 900)
 
     ' --- 7. Safe horizontal margin clamping on 1080p (left=96, right=1824, cardW=332) ---

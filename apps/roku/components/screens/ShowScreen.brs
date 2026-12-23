@@ -23,6 +23,8 @@ sub init()
     m.seasons.observeField("index", "onSeasonFocused")
     m.episodes.observeField("focusedIndex", "describe")
     m.episodes.observeField("selectedIndex", "onEpisodeSelected")
+    m.episodes.cardMenus = true
+    m.episodes.observeField("menuAsked", "onMenuAsked")
     m.sections.observeField("chosen", "onRelatedChosen")
     m.rest.observeField("fire", "showSeason")
     m.details = {}        ' episode id -> the episode in full, for the band's synopsis
@@ -332,7 +334,7 @@ sub placeEpisodes(t as object, gutter as integer)
     m.bandResume = m.top.findNode("bandResume")
     m.credits = m.top.findNode("credits")
     m.bandHint = m.top.findNode("bandHint")
-    m.band = {x: t.episodesX, headBottom: t.bandHeadBottom, width: t.creditsX - t.episodesX - 24}
+    m.band = {x: t.episodesX, headY: t.bandHeadY, metaY: t.bandMetaMid - 18, textY: t.bandTextY, resumeY: t.bandResumeMid, width: t.creditsX - t.episodesX - 24}
     setType(m.bandHead, "rowHeading", c.text)
     setType(m.bandCode, "metaStrong", c.text)
     setType(m.bandFacts, "meta", c.textSecondary)
@@ -341,9 +343,10 @@ sub placeEpisodes(t as object, gutter as integer)
     setType(m.top.findNode("resumeLeft"), "meta", c.textSecondary)
     m.bandHead.width = m.band.width
     m.bandText.width = m.band.width
-    m.bandCode.translation = [t.episodesX, t.bandMetaMid - 18]
-    m.bandText.translation = [t.episodesX, t.bandTextY]
-    m.bandResume.translation = [t.episodesX, t.bandResumeMid]
+    m.bandHead.translation = [m.band.x, m.band.headY]
+    m.bandHead.text = "A"
+    m.band.lineHeight = m.bandHead.boundingRect().height
+    m.bandHead.text = ""
     m.top.findNode("resumeTrack").color = c.track
     m.top.findNode("resumeTrack").translation = [0, -3]
     m.top.findNode("resumeBar").color = c.accent
@@ -364,7 +367,9 @@ function newestPlayed(episodes as object) as object
 end function
 
 ' The band under the row describes whatever has focus: the season, or the episode. Its heading,
-' meta line, synopsis, Resume line and credits column each keep their place when empty (rule 12).
+' meta line, synopsis, Resume line and credits column each keep their place when empty. A heading
+' of two lines runs down, never up into the captions of the row above, and what is under it moves
+' down by its second line.
 sub describe()
     if m.list.count() = 0 then return
     season = m.list[m.seasons.index]
@@ -402,9 +407,12 @@ sub describe()
         if season.counts <> invalid then facts.push(countText(season.counts.leaves, "episode", "episodes"))
         if season.summary <> invalid then text = oneParagraph(season.summary)
     end if
-    ' the heading sits on the bottom of its two-line slot; a long one takes the second line
     m.bandHead.text = head
-    m.bandHead.translation = [m.band.x, m.band.headBottom - m.bandHead.boundingRect().height]
+    drop = m.bandHead.boundingRect().height - m.band.lineHeight
+    if drop < 0 then drop = 0
+    m.bandCode.translation = [m.band.x, m.band.metaY + drop]
+    m.bandText.translation = [m.band.x, m.band.textY + drop]
+    m.bandResume.translation = [m.band.x, m.band.resumeY + drop]
     m.bandCode.text = code
     m.bandFacts.text = facts.join("      ")
     x = m.band.x
@@ -718,6 +726,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     return false
 end function
+
+' * pressed while the row was still sliding, now that it has stopped on its card (kit/Shelf).
+sub onMenuAsked()
+    onKeyEvent("options", true)
+end sub
 
 ' Read the show (its next episode), the seasons and the active season's episodes again in 1 RTT, keeping focus where it is.
 sub reread()

@@ -329,7 +329,7 @@ ICONS = {
     'more': [28],
     'music': [28, 32],
     'next': [32],
-    'pause': [40],
+    'pause': [28, 40],
     'people': [28, 32],
     'phone': [28],
     'play': [28, 40],

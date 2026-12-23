@@ -133,6 +133,38 @@ sub main()
     onActive()
     check("and the grid has it when the page is come back to", m.grid.took = true)
 
+    ' 8. * while the grid is still sliding waits for the title it stops on, the one OK would open
+    m.top.menu = invalid
+    m.region = "grid"
+    m.grid.itemFocused = 1
+    m.grid.currFocusRow = 0.0
+    m.grid.currFocusColumn = 1.7
+    m.grid.isInFocusChain = function() as boolean : return true : end function
+    check("* on the way is kept, and opens nothing yet", onKeyEvent("options", true) and m.top.menu = invalid)
+    m.grid.itemFocused = 3
+    m.grid.currFocusColumn = 3.0
+    onCardFocused({getData: function() as integer : return 3 : end function})
+    check("and opens the title the grid stops on", m.top.menu <> invalid and m.top.menu.id = m.items[3].id)
+    m.top.menu = invalid
+    m.grid.currFocusColumn = 3.4
+    onKeyEvent("options", true)
+    onKeyEvent("up", true)
+    m.grid.currFocusColumn = 4.0
+    onCardFocused({getData: function() as integer : return 4 : end function})
+    check("another key puts the waiting menu away", m.top.menu = invalid)
+
+    ' 9. One kind of a search: the first page holds every kind's group, and the page is the kind's own
+    fresh()
+    m.grid.numColumns = 7
+    m.top.item = {kind: "list", title: "Shows", path: "/v1/search?q=sea&kind=show", view: "show"}
+    onItem()
+    for each req in m.sent
+        if req.callback = "onPage"
+            onPage({data: {ok: true, status: 200, data: {groups: [{kind: "movie", total: 4, items: invalid}, {kind: "show", total: 2, items: [{id: "s1", kind: "show", title: "Sea"}, {id: "s2", kind: "show", title: "Seas"}]}, {kind: "episode", total: 9, items: invalid}]}}, ctx: req.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+        end if
+    end for
+    check("a search chip opens on its own kind's results", m.items.count() = 2 and m.items[0].id = "s1" and m.top.findNode("count").text = "2")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -335,7 +367,7 @@ function savedViewWords(q as string) as string
 end function
 
 function cardMenu(item as object, a as object, b as object) as object
-    return {}
+    return {id: item.id}
 end function
 
 function isPinned() as boolean
@@ -347,4 +379,12 @@ end sub
 
 function pageError(result as object) as object
     return {title: "Error", body: ""}
+end function
+
+function copyNames(items as object, names as object) as object
+    out = []
+    for each item in items
+        out.push("")
+    end for
+    return out
 end function

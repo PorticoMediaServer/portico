@@ -87,7 +87,7 @@ out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/show.brs component
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # LibraryScreen: Discover default with zero wasted grid fetch, Save view Idempotency-Key preservation, list mode & toolbar non-overlap.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/library.brs components/screens/LibraryScreen.brs components/kit/PageFocus.brs 2>&1) || true
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/library.brs components/screens/LibraryScreen.brs components/kit/PageFocus.brs components/kit/ListMoving.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # PageState: automatic title fit & wrapping so long error headings never truncate.
@@ -150,7 +150,7 @@ out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/customize.brs comp
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # SavedScreen: Back always has somewhere to go, the place kept on the way back, focus on a late answer.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/saved.brs components/screens/SavedScreen.brs components/kit/PageFocus.brs components/kit/RowWindow.brs components/kit/Hold.brs source/Present.brs source/Theme.brs 2>&1) || true
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/saved.brs components/screens/SavedScreen.brs components/kit/PageFocus.brs components/kit/ListMoving.brs components/kit/RowWindow.brs components/kit/Hold.brs source/Present.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # ListScreen: paging, the server's count, and a change made against an old revision.
@@ -159,5 +159,13 @@ echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # BookScreen: an author's or a series' books are read as they come near, and once.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/book.brs components/screens/BookScreen.brs components/kit/PageFocus.brs components/kit/RowWindow.brs components/kit/Hold.brs source/Present.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Shelf: * pressed while a row is still sliding opens the menu of the card it stops on.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/shelf.brs components/kit/Shelf.brs components/kit/ListMoving.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# TogetherScreen: a page drawn before it is on the screen keeps listening to its group.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/togetherscreen.brs components/screens/TogetherScreen.brs source/Together.brs source/Present.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

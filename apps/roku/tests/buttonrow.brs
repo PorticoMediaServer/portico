@@ -69,6 +69,24 @@ sub main()
     onActive()
     check("visible ButtonRow emits pressed on OK", onKeyEvent("OK", true) = true and m.top.pressed = "skip")
 
+    ' 7. A button that cannot be used is dimmed in its place, and focus never lands on it
+    m.top.buttons = [{id: "lyrics", text: "Lyrics", icon: "", disabled: true}, {id: "add", text: "Add", icon: ""}, {id: "more", text: "", icon: ""}]
+    onButtons()
+    check("focus starts past a disabled first button", m.focused = 1 and children[0].opacity = 0.4 and children[0].on = false)
+    check("Left from there is the row's edge", onKeyEvent("left", true) = false and m.focused = 1)
+    focusState.focused = false
+    m.top.buttons = [{id: "add", text: "Add", icon: "", disabled: true}, {id: "more", text: "", icon: ""}]
+    onButtons()
+    check("a button turned off gives focus to its neighbour", m.focused = 1)
+    m.top.buttons = [{id: "add", text: "Add", icon: ""}, {id: "more", text: "", icon: ""}]
+    onButtons()
+    check("and has it back once it can be used, while the row is at rest", m.focused = 0)
+    m.top.buttons = [{id: "add", text: "Add", icon: "", disabled: true}]
+    onButtons()
+    m.top.pressed = ""
+    onKeyEvent("OK", true)
+    check("OK on a row with nothing to use presses nothing", m.top.pressed = "")
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
 

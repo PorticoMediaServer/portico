@@ -217,6 +217,11 @@ sub init()
     m.scrubCardH = f.scrubPad + f.scrubHeight + f.scrubFooter
     makeButtons(false, false)
     makeHints()
+    ' whatever shows or hides what captions must keep clear of moves them with it
+    m.captionsKey = ""
+    m.controls.observeField("visible", "placeCaptions")
+    m.upNext.observeField("visible", "placeCaptions")
+    if m.scrubBox <> invalid then m.scrubBox.observeField("visible", "placeCaptions")
 end sub
 
 ' The button row, 88 px tall: the transport centred on the screen (Play/Pause in the middle), and
@@ -3338,6 +3343,27 @@ sub lower()
     focusPrompt()
 end sub
 
+' Captions are Roku's own, drawn at the foot of the picture, where the overlay goes. While it is up
+' they are drawn just above it, or above the scrub preview or the Up next card when one stands there.
+' Roku OS before 15.3 has no such field, and its captions stay where they are.
+sub placeCaptions()
+    if m.video = invalid or m.f = invalid then return
+    if type(m.video) = "roSGNode" and not m.video.hasField("captionRenderArea") then return
+    area = {mode: "fullscreen"}
+    key = "fullscreen"
+    if m.controls.visible
+        foot = m.f.barY
+        if m.scrubBox <> invalid and m.scrubBox.visible then foot = earlier(foot, m.f.barY - m.scrubGap - m.scrubCardH)
+        if m.upNext <> invalid and m.upNext.visible then foot = earlier(foot, m.upNext.translation[1])
+        foot = int(foot - m.f.captionsGap)
+        key = foot.toStr()
+        area = {mode: "override", x: m.f.captionsX, y: m.f.captionsTop, width: 1920 - m.f.captionsX * 2, height: foot - m.f.captionsTop, scaleFonts: "off"}
+    end if
+    if key = m.captionsKey then return
+    m.captionsKey = key
+    m.video.captionRenderArea = area
+end sub
+
 function clockText(seconds as float) as string
     total = int(seconds)
     if total < 0 then total = 0
@@ -3410,7 +3436,7 @@ sub paint()
     position = now
     if m.pending >= 0 then position = m.pending
     hudFocused = hudHasFocus()
-    seeking = (m.focus = -1 and hudFocused)      ' -2 is the Watch Together pill
+    seeking = ((m.focus = -1 or m.scrub) and hudFocused)      ' -2 is the Watch Together pill
     ' the seek bar: played, and while a scrub waits the stretch it would skip, lighter, with a tick where the picture is
     trackY = m.f.barY
     height = 8
@@ -3587,6 +3613,12 @@ sub togglePause()
         m.video.control = "resume"
     else if m.video.state = "playing" or m.video.state = "buffering"
         m.video.control = "pause"
+        ' paused before a skip has landed: its place waits for OK, as any move while paused does (the
+        ' jump by itself would start the picture again)
+        if m.pending >= 0
+            m.settle.control = "stop"
+            m.scrub = true
+        end if
     end if
     sendProgress()
     raise()
@@ -3626,10 +3658,12 @@ end sub
 ' A held Left or Right on the seek bar (from Hold.brs): each repeat is a scrub step.
 function pressKey(key as string) as boolean
     if m.live = true then return false
-    if m.focus <> -1 or not m.controls.visible then return false
+    if (m.focus <> -1 and not m.scrub) or not m.controls.visible then return false
+    if key <> "left" and key <> "right" then return false
     m.scrub = true
     m.scrubCommitted = false
-    if key = "left" then nudge(-10) else if key = "right" then nudge(10) else return false
+    if key = "left" then nudge(-10) else nudge(10)
+    if m.pending < 0 then m.scrub = false      ' nothing to move (the host controls playback)
     return true
 end function
 
@@ -3698,7 +3732,7 @@ sub onSeekAnswer(event as object)
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    holdKey(key, press and m.focus = -1 and m.controls.visible and (key = "left" or key = "right"))
+    holdKey(key, press and (m.focus = -1 or m.scrub) and m.controls.visible and (key = "left" or key = "right"))
     if not press then return false
     if m.cardMode = "still" or m.cardMode = "end" then waitForAnswer()      ' someone is there
     if m.finished.visible
@@ -3738,6 +3772,22 @@ function onKeyEvent(key as string, press as boolean) as boolean
             leave(true)
         end if
         return true
+    end if
+    ' a place waits for OK, as the hints in the buttons' stead say: OK or Play goes there and Left and
+    ' Right move it, whichever button had focus before
+    if m.scrub and m.pending >= 0 and m.controls.visible
+        if key = "OK" or key = "play"
+            applySeek()
+            return true
+        else if key = "left" or key = "right"
+            if key = "left" then nudge(-m.backSeconds) else nudge(m.forwardSeconds)
+            return true
+        else if key = "down"
+            cancelScrub()
+            m.focus = m.playIndex
+            raise()
+            return true
+        end if
     end if
     ' the remote's own transport keys act at once, whatever has focus
     if key = "play"
@@ -3852,7 +3902,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
             m.focus = -1
             m.scrubCommitted = false
         else if m.focus < 0
-            if m.scrub then cancelScrub()
             m.focus = m.playIndex
         end if
     end if
@@ -4314,7 +4363,7 @@ sub paintTrickplay(position as float, anchorX as float)
 
     if m.scrubCachedIndex = frame.sheetIndex and m.scrubCachedFile <> ""
         if m.scrubSheet <> invalid and m.scrubSheet.uri <> m.scrubCachedFile
-            loadSize = trickplaySheetLoadSize(m.trickplay.sheetWidth, m.trickplay.sheetHeight, 2048)
+            loadSize = trickplaySheetLoadSize(m.trickplay.sheetWidth, m.trickplay.sheetHeight, 1920)
             m.scrubReady = false
             if m.scrubBox <> invalid then m.scrubBox.visible = false
             m.scrubSheet.loadWidth = loadSize.width

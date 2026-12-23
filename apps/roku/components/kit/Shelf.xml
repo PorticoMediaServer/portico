@@ -17,8 +17,14 @@
     <field id="jumpTo" type="integer" alwaysNotify="true" onChange="onJump"/>
     <field id="focusedIndex" type="integer" alwaysNotify="true"/>
     <field id="selectedIndex" type="integer" alwaysNotify="true"/>
+    <!-- Set true by a page that opens a menu for the card in focus on *. A * pressed while the row
+         is still sliding is then kept, and `menuAsked` set once the row stops on its card; pressed
+         at rest, it goes on to the page as any key does. -->
+    <field id="cardMenus" type="boolean" value="false"/>
+    <field id="menuAsked" type="boolean" alwaysNotify="true"/>
   </interface>
   <script type="text/brightscript" uri="Shelf.brs"/>
+  <script type="text/brightscript" uri="ListMoving.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
   <children>
     <Label id="heading"/>

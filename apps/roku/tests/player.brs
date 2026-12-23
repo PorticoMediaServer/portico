@@ -314,7 +314,7 @@ sub main()
     m.scrubSheet.loadStatus = "loading"
     dlFile = m.sent[1].ctx.destFile
     onScrubSheetDownloaded(ev({ok: true, status: 200, data: {file: dlFile}}, m.sent[1].ctx))
-    check("sheet download assigns bounded loadWidth/loadHeight before uri and stays hidden while Poster decodes", m.scrubSheet.uri = dlFile and m.scrubSheet.loadWidth = 2048 and m.scrubSheet.loadHeight = 1152 and m.scrubSheet.width = 3200 and m.scrubSheet.height = 1800 and m.scrubBox.visible = false)
+    check("sheet download assigns bounded loadWidth/loadHeight before uri and stays hidden while Poster decodes", m.scrubSheet.uri = dlFile and m.scrubSheet.loadWidth = 1920 and m.scrubSheet.loadHeight = 1080 and m.scrubSheet.width = 3200 and m.scrubSheet.height = 1800 and m.scrubBox.visible = false)
 
     ' Poster loadStatus becomes ready -> box appears!
     m.scrubSheet.loadStatus = "ready"
@@ -1477,7 +1477,103 @@ sub main()
     onSleep()
     check("sleep during a title pauses it", m.video.control = "pause" and m.ended = false)
 
+    seekWhilePaused()
+    captionsClearOfControls()
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
+end sub
+
+' A place chosen while paused waits for OK or Play, whichever button had focus when it was chosen.
+sub seekWhilePaused()
+    paused = {state: "paused", position: 100.0, duration: 1000.0, control: "", seek: 0.0}
+    for each confirm in ["OK", "play"]
+        readySeek(paused)
+        onKeyEvent("OK", true)
+        check("Forward while paused marks a place and does not move the picture", m.scrub and m.pending = 130.0 and m.video.seek = 0.0)
+        onKeyEvent("right", true)
+        onKeyEvent("left", true)
+        onKeyEvent("left", true)
+        check("Left and Right then move the mark, not the focus behind the hints", m.pending = 140.0 and m.focus = 2)
+        onKeyEvent(confirm, true)
+        check(confirm + " goes to the mark without adding another skip", m.video.seek = 140.0 and m.pending = -1 and not m.scrub and m.video.control = "")
+    end for
+    readySeek(paused)
+    onKeyEvent("fastforward", true)
+    onKeyEvent("down", true)
+    check("Down puts the mark away", m.pending = -1 and not m.scrub and m.video.seek = 0.0)
+
+    ' while playing, taps still add up and land by themselves
+    readySeek({state: "playing", position: 100.0, duration: 1000.0, control: "", seek: 0.0})
+    onKeyEvent("OK", true)
+    onKeyEvent("OK", true)
+    check("two taps on Forward while playing add up", m.pending = 160.0 and not m.scrub and m.settle.control = "start")
+    onKeyEvent("play", true)
+    check("Pause before they land leaves the mark waiting for OK", m.video.control = "pause" and m.scrub and m.pending = 160.0 and m.settle.control = "stop")
+
+    ' live: the seek bar's line is Go to live there, which a waiting place comes before
+    readySeek(paused)
+    m.live = true
+    m.liveWindow = true
+    m.presentation = {mode: "live"}
+    onKeyEvent("rewind", true)
+    onKeyEvent("OK", true)
+    check("a place chosen in a live window is honoured too", m.video.seek = 90.0 and not m.scrub)
+    m.live = false
+end sub
+
+sub readySeek(video as object)
+    m.video = {}
+    m.video.append(video)
+    m.sent = []
+    m.live = false
+    m.liveWindow = false
+    m.group = invalid
+    m.ended = false
+    m.failed = false
+    m.cardMode = ""
+    m.sheetOpen = true       ' raise() draws nothing: only the keys are under test
+    m.controls = {visible: true}
+    m.finished = {visible: false}
+    m.notice = {visible: false}
+    m.settle = {control: "stop"}
+    m.session = {id: "s"}
+    m.presentation = {mode: "direct"}
+    m.duration = 1000.0
+    m.pending = -1
+    m.scrub = false
+    m.seekTarget = -1.0
+    m.last = 100.0
+    m.backSeconds = 10
+    m.forwardSeconds = 30
+    m.playIndex = 1
+    m.row = [{kind: "back"}, {kind: "play"}, {kind: "forward"}]
+    m.focus = 2
+end sub
+
+' Captions stand above whatever covers the foot of the picture, and go back when it leaves.
+sub captionsClearOfControls()
+    m.f = frames().player
+    m.video = {captionRenderArea: invalid}
+    m.captionsKey = ""
+    m.controls = {visible: true}
+    m.scrubBox = {visible: false}
+    m.upNext = {visible: false, translation: [1144, 500]}
+    placeCaptions()
+    area = m.video.captionRenderArea
+    check("captions end above the seek bar while the controls show", area.mode = "override" and area.y + area.height < m.f.barY)
+    m.scrubGap = m.f.scrubGap
+    m.scrubCardH = 230
+    m.scrubBox.visible = true
+    placeCaptions()
+    area = m.video.captionRenderArea
+    check("and above the scrub preview while it shows", area.y + area.height < m.f.barY - m.f.scrubGap - 230)
+    m.upNext.visible = true
+    placeCaptions()
+    area = m.video.captionRenderArea
+    check("and above the Up next card", area.y + area.height < 500 and area.height > 200)
+    m.controls.visible = false
+    placeCaptions()
+    check("with the controls away captions are where the file and Roku put them", m.video.captionRenderArea.mode = "fullscreen")
 end sub
 
 sub freshPlay()
