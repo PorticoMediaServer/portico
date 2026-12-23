@@ -1,6 +1,9 @@
 package tv.getportico.portico.native
 
 import java.util.concurrent.Executor
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -22,21 +25,27 @@ internal class PorticoDownloadProgress(private val post: (() -> Unit) -> Unit, p
   }
 }
 
-/** File work for one download stays in order; unrelated downloads may run together. */
-internal class PorticoDownloadWork(private val executor: Executor) {
-  private val pending = HashMap<String, ArrayDeque<() -> Unit>>()
+/**
+ * Work on one download stays in order; unrelated downloads may run together. Work names the
+ * threads it runs on, so checking or deleting a file never takes a thread that moves bytes, and
+ * the order still holds across both.
+ */
+internal class PorticoDownloadWork(private val files: Executor) {
+  private class Step(val executor: Executor, val work: () -> Unit)
+  private val pending = HashMap<String, ArrayDeque<Step>>()
 
-  fun execute(id: String, work: () -> Unit) {
+  fun execute(id: String, executor: Executor = files, work: () -> Unit) {
     synchronized(pending) {
       val queue = pending.getOrPut(id) { ArrayDeque() }
-      queue.addLast(work)
-      if (queue.size == 1) dispatch(id, work)
+      val step = Step(executor, work)
+      queue.addLast(step)
+      if (queue.size == 1) dispatch(id, step)
     }
   }
 
-  private fun dispatch(id: String, work: () -> Unit) {
-    executor.execute {
-      try { work() } finally {
+  private fun dispatch(id: String, step: Step) {
+    step.executor.execute {
+      try { step.work() } finally {
         synchronized(pending) {
           val queue = checkNotNull(pending[id])
           queue.removeFirst()
@@ -44,6 +53,53 @@ internal class PorticoDownloadWork(private val executor: Executor) {
         }
       }
     }
+  }
+}
+
+/**
+ * When a transfer that lost its connection is tried again. The wait is kept by a clock rather
+ * than by the transfer's thread, so a download with nothing to do leaves its thread to one that
+ * can run. A usable network ends the wait at once and starts the count again: the earlier
+ * failures belong to a connection that is gone.
+ *
+ * Every call is made on the bookkeeping thread; the clock comes back to it through `post`.
+ */
+internal class PorticoDownloadRetry(
+    private val waits: LongArray,
+    private val clock: ScheduledExecutorService,
+    private val post: (() -> Unit) -> Unit,
+    private val attempt: () -> Unit) {
+  private var used = 0
+  private var due: ScheduledFuture<*>? = null
+  private var turn = 0
+
+  val waiting: Boolean get() = due != null
+
+  /** False once every wait has been used: the failure is then final. */
+  fun later(): Boolean {
+    if (used >= waits.size) return false
+    // A clock already on its way here when the wait was cut short must not end a later wait.
+    val scheduled = ++turn
+    due = clock.schedule({ post { if (turn == scheduled) run() } }, waits[used++], TimeUnit.MILLISECONDS)
+    return true
+  }
+
+  fun networkReturned() {
+    if (!waiting) return
+    used = 0
+    run()
+  }
+
+  fun cancel() {
+    turn++
+    due?.cancel(false)
+    due = null
+  }
+
+  private fun run() {
+    if (!waiting) return
+    cancel()
+    attempt()
   }
 }
 

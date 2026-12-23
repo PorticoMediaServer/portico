@@ -113,4 +113,66 @@ class PorticoDownloadWorkTest {
       check(downloadStart(false, true) { error("Cellular is allowed") } == DownloadStart.TRANSFER)
     } finally { directory.deleteRecursively() }
   }
+
+  @Test
+  fun aLongFileCheckLeavesTheTransferThreadsFreeAndKeepsItsOwnDownloadInOrder() {
+    val files = Executors.newSingleThreadExecutor()
+    val transfers = Executors.newSingleThreadExecutor()
+    val work = PorticoDownloadWork(files)
+    val held = CountDownLatch(1)
+    val moved = CountDownLatch(1)
+    val finished = CountDownLatch(1)
+    val order = Collections.synchronizedList(ArrayList<String>())
+    try {
+      work.execute("film") { check(held.await(5, TimeUnit.SECONDS)); order.add("checked") }
+      work.execute("film", transfers) { order.add("moved"); finished.countDown() }
+      work.execute("another", transfers) { moved.countDown() }
+      check(moved.await(5, TimeUnit.SECONDS))
+      check(order.isEmpty())
+      held.countDown()
+      check(finished.await(5, TimeUnit.SECONDS))
+      check(order.toList() == listOf("checked", "moved"))
+    } finally { held.countDown(); files.shutdownNow(); transfers.shutdownNow() }
+  }
+
+  private class Retries(vararg waits: Long) {
+    val clock = Executors.newSingleThreadScheduledExecutor()
+    val desk = Executors.newSingleThreadExecutor()
+    val attempts = java.util.concurrent.atomic.AtomicInteger()
+    val retry = PorticoDownloadRetry(waits, clock, { desk.execute(it) }) { attempts.incrementAndGet() }
+    fun <T> on(block: () -> T): T = desk.submit(java.util.concurrent.Callable { block() }).get(5, TimeUnit.SECONDS)
+    fun close() { clock.shutdownNow(); desk.shutdownNow() }
+  }
+
+  @Test
+  fun aRetryComesAfterItsWaitUntilTheWaitsAreUsedUp() {
+    val retries = Retries(20, 20)
+    try {
+      for (n in 1..2) {
+        check(retries.on { retries.retry.later() })
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (retries.attempts.get() < n && System.nanoTime() < end) Thread.sleep(5)
+        check(retries.attempts.get() == n)
+      }
+      check(!retries.on { retries.retry.later() })
+    } finally { retries.close() }
+  }
+
+  @Test
+  fun aReturningNetworkEndsTheWaitOnceAndAStoppedDownloadIsNeverTriedAgain() {
+    val hour = TimeUnit.HOURS.toMillis(1)
+    val retries = Retries(hour)
+    try {
+      retries.on { retries.retry.networkReturned() }
+      check(retries.attempts.get() == 0) { "nothing was waiting" }
+      check(retries.on { retries.retry.later() })
+      retries.on { retries.retry.networkReturned(); retries.retry.networkReturned() }
+      check(retries.attempts.get() == 1)
+      // The one wait there is can be used again: the failures before belonged to the old network.
+      check(retries.on { retries.retry.later() })
+      retries.on { retries.retry.cancel(); retries.retry.networkReturned() }
+      check(retries.attempts.get() == 1)
+      check(!retries.on { retries.retry.waiting })
+    } finally { retries.close() }
+  }
 }
