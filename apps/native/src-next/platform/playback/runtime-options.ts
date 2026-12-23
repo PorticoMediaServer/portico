@@ -14,14 +14,6 @@ import type {NativeOfflineTracks} from './offline-tracks';
 import type {NativeSubtitleStyleChoices} from './subtitle-style-choices';
 import type {NativePlaybackSettings} from './types';
 
-export type ForcedImageRead = {
-  fence: PlaybackFence;
-  path: string;
-  epoch: number;
-  controller: AbortController;
-  mixed?: boolean;
-};
-
 export type NativeOptionsHost = Readonly<{
   retired: boolean;
   playback: PlaybackService;
@@ -49,8 +41,6 @@ export type NativeOptionsHost = Readonly<{
   getFonts: () => SubtitleFonts | 'pending' | undefined;
   getFontsKey: () => string | undefined;
   setFonts: (key: string | undefined, fonts: SubtitleFonts | 'pending' | undefined) => void;
-  getForcedImage: () => ForcedImageRead | undefined;
-  setForcedImage: (read: ForcedImageRead | undefined) => void;
   fence: () => PlaybackFence | undefined;
   local: (fence: PlaybackFence) => DockPlayback;
   currentSession: () => Session | undefined;
@@ -61,18 +51,6 @@ export type NativeOptionsHost = Readonly<{
   publish: () => void;
 }>;
 
-export function clearForcedImage(host: Pick<NativeOptionsHost, 'getForcedImage' | 'setForcedImage'>): void {
-  host.getForcedImage()?.controller.abort();
-  host.setForcedImage(undefined);
-}
-
-export function forcedImageAvailable(
-  _host: Pick<NativeOptionsHost, 'getForcedImage' | 'playback' | 'getSourceEpoch' | 'expanded' | 'displaySubtitles' | 'coordinator'>,
-  _fence: PlaybackFence | undefined,
-): boolean {
-  return false;
-}
-
 export function applyPlaybackOptions(host: NativeOptionsHost): void {
   if (host.retired) return;
   const state = host.playback.getSnapshot(), fence = host.fence(), settings = host.settings();
@@ -82,7 +60,6 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   const instance = host.coordinator.getInstanceId();
   if (instance !== host.audioTrackInstance) {host.setAudioTrackInstance(instance); host.audioTrackSelection.clear();}
   if (!state.session || !fence) {
-    clearForcedImage(host);
     host.audioTrackSelection.clear();
     host.coordinator.setAudioTrack(null);
     host.coordinator.setLocalAudioTrack(null);
@@ -91,7 +68,6 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   }
   if (fence.kind !== 'local') host.coordinator.setLocalAudioTrack(null);
   if (fence.kind === 'channel') {
-    clearForcedImage(host);
     host.audioTrackSelection.clear(); host.coordinator.setAudioTrack(null);
     host.coordinator.setOptions(1, null, {binding: {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation}, mode: 'off'});
     return;
@@ -108,7 +84,6 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
       ? host.choices.get('subtitleBackground', fence.playback, 'none') : settings.subtitles.background,
   }));
   if (fence.kind === 'local') {
-    clearForcedImage(host);
     host.audioTrackSelection.clear();
     const tracks = host.localTracks;
     // The local renderer validates every original, companion and font against the download.
@@ -156,7 +131,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
     // mediaUrl enforces the current selected origin/media grant. No raw URL concatenation.
     // Plain cue documents retain their existing platform selection path.
     const rendering = subtitleRendering();
-    const render = engineSubtitleRender(plan, state.session, rendering, resolveMediaUrl, host.getFonts(), session, host.options);
+    const render = engineSubtitleRender(plan, state.session, rendering, resolveMediaUrl, host.getFonts(), session, host.options, isAndroidMedia3);
     if (selected && plan.documentUrl || render) {
       const resource = selected ?? drawn?.resource;
       subtitles = {binding, mode: 'track', revision: plan.revision, resourceId: selected?.id ?? drawn?.id, resourceRevision: resource?.revision ?? 1,
@@ -170,7 +145,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   const shown = !plan && session?.kind === 'vod' ? session.presentation.subtitle : undefined;
   if (session && shown && shown.delivery !== 'burn') {
     const rendering = subtitleRendering();
-    const render = visible ? engineSubtitleRender(null, state.session, rendering, resolveMediaUrl, host.getFonts(), session, host.options) : undefined;
+    const render = visible ? engineSubtitleRender(null, state.session, rendering, resolveMediaUrl, host.getFonts(), session, host.options, isAndroidMedia3) : undefined;
     const file = presentedSidecarSubtitle(host.api, session.presentation);
     const documentUrl = presentedSubtitleDocumentUrl(host.api, session.presentation);
     const offered = host.options?.versions.find(value => value.id === session.versionId)?.subtitles.find(value => value.id === shown.trackId);
@@ -180,7 +155,6 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
       offsetUs: String(Math.round((file?.offsetMs ?? render?.offsetMs ?? 0) * 1000)), ...(documentUrl ? {documentUrl} : {}), ...(render ? {render} : {}), refreshRevision: 0, style}
       : {binding, mode: 'off', revision};
   }
-  clearForcedImage(host);
   host.coordinator.setOptions(rate, null, subtitles);
   const version = host.options?.versions.find(value => value.id === session?.versionId);
   host.path.setAutomatic(session?.presentation.quality.mode === 'automatic' ? {steps: automaticSteps(host.options?.qualities ?? []), originalKbps: version?.bitrateKbps} : null);

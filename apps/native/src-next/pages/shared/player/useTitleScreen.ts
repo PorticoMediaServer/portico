@@ -33,7 +33,7 @@ export type NativeTitleScreenProps = Readonly<{
   more: (entry: ContentEntry, anchorRef?: React.RefObject<View | null>) => void;
   reportError: (error: unknown) => void;
   renderError: (error: unknown, retry: () => void) => ReactNode;
-  /** The title's whole-page load failure (W-2): backdrop, clear of the status bar and Back. Falls back to renderError. */
+  /** The title's whole-page load failure: backdrop, clear of the status bar and Back. Falls back to renderError. */
   renderPageError?: (error: unknown, retry: () => void) => ReactNode;
   /** Exact approved About label from the canonical catalogue owner. */
   aboutLabel: string;
@@ -68,7 +68,7 @@ export type NativeTitleScreenProps = Readonly<{
   selectionBar?: ReactNode;
   /** The upright Watch page reuses the retained real title body. Its Play/Pause
    * controls the exact existing session; it never starts another queue. */
-  watch?: Readonly<{source: NativePlaybackRuntimeSnapshot; width: number; playback: Pick<NativePlaybackAdapter, 'getSnapshot' | 'toggle'>;
+  watch?: Readonly<{source: NativePlaybackRuntimeSnapshot; width: number; playback: Pick<NativePlaybackAdapter, 'getSnapshot' | 'toggle'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'subscribeTime' | 'getPositionSeconds'>>;
     /** foldable3g: the book posture's left page draws the title block alone and its
      * right page the tabs and episodes; the ordinary watch page keeps drawing both. */
     sections?: 'all' | 'title' | 'episodes'}>;
@@ -76,7 +76,7 @@ export type NativeTitleScreenProps = Readonly<{
 const noMenuSubscribe = () => () => {};
 const noMenuSnapshot = () => undefined;
 const emptyFocusSectionKey = () => '';
-/** TV: while browsing, the focused row's top sits here, under the compact title and tabs (tv.html frame 6). Rows can always
+/** TV: while browsing, the focused row's top sits here, under the compact title and tabs. Rows can always
  * reach it (the body leaves room under the last one), and what scrolls above it is hidden behind the header's ink band. */
 export const tvBrowseTop = 252;
 
@@ -145,7 +145,7 @@ export function useTitleScreen(props: NativeTitleScreenProps) {
   }, [tvSectionKey]);
   const fold = posture.status === 'available' && posture.window?.width === viewport.width && posture.window.height === viewport.height
     ? posture.folds.find(value => value.orientation === 'vertical' && value.bounds.left > 0 && value.bounds.left < viewport.width) : undefined;
-  // N2-3: the page is drawn beside the rail on a tablet; its panes are measured from where it starts.
+  // The page is drawn beside the rail on a tablet; its panes are measured from where it starts.
   const inset = usePageInset(), rail = inset || mediumRailMetrics.width, pageWidth = Math.max(0, viewport.width - inset);
   const divider = fold ? Math.min(viewport.width - 280, Math.max(rail + 280, fold.bounds.left)) : viewport.width;
   const twoPane = !props.watch && theme.platform === 'tablet' && viewport.width > viewport.height && !!fold;
@@ -194,7 +194,7 @@ export function useTitleScreen(props: NativeTitleScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, tvSection?.browsing, tvSection?.anchor, motion.reduce]);
   const show = ['show', 'season', 'episode'].includes(snapshot.entry.kind);
-  // W-8: a show, season or episode page wears the show's hero, so its My List is the show's own
+  // A show, season or episode page wears the show's hero, so its My List is the show's own
   // (phone-detail frames 4-5, as on web); a movie keeps its own item action.
   const myList = props.myList ?? (show
     ? snapshot.showState ? {selected: snapshot.showState.watchlisted, change: (value: boolean) => controller.setShowMyList(value)} : undefined

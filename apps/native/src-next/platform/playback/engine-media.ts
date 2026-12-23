@@ -5,7 +5,7 @@ import type {PlaybackChoices} from '../../../../../packages/client-core/src/play
 
 /**
  * What crosses between the player screen and an engine that does more than the platform's own
- * player (ENGINE-CONTRACT.md): the engine the plan names, the subtitle track the engine is to
+ * player: the engine the plan names, the subtitle track the engine is to
  * draw itself, and what the engine found in the file.
  *
  * The server decides how a chosen subtitle track reaches the screen and says so on the session's
@@ -151,12 +151,6 @@ export function fontsUrlOf(plan: SubtitlePlan | null | undefined, v1?: Session):
   return original?.format === 'ass' ? original.fontsUrl : undefined;
 }
 
-/** Where the chosen image track's forced-line count is read (PGS, VobSub), when the server offers it. */
-export function linesUrlOf(plan: SubtitlePlan | null | undefined, v1?: Session): string | undefined {
-  const original = chosenOriginal(plan, v1);
-  return original?.format === 'pgs' || original?.format === 'vobsub' ? original.linesUrl : undefined;
-}
-
 /** A font list answer (`{fonts: [{name, url}]}`), kept only as addresses under the list's own. */
 export function parseSubtitleFonts(raw: unknown, listUrl: string): SubtitleFonts {
   const list = raw && typeof raw === 'object' && Array.isArray((raw as {fonts?: unknown}).fonts) ? ((raw as {fonts: unknown[]}).fonts) : [];
@@ -188,8 +182,10 @@ export function deviceDrawnTrack(plan: SubtitlePlan | null | undefined, v1: Sess
  *   it: the engine then needs no second download, and a styled track keeps its attached fonts.
  * `fonts` is the fetched font list for a styled file that has one; while it is still being
  * fetched (`'pending'`) nothing is returned, so the track is added once, with its fonts.
+ * `fontsApart`: this engine does not read the fonts attached to the media file, so a styled track it
+ * plays from inside that file needs the server's list as well (Android's Matroska reader skips attachments).
  */
-export function engineSubtitleRender(plan: SubtitlePlan | null, session: PlaybackSession, rendering: readonly string[], absolute: (path: string) => string, fonts?: SubtitleFonts | 'pending', v1?: Session, options?: PlaybackOptions): SubtitleRender | undefined {
+export function engineSubtitleRender(plan: SubtitlePlan | null, session: PlaybackSession, rendering: readonly string[], absolute: (path: string) => string, fonts?: SubtitleFonts | 'pending', v1?: Session, options?: PlaybackOptions, fontsApart = false): SubtitleRender | undefined {
   if (v1?.presentation.subtitle?.delivery === 'burn' || plan?.mode === 'track' && plan.renderer === 'burn_in') return undefined;
   const drawn = deviceDrawnTrack(plan, v1);
   const selected = plan && plan.mode === 'track' ? plan.selected : null;
@@ -201,7 +197,7 @@ export function engineSubtitleRender(plan: SubtitlePlan | null, session: Playbac
   if (!kind || !rendering.includes(kind)) return undefined;
   const url = original && original.format === kind && original.url ? absolute(original.url) : undefined;
   if (!inFile && !url) return undefined;
-  const wantsFonts = !!url && kind === 'ass' && !!original?.fontsUrl && !inFile;
+  const wantsFonts = !!url && kind === 'ass' && !!original?.fontsUrl && (!inFile || fontsApart);
   if (wantsFonts && fonts === 'pending') return undefined;
   const list = wantsFonts && fonts && fonts !== 'pending' && fonts.key === original!.fontsUrl ? fonts.fonts.map(f => ({name: f.name, url: absolute(f.url)})) : [];
   let embedded: SubtitleRender['embedded'];

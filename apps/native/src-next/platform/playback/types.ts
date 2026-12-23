@@ -36,7 +36,7 @@ import type {PlayerChapter, PlayerChaptersData, PlayerChaptersSnapshot} from '..
 import type {NativeStartArtworkOffer, NativeStartPresentation, NativeFirstVideoFrame} from './start-presentation';
 import type {PolicyView} from '../../../../../packages/player-core/src/playback-policy';
 
-/** H-11: keyed on `privacyFence ?? viewerFence` (like the shell's `authorityKey`), never the library list. */
+/** Keyed on `privacyFence ?? viewerFence` (like the shell's `authorityKey`), never the library list. */
 export type PlaybackAuthority = Readonly<{serverId: string; accountId: string; profileId: string; epoch: string; viewerFence: string; privacyFence?: string}>;
 export type NativeSleepEnd = 'item' | 'chapter' | 'book';
 export type NativeSleepChoice = number | null | NativeSleepEnd;
@@ -133,7 +133,7 @@ export type NativePlaybackRuntimeSnapshot = Readonly<{
   authority: PlaybackAuthority; sequence: number; dock: DockState; playback: PlaybackSnapshot;
   fence?: PlaybackFence; subject?: PlaybackSubject; entry?: ContentEntry;
   queue: QueuePlayerState; session?: Session; options?: PlaybackOptions; subtitles?: SubtitleSnapshot;
-  /** The playing book's chapters across its parts (MU-2); absent when no book part plays. */
+  /** The playing book's chapters across its parts; absent when no book part plays. */
   bookChapters?: BookChaptersView | null;
   /** Effective Settings plus appearance overrides for this playback run only. */
   subtitleStyle?: SubtitlePreferences;
@@ -142,14 +142,12 @@ export type NativePlaybackRuntimeSnapshot = Readonly<{
   /** Direct-file audio is selected only after the current engine acknowledges it. */
   audioTrackSelection?: import('./audio-track-selection').NativeAudioTrackStatus;
   localTracks?: import('./offline-tracks').NativeLocalTracksSnapshot;
-  /** N1-4: the streamed subtitle chosen now can't be shown by this player (its own `subtitleStatus`). */
+  /** The streamed subtitle chosen now can't be shown by this player (its own `subtitleStatus`). */
   subtitleUnavailable?: true;
   channelGuide?: NativeChannelGuideOrigin;
   seekWindow?: Readonly<{startSeconds: number; endSeconds: number}>;
   capabilities: NativePlaybackCapabilities; engine: EngineKind; lease: string;
   effectiveRate: number; supportedRates: readonly number[];
-  /** Present only for a current image track with known mixed forced lines. */
-  forcedOnly?: Readonly<{on: boolean}>;
   /** Actual native external source readiness. Absent=unknown; null=unready. Not PiP support. */
   externalPresentationBinding?: NativeBinding | null;
   /** Installed retained-view request port, and the admitted native state of that
@@ -163,7 +161,7 @@ export type NativePlaybackRuntimeSnapshot = Readonly<{
   initialPresentation?: NativeStartPresentation;
   /** Only an admitted renderer firstFrame fact for this exact current binding. */
   firstVideoFrame?: NativeFirstVideoFrame;
-  /** N1-7: why the current failure happened, for the failure state and Details; only while it is that failure. */
+  /** Why the current failure happened, for the failure state and Details; only while it is that failure. */
   failureReason?: import('./playback-failure').NativePlaybackFailureReason;
   /** A Play drawn at once from the pressed card (Stop only) until its real dock exists. */
   starting?: NativePlaybackStarting;
@@ -216,10 +214,10 @@ export type NativePlaybackRuntimeOptions = Readonly<{
 
 export interface NativePlaybackAdapter {
   dock: PlaybackDock;
-  /** The playing video's preview pictures (PB-2): the server's current set for this session's
+  /** The playing video's preview pictures: the server's current set for this session's
    * source, or null. Read when asked (a TV scrub), never at start. */
   trickplay?: (fence: PlaybackFence, signal: AbortSignal) => Promise<TrickplaySet | null>;
-  /** A row of the book's chapter list (MU-2), by id: a seek within the playing part, else that part from the chapter. */
+  /** A row of the book's chapter list, by id: a seek within the playing part, else that part from the chapter. */
   playBookChapter?: (fence: PlaybackFence, chapterId: string) => Promise<void>;
   subscribe: (listener: () => void) => () => void;
   /** Optional high-frequency position subscription decoupled from structural snapshot updates. */
@@ -242,7 +240,6 @@ export interface NativePlaybackAdapter {
   change: (fence: PlaybackFence, choices: PlaybackChoices) => Promise<void>;
   chooseQuality: (fence: PlaybackFence, quality: QualityOption) => Promise<void>;
   setRate: (fence: PlaybackFence, rate: number) => void;
-  setForcedOnly?: (fence: PlaybackFence, on: boolean) => boolean;
   setSubtitleStyle?: (fence: PlaybackFence, key: string, value: string) => boolean;
   subtitleControls: (fence: PlaybackFence) => NativePlaybackSubtitleControls | undefined;
   /** Fresh read only; never adopts/replans the session or fabricates report facts. */
@@ -284,7 +281,7 @@ export interface NativePlaybackAdapter {
   /** Brings a stopped handoff's title back to this phone at the receiver's position. */
   continueHere?: (id: string) => Promise<void>;
   /** The viewer's sleep timer for this playback: minutes, the end of this title, chapter or
-   * book (MU-6), or null to clear it. */
+   * book, or null to clear it. */
   setSleepTimer?: (fence: PlaybackFence, choice: NativeSleepChoice) => Promise<void>;
   /** The armed end-of timer for this playback, if that is the kind of timer set. */
   sleepEnd?: (fence: PlaybackFence) => NativeSleepEnd | undefined;

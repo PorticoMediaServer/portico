@@ -109,7 +109,7 @@ function samePolicyView(a: NativePlaybackRuntimeSnapshot['policy'], b: NativePla
 function liveBehindSeconds(source: NativePlaybackRuntimeSnapshot): number {
   const edgeUs = source.fence?.kind === 'channel' ? source.playback?.linear?.media?.liveEdgeUs : undefined;
   if (typeof edgeUs !== 'number' || !Number.isFinite(edgeUs) || edgeUs <= 0) return 0;
-  return Math.max(0, edgeUs / 1_000_000 - (source.playback?.positionSeconds ?? 0));
+  return Math.max(0, edgeUs / 1_000_000 - (source.playback?.pendingSeek?.positionSeconds ?? source.playback?.positionSeconds ?? 0));
 }
 
 const sameOptionalFence = (a: PlaybackFence | undefined, b: PlaybackFence | undefined): boolean => !a ? !b : !!b && sameFence(a, b);
@@ -174,7 +174,6 @@ export function sameWatchPlaybackStructure(a: NativePlaybackRuntimeSnapshot, b: 
     && a.engine === b.engine
     && a.lease === b.lease
     && a.effectiveRate === b.effectiveRate
-    && a.forcedOnly === b.forcedOnly
     && a.externalPresentationBinding === b.externalPresentationBinding
     && a.pictureInPicture === b.pictureInPicture
     && a.startFailure === b.startFailure

@@ -18,7 +18,7 @@ export function createNativePlaybackAdapterReturn(
     ...(options.offline ? {startOffline: runtime.startOffline} : {}),
     selectionPlayback: runtime.selectionPlayback, Surface,
     cataloguePlayback: runtime.cataloguePlayback,
-    change: runtime.change, chooseQuality: runtime.chooseQuality, setRate: runtime.setRate, setForcedOnly: runtime.setForcedOnly, setSubtitleStyle: runtime.setSubtitleStyle, subtitleControls: runtime.subtitleControls, readSession: runtime.readSession, listeningRead: runtime.listeningRead,
+    change: runtime.change, chooseQuality: runtime.chooseQuality, setRate: runtime.setRate, setSubtitleStyle: runtime.setSubtitleStyle, subtitleControls: runtime.subtitleControls, readSession: runtime.readSession, listeningRead: runtime.listeningRead,
     prepareExternalPresentation: runtime.prepareExternalPresentation, requestPictureInPicture: runtime.requestPictureInPicture,
     onTransition: runtime.onTransition, toggle: runtime.toggle, replay: runtime.replay, retry: runtime.retry, setQueuePolicy: runtime.setQueuePolicy, editQueue: runtime.editQueue, selectQueuedEntry: runtime.selectQueuedEntry, seek: runtime.seek, skip: runtime.skip, trickplay: runtime.trickplay, playBookChapter: runtime.playBookChapter,
     policyDismiss: runtime.policyDismiss, policySkip: runtime.policySkip, policyUndo: runtime.policyUndo, policyAdvance: runtime.policyAdvance, policyCancelAutoplay: runtime.policyCancelAutoplay,

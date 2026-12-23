@@ -12,7 +12,7 @@ import {nativeTogetherSession} from './together-session';
 import {publishGroupPort} from './group-port';
 
 export type NativeTogetherPlaybackContext = Pick<NativeShellBootstrapContext, 'api' | 'authority' | 'current' | 'session' | 'subscribeAuthority' | 'events'> & Readonly<{
-  playback: Pick<NativeShellBootstrapContext['playback'], 'getSnapshot' | 'start' | 'toggle' | 'seek' | 'skip' | 'next' | 'previous' | 'replay' | 'queuePlay' | 'setRate' | 'open'>;
+  playback: Pick<NativeShellBootstrapContext['playback'], 'getSnapshot' | 'start' | 'toggle' | 'seek' | 'skip' | 'next' | 'previous' | 'replay' | 'queuePlay' | 'setRate' | 'open' | 'getPositionSeconds'>;
   navigation: Pick<NativeShellBootstrapContext['navigation'], 'getSnapshot' | 'subscribe'>;
 }>;
 const owners = new WeakMap<NativeTogetherPlaybackContext, () => void>();
@@ -59,6 +59,8 @@ export function bindNativeTogether(context: NativeTogetherPlaybackContext, telev
     return !!local && !!group && group.id === local.groupId && group.you.memberId === local.viewer && group.clock.entryId === local.entryId
       && roomEntry(group)?.itemId === local.itemId && !!bound && ownsLocal(bound) && (!fence || sameFence(fence, bound.fence));
   };
+  // Time moves between published snapshots, and a seek in progress counts from where it is going.
+  const positionNow = () => playback.getPositionSeconds?.() ?? playback.getSnapshot().playback.positionSeconds;
   const command = async (fence: PlaybackFence, work: () => Promise<unknown>, fallback: () => Promise<void>) => {
     if (!matches(fence)) {await fallback();return;}
     const group = room();if (!group) return;
@@ -68,7 +70,7 @@ export function bindNativeTogether(context: NativeTogetherPlaybackContext, telev
   playback.open = fence => {if (television && matches(fence)) {playerOpen = true;emitPresentation();}direct.open(fence);};
   playback.toggle = fence => command(fence, () => service.transport(room()?.clock.waitUntil ? 'goAhead' : playback.getSnapshot().playback.intent === 'playing' ? 'pause' : 'play'), () => direct.toggle(fence));
   playback.seek = (fence, seconds) => command(fence, () => service.transport('seek', {positionMs: Math.round(Math.max(0, seconds) * 1000)}), () => direct.seek(fence, seconds));
-  playback.skip = (fence, seconds) => command(fence, () => service.transport('seek', {positionMs: Math.round(Math.max(0, playback.getSnapshot().playback.positionSeconds + seconds) * 1000)}), () => direct.skip(fence, seconds));
+  playback.skip = (fence, seconds) => command(fence, () => service.transport('seek', {positionMs: Math.round(Math.max(0, positionNow() + seconds) * 1000)}), () => direct.skip(fence, seconds));
   const step = async (direction: 1 | -1) => {
     const group = room();if (!group) return;
     const index = group.queue.findIndex(entry => entry.entryId === group.clock.entryId);
@@ -89,7 +91,7 @@ export function bindNativeTogether(context: NativeTogetherPlaybackContext, telev
   playback.setRate = (fence, rate) => {if (matches(fence)) service.notice(defaultI18n.t('together.hostOnly.move'));else direct.setRate(fence, rate);};
   const player: RoomPlayer = {
     occurrence: () => matches() && local ? {groupId: local.groupId, entryId: local.entryId} : null,
-    state: () => {const value = playback.getSnapshot().playback;if (!matches()) return {itemId: '', positionSeconds: 0, playing: false, buffering: true, ready: false};return {itemId: matches() ? value.itemId ?? '' : '', positionSeconds: value.positionSeconds,
+    state: () => {const value = playback.getSnapshot().playback;if (!matches()) return {itemId: '', positionSeconds: 0, playing: false, buffering: true, ready: false};return {itemId: matches() ? value.itemId ?? '' : '', positionSeconds: positionNow(),
       playing: value.phase === 'ready' && value.intent === 'playing', buffering: value.phase === 'starting' || !!value.recovering,
       ready: matches() && value.phase === 'ready', seeking: !!value.pendingSeek, durationSeconds: value.duration > 0 ? value.duration : undefined};},
     load(itemId) {

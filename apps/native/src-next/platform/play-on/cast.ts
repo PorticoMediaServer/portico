@@ -222,7 +222,7 @@ export class NativeCastCaller {
       const device=Object.freeze({...actual,deviceName:String(actual.deviceName||'').slice(0,100)});
       await castControllerStorageReady;
       if(this.source!==source||this.bridgeGeneration!==generation||this.attachmentId!==device.attachmentId||!this.precommitSourceCurrent(source)||this.cancelling){controller.cancelConnecting();return;}
-      const position = source.adapter.getSnapshot().playback.positionSeconds;
+      const position = source.adapter.getPositionSeconds?.() ?? source.adapter.getSnapshot().playback.positionSeconds;
       return controller.start(this.transport(device,generation,()=>this.source===source),fence.itemId,meta,position,source.choices);
     };
     const sub = this.emitter.addListener('PorticoCastSession',(event:Device)=>{

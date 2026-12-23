@@ -135,7 +135,7 @@ export class NativePlayOn {
     return fence && fence.kind === 'queue' && snapshot.playback.phase === 'ready' && local && sameFence(local.fence, fence) ? fence : undefined;
   }
   private forwarded?: PlaybackFence;
-  /** With a target chosen, a new playback here goes there once it is ready (rule 24: this device plays until the other
+  /** With a target chosen, a new playback here goes there once it is ready (this device plays until the other
    * has taken over). Once per playback run: a failed move leaves it playing here and says so on the sheet. */
   private forward(): void {
     const chosen = this.state.chosen, fence = this.movable();
@@ -253,6 +253,7 @@ export class NativePlayOn {
     const playback = this.options.playback(), session = this.options.session();
     if (!playback || !session) return;
     const snapshot = playback.getSnapshot(), fence = snapshot.fence, local = snapshot.dock.local;
+    const positionSeconds = playback.getPositionSeconds?.() ?? snapshot.playback.positionSeconds;
     if (!fence || fence.kind !== 'queue' || snapshot.playback.phase !== 'ready' || !local || !sameFence(local.fence, fence)) return;
     if (!this.open(this.state.anchorRef)) return;
     const attempt = ++this.attempt;
@@ -263,7 +264,7 @@ export class NativePlayOn {
     this.receiverPlaybackId = undefined;
     this.publish({sending: true, message: undefined, error: undefined, phase: 'asking', target: receiver});
     const current = snapshot.session?.id === fence.sessionId ? snapshot.session : undefined;
-    const playing = await this.controller!.send(receiver, {playbackId: fence.sessionId, itemId: fence.itemId, positionSeconds: snapshot.playback.positionSeconds,
+    const playing = await this.controller!.send(receiver, {playbackId: fence.sessionId, itemId: fence.itemId, positionSeconds,
       ...(current?.presentation.audioTrackId ? {audioTrackId: current.presentation.audioTrackId} : {}),
       ...(current ? {subtitleTrackId: current.presentation.subtitle?.trackId ?? ''} : {}),
       ...(current?.queue ? {queueId: current.queue.queueId} : {})},
@@ -284,13 +285,13 @@ export class NativePlayOn {
     this.publish({open: false, sending: false, message: this.controller!.getSnapshot().message, target: receiver, error: undefined,
       remote: {id: connection, device: receiver.displayName, title: entry?.displayTitle ?? entry?.title, itemId: fence.itemId,
         entry,
-        positionSeconds: snapshot.playback.positionSeconds, durationSeconds: snapshot.playback.duration,
+        positionSeconds, durationSeconds: snapshot.playback.duration,
         positionKnown: false, playing: true, stopped: false, allows: NONE}});
     await this.push('playing', true, attempt, connection);
     this.startPolling(attempt, connection);
   };
 
-  /** Controls what another device plays (rule 28), after its yes; this phone's own playback
+  /** Controls what another device plays, after its yes; this phone's own playback
    * carries on. The full remote opens on what the server says that device plays. */
   control = async (receiver: PlayOnDevice): Promise<void> => {
     if(this.state.cast?.cast.transferPending||['connecting','pairing','waiting','casting'].includes(this.state.cast?.cast.phase??''))return;

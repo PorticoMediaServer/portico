@@ -110,11 +110,12 @@ export class NativePlaybackCoordinator {
     this.unsubscribe?.();
     this.unsubscribeFacts?.();
     this.release();
-    if (this.pendingAcquisition) this.releaseBarrier = Promise.all([this.releaseBarrier, this.pendingAcquisition]);
+    if (this.pendingAcquisition) {
+      const barrier = this.releaseBarrier = Promise.all([this.releaseBarrier, this.pendingAcquisition]);
+      void barrier.catch(() => {if (this.releaseBarrier === barrier) this.releaseBarrier = Promise.resolve();});
+    }
     this.pendingAcquisition = undefined;
-    void this.releaseBarrier.catch(() => {});
   }
-  /** OS-07: a downloaded file on this device plays whatever the server route is doing. */
   /** What a start is waiting on (PlaybackService.setStartupProbe; development builds log it). */
   diagnostics():Readonly<Record<string,unknown>>{
     const s=this.service.getSnapshot();
@@ -172,9 +173,10 @@ export class NativePlaybackCoordinator {
     if (lease) {
       const state = this.service.getSnapshot();
       this.service.engineLost(state.intentId);
-      this.releaseBarrier = this.transport.release(lease.lease);
-      // stop() has no next acquisition to observe a rejection.
-      void this.releaseBarrier.catch(() => {});
+      const barrier = this.releaseBarrier = this.transport.release(lease.lease);
+      // A failed release fails the start that was waiting on it, and only that one: a kept rejection
+      // would refuse every later start until the app restarted.
+      void barrier.catch(() => {if (this.releaseBarrier === barrier) this.releaseBarrier = Promise.resolve();});
     }
   }
   private schedule = () => {

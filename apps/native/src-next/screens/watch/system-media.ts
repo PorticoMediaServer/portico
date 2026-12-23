@@ -8,7 +8,7 @@ import type {ContentEntry} from '../../../../../packages/client-core/src/library
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {admitTVPlayPause, tvPlayPauseTogglesPlayback} from '../../platform/tv-play-pause';
 
-/** N1-1: every field both native modules read (PorticoSystemMedia.m `validated:`,
+/** Every field both native modules read (PorticoSystemMedia.m `validated:`,
  * PorticoSystemMedia.kt `loadArtwork`/`describe`), bounded as they are. */
 type VideoMetadata = Readonly<{
   itemId: string; sourceToken: string; title: string; subtitle?: string;
@@ -81,6 +81,9 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
   let lastMetaInputs: readonly unknown[] | undefined;
   let binding: Readonly<{fence: PlaybackFence; lease: string; itemId: string; sourceToken: string}> | undefined;
   let offCommands: (() => void) | undefined;
+  // A call, an alarm or an assistant took the audio from a playing video. Only then does the end of
+  // that interruption resume it: a video the viewer had paused stays paused.
+  let interrupted: 'pausing' | 'paused' | undefined;
   const current = () => !disposed && context.current() && context.playback === playback && sameAuthority(context.authority(), authority);
   const source = () => {
     if (!current()) return;
@@ -90,27 +93,36 @@ export function bindVideoSystemMedia(context: Context, port: NativeVideoSystemMe
     return state;
   };
   const clear = () => {
-    offCommands?.(); offCommands = undefined; binding = undefined; metadataKey = undefined; lastMetaInputs = undefined;
+    offCommands?.(); offCommands = undefined; binding = undefined; metadataKey = undefined; lastMetaInputs = undefined; interrupted = undefined;
     if (published) {published = false; port.clear();}
   };
   const update = () => {
     const state = source();
     if (!state?.fence) {clear(); return;}
     const fence = state.fence, itemId = fence.kind === 'channel' ? fence.channelId : fence.itemId;
+    if (interrupted === 'pausing' && state.playback.intent === 'paused') interrupted = 'paused';
+    // The viewer started it again themselves; what they do next is no longer the interruption's.
+    else if (interrupted === 'paused' && state.playback.intent === 'playing') interrupted = undefined;
     if (!binding || !sameFence(binding.fence, fence) || binding.lease !== state.lease) {
-      offCommands?.(); offCommands = undefined; binding = undefined;
+      offCommands?.(); offCommands = undefined; binding = undefined; interrupted = undefined;
       const captured = {fence, lease: state.lease, itemId, sourceToken: `video-${++sourceSequence}`};
       offCommands = port.subscribe(event => {
         const live = source();
         if (!live || binding !== captured || live.lease !== captured.lease || !sameFence(live.fence, captured.fence)
           || !event || typeof event !== 'object') return;
-        const command = event as {command?: unknown; itemId?: unknown; sourceToken?: unknown; positionSeconds?: unknown; deltaSeconds?: unknown};
+        const command = event as {command?: unknown; itemId?: unknown; sourceToken?: unknown; reason?: unknown; positionSeconds?: unknown; deltaSeconds?: unknown};
         // The native event captured this token at dispatch. Matching the title
         // alone would admit an old event into a new session for the same title.
         if (command.itemId !== captured.itemId || command.sourceToken !== captured.sourceToken) return;
         const ready = live.playback.phase !== 'ended' && live.playback.phase !== 'error';
         // Apple TV: a Siri Remote press the player already took as a key is not toggled twice.
         if ((command.command === 'play' || command.command === 'pause' || command.command === 'toggle') && tvPlayPauseTogglesPlayback() && !admitTVPlayPause('system')) return;
+        const fromInterruption = command.reason === 'interruption', playing = live.playback.intent === 'playing';
+        if (command.command === 'play' || command.command === 'pause' || command.command === 'toggle') {
+          if (fromInterruption && command.command === 'play' && !interrupted) return;
+          if (!fromInterruption || command.command !== 'pause') interrupted = undefined;
+          else if (ready && playing && live.capabilities.pause) interrupted = 'pausing';
+        }
         let operation: Promise<void> | undefined;
         try {
           switch (command.command) {

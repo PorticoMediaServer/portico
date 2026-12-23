@@ -61,20 +61,42 @@ type RowOpening = Readonly<{row: Row; previous?: Row; next?: Row; queueId: strin
 const visibleEntries = (view: QueuePlaybackView): readonly Extract<QueueEntry, {hidden: false}>[] =>
   view.queue.entries.filter((entry): entry is Extract<QueueEntry, {hidden: false}> => !entry.hidden && !entry.removed);
 
+type WindowEntry = QueuePlaybackWindow['entries'][number];
+/** Each published window and item list is read by many rows on every draw, so each is indexed once. */
+const windowIndexes = new WeakMap<QueuePlaybackWindow['entries'], ReadonlyMap<string, WindowEntry | null>>();
+const itemIndexes = new WeakMap<QueuePlaybackView['items'], ReadonlyMap<string, QueuePlaybackView['items'][number]>>();
+/** A window's rows by entry id; null marks an id that names more than one row. */
+function windowIndex(entries: QueuePlaybackWindow['entries']): ReadonlyMap<string, WindowEntry | null> {
+  let index = windowIndexes.get(entries);
+  if (!index) {
+    const next = new Map<string, WindowEntry | null>();
+    for (const entry of entries) next.set(entry.entryId, next.has(entry.entryId) ? null : entry);
+    windowIndexes.set(entries, index = next);
+  }
+  return index;
+}
+function itemIndex(items: QueuePlaybackView['items']): ReadonlyMap<string, QueuePlaybackView['items'][number]> {
+  let index = itemIndexes.get(items);
+  if (!index) {
+    const next = new Map<string, QueuePlaybackView['items'][number]>();
+    for (const item of items) if (!next.has(item.entryId)) next.set(item.entryId, item);
+    itemIndexes.set(items, index = next);
+  }
+  return index;
+}
+
 /** The accepted window only when it is exactly the queue this view draws and each row appears
  * once; any mismatch or ambiguity leaves every fact unknown rather than borrowing a neighbour. */
 export function nowPlayingQueueWindow(view: QueuePlaybackView): QueuePlaybackWindow | undefined {
   const window = view.window;
   if (!window || window.queueId !== view.queue.id || window.revision !== view.queue.revision
-    || new Set(window.entries.map(entry => entry.entryId)).size !== window.entries.length) return;
+    || windowIndex(window.entries).size !== window.entries.length) return;
   return window;
 }
 
 /** One row's own window facts, only when that entry id is unambiguous there. */
 export function nowPlayingQueueEntry(window: QueuePlaybackWindow | undefined, entryId: string) {
-  if (!window) return;
-  const rows = window.entries.filter(entry => entry.entryId === entryId);
-  return rows.length === 1 ? rows[0] : undefined;
+  return window ? windowIndex(window.entries).get(entryId) ?? undefined : undefined;
 }
 
 /** The accepted queue window is the source of the playback context. */
@@ -96,13 +118,13 @@ export function nowPlayingSource(view: QueuePlaybackView | undefined): string | 
 }
 
 export function nowPlayingQueueRows(view: QueuePlaybackView, options: Readonly<{includePlayed?: boolean}> = {}): readonly Row[] {
-  const entries = visibleEntries(view), window = nowPlayingQueueWindow(view);
+  const entries = visibleEntries(view), window = nowPlayingQueueWindow(view), items = itemIndex(view.items);
   const at = entries.findIndex(entry => entry.id === view.queue.currentEntryId);
   // Up next is what the engine will actually play after this entry, in queue
   // order; entries already played are not repeated by wrapping the list.
   const ordered = !options.includePlayed && at >= 0 ? entries.slice(at) : entries;
   return ordered.flatMap(entry => {
-    const item = view.items.find(value => value.entryId === entry.id);
+    const item = items.get(entry.id);
     if (!item) return [];
     const detail = [item.artist, item.album && item.album !== item.title ? item.album : undefined]
       .filter((value): value is string => !!value);

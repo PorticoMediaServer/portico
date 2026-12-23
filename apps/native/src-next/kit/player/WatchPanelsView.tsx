@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useState, useSyncExternalStore} from 'react';
 import {ActivityIndicator, ScrollView, Text, View, type ViewStyle} from 'react-native';
 import {sameFence} from '../../../../../packages/player-core/src';
 import {defaultI18n} from '../../../../../packages/i18n/src';
@@ -75,18 +75,31 @@ function BatchedChoiceList<T>({values, preferredIndex, focusedIndex, style, rend
   return <View style={style}>{slice.map(renderRow)}</View>;
 }
 
+const noTimeSubscribe = () => () => {};
+/** The chapter being played, -1 before the first. Every time tick asks, but the panels render again
+ * only when the answer changes. */
+function useLiveChapter(playback: NativeWatchPanelsProps['playback'], chapters: readonly Readonly<{startMs: number}>[] | undefined, fallbackSeconds: number): number {
+  const read = () => {
+    if (!chapters?.length) return -1;
+    const positionMs = (playback.getPositionSeconds?.() ?? fallbackSeconds) * 1000;
+    return chapters.findIndex((chapter, at) => positionMs >= chapter.startMs && (!chapters[at + 1] || positionMs < chapters[at + 1]!.startMs));
+  };
+  return useSyncExternalStore(chapters?.length ? playback.subscribeTime ?? playback.subscribe ?? noTimeSubscribe : noTimeSubscribe, read, read);
+}
+
 /** The real Options/Audio/Subtitles/Quality/Speed/Chapters renderer. The host positions it inside its accepted pane/canvas.
  * It owns no Surface or engine; its state and commands are `useWatchPanels`'. */
 export function WatchPanelsView({context, options, playback, names, copy, renderError, playbackInfo, episodes, subtitleControls, sleep, style, source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, focusedPanelChildId, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run}: WatchPanelsViewProps) {
+  const sourceOptions = fence?.kind === 'queue' && source.options && source.options.itemId === fence.itemId
+    && source.options.versions.some(version => version.id === fence.sourceId) ? source.options : undefined;
+  const ready = choices.phase === 'ready' && sameFence(choices.fence, fence) ? choices.options
+    : choices.phase !== 'failed' ? sourceOptions : undefined;
+  const liveChapter = useLiveChapter(playback, state.panel ? ready?.chapters : undefined, source.playback.positionSeconds);
   if (!state.panel || !sameFence(state.fence, fence)) return null;
   if (state.panel === 'episodes') {
     const episodesRegion = <FocusRegion ref={first} id="watch-panel" hold orientation="vertical" entryRegion="watch-episodes" entryPolicy="entry" enabled={panelInteractive} style={{flex: 1}}>{episodes?.(context)}</FocusRegion>;
     return overlayLayer ? <OverlayLayer.Provider value={overlayLayer}>{episodesRegion}</OverlayLayer.Provider> : episodesRegion;
   }
-  const sourceOptions = fence.kind === 'queue' && source.options && source.options.itemId === fence.itemId
-    && source.options.versions.some(version => version.id === fence.sourceId) ? source.options : undefined;
-  const ready = choices.phase === 'ready' && sameFence(choices.fence, fence) ? choices.options
-    : choices.phase !== 'failed' ? sourceOptions : undefined;
   const onlineSubtitles = fence.kind === 'queue' ? source.subtitles : undefined;
   const subtitlePlan = onlineSubtitles?.plan, subtitleProvider = onlineSubtitles?.provider, subtitleCandidates = onlineSubtitles?.candidates ?? [];
   const subtitleDiscovered = subtitlePlan ? subtitlePlan.discovered.filter(track => !subtitlePlan.resources.some(resource => resource.discoveryId === track.id && resource.enabled)) : [];
@@ -137,10 +150,9 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   const sleepRows = state.panel === 'sleep' ? [null, 15, 30, 45, 60, 90].map(minutes => ({
     id: minutes === null ? 'off' : String(minutes), primary: minutes === null ? t('player.opt.off') : t('player.opt.minutes', {count: minutes}),
     selected: minutes === null ? sleep?.minutes == null : sleep?.minutes === minutes, value: minutes})) : undefined;
-  const livePositionSeconds = playback.getPositionSeconds?.() ?? source.playback.positionSeconds;
   const chapterRows = state.panel === 'chapters' && ready ? ready.chapters.map((chapter, index) => ({
     id: `${index}:${chapter.startMs}`, primary: chapter.title || t('player.chapter.numbered', {number: index + 1}), secondary: clockText(chapter.startMs / 1000),
-    selected: livePositionSeconds * 1000 >= chapter.startMs && (!ready.chapters[index + 1] || livePositionSeconds * 1000 < ready.chapters[index + 1]!.startMs), value: chapter})) : undefined;
+    selected: index === liveChapter, value: chapter})) : undefined;
   const computedEntryId = ((): string | undefined => {
     if (state.returnTarget?.regionId === 'watch-panel') return state.returnTarget.childId;
     if (state.panel === 'options') return initialOption ? `watch-option-${initialOption}` : undefined;
@@ -212,18 +224,14 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     {lines.map((line, index) => <Text key={index} style={[shellType(theme.isTV ? 19 : 12.5, theme.isTV ? 700 : 500, theme.isTV ? 28.5 : 18.75, 0, theme.textScale),
       {marginTop: theme.isTV ? (index ? 6 : 0) : (index ? 0 : 10), color: theme.isTV ? theme.colors.textSecondary : theme.colors.textTertiary}]}>{line}</Text>)}
   </View>;
-  // tv-player.html #p4: the row names the style by its size and background ("Medium · Translucent");
-  // every field is in the style panel itself. Five values never fit beside the label (W-16).
+  // The row names the style by its size and background ("Medium · Translucent");
+  // every field is in the style panel itself. Five values never fit beside the label.
   const summaryFields = style ? style.fields.filter(field => field.key === 'playback.subtitleSize' || field.key === 'playback.subtitleBackground') : [];
   const styleSummary = style ? (summaryFields.length ? summaryFields : style.fields.slice(0, 2))
     .map(field => field.values.find(value => value.value === field.current)?.label).filter(Boolean).join(' · ') : undefined;
   // tv-player 4 draws the chapter in force as the Chapters row's own value.
-  const chapterInForce = ready?.chapters.length ? (() => {
-    const position = livePositionSeconds * 1000;
-    const index = ready.chapters.findIndex((chapter, at) => position >= chapter.startMs && (!ready.chapters[at + 1] || position < ready.chapters[at + 1]!.startMs));
-    const chapter = index >= 0 ? ready.chapters[index] : undefined;
-    return chapter ? chapter.title || t('player.chapter.numbered', {number: index + 1}) : undefined;
-  })() : undefined;
+  const playingChapter = liveChapter >= 0 ? ready?.chapters[liveChapter] : undefined;
+  const chapterInForce = playingChapter ? playingChapter.title || t('player.chapter.numbered', {number: liveChapter + 1}) : undefined;
   const retry = () => {void options.load(fence);};
   // Read a live authority without letting a throwing host turn into a default.
   const liveAuthority = () => {try {return context.runtime.getSnapshot().authority;} catch {return undefined;}};
@@ -308,16 +316,6 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     {(localTracks?.subtitleError || source.subtitleUnavailable) && <View style={{marginHorizontal: theme.isTV ? 14 : 18, marginVertical: 10}}>
       <Text testID="watch-subtitle-local-error" accessibilityRole="alert" style={[theme.type.body, {color: theme.colors.textSecondary}]}>{t('player.opt.unavailable')}</Text>
     </View>}
-    {source.forcedOnly && playback.setForcedOnly && <Focusable focusId="watch-subtitle-forced" testID="watch-subtitle-forced" focusKind="row" accessibilityRole="switch"
-      accessibilityLabel={t('player.opt.forced')} accessibilityState={{checked: source.forcedOnly.on}} disabled={!current() || pending}
-      onPress={() => {if (!current()) return; playback.setForcedOnly?.(fence, !source.forcedOnly!.on);}}
-      style={({focused}) => ({minHeight: theme.isTV ? 54 : tablet ? 48 : 52, paddingHorizontal: theme.isTV ? 14 : 12, flexDirection: 'row', alignItems: 'center', gap: 12,
-        borderRadius: theme.isTV ? 12 : 0, backgroundColor: theme.isTV && focused ? '#edf5fa29' : 'transparent'})}>
-      <Text style={[shellType(theme.isTV ? 22 : 15, 600, 'normal', 0, theme.textScale), {color: theme.colors.text, flex: 1}]}>{t('player.opt.forced')}</Text>
-      <View style={{width: 64, height: 36, borderRadius: 18, backgroundColor: source.forcedOnly.on ? theme.colors.accent : '#1d3848'}}>
-        <View style={{position: 'absolute', top: 4, left: source.forcedOnly.on ? 32 : 4, width: 28, height: 28, borderRadius: 14, backgroundColor: source.forcedOnly.on ? '#fff' : theme.colors.textTertiary}}/>
-      </View>
-    </Focusable>}
     {subtitleDiscovered.map(track => actionRow(`subtitle-add-${track.id}`, track.title || track.language.toUpperCase(), `${track.language.toUpperCase()} · ${t('player.opt.origin', {origin: track.origin})}`,
       () => {const found = source.subtitles?.plan?.resources.find(resource => resource.discoveryId === track.id && resource.sourceId === track.sourceId);
         if (found) void run(() => playback.change(fence, {subtitleTrackId: found.id})); else if (track.reason) setSubtitleReasonText(subtitleReason(track.reason, id => t(id)));},
@@ -373,7 +371,7 @@ export function WatchPanelsView({context, options, playback, names, copy, render
       style={({focused}) => ({minHeight: theme.isTV ? 60 : 44, paddingHorizontal: theme.isTV ? 20 : 12, flexDirection: 'row', alignItems: 'center', gap: 12,
         borderRadius: theme.isTV ? open ? 0 : 14 : 0, ...(theme.isTV && open ? {borderTopLeftRadius: 14, borderTopRightRadius: 14} : {}),
         backgroundColor: theme.isTV && open ? 'rgba(237,245,250,.05)' : focused ? '#edf5fa29' : undefined})}>
-      {/* W-16: the label keeps its own width and the value gives way (one line, ellipsis). With
+      {/* The label keeps its own width and the value gives way (one line, ellipsis). With
           flex: 1 the label had a zero basis, so a long value squeezed it to nothing and its letters
           wrapped one per line, making the row hundreds of pixels tall. */}
       {!theme.isTV && <Icon name={icon} size={18}/>}<Text {...textLines(1)} style={[shellType(theme.isTV ? 24 : 15, 600, 'normal', 0, theme.textScale), {color: theme.colors.text, flexGrow: 1, flexShrink: 0}]}>{labels[panel as keyof typeof labels]}</Text>
