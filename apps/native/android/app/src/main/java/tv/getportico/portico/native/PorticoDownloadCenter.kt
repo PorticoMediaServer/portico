@@ -83,13 +83,24 @@ internal object PorticoDownloadCenter {
     }
     // Bookkeeping-owned. Checking an existing final file does not use the network.
     var networkStarted = false
+    var retry: PorticoDownloadRetry? = null
+
+    fun stop(reason: String) {
+      stopped = reason
+      call?.cancel()
+      retry?.cancel()
+    }
   }
 
   private val work = Executors.newSingleThreadExecutor { Thread(it, "portico-downloads") }
   private val transfers = Executors.newFixedThreadPool(2) { Thread(it, "portico-download-transfer") }
+  // Checking, hashing and deleting files that can be tens of gigabytes. It has its own threads, so
+  // a long check does not hold up a download that is ready to receive.
+  private val fileThreads = Executors.newFixedThreadPool(2) { Thread(it, "portico-download-files") }
+  private val retries = Executors.newSingleThreadScheduledExecutor { Thread(it, "portico-download-retry").apply { isDaemon = true } }
   private val storageWork = Executors.newSingleThreadExecutor { Thread(it, "portico-download-storage") }
   private val storageReplies = ArrayList<(Result<Map<String, Any?>>) -> Unit>()
-  private val fileWork = PorticoDownloadWork(transfers)
+  private val fileWork = PorticoDownloadWork(fileThreads)
   private val entries = HashMap<String, MutableMap<String, Any?>>()
   // Process-local identities only. These never enter `entries` or the manifest.
   internal class PublicationGeneration(val entry: MutableMap<String, Any?>, val value: String = java.util.UUID.randomUUID().toString()) { var retired = false }
@@ -138,14 +149,26 @@ internal object PorticoDownloadCenter {
     entries.putAll(stored)
     root().listFiles()?.forEach { if (it.name.endsWith(".incoming")) it.delete() }
     root().listFiles()?.filter { it.name.startsWith(".") && it.name.endsWith(".removed") }?.forEach { removed ->
-      transfers.execute { removed.deleteRecursively() }
+      fileThreads.execute { removed.deleteRecursively() }
     }
     try {
       (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
         // "Never use mobile data" means now: a transfer in flight waits for Wi-Fi, keeping its
         // bytes, and carries on by itself when Wi-Fi is back.
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = post { networkChanged() }
+        // Capabilities are reported again for every change of signal strength. Only a different
+        // network, or a difference in what it allows, is a reason to try again.
+        private var last: List<Any>? = null
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+          val now = listOf(network,
+              capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+              capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+              capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+          if (now == last) return
+          last = now
+          post { networkChanged() }
+        }
         override fun onAvailable(network: Network) = post { networkChanged() }
+        override fun onLost(network: Network) { last = null }
       })
     } catch (_: Exception) {}
     // Only the serial owner may publish a completely decoded manifest. A failed read above
@@ -160,6 +183,7 @@ internal object PorticoDownloadCenter {
     if (!cellular && onCellular()) { for ((id, transfer) in active.toList()) if (transfer.networkStarted) hold(id, transfer, "wifi"); return }
     // Whatever was waiting for a network it may use starts again under the address it had. An
     // address that has run out answers 401, and the app then renews it.
+    for (transfer in active.values.toList()) transfer.retry?.networkReturned()
     for ((id, entry) in entries.toList()) {
       val url = entry["grantUrl"] as? String ?: continue
       if (entry["state"] == "downloading" && (entry["waiting"] == "wifi" || entry["waiting"] == "network") && active[id] == null) begin(id, url, entry)
@@ -251,7 +275,7 @@ internal object PorticoDownloadCenter {
     }
     retirePublicationGeneration(id)
     // Continue and retry both arrive here: an earlier transfer for the same download ends first.
-    active.remove(id)?.let { it.stopped = "superseded"; it.call?.cancel() }
+    active.remove(id)?.let { it.stop("superseded") }
     // What is already on the device belongs to one exact file. It is continued under any address
     // for that same file, and thrown away only when the file asked for now is a different one.
     if (entry["sha256"] != wanted || wanted.isEmpty() && (entry["sourceId"] != request["sourceId"] || PorticoPlaybackSupport.integer(entry["bytes"]) != bytes)) dropPartial = true
@@ -288,7 +312,7 @@ internal object PorticoDownloadCenter {
 
   /** Starts, or starts again, moving one entry's bytes from `url`. */
   private fun begin(id: String, url: String, entry: MutableMap<String, Any?>) {
-    active.remove(id)?.let { it.stopped = "superseded"; it.call?.cancel() }
+    active.remove(id)?.let { it.stop("superseded") }
     val file = currentFile(entry)
     val digest = (file["sha256"] as? String)?.lowercase() ?: ""
     val bytes = PorticoPlaybackSupport.integer(file["bytes"])
@@ -323,11 +347,10 @@ internal object PorticoDownloadCenter {
           DownloadStart.WAIT_FOR_WIFI -> hold(id, transfer, "wifi")
           DownloadStart.TRANSFER -> {
             transfer.networkStarted = true
-            fileWork.execute(id) fetchFile@ {
-              if (transfer.stopped != null) return@fetchFile
-              if (prepareDownloadPartial(directory(id), digest)) transfer(id, url, transfer)
-              else post { finish(id, transfer, partial(id), "storage_full", "") }
+            transfer.retry = PorticoDownloadRetry(RETRY_WAITS, retries, ::post) {
+              accepts(id, transfer)?.let { it["waiting"] = ""; changed(id, true); fetch(id, url, transfer) }
             }
+            fetch(id, url, transfer)
           }
         }
       }
@@ -341,8 +364,7 @@ internal object PorticoDownloadCenter {
 
   /** Stops a transfer that is to carry on by itself: it stays "downloading", and says what it waits for. */
   private fun hold(id: String, transfer: Transfer, waiting: String) {
-    transfer.stopped = "held"
-    transfer.call?.cancel()
+    transfer.stop("held")
     val entry = accepts(id, transfer) ?: return
     active.remove(id)
     entry["state"] = "downloading"
@@ -359,8 +381,7 @@ internal object PorticoDownloadCenter {
     val entry = if (transfer != null) accepts(id, transfer) else entries[id]
     val paused = pausedDownloadEntry(entry, intent) ?: return true
     if (!commitDownloadEntry(entries, id, paused, ::save)) return false
-    transfer?.stopped = "paused"
-    transfer?.call?.cancel()
+    transfer?.stop("paused")
     active.remove(id)
     retirePublicationGeneration(id)
     changed(id, true)
@@ -380,7 +401,7 @@ internal object PorticoDownloadCenter {
     for ((id, transfer) in active.toList()) if (!suspend(id, transfer, "run")) {
       // The system is stopping us even if storage refuses the paused record. Keep the bytes;
       // the previous durable run intent still lets the next process continue them.
-      transfer.stopped = "paused"; transfer.call?.cancel(); active.remove(id)
+      transfer.stop("paused"); active.remove(id)
       entries[id]?.let { it["state"] = "paused"; it["waiting"] = ""; it["error"] = "transfer_failed" }
       retirePublicationGeneration(id)
       changed(id, true)
@@ -441,7 +462,7 @@ internal object PorticoDownloadCenter {
     val removed = HashMap(entry).apply { put("state", "removed"); remove("grantUrl") }
     if (!commitDownloadEntry(entries, id, removed, ::save)) return "write_failed"
     retirePublicationGeneration(id)
-    active.remove(id)?.let { it.stopped = "removed"; it.call?.cancel() }
+    active.remove(id)?.let { it.stop("removed") }
     finishRemoval(id, removed)
     changed(id, true)
     release()
@@ -748,26 +769,31 @@ internal object PorticoDownloadCenter {
 
   // --- the transfer --------------------------------------------------------------------------
 
-  private fun transfer(id: String, url: String, transfer: Transfer) {
-    val part = partial(id)
-    var failure: String? = null
-    var attempt = 0
-    while (true) {
-      failure = attemptTransfer(id, url, transfer, part)
-      if (transfer.stopped != null) return
-      // A dropped connection is not the end of a download: wait a little longer each time and
-      // carry on from the bytes already here. Anything else is for the app to deal with.
-      if (failure != "network" || attempt >= RETRY_WAITS.size) break
-      post { accepts(id, transfer)?.let { it["waiting"] = "network"; changed(id, true) } }
-      val wait = RETRY_WAITS[attempt++]
-      var slept = 0L
-      while (slept < wait) { Thread.sleep(500); slept += 500; if (transfer.stopped != null) return }
-      post { accepts(id, transfer)?.let { it["waiting"] = ""; changed(id, true) } }
+  /** One attempt on a transfer thread. The thread is given back whatever the outcome. */
+  private fun fetch(id: String, url: String, transfer: Transfer) {
+    fileWork.execute(id, transfers) work@ {
+      if (transfer.stopped != null) return@work
+      val part = partial(id)
+      val failure = if (prepareDownloadPartial(directory(id), transfer.digest)) attemptTransfer(id, url, transfer, part) else "storage_full"
+      if (transfer.stopped != null) return@work
+      if (failure != null) { post { failed(id, transfer, part, failure) }; return@work }
+      fileWork.execute(id) check@ {
+        if (transfer.stopped != null) return@check
+        val digest = sha256(part, transfer)
+        if (transfer.stopped == null) post { finish(id, transfer, part, null, digest) }
+      }
     }
-    if (transfer.stopped != null) return
-    val digest = if (failure == null) sha256(part, transfer) else ""
-    if (transfer.stopped != null) return
-    post { finish(id, transfer, part, failure, digest) }
+  }
+
+  /**
+   * A dropped connection is not the end of a download: it waits a little longer each time and
+   * carries on from the bytes already here. Anything else is for the app to deal with.
+   */
+  private fun failed(id: String, transfer: Transfer, part: File, failure: String) {
+    val entry = accepts(id, transfer) ?: return
+    if (failure != "network" || transfer.retry?.later() != true) { finish(id, transfer, part, failure, ""); return }
+    entry["waiting"] = "network"
+    changed(id, true)
   }
 
   /** One request for the rest of the file. Null when the whole file is now in `part`; otherwise why not. */
