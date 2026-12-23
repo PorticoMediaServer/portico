@@ -10,7 +10,9 @@ import {tvFocusEngine} from './tv-focus-engine.mjs';
 
 const src = path => new URL(`../../src-next/${path}`, import.meta.url);
 
-export async function tvFocusKit(options = {}) {
+/** `lite`: the controls low-memory TVs draw (no Reanimated).
+ * @param {{lite?: boolean} & Record<string, any>} [options] */
+export async function tvFocusKit({lite = false, ...options} = {}) {
   const engine = await tvFocusEngine(options);
   const React = engine.React, react = {...React, default: React};
   const theme = {isTV: true, platform: 'tv', colors: {ink: '#000', focus: '#fff', accentStrong: '#f80', text: '#fff'}, layers: {tvFocus: 5}};
@@ -21,7 +23,7 @@ export async function tvFocusKit(options = {}) {
   const focus = {...regions, ...covered, createFocusRegistry: registryModule.createFocusRegistry, focusTestID: registryModule.focusTestID, requestNativeFocus: registryModule.requestNativeFocus,
     createTVLayerStack: layerStack.createTVLayerStack};
   const {Focusable} = await screenModule(src('kit/controls/Focusable.tsx'), {...common,
-    '@portico/design': {focusSpec}, '../useMotion': {useMotion: () => ({reduce: true, transforms: false, timing: () => ({duration: 0})})},
+    '@portico/design': {focusSpec}, '../useMotion': {getLiteEffects: () => lite, useMotion: () => ({reduce: true, transforms: false, timing: () => ({duration: 0})})},
     './control-model': controlModel, './useFocusedMenu': {useFocusedMenu() {}}, '../overlays/OverlayHost': {useInTopLayer: () => true}, '../overlays/OverlayPaintContext': liveOverlayPaint,
     '../focus': focus, '../dev-observation': {useNativeObservation: (_facts, ref) => ({ref, recordFocus() {}, recordDeclaredStyle() {}})}});
   const {TVRow} = await screenModule(src('kit/layout/TVRow.tsx'), {react, '../theme': {useTheme: () => theme}, '../focus': focus});

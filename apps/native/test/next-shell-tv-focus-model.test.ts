@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {HomeRow} from '../../../packages/client-core/src/home';
 import type {ContentEntry} from '../../../packages/client-core/src/library-content';
+import {createFocusRegistry} from '../src-next/kit/focus/registry';
 import {resolveTVHomeBackAction, sameDestination, tvFocusIds, tvHomeBackOpensRail, tvHomeRegionMap} from '../src-next/shell/tv-focus';
 import {tvHomeRows} from '../src-next/screens/home/tv-presentation';
 
@@ -14,7 +15,6 @@ const row = (id: string, entries: readonly ContentEntry[]): HomeRow => ({id, tit
 test('TV semantic addresses preserve entity identity across reorder and isolate every authority component', () => {
   const ids = tvFocusIds(authority), item = entry('actual/id');
   assert.equal(ids.entry(item), JSON.stringify(['movie', 'movies', 'actual/id']));
-  assert.deepEqual(ids.start, {regionId: ids.spotlight, childId: 'play'});
   assert.notEqual(ids.row('continue'), ids.row('continue/other'));
   for (const field of Object.keys(authority) as (keyof typeof authority)[]) {
     assert.notEqual(tvFocusIds({...authority, [field]: 'other'}).rail, ids.rail);
@@ -33,6 +33,24 @@ test('Home declarative native guides connect spotlight, each remembered row and 
   assert.equal(map.customize.edges.down, undefined);
   assert.equal(tvHomeRegionMap(authority, []).spotlight.edges.down, ids.customize);
   assert.equal(ids.page('recent', 'cursor/1'), JSON.stringify(['page', 'recent', 'cursor/1']));
+});
+
+test('when a Home row and its neighbours have gone, focus goes to the control Home starts on now', () => {
+  const ids = tvFocusIds(authority), registry = createFocusRegistry(), landed: string[] = [];
+  const card = {regionId: ids.row('b'), childId: 'card'};
+  let start: {regionId: string; childId: string} | undefined;
+  const map = tvHomeRegionMap(authority, ['a', 'b', 'c'], {spotlightFocusable: false, start: () => start});
+  for (const region of map.rows.values()) registry.configure(region);
+  registry.attach(card, {requestTVFocus() {}});
+  registry.didFocus(card);
+  const saved = registry.capture()!;
+  registry.attach(card, null);
+  assert.equal(registry.restore(saved), false, 'nothing is named while Home has no start yet');
+  start = {regionId: 'home.new-row', childId: 'first'};
+  registry.configure({id: start.regionId, order: ['first']});
+  registry.attach(start, {requestTVFocus() {landed.push('first');}});
+  assert.equal(registry.restore(saved), true);
+  assert.deepEqual(landed, ['first']);
 });
 
 test('focused and retained rows defer reranking, preserve actual updated objects, and allow deletion fallback', () => {

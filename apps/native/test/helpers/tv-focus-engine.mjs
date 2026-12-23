@@ -23,7 +23,9 @@
 //                  `onRequestClose` and never reach BackHandler.
 //   D13 (Android): a focus request in a lower window sets that window's focused view without key focus
 //                  (View.requestFocus on an unfocused window); it is what that window shows again when the Modal
-//                  closes (the hidden-picture risk the shell's `Covered` signal keeps away).
+//                  closes (the hidden-picture risk the shell's `Covered` signal keeps away). Opening a window does not
+//                  blur the view focused under it, and closing it sends that view no focus event: only a view that
+//                  gains or loses its own window's focus hears of it (View.onFocusChanged).
 //   D14 (tvOS):    requests outside the top window move nothing (the focus engine only searches the focused
 //                  environment) but still set the root's preferred view (focusSelf). `visible={false}` starts a
 //                  dismissal: the Modal stays on screen and every request is ignored until it ends
@@ -109,7 +111,7 @@ export async function tvFocusEngine({platform = 'android', width = 1920, height 
     // The window takes focus: its first focusable (a preferred control inside asks for itself as well).
     presenting.set(tag, focused); presentedOrder.push(tag);
     const first = firstFocusable(tag);
-    if (first !== undefined) setFocus(first, 'window-open');
+    if (first !== undefined) setFocus(first, 'window-open', android);
   };
   const closeWindows = closed => {
     const was = focused; focused = undefined;
@@ -125,7 +127,13 @@ export async function tvFocusEngine({platform = 'android', width = 1920, height 
       next = opened ?? (inTop(rootPreferred) ? resolve(rootPreferred) : undefined) ?? firstInTop();
     }
     log.push({why: 'window-closed', from: was});
-    if (next !== undefined) setFocus(next, 'window-close');
+    if (next === undefined) return;
+    if (android && next === windowFocus.get(top ?? BASE)) {
+      // That view never lost its window's focus, so it hears nothing: no focus event follows.
+      focused = next; log.push({why: 'window-close', to: next, silent: true});
+      return;
+    }
+    setFocus(next, 'window-close');
   };
   const nodeState = tag => nativeOf(tag);
   const sameRect = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
@@ -244,7 +252,8 @@ export async function tvFocusEngine({platform = 'android', width = 1920, height 
 
   // ---------- moving focus ----------
   const fire = (tag, name, ...args) => {const handler = props(tag)[name]; if (typeof handler === 'function') handler(...args);};
-  const setFocus = (next, why) => {
+  /** `keeps`: focus moves to another Android window; the view it leaves stays its own window's focused view, with no blur. */
+  const setFocus = (next, why, keeps = false) => {
     if (next === focused) return;
     const previous = focused;
     focused = next;
@@ -252,7 +261,7 @@ export async function tvFocusEngine({platform = 'android', width = 1920, height 
     log.push({why, from: previous, to: next});
     if (next !== undefined) for (const at of ancestors(next)) if (props(at).__guide && props(at).autoFocus) nodeState(at).last = next; // requestChildFocus
     // Native focus changes reach JS as events, after the current JS work (the commit and its layout effects).
-    if (previous !== undefined) events.push({tag: previous, name: 'onBlur'});
+    if (previous !== undefined && !keeps) events.push({tag: previous, name: 'onBlur'});
     if (next !== undefined) events.push({tag: next, name: 'onFocus'});
     schedule();
   };
@@ -266,7 +275,13 @@ export async function tvFocusEngine({platform = 'android', width = 1920, height 
     const window = windowOf(target);
     if (window !== topWindow()) {
       // D13: Android keeps it as that window's focused view; D14: tvOS moves nothing.
-      if (android) windowFocus.set(window ?? BASE, target);
+      const kept = windowFocus.get(window ?? BASE);
+      if (android && kept !== target) {
+        // The covered window still moves its own focus, and says so.
+        windowFocus.set(window ?? BASE, target);
+        if (kept !== undefined && nodes.has(kept)) events.push({tag: kept, name: 'onBlur'});
+        events.push({tag: target, name: 'onFocus'}); schedule();
+      }
       log.push({why: `${why}-lower-window`, target});
       return;
     }

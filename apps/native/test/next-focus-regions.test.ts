@@ -76,13 +76,35 @@ test('late attach/metadata/configuration never request focus in an offscreen reg
   await Promise.resolve(); assert.deepEqual(requests, []);
 });
 test('removal recovery waits for commit and cannot steal focus after another child acquired it', async () => {
-  const {registry, requests, add} = fixture();
+  const {registry, requests} = fixture(), b = registry.child({regionId: 'row', childId: 'b'})!;
   registry.didFocus({regionId: 'row', childId: 'b'});
-  registry.attach({regionId: 'row', childId: 'b'}, null); add('row', 'b');
+  registry.attach({regionId: 'row', childId: 'b'}, null); registry.attach({regionId: 'row', childId: 'b'}, b);
   await Promise.resolve(); assert.deepEqual(requests, [], 'same identity reattached during commit');
   registry.attach({regionId: 'row', childId: 'b'}, null);
   registry.didFocus({regionId: 'below', childId: 'x'});
   await Promise.resolve(); assert.deepEqual(requests, [], 'new native focus cancels removal recovery');
+});
+test('a control replaced under the same id in one commit is asked for focus: the old host took it away', async () => {
+  const {registry, requests, add} = fixture();
+  registry.didFocus({regionId: 'row', childId: 'b'});
+  registry.attach({regionId: 'row', childId: 'b'}, null); add('row', 'b');
+  assert.equal(registry.attachedFocus(), undefined, 'the new control never received focus');
+  await Promise.resolve(); assert.deepEqual(requests, ['row/b']);
+  registry.didFocus({regionId: 'row', childId: 'b'});
+  assert.equal(registry.attachedFocus()?.childId, 'b');
+});
+test('a region disabled for a while keeps the child region it remembers', () => {
+  const registry = createFocusRegistry();
+  registry.configure({id: 'page'});
+  for (const id of ['one', 'two']) {registry.configure({id, parent: 'page', order: [`${id}-a`]}); registry.attach({regionId: id, childId: `${id}-a`}, {focus() {}});}
+  registry.didFocus({regionId: 'two', childId: 'two-a'});
+  const enable = (enabled: boolean) => {for (const id of ['one', 'two']) registry.configure({id, parent: 'page', order: [`${id}-a`], enabled});};
+  enable(false);
+  assert.equal(registry.entryAddress('page'), undefined);
+  enable(true);
+  assert.deepEqual(registry.entryAddress('page'), {regionId: 'two', childId: 'two-a'});
+  registry.attach({regionId: 'two', childId: 'two-a'}, null);
+  assert.deepEqual(registry.entryAddress('page'), {regionId: 'one', childId: 'one-a'}, 'a control that is really gone is forgotten');
 });
 test('removing the genuinely focused host requests the next fallback once after commit', async () => {
   const {registry, requests} = fixture();

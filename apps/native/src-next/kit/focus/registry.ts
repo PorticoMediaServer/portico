@@ -1,19 +1,21 @@
 import {createCellNavigator, cellFocusMemory, type FocusCell, type CellNavigation} from './cell-navigation';
 /** Explicit lifecycle restoration only. Native guides perform directional traversal. */
 export type FocusAddress = Readonly<{regionId: string; childId: string}>;
+/** A page's start: one named control, or a reader of the control it starts on at the moment focus has to go there. */
+export type FocusStart = FocusAddress | (() => FocusAddress | undefined);
 export type FocusHost = {requestTVFocus?: () => void; focus?: () => void};
 export type FocusEdges = Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', string>>>;
 export type FocusRegionConfig = Readonly<{
   id: string; entry?: string; entryRegion?: string; parent?: string; entryPolicy?: 'memory' | 'entry'; order?: readonly string[];
-  neighbors?: Readonly<{next?: string; previous?: string}>; screenStart?: FocusAddress;
+  neighbors?: Readonly<{next?: string; previous?: string}>; screenStart?: FocusStart;
   grid?: CellNavigation['grid']; timeGrid?: CellNavigation['timeGrid'];
   edges?: FocusEdges; stops?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', boolean>>>; orientation?: 'horizontal' | 'vertical' | 'free'; explicitOrderEdges?: boolean; hold?: boolean; loadingHold?: boolean; enabled?: boolean;
 }>;
 export type FocusSnapshot = FocusAddress & Readonly<{
-  /** W-12: the title the child showed when captured. In a natively windowed grid a child id names a
+  /** The title the child showed when captured. In a natively windowed grid a child id names a
    * recycled slot, so a restore follows the title to whichever slot holds it now, never the old slot. */
   entityId?: string;
-  order: readonly string[]; cell?: FocusCell; neighbors?: FocusRegionConfig['neighbors']; screenStart?: FocusAddress; returnTo?: FocusSnapshot;
+  order: readonly string[]; cell?: FocusCell; neighbors?: FocusRegionConfig['neighbors']; screenStart?: FocusStart; returnTo?: FocusSnapshot;
 }>;
 const idPart = (value: string) => encodeURIComponent(value).replaceAll('.', '%2E');
 export const focusTestID = (regionId: string, childId: string): string => `portico.focus.${idPart(regionId)}.${idPart(childId)}`;
@@ -58,8 +60,10 @@ export function createFocusHandleResolver(resolve: (host: FocusHost) => number |
     return handle;
   };
 }
+const startAddress = (start: FocusStart | undefined) => typeof start === 'function' ? start() : start;
+const namedStart = (start: FocusStart | undefined) => typeof start === 'function' ? undefined : start;
 const configKey = (c: FocusRegionConfig) => JSON.stringify([c.entry, c.entryRegion, c.parent, c.entryPolicy, c.order, c.neighbors?.next, c.neighbors?.previous,
-  c.screenStart?.regionId, c.screenStart?.childId, c.edges?.up, c.edges?.down, c.edges?.left, c.edges?.right, c.grid, c.timeGrid, c.stops, c.orientation, c.explicitOrderEdges, c.hold, c.loadingHold, c.enabled]);
+  namedStart(c.screenStart)?.regionId, namedStart(c.screenStart)?.childId, c.edges?.up, c.edges?.down, c.edges?.left, c.edges?.right, c.grid, c.timeGrid, c.stops, c.orientation, c.explicitOrderEdges, c.hold, c.loadingHold, c.enabled]);
 
 export function createFocusRegistry() {
   type Child = {host: FocusHost; owner?: object; cell?: FocusCell; entityId?: string};
@@ -81,6 +85,13 @@ export function createFocusRegistry() {
   const lastResolvedEntry = new Map<string, Readonly<{host: FocusHost | undefined; leaf: FocusHost | undefined}>>();
   const entryDependents = new Map<string, Set<string>>();
   const retained = new Map<object, FocusSnapshot[]>(), memory = new Map<string, string>();
+  // The host that received the active focus. A commit can replace a control and give the new one the same
+  // region and child id; the address alone would then name a control that never received focus.
+  let activeHost: FocusHost | undefined;
+  const activeAttached = (): boolean => {
+    const host = active && regions.get(active.regionId)?.children.get(active.childId)?.host;
+    return !!host && (!activeHost || host === activeHost);
+  };
   let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1, requestSeq = 0;
   const pendingStructure = new Set<string>();
   let structureFlushScheduled = false;
@@ -326,11 +337,12 @@ export function createFocusRegistry() {
     if (!r || r.config.enabled === false) return;
     if (r.config.entryPolicy !== 'entry' && r.descendant) {
       const childRegion = regions.get(r.descendant.regionId);
-      if (childRegion?.config.enabled !== false && belongsTo(r.descendant.regionId, id) && (allowGuide || enabledPath(r.descendant.regionId))) {
-        const host = childRegion?.children.get(r.descendant.childId)?.host;
-        if (host) return {host, address: r.descendant};
-      }
-      r.descendant = undefined;
+      const host = childRegion?.children.get(r.descendant.childId)?.host;
+      const enabled = childRegion?.config.enabled !== false;
+      if (host && belongsTo(r.descendant.regionId, id)) {
+        if (enabled && (allowGuide || enabledPath(r.descendant.regionId))) return {host, address: r.descendant};
+        // Disabled for now (a covered page): skip it, but keep the memory for when the region is enabled again.
+      } else if (enabled) r.descendant = undefined;
     }
     if (allowGuide || enabledPath(id)) {
       const first = r.config.entryPolicy === 'entry' ? r.config.entry : r.remembered ?? r.config.entry;
@@ -396,14 +408,14 @@ export function createFocusRegistry() {
     if (neighbors?.next && focusRegion(neighbors.next)) return true;
     if (neighbors?.previous && focusRegion(neighbors.previous)) return true;
     if (saved.returnTo && restore(saved.returnTo, visited)) return true;
-    const start = r?.config.screenStart ?? saved.screenStart;
+    const start = startAddress(r?.config.screenStart ?? saved.screenStart);
     return !!start && focus(start);
   };
   const recover = (saved: FocusSnapshot) => {
     const captured = epoch;
     queueMicrotask(() => {
       if (epoch !== captured || recoveredEpoch === captured || !same(active, saved)) return;
-      if (!regions.get(saved.regionId)?.children.has(saved.childId)) {recoveredEpoch = captured; restore(saved);}
+      if (!activeAttached()) {recoveredEpoch = captured; restore(saved);}
     });
   };
   const pendingPrunes = new Set<string>();
@@ -415,7 +427,7 @@ export function createFocusRegistry() {
     pendingPrunes.clear();
     for (const id of ids) {
       const r = regions.get(id);
-      if (r && !r.owner && !r.host && !r.children.size && active?.regionId === id && !isRetained(id)) {active = undefined; emit([id], undefined, 'focus');}
+      if (r && !r.owner && !r.host && !r.children.size && active?.regionId === id && !isRetained(id)) {active = undefined; activeHost = undefined; emit([id], undefined, 'focus');}
       prune(id);
     }
   };
@@ -438,7 +450,7 @@ export function createFocusRegistry() {
     getSnapshot: () => revision,
     subscribeRegion,
     regionSnapshot: (id: string) => scopedRevisions.get(id) ?? 0,
-    /** `entries`: follow each edge region's entry leaf (Android TV & Vega, R1).
+    /** `entries`: follow each edge region's entry leaf (Android TV and Vega).
      * When `childId` is supplied (every mounted TV control), intra-row focus moves in an adjacent
      * region NEVER wake unfocused sibling cards: structural entry changes still publish immediately
      * when the resolved entry leaf changes, and remembered-entry focus changes refresh ONLY the
@@ -468,14 +480,19 @@ export function createFocusRegistry() {
         id === undefined ? 0 : Math.max(targetRevisions.get(id) ?? 0, childId === undefined ? 0 : childRevisions.get(childKey(id, childId)) ?? 0),
       );
     },
-    capture: (): FocusSnapshot | undefined => active && {...currentSnapshot(active), order: [...currentSnapshot(active).order]},
+    capture: (): FocusSnapshot | undefined => {
+      if (!active) return undefined;
+      const now = currentSnapshot(active);
+      // A rebuilt snapshot is already the caller's own copy; only the kept one shares its order.
+      return now === active ? {...active, order: [...active.order]} : now;
+    },
     /** Counts native focus events: a caller that asked for focus can tell a real arrival from the registry's last record. */
     focusEpoch: (): number => epoch,
     /** Counts native focus requests dispatched through focus() or focusRegion(). */
     requestCount: (): number => requestSeq,
     focus, focusRegion, entryTarget, entryAddress, restore,
     /** capture() also retains historical return proof; this requires a still-attached enabled leaf. */
-    attachedFocus: (): FocusSnapshot | undefined => active && enabledPath(active.regionId) && regions.get(active.regionId)?.children.has(active.childId) ? snapshot(active) : undefined,
+    attachedFocus: (): FocusSnapshot | undefined => active && enabledPath(active.regionId) && activeAttached() ? snapshot(active) : undefined,
     hasRetainedFocus: () => retained.size > 0,
     /** Whether any mounted, enabled region is currently holding focus for an async loading pushed route. */
     hasLoadingHold: (): boolean => {
@@ -490,7 +507,7 @@ export function createFocusRegistry() {
       for (const [id, r] of regions) {
         if (!r.owner || id === targetId || r.config.hold || r.config.loadingHold) continue;
         if (r.config.edges?.[direction] !== targetId || !enabledPath(id)) continue;
-        const start = r.config.screenStart;
+        const start = startAddress(r.config.screenStart);
         if (start && enabledPath(start.regionId) && regions.get(start.regionId)?.children.has(start.childId)) return start;
         const entry = entryAddress(id);
         if (entry) return entry;
@@ -543,7 +560,7 @@ export function createFocusRegistry() {
     },
     configure(config: FocusRegionConfig) {
       const r = region(config.id);
-      if (configKey(r.config) === configKey(config)) return;
+      if (configKey(r.config) === configKey(config) && (typeof config.screenStart !== 'function' && typeof r.config.screenStart !== 'function' || config.screenStart === r.config.screenStart)) return;
       const previousParent = r.config.parent;
       const enabledChanged = r.config.enabled !== config.enabled;
       removeEntryDependency(config.id, r.config.entryRegion);
@@ -553,7 +570,7 @@ export function createFocusRegistry() {
         dependents.add(config.id);
       }
       r.navigate = undefined; r.cellOrder = undefined;
-      r.config = {...config, order: config.order && [...config.order], edges: config.edges && {...config.edges}, stops: config.stops && {...config.stops}, neighbors: config.neighbors && {...config.neighbors}, screenStart: config.screenStart && {...config.screenStart}};
+      r.config = {...config, order: config.order && [...config.order], edges: config.edges && {...config.edges}, stops: config.stops && {...config.stops}, neighbors: config.neighbors && {...config.neighbors}, screenStart: typeof config.screenStart === 'function' ? config.screenStart : config.screenStart && {...config.screenStart}};
       if (active?.regionId === config.id) active = currentSnapshot(active);
       // When a parent region toggles `enabled` (e.g. `watch-controls` enabling in the same commit
       // after child `watch-seek-region` and `watch-transport` already ran their layout effects),
@@ -608,14 +625,14 @@ export function createFocusRegistry() {
       for (let parent = r.config.parent; parent && !visited.has(parent); parent = region(parent).config.parent) {
         visited.add(parent); region(parent).descendant = {...address};
       }
-      active = snapshot(address); emit([previous, address.regionId], undefined, 'focus', address); if (previous) schedulePrune(previous);
+      active = snapshot(address); activeHost = r.children.get(address.childId)?.host; emit([previous, address.regionId], undefined, 'focus', address); if (previous) schedulePrune(previous);
     },
     didBlur(address: FocusAddress) {
       const captured = epoch;
       queueMicrotask(() => {if (captured === epoch && same(active, address)) {
         // A detached focused host must recover before blur releases its ownership.
-        if (!regions.get(address.regionId)?.children.has(address.childId)) {if (active) recover(active); return;}
-        active = undefined; epoch++; emit([address.regionId], undefined, 'focus'); schedulePrune(address.regionId);
+        if (!activeAttached()) {if (active) recover(active); return;}
+        active = undefined; activeHost = undefined; epoch++; emit([address.regionId], undefined, 'focus'); schedulePrune(address.regionId);
       }});
     },
     size: () => ({regions: regions.size, remembered: memory.size}),

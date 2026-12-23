@@ -55,6 +55,12 @@ export function gridAnchorOffset(anchor: GridAnchor, columns: number, stride: nu
   return Math.max(0, Math.min(Math.max(0, extent - viewport), paddingTop + Math.floor(anchor.index / columns) * stride - stickyOffset - anchor.offset));
 }
 
+/** Android TV and Vega: the app moves a scroller to follow focus (`useFocusAnchor`). Left on, the platform's own scrolling
+ * follows the focused child too and competes with it, and at the end of a row the scroller itself takes the key. */
+export function tvScrollerProps(isTV: boolean, os: string | undefined): Readonly<{scrollEnabled?: false; focusable?: false}> {
+  return isTV && (os === 'android' || os === 'kepler') ? {scrollEnabled: false, focusable: false} : {};
+}
+
 /** Keep the focused item inside the drawn safe edges, without moving focus itself. */
 export function anchoredOffset(itemStart: number, itemSize: number, viewport: number, offset: number, extent: number, leading = 0, trailing = 0): number {
   const low = itemStart - leading, high = itemStart + itemSize - viewport + trailing;

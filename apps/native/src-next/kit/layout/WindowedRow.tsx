@@ -5,7 +5,7 @@ import {tvFocusRoom} from '@portico/design';
 import type {WindowedCollection} from '../../../../../packages/client-core/src/collections/windowed';
 import {useTheme} from '../theme';
 import {useFocusAnchor} from './FocusAnchor';
-import {captionItemHeight, tvRowRailClip} from './model';
+import {captionItemHeight, tvRowRailClip, tvScrollerProps} from './model';
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {TVRow} from './TVRow';
 
@@ -122,8 +122,7 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <TVRow><Animated.ScrollView ref={anchor.scrollRef} horizontal testID={testID} style={[style, focusRoom ? {marginTop: -topRoom, marginBottom: -bottomRoom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} showsHorizontalScrollIndicator={false}
-    scrollEnabled={theme.isTV && (Platform?.OS as string | undefined) === 'kepler' ? false : undefined}
-    focusable={theme.isTV && (Platform?.OS as string | undefined) === 'kepler' ? false : undefined}
+    {...tvScrollerProps(theme.isTV, Platform?.OS)}
     onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={onScroll} scrollEventThrottle={16}
     onScrollBeginDrag={anchor.stop} onTouchStart={anchor.stop} scrollAnimationEnabled={false} removeClippedSubviews={false}>
     <View style={{width: extent, height: itemHeight + topRoom + bottomRoom}}>

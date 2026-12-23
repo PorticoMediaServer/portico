@@ -14,7 +14,7 @@ import {focusFromTouch, noteTouch} from './touch-focus';
 
 export type ControlState = PressableStateCallbackType & {focused: boolean; hovered: boolean};
 export type FocusableProps = Omit<PressableProps, 'children' | 'hasTVPreferredFocus'> & {
-  /** TV: take focus once when this becomes true (TV-FOCUS-REVIEW step 4). Never while the control is covered. */
+  /** TV: take focus once when this becomes true. Never while the control is covered. */
   preferredFocus?: boolean;
   children?: React.ReactNode | ((state: ControlState) => React.ReactNode);
   focusId?: string;
@@ -61,16 +61,17 @@ const PressableStyleAdapter = forwardRef<View, PressableStyleAdapterProps>(funct
 });
 const AnimatedPressable = Animated.createAnimatedComponent(PressableStyleAdapter);
 
-// The Android line (round 8): no ring for focus that a touch handed over. The rule is `./touch-focus`; it is
+// On Android: no ring for focus that a touch handed over. The rule is `./touch-focus`; it is
 // re-exported here so a part with its own Pressable calls it from the kit `Focusable`'s module.
 export {focusFromTouch, noteTouch};
 
-/** Lite-tier Focusable (1 GiB Vega sticks): zero Reanimated shared values, mappers, or AnimatedViews. */
-export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocusable({
+/** Everything a control is and does, for both tiers; the renderers below only draw it.
+ * `press` hears the finger or OK going down and up (`now`: with no transition, as a blur ends it). */
+function useFocusableState({
   children, style, disabled, focusable, focusableWhenDisabled, preferredFocus = false, onPress, onAccessibilityAction, onAccessibilityTap, onMagicTap, focusId, testID, focusKind = 'button', focusRadius = 10,
   focusInset = false, focusTreatment = 'default', focusScale: focusedScale, pressDurationMs: _pressDurationMs, pressScale, onFocus, onBlur, onHoverIn, onHoverOut, onPressIn, onPressOut, onLongPress,
   onLongPressAction, longPressAccessibilityAction, accessibilityActions, accessibilityState, ...props
-}, ref) {
+}: FocusableProps, ref: React.ForwardedRef<View>, press: (down: boolean, now?: boolean) => void) {
   const {isTV, colors, layers, column: platform} = useTheme();
   const motion = useMotion(), paint = useOverlayPaintMode();
   const retainDisabledFocus = isTV && focusableWhenDisabled === true && paint.interactive;
@@ -83,12 +84,20 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
     declaredStyleComplete: typeof style !== 'function'}, binding.ref);
   const [nativeFocused, setNativeFocused] = useState(false);
   const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
-  const focusBlocked = nativeDisabled || focusable === false || inert;
-  useEffect(() => {if (focusBlocked) setNativeFocused(false);}, [focusBlocked]);
-  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !focusBlocked && (!isTV || topLayer);
+  // Under a covered layer a control is inert. Under a layer a route or the player covers it is also natively not
+  // focusable: that layer can never hold or take focus. Before that, the covered Music library kept native focus under a
+  // music page on Android TV and the remote's keys went nowhere. Under a page `Modal` (`CoveredSignal`) it stays
+  // focusable, because blocking there would move tvOS focus.
+  // Only native focus and blur change `nativeFocused`; being covered hides the ring without forgetting the focus. Android
+  // keeps a window's focused view while a dialog window is over it and sends no focus event when the dialog goes, so a
+  // control that forgot would be left focused with no ring and no Menu action until the next key. A control that becomes
+  // disabled gets a real blur, as native focus leaves it.
+  // On TV only the top layer draws a ring (`useInTopLayer`); a control left focused under an open sheet draws none.
+  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
   const [hovered, setHovered] = useState(false);
-  const [pressedState, setPressedState] = useState(false);
-
+  // One TV focus look, the ring with its gap and glow. A row (settings, panel, menu and queue rows, a nav entry) sits
+  // inside a card or a column that clips, so it draws that same ring inside its own edges, over the focus fill, and does
+  // not grow: a ring drawn outside it, or a row grown past its card, was cut to a line along one edge.
   const inner = isTV && focusKind === 'row' && !focusInset && focusTreatment === 'default';
   const activeFocus = focused && (!disabled || retainDisabledFocus);
   const allowGlow = isTV && motion.effects?.glow !== false;
@@ -97,158 +106,110 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
   const canTransform = motion.transforms && focusTreatment === 'default';
   const targetScale = canTransform && !inner && activeFocus ? focusedScale ?? focusScale(focusKind, isTV) : 1;
   const pressFactor = isTV && pressScale === undefined ? 0 : 1 - (pressScale ?? .97);
-  const currentScale = canTransform ? targetScale * (1 - (pressedState ? pressFactor : 0)) : 1;
-  const offset = focusInset ? 0 : focusSpec.offsetOuter[platform] + focusSpec.ringWidth[platform];
 
+  // A caller's explicit next-focus wins, but an absent one (`nextFocusLeft={undefined}` passed through a wrapper such as
+  // SettingsRow) must not erase the region's declared edge: it did, and Left from a TV Settings row fell to geometry
+  // and landed on the search field.
   const declaredEdges = Object.fromEntries((['nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight'] as const)
     .flatMap(key => props[key] == null && binding[key] != null ? [[key, binding[key]]] : []));
-  return <PressableStyleAdapter {...binding} {...props} {...declaredEdges} preferredFocus={preferredTarget} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
-    accessibilityRole={accessibilityRole}
-    accessibilityActions={longPressAccessibilityAction && onLongPressAction
-      ? [...(accessibilityActions ?? []).filter(action => action.name !== longPressAccessibilityAction.name), ...(waiting ? [] : [longPressAccessibilityAction])] : accessibilityActions}
-    onPress={disabled || inert ? undefined : onPress} onAccessibilityAction={disabled || inert ? undefined : event => {
+  const hostProps: PressableStyleAdapterProps & React.RefAttributes<View> = {
+    ...binding, ...props, ...declaredEdges, testID: binding.testID, ref: observation.ref, disabled: nativeDisabled, focusable: nativeDisabled || layerCovered ? false : focusable,
+    accessibilityRole,
+    accessibilityActions: longPressAccessibilityAction && onLongPressAction
+      ? [...(accessibilityActions ?? []).filter(action => action.name !== longPressAccessibilityAction.name), ...(waiting ? [] : [longPressAccessibilityAction])] : accessibilityActions,
+    onPress: disabled || inert ? undefined : onPress, onAccessibilityAction: disabled || inert ? undefined : event => {
       if (longPressAccessibilityAction && onLongPressAction && event.nativeEvent.actionName === longPressAccessibilityAction.name) {if (!waiting) onLongPressAction();}
       else onAccessibilityAction?.(event);
-    }}
-    onAccessibilityTap={disabled || inert ? undefined : onAccessibilityTap} onMagicTap={disabled || inert ? undefined : onMagicTap}
-    accessibilityState={{...accessibilityState, disabled: !!disabled || accessibilityState?.disabled}}
-    tvParallaxProperties={{...props.tvParallaxProperties, enabled: false}}
-    onFocus={event => {setFocused(true); if (inert) return; binding.onFocus(); onFocus?.(event); observation.recordFocus(event, true);}}
-    onBlur={event => {setFocused(false); setPressedState(false); if (!paint.interactive) return; binding.onBlur(); onBlur?.(event); observation.recordFocus(event, false);}}
-    onHoverIn={event => {if (inert) return; setHovered(true); onHoverIn?.(event);}}
-    onHoverOut={event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);}}
-    onPressIn={disabled || inert ? undefined : event => {noteTouch(); setPressedState(true); onPressIn?.(event);}}
-    onPressOut={disabled || inert ? undefined : event => {setPressedState(false); onPressOut?.(event);}}
-    onLongPress={disabled || waiting || inert || (!onLongPressAction && !onLongPress) ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
-    pressableStyleInput={typeof style === 'function' ? style : undefined}
-    observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
-    style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, currentScale !== 1 ? {transform: [{scale: currentScale}]} : undefined]}>
-    {(state: PressableStateCallbackType) => <>
-      {activeFocus && inner ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, ringEdges(0), {borderRadius: focusRadius}]}>
-        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
-        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
-        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...(allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]}/>
-      </View> : null}
-      {activeFocus && focusTreatment === 'default' && isTV && !focusInset && !inner ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+    },
+    onAccessibilityTap: disabled || inert ? undefined : onAccessibilityTap, onMagicTap: disabled || inert ? undefined : onMagicTap,
+    accessibilityState: {...accessibilityState, disabled: !!disabled || accessibilityState?.disabled},
+    tvParallaxProperties: {...props.tvParallaxProperties, enabled: false},
+    onFocus: event => {setFocused(true); if (inert) return; binding.onFocus(); onFocus?.(event); observation.recordFocus(event, true);},
+    // A blur always clears this control's own ring, even while its paint is not interactive (a page arriving or leaving),
+    // or the ring stayed drawn on a control native focus had already left. Only the registry and the caller's callback
+    // stay gated.
+    onBlur: event => {setFocused(false); press(false, true); if (!paint.interactive) return; binding.onBlur(); onBlur?.(event); observation.recordFocus(event, false);},
+    onHoverIn: event => {if (inert) return; setHovered(true); onHoverIn?.(event);},
+    onHoverOut: event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);},
+    onPressIn: disabled || inert ? undefined : event => {noteTouch(); press(true); onPressIn?.(event);},
+    onPressOut: disabled || inert ? undefined : event => {press(false); onPressOut?.(event);},
+    onLongPress: disabled || waiting || inert || (!onLongPressAction && !onLongPress) ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);},
+    pressableStyleInput: typeof style === 'function' ? style : undefined,
+    observeResolvedStyle: typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined,
+  };
+  const content = (state: PressableStateCallbackType) => typeof children === 'function'
+    ? children({...state, pressed: disabled || inert ? false : state.pressed, focused, hovered}) : children;
+  /** The ring's layers, in the renderer's own kind of view: the focus fill for a row, else the ink gap and the ring. */
+  const rings = (Layer: typeof View, layerStyle?: ViewStyle) => {
+    const glow = allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {};
+    const offset = focusInset ? 0 : focusSpec.offsetOuter[platform] + focusSpec.ringWidth[platform];
+    if (focusTreatment !== 'default') return null;
+    if (inner) return <Layer pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, ringEdges(0), {borderRadius: focusRadius}, layerStyle]}>
+      <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
+      <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
+      <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...glow}]}/>
+    </Layer>;
+    return <>
+      {isTV && !focusInset ? <Layer pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
         style={[styles.ring, ringEdges(-focusSpec.offsetOuter.tv), {borderRadius: focusRadius + focusSpec.offsetOuter.tv,
-          borderWidth: focusSpec.offsetOuter.tv, borderColor: colors.ink}]} /> : null}
-      {activeFocus && focusTreatment === 'default' && !inner ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+          borderWidth: focusSpec.offsetOuter.tv, borderColor: colors.ink}, layerStyle]}/> : null}
+      <Layer pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
         style={[styles.ring, ringEdges(-offset), {borderRadius: focusRadius + offset,
           borderWidth: focusSpec.ringWidth[platform], borderColor: colors.focus,
-          ...(allowGlow && (focusKind !== 'field' || fieldSpec.focusGlow) ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]} /> : null}
-      {typeof children === 'function' ? children({...state, pressed: disabled || inert ? false : state.pressed, focused, hovered}) : children}
+          ...(focusKind !== 'field' || fieldSpec.focusGlow ? glow : {})}, layerStyle]}/>
+    </>;
+  };
+  const baseStyle = [typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}] as const;
+  return {motion, focused, activeFocus, canTransform, targetScale, pressFactor, preferredTarget, hostProps, baseStyle, content, rings};
+}
+
+/** Lite-tier Focusable (1 GiB Vega sticks): zero Reanimated shared values, mappers, or AnimatedViews. */
+export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocusable(props, ref) {
+  const [pressed, setPressed] = useState(false);
+  const {activeFocus, canTransform, targetScale, pressFactor, preferredTarget, hostProps, baseStyle, content, rings} = useFocusableState(props, ref, setPressed);
+  const scale = canTransform ? targetScale * (1 - (pressed ? pressFactor : 0)) : 1;
+  return <PressableStyleAdapter {...hostProps} preferredFocus={preferredTarget}
+    style={[...baseStyle, scale !== 1 ? {transform: [{scale}]} : undefined]}>
+    {(state: PressableStateCallbackType) => <>
+      {activeFocus ? rings(View) : null}
+      {content(state)}
     </>}
   </PressableStyleAdapter>;
 });
 
 /** Full-tier Focusable: Reanimated focus scale & halo transitions with primitive worklet captures. */
-const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
-  children, style, disabled, focusable, focusableWhenDisabled, preferredFocus = false, onPress, onAccessibilityAction, onAccessibilityTap, onMagicTap, focusId, testID, focusKind = 'button', focusRadius = 10,
-  focusInset = false, focusTreatment = 'default', focusScale: focusedScale, pressDurationMs, pressScale, onFocus, onBlur, onHoverIn, onHoverOut, onPressIn, onPressOut, onLongPress,
-  onLongPressAction, longPressAccessibilityAction, accessibilityActions, accessibilityState, ...props
-}, ref) {
-  const {isTV, colors, layers, column: platform} = useTheme();
-  const motion = useMotion(), paint = useOverlayPaintMode();
-  const retainDisabledFocus = isTV && focusableWhenDisabled === true && paint.interactive;
-  const nativeDisabled = !paint.interactive || disabled && !retainDisabledFocus;
-  const covered = useCovered(), layerCovered = useLayerCovered(), inert = !paint.interactive || covered;
-  const {waiting, preferred: _preferredTarget, ...binding} = useFocusTarget({focusId, testID, disabled: nativeDisabled || focusable === false, ref, preferred: isTV && preferredFocus, preferredBlocked: inert});
-  const accessibilityRole = props.accessibilityRole ?? (onPress ? 'button' : undefined);
-  const observation = useNativeObservation<View>({kind: 'view', semanticId: binding.testID, role: accessibilityRole,
-    flattenedStyle: typeof __DEV__ !== 'undefined' && __DEV__ && typeof style !== 'function' ? StyleSheet.flatten(style) : undefined,
-    declaredStyleComplete: typeof style !== 'function'}, binding.ref);
-  const [nativeFocused, setNativeFocused] = useState(false);
-  const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
-  // W-9 (2eec0520): under a covered layer a control is inert. Under a layer a route or the player covers it is also natively
-  // not focusable: that layer can never hold or take focus. Before that, the covered Music library kept native
-  // focus under a music page on Android TV and the remote's keys went nowhere. Under a page `Modal` (`CoveredSignal`) it stays
-  // focusable: blocking there would move tvOS focus (D7). A control still focused as it is covered draws no ring. Blur is
-  // still recorded so no stale ring returns.
-  // The ring is derived from native focus alone: every native focus and blur is recorded, and the ring shows only
-  // while native focus is here, on a live (interactive, uncovered) control. It can never show where focus is not.
-  // R1, TV: only the top layer draws a ring (`useInTopLayer`); a control left focused under an open sheet draws none.
-  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
-  const [hovered, setHovered] = useState(false);
+const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable(props, ref) {
   const scale = useSharedValue(1);
   const pressed = useSharedValue(0);
   const halo = useSharedValue(0);
-
-  // R1: ONE TV focus look, the ring with its gap and glow. A row (settings, panel, menu and queue rows, a nav entry) sits
-  // inside a card or a column that clips, so it draws that same ring inside its own edges, over the focus fill, and does
-  // not grow: a ring drawn outside it, or a row grown past its card, was cut to a line along one edge (r7 S1).
-  const inner = isTV && focusKind === 'row' && !focusInset && focusTreatment === 'default';
-  const activeFocus = focused && (!disabled || retainDisabledFocus);
+  const {pressDurationMs} = props;
+  const {motion, focused, activeFocus, canTransform, targetScale, pressFactor, hostProps, baseStyle, content, rings} = useFocusableState(props, ref, (down, now) => {
+    pressed.value = now ? 0 : withTiming(down ? 1 : 0, {...motion.timing('quick'), ...(pressDurationMs !== undefined && !motion.reduce ? {duration: pressDurationMs} : {})});
+  });
   // Native focus draws with quick/out tokens. Skip no-op animations on mount.
   const prevTargets = useRef({scale: 1, halo: 0});
   useEffect(() => {
-    const nextScale = motion.transforms && focusTreatment === 'default' && !inner && activeFocus ? focusedScale ?? focusScale(focusKind, isTV) : 1;
     const nextHalo = activeFocus ? 1 : 0;
-    if (nextScale !== prevTargets.current.scale) {
-      prevTargets.current.scale = nextScale;
-      scale.value = motion.transforms && focusTreatment === 'default' && !inner ? withTiming(nextScale, motion.timing('quick')) : 1;
+    if (targetScale !== prevTargets.current.scale) {
+      prevTargets.current.scale = targetScale;
+      scale.value = canTransform ? withTiming(targetScale, motion.timing('quick')) : 1;
     }
     if (nextHalo !== prevTargets.current.halo) {
       prevTargets.current.halo = nextHalo;
       halo.value = withTiming(nextHalo, motion.timing('quick'));
     }
-  }, [activeFocus, isTV, focusKind, focusTreatment, focusedScale, motion, scale, halo, inner]);
+  }, [activeFocus, canTransform, motion, scale, halo, targetScale]);
   // Lazy-mount focus rings on first focus so touch controls and never-focused TV controls avoid
   // mounting hidden Animated.View ring and boxShadow glow layers.
   const everFocused = useRef(focused);
   if (focused) everFocused.current = true;
-  const allowGlow = isTV && motion.effects?.glow !== false;
-  useFocusedMenu(isTV, focused, disabled || inert, waiting || inert ? undefined : onLongPressAction);
-
-  // Extract primitive flags so the worklet closure never captures/serializes the `motion` object.
-  const canTransform = motion.transforms && focusTreatment === 'default';
-  const pressFactor = isTV && pressScale === undefined ? 0 : 1 - (pressScale ?? .97);
+  // Primitive flags, so the worklet closure never captures/serializes the `motion` object.
   const animated = useAnimatedStyle(() => ({transform: [{scale: canTransform ? scale.value * (1 - pressed.value * pressFactor) : 1}]}));
   const ring = useAnimatedStyle(() => ({opacity: halo.value}));
-  const offset = focusInset ? 0 : focusSpec.offsetOuter[platform] + focusSpec.ringWidth[platform];
-
-  // A caller's explicit next-focus wins, but an absent one (`nextFocusLeft={undefined}` passed through a wrapper such as
-  // SettingsRow) must not erase the region's declared edge: it did, and Left from a TV Settings row fell to geometry
-  // and landed on the search field (small fault 22).
-  const declaredEdges = Object.fromEntries((['nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight'] as const)
-    .flatMap(key => props[key] == null && binding[key] != null ? [[key, binding[key]]] : []));
-  return <AnimatedPressable {...binding} {...props} {...declaredEdges} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
-    accessibilityRole={accessibilityRole}
-    accessibilityActions={longPressAccessibilityAction && onLongPressAction
-      ? [...(accessibilityActions ?? []).filter(action => action.name !== longPressAccessibilityAction.name), ...(waiting ? [] : [longPressAccessibilityAction])] : accessibilityActions}
-    onPress={disabled || inert ? undefined : onPress} onAccessibilityAction={disabled || inert ? undefined : event => {
-      if (longPressAccessibilityAction && onLongPressAction && event.nativeEvent.actionName === longPressAccessibilityAction.name) {if (!waiting) onLongPressAction();}
-      else onAccessibilityAction?.(event);
-    }}
-    onAccessibilityTap={disabled || inert ? undefined : onAccessibilityTap} onMagicTap={disabled || inert ? undefined : onMagicTap}
-    accessibilityState={{...accessibilityState, disabled: !!disabled || accessibilityState?.disabled}}
-    tvParallaxProperties={{...props.tvParallaxProperties, enabled: false}}
-    onFocus={event => {setFocused(true); if (inert) return; binding.onFocus(); onFocus?.(event); observation.recordFocus(event, true);}}
-    // W-9 (2eec0520): a blur always clears this control's own ring, even while its paint is not interactive (a
-    // page arriving or leaving), or the ring stayed drawn on a control native focus had already left. Only the
-    // registry and the caller's callback stay gated, as they were.
-    onBlur={event => {setFocused(false); pressed.value = 0; if (!paint.interactive) return; binding.onBlur(); onBlur?.(event); observation.recordFocus(event, false);}}
-    onHoverIn={event => {if (inert) return; setHovered(true); onHoverIn?.(event);}}
-    onHoverOut={event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);}}
-    onPressIn={disabled || inert ? undefined : event => {noteTouch(); pressed.value = withTiming(1, {...motion.timing('quick'), ...(pressDurationMs !== undefined && !motion.reduce ? {duration: pressDurationMs} : {})}); onPressIn?.(event);}}
-    onPressOut={disabled || inert ? undefined : event => {pressed.value = withTiming(0, {...motion.timing('quick'), ...(pressDurationMs !== undefined && !motion.reduce ? {duration: pressDurationMs} : {})}); onPressOut?.(event);}}
-    onLongPress={disabled || waiting || inert || (!onLongPressAction && !onLongPress) ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
-    pressableStyleInput={typeof style === 'function' ? style : undefined}
-    observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
-    style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, animated]}>
+  return <AnimatedPressable {...hostProps} style={[...baseStyle, animated]}>
     {(state: PressableStateCallbackType) => <>
-      {everFocused.current && inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, ringEdges(0), {borderRadius: focusRadius}, ring]}>
-        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
-        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
-        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...(allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]}/>
-      </Animated.View> : null}
-      {everFocused.current && focusTreatment === 'default' && isTV && !focusInset && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-        style={[styles.ring, ringEdges(-focusSpec.offsetOuter.tv), {borderRadius: focusRadius + focusSpec.offsetOuter.tv,
-          borderWidth: focusSpec.offsetOuter.tv, borderColor: colors.ink}, ring]} /> : null}
-      {everFocused.current && focusTreatment === 'default' && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-        style={[styles.ring, ringEdges(-offset), {borderRadius: focusRadius + offset,
-          borderWidth: focusSpec.ringWidth[platform], borderColor: colors.focus,
-          ...(allowGlow && (focusKind !== 'field' || fieldSpec.focusGlow) ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}, ring]} /> : null}
-      {typeof children === 'function' ? children({...state, pressed: disabled || inert ? false : state.pressed, focused, hovered}) : children}
+      {everFocused.current ? rings(Animated.View as unknown as typeof View, ring as ViewStyle) : null}
+      {content(state)}
     </>}
   </AnimatedPressable>;
 });

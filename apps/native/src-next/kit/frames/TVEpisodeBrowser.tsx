@@ -26,7 +26,7 @@ export type TVEpisodeBrowserProps = Readonly<{
   focus?: FocusRegionConfig;
   requestedSeasonId?: string;
   selectedSeasonId: string | null;
-  /** tv-detail f5: an owner's Ranges become groups of 100 (hidden seasons, one list), listed under the seasons as on
+  /** An owner's Ranges become groups of 100 (hidden seasons, one list), listed under the seasons as on
    *  web. Focusing one shows its episodes, as a season does. */
   groups?: ShowWorkspaceData['groups'];
   selectedGroup?: string;
@@ -53,6 +53,9 @@ export type TVEpisodeBrowserProps = Readonly<{
   renderError: (error: unknown, retry: () => void) => React.ReactNode;
 }>;
 
+/** How long a season must hold focus before its episodes load, so passing over a long list asks only for where it stops. */
+const seasonRestMs = 180;
+
 type Group = ShowWorkspaceData['groups'][number];
 type Focus = Readonly<{kind: 'empty'}> | Readonly<{kind: 'season'; season: WorkspaceSeason}> | Readonly<{kind: 'group'; group: Group}> | Readonly<{kind: 'episode'; entry: ContentEntry}>;
 
@@ -60,7 +63,7 @@ const numbering = (entry: ContentEntry) => entry.absoluteNumber !== undefined ? 
   : entry.dateBased && entry.airDate ? {mode: 'date' as const, day: entry.airDate}
     : entry.seasonNumber === 0 ? {mode: 'special' as const} : {mode: 'seasonal' as const, season: entry.seasonNumber, episode: entry.episodeNumber};
 
-/** tv-detail frames 5a–5d: the season side list, the horizontal episode row and
+/** The season side list, the horizontal episode row and
  * the focus band that describes whatever holds focus. Only the visible page is
  * drawn; the list pages are the workspace's own. */
 export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
@@ -69,6 +72,7 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
   const listFallback = (): Focus => props.seasons[0] ? {kind: 'season', season: props.seasons[0]} : groups[0] ? {kind: 'group', group: groups[0]} : {kind: 'empty'};
   const [focus, setFocus] = useState<Focus>(() => fallback ? {kind: 'episode', entry: fallback} : listFallback());
   const [menu, setMenu] = useState<WorkspaceSeason>();
+  const latest = useRef(props); latest.current = props;
   // A long season list scrolls inside its own window, and says so: the edge it continues past fades.
   const [edges, setEdges] = useState<SeasonEdges>(noEdges), viewport = useRef(0), content = useRef(0), offset = useRef(0);
   const showEdges = (next: SeasonEdges) => setEdges(now => now.top === next.top && now.bottom === next.bottom ? now : next);
@@ -87,19 +91,25 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
   const requested = requestedKey ?? selectedKey;
   const lastRequested = useRef(requested), requestWitness = useRef(requested);
   if (requestWitness.current !== requested) {requestWitness.current = requested; lastRequested.current = requested;}
-  const seasonFocus = (season: WorkspaceSeason) => {
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(resting.current), []);
+  /** Loads the entry once focus rests on it, or at once on OK. Focus followed by OK is one request, even before the
+   * requested season has reached this render. */
+  const choose = (key: string, now: boolean, select: () => void) => {
+    clearTimeout(resting.current);
+    const ask = () => {if (key !== lastRequested.current) {lastRequested.current = key; select();}};
+    if (now) ask(); else if (key !== lastRequested.current) resting.current = setTimeout(ask, seasonRestMs);
+  };
+  const seasonFocus = (season: WorkspaceSeason, now = false) => {
     setFocus({kind: 'season', season}); props.onSeasonFocus();
-    // Focus followed immediately by accessibility/OK activation is one request,
-    // even before the service's requested route has reached this render.
-    if (season.id !== lastRequested.current) {lastRequested.current = season.id; props.onSelectSeason(season.id);}
+    choose(season.id, now, () => latest.current.onSelectSeason(season.id));
     if (props.seasons.indexOf(season) >= props.seasons.length - 3) props.onMoreSeasons();
   };
-  const groupFocus = (group: Group) => {
+  const groupFocus = (group: Group, now = false) => {
     setFocus({kind: 'group', group}); props.onSeasonFocus();
-    const key = tvEpisodeGroupKey(group.id);
-    if (key !== lastRequested.current) {lastRequested.current = key; props.onSelectGroup?.(group.id);}
+    choose(tvEpisodeGroupKey(group.id), now, () => latest.current.onSelectGroup?.(group.id));
   };
-  const episodeFocus = (entry: ContentEntry) => {setFocus({kind: 'episode', entry}); props.onEpisodeFocus(entry);};
+  const episodeFocus = (entry: ContentEntry) => {clearTimeout(resting.current); setFocus({kind: 'episode', entry}); props.onEpisodeFocus(entry);};
   const section = props.focus ?? {id: 'tv.episodes'};
   const regions = tvEpisodeRegionMap(section, selectedKey, episodes.map(entry => entry.id), nextUp?.id);
   const rowReady = (!requestedKey || requestedKey === selectedKey)
@@ -125,16 +135,16 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
           return <SeasonListRow key={season.id} testID={`tv-season-${season.id}`} focusId={season.id} label={season.title || t('title.season', {number: season.number})}
             current={selected(season) || (focus.kind === 'season' && focus.season.id === season.id)}
             progress={counted ? watched! / total! : undefined} detail={counted ? t('title.seasonProgress', {watched, total}) : total !== undefined ? t('count.episodes', {count: total}) : undefined}
-            onFocus={() => seasonFocus(season)} onPress={() => seasonFocus(season)} onLongPress={() => setMenu(season)}/>;
+            onFocus={() => seasonFocus(season)} onPress={() => seasonFocus(season, true)} onLongPress={() => setMenu(season)}/>;
         })}
         {groups.map(group => <SeasonListRow key={group.id} testID={`tv-group-${group.id}`} focusId={tvEpisodeGroupKey(group.id)} label={group.title}
           current={group.id === props.selectedGroup || (focus.kind === 'group' && focus.group.id === group.id)}
-          detail={group.count > 0 ? t('count.episodes', {count: group.count}) : undefined} onFocus={() => groupFocus(group)} onPress={() => groupFocus(group)}/>)}
+          detail={group.count > 0 ? t('count.episodes', {count: group.count}) : undefined} onFocus={() => groupFocus(group)} onPress={() => groupFocus(group, true)}/>)}
       </ScrollView>
       {edges.top && <ListEdgeFade testID="tv-seasons-fade-top" edge="top" length={70} opacity={0.9}/>}
       {edges.bottom && <ListEdgeFade testID="tv-seasons-fade-bottom" edge="bottom" length={70} opacity={0.9}/>}
       </View>
-      {/* tv-detail frame 5 draws the season hint under the list, where the focus is. */}
+      {/* The season hint sits under the list, where the focus is. */}
       {focus.kind === 'season' && <View style={{marginTop: 22, marginLeft: 22}}><KeyHints hints={[{key: t('next.layout.holdOk'), label: t('next.watch.seasonOptions')}]}/></View>}
     </FocusRegion>
     <View style={{flex: 1, minWidth: 0}}>
@@ -145,7 +155,7 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
         renderItem={(entry, slot) => {
           const model = cardText({id: entry.id, kind: entry.kind, title: entry.displayTitle ?? entry.title, episode: numbering(entry), durationSeconds: entry.duration, positionSeconds: entry.progressSeconds}, 'in-show', props.text);
           const upNext = nextUp?.id === entry.id;
-          // tv-detail frames 5 to 8 draw one muted label under the title and the length as a badge on the still.
+          // One muted label under the title and the length as a badge on the still.
           return <TVTile entry={entry} title={entry.displayTitle ?? entry.title} label={model.caption} width={384}
             selection={props.selection?.(entry)}
             length={entry.duration === undefined ? undefined : durationText(entry.duration, t)} status={upNext ? t('player.post.upNext') : undefined}
@@ -158,7 +168,7 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
   </FocusRegion>;
 }
 
-/** tv-detail frame 5: the season list shows six rows and half of the seventh (84 pt rows, 6 pt apart), so a show with more
+/** The season list shows six rows and half of the seventh (84 pt rows, 6 pt apart), so a show with more
  * seasons than fit says so with the next row peeking in; the Hold OK hint stays under it on screen. Five seasons fit whole. */
 export const seasonListHeight = 6.5 * 90;
 type SeasonEdges = ListEdges;
@@ -178,7 +188,7 @@ export function FocusBand({focus, open, text, onRetry, renderError}: {
   if (focus.kind === 'empty') return null;
   if (focus.kind === 'season') {
     const season = focus.season;
-    // tv-detail frame 5 draws the season summary as one meta line over a two-line synopsis.
+    // The season summary is one meta line over a two-line synopsis.
     return <View testID="tv-episode-band" style={{marginTop: 30}}>
       <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 24, rowGap: 8, marginBottom: 8}}>
         <Text accessibilityRole="header" style={[browseType(theme, 22, 700), {color: theme.colors.text}]}>{season.title || t('title.season', {number: season.number})}</Text>
@@ -234,7 +244,7 @@ export function FocusBand({focus, open, text, onRetry, renderError}: {
       </View>}
       {directors.length > 0 && <Text style={[browseType(theme, 22, 600), {color: theme.colors.text}]}>{t('title.directedBy', {names: directors.join(', ')})}</Text>}
       {writers.length > 0 && <Text style={[browseType(theme, 22, 600), {color: theme.colors.text}]}>{t('title.writtenBy', {names: writers.join(', ')})}</Text>}
-      {/* tv-detail frame 6 puts the remote hint under this episode's credits. */}
+      {/* The remote hint sits under this episode's credits. */}
       <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 26}}>
         <View style={{paddingHorizontal: 10, minWidth: 44, height: 36, borderRadius: 9, borderWidth: 1.5, borderColor: '#edf5fa4d', justifyContent: 'center'}}>
           <Text style={[browseType(theme, 17, 800), {color: theme.colors.textSecondary}]}>{t('next.layout.holdOk')}</Text></View>

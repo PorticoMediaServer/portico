@@ -37,8 +37,8 @@ export type SelectProps = Omit<FocusableProps, 'children'> & {
   pickerTitle?: React.ReactNode;
   pickerDescription?: React.ReactNode;
   pickerFooter?: React.ReactNode;
-  /** TV: a picker chip in a page header that opens down (tv.html 6 All channels, Today) draws a down chevron; a value in a row
-   *  or a field keeps the up-down mark (settings.html `.sel`). */
+  /** TV: a picker chip in a page header that opens down draws a down chevron; a value in a row
+   *  or a field keeps the up-down mark. */
   chevron?: 'down';
 };
 export type RichSelectProps = SelectProps;
@@ -49,7 +49,7 @@ const NativeSelect = forwardRef<View, SelectProps & {rich: boolean}>(function Na
   accessibilityState, testID, rowLabel, ...props
 }, ref) {
   const theme = useTheme();
-  // R3: a value at its default is tertiary and medium; one the viewer chose is the accent and bold.
+  // A value at its default is tertiary and medium; one the viewer chose is the accent and bold.
   const valueEmphasis = (chosen: boolean): TextStyle => {const level = chosen ? emphasis.valueChosen : emphasis.value; return {color: theme.emphasis[level.level], fontFamily: fontFamilies[level.weight as 500 | 700]};};
   const grow = theme.fontScale > 1 || theme.textScale > 1;
   const trigger = useRef<View>(null);
@@ -85,7 +85,7 @@ const NativeSelect = forwardRef<View, SelectProps & {rich: boolean}>(function Na
       style={state => {
         const supplied = typeof style === 'function' ? style(state) : style, resolved = StyleSheet.flatten(supplied);
         const minimum = typeof resolved?.height === 'number' ? resolved.height : theme.isTV ? 64 : 44;
-        // settings.html `.sel`: at least 176 wide off TV, the value then the chevron spaced apart.
+        // At least 176 wide off TV, the value then the chevron spaced apart.
         // A value that took the row's leftover width (flex: 1) collapsed to nothing in a row's
         // trailing slot, which has none (walk, 1 Nov).
         // In a settings row the 44-point target reaches into the row's own 8-point padding, so a select row is the row's
@@ -126,7 +126,7 @@ const NativeSelect = forwardRef<View, SelectProps & {rich: boolean}>(function Na
           accessibilityLabel={typeof option.label === 'string' ? option.label : undefined}
           accessibilityHint={rich && typeof option.description === 'string' ? option.description : undefined}
           accessibilityValue={option.isDefault ? {text: defaultI18n.t('next.kit.default')} : undefined}
-          testID={testID ? `${testID}-option-${option.value}` : undefined}
+          focusId={`option-${option.value}`} testID={testID ? `${testID}-option-${option.value}` : undefined}
           onPress={() => {if (!blocked && !option.disabled) {setCurrent(option.value); setOpen(false);}}}
           style={[styles.option, {height: rowHeight, gap: theme.isTV ? 16 : 10, paddingHorizontal: theme.isTV ? 26 : 12,
             borderRadius: theme.isTV ? 14 : 9, opacity: blocked || option.disabled ? .45 : 1,

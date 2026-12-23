@@ -1,5 +1,6 @@
 import type {ContentEntry} from '../../../../packages/client-core/src/library-content';
 import type {HomeChannel, HomeCollection} from '../../../../packages/client-core/src/home';
+import type {FocusStart} from '../kit/focus/registry';
 import {authorityKey, type ShellAuthority, type ShellDestination} from './model';
 
 /** Public verification contract. Identity comes from the authority fence and real entities. */
@@ -18,18 +19,19 @@ export function tvFocusIds(authority: ShellAuthority) {
     menu: (windowId: string, key: string) => `${prefix}.home.menu.${JSON.stringify([windowId, key])}`,
     page: (rowId: string, cursor: string) => JSON.stringify(['page', rowId, cursor]),
     surface: (kind: string) => `${prefix}.home.${kind}`,
-    start: {regionId: spotlight, childId: 'play'},
     last: {regionId: customize, childId: 'customize'},
   };
 }
 
 /** Declarative region boundaries only. Native focus engines choose every move inside. */
 /** `spotlightFocusable: false` (a hero with no buttons) makes the first row's top edge a stop: Up has nowhere to go,
- * tv-focus F-HOME-3 "top of the page; nothing moves", instead of falling to the rail. */
-export function tvHomeRegionMap(authority: ShellAuthority, rowIds: readonly string[], options: Readonly<{spotlightFocusable?: boolean}> = {}) {
+ * so the top of the page keeps focus where it is instead of dropping it to the rail.
+ * `start`: where Home starts now, asked when a row and both its neighbours have gone. TV Home draws no spotlight button,
+ * so there is no fixed control to name. */
+export function tvHomeRegionMap(authority: ShellAuthority, rowIds: readonly string[], options: Readonly<{spotlightFocusable?: boolean; start?: FocusStart}> = {}) {
   const ids = tvFocusIds(authority), regions = rowIds.map(ids.row);
-  const region = (id: string, previous?: string, next?: string): {id: string; neighbors: {previous?: string; next?: string}; screenStart: typeof ids.start;
-    edges: {left: string; up?: string; down?: string}; stops?: Readonly<{up?: boolean}>} => ({id, neighbors: {previous, next}, screenStart: ids.start,
+  const region = (id: string, previous?: string, next?: string): {id: string; neighbors: {previous?: string; next?: string}; screenStart?: FocusStart;
+    edges: {left: string; up?: string; down?: string}; stops?: Readonly<{up?: boolean}>} => ({id, neighbors: {previous, next}, screenStart: options.start,
     edges: {left: ids.rail, up: previous, down: next}});
   return {
     spotlight: {...region(ids.spotlight, undefined, regions[0] ?? ids.customize), entry: 'play'},
@@ -64,10 +66,10 @@ export function resolveTVHomeBackAction(platformOS: string | undefined, inRail: 
   return inRail ? 'close-rail' : 'yield';
 }
 
-/** tv-detail.html, collections.html 16-21 and 43: a page pushed over a rail page keeps the closed rail at its left
- * (focus map Choice 16), an audiobook's page (collections 43) too. Album and artist pages (drawn by music navigation,
+/** A page pushed over a rail page keeps the closed rail at its left
+ * edge, an audiobook's page too. Album and artist pages (drawn by music navigation,
  * outside the route layer) and the reading pages (old screens that name no start focus, so focus would
- * land in the rail) are not wired to it yet, though collections 44-45 and tv-more.html 6-8 draw it there too; full-screen
+ * land in the rail) are not wired to it yet; full-screen
  * pages (the reader, players) keep the whole screen. */
 export const tvRouteKeepsRail = (route: Readonly<{kind: string}>): boolean => ['title', 'person', 'collection',
   'home-see-all', 'search-genre', 'search-genres', 'saved-view', 'saved-destination',

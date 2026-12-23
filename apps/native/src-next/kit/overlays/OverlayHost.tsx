@@ -71,7 +71,7 @@ const stack = createOverlayStack();
 export const OverlayLayer = createContext<object | undefined>(undefined);
 const noopOverlaySubscribe = () => () => {};
 const undefinedLayer = () => undefined;
-/** R1, TV: whether this control is in the top layer: inside the topmost open overlay, or on the page while none is open.
+/** On TV: whether this control is in the top layer: inside the topmost open overlay, or on the page while none is open.
  * Only the top layer draws a focus ring. An Android TV sheet is its own window, and the view focused in the window under
  * it is never blurred (a card the page started on, or the opener), so without this two rings showed.
  * Non-TV callers pass `enabled = false` to avoid subscribing every mounted card/button to overlay open/close events. */
@@ -127,7 +127,7 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
   useLayoutEffect(() => {if (open && layerCovered) dismissRef.current('covered');}, [open, layerCovered]);
   useLayoutEffect(() => {
     if (!open) return;
-    const opener = registry?.capture();
+    const opener = registry?.capture(), openerHost = opener && registry?.child?.(opener);
     const releaseReturn = regionId && restoring.current ? registry?.registerReturn(regionId, opener) : undefined;
     const releaseOpener = opener && restoring.current ? registry?.retain(opener) : undefined;
     const registration = layer;
@@ -167,22 +167,48 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
         if (target) focusTarget(target);
         else registry?.restore(opener);
       }
-      const afterRestore = registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
+      const os = (Platform as typeof Platform | undefined)?.OS as string | undefined;
+      const isTV = (Platform as typeof Platform | undefined)?.isTV === true;
+      if (shouldRestore && isTV && os === 'android' && registry && opener) {
+        // The overlay was its own window and the opener stayed the focused view of the one under it, so the request above
+        // changes nothing natively and no focus event reports it. Record it, or the registry is left naming nothing and
+        // cannot recover focus if the opener is the next thing removed (Remove from Continue Watching).
+        const at = opener.entityId === undefined ? opener : registry.entityAddress?.(opener.regionId, opener.entityId);
+        const host = at && registry.child?.(at);
+        if (at && host && host === openerHost && (!target || target === host) && registry.config?.(at.regionId)?.enabled !== false) {
+          registry.didFocus({regionId: at.regionId, childId: at.childId});
+        }
+      }
+      const readFocus = () => registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
+      const afterRestore = readFocus();
       releaseOpener?.();
       // On tvOS and Vega Kepler, native Modal dismissal can drop or drift focus after
       // RCTModalHostView teardown; confirm opener focus if it did not land. Kepler Modal surface
       // teardown (~180 ms) outlives two animation frames, so Kepler uses bounded timer retries.
-      const os = (Platform as typeof Platform | undefined)?.OS as string | undefined;
-      if (shouldRestore && (Platform as typeof Platform | undefined)?.isTV) {
+      if (shouldRestore && isTV) {
+        const onOpener = (focused: ReturnType<typeof readFocus>) => opener
+          ? !!focused && focused.regionId === opener.regionId && focused.childId === opener.childId
+          : !!focused;
+        // Between two checks focus can reach the opener and the viewer can move on; a check that only read where focus is
+        // now would pull it back. So each native move after the close is noted: the opener reached once ends the retries,
+        // and so does a second move elsewhere (the first may be the platform dropping focus as the window goes).
+        let done = false, epoch = registry?.focusEpoch?.(), strayed: ReturnType<typeof readFocus>;
+        const offMoves = os === 'kepler' && registry?.focusEpoch ? registry.subscribe(() => {
+          const next = registry.focusEpoch();
+          if (next === epoch) return;
+          epoch = next;
+          const focused = readFocus();
+          if (!focused) return;
+          if (onOpener(focused) || strayed && (focused.regionId !== strayed.regionId || focused.childId !== strayed.childId)) done = true;
+          strayed = focused;
+        }) : undefined;
         const tryRestore = () => {
-          if (stack.isOpen() || coveredRef.current) return true;
+          if (done || stack.isOpen() || coveredRef.current) return true;
           let stillCurrent = !returnPermit.current;
           try {if (returnPermit.current) stillCurrent = returnPermit.current();} catch {stillCurrent = false;}
           if (!stillCurrent) return true;
-          const focusedNow = registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
-          const landed = opener
-            ? !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId
-            : !!focusedNow;
+          const focusedNow = readFocus();
+          const landed = onOpener(focusedNow);
           const movedElsewhere = os === 'kepler' && !!afterRestore && !!focusedNow
             && (focusedNow.regionId !== afterRestore.regionId || focusedNow.childId !== afterRestore.childId);
           if (landed || movedElsewhere) return true;
@@ -193,9 +219,9 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
         if (os === 'kepler') {
           const delays = [32, 120, 260, 480];
           const step = (index: number) => {
-            if (index >= delays.length) return;
+            if (index >= delays.length) {offMoves?.(); return;}
             const retryTimer = setTimeout(() => {
-              if (!tryRestore()) step(index + 1);
+              if (tryRestore()) offMoves?.(); else step(index + 1);
             }, delays[index]!);
             (retryTimer as {unref?: () => void}).unref?.();
           };

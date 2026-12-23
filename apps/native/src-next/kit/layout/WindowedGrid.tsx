@@ -6,7 +6,7 @@ import type {WindowedCollection} from '../../../../../packages/client-core/src/c
 import {useTheme} from '../theme';
 import {useLiteEffects} from '../useMotion';
 import {useFocusAnchor} from './FocusAnchor';
-import {captionItemHeight, captureGridAnchor, gridAnchorOffset, gridWindow, type GridAnchor} from './model';
+import {anchoredOffset, captionItemHeight, captureGridAnchor, gridAnchorOffset, gridWindow, tvScrollerProps, type GridAnchor} from './model';
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {nativeSlotOwnerKey, projectNativeSlots, type NativeSlotProjection} from '../focus/windowed-slots';
 
@@ -355,11 +355,21 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   useLayoutEffect(() => {committedSlots.current = projectedSlots;}, [projectedSlots]);
   // A focus move or scroll step renders the grid again; keep each unchanged cell's rendered element
   // (mirroring Row.tsx) so moving focus across a 40-card grid never re-renders unaffected cards.
-  const latestFocus = useRef({anchor: anchor.anchor, columns, height, itemHeight, onItemFocus, paddingTop, stickyOffset, stride, isTV: theme.isTV, viewportHeight: viewport.height});
-  latestFocus.current = {anchor: anchor.anchor, columns, height, itemHeight, onItemFocus, paddingTop, stickyOffset, stride, isTV: theme.isTV, viewportHeight: viewport.height};
+  // The restore puts the saved offset back several times while the page settles. Once focus is on a row that offset does not
+  // show, the viewer has moved on: putting it back would scroll the focused card off the screen.
+  const releaseRestore = (itemStart: number) => {
+    const guard = restoreGuard.current, restored = guard.desired > 0 ? guard.desired : guard.target;
+    if (restored <= 0) return;
+    const room = theme.isTV ? 24 : 0;
+    if (Math.abs(anchoredOffset(itemStart, itemHeight, viewport.height, restored, Math.max(height, restored + viewport.height), stickyOffset + room, room) - restored) >= 1) clearRestoreGuard();
+  };
+  const focusInputs = {anchor: anchor.anchor, columns, height, itemHeight, onItemFocus, paddingTop, releaseRestore, stickyOffset, stride, isTV: theme.isTV, viewportHeight: viewport.height};
+  const latestFocus = useRef(focusInputs);
+  latestFocus.current = focusInputs;
   const onCellFocus = useCallback((index: number, item: T | undefined) => {
     const f = latestFocus.current;
     setFocused(index);
+    f.releaseRestore(f.paddingTop + Math.floor(index / f.columns) * f.stride);
     f.anchor(f.paddingTop + Math.floor(index / f.columns) * f.stride, f.itemHeight, f.viewportHeight, f.height, f.stickyOffset + (f.isTV ? 24 : 0), f.isTV ? 24 : 0);
     if (item !== undefined) f.onItemFocus?.(item, index);
   }, []);
@@ -400,8 +410,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <Animated.ScrollView ref={anchor.scrollRef} testID={testID} style={[style, ringRoom ? {marginTop: -ringRoom} : undefined, anchor.scrollStyle]} refreshControl={theme.isTV ? undefined : refreshControl}
-    scrollEnabled={theme.isTV && (Platform?.OS === 'android' || (Platform?.OS as string | undefined) === 'kepler') ? false : undefined}
-    focusable={theme.isTV && (Platform?.OS === 'android' || (Platform?.OS as string | undefined) === 'kepler') ? false : undefined}
+    {...tvScrollerProps(theme.isTV, Platform?.OS)}
     contentOffset={initialContentOffset}
     contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}

@@ -12,7 +12,7 @@ import {useReplacementRefocus} from '../focus/replacement-refocus';
 import {useFocusAnchor} from './FocusAnchor';
 import {frameSpec, tvFocusRoom} from '@portico/design';
 import {FrameRhythm} from '../frames/metrics';
-import {captionItemHeight, tvRowRailClip} from './model';
+import {captionItemHeight, tvRowRailClip, tvScrollerProps} from './model';
 import {MotionItem} from './MotionItem';
 import {formatShelfHeading} from './cinematic';
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
@@ -149,12 +149,12 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   const stride = itemWidth + (gap ?? theme.spec.shelf.gap[theme.column]);
   // The TV track starts directly below the heading margin. Reserve room above
   // its viewport for the scaled outer ring without moving the drawn card edge.
-  // R5: on a frame, the frame owns the space between rows. The room the track keeps round its cards (a TV card's focus
+  // On a frame, the frame owns the space between rows. The room the track keeps round its cards (a TV card's focus
   // growth and ring, a pressed card's shadow) is taken back by the scroller's negative margins, so the Row adds nothing
   // of its own: its box is its heading, `rowHeadingGap`, and its cards with their captions. A screen not yet on a frame
   // keeps the padding its own spacing was written against, until Stage 2 moves it.
   const framed = useContext(FrameRhythm), bleed = framed ? frameSpec.rhythm.rowBleed[theme.form] : undefined;
-  // R1, TV: the track gives a focused card its growth, ring and glow (`tvFocusRoom`), so the scroller never cuts them.
+  // On TV the track gives a focused card its growth, ring and glow (`tvFocusRoom`), so the scroller never cuts them.
   // An unframed TV screen keeps the bottom its spacing was written against (the growth and ring room, at least 14) and
   // the scroller takes back the rest.
   const room = theme.isTV ? tvFocusRoom(itemWidth, itemHeight, 'card') : undefined;
@@ -272,8 +272,7 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     <RowRegion focus={theme.isTV ? focus : undefined} order={activeOrder} entry={activeEntry}
       enabled={isFocusable && activeOrder.length === 0 ? false : undefined}>
     <TVRow><Animated.ScrollView horizontal ref={anchor.scrollRef}
-      scrollEnabled={theme.isTV && (Platform?.OS === 'android' || (Platform?.OS as string | undefined) === 'kepler') ? false : undefined}
-      focusable={theme.isTV && (Platform?.OS === 'android' || (Platform?.OS as string | undefined) === 'kepler') ? false : undefined}
+      {...tvScrollerProps(theme.isTV, Platform?.OS)}
       style={[framed ? {marginTop: -top, marginBottom: -bottom} : theme.isTV ? {marginTop: -top, marginBottom: kept - bottom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} onLayout={event => setWidth(event.nativeEvent.layout.width)}
       onScroll={onScroll} scrollEventThrottle={16} showsHorizontalScrollIndicator={false} onScrollBeginDrag={anchor.stop}
       contentOffset={scrollMemory ? {x: initialOffset.current, y: 0} : undefined}

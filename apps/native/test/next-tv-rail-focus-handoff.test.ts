@@ -1162,3 +1162,25 @@ test('BUG-090: Music library tabs region screenStart routes Right from Music rai
   const target = registry.fallbackReturnTo(ids.rail, 'left');
   assert.deepEqual(target, {regionId: shelfId, childId: cardId}, 'fallbackReturnTo uses tabs.region.screenStart to jump straight to Timecode Sessions');
 });
+
+test('Back from a full-screen page the profile menu opened returns focus to the rail\'s Profile item at once', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'settings'}, platform: 'android'});
+  try {
+    const profile = registryModule.focusTestID(ids.rail, ids.profile);
+    await h.engine.focus('settings-playback');
+    await h.engine.settle();
+    await h.engine.focus(profile);
+    await h.engine.settle();
+    h.assertRailLockstep(true, 'rail open on Profile');
+    await h.openRoute({kind: 'servers'});
+    h.flushFrames(); await h.engine.settle();
+    assert.equal(h.engine.focused, 'server-demo', 'the page takes focus');
+    await h.popRoute();
+    // Well inside the layer stack's own one-second deadline: the return must not come from its fallback.
+    for (let i = 0; i < 6; i++) {h.flushFrames(); await h.engine.settle();}
+    assert.equal(h.engine.focused, profile);
+    h.assertRailLockstep(true, 'rail open again on Profile');
+  } finally {
+    await h.dispose();
+  }
+});
