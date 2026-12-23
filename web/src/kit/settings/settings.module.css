@@ -146,13 +146,15 @@
 .folderNotice { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: var(--color-text-tertiary); font-size: 14px; }
 .ordered { max-width: 100%; }
 .orderedRows { padding: 0; margin: 0; list-style: none; }
-.orderedRows li { display: flex; align-items: center; gap: 12px; min-height: 60px; border-top: 1px solid var(--color-line-soft); padding: 10px 18px; }
+/* The name keeps at least its longest word's width: when that leaves no room for the buttons, they take the line below. */
+.orderedRows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 60px; border-top: 1px solid var(--color-line-soft); padding: 10px 18px; }
 .orderedRows li:first-child { border-top: 0; }
 .orderedRows li[data-dragging] { background: var(--color-raised-bright); box-shadow: 0 6px 18px var(--color-shadow); }
 .dragHandle { flex: none; touch-action: none; height: 36px; width: 24px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--color-text-tertiary); font-size: 24px; cursor: grab; }
 .dragHandle:active { cursor: grabbing; }
 .ordinal { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--color-ink) 65%, transparent); font-size: 12px; font-weight: 700; }
-.orderedLabel { flex: 1; min-width: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.orderedLabel { flex: 1 1 0; min-width: min-content; max-width: 100%; font-size: 15px; font-weight: 650; overflow-wrap: break-word; }
+.orderedActions { display: flex; flex: none; align-items: center; gap: 12px; margin-left: auto; }
 .orderedLabel small { display: block; margin-top: 4px; color: var(--color-text-tertiary); font-size: 13px; font-weight: 500; }
 .listAdd { padding: 12px 18px; }
 .orderedEmpty { padding: 16px 20px; font-size: 14px; color: var(--color-text-tertiary); }
@@ -170,6 +172,8 @@
 .matrixControl { width: 100%; }
 .specialRow[data-found] { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 @media (max-width: 599px) {
+  .orderedRows li { column-gap: 8px; padding-inline: 14px; }
+  .orderedActions { gap: 0; }
   .table { min-width: 720px; }
   /* An empty table is one line of text: it fits the box, so the line is never pushed off its edge. */
   .table:has(.tableEmpty) { min-width: 0; }

@@ -3,7 +3,9 @@
 .editorSelect.editorSelect > span:last-child { color: var(--color-text); }
 .footerButton.footerButton.footerButton { border-radius: 12px; }
 
-.onNow { position: relative; margin-top: 30px; }
+.onNow { position: relative; }
+/* Excluding the cases the row spaces itself gives this the weight to win whichever stylesheet loads last. */
+.onNow:not(:first-child, [data-platform^='phone']) { margin-top: 30px; }
 .nowViewport { overflow-x: auto; overflow-y: hidden; margin-inline: var(--shell-gutter); padding-block: 8px 16px; scrollbar-width: none; }
 .nowViewport::-webkit-scrollbar { display: none; }
 .nowSpace { position: relative; height: 204px; }

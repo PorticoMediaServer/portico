@@ -52,9 +52,9 @@ export function SettingsOrderedList({items, label, numbered = false, onReorder, 
         onPointerCancel={() => {drag.current = undefined; setPreview(undefined);}}><span aria-hidden="true">⠿</span></button>
       {numbered && <span className={styles.ordinal} aria-hidden="true">{index + 1}</span>}
       <span className={styles.orderedLabel}>{item.label}{item.description && <small>{item.description}</small>}</span>
-      {renderActions?.(item)}
+      {(renderActions || numbered || onRemove) && <span className={styles.orderedActions}>{renderActions?.(item)}
       {numbered && <><Button size="xs" variant="icon" disabled={busy || index === 0} aria-label={t('next.settings.moveUp', {name: item.label})} onClick={() => {void move(item.id, index - 1);}}><Icon name="i-arrow-up" size={16} /></Button><Button size="xs" variant="icon" disabled={busy || index === items.length - 1} aria-label={t('next.settings.moveDown', {name: item.label})} onClick={() => {void move(item.id, index + 1);}}><Icon name="i-arrow-down" size={16} /></Button></>}
-      {onRemove && <Button size="xs" variant="icon" data-remove disabled={busy} aria-label={t('next.settings.remove', {name: item.label})} onClick={() => {void remove(item.id, index);}}><Icon name="i-x" size={16} /></Button>}
+      {onRemove && <Button size="xs" variant="icon" data-remove disabled={busy} aria-label={t('next.settings.remove', {name: item.label})} onClick={() => {void remove(item.id, index);}}><Icon name="i-x" size={16} /></Button>}</span>}
     </li>)}</ol>
     {!items.length && empty && <p className={styles.orderedEmpty}>{empty}</p>}
     {add && <div className={styles.listAdd} data-list-add>{add}</div>}
