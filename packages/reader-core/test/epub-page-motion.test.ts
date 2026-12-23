@@ -88,3 +88,25 @@ test('a released swipe settles on the settle spring from the finger, carrying it
   const back = settleFrames(180, 0, 0);
   assert.equal(back.values.at(-1), 0);assert.ok(back.values.every(x => x > -40), 'springing back barely overshoots');
 });
+
+test('a release already at its target settles at once, however fast the finger was moving', async () => {
+  const f = fixture({from: -99.6, to: -100, velocity: -4000, spring: true});f.animation.start();
+  let at = 0;while (f.frames.size && at <= 3200) {f.step(at);at += 16;}
+  assert.equal(await f.animation.finished, true);assert.deepEqual(f.commits, [200]);assert.ok(at <= 200, `${at}`);
+});
+
+test('a hard flick never paints past the page it turns to, nor behind the finger', async () => {
+  for (const velocity of [-9000, 9000]) {
+    const f = fixture({from: -30, to: -100, velocity, spring: true});f.animation.start();
+    for (let at = 0; f.frames.size && at <= 3200; at += 16) f.step(at);
+    assert.equal(await f.animation.finished, true);
+    assert.ok(f.paints.slice(0, -1).every(({translation}) => translation <= -30 + 1e-9 && translation >= -100 - 1e-9), `${velocity}`);
+  }
+});
+
+test('a frame that fails refuses the turn instead of leaving it unfinished', async () => {
+  const frames: ((now: number) => void)[] = [];
+  const turn = createPageTurnAnimation({from: 0, to: -100, offset: 200, ports: {frame: value => frames.push(value), cancelFrame() {}, current: () => true, reduced: () => false,
+    paint() {throw new Error('view gone');}, commit: () => assert.fail('nothing was drawn')}});
+  turn.start();frames[0](0);assert.equal(await turn.finished, false);assert.equal(frames.length, 1);
+});

@@ -62,37 +62,13 @@ export function FixedPageFooter({controller, authority, reportError, onJump, pag
   </div>;
 }
 
-/**
- * Fixed pages (PDF, CBZ) draw the file's own pages in the reader's footer. A bounded
- * visible window is rendered from the current document, so a 300-page PDF never opens
- * every page to build it, and no second archive or preview cache lives here.
- */
-export function FixedPageStrip({controller, authority, reportError, format, onJump}: Fixed) {
-  const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  const count = snapshot.metadata?.pageCount, location = snapshot.location;
-  const current = location && location.format !== 'epub' ? location.page : undefined;
-  if (format === 'epub' || !count || count < 2 || current === undefined || snapshot.status !== 'ready') return null;
-  const first = Math.max(0, Math.min(current - 5, count - 11)), last = Math.min(count, first + 11);
-  return <div className={styles.strip} role="group" aria-label={t('next.reader.pagesStrip')}>
-    {Array.from({length: last - first}, (_, offset) => first + offset).map(index => <PageThumb key={index} controller={controller} authority={authority} reportError={reportError}
-      format={format} index={index} count={count} current={index === current} pageLabel={t('next.reader.pageLabel', {page: defaultI18n.number(index + 1)})}
-      onSelect={() => {
-        if (location && index !== current) onJump?.(location, 'jump');
-        const target: ReaderLocation = {format: pageFormat(format), page: index, progression: count === 1 ? 0 : index / (count - 1)};
-        void controller.navigate({kind: 'location', location: target}).catch(error => {
-          if (authority.isCurrent()) reportError(readerErrorCode(error));
-        });
-      }}/>)}
-  </div>;
-}
-
-function PageThumb({controller, authority, reportError, format, index, count, current, pageLabel, large = false, signal, onSelect}: Fixed & Readonly<{
-  index: number; count: number; current: boolean; pageLabel: string; large?: boolean; signal?: AbortSignal; onSelect: () => void;
+function PageThumb({controller, authority, reportError, format, index, count, current, visible, pageLabel, signal, onSelect}: Fixed & Readonly<{
+  index: number; count: number; current: boolean; /** On screen now: both pages of a spread are. */ visible: boolean; pageLabel: string; signal?: AbortSignal; onSelect: () => void;
 }>) {
-  return <button type="button" className={large ? `${styles.page} ${styles.large}` : styles.page} aria-current={current ? 'page' : undefined}
+  return <button type="button" className={styles.page} aria-current={current ? 'page' : undefined}
     aria-label={count > 0 ? t('next.reader.pageOf', {page: defaultI18n.number(index + 1), count: defaultI18n.number(count)}) : pageLabel}
-    data-current={current || undefined} onClick={onSelect}>
-    <PageImage controller={controller} authority={authority} reportError={reportError} format={format} index={index} large={large} signal={signal}/>
+    data-current={visible || undefined} onClick={onSelect}>
+    <PageImage controller={controller} authority={authority} reportError={reportError} format={format} index={index} large signal={signal}/>
     <span className={styles.number} aria-hidden="true">{defaultI18n.number(index + 1)}</span>
   </button>;
 }
@@ -112,7 +88,7 @@ function PageImage({controller, authority, reportError, format, index, large = f
       if (!value) return;
       if (!alive || signal?.aborted) {value.dispose(); return;}
       loaded = value; setPreview({controller, index, authority, reportError, large, signal, value});
-    }).catch(error => {if (alive && authority.isCurrent() && !life.signal.aborted && !signal?.aborted) reportError(readerErrorCode(error));});
+    }).catch(() => { /* The page itself says what is wrong when it is opened. A small picture of it that could not be read leaves a blank tile and never closes the book. */ });
     return () => {
       alive = false; life.abort();
       setPreview(current => current?.value === loaded ? undefined : current);
@@ -135,14 +111,9 @@ export function FixedPageZoom({controller, authority, reportError, format, viewp
 }
 
 /** Comic pages use their clear-chrome footer, including the renderer's paired spreads. */
-export function ComicPageFooter({controller, authority, reportError, format, onJump, crease, presentation}: Fixed & Readonly<{
-  crease?: ReaderCrease; presentation: 'desktop' | 'tablet' | 'phone';
-}>) {
-  const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  const root = useRef<HTMLDivElement>(null), [viewport, setViewport] = useState<ReaderViewport>();
-  const count = snapshot.metadata?.pageCount, location = snapshot.location;
-  const comicFormat = isReaderComicFormat(format) ? format : undefined;
-  const direction = snapshot.preferences.comicDirection === 'file' ? snapshot.metadata?.direction ?? 'ltr' : snapshot.preferences.comicDirection;
+/** The pages on screen, by the renderer's own pairing rules, over the surface it draws in. */
+function useFixedPageWindow(root: RefObject<HTMLElement | null>, snapshot: ReturnType<ReadingController['getSnapshot']>, format: 'pdf' | ReaderComicFormat | undefined, page: number | undefined, crease?: ReaderCrease) {
+  const [viewport, setViewport] = useState<ReaderViewport>();
   useLayoutEffect(() => {
     const surface = root.current?.closest('[data-reader-root]')?.querySelector<HTMLElement>('[data-reader-surface]');
     if (!surface) return;
@@ -152,13 +123,26 @@ export function ComicPageFooter({controller, authority, reportError, format, onJ
     };
     const observer = new ResizeObserver(measure); observer.observe(surface); measure();
     return () => observer.disconnect();
-  }, []);
+  }, [root]);
+  const {preferences, metadata} = snapshot, count = metadata?.pageCount;
+  const direction = preferences.comicDirection === 'file' ? metadata?.direction ?? 'ltr' : preferences.comicDirection;
+  const pageWindow = format !== undefined && page !== undefined && count !== undefined && viewport ? fixedPageWindow({format, viewport: {...viewport, crease}, page, pageCount: count,
+    twoPages: preferences.twoPages, firstPageAlone: preferences.firstPageAlone, direction, fit: snapshot.zoom?.fit ?? preferences.comicFit}) : undefined;
+  return {viewport, direction, pageWindow};
+}
+
+export function ComicPageFooter({controller, authority, reportError, format, onJump, crease, presentation}: Fixed & Readonly<{
+  crease?: ReaderCrease; presentation: 'desktop' | 'tablet' | 'phone';
+}>) {
+  const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const root = useRef<HTMLDivElement>(null);
+  const count = snapshot.metadata?.pageCount, location = snapshot.location;
+  const comicFormat = isReaderComicFormat(format) ? format : undefined;
   const position = snapshot.status === 'ready' && authority.isCurrent() && comicFormat && count !== undefined && Number.isSafeInteger(count) && count > 0
     && location && location.format === comicFormat && Number.isSafeInteger(location.page) && location.page >= 0 && location.page < count
     ? {format: comicFormat, count, page: location.page, progression: location.progression} : undefined;
   const page = position?.page;
-  const pageWindow = position && viewport ? fixedPageWindow({format: position.format, viewport: {...viewport, crease}, page: position.page, pageCount: position.count,
-    twoPages: snapshot.preferences.twoPages, firstPageAlone: snapshot.preferences.firstPageAlone, direction, fit: snapshot.zoom?.fit ?? snapshot.preferences.comicFit}) : undefined;
+  const {viewport, direction, pageWindow} = useFixedPageWindow(root, snapshot, position?.format, page, crease);
   useLayoutEffect(() => {
     root.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'instant'});
   }, [page, viewport, direction, snapshot.preferences.twoPages, snapshot.preferences.firstPageAlone]);
@@ -195,7 +179,7 @@ export function ComicPageFooter({controller, authority, reportError, format, onJ
 }
 
 /** The actual document page count supplies ordinals; only visible previews mount. */
-export function FixedPagesPanel(props: Fixed & Readonly<{onNavigate?: () => void}>) {
+export function FixedPagesPanel(props: Fixed & Readonly<{crease?: ReaderCrease; onNavigate?: () => void}>) {
   const snapshot = useSyncExternalStore(props.controller.subscribe, props.controller.getSnapshot, props.controller.getSnapshot);
   const count = snapshot.metadata?.pageCount, location = snapshot.location;
   if (props.format === 'epub' || !count || !Number.isSafeInteger(count) || count < 1 || !location || location.format === 'epub'
@@ -203,10 +187,12 @@ export function FixedPagesPanel(props: Fixed & Readonly<{onNavigate?: () => void
   return <FixedPagesWindow key={JSON.stringify([snapshot.sourceId, snapshot.sourceRevision, count])} {...props}
     count={count} current={location.page} sourceId={snapshot.sourceId} sourceRevision={snapshot.sourceRevision}/>;
 }
-function FixedPagesWindow({controller, authority, reportError, format, onJump, count, current, sourceId, sourceRevision, onNavigate}: Fixed & Readonly<{
-  count: number; current: number; sourceId: string; sourceRevision: string; onNavigate?: () => void;
+function FixedPagesWindow({controller, authority, reportError, format, onJump, count, current, crease, sourceId, sourceRevision, onNavigate}: Fixed & Readonly<{
+  crease?: ReaderCrease; count: number; current: number; sourceId: string; sourceRevision: string; onNavigate?: () => void;
 }>) {
-  const viewport = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null), snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const {pageWindow: spread} = useFixedPageWindow(viewport, snapshot, pageFormat(format), current, crease);
+  const onScreen: readonly number[] = spread?.current.pages ?? [current];
   const [pageWindow, setPageWindow] = useState<Readonly<{collection: WindowedCollection<number>; life: AbortController}>>();
   const [life, setLife] = useState<AbortController>();
   const lifeRef = useRef<AbortController | undefined>(undefined);
@@ -249,12 +235,12 @@ function FixedPagesWindow({controller, authority, reportError, format, onJump, c
     });
   };
   return <div className={styles.panel}>
-    <p className={styles.panelCount}>{t('next.reader.pageOf', {page: defaultI18n.number(current + 1), count: defaultI18n.number(count)})}</p>
+    <p className={styles.panelCount}>{t('next.reader.pageOf', {page: onScreen.map(page => defaultI18n.number(page + 1)).join('–'), count: defaultI18n.number(count)})}</p>
     <div ref={viewport} className={styles.panelWindow}>{height > 0 && pages && <WindowedGrid initialIndex={current} collection={pages}
-      label={t('next.reader.pagesStrip')} height={height} cardWidth={104} rowHeight={156} gap={12} rowGap={12} overscanRows={1}
+      label={t('next.reader.pagesStrip')} height={height} cardWidth={96} fill rowHeight={width => Math.round(width * 1.5)} gap={12} rowGap={12} overscanRows={1}
       renderPlaceholder={() => <span className={styles.blank} aria-hidden="true"/>}
       renderItem={index => <PageThumb controller={controller} authority={authority} reportError={reportError} format={format} index={index} count={count}
-        current={index === current} large signal={life?.signal} pageLabel={t('next.reader.pageLabel', {page: defaultI18n.number(index + 1)})} onSelect={() => navigate(index)}/>}/>}</div>
+        current={index === current} visible={onScreen.includes(index)} signal={life?.signal} pageLabel={t('next.reader.pageLabel', {page: defaultI18n.number(index + 1)})} onSelect={() => navigate(index)}/>}/>}</div>
   </div>;
 }
 

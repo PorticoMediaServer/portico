@@ -18,7 +18,7 @@ import {readerToolbarOrder, readingDirection, type ReadDirection} from '../../ki
 import {ReadReader} from './ReadReader';
 import {ReadingDisplay} from './ReadingDisplay';
 import {ReaderFirstRunHint} from './ReaderFirstRunHint';
-import {ComicPageFooter, FixedPageFooter, FixedPageMenus, FixedPageZoom, FixedPageStrip, FixedPagesPanel, fixedPageZoomLabel} from './fixed-page';
+import {ComicPageFooter, FixedPageFooter, FixedPageMenus, FixedPageZoom, FixedPagesPanel, fixedPageZoomLabel} from './fixed-page';
 import {readingDisplayCopy} from './display-copy';
 import {readerBookPresentation, type ReaderEnvironment} from './native/tablet-presentation';
 import type {ReaderMountAuthority} from './mount';
@@ -330,7 +330,7 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
     {annotationPane && notes.service ? <ReaderAnnotationList key={fixedPane} placed={placed} signal={listSignal} kind={annotationPane === 'bookmarks' ? 'bookmark' : 'highlight'} service={notes.service} state={notes.state} controller={controller} reportError={reportError} onJump={from => recordJump(from, 'jump')}/>
       : !fixed || snapshot.toc.length > 0 && fixedPane === 'contents' ? snapshot.toc.length > 0 || snapshot.status !== 'ready' ? <ReaderContents entries={contents(snapshot.toc)}/>
         : <ReaderPanelEmpty>{t('next.reader.contentsEmpty')}</ReaderPanelEmpty>
-        : <FixedPagesPanel controller={controller} authority={authority} format={publication.format} reportError={engineError} onJump={recordJump} onNavigate={() => {if (presentation === 'phone') setPanel(undefined);}}/>}
+        : <FixedPagesPanel controller={controller} authority={authority} format={publication.format} reportError={engineError} onJump={recordJump} crease={crease} onNavigate={() => {if (presentation === 'phone') setPanel(undefined);}}/>}
   </ReaderPanel>
     : panel === 'search' ? <ReaderPanel label={t('next.reader.search')} returnFocusRef={anchor} tabs={[{id: 'search', label: t('next.reader.search')}]}
       selected="search" onSelect={() => {}} onClose={() => setPanel(undefined)}><ReaderSearch query={query} onQuery={changeQuery} hits={searchHits} current={currentHit} loading={searching || updating}
@@ -354,7 +354,7 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
     onBeforeTurn={markNormalTurn} onBeforeSeek={from => recordJump(from, 'scrub')}
     state={state => state.status === 'error' ? <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')}/> : <Skeleton height="100%"/>}
     presentation={value => ({copy: {back: t('next.reader.back'), previous: t('next.reader.previous'), next: t('next.reader.next'), progress: t('next.reader.position'), showControls: t('next.reader.hintShowControls')},
-      holdOpen: fixedMenu !== undefined, presentation,
+      holdOpen: fixedMenu !== undefined, presentation, readingTheme: value.preferences.theme,
       direction: readingDirection(comic, value.preferences.comicDirection, value.metadata?.direction), tapTurnEnabled: value.preferences.tapToTurn, showPageArrows: layout.showPageArrows,
       chapters: readerChapterMarks(value.toc, value.location ?? undefined),
       chapter: value.location?.chapter, pages: readerPagePosition(value.location, value.metadata?.pageCount),
@@ -372,7 +372,6 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, e
         onFit={element => {zoomAnchor.current = element; setFixedMenu(fixedMenu === 'zoom' ? undefined : 'zoom');}}/> : undefined,
       fixedPageZoom: publication.format === 'pdf' && value.location && value.location.format !== 'epub' && value.location.viewport
         ? <FixedPageZoom controller={controller} authority={authority} format={publication.format} reportError={engineError} viewport={value.location.viewport} presentation={presentation}/> : undefined,
-      fixedPageStrip: publication.format === 'pdf' && !compactDocument ? <FixedPageStrip controller={controller} authority={authority} format={publication.format} reportError={engineError} onJump={recordJump}/> : undefined,
       onPanelDismiss: () => setPanel(undefined), actions: readerToolbarOrder([
         ...(compactDocument ? [{id: 'search', label: t('next.reader.search'), icon: 'i-search' as const, expanded: panel === 'search', onPress: (element: HTMLButtonElement) => {anchor.current = element; setPanel(panel === 'search' ? undefined : 'search');}}] : []),
         ...(notes.service ? [{id:'bookmark',label:t('next.reader.addBookmark'),icon:'i-bookmark' as const,

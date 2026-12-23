@@ -112,6 +112,20 @@ const getBoundingClientRect = target => {
     return new DOMRect(left, top, right - left, bottom - top)
 }
 
+// Portico: pages may sit edge to edge (a zero column gap), where a full line of
+// the previous page ends exactly at `start` and the page's own lines begin
+// there. Touching an edge is therefore not being in view, and beginning at one
+// is. The pixel of tolerance absorbs fractional column widths.
+const EDGE = 1
+// justified text can measure a sliver wider than its page, which is not another page
+const pagesHolding = (content, page) => Math.ceil(Math.max(0, content - EDGE) / page)
+
+// Portico: in scrolling mode, how far a pull past a chapter's end or start goes
+// before it opens the next or previous chapter, and the pause that separates
+// one wheel movement (with its momentum) from the next.
+const CROSSING_PULL = 64
+const WHEEL_PAUSE_MS = 200
+
 const getVisibleRange = (doc, start, end, mapRect) => {
     // first get all visible nodes
     const acceptNode = node => {
@@ -121,10 +135,10 @@ const getVisibleRange = (doc, start, end, mapRect) => {
         if (node.nodeType === 1) {
             const { left, right } = mapRect(node.getBoundingClientRect())
             // no need to check child nodes if it's completely out of view
-            if (right < start || left > end) return FILTER_REJECT
+            if (right <= start + EDGE || left >= end - EDGE) return FILTER_REJECT
             // elements must be completely in view to be considered visible
             // because you can't specify offsets for elements
-            if (left >= start && right <= end) return FILTER_ACCEPT
+            if (left >= start - EDGE && right <= end + EDGE) return FILTER_ACCEPT
             // TODO: it should probably allow elements that do not contain text
             // because they can exceed the whole viewport in both directions
             // especially in scrolled mode
@@ -136,7 +150,7 @@ const getVisibleRange = (doc, start, end, mapRect) => {
             range.selectNodeContents(node)
             const { left, right } = mapRect(range.getBoundingClientRect())
             // it's visible if any part of it is in view
-            if (right >= start && left <= end) return FILTER_ACCEPT
+            if (right > start + EDGE && left < end - EDGE) return FILTER_ACCEPT
         }
         return FILTER_SKIP
     }
@@ -154,15 +168,17 @@ const getVisibleRange = (doc, start, end, mapRect) => {
         : bisectNode(doc, from, (a, b) => {
             const p = mapRect(getBoundingClientRect(a))
             const q = mapRect(getBoundingClientRect(b))
-            if (p.right < start && q.left > start) return 0
-            return q.left > start ? -1 : 1
+            // the first half already begins in view: the place is its start or before
+            if (p.left >= start - EDGE) return -1
+            if (p.right <= start + EDGE && q.left >= start - EDGE) return 0
+            return q.left >= start - EDGE ? -1 : 1
         })
     const endOffset = to.nodeType === 1 ? 0
         : bisectNode(doc, to, (a, b) => {
             const p = mapRect(getBoundingClientRect(a))
             const q = mapRect(getBoundingClientRect(b))
-            if (p.right < end && q.left > end) return 0
-            return q.left > end ? -1 : 1
+            if (p.right <= end + EDGE && q.left >= end - EDGE) return 0
+            return q.left >= end - EDGE ? -1 : 1
         })
 
     const range = doc.createRange()
@@ -406,7 +422,7 @@ class View {
             const contentStart = this.#vertical ? 0
                 : this.#rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left
             const contentSize = contentStart + contentRect[side]
-            const pageCount = Math.ceil(contentSize / this.#size)
+            const pageCount = pagesHolding(contentSize, this.#size)
             const expandedSize = pageCount * this.#size
             this.#element.style.padding = '0'
             this.#iframe.style[side] = `${expandedSize}px`
@@ -483,7 +499,7 @@ export class Paginator extends HTMLElement {
     #margin = 0
     #index = -1
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
-    #justAnchored = false
+    #anchoredOffset // where anchoring last left the scroll position
     #locked = false // while true, prevent any further navigation
     #styles
     #styleMap = new WeakMap()
@@ -492,6 +508,9 @@ export class Paginator extends HTMLElement {
     #scrollBounds
     #touchState
     #touchScrolled
+    #pull // a touch in scrolling mode that began at a chapter's end or start
+    #scrollHold
+    #wheel // the wheel movement in progress, and the end or start it began at
     #lastVisibleRange
     #pageMotion
     #commandTurn
@@ -565,6 +584,7 @@ export class Paginator extends HTMLElement {
             grid-column: 1 / -1;
             grid-row: 1 / -1;
             overflow: auto;
+            scrollbar-gutter: stable;
         }
         #header {
             grid-column: 3 / 4;
@@ -614,8 +634,11 @@ export class Paginator extends HTMLElement {
         this.#container.addEventListener('scroll', () => this.dispatchEvent(new Event('scroll')))
         this.#container.addEventListener('scroll', debounce(() => {
             if (this.scrolled) {
-                if (this.#justAnchored) this.#justAnchored = false
-                else this.#afterScroll('scroll')
+                // Portico: a scroll event that leaves the page where anchoring put
+                // it is the renderer's own; any other is the reader moving.
+                if (Math.abs(this.#container[this.scrollProp] - this.#anchoredOffset) < EDGE) return
+                this.#anchoredOffset = undefined
+                this.#afterScroll('scroll')
             }
         }, 250))
 
@@ -623,13 +646,15 @@ export class Paginator extends HTMLElement {
         this.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
         this.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
         this.addEventListener('touchend', this.#onTouchEnd.bind(this))
-        this.addEventListener('touchcancel', () => {this.#touchState = undefined;this.#cancelPageMotion()})
+        this.addEventListener('touchcancel', () => {this.#pull = undefined;this.#touchState = undefined;this.#cancelPageMotion()})
+        this.addEventListener('wheel', this.#onWheel.bind(this), { passive: true })
         this.addEventListener('load', ({ detail: { doc } }) => {
             const current = () => !this.#destroyed && this.#view?.document === doc
             doc.addEventListener('touchstart', event => {if (current()) this.#onTouchStart(event)}, opts)
             doc.addEventListener('touchmove', event => {if (current()) this.#onTouchMove(event)}, opts)
             doc.addEventListener('touchend', event => {if (current()) this.#onTouchEnd(event)})
-            doc.addEventListener('touchcancel', () => {if (current()) {this.#touchState = undefined;this.#cancelPageMotion()}})
+            doc.addEventListener('touchcancel', () => {if (current()) {this.#pull = undefined;this.#touchState = undefined;this.#cancelPageMotion()}})
+            doc.addEventListener('wheel', event => {if (current()) this.#onWheel(event)}, { passive: true })
         })
 
         this.addEventListener('relocate', ({ detail }) => {
@@ -901,6 +926,22 @@ export class Paginator extends HTMLElement {
             this.#view.element.style.opacity = ''
         }
     }
+    // Portico: however a turn or a swipe ended (landed, refused, withdrawn, or
+    // with a chapter that would not load), the reader is left on a whole page of
+    // text: never between two, never on the empty page at either end. A turn or
+    // drag still in progress owns the view and is left alone.
+    #restOnPage() {
+        const view = this.#view?.element
+        if (!view || this.#destroyed || this.#locked || this.#pageMotion || this.#reductionHandoff || this.#touchState?.dragging
+            || this.scrolled || !this.hasAttribute('portico-motion')) return
+        this.#gestureTranslation = this.#gestureDisplacement = this.#gestureVelocity = 0
+        view.style.transform = '';view.style.opacity = ''
+        const { pages, size } = this
+        if (!(size > 0) || !(pages > 2)) return
+        const page = Math.max(1, Math.min(pages - 2, this.page))
+        const offset = size * (this.#rtl ? -page : page)
+        if (Math.abs(this.#container[this.scrollProp] - offset) >= EDGE) void this.#scrollTo(offset, 'page')
+    }
     #commandCurrent(held) {
         return !this.#destroyed && held?.live && !held.signal?.aborted
             && this.#commandTurn === held && this.#navigationSerial === held.navigation
@@ -958,9 +999,67 @@ export class Paginator extends HTMLElement {
                 this.dispatchEvent(new Event('portico-turn'))
         }).catch(() => {}).finally(() => {
             if (navigation === this.#navigationSerial) this.#locked = false
+            this.#restOnPage()
         })
     }
+    // Portico: a chapter is one document, so scrolling stops at its end. A
+    // movement that begins there and keeps going the same way carries on into
+    // the neighbouring chapter. One that only arrives there, momentum included,
+    // rests at the end, so the last lines are never skipped.
+    #boundary() {
+        return { next: this.viewSize - this.end <= 2 && this.#adjacentIndex(1) != null,
+            prev: this.#container[this.scrollProp] * (this.#vertical ? -1 : 1) <= 0 && this.#adjacentIndex(-1) != null }
+    }
+    #crossFrom(boundary, distance) {
+        const dir = distance >= CROSSING_PULL && boundary.next ? 1 : distance <= -CROSSING_PULL && boundary.prev ? -1 : 0
+        if (!dir || this.#locked) return false
+        const index = this.#index
+        void this.#turnPage(dir, undefined, undefined, true).then(() => {
+            if (!this.#destroyed && this.#index !== index) this.dispatchEvent(new Event('portico-turn'))
+        }).catch(() => {})
+        return true
+    }
+    #crossable(e) {
+        const selection = e.target?.ownerDocument?.defaultView?.getSelection?.()
+        return this.scrolled && this.hasAttribute('portico-motion') && !!this.#view && !this.#locked && !this.#destroyed
+            && !((globalThis.visualViewport?.scale ?? 1) > 1) && !(selection && !selection.isCollapsed)
+    }
+    #onWheel(e) {
+        if (this.#wheel?.spent && e.timeStamp - this.#wheel.at <= WHEEL_PAUSE_MS) {
+            this.#wheel.at = e.timeStamp;this.#holdScroll();return
+        }
+        if (!this.#crossable(e) || e.ctrlKey) {this.#wheel = undefined;return}
+        const delta = (this.#vertical ? -(e.deltaX || -e.deltaY) : e.deltaY) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.size : 1)
+        if (!this.#wheel || e.timeStamp - this.#wheel.at > WHEEL_PAUSE_MS) this.#wheel = { boundary: this.#boundary(), distance: 0, at: 0, spent: false }
+        const wheel = this.#wheel
+        wheel.at = e.timeStamp;wheel.distance += delta
+        wheel.spent = this.#crossFrom(wheel.boundary, wheel.distance)
+        if (wheel.spent) this.#holdScroll()
+    }
+    // The momentum of the wheel movement that opened a chapter would scroll its
+    // first lines away, so the chapter stays put until that movement is over.
+    #holdScroll() {
+        clearTimeout(this.#scrollHold)
+        this.#container.style.overflow = 'hidden'
+        this.#scrollHold = setTimeout(() => {this.#container.style.overflow = ''}, WHEEL_PAUSE_MS)
+    }
+    #onPull(e, ended) {
+        const pull = this.#pull, touch = pull && Array.from(e.changedTouches).find(value => value.identifier === pull.identifier)
+        if (!touch) return
+        if (e.touches?.length > 1 || !this.#crossable(e)) {this.#pull = undefined;return}
+        if (!ended) return
+        this.#pull = undefined
+        const x = touch.screenX - pull.x, y = pull.y - touch.screenY
+        const distance = this.#vertical ? x : y, cross = this.#vertical ? y : x
+        if (Math.abs(distance) > Math.abs(cross) * 1.5) this.#crossFrom(pull.boundary, distance)
+    }
     #onTouchStart(e) {
+        if (this.hasAttribute('portico-motion') && this.scrolled) {
+            const touch = e.changedTouches[0]
+            this.#pull = e.touches?.length === 1 && this.#crossable(e)
+                ? { identifier: touch.identifier, x: touch.screenX, y: touch.screenY, boundary: this.#boundary() } : undefined
+            return
+        }
         if (this.hasAttribute('portico-motion')) {
             if (this.#locked || this.#destroyed || !this.#view?.element || !Number.isFinite(this.size) || this.size <= 0 || this.scrolled || e.touches?.length !== 1 ||
                 e.target?.closest?.('a[href],button,input,textarea,select,[contenteditable="true"]')) return
@@ -982,6 +1081,7 @@ export class Paginator extends HTMLElement {
         }
     }
     #onTouchMove(e) {
+        if (this.hasAttribute('portico-motion') && this.scrolled) {this.#onPull(e, false);return}
         if (this.hasAttribute('portico-motion')) {
             const state = this.#touchState
             if (!this.#gestureCurrent(state) || this.#locked || this.scrolled) return
@@ -1029,6 +1129,7 @@ export class Paginator extends HTMLElement {
         this.scrollBy(dx, dy)
     }
     #onTouchEnd(event) {
+        if (this.hasAttribute('portico-motion') && this.scrolled) {this.#onPull(event, true);return}
         if (this.hasAttribute('portico-motion')) {this.#finishPorticoGesture(event);return}
         this.#touchScrolled = false
         if (this.scrolled) return
@@ -1065,7 +1166,7 @@ export class Paginator extends HTMLElement {
             return this.#scrollTo(offset, reason)
         }
         const offset = this.#getRectMapper()(rect).left
-        return this.#scrollToPage(Math.floor(offset / this.size) + (this.#rtl ? -1 : 1), reason)
+        return this.#scrollToPage(Math.floor((offset + EDGE) / this.size) + (this.#rtl ? -1 : 1), reason)
     }
     async #scrollTo(offset, reason, smooth) {
         const element = this.#container, command = this.#commandTurn
@@ -1166,7 +1267,7 @@ export class Paginator extends HTMLElement {
         // don't set new anchor if relocation was to scroll to anchor
         if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
             this.#anchor = range
-        else this.#justAnchored = true
+        else this.#anchoredOffset = this.#container[this.scrollProp]
 
         const index = this.#index
         const detail = { reason, range, index, atEnd: this.scrolled
@@ -1185,6 +1286,8 @@ export class Paginator extends HTMLElement {
         const current = () => !this.#destroyed && (!command || this.#commandCurrent(command))
         const { index, src, anchor, onLoad, select } = await promise
         if (!current()) return
+        // Portico: a section that would not load changes nothing on screen.
+        if (index === undefined) return
         this.#index = index
         const hasFocus = this.#view?.document?.hasFocus()
         if (src) {
@@ -1247,6 +1350,8 @@ export class Paginator extends HTMLElement {
     async goTo(target) {
         if (this.#destroyed) return
         if (this.#locked) return
+        // Portico: a page being dragged is let go before the view moves elsewhere.
+        if (this.#touchState?.dragging) this.#cancelPageMotion()
         this.#navigationSerial++
         const resolved = await target
         if (this.#destroyed) return
@@ -1285,9 +1390,13 @@ export class Paginator extends HTMLElement {
         for (let index = this.#index + dir; this.#canGoToIndex(index); index += dir)
             if (this.sections[index]?.linear !== 'no') return index
     }
-    async #turnPage(dir, distance, signal) {
+    async #turnPage(dir, distance, signal, cross = false) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
         if (this.#locked || this.#destroyed) return
+        // Portico: the turn starts from the page at rest. A finger still dragging
+        // would otherwise release into this turn, which refuses it, and leave the
+        // page where the finger had it.
+        if (this.#touchState?.dragging) this.#cancelPageMotion()
         this.#locked = true
         const serial = ++this.#pageMotionSerial, prev = dir === -1
         const held = {live: true, signal, navigation: ++this.#navigationSerial, view: this.#view?.element, motion: undefined}
@@ -1304,21 +1413,25 @@ export class Paginator extends HTMLElement {
                 }
             }
             if (this.#navigationSerial === held.navigation) this.#locked = false
+            // After the caller: a successor it starts at once owns the view.
+            queueMicrotask(() => this.#restOnPage())
         }
         const add = signal?.addEventListener.bind(signal), remove = signal?.removeEventListener.bind(signal)
         add?.('abort', abort, {once: true})
         if (signal?.aborted) abort()
         try {
             if (!this.#commandCurrent(held)) return
-            const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
+            const shouldGo = cross || await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
             if (!this.#commandCurrent(held) || serial !== this.#pageMotionSerial) return
-            if (shouldGo) await this.#goTo({index: this.#adjacentIndex(dir), anchor: prev ? () => 1 : () => 0}, held)
+            const index = shouldGo ? this.#adjacentIndex(dir) : undefined
+            if (index != null) await this.#goTo({index, anchor: prev ? () => 1 : () => 0}, held)
             if (!this.#commandCurrent(held)) return
             if (!this.hasAttribute('portico-motion') && (shouldGo || !this.hasAttribute('animated'))) await wait(100)
             if (this.#commandCurrent(held)) held.completed = true
         } finally {
             remove?.('abort', abort)
             if (this.#commandTurn === held) {held.live = false;this.#commandTurn = undefined;this.#locked = false}
+            this.#restOnPage()
         }
     }
     prev(distance, signal) {

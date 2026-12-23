@@ -20,6 +20,22 @@ export type ReadingPublication=Readonly<{
   dispose():void;
 }>;
 
+/** A host that carries one transfer at a time refuses a read that reaches it while a cancelled one is still letting
+ * go. Nothing was read and nothing is wrong with the book, so the read asks again until the host is free, the reader
+ * no longer wants it, or the host's own transfer deadline has passed. */
+const HOST_BUSY_LIMIT_MS=30_000;
+export async function readWhenHostIsFree<T>(read:()=>Promise<T>,signal:AbortSignal):Promise<T> {
+  for(let delay=8,waited=0;;waited+=delay,delay=Math.min(250,delay*2)) {
+    throwIfAborted(signal);
+    try{return await read();}
+    catch(error){if((error as {code?:unknown}|null)?.code!=='bridge_busy'||waited>=HOST_BUSY_LIMIT_MS)throw error;}
+    await new Promise<void>(resolve=>{
+      const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();},timer=setTimeout(done,delay);
+      signal.addEventListener('abort',done,{once:true});
+    });
+  }
+}
+
 export function readerLocationFromReading(location:ReadingLocation):ReaderLocation {
   let result:ReaderLocation;
   if(location.format==='epub') {
@@ -119,7 +135,7 @@ export async function createReadingPublication(session:ReaderSessionInput,caller
         const turn=tail.catch(()=>{}).then(()=>run(taskSignal,async active=>{
           const out=new Uint8Array(length);
           for(let at=0;at<length;at+=65536){
-            const end=Math.min(length,at+65536),bytes=await session.readRange({start:range.start+at,endExclusive:range.start+end},active);
+            const end=Math.min(length,at+65536),bytes=await readWhenHostIsFree(()=>session.readRange({start:range.start+at,endExclusive:range.start+end},active),active);
             if(!(bytes instanceof Uint8Array)||bytes.length!==end-at)throw new ReaderError('invalid_source');
             out.set(bytes,at);throwIfAborted(active);
           }
@@ -135,7 +151,7 @@ export async function createReadingPublication(session:ReaderSessionInput,caller
           throw new ReaderError('invalid_source');
         if(length>65536)throw new ReaderError('limit_exceeded');
         return run(taskSignal,async active=>{
-          if(length===0)return new Uint8Array();const bytes=await session.readRange(range,active);
+          if(length===0)return new Uint8Array();const bytes=await readWhenHostIsFree(()=>session.readRange(range,active),active);
           if(!(bytes instanceof Uint8Array)||bytes.length!==length)throw new ReaderError('invalid_source');return bytes.slice();
         });
       }});
@@ -158,7 +174,7 @@ export async function createReadingPublication(session:ReaderSessionInput,caller
         ...(indexed?{spine,indexedSearch}:{}),
         resources:Object.freeze({entries,async read(path:string,taskSignal:AbortSignal) {
         const entry=entries.find(entry=>entry.path===path);if(!entry)throw new ReaderError('invalid_source');
-        return run(taskSignal,async active=>{const bytes=await session.readAsset(path,active);
+        return run(taskSignal,async active=>{const bytes=await readWhenHostIsFree(()=>session.readAsset(path,active),active);
           if(!(bytes instanceof Uint8Array)||bytes.length!==entry.size)throw new ReaderError('invalid_source');return bytes.slice();});
       }})});
     } else source=Object.freeze({id,revision,size});
@@ -185,7 +201,7 @@ export async function createReadingPublication(session:ReaderSessionInput,caller
               throw new ReaderError('invalid_location');
             const task=abortScope([providerScope.signal,options.signal]);
             try{return await run(task.signal,async active=>{
-              const page=await session.page(index,{width:options.width,signal:active});
+              const page=await readWhenHostIsFree(()=>session.page(index,{width:options.width,signal:active}),active);
               if(page.index!==index||page.name!==pageNames[index]||!(page.bytes instanceof Uint8Array)||page.bytes.length>16*1024*1024)
                 throw new ReaderError('invalid_book');
               const image=rasterInfo(page.bytes);

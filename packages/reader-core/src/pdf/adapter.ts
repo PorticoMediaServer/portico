@@ -65,7 +65,7 @@ export function createPdfAdapter<P extends FixedPreferences>(options:PdfOptions=
           const owner=mountOptions.container.ownerDocument,style=createNonceStyle(owner,textCss);mountOptions.container.append(style);
           const life=new AbortController(),scope=abortScope([mountOptions.signal,engine.signal,life.signal]),combined=scope.signal;
           let fixed:Awaited<ReturnType<ReaderDocument<P>['mount']>>;
-          // Saved highlights (10-reading rule 22): each page's rectangles, in units of the page,
+          // Saved highlights: each page's rectangles, in units of the page,
           // drawn under its text layer so the text stays selectable.
           let marks:readonly ReaderMark[]=[];const overlays=new Map<number,HTMLElement>();
           const drawMarks=(overlay:HTMLElement,index:number)=>{
@@ -96,8 +96,9 @@ export function createPdfAdapter<P extends FixedPreferences>(options:PdfOptions=
               },dispose(){page.cleanup();}
             };
           },{...mountOptions,signal:combined,onLocation(location){mountOptions.onLocation({...location,...location.format==='pdf'&&labels?.[location.page]?{pageLabel:labels[location.page]}:{}});}});}catch(error){life.abort();scope.dispose();style.remove();throw error;}
+          let selecting=false,frame=0;
           const onSelection=()=>{
-            const selection=owner.getSelection();if(!selection||selection.isCollapsed||!selection.rangeCount){mountOptions.onSelection(null);return;}
+            selecting=false;const selection=owner.getSelection();if(!selection||selection.isCollapsed||!selection.rangeCount){mountOptions.onSelection(null);return;}
             const element=selection.anchorNode?.parentElement?.closest<HTMLElement>('[data-reader-text]');
             if(!element||!mountOptions.container.contains(element)||!element.contains(selection.focusNode)){mountOptions.onSelection(null);return;}
             const page=Number(element.dataset.readerText),text=selection.toString();if(!text||text.length>65536){mountOptions.onSelection(null);return;}
@@ -106,7 +107,7 @@ export function createPdfAdapter<P extends FixedPreferences>(options:PdfOptions=
             // Never persist a sampled prefix as the anchor for the complete quote.
             const supported=selection.rangeCount===1&&element.contains(range.startContainer)&&element.contains(range.endContainer)&&raw.length>0&&raw.length<=128;
             const rects=supported?Array.from(raw,r=>({x:r.x,y:r.y,width:r.width,height:r.height})):[];
-            const bounds=element.getBoundingClientRect();
+            const bounds=element.getBoundingClientRect(),origin=mountOptions.container.getBoundingClientRect();
             const pageRects=Number.isFinite(bounds.x)&&Number.isFinite(bounds.y)&&Number.isFinite(bounds.width)&&Number.isFinite(bounds.height)&&bounds.width>0&&bounds.height>0?rects.map(r=>{
               if(![r.x,r.y,r.width,r.height].every(Number.isFinite)||r.width<=0||r.height<=0)return undefined;
               const x=Math.max(0,Math.min(1,(r.x-bounds.x)/bounds.width)),y=Math.max(0,Math.min(1,(r.y-bounds.y)/bounds.height));
@@ -115,9 +116,17 @@ export function createPdfAdapter<P extends FixedPreferences>(options:PdfOptions=
               return width>0&&height>0&&x+width<=1&&y+height<=1?{x,y,width,height}:undefined;
             }):[];
             const complete=pageRects.length>0&&pageRects.every((rect):rect is NonNullable<typeof rect>=>rect!==undefined);
-            mountOptions.onSelection?.({text,location:position(page,engine.document.numPages),rects,...complete?{pageRects}: {}});
+            mountOptions.onSelection?.({text,location:position(page,engine.document.numPages),rects:rects.map(r=>({...r,x:r.x-origin.x,y:r.y-origin.y})),...complete?{pageRects}: {}});selecting=true;
           };owner.addEventListener('selectionchange',onSelection,{signal:combined});
-          const view={...fixed,showMarks(next:readonly ReaderMark[]){marks=next;for(const [index,overlay] of overlays)drawMarks(overlay,index);},dispose(){life.abort();scope.dispose();style.remove();views.delete(view);return fixed.dispose();}};views.add(view);return view;
+          // A zoomed or continuous page scrolls under the held words; the page host's scroll does not bubble.
+          mountOptions.container.addEventListener('scroll',()=>{
+            if(!selecting||frame)return;
+            frame=requestAnimationFrame(()=>{frame=0;if(selecting&&!combined.aborted)onSelection();});
+          },{capture:true,passive:true,signal:combined});
+          const view={...fixed,showMarks(next:readonly ReaderMark[]){marks=next;for(const [index,overlay] of overlays)drawMarks(overlay,index);},clearSelection(){
+            const selection=owner.getSelection();if(selection?.anchorNode&&mountOptions.container.contains(selection.anchorNode))selection.removeAllRanges();
+            selecting=false;mountOptions.onSelection(null);
+          },dispose(){selecting=false;life.abort();scope.dispose();style.remove();views.delete(view);return fixed.dispose();}};views.add(view);return view;
         },
         async *search(query,searchOptions){
           if(closed)throw new PdfInputError('closed');const term=query.trim(),foldedTerm=term.toLowerCase();if(!term||term.length>256)throw new PdfInputError('pdf_limit');
