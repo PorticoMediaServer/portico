@@ -26,7 +26,7 @@ function snapshot(playback: Record<string, unknown>, finished = false): any {
 type Key = {key: string; defaultPrevented: boolean; preventDefault(): void; target: unknown};
 /** Renders the real WatchScreen with inert parts, and gives the test its window key presses. */
 async function screen(width: number, height: number, surfaces: any) {
-  const keys = new Set<(event: Key) => void>(), collapsed = {count: 0}, oldWindow = globalThis.window;
+  const keys = new Set<(event: Key) => void>(), collapsed = {count: 0}, commands: any[] = [], oldWindow = globalThis.window;
   globalThis.window = {
     innerWidth: width, innerHeight: height,
     addEventListener(name: string, run: (event: Key) => void) { if (name === 'keydown') keys.add(run); },
@@ -58,13 +58,14 @@ async function screen(width: number, height: number, surfaces: any) {
   });
   let current: any;
   const binding: any = {
-    runtime: {getSnapshot: () => current, bufferedRanges: () => [], speedChoices: () => [1], canStepFrame: () => false, canRetryFailure: () => true},
+    runtime: {getSnapshot: () => current, bufferedRanges: () => [], speedChoices: () => [1], canStepFrame: () => false, canRetryFailure: () => true,
+      onAction: async (command: unknown) => { commands.push(command); }},
     artwork: {foreground: () => undefined}, environment: defaultI18n, skips: {back: 10, forward: 30},
     reportError(error: unknown) { throw error; },
   };
   const surfaceSlotRef = {current: null}, onCollapse = () => { collapsed.count++; };
   return {
-    collapsed,
+    collapsed, commands,
     render(next: any) { current = next; return tree(h.render(() => module.WatchScreen({binding, snapshot: next, expanded: true, onCollapse, surfaceSlotRef, surfaces}))); },
     press(key: string) {
       const event: Key = {key, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, target: null};
@@ -93,6 +94,17 @@ test('a playback another tab took offers Resume; any other failure keeps its own
     assert.equal(one(view.render(snapshot({...failed, ended: {reason: 'replaced'}})), 'PlaybackFailure').props.retryLabel, defaultI18n.t('next.dock.resume'));
     assert.equal(one(view.render(snapshot(failed)), 'PlaybackFailure').props.retryLabel, undefined);
   } finally { view.close(); }
+});
+
+test('Close on a failed playback ends it at every size, so a phone, which has no other way out, is never held', async () => {
+  for (const [width, height] of [[390, 844], [844, 390], [1440, 810]] as const) for (const ended of [undefined, {reason: 'replaced'}, {reason: 'terminated'}]) {
+    const view = await screen(width, height, {available: [], render: () => null});
+    try {
+      one(view.render(snapshot({...failed, ended})), 'PlaybackFailure').props.onClose();
+      await Promise.resolve();
+      assert.deepEqual(view.commands.map(command => [command.kind, command.fence]), [['stop', fence]]);
+    } finally { view.close(); }
+  }
 });
 
 test('Escape closes the Subtitles & audio panel first, and the player only on the next press', async () => {

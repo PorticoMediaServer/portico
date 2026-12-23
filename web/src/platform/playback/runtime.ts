@@ -67,6 +67,9 @@ export type {WebSleepEnd, WebSubtitleSearch};
 /** Prepared joins are web-only until native's own measured change lands. */
 const readServerCapabilities = (api: WebPlaybackSource['api'], signal: AbortSignal): Promise<unknown> => readWebPlaybackCapabilities(api, signal);
 
+/** Ends nobody chose for this playback: the viewer may start the title again from where it stopped. */
+const resumableEnds: ReadonlySet<string> = new Set(['replaced', 'lease_expired', 'paused_timeout', 'restored']);
+
 /** Actual playback owner. The shell keeps the video node mounted once outside destinations;
  * this class binds the real port and applies the accepted dock's effects to real services. */
 export class WebShellPlaybackRuntime {
@@ -923,8 +926,13 @@ export class WebShellPlaybackRuntime {
         const policyPosition = policyDuration > 0 ? Math.max(0, Math.min(rawPolicyPosition, policyDuration)) : Math.max(0, Math.min(rawPolicyPosition, 1e9));
         const result = fence.kind === 'queue' ? this.policy.update({fence, nowMs: (this.env.timers?.now ?? Date.now)(), positionSeconds: policyPosition, durationSeconds: policyDuration, rate: speed, playing: local.playing, expanded: stack.expanded, ended: !!completion && !inGroup, kind: matchedSubject.kind === 'video' ? matchedSubject.item.kind : matchedSubject.kind, modes, postPlay: inGroup ? null : queue?.postPlay ?? null, ...(playback.phase === 'error' ? {attention: playback.ended?.reason === 'terminated' ? 'owner-stopped' as const : 'playback-error' as const} : {})}) : null;
         this.policyView = result?.view ?? null;
+        // What needs the viewer opens the player once. Closing it is their answer: the policy asks again at every
+        // update while it holds, and obeying that would undo Close, Minimize and leaving the page.
+        const attention = result?.view.attention, announced = attention ? `${this.key(fence)}:${attention}` : undefined;
+        const announce = announced !== stack.announced;
+        if (result) stack.announced = announced;
         for (const command of result?.commands ?? []) {
-          if (command.kind === 'expand') { stack.expanded = true; this.dock.expand(fence); }
+          if (command.kind === 'expand') { if (announce) { stack.expanded = true; this.dock.expand(fence); } }
           else if (command.kind === 'seek') { stack.service.seek(command.positionSeconds); stack.service.markerSkipped(command.markerId, 'automatic', playback.positionSeconds); }
           else {
             this.policyAdvanceFence = command.fence;
@@ -1200,12 +1208,13 @@ export class WebShellPlaybackRuntime {
       }
     } finally {finishRetention();}
   }
-  /** Explicit UI recovery only; the existing service retains position and intent. A session the server ended stays ended,
-   * except one another tab of this browser took over: this tab may take playback back. */
+  /** Explicit UI recovery only; the existing service retains position and intent. A session somebody ended on purpose stays
+   * ended. One that merely ran out, or that another tab of this browser took over, may be started again here.
+   * While a room plays, the room restarts its title; the room service is attached even when no room is open. */
   canRetryFailure(fence: PlaybackFence): boolean {
     const playback = this.snapshot.playback;
-    return this.current() && this.matches(fence) && fence.kind === 'queue' && this.stack.mode === 'server' && !this.group
-      && playback.phase === 'error' && (!playback.ended || playback.ended.reason === 'replaced') && !playbackFailurePermanent(playback.error);
+    return this.current() && this.matches(fence) && fence.kind === 'queue' && this.stack.mode === 'server' && !this.group?.active()
+      && playback.phase === 'error' && (!playback.ended || resumableEnds.has(playback.ended.reason)) && !playbackFailurePermanent(playback.error);
   }
   async retryFailure(fence: PlaybackFence): Promise<void> {
     if (!this.canRetryFailure(fence)) problem('playback_command_unavailable');

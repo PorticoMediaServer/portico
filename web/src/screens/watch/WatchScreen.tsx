@@ -491,7 +491,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
         onVersions={surfaces?.available.includes('versions') ? () => showPanel('versions') : undefined}
         onReport={surfaces?.more?.find(action => action.id === 'report-problem') ? () => effect(() => surfaces.more!.find(action => action.id === 'report-problem')!.action()) : undefined}
         closeLabel={surfaces?.convertingOwnerAction ? t('web.player.error.turnOnConverting') : undefined}
-        onClose={surfaces?.convertingOwnerAction ?? onCollapse} onError={binding.reportError}>{surfaces?.streamLimit}</PlaybackFailure>}
+        onClose={surfaces?.convertingOwnerAction ?? (() => send({kind: 'stop'}))} onError={binding.reportError}>{surfaces?.streamLimit}</PlaybackFailure>}
       <PlaybackWaiting key={`waiting:${playbackKey}`} {...playbackWaiting(open, snapshot)}/>
       <button type="button" className={styles.pictureTap} style={videoGesture?.port ? {touchAction: 'none'} : undefined} aria-label={t('player.stageLabel', {title: identity?.title ?? ''})}
         onPointerDown={event => {

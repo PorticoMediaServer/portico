@@ -93,6 +93,7 @@ export type Stack = {
   offerBinding?: OfferBinding;
   itemId?: string; metadataItemId?: string; libraryId?: string; subject?: PlaybackSubject; showId?: string; seasonId?: string;
   posterUrl?: string; backdropUrl?: string; expanded: boolean; retired: boolean;
+  /** What the player last opened itself for (an error, Still watching?), so closing it is not undone. */ announced?: string;
   /** Music starts in the dock, decided once for the start's first song. After that, Now playing
    * stays open or closed as the listener left it while the queue moves on (desktop-listen). */
   placed?: true;

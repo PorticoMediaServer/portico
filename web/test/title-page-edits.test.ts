@@ -23,6 +23,7 @@ function harness() {
     if (url.pathname === '/v1/items/show-1') return url.searchParams.has('include') ? {...show, seasons: [{id: 's1', kind: 'season', libraryId: 'lib', parentId: 'show-1', index: 1, title: 'Season 1', counts: {children: 9}}], episodes: {items: [episode], total: 1}} : show;
     if (url.pathname === '/v1/items/ep-1') return episode;
     if (url.pathname === '/v1/items/film-1') return film;
+    if (url.pathname.endsWith('/related')) return {groups: []};
     return {items: [], total: 0, rows: []};
   }};
   const scope = {serverId: 'srv', viewerId: 'viewer'}, hub = new FreshnessHub({settleMs: 0});
@@ -44,6 +45,34 @@ test('My List on a film out of reach of the server keeps the page, shows the tap
     assert.deepEqual([h.said, h.errors], [[KEPT], []]);
     await binding.mutate(now.data!, {action: 'watchlist', value: false});
     assert.equal(binding.service.getSnapshot().data?.personal.watchlisted, false, 'and it can be taken back while still out of reach');
+  } finally { binding.dispose(); h.dispose(); }
+});
+
+test('a film keeps its page and its recommendation rows when they are read again out of reach of the server', async () => {
+  const h = harness(), binding = createDetailBindings(h.context);
+  try {
+    await binding.select({itemId: 'film-1', libraryId: 'lib', kind: 'movie'});
+    await binding.readRecommendations(binding.service.getSnapshot().data!);
+    assert.equal(binding.recommendations.getSnapshot().phase, 'ready');
+    const rows = binding.recommendations.getSnapshot().data;
+    h.goOffline();
+    await binding.mutate(binding.service.getSnapshot().data!, {action: 'watchlist', value: true});
+    // The page reads the rows again for what it now shows, as the screen does after every change.
+    await binding.readRecommendations(binding.service.getSnapshot().data!);
+    const now = binding.service.getSnapshot();
+    assert.deepEqual([now.phase, now.data?.item.id, now.data?.personal.watchlisted, now.error], ['ready', 'film-1', true, null]);
+    assert.deepEqual([binding.recommendations.getSnapshot().phase, binding.recommendations.getSnapshot().data], ['ready', rows]);
+  } finally { binding.dispose(); h.dispose(); }
+});
+
+test('rows that never arrived are the only thing missing from a film out of reach of the server', async () => {
+  const h = harness(), binding = createDetailBindings(h.context);
+  try {
+    await binding.select({itemId: 'film-1', libraryId: 'lib', kind: 'movie'});
+    h.goOffline();
+    await binding.readRecommendations(binding.service.getSnapshot().data!);
+    assert.equal(binding.recommendations.getSnapshot().phase, 'error');
+    assert.deepEqual([binding.service.getSnapshot().phase, binding.service.getSnapshot().data?.item.id], ['ready', 'film-1']);
   } finally { binding.dispose(); h.dispose(); }
 });
 

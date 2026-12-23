@@ -739,7 +739,8 @@ export class FakePlaybackServer {
     for (const s of segs) { const seg = this.segmentFrom((s.source ?? {}) as Record<string, unknown>); if (!seg) return this.error(422, 'unsupported_selector'); q.segments.push(seg); }
     const first = segs[0]!;
     const order = first.order as {mode?: string; seed?: string} | undefined;
-    const anchor = first.anchor as {itemId?: string; position?: number} | string | undefined;
+    // A title the source does not hold leaves the queue at its beginning, as the server does.
+    const anchor = (first.anchor ?? (typeof body.startAt === 'string' ? {itemId: body.startAt} : undefined)) as {itemId?: string; position?: number} | string | undefined;
     const total = this.total(q);
     if (!total) return this.error(404, 'queue_not_found');
     let start = 0;
