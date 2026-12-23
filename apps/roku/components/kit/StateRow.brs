@@ -5,6 +5,7 @@ sub init()
     setType(m.top.findNode("title"), "listLabel", c.text)
     setType(m.top.findNode("reason"), "help", c.textTertiary)
     m.top.observeField("focusedChild", "paint")
+    m.top.observeField("visible", "onShown")
     onChange()
 end sub
 
@@ -35,6 +36,10 @@ sub onChange()
     if m.button.visible then room = room - m.button.buttonWidth - 12
     m.top.findNode("title").width = room
     m.top.findNode("reason").width = room
+end sub
+
+sub onShown()
+    handFocusBack(m.top)
 end sub
 
 sub onActive()

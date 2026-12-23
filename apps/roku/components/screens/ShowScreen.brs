@@ -6,6 +6,8 @@ sub init()
     f = frames()
     ' a play started from this page: on the way back the row follows what played (onActive)
     m.top.observeField("open", "onOpenAsked")
+    m.state = m.top.findNode("state")
+    m.state.observeField("pressed", "onRetry")
     m.tabsY = f.title.tabsY
     m.hero = m.top.findNode("hero")
     m.hero.translation = [f.gutter, f.title.copyTop]
@@ -41,7 +43,39 @@ sub onItem()
     m.full = item
     drawTop()
     m.sections.item = item
-    api("GET", "/v1/items/" + item.id + "?include=seasons,episodes", invalid, "onDetail", {id: item.id, mode: "initial"})
+    readShow()
+end sub
+
+sub readShow()
+    api("GET", "/v1/items/" + m.top.item.id + "?include=seasons,episodes", invalid, "onDetail", {id: m.top.item.id, mode: "initial"})
+end sub
+
+' The show or its first season could not be read: the whole-page state in its place, with Try again.
+' Once the page has its episodes a failed read leaves them as they are.
+sub showFailed(result as object)
+    if m.started then return
+    m.state.icon = "warning"
+    m.state.title = "Couldn't open " + m.top.item.title
+    m.state.body = whyFailed(result)
+    m.state.buttons = [{id: "retry", text: "Try again now", icon: "refresh"}]
+    showPage(false)
+    if pageHasFocus() then m.state.active = true
+end sub
+
+sub showPage(on as boolean)
+    m.hero.visible = on
+    m.top.findNode("lower").visible = on
+    m.state.visible = not on
+end sub
+
+sub onRetry()
+    m.list = []
+    m.loaded = {}
+    m.inflight = {}
+    m.shown = ""
+    showPage(true)
+    if pageHasFocus() then focusStop()
+    readShow()
 end sub
 
 ' Season id the server expanded episodes for in ?include=seasons,episodes (nextEpisode's season, else first regular season).
@@ -63,7 +97,11 @@ end function
 sub onDetail(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
-    if not result.ok or ctx.id <> m.top.item.id then return
+    if ctx.id <> m.top.item.id then return
+    if not result.ok
+        showFailed(result)
+        return
+    end if
     data = result.data
     m.sections.item = data
     m.full = data
@@ -153,7 +191,11 @@ end sub
 
 sub onSeasons(event as object)
     result = event.getData()
-    if not result.ok or event.getRoSGNode().ctx.id <> m.top.item.id then return
+    if event.getRoSGNode().ctx.id <> m.top.item.id then return
+    if not result.ok
+        showFailed(result)
+        return
+    end if
     m.list.append(result.data.items)
     if result.data.nextCursor <> invalid
         api("GET", "/v1/items?parent=" + m.top.item.id + "&limit=100&cursor=" + result.data.nextCursor, invalid, "onSeasons", {id: m.top.item.id})
@@ -263,6 +305,7 @@ sub onEpisodes(event as object)
     ctx = event.getRoSGNode().ctx
     if not result.ok
         if m.inflight <> invalid then m.inflight.delete(ctx.id)
+        showFailed(result)
         return
     end if
     ctx.items.append(result.data.items)
@@ -538,6 +581,10 @@ end sub
 
 sub onActive()
     if not m.top.active then return
+    if m.state.visible
+        m.state.active = true
+        return
+    end if
     ' back from the player (or a page opened from here): the season's ticks, progress and Up next
     ' are read again; the first time the page is shown counts even before its episodes arrive
     if m.fromPlayer = true
@@ -613,7 +660,7 @@ sub cardMenuChanged(item as object)
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+    if not press or m.state.visible then return false
     if key = "options"
         if m.stop = 0 and not m.inRow
             openSeasonMenu()

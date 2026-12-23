@@ -1,7 +1,7 @@
 ' HomeScreen hardening tests:
-' - P0 #5d: Back returns to top row / first card first, then bubbles false at origin so MainScene can ask Exit
-' - P1 #2: Customize Home hidden & unfocusable on Library Discover (m.top.library <> "")
-' - P1 #6e: makeNear() recycles off-screen shelves beyond [i - 2, i + 2] and remembers focusedIndex
+' - Back returns to top row / first card first, then bubbles false at origin so MainScene can ask Exit
+' - Customize Home hidden & unfocusable on Library Discover (m.top.library <> "")
+' - makeNear() recycles off-screen shelves beyond [i - 2, i + 2] and remembers focusedIndex
 
 sub main()
     m.failed = 0
@@ -61,7 +61,7 @@ sub main()
     m.notice = {visible: false, active: false}
     m.apiCalls = []
 
-    ' P1 #2: Customize Home hidden on Library Discover
+    ' Customize Home hidden on Library Discover
     place()
     check("Customize Home is hidden on Library Discover", m.customizeLine.visible = false)
     m.focus = 7
@@ -73,7 +73,7 @@ sub main()
     place()
     check("Customize Home is shown on main Home", m.customizeLine.visible = true)
 
-    ' P1 #6e: makeNear() creates [i-2..i+2] and recycles off-screen shelves while remembering focusedIndex
+    ' makeNear() creates [i-2..i+2] and recycles off-screen shelves while remembering focusedIndex
     m.focus = 0
     makeNear(0)
     check("at row 0, shelves 0..2 are live and 3..7 are not created", liveShelves() = "0,1,2")
@@ -86,14 +86,14 @@ sub main()
     makeNear(0)
     check("returning to row 0 recreates shelf 0 and restores jumpTo=4", m.rows[0].shelf <> invalid and m.rows[0].shelf.jumpTo = 4)
 
-    ' P0 #5d: Back returns to row 0 / card 0 first, then bubbles false at origin
+    ' Back returns to row 0 / card 0 first, then bubbles false at origin
     m.focus = 2
     m.rows[0].shelf.focusedIndex = 2
     check("Back from row 2 jumps to row 0 / card 0 and handles key", pressKey("back") = true and m.focus = 0 and m.rows[0].shelf.jumpTo = 0)
     m.rows[0].shelf.focusedIndex = 0
     check("Back at row 0 / card 0 bubbles false to MainScene for Exit confirmation", pressKey("back") = false)
 
-    ' P3a: appendCards batches ContentNodes into one appendChildren / insertChildren call
+    ' appendCards batches ContentNodes into one appendChildren / insertChildren call
     batchTarget = {
         children: [], appendBatchCalls: 0, insertBatchCalls: 0,
         getChildCount: function() as integer : return m.children.count() : end function,
@@ -116,7 +116,7 @@ sub main()
     appendCards(batchTarget, "poster", sampleItems, true)
     check("appendCards with beforeLast uses a single insertChildren batch call", batchTarget.insertBatchCalls = 1 and batchTarget.children.count() = 6)
 
-    ' PR B: Back from Detail without playback or mutation skips redundant full-Home refresh(); dirty bump triggers refresh()
+    ' Back from Detail without playback or mutation skips redundant full-Home refresh(); dirty bump triggers refresh()
     m.top.active = true
     m.top.covered = true
     m.covered = true
@@ -188,7 +188,7 @@ sub main()
     describe()
     check("Continue Watching episode without contentRating leaves tag empty (never 1 season)", m.hero.model.tag = "")
 
-    ' P3a: onCleanup stops all timers/animations, calls stopHold(), recycles all shelves, clears details & hero
+    ' onCleanup stops all timers/animations, calls stopHold(), recycles all shelves, clears details & hero
     m.retry = {control: "start"}
     m.rest.control = "start"
     m.loadingDelay.control = "start"

@@ -131,8 +131,9 @@ sub take(room as object, ctx as object)
 end sub
 
 ' A request that did not land. Signed out, Watch Together turned off or the group moved to another
-' device: this TV is out of it. Gone from the server: it has ended. Anything else is a moment out
-' of reach, and the next report tries again.
+' device: this TV is out of it. Not found: the group may have ended, or only the queue entry or the
+' member the request named has gone, so the group itself is asked. Anything else is a moment out of
+' reach, and the next report tries again.
 sub failed(result as object)
     code = result.error.code
     if result.status = 401 or code = "watch_together_off" or code = "in_group_elsewhere"
@@ -142,7 +143,8 @@ sub failed(result as object)
         if m.ending = true then return
         m.ending = true
         m.beat.control = "stop"
-        api("GET", "/v1/groups/" + m.id, invalid, "onEndedRead", {id: m.id})
+        m.seq = m.seq + 1
+        api("GET", "/v1/groups/" + m.id, invalid, "onEndedRead", {id: m.id, seq: m.seq, sent: UpTime(0)})
     else if result.status = 0 or result.status >= 500
         m.top.phase = "reconnecting"
     end if
@@ -150,12 +152,29 @@ end sub
 
 sub onEndedRead(event as object)
     result = event.getData()
-    if event.getRoSGNode().ctx.id <> m.id then return
-    room = m.top.room
-    if result.ok and result.data.ended <> invalid then room = result.data
-    if room.ended = invalid then room.ended = {reason: ""}
-    m.top.room = room
-    stopHere("ended")
+    ctx = event.getRoSGNode().ctx
+    if ctx.id <> m.id then return
+    m.ending = false
+    if result.ok
+        ' still going, or ended with why: either way this is the room now
+        take(result.data, ctx)
+        if m.top.phase = "live" then resumeBeat()
+        return
+    end if
+    if result.status = 404 or result.status = 410
+        room = m.top.room
+        if room.ended = invalid then room.ended = {reason: ""}
+        m.top.room = room
+        stopHere("ended")
+        return
+    end if
+    failed(result)
+    if m.id <> "" then resumeBeat()      ' unanswered: the next report asks again
+end sub
+
+sub resumeBeat()
+    m.beat.control = "stop"
+    m.beat.control = "start"
 end sub
 
 sub stopHere(phase as string)

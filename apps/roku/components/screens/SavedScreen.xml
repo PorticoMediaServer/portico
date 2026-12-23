@@ -11,7 +11,7 @@
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onChosen"/>
     <field id="toTop" type="boolean" alwaysNotify="true" onChange="onToTop"/>
     <!-- Set by the scene while a page opened from here lies over it. -->
-    <field id="covered" type="boolean" onChange="onCovered"/>
+    <field id="covered" type="boolean"/>
     <!-- Set when an empty tab's Browse Home is pressed. -->
     <field id="goHome" type="boolean" alwaysNotify="true"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
@@ -22,6 +22,8 @@
   <script type="text/brightscript" uri="pkg:/source/Present.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/CardMenu.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/PageFocus.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/RowWindow.brs"/>
   <children>
     <Label id="heading" text="Saved"/>
     <Group id="tabs"/>

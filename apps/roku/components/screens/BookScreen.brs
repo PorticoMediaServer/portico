@@ -51,6 +51,9 @@ sub init()
     setType(heading, "rowHeading", c.text)
     setType(m.top.findNode("listCount"), "tag", c.textTertiary)
     m.list = []
+    m.known = {}         ' book id -> what its own read said (its reader, author and place), kept while its place is the same
+    m.atMs = -1          ' the place in the book whose chapters are listed, -1 when it is not under way
+    m.litRow = -1        ' the row drawn in focus
     m.focus = 0
     m.row = 0
     m.scroll = 0
@@ -217,8 +220,6 @@ sub onBooks(event as object)
             entry.place = durationText(book.durationMs - at) + " left"
         end if
         m.list.push(entry)
-        ' who read it and the chapter you are in come from the book's own read
-        if i < 24 then api("GET", "/v1/items/" + book.id, invalid, "onBookRead", {index: i, id: book.id})
     end for
     m.groupMeta = [countText(books.count(), "book", "books"), durationText(total)]
     m.top.findNode("meta").text = m.groupMeta.join("   ")
@@ -233,7 +234,32 @@ sub onBooks(event as object)
     groupButtons(invalid)
     headList("", 0)
     drawRows(-1)
+    ' the button that resumes a series names the chapter, wherever its book is in the list
+    if resume <> invalid
+        for i = 0 to books.count() - 1
+            if books[i].id = resume.id then askBook(i)
+        end for
+    end if
 end sub
+
+' Who read a book and the chapter you are in come from the book's own read. It is asked for as the
+' book's row comes near the screen, and not again while the place in it is the same: coming back from a
+' book that was played reads that one only.
+sub askBook(at as integer)
+    entry = m.list[at]
+    if entry.book = invalid or entry.asked = true then return
+    entry.asked = true
+    known = m.known[entry.book.id]
+    if known <> invalid and known.at = goingAt(entry.book) and known.watched = isWatched(entry.book)
+        useBook(at, known)
+    else
+        api("GET", "/v1/items/" + entry.book.id, invalid, "onBookRead", {index: at, id: entry.book.id})
+    end if
+end sub
+
+function isWatched(book as object) as boolean
+    return book.state <> invalid and book.state.watched = true
+end function
 
 ' A book's place, when it is under way and not finished; 0 otherwise.
 function goingAt(book as object) as integer
@@ -263,30 +289,47 @@ end sub
 sub onBookRead(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
-    if not result.ok or ctx.index >= m.list.count() or m.list[ctx.index].book.id <> ctx.id then return
+    if ctx.index >= m.list.count() or m.list[ctx.index].book = invalid or m.list[ctx.index].book.id <> ctx.id then return
+    if not result.ok
+        m.list[ctx.index].asked = false      ' asked for again as focus moves
+        return
+    end if
     book = result.data
-    entry = m.list[ctx.index]
-    credits = book.credits
-    if credits = invalid then credits = []
-    for each credit in credits
-        if credit.role = "narrator" and entry.sub = invalid then entry.sub = "Read by " + credit.name
-        ' a series names its author first among its facts (frame 45)
-        if credit.role = "author" and ctx.index = 0 and m.top.item.kind = "series" and m.groupMeta.count() = 2
-            m.groupMeta.unshift(credit.name)
-            m.top.findNode("meta").text = m.groupMeta.join("   ")
-        end if
-    end for
-    at = goingAt(book)
+    known = {at: goingAt(book), watched: isWatched(book), sub: invalid, author: invalid, place: invalid, chapter: invalid}
+    if book.credits <> invalid
+        for each credit in book.credits
+            if credit.role = "narrator" and known.sub = invalid then known.sub = "Read by " + credit.name
+            if credit.role = "author" and known.author = invalid then known.author = credit.name
+        end for
+    end if
     chapters = bookChapters(book)
-    if at > 0 and chapters.count() > 0
+    if known.at > 0 and chapters.count() > 0
         n = 0
         for i = 0 to chapters.count() - 1
-            if at >= chapters[i].startMs then n = i + 1
+            if known.at >= chapters[i].startMs then n = i + 1
         end for
-        entry.place = "Chapter " + n.toStr() + " of " + chapters.count().toStr() + ", " + durationText(book.durationMs - at) + " left"
-        if m.resume <> invalid and m.resume.id = book.id and m.top.item.kind = "series" then groupButtons(n)
+        known.chapter = n
+        known.place = "Chapter " + n.toStr() + " of " + chapters.count().toStr() + ", " + durationText(book.durationMs - known.at) + " left"
     end if
-    if ctx.index < m.rows.getChildCount() then m.rows.getChild(ctx.index).model = rowModel(entry)
+    m.known[book.id] = known
+    useBook(ctx.index, known)
+end sub
+
+' A book's own read, put on its row, the series' facts and the button that resumes it.
+sub useBook(at as integer, known as object)
+    entry = m.list[at]
+    entry.sub = known.sub
+    if known.place <> invalid then entry.place = known.place
+    if m.top.item.kind = "series"
+        ' a series names its author first among its facts
+        if at = 0 and known.author <> invalid and m.groupMeta.count() = 2
+            m.groupMeta.unshift(known.author)
+            m.top.findNode("meta").text = m.groupMeta.join("   ")
+        end if
+        if known.chapter <> invalid and m.resume <> invalid and m.resume.id = entry.book.id then groupButtons(known.chapter)
+    end if
+    refillRow(at)
+    lightRow()
 end sub
 
 ' The author's circle: up to four of their covers, blurred (the server's ambient wash of each), side by
@@ -329,7 +372,7 @@ sub onCleanup()
         end for
         covers.removeChildrenIndex(covers.getChildCount(), 0)
     end if
-    if m.rows <> invalid then m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    if m.rows <> invalid then clearRows(m.rows)
     m.list = []
 end sub
 
@@ -352,33 +395,43 @@ sub headList(text as string, count as integer)
 end sub
 
 sub drawRows(atMs as integer)
-    m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
-    for i = 0 to m.list.count() - 1
-        entry = m.list[i]
-        if entry.book <> invalid
-            row = m.rows.createChild("BookRow")
-            row.rowWidth = m.f.listWidth
-            row.rowHeight = m.f.bookRow
-            row.translation = [0, i * rowPitch()]
-            row.model = rowModel(entry)
-        else
-            row = m.rows.createChild("TrackRow")
-            row.rowWidth = m.f.listWidth
-            row.rowHeight = rowPitch()
-            row.translation = [0, i * rowPitch()]
-            model = {art: entry.art, number: entry.number, title: entry.title, sub: entry.sub, duration: entry.duration}
-            ' a chapter already heard is ticked and dimmed; the one you are in is lit, with your place in it
-            if entry.startMs <> invalid and atMs >= 0
-                model.done = (entry.endMs <= atMs)
-                if atMs >= entry.startMs and atMs < entry.endMs
-                    model.playing = true
-                    model.progress = (atMs - entry.startMs) / (entry.endMs - entry.startMs)
-                end if
-            end if
-            row.model = model
-        end if
-    end for
+    clearRows(m.rows)
+    m.litRow = -1
+    m.atMs = atMs
     paintRows()
+end sub
+
+' The rows near focus are drawn as nodes (kit/RowWindow.brs).
+function newRow(holder as object) as object
+    if m.top.item.kind = "audiobook"
+        row = holder.createChild("TrackRow")
+        row.rowHeight = rowPitch()
+    else
+        row = holder.createChild("BookRow")
+        row.rowHeight = m.f.bookRow
+    end if
+    row.rowWidth = m.f.listWidth
+    return row
+end function
+
+sub fillRow(row as object, i as integer)
+    entry = m.list[i]
+    row.translation = [0, i * rowPitch()]
+    row.on = false
+    if entry.book <> invalid
+        row.model = rowModel(entry)
+        return
+    end if
+    model = {art: entry.art, number: entry.number, title: entry.title, sub: entry.sub, duration: entry.duration}
+    ' a chapter already heard is ticked and dimmed; the one you are in is lit, with your place in it
+    if entry.startMs <> invalid and m.atMs >= 0
+        model.done = (entry.endMs <= m.atMs)
+        if m.atMs >= entry.startMs and m.atMs < entry.endMs
+            model.playing = true
+            model.progress = (m.atMs - entry.startMs) / (entry.endMs - entry.startMs)
+        end if
+    end if
+    row.model = model
 end sub
 
 function rowModel(entry as object) as object
@@ -400,14 +453,32 @@ function clockText(ms as dynamic) as string
 end function
 
 sub paintRows()
-    for i = 0 to m.rows.getChildCount() - 1
-        m.rows.getChild(i).on = (m.focus = 1 and i = m.row and m.top.isInFocusChain())
-    end for
+    if m.row >= m.list.count() then m.row = 0
+    showRowsNear(m.rows, m.row, m.list.count())
+    lightRow()
     room = 1080 - listTop() - rowPitch() - 40
     y = m.row * rowPitch()
     if y - m.scroll > room then m.scroll = y - room
     if y < m.scroll then m.scroll = y
     m.rows.translation = [0, -m.scroll]
+    ' the books on the screen, and the next one down
+    first = int(m.scroll / rowPitch())
+    last = first + int((1080 - listTop()) / rowPitch()) + 1
+    if last > m.list.count() - 1 then last = m.list.count() - 1
+    for i = first to last
+        askBook(i)
+    end for
+end sub
+
+' Only the row focus left and the one it is on change.
+sub lightRow()
+    at = -1
+    if m.focus = 1 and m.top.isInFocusChain() then at = m.row
+    for each i in [m.litRow, at]
+        row = rowNode(i)
+        if row <> invalid then row.on = (i = at)
+    end for
+    m.litRow = at
 end sub
 
 sub showState(result as object)
@@ -416,7 +487,7 @@ sub showState(result as object)
     m.state.body = result.error.message
     m.state.buttons = [{id: "retry", text: "Try again", icon: "refresh"}]
     m.state.visible = true
-    m.state.active = true
+    if pageHasFocus() then m.state.active = true
 end sub
 
 sub onRetry()
@@ -428,8 +499,10 @@ end sub
 sub onActive()
     if not m.top.active then return
     ' back from the player or a book: the places and the button that resumes them are read again
-    if m.shownOnce = true then onItem()
-    m.shownOnce = true
+    if m.top.covered = true
+        m.top.covered = false      ' so the next page opened from here sets it again
+        onItem()
+    end if
     if m.state.visible
         m.state.active = true
     else if m.focus = 1 and m.list.count() > 0

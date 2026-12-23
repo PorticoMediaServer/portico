@@ -11,7 +11,7 @@ sub init()
     m.task.observeField("routeChanged", "onRouteChanged")
     m.task.observeField("logEntry", "onTaskLog")
     ' the app's own log, a ring of recent lines (source/AppLog.brs)
-    m.global.addFields({appLog: []})
+    startAppLog()
     info = createObject("roDeviceInfo")
     logApp("info", "app", "Portico " + createObject("roAppInfo").getVersion() + " on Roku OS " + info.getOSVersion().major + "." + info.getOSVersion().minor + ", " + info.getModel())
     m.task.control = "run"
@@ -278,15 +278,20 @@ end sub
 function push(component as string) as object
     logApp("info", "screen", component)
     m.screen.visible = false
-    if m.screen.hasField("covered") then m.screen.covered = true
+    coverPage()
     m.screen = m.screens.createChild(component)
     m.screen.observeField("art", "onArt")
-    m.screen.observeField("open", "onOpen")
+    if m.screen.hasField("open") then m.screen.observeField("open", "onOpen")
     if m.screen.hasField("quiet") then m.screen.observeField("quiet", "onQuiet")
     if m.screen.hasField("menu") then m.screen.observeField("menu", "onMenu")
     m.backdrop.quiet = false
     return m.screen
 end function
+
+' The page in front is about to be covered: one that reads itself again when it is come back to is told.
+sub coverPage()
+    if m.screen <> invalid and m.screen.hasField("covered") then m.screen.covered = true
+end sub
 
 sub pop()
     count = m.screens.getChildCount()
@@ -332,14 +337,14 @@ sub onMenu(event as object)
     m.sheet.active = true
 end sub
 
-' The profile and server menu (tv-more frame 10): its rows are this scene's own. `focusOn` names the
+' The profile and server menu: its rows are this scene's own. `focusOn` names the
 ' row focus starts on when the menu opens again for what one of its rows opened ("" for the first).
 sub openProfileMenu(focusOn as string)
     m.sheetIsOwn = true
     rows = [{id: "switch", text: "Switch profile", icon: "", focus: focusOn = "switch"},
         {id: "switchServer", text: "Switch server", icon: "", focus: focusOn = "switchServer"},
         {id: "together", text: togetherRowText(), icon: "", focus: focusOn = "together"}]
-    ' the owner and administrators have Server settings under a rule, View only (tv-more frame 10)
+    ' the owner and administrators have Server settings under a rule, View only
     if m.role = "owner" or m.role = "admin" then rows.push({id: "server", text: "Server settings", icon: "", value: "View only", gapBefore: true, focus: focusOn = "server"})
     rows.push({id: "signout", text: "Sign out", icon: "", gapBefore: true, focus: focusOn = "signout"})
     title = m.rail.profileName
@@ -355,9 +360,10 @@ sub onSheetChosen(event as object)
         m.sheet.visible = false
         which = event.getData()
         if which = "switch"
-            ' choosing again: the profile this TV remembered is forgotten, and Who's watching shows
-            storeWrite({pinProfile: "", pinToken: ""})
-            api("GET", "/v1/profiles", invalid, "onProfiles", epochCtx())
+            ' choosing again: Who's watching shows even when this TV remembers a PIN profile, which it
+            ' goes on remembering until another profile has been chosen (useProfile)
+            m.choosingAgain = true
+            readProfiles()
         else if which = "switchServer"
             openSettings("servers")
         else if which = "server"
@@ -420,7 +426,7 @@ sub onSheetClosed()
     if not own and not forPlayer and m.screen <> invalid and m.screen.hasField("menuClosed") then m.screen.menuClosed = true
 end sub
 
-' Sign out asks first (tv-more frame 33): focus starts on Cancel, so a stray OK changes nothing.
+' Sign out asks first: focus starts on Cancel, so a stray OK changes nothing.
 sub askSignOut()
     name = storeRead("serverName")
     if name = "" then name = "the server"
@@ -445,6 +451,15 @@ sub onConfirmAnswer()
         end if
         return
     end if
+    if kind = "profiles"
+        if m.confirm.chosen = "confirm"
+            readProfiles()
+        else
+            m.choosingAgain = false
+            if m.screen <> invalid then m.screen.active = true
+        end if
+        return
+    end if
     onSignOutAnswer()
 end sub
 
@@ -464,7 +479,7 @@ end sub
 
 sub onSignedOut()
     resetServerState()
-    m.global.appLog = []     ' the app's log goes with the sign-in
+    startAppLog()     ' the app's log goes with the sign-in
     ' signed out of this server: it is no longer one of this TV's servers
     storeWrite({servers: formatJson(withoutServer(rememberedServers(storeRead("servers")), storeRead("origin")))})
     storeWrite({addresses: "", refreshToken: "", renewalId: "", profileId: "", pinProfile: "", pinToken: ""})
@@ -497,6 +512,7 @@ sub playAudio(ask as object)
         m.audioWatched = true
     end if
     m.top.findNode("nowPlaying").visible = false
+    coverPage()
     player.play = {item: ask.item, queue: ask.queue, startOver: ask.startOver, startAtMs: ask.startAtMs}
     player.visible = true
     m.rail.visible = false
@@ -554,6 +570,7 @@ sub onCardCommand(event as object)
         card = m.top.findNode("nowPlaying")
         card.active = false
         card.visible = false
+        coverPage()
         player = m.top.findNode("audioPlayer")
         player.visible = true
         m.rail.visible = false
@@ -583,11 +600,39 @@ function focusedLeaf() as dynamic
     return node
 end function
 
-sub onPlayerClosed()
+' The player is taken down by pop(), so what it wants opened next is read from it first and opened after.
+sub onPlayerClosed(event as object)
+    player = event.getRoSGNode()
+    following = player.opensNext
+    waitForSave(player.stopReply)
     bumpHomeDirty()
     m.rail.visible = true
     pop()
     showCard()
+    if following <> invalid and following.item <> invalid then onOpenAsk(following)
+end sub
+
+' The place a title was left at is on its way to the server. Home is read once it is there: read
+' alongside it, Continue Watching could keep the old place.
+sub waitForSave(reply as dynamic)
+    if reply = invalid or reply.result <> invalid then return
+    m.saveReply = reply
+    setSaving(true)
+    reply.observeFieldScoped("result", "onPlaceSaved")
+end sub
+
+sub onPlaceSaved(event as object)
+    if m.saveReply = invalid or not event.getRoSGNode().isSameNode(m.saveReply) then return     ' a later play is being saved
+    m.saveReply = invalid
+    bumpHomeDirty()
+    setSaving(false)
+end sub
+
+sub setSaving(saving as boolean)
+    for i = 0 to m.screens.getChildCount() - 1
+        page = m.screens.getChild(i)
+        if page.hasField("saving") then page.saving = saving
+    end for
 end sub
 
 ' A page asks for a title to be opened or played.
@@ -731,7 +776,7 @@ sub showSignIn(why = "" as string)
     if m.screen <> invalid and m.screen.subtype() = "SignInScreen" then return
     m.entered = false
     m.role = ""
-    m.global.appLog = []     ' a sign-in that ended, or another server: the app's log starts again
+    startAppLog()     ' a sign-in that ended, or another server: the app's log starts again
     show("SignInScreen")
     m.screen.observeField("signedIn", "onSignedIn")
     m.screen.address = addressShown(storeRead("origin"))
@@ -841,24 +886,39 @@ sub useProfile(chosen as object)
     ' a PIN profile remembered on this TV: its token stands in for the PIN while the sign-in lasts
     if chosen.pinToken <> invalid and chosen.pinToken <> ""
         storeWrite({pinProfile: chosen.profile.id, pinToken: chosen.pinToken})
-    else if chosen.profile.pinRequired = true
-        storeWrite({pinProfile: "", pinToken: ""})     ' chosen with Remember off: not remembered
+    else
+        storeWrite({pinProfile: "", pinToken: ""})     ' no PIN, or chosen with Remember off: none remembered
     end if
     enter()
 end sub
 
-' Who's watching, or straight into the PIN profile this TV remembers (owner's rule, 18 Nov: a
-' remembered profile is not asked for again while the device stays signed in).
+sub readProfiles()
+    api("GET", "/v1/profiles", invalid, "onProfiles", epochCtx())
+end sub
+
+' Who's watching, or straight into the PIN profile this TV remembers: a remembered profile is not
+' asked for again while the device stays signed in.
 sub onProfiles(event as object)
     if not isCurrentEpoch(event) then return
     result = event.getData()
-    if not result.ok or result.data = invalid or result.data.items = invalid or result.data.items.count() = 0
+    if not result.ok
+        if result.status = 401
+            storeWrite({refreshToken: "", renewalId: ""})
+            showSignIn(signedOutText())
+        else
+            profilesFailed(result)
+        end if
+        return
+    end if
+    if result.data = invalid or result.data.items = invalid or result.data.items.count() = 0
         showSignIn()
         return
     end if
     m.listedProfiles = result.data.items
+    again = (m.choosingAgain = true)
+    m.choosingAgain = false
     for each profile in result.data.items
-        if storeRead("pinToken") <> "" and profile.id = storeRead("pinProfile")
+        if not again and storeRead("pinToken") <> "" and profile.id = storeRead("pinProfile")
             api("POST", "/v1/profiles/" + profile.id + "/select", {pinToken: storeRead("pinToken")}, "onRemembered", epochCtx({profile: profile}))
             return
         end if
@@ -866,11 +926,33 @@ sub onProfiles(event as object)
     showProfiles(result.data.items)
 end sub
 
+' The profiles could not be read, and the sign-in still stands: Try again. Someone already in keeps the
+' page they were on; at the start there is no page, so the whole screen says it.
+sub profilesFailed(result as object)
+    if result.error <> invalid and result.error.code = "server_changed" then return     ' its own page comes (onServerChanged)
+    title = "Can’t load profiles"
+    body = "The server didn’t answer. You’re still signed in."
+    if result.status <> 0 and result.error <> invalid and result.error.message <> invalid and result.error.message <> "" then body = result.error.message
+    if m.entered = true and m.screen <> invalid
+        m.confirmKind = "profiles"
+        m.confirm.model = {title: title, body: body, verb: "Try again", danger: false}
+        return
+    end if
+    show("PageState")
+    m.screen.icon = "warning"
+    m.screen.title = title
+    m.screen.body = body
+    m.screen.buttons = [{id: "again", text: "Try again", icon: "refresh"}]
+    m.screen.observeField("pressed", "readProfiles")
+    m.screen.active = true
+    signalLaunchComplete()
+end sub
+
 sub onRemembered(event as object)
     if not isCurrentEpoch(event) then return
     result = event.getData()
     if result.ok and result.data.accessToken <> invalid
-        useProfile({session: result.data, profile: event.getRoSGNode().ctx.profile})
+        useProfile({session: result.data, profile: event.getRoSGNode().ctx.profile, pinToken: storeRead("pinToken")})
         return
     end if
     ' the PIN was changed, or the owner now asks every time: forgotten, and Who's watching shows
@@ -906,7 +988,8 @@ sub onMe(event as object)
     ' (the person turned Remember off) is asked for again when the app starts
     if profile <> invalid and starting and profile.pinRequired = true and not (storeRead("pinProfile") = profile.id and storeRead("pinToken") <> "") then profile = invalid
     if profile = invalid
-        api("GET", "/v1/profiles", invalid, "onProfiles", epochCtx())
+        m.choosingAgain = false
+        readProfiles()
         return
     end if
     m.rail.profileName = profile.name
@@ -1093,6 +1176,12 @@ sub onSystemCaps(event as object)
             m.global.serverCaps = {loaded: true, list: list}
         end if
     end if
+end sub
+
+' A page asked to go Home. An observer's callback is given the event as its first argument, so showHome,
+' whose own first argument is a boolean, is never observed with directly.
+sub onGoHome()
+    showHome()
 end sub
 
 sub showHome(startUnreachable = false as boolean)
@@ -1315,7 +1404,7 @@ sub setArt(art as dynamic)
         m.backdrop.tint = "pkg:/images/cover-" + mid(art, 7) + ".jpg"
         m.backdrop.art = ""
     else if left(art, 5) = "glow|"
-        ' a music or book page: the room takes its colour from the cover (tv-more frame 6)
+        ' a music or book page: the room takes its colour from the cover
         m.backdrop.posterSquare = false
         m.backdrop.poster = ""
         m.backdrop.tint = ""
@@ -1532,7 +1621,7 @@ sub onRailChosen(event as object)
         show("SavedScreen")
         m.screen.observeField("open", "onOpen")
         m.screen.observeField("menu", "onMenu")
-        m.screen.observeField("goHome", "showHome")
+        m.screen.observeField("goHome", "onGoHome")
         m.rail.visible = true
         m.rail.current = id
         m.screen.active = true
@@ -1546,7 +1635,7 @@ sub onRailChosen(event as object)
         for each library in m.libraries.data.items
             if library.id = id
                 show("LibraryScreen")
-                m.screen.observeField("goHome", "showHome")
+                m.screen.observeField("goHome", "onGoHome")
                 m.screen.observeField("art", "onArt")
                 m.screen.observeField("open", "onOpen")
                 m.screen.observeField("menu", "onMenu")
@@ -1561,7 +1650,7 @@ sub onRailChosen(event as object)
     m.screen.active = true     ' a destination not built yet: stay where you were
 end sub
 
-' Watch Together (tv-more frames 11 to 17), from the profile menu: the rail marks the profile.
+' Watch Together, from the profile menu: the rail marks the profile.
 sub showTogether()
     show("TogetherScreen")
     m.screen.observeField("open", "onOpen")
@@ -1571,7 +1660,7 @@ sub showTogether()
     m.screen.active = true
 end sub
 
-' Inside a group the menu's row says so (tv-more frame 10).
+' Inside a group the menu's row says so.
 function togetherRowText() as string
     if m.global.together.phase = "live" or m.global.together.phase = "reconnecting" then return "You’re in a group"
     return "Watch Together"

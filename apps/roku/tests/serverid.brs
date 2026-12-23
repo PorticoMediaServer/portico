@@ -1,4 +1,4 @@
-' The renewal's server check (security finding F9) on the task's own code (components/tasks/ApiTask.brs)
+' The renewal's server check on the task's own code (components/tasks/ApiTask.brs)
 ' with stand-ins for the network and the store: the refresh token goes only to the server whose id
 ' was kept at sign-in. Run with tools/test.sh; nothing here touches a network.
 
@@ -52,7 +52,7 @@ sub main()
     renew()
     check("a sign-in kept with no server id: signed out, nothing sent", m.sent.count() = 0 and m.top.signInEnded = true)
 
-    ' P1 #6b: POST preserves its Idempotency-Key across a 401 token renewal retry
+    ' POST preserves its Idempotency-Key across a 401 token renewal retry
     fresh("srv_home")
     m.waiting = []
     postReply = {result: invalid}
@@ -64,7 +64,7 @@ sub main()
     reply(2, 200, {accessToken: "fresh-access", refreshToken: "fresh-refresh"})
     check("401 renewal retry reuses the exact same Idempotency-Key", m.sent.count() = 4 and m.sent[3].headers["Idempotency-Key"] = firstKey)
 
-    ' P0 #6: RSA server list check classifies rotated unknown keyId separately from invalid payload
+    ' RSA server list check classifies rotated unknown keyId separately from invalid payload
     fresh("srv_home")
     m.waiting = []
     listReply = {result: invalid, ctx: {accountId: "acc_1"}}
@@ -77,7 +77,7 @@ sub main()
     reply(1, 200, {list: {payload: "not+valid+b64="}, listRsa: {keyId: "eSciPMCuwQAE", signature: "AAAA"}})
     check("malformed payload returns list_unchecked error", listReply2.result <> invalid and not listReply2.result.ok and listReply2.result.error.code = "list_unchecked")
 
-    ' P3a: Task-thread rendezvous elimination: synced m.session is used instead of m.top.session,
+    ' Task-thread rendezvous elimination: synced m.session is used instead of m.top.session,
     ' failed requests emit m.top.logEntry asynchronously, and listAccount reads req.accountId directly.
     fresh("srv_wrong")
     m.sessionSynced = true
@@ -87,7 +87,7 @@ sub main()
     send({method: "GET", path: "/v1/home", reply: cachedReply, public: false}, false)
     check("synced task session avoids reading m.top.session on send()", m.sent.count() = 1 and m.sent[0].url = "http://cached.example/v1/home" and m.sent[0].headers["Authorization"] = "Bearer tok_cached")
     reply(0, 503, {})
-    check("failed request emits async logEntry instead of touching m.global.appLog", m.top.logEntry <> invalid and m.top.logEntry.level = "warn" and m.top.logEntry.area = "network")
+    check("failed request emits async logEntry instead of touching the log in m.global", m.top.logEntry <> invalid and m.top.logEntry.level = "warn" and m.top.logEntry.area = "network")
 
     ' Synced renewal updates m.session and m.top.session without ever reading stale m.top.session
     fresh("srv_wrong")
@@ -103,7 +103,7 @@ sub main()
 
     check("listAccount prefers req.accountId without reading reply.ctx", listAccount({accountId: "acc_fast", reply: invalid}) = "acc_fast")
 
-    ' A3 P1-1 Trace A: Switching servers mid-renewal cancels Server A refresh, never overwrites Server B tokens,
+    ' Switching servers mid-renewal cancels Server A refresh, never overwrites Server B tokens,
     ' and never replays Server A waiting requests onto Server B.
     fresh("srv_a")
     m.sessionSynced = true
@@ -126,7 +126,7 @@ sub main()
     reply(1, 200, {accessToken: "a_fresh", refreshToken: "ref_a2"})
     check("late Server A refresh leaves Server B session and store untouched and sends nothing to Server B", m.session.serverId = "srv_b" and m.session.accessToken = "b_tok" and m.session.refreshToken = "ref_b" and m.store.refreshtoken = "ref_b" and m.sent.count() = 2)
 
-    ' A3 P1-1 Cross-thread race: MainScene writes Server B to registry before ApiTask dequeues onSessionUpdated
+    ' Cross-thread race: MainScene writes Server B to registry before ApiTask dequeues onSessionUpdated
     fresh("srv_a")
     m.sessionSynced = true
     m.session = {origin: "https://a.example", serverId: "srv_a", accessToken: "a_old", refreshToken: "ref_a", installationId: "inst_1"}
@@ -141,7 +141,7 @@ sub main()
     reply(1, 200, {accessToken: "a_fresh", refreshToken: "ref_a2"})
     check("registry serverId fence prevents late Server A refresh from overwriting Server B refreshToken", m.store.refreshtoken = "ref_b" and m.sent.count() = 2)
 
-    ' A3 P1-1 Trace B: Switching servers mid-/v1/system check never triggers false serverChanged lock
+    ' Switching servers mid-/v1/system check never triggers false serverChanged lock
     fresh("srv_a")
     m.sessionSynced = true
     m.session = {origin: "https://a.example", serverId: "srv_a", accessToken: "a_old", refreshToken: "ref_a", installationId: "inst_1"}
@@ -155,7 +155,7 @@ sub main()
     reply(0, 200, {id: "srv_a", name: "Server A", apiMajor: 1})
     check("late Server A /v1/system check never triggers false serverChanged on Server B", m.top.serverChanged = "" and m.sent.count() = 1)
 
-    ' A3 P1-1 Refresh storm: N parallel 401s with expired token T0 trigger exactly one renewal
+    ' Refresh storm: N parallel 401s with expired token T0 trigger exactly one renewal
     fresh("srv_home")
     m.sessionSynced = true
     m.session = {origin: "http://home.example", serverId: "srv_home", accessToken: "T0", refreshToken: "ref_0", installationId: "inst_1"}

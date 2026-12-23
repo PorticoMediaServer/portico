@@ -139,7 +139,7 @@ sub main()
     check("found servers stay listed when the page is shown again", m.listed.count() = 2)
     m.kept = invalid
 
-    ' P0 #3c: leaving local stage or cleanup cancels, unobserves, stops, and releases DiscoveryTask
+    ' Leaving local stage or cleanup cancels, unobserves, stops, and releases DiscoveryTask
     fresh()
     go("local")
     unobserved = []

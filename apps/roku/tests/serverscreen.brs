@@ -1,4 +1,4 @@
-' Track N3 ServerScreen lazy tab fetching, brief in-memory caching, explicit refresh, and teardown cleanup.
+' ServerScreen lazy tab fetching, brief in-memory caching, explicit refresh, and teardown cleanup.
 ' Runs components/screens/ServerScreen.brs + source/Server.brs + source/ServerPages.brs with stand-in nodes.
 
 sub main()

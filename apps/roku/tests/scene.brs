@@ -1,9 +1,10 @@
 ' The scene's own sign-in code (components/MainScene.brs onSignedIn) with stand-ins: the server's id
-' is kept beside its address, in the store and in the task's session (security finding F9).
+' is kept beside its address, in the store and in the task's session.
 
 sub main()
     m.failed = 0
     m.passed = 0
+    m.logStarts = 0
     m.store = {}
     m.global = {origin: ""}
     m.task = {session: invalid}
@@ -27,7 +28,7 @@ sub main()
     onProfiles({data: {ok: true, data: {items: [{id: "p1"}, {id: "p2", pinRequired: true}]}}, getData: function() as object : return m.data : end function})
     check("the remembered PIN profile is chosen with its token", m.sent.count() = 1 and m.sent[0].path = "/v1/profiles/p2/select" and m.sent[0].body.pinToken = "tok")
 
-    ' P0 #1: migration retains stored serverId instead of clearing it, and switchServer() persists serverId
+    ' Migration retains stored serverId instead of clearing it, and switchServer() persists serverId
     m.store = {origin: "http://first.example", serverid: "srv_first", servername: "First", refreshtoken: "r1", profileid: "p1", servers: ""}
     m.global = {origin: "http://first.example", together: {ask: invalid}, libraryNames: {}, looks: {showBackdrops: true, reduceMotion: false}, pageShownAgain: 0}
     m.rail = {profileName: "", profileColour: "", visible: true, open: false, current: "home", entries: [],
@@ -52,7 +53,7 @@ sub main()
     keptFirst = serverAt(rememberedServers(storeRead("servers")), "http://first.example")
     check("setAsideCurrent keeps previous server's serverId and refreshToken", keptFirst <> invalid and keptFirst.serverId = "srv_first" and keptFirst.refreshToken = "r1")
 
-    ' P0 #2: opening an episode with play = false opens ShowScreen at its season and episode
+    ' Opening an episode with play = false opens ShowScreen at its season and episode
     m.screens = makeScreens()
     m.screen = m.screens.createChild("HomeScreen")
     m.rail.entries = [{id: "lib_tv", icon: "tv", label: "TV"}]
@@ -60,14 +61,14 @@ sub main()
     onOpenAsk({item: {id: "ep_9", kind: "episode", title: "Pilot", rootId: "sh_1", rootTitle: "The Show", parentId: "sea_1", libraryId: "lib_tv"}, play: false})
     check("episode open (play=false) pushes ShowScreen with seasonId and episodeId", m.screen.subtype() = "ShowScreen" and m.screen.item.id = "sh_1" and m.screen.item.seasonId = "sea_1" and m.screen.item.episodeId = "ep_9" and m.rail.current = "lib_tv")
 
-    ' P0 #5a: AppLaunchComplete fires once
+    ' AppLaunchComplete fires once
     m.launchSignalled = false
     m.top.beacons = []
     signalLaunchComplete()
     signalLaunchComplete()
     check("AppLaunchComplete fires exactly once", m.top.beacons.count() = 1 and m.top.beacons[0] = "AppLaunchComplete")
 
-    ' P0 #5b: roInput deep link works during active playback and supports series deep links
+    ' roInput deep link works during active playback and supports series deep links
     m.entered = true
     m.screens = makeScreens()
     homeSc = m.screens.createChild("HomeScreen")
@@ -84,7 +85,7 @@ sub main()
         getRoSGNode: function() as object : return m.node : end function})
     check("series deep link stops prior player and plays nextEpisode directly", playerSc.closeNow = true and m.screen.subtype() = "PlayerScreen" and m.screen.item.id = "ep_42")
 
-    ' P0 #5d: Back at Home asks Exit confirmation and sets exitApp on confirm
+    ' Back at Home asks Exit confirmation and sets exitApp on confirm
     m.screens = makeScreens()
     m.screen = m.screens.createChild("HomeScreen")
     m.rail.visible = true
@@ -102,7 +103,7 @@ sub main()
     onConfirmAnswer()
     check("Confirming Exit sets exitApp true", m.top.exitApp = true)
 
-    ' P1 #1: Settled Left Rail order and onLibrariesAgain preserves current and never duplicates Live TV
+    ' Settled Left Rail order and onLibrariesAgain preserves current and never duplicates Live TV
     m.hasLive = false
     m.rail.current = "lib_movies"
     onLibraries({data: {ok: true, data: {items: [{id: "lib_movies", name: "Movies", kind: "movies"}, {id: "lib_books", name: "Books", kind: "books"}, {id: "lib_tv", name: "Shows", kind: "shows"}]}},
@@ -129,7 +130,7 @@ sub main()
     setArt("square|/v1/images/ab1")
     check("square cover art sets posterSquare=true with 280x280 imageUrl", m.backdrop.art = "ambient:/v1/images/ab1" and m.backdrop.poster = "img:/v1/images/ab1:280x280" and m.backdrop.posterSquare = true)
 
-    ' P3a: Navigation soak — push/pop x 20 triggers cleanup + unobserveField on every popped screen,
+    ' Navigation soak — push/pop x 20 triggers cleanup + unobserveField on every popped screen,
     ' show() cleans up buried stack screens too, and PlayerScreen clears/restores Backdrop art.
     m.screens = makeScreens()
     rootHome = m.screens.createChild("HomeScreen")
@@ -185,7 +186,7 @@ sub main()
     releaseSubtree(tree)
     check("releaseSubtree stops Timer, clears Poster URI, and detaches MarkupGrid content", tNode.control = "stop" and pNode.uri = "" and gNode.content = invalid)
 
-    ' Track N3: candidate addresses persisted on sign-in / switchServer and updated on mid-session routeChanged
+    ' Candidate addresses persisted on sign-in / switchServer and updated on mid-session routeChanged
     m.store = {}
     m.global = {origin: ""}
     m.task = {session: invalid}
@@ -201,7 +202,7 @@ sub main()
     updatedEntry = serverAt(rememberedServers(storeRead("servers")), "https://wan.example")
     check("onRouteChanged updates m.global.origin, store origin/addresses, and remembered servers", m.global.origin = "https://wan.example" and storeRead("origin") = "https://wan.example" and updatedAddrs[0] = "https://wan.example" and updatedEntry <> invalid and updatedEntry.serverId = "srv_home" and updatedEntry.addresses[0] = "https://wan.example")
 
-    ' Live hardware fix: unreachable /v1/me on cold launch opens Home in startUnreachable mode without double 20s stall
+    ' Unreachable /v1/me on cold launch opens Home in startUnreachable mode without double 20s stall
     m.entered = false
     m.screens = makeScreens()
     m.sent = []
@@ -210,7 +211,7 @@ sub main()
     onHomeRecovered()
     check("Home recovery triggers enter() to load profile and libraries once server returns", m.sent.count() = 1 and m.sent[0].path = "/v1/me")
 
-    ' A3 P1-1 Trace C: switchServer clears server-scoped state and drops late epoch-fenced callbacks from Server A
+    ' switchServer clears server-scoped state and drops late epoch-fenced callbacks from Server A
     m.store = {origin: "http://first.example", serverid: "srv_first", servername: "First", refreshtoken: "r1", profileid: "p1", servers: ""}
     m.global = {origin: "http://first.example", together: {ask: invalid}, libraryNames: {libA: "Server A Movies"}, looks: {showBackdrops: false, reduceMotion: true}, pageShownAgain: 0, appLog: []}
     m.task = {session: {origin: "http://first.example", serverId: "srv_first", refreshToken: "r1"}}
@@ -234,7 +235,7 @@ sub main()
     onRouteChanged({getData: function() as object : return {origin: "http://first-alt.example", addresses: ["http://first-alt.example"], serverId: "srv_first"} : end function})
     check("stale routeChanged for Server A does not overwrite Server B origin", m.global.origin = "http://second.example" and storeRead("origin") = "http://second.example")
 
-    ' Wave 1 cert: AppDialogInitiate / AppDialogComplete bracket pre-home interactive ProfilesScreen before AppLaunchComplete
+    ' AppDialogInitiate / AppDialogComplete bracket pre-home interactive ProfilesScreen before AppLaunchComplete
     m.launchSignalled = false
     m.launchDialogOpen = false
     m.top.beacons = []
@@ -249,7 +250,7 @@ sub main()
     signalDialogInitiate()
     check("AppLaunchComplete fires after dialog completes and later AppDialogInitiate is ignored", m.top.beacons.count() = 3 and m.top.beacons[2] = "AppLaunchComplete")
 
-    ' Wave 1 cert: single non-PIN profile auto-selects without premature AppLaunchComplete, and fires on error
+    ' Single non-PIN profile auto-selects without premature AppLaunchComplete, and fires on error
     m.launchSignalled = false
     m.launchDialogOpen = false
     m.top.beacons = []
@@ -259,7 +260,7 @@ sub main()
     onProfilesReady()
     check("chooseOnly failure fallback (onProfilesReady) fires AppLaunchComplete", m.top.beacons.count() = 1 and m.top.beacons[0] = "AppLaunchComplete")
 
-    ' Wave 1 cert: empty profile list falls back to SignInScreen and fires AppLaunchComplete
+    ' Empty profile list falls back to SignInScreen and fires AppLaunchComplete
     m.launchSignalled = false
     m.launchDialogOpen = false
     m.top.beacons = []
@@ -267,7 +268,7 @@ sub main()
     onProfiles({data: {ok: true, data: {items: []}}, getData: function() as object : return m.data : end function})
     check("empty /v1/profiles falls back to SignInScreen and signals AppLaunchComplete", m.screen.subtype() = "SignInScreen" and m.top.beacons.count() = 1 and m.top.beacons[0] = "AppLaunchComplete")
 
-    ' Wave 1 cert: deep link queued while signed out or while server starts unreachable, and URL-encodes contentId
+    ' Deep link queued while signed out or while server starts unreachable, and URL-encodes contentId
     m.launchSignalled = false
     m.launchDialogOpen = false
     m.top.beacons = []
@@ -287,7 +288,7 @@ sub main()
     end for
     check("signed-in Home opens queued deep link with URL-encoded contentId", m.linked = invalid and foundEncoded = true)
 
-    ' Wave 1 cert: mediaType=live deep link fetches /v1/live/channels and opens matching channel in PlayerScreen
+    ' mediaType=live deep link fetches /v1/live/channels and opens matching channel in PlayerScreen
     m.entered = true
     m.screens = makeScreens()
     m.screen = m.screens.createChild("HomeScreen")
@@ -301,7 +302,7 @@ sub main()
         getRoSGNode: function() as object : return m.node : end function})
     check("live deep link tunes matching channel in PlayerScreen", m.screen.subtype() = "PlayerScreen" and m.screen.item.kind = "channel" and m.screen.item.id = "ch_7")
 
-    ' Wave 1 cert: release package excluding KitScreen never crashes show("KitScreen")
+    ' Release package excluding KitScreen never crashes show("KitScreen")
     m.screens = makeScreens()
     m.screens.missingKind = "KitScreen"
     show("KitScreen")
@@ -346,7 +347,7 @@ sub main()
     onSheetChosen({getData: function() as string : return "switchServer" : end function})
     check("choosing Switch server from profile menu opens SettingsScreen on servers page", m.screen.subtype() = "SettingsScreen" and m.screen.initialPage = "servers" and m.rail.current = "settings")
 
-    ' PR-P3 (R-9): Capability publish retry with bounded backoff, digest deduplication, and dynamic refresh
+    ' Capability publish retry with bounded backoff, digest deduplication, and dynamic refresh
     m.entered = true
     m.lastCapsHash = ""
     m.capsRetryCount = 0
@@ -391,8 +392,78 @@ sub main()
     restoreOrphanCaptionMode()
     check("restoreOrphanCaptionMode clears leftover captionRestore registry key", storeRead("captionRestore") = "")
 
+    ' An observer's callback is given the event first, so Back to Home goes through a callback of its own
+    m.entered = true
+    m.screens = makeScreens()
+    m.screen = m.screens.createChild("HomeScreen")
+    m.rail.entries = [{id: "saved", icon: "bookmark", label: "Saved"}, {id: "lib_movies", icon: "movie", label: "Movies"}]
+    m.libraries = {ok: true, data: {items: [{id: "lib_movies", name: "Movies", kind: "movies"}]}}
+    onRailChosen(answered("saved"))
+    fromSaved = m.screen.observed.goHome
+    onRailChosen(answered("lib_movies"))
+    check("Saved and a library ask for Home through a callback that takes no arguments", fromSaved = "onGoHome" and m.screen.observed.goHome = "onGoHome")
+    onGoHome()
+    check("onGoHome opens Home as a working page, not the one shown while the server is out of reach", m.screen.subtype() = "HomeScreen" and m.screen.startUnreachable = false)
+
+    ' Who's watching could not be read: only an ended sign-in goes to sign-in, and nothing is forgotten
+    m.store = {origin: "http://home.example", refreshtoken: "r1", pinprofile: "p2", pintoken: "tok"}
+    m.entered = true
+    m.screens = makeScreens()
+    m.screen = m.screens.createChild("HomeScreen")
+    m.confirm = {model: invalid, chosen: "", visible: false}
+    m.choosingAgain = true
+    m.sent = []
+    onProfiles(answered({ok: false, status: 503, error: {code: "busy", message: "Starting up."}}))
+    check("a failed profile read keeps the sign-in, the PIN profile and the page, and offers Try again", m.screen.subtype() = "HomeScreen" and m.store.refreshtoken = "r1" and m.store.pintoken = "tok" and m.confirmKind = "profiles" and m.confirm.model.verb = "Try again" and m.confirm.model.body = "Starting up.")
+    m.confirm.chosen = "confirm"
+    onConfirmAnswer()
+    check("Try again reads the profiles again", m.sent.count() = 1 and m.sent[0].path = "/v1/profiles")
+    m.sent = []
+    onProfiles(answered({ok: true, data: {items: [{id: "p1", name: "Sam"}, {id: "p2", name: "Kid", pinRequired: true}]}}))
+    check("choosing again shows Who's watching even though a PIN profile is remembered", m.sent.count() = 0 and m.screen.subtype() = "ProfilesScreen" and m.store.pintoken = "tok")
+    useProfile({profile: {id: "p1", name: "Sam", pinRequired: false}, session: {accessToken: "a1", refreshToken: "r2"}})
+    check("choosing a profile without a PIN forgets the remembered one", m.store.pinprofile = "" and m.store.pintoken = "")
+    m.store.pinprofile = "p2"
+    m.store.pintoken = "tok"
+    useProfile({profile: {id: "p2", name: "Kid", pinRequired: true}, session: {accessToken: "a2", refreshToken: "r3"}, pinToken: "tok"})
+    check("entering a remembered PIN profile goes on remembering it", m.store.pinprofile = "p2" and m.store.pintoken = "tok")
+
+    ' at the start there is no page to stay on, so the whole screen says it
+    m.entered = false
+    m.screens = makeScreens()
+    m.screen = invalid
+    onProfiles(answered({ok: false, status: 0, error: {code: "unreachable", message: ""}}))
+    check("at the start a failed profile read is a whole-page Try again", m.screen.subtype() = "PageState" and m.screen.active = true and m.screen.observed.pressed = "readProfiles" and m.store.refreshtoken = "r3")
+    m.logStarts = 0
+    onProfiles(answered({ok: false, status: 401, error: {code: "session_ended", message: ""}}))
+    check("only an ended sign-in goes to the sign-in page, and the app's log starts again", m.screen.subtype() = "SignInScreen" and m.store.refreshtoken = "" and m.logStarts = 1)
+
+    ' The player hands the next title over as it closes, and the scene opens it once the player is gone
+    m.entered = true
+    m.screens = makeScreens()
+    home = m.screens.createChild("HomeScreen")
+    m.screen = home
+    player = push("PlayerScreen")
+    player.opensNext = {item: {id: "mv_9", kind: "movie", title: "Film"}, play: false}
+    saving = {result: invalid, watched: "", isSameNode: function(other as object) as boolean : return other.watched = m.watched : end function, observeFieldScoped: sub(f as string, cb as string) : m.watched = cb : end sub}
+    player.stopReply = saving
+    bumps = m.global.pageShownAgain
+    onPlayerClosed({getRoSGNode: function() as object : return m.node : end function, node: player})
+    check("the title picked in the player opens after the player has closed", m.screens.getChildCount() = 2 and m.screen.subtype() = "TitleScreen" and m.screen.item.id = "mv_9")
+    check("Home holds its own reading while the place is being saved", home.saving = true and saving.watched = "onPlaceSaved")
+    onPlaceSaved({getRoSGNode: function() as object : return m.node : end function, node: saving})
+    check("Home reads again once the place is saved", home.saving = false and m.saveReply = invalid)
+    pop()
+    player = push("PlayerScreen")
+    onPlayerClosed({getRoSGNode: function() as object : return m.node : end function, node: player})
+    check("a player closed by Back opens nothing", m.screens.getChildCount() = 1 and m.screen.isSameNode(home) and home.saving = false)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
+
+function answered(data as dynamic) as object
+    return {data: data, node: {ctx: epochCtx()}, getData: function() as dynamic : return m.data : end function, getRoSGNode: function() as object : return m.node : end function}
+end function
 
 sub check(name as string, ok as boolean)
     if ok
@@ -407,10 +478,12 @@ end sub
 function makeNode(kind as string) as object
     return {
         _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false, cleanup: false, startUnreachable: false,
-        unobserved: [], calledFuncs: [],
+        unobserved: [], calledFuncs: [], observed: {}, opensNext: invalid, stopReply: invalid, saving: false,
+        uid: rnd(2000000000),
+        isSameNode: function(other as object) as boolean : return other.uid = m.uid : end function,
         subtype: function() as string : return m._kind : end function,
-        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" or f = "ready" : end function,
-        observeField: sub(f as string, cb as string) : end sub,
+        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" or f = "ready" or f = "goHome" or (f = "saving" and m._kind = "HomeScreen") : end function,
+        observeField: sub(f as string, cb as string) : m.observed[f] = cb : end sub,
         unobserveField: sub(f as string) : m.unobserved.push(f) : end sub,
         callFunc: sub(name as string) : m.calledFuncs.push(name) : end sub
     }
@@ -476,6 +549,10 @@ function ambientUrl(path as dynamic) as string
     if path = invalid or path = "" then return ""
     return "ambient:" + path
 end function
+
+sub startAppLog()
+    m.logStarts = m.logStarts + 1
+end sub
 
 sub logApp(level as string, area as string, message as string)
     if m.logged <> invalid then m.logged.push({level: level, area: area, message: message})

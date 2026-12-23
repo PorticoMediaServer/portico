@@ -36,7 +36,7 @@ sub init()
     m.box.clippingRect = [-60, m.contentTop - 6, 1920, 1080 - m.contentTop + 6]
     m.gridState.translation = [f.gutter, f.grid.cardsY]
     m.gridState.width = f.state.width
-    m.gridState.observeField("pressed", "load")
+    m.gridState.observeField("pressed", "reload")
     m.page.observeField("pressed", "onPagePressed")
     m.confirm.observeField("chosen", "onClearConfirmed")
     m.tab = 0
@@ -48,7 +48,7 @@ sub init()
     m.listSort = "changed"     ' Playlists' and Collections' Sort and Show (source/Present.brs savedListsShown)
     m.listShow = "all"
     m.generation = 0
-    m.keepAt = 0
+    m.keep = invalid     ' the place to come back to once the tab has been read again (placeNow)
     drawTabs()
     load()
     m.top.observeField("focusedChild", "paint")
@@ -93,6 +93,7 @@ end sub
 sub onCleanup()
     stopHold()
     disposeSources()
+    clearRows(m.content)
     m.content.removeChildrenIndex(m.content.getChildCount(), 0)
     m.sources = []
     m.rows = []
@@ -103,16 +104,22 @@ end sub
 ' once drawn, its grid (or History's rows).
 sub load()
     m.generation = m.generation + 1
+    m.keep = invalid
     spec = tabSpec()
+    ' what holds focus is about to go: the page keeps it on the tabs and toolbar, or it would be nowhere
+    if pageHasFocus() then m.tools.setFocus(true)
     m.page.visible = false
     m.gridState.visible = false
     disposeSources()
+    clearRows(m.content)
     m.content.removeChildrenIndex(m.content.getChildCount(), 0)
     m.content.translation = [0, 0]
     m.scroll = 0
     m.shown = false
-    m.rows = []          ' History's rows: {node, entry}
+    m.rows = []          ' History's rows laid out so far: {entry, y, height, day, dayY}
     m.row = 0
+    m.litRow = -1        ' the row drawn in focus
+    m.measure = invalid
     m.at = 0             ' which source's grid has focus
     m.asking = 0
     m.top.findNode("count").text = ""
@@ -149,6 +156,51 @@ sub load()
     end for
 end sub
 
+' The tab read again, back at the same title: returning from a page opened here, a change made from a
+' title's menu, Try again.
+sub reload()
+    keep = placeNow()
+    load()
+    m.keep = keep
+end sub
+
+' The card or row in focus: which grid, whose title and its place there. While nothing is drawn, the
+' place still being looked for.
+function placeNow() as dynamic
+    if not m.shown then return m.keep
+    if tabSpec().id = "history"
+        if m.rows.count() = 0 then return m.keep
+        return {at: 0, id: m.rows[m.row].entry.id, index: m.row}
+    end if
+    source = m.sources[m.at]
+    if source = invalid or source.grid = invalid then return m.keep
+    index = source.grid.itemFocused
+    if index < 0 or index >= source.items.count() then index = 0
+    return {at: m.at, id: source.items[index].id, index: index}
+end function
+
+function placeOf(source as object, id as string) as integer
+    for i = 0 to source.items.count() - 1
+        if source.items[i].id = id then return i
+    end for
+    return -1
+end function
+
+' Where a source just read again starts: the title it was at, or, when that has gone, the one that
+' took its place.
+function keptPlace(source as object) as integer
+    at = placeOf(source, m.keep.id)
+    if at < 0 then at = m.keep.index
+    if at >= source.items.count() then at = source.items.count() - 1
+    return at
+end function
+
+' Whether the place to come back to is past what has been read of this source.
+function keptIsFurther(at as integer) as boolean
+    if m.keep = invalid or m.keep.at <> at or m.sources[at].done then return false
+    return m.sources[at].items.count() <= m.keep.index and placeOf(m.sources[at], m.keep.id) < 0
+end function
+
 function sortOrder(sort as string) as string
     if sort = "title" then return "asc"
     return "desc"
@@ -162,7 +214,9 @@ end function
 sub ask(at as integer)
     source = m.sources[at]
     m.asking = m.asking + 1
-    path = source.path + "&limit=100&total=true"
+    limit = "100"
+    if m.keep <> invalid then limit = "200"      ' on the way back to a place further down
+    path = source.path + "&limit=" + limit + "&total=true"
     if source.cursor <> invalid then path = path + "&cursor=" + source.cursor.encodeUriComponent()
     api("GET", path, invalid, "onPage", {generation: m.generation, at: at})
 end sub
@@ -192,6 +246,7 @@ sub onPage(event as object)
     else
         source.items.append(fresh)
     end if
+    if not m.shown and keptIsFurther(ctx.at) then ask(ctx.at)
     if m.asking > 0 and not m.shown then return      ' the tab is drawn once its first answers are in
     if tabSpec().id = "history" then showHistory() else showGrids()
 end sub
@@ -278,15 +333,17 @@ sub showGrids()
     end for
     if not m.shown
         m.shown = true
-        ' after a change from the menu, focus stays at the same place (the next card, or the last)
         m.at = firstGrid()
-        at = m.keepAt
-        m.keepAt = 0
-        items = m.sources[m.at].items.count()
-        if at >= items then at = items - 1
+        at = 0
+        if m.keep <> invalid and m.sources[m.keep.at].grid <> invalid
+            m.at = m.keep.at
+            at = keptPlace(m.sources[m.at])
+        end if
+        m.keep = invalid
         m.sources[m.at].grid.jumpToItem = at
+        placeFocusedRow(m.sources[m.at], int(at / m.sources[m.at].columns))
         if m.region <> "tabs" and m.region <> "tools" then m.region = "content"
-        focusRegion()
+        focusIfOurs()
     end if
 end sub
 
@@ -450,42 +507,79 @@ end function
 ' --- History: rows grouped by day ----------------------------------------------------------------
 
 sub showHistory()
-    c = colours()
-    f = frames()
     source = m.sources[0]
     if source.items.count() = 0
         emptyTab()
         return
     end if
-    width = f.rightEdge - f.gutter
     if not m.shown
         m.y = m.contentTop
         m.lastDay = ""
+        m.shown = true
+        if m.keep <> invalid then m.row = keptPlace(source)
+        m.keep = invalid
+        if m.region <> "tabs" and m.region <> "tools" then m.region = "content"
+        placeHistory()
+        focusIfOurs()
+    else
+        paint()
     end if
-    for i = m.rows.count() to source.items.count() - 1
-        entry = source.items[i]
+end sub
+
+' Where each row goes, down to `last`: a row is as tall as its words, so its place needs those above
+' it. One row out of sight measures them; only the rows near focus are drawn.
+sub layRows(last as integer)
+    f = frames()
+    items = m.sources[0].items
+    if m.measure = invalid
+        m.measure = m.content.createChild("ListRow")
+        m.measure.rowWidth = f.rightEdge - f.gutter
+        m.measure.visible = false
+        m.dayLabel = m.content.createChild("Label")
+        setType(m.dayLabel, "groupLabel", colours().textSecondary)
+        m.dayLabel.text = "Ag"
+        m.dayLabel.visible = false
+        m.dayHeight = m.dayLabel.boundingRect().height
+    end if
+    for i = m.rows.count() to last
+        entry = items[i]
+        row = {entry: entry, day: "", dayY: 0}
         day = dayName(entry.playedAt)
         if day <> m.lastDay
             if m.lastDay <> "" then m.y = m.y + f.saved.rowGap - f.saved.headingGap
-            label = m.content.createChild("Label")
-            label.text = day
-            label.translation = [f.gutter, m.y]
-            setType(label, "groupLabel", c.textSecondary)
-            m.y = m.y + label.boundingRect().height + f.saved.headingGap
+            row.day = day
+            row.dayY = m.y
+            m.y = m.y + m.dayHeight + f.saved.headingGap
             m.lastDay = day
         end if
-        row = m.content.createChild("ListRow")
-        row.rowWidth = width
-        row.model = historyRow(entry)
-        row.translation = [f.gutter, m.y]
-        m.rows.push({node: row, entry: entry})
-        m.y = m.y + row.rowHeight
+        model = historyRow(entry)
+        if model.art <> "" then model.art = "pkg:/images/disc.png"      ' its room, without reading the picture
+        m.measure.model = model
+        row.y = m.y
+        row.height = m.measure.rowHeight
+        m.rows.push(row)
+        m.y = m.y + row.height
     end for
-    if not m.shown
-        m.shown = true
-        if m.region <> "tabs" and m.region <> "tools" then m.region = "content"
-        focusRegion()
-    end if
+end sub
+
+' A row for the window (kit/RowWindow.brs), with the day's name that may stand over it.
+function newRow(holder as object) as object
+    node = holder.createChild("Group")
+    label = node.createChild("Label")
+    setType(label, "groupLabel", colours().textSecondary)
+    row = node.createChild("ListRow")
+    row.rowWidth = frames().rightEdge - frames().gutter
+    return node
+end function
+
+sub fillRow(node as object, at as integer)
+    row = m.rows[at]
+    node.translation = [frames().gutter, row.y]
+    label = node.getChild(0)
+    label.text = row.day
+    label.translation = [0, row.dayY - row.y]
+    node.getChild(1).on = false
+    node.getChild(1).model = historyRow(row.entry)
 end sub
 
 ' One played thing: its picture, its title and line, then what is left and the time of day.
@@ -542,10 +636,13 @@ end function
 
 sub placeHistory()
     f = frames()
-    if m.rows.count() = 0 then return
-    node = m.rows[m.row].node
-    y = node.translation[1]
-    bottom = y + node.rowHeight
+    last = m.row + 12
+    if last > m.sources[0].items.count() - 1 then last = m.sources[0].items.count() - 1
+    if last < 0 then return
+    layRows(last)
+    showRowsNear(m.content, m.row, m.rows.count())
+    y = m.rows[m.row].y
+    bottom = y + m.rows[m.row].height
     if bottom - m.scroll > 1080 - f.saved.bottom then m.scroll = bottom - (1080 - f.saved.bottom)
     if y - m.scroll < f.grid.cardsY then m.scroll = y - f.grid.cardsY
     if m.row = 0 or m.scroll < 0 then m.scroll = 0
@@ -568,7 +665,7 @@ sub emptyTab()
     m.toolSpecs = []
     m.top.findNode("count").text = ""
     if m.region <> "tabs" then m.region = "page"
-    focusRegion()
+    focusIfOurs()
 end sub
 
 sub onPagePressed()
@@ -586,7 +683,7 @@ sub tabSays(kind as string, title as string, reason as string, action as string)
     if m.region <> "tabs" and m.region <> "tools"
         if action <> "" then m.region = "state" else m.region = "tools"
     end if
-    focusRegion()
+    focusIfOurs()
 end sub
 
 ' --- the toolbar ---------------------------------------------------------------------------------
@@ -706,20 +803,21 @@ sub focusRegion()
     paint()
 end sub
 
-sub onActive()
-    if not m.top.active then return
-    if m.covered = true
-        ' back from a page opened here: the tab is read again (a title removed from a list, a list's
-        ' order changed), with focus kept on the same card
-        m.covered = false
-        if tabSpec().id <> "history" and m.sources.count() > 0 and m.sources[m.at].grid <> invalid then m.keepAt = m.sources[m.at].grid.itemFocused
-        load()
-    end if
-    focusRegion()
+' After an answer: where focus belongs has changed, but only a page that has focus takes it there
+' (kit/PageFocus.brs). Otherwise m.region keeps it for the next onActive.
+sub focusIfOurs()
+    if pageHasFocus() then focusRegion() else paint()
 end sub
 
-sub onCovered()
-    if m.top.covered then m.covered = true
+sub onActive()
+    if not m.top.active then return
+    if m.top.covered = true
+        ' back from a page opened here: the tab is read again (a title removed from a list, a list's
+        ' order changed), with focus kept on the same title
+        m.top.covered = false      ' so the next page opened from here sets it again
+        reload()
+    end if
+    focusRegion()
 end sub
 
 sub onToTop()
@@ -748,11 +846,15 @@ sub paint()
         m.toolNodes[i].on = (has and m.region = "tools" and i = m.tool)
     end for
     inRows = (has and m.region = "content" and tabSpec().id = "history")
-    for i = 0 to m.rows.count() - 1
-        m.rows[i].node.on = (inRows and i = m.row)
-        m.rows[i].node.separator = false
+    if inRows and m.shown then placeHistory()
+    ' only the row focus left and the one it is on change
+    at = -1
+    if inRows then at = m.row
+    for each i in [m.litRow, at]
+        node = rowNode(i)
+        if node <> invalid then node.getChild(1).on = (i = at)
     end for
-    if inRows then placeHistory()
+    m.litRow = at
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
@@ -824,9 +926,9 @@ end function
 
 ' Up and Down through History's rows; the next page is asked for eight rows before the end.
 function pressKey(key as string) as boolean
-    if key = "down" and m.row < m.rows.count() - 1
+    if key = "down" and m.row < m.sources[0].items.count() - 1
         m.row = m.row + 1
-        askMore(m.row >= m.rows.count() - 8)
+        askMore(m.row >= m.sources[0].items.count() - 8)
     else if key = "up" and m.row > 0
         m.row = m.row - 1
     else if key = "up"
@@ -840,10 +942,20 @@ function pressKey(key as string) as boolean
     return true
 end function
 
-' Back goes to the top of the page (the first tab, its first title), and from there to Home.
+' Back goes to the top of the page (the first tab, its first title), and from there to Home. With no
+' titles on the first tab there is no top to go to: a quick filter that leaves nothing is switched off
+' first, and otherwise (empty, failed, or still on its way) Back goes Home.
 function backToTop() as boolean
-    atTop = (m.tab = 0 and (m.region = "page" or (m.region = "content" and m.shown and m.sources[m.at].grid <> invalid and m.at = firstGrid() and m.sources[m.at].grid.itemFocused = 0)))
-    if atTop
+    nothing = (not m.shown or m.page.visible or m.gridState.visible)
+    atTop = false
+    ' only the first tab has a top to reach, and it always draws grids; History's rows have none
+    if m.tab = 0 and not nothing and m.region = "content" and m.at = firstGrid() then atTop = (m.sources[m.at].grid.itemFocused <= 0)
+    if m.tab = 0 and nothing and m.filter <> ""
+        m.filter = ""
+        m.region = "content"
+        load()
+        focusRegion()
+    else if m.tab = 0 and (nothing or atTop)
         m.top.goHome = true
     else if m.tab <> 0
         m.tab = 0
@@ -854,6 +966,7 @@ function backToTop() as boolean
     else
         m.region = "content"
         load()
+        focusRegion()
     end if
     return true
 end function
@@ -887,8 +1000,7 @@ end sub
 ' A change can take the title out of the tab (Remove from My List): the tab is read again with
 ' focus at the same place, so it falls to the neighbour.
 sub cardMenuChanged(item as object)
-    if m.shown and tabSpec().id <> "history" and m.sources[m.at].grid <> invalid then m.keepAt = m.sources[m.at].grid.itemFocused
-    load()
+    reload()
 end sub
 
 ' The Sort menu's choice.

@@ -157,12 +157,12 @@ sub resume(serverId as string)
     ask("POST", services(), "/v1/sessions/refresh", {refreshToken: storeRead("porticoRefresh")}, "onRenewed")
 end sub
 
+' The new refresh token is already kept (ApiTask keepAccountSignIn), so an answer dropped here loses nothing.
 sub onRenewed(event as object)
     if late(event) then return
     result = event.getData()
     if result.ok and result.data <> invalid and result.data.accessToken <> invalid
         m.tokens = result.data
-        if result.data.refreshToken <> invalid then storeWrite({porticoRefresh: result.data.refreshToken})
         loadServers()
     else if result.status = 401 or result.status = 400
         showCode()     ' the kept sign-in has ended: a new code

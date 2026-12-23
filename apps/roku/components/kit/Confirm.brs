@@ -33,7 +33,7 @@ sub onModel()
     body.translation = [f.x + f.pad, top + f.pad + title.boundingRect().height + 14]
     ' emptied first, so focus starts on Cancel every time it opens
     m.buttons.buttons = []
-    m.buttons.buttons = [{id: "cancel", text: "Cancel", icon: ""}, {id: "confirm", text: model.verb, icon: "", danger: true}]
+    m.buttons.buttons = [{id: "cancel", text: "Cancel", icon: ""}, {id: "confirm", text: model.verb, icon: "", danger: model.danger <> false}]
     width = m.buttons.getChild(0).buttonWidth + 18 + m.buttons.getChild(1).buttonWidth
     m.buttons.translation = [f.x + f.width - f.pad - width, top + h - f.pad - 72]
     m.top.visible = true

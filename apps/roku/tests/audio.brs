@@ -1,12 +1,12 @@
 ' AudioScreen hardening tests:
-' - P0 #4: audioStreamFormat never overwrites HLS and supports ogg/opus/aac
-' - P1 #5c: onProgress (403/410/404/ended), stop position fallback via m.lastPos, error UI + preserved startKey, remote seek keys
+' - audioStreamFormat never overwrites HLS and supports ogg/opus/aac
+' - onProgress (403/410/404/ended), stop position fallback via m.lastPos, error UI + preserved startKey, remote seek keys
 
 sub main()
     m.failed = 0
     m.passed = 0
 
-    ' P0 #4: streamFormat selection
+    ' streamFormat selection
     check("HLS .m3u8 is never overwritten by container=flac", audioStreamFormat({url: "/stream/master.m3u8", container: "flac"}) = "hls")
     check("HLS .m3u8 is never overwritten by container=mp4", audioStreamFormat({url: "/stream/master.m3u8", container: "mp4"}) = "hls")
     check("non-direct mode resolves to hls", audioStreamFormat({url: "/stream/audio", mode: "transcode", container: "aac"}) = "hls")
@@ -18,7 +18,7 @@ sub main()
     check("wav container maps to wav", audioStreamFormat({url: "/stream/a.wav", mode: "direct", container: "wav"}) = "wav")
     check("mp3 default maps to mp3", audioStreamFormat({url: "/stream/a.mp3", mode: "direct", container: "mp3"}) = "mp3")
 
-    ' P1 #5c: stopSession uses m.lastPos when m.audio.position drops to 0
+    ' stopSession uses m.lastPos when m.audio.position drops to 0
     setupAudio()
     m.audio.position = 0.0
     m.lastPos = 142.5
@@ -28,7 +28,7 @@ sub main()
     stopSession()
     check("stopSession sends m.lastPos when audio.position is 0", m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].body.positionMs = 142500 and m.sent[0].callback = "onStopped")
 
-    ' P1 #5c: onProgress handles 403, 410, 404, and state="ended"
+    ' onProgress handles 403, 410, 404, and state="ended"
     setupAudio()
     m.session = {id: "ses_2"}
     onProgress(ev({ok: false, status: 403, error: {message: "Viewing hours ended."}}, {id: "ses_2"}))
@@ -46,7 +46,7 @@ sub main()
     onProgress(ev({ok: false, status: 404, error: {}}, {id: "ses_4"}))
     check("onProgress 404 restarts session at last known position", m.sent.count() = 1 and m.sent[0].path = "/v1/playback/sessions" and m.sent[0].body.startPositionMs = 55000)
 
-    ' P1 #5c + P1 #6b: onSession failure shows error UI AND preserves m.startKey across Try again
+    ' onSession failure shows error UI AND preserves m.startKey across Try again
     setupAudio()
     m.queue = {id: "q_1", current: {entryId: "e_1"}}
     m.ask = {item: {id: "tr_1", kind: "track"}}
@@ -56,7 +56,7 @@ sub main()
     onNotice({getData: function() as string : return "retry" : end function})
     check("Try again restores playerUi, hides noticeBack, and reuses the exact same Idempotency-Key", m.notice.visible = false and m.playerUi.visible = true and m.noticeBack.visible = false and m.sent.count() = 1 and m.sent[0].key = "idem-audio-1")
 
-    ' P1 #5c: remote rewind / fastforward keys seek cleanly
+    ' Remote rewind / fastforward keys seek cleanly
     setupAudio()
     m.queue = {id: "q_1", current: {entryId: "e_1"}}
     m.session = {id: "ses_5"}
@@ -139,8 +139,76 @@ sub main()
     onSessionEndedRead(ev({ok: true, status: 200, data: {state: "ended", end: {reason: "terminated", message: "Owner stopped music"}}}, m.sent[0].ctx))
     check("AudioScreen onSessionEndedRead shows Playback stopped with owner message", m.notice.visible = true and m.notice.title = "Playback stopped" and m.notice.body = "Owner stopped music" and m.session = invalid)
 
+    ' A lost connection is tried again on the same song, with longer waits; the queue does not move
+    setupAudio()
+    m.queue = {id: "q_1", current: {entryId: "e_1"}, nextEntryId: "e_2"}
+    m.item = {id: "tr_1", kind: "track", title: "Song"}
+    m.ask = {item: m.item}
+    m.session = {id: "ses_1"}
+    m.audio.state = "error"
+    m.audio.errorCode = -1
+    m.audio.position = 0.0
+    m.lastPos = 42.0
+    m.duration = 200.0
+    onState()
+    check("a lost connection waits a second before the same song", countTo("/advance") = 0 and m.againTimer.control = "start" and m.againTimer.duration = 1 and m.notice.visible = false and m.resumeAtMs = 42000)
+    m.sent = []
+    onAgain()
+    check("and starts it where it was", m.sent.count() = 1 and m.sent[0].path = "/v1/playback/sessions" and m.sent[0].body.queue.entryId = "e_1" and m.sent[0].body.startPositionMs = 42000)
+    heldKey = m.sent[0].key
+    onSession(ev({ok: false, status: 0, error: {message: "No answer."}}, m.sent[0].ctx))
+    check("a start that was never answered is asked again under its own key", m.againTimer.duration = 2 and m.startKey = heldKey and m.notice.visible = false)
+    onAgain()
+    onSession(ev({ok: false, status: 503, error: {message: "Busy."}}, m.sent[m.sent.count() - 1].ctx))
+    onAgain()
+    onSession(ev({ok: false, status: 503, error: {message: "Busy."}}, m.sent[m.sent.count() - 1].ctx))
+    check("after three tries the page says so, still on the same song", m.notice.visible = true and countTo("/advance") = 0 and m.queue.current.entryId = "e_1")
+
+    ' A song that itself cannot be played is passed over
+    setupAudio()
+    m.queue = {id: "q_1", current: {entryId: "e_1"}, nextEntryId: "e_2"}
+    m.item = {id: "tr_1", kind: "track", title: "Song"}
+    m.ask = {item: m.item}
+    m.session = {id: "ses_1"}
+    m.audio.state = "error"
+    m.audio.errorCode = -5
+    onState()
+    check("a song this TV cannot play moves the queue on", countTo("/advance") = 1)
+
+    ' The server did not move the queue: the page says so and Try again asks for the same move
+    move = m.sent[m.sent.count() - 1]
+    onAdvanced(ev({ok: false, status: 503, error: {code: "busy", message: "Busy."}}, move.ctx))
+    check("a failed move keeps the queue and says so", m.queue <> invalid and m.queue.id = "q_1" and m.notice.visible = true and m.top.closed = false)
+    m.sent = []
+    onNotice({getData: function() as string : return "retry" : end function})
+    check("Try again asks for the same move", m.sent.count() = 1 and m.sent[0].path = "/v1/queues/q_1/advance" and m.sent[0].body.reason = move.body.reason)
+
+    ' A video starts while the music is still being made ready: no answer or timer starts it over the video
+    setupAudio()
+    m.item = {id: "tr_1", kind: "track", title: "Song"}
+    m.ask = {item: m.item}
+    createQueue()
+    asked = m.sent[0]
+    park()
+    check("music whose queue is still on its way is set aside", m.parked = true)
+    m.sent = []
+    onQueue(ev({ok: true, status: 201, data: {queue: {id: "q_2", current: {entryId: "e_1"}}, window: []}}, asked.ctx))
+    check("its queue arriving starts nothing", countTo("/v1/playback/sessions") = 0 and m.queue.id = "q_2")
+    onAgain()
+    check("nor does a wait that ends", countTo("/v1/playback/sessions") = 0)
+    unpark(m.parkedAt)
+    check("Play brings it back from where it was asked to start", countTo("/v1/playback/sessions") = 1 and m.sent[m.sent.count() - 1].body.startPositionMs = invalid)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
+
+function countTo(part as string) as integer
+    count = 0
+    for each req in m.sent
+        if instr(1, req.path, part) > 0 then count = count + 1
+    end for
+    return count
+end function
 
 sub setupAudio()
     m.sent = []
@@ -167,6 +235,7 @@ sub setupAudio()
             if id = "transport" then return m.transport
             if id = "playerUi" then return m.playerUi
             if id = "noticeBack" then return m.noticeBack
+            if id = "art" or id = "from" or id = "fromIcon" then return {uri: "", text: "", visible: false}
             return invalid
         end function,
         reportTimer: m.reportTimer, againTimer: m.againTimer, atLabel: m.atLabel, lengthLabel: m.lengthLabel, transport: m.transport,
@@ -175,9 +244,18 @@ sub setupAudio()
     m.chapters = []
     m.upNext = []
     m.focus = 2
+    m.spots = []
+    for each kind in ["shuffle", "previous", "play", "next", "repeat"]
+        m.spots.push({kind: kind, x: 0, y: 0, size: 100, icon: {uri: "", opacity: 1, blendColor: ""}, plate: {opacity: 1, blendColor: ""}, mark: {text: "", color: ""}})
+    end for
     m.lastPos = 0.0
     m.restarts = 0
     m.consecutiveErrors = 0
+    m.netRetries = 0
+    m.retriedAt = 0.0
+    m.failedAdvance = invalid
+    m.queueWanted = false
+    m.parkedFresh = false
     m.parked = false
     m.playedMs = 0
     m.clockRunning = false

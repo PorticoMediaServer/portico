@@ -77,11 +77,88 @@ sub main()
     check("slideTools keeps focused Save view inside rightEdge", rightEdgePos <= frames().rightEdge)
     m.tools.btnWidth = invalid
 
+    ' 6. A jump far down reads the titles at the target, not all the way there; the places between are
+    ' stood in for, and * or OK on one of those does nothing
+    fresh()
+    m.top.library = {id: "lib4", name: "Films"}
+    onLibrary()
+    answerDetail(m.sent[0], {ok: true, status: 200, data: {views: [{kind: "movies"}], sorts: [{id: "title", order: "asc"}], filters: []}})
+    answerLanding(m.sent[1], {ok: true, status: 200, data: {rows: []}})
+    m.grid.numColumns = 7
+    for each req in m.sent
+        if req.callback = "onPage" and req.ctx.first = true then onPage({data: pageOf(0, 60, 5000), ctx: req.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+    end for
+    check("the library opens on its first titles", m.items.count() = 60 and m.region = "grid")
+    m.sent = []
+    jumpTo(3000)
+    check("a jump asks once, from two rows above the target", m.sent.count() = 1 and instr(1, m.sent[0].path, "&at=2982") > 0)
+    jump = m.sent[0]
+    m.sent = []
+    onPage({data: pageOf(2982, 60, 5000), ctx: jump.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+    check("it lands on the target with every title in its own place", m.grid.jumpToItem = 3000 and m.items.count() = 3042 and m.items[3000].id = "t3000" and m.items[1500] = invalid and m.grid.content.getChildCount() = 3042)
+    check("the screen it lands on needs nothing more", m.sent.count() = 0)
+    m.grid.itemFocused = 1500
+    m.top.menu = invalid
+    m.top.open = invalid
+    handled = onKeyEvent("options", true)
+    onCardSelected({getData: function() as integer : return 1500 : end function})
+    check("* and OK on a title not read yet do nothing", handled = true and m.top.menu = invalid and m.top.open = invalid)
+    m.sent = []
+    onCardFocused({getData: function() as integer : return 1500 : end function})
+    fill = m.sent[0]
+    check("coming near titles that were passed over reads them", fill.callback = "onPlacesRead" and instr(1, fill.path, "&at=" + fill.ctx.at.toStr()) > 0)
+    ' the rows on the screen lie across two pages: the second is asked for once the first is in
+    for i = 0 to 1
+        places = m.sent[i]
+        onPlacesRead({data: pageOf(places.ctx.at, 60, 5000), ctx: places.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+    end for
+    check("only what the screen shows is read", m.sent.count() = 2)
+    onKeyEvent("options", true)
+    check("and they take their own places", m.items[1500].id = "t1500" and m.items.count() = 3042 and m.top.menu <> invalid)
+
+    ' 7. An answer while the rail or a sheet has the keys leaves them there
+    fresh()
+    m.top.isInFocusChain = function() as boolean : return false : end function
+    m.top.library = {id: "lib5", name: "Films"}
+    onLibrary()
+    answerDetail(m.sent[0], {ok: true, status: 200, data: {views: [{kind: "movies"}], sorts: [{id: "title", order: "asc"}], filters: []}})
+    answerLanding(m.sent[1], {ok: true, status: 200, data: {rows: []}})
+    m.grid.numColumns = 7
+    m.grid.took = false
+    for each req in m.sent
+        if req.callback = "onPage" and req.ctx.first = true then onPage({data: pageOf(0, 60, 60), ctx: req.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+    end for
+    check("titles arriving take no focus from the rail", m.items.count() = 60 and m.grid.took = false)
+    m.top.active = true
+    onActive()
+    check("and the grid has it when the page is come back to", m.grid.took = true)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
+function pageOf(from as integer, count as integer, total as integer) as object
+    items = []
+    for i = from to from + count - 1
+        items.push({id: "t" + i.toStr(), kind: "movie", title: "Title " + i.toStr()})
+    end for
+    return {ok: true, status: 200, data: {items: items, total: total, nextCursor: "c" + (from + count).toStr()}}
+end function
+
+function withoutReading(items as dynamic) as object
+    return items
+end function
+
+function gridCard(item as object) as object
+    return {id: item.id, title: item.title, art: "", sub: ""}
+end function
+
+function whyFailed(result as object) as string
+    return ""
+end function
+
 sub fresh()
     m.sent = []
+    m.list = invalid
     m.nodes = {}
     m.uuidN = 0
     m.mockButtonWidth = invalid
@@ -120,7 +197,10 @@ function mkNode(id as string) as object
         buttonWidth: 120, switchedOn: false, icon: "", detail: "", active: false,
         library: "", landing: invalid,
         observeField: function(f as string, cb as string) as boolean : return true : end function,
-        setFocus: function(on as boolean) as boolean : return true : end function,
+        setFocus: function(on as boolean) as boolean
+            m.took = on
+            return true
+        end function,
         boundingRect: function() as object : return {width: 140, height: 40} : end function,
         getChildCount: function() as integer : return m.children.count() : end function,
         getChild: function(i as integer) as object : return m.children[i] : end function,

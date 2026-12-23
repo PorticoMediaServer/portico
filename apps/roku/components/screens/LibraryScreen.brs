@@ -46,8 +46,10 @@ sub init()
     m.panelOpen = false   ' the Filters panel is showing (late facet answers redraw it)
     m.facetsWaiting = 0
     m.allTotal = invalid  ' the view's count with nothing narrowing it, for "10 of 80 movies"
-    m.items = []
+    m.items = []          ' the titles read, by their place in the list; invalid where a jump passed over
     m.cursor = invalid
+    m.filling = false     ' a page for places a jump passed over is on its way
+    m.artless = {}        ' places whose title borrows a picture, until it has been asked for
     m.asking = false
     m.generation = 0
     m.detail = invalid
@@ -164,7 +166,7 @@ sub finishLibraryOpen()
     drawChips()
     if onDiscover()
         showDiscover(true)
-        if m.top.isInFocusChain() then focusRegion()
+        focusIfOurs()
     else
         showDiscover(false)
         loadList()
@@ -218,7 +220,7 @@ sub showEmpty(on as boolean)
     m.page.buttons = [{id: "home", text: "Browse Home", icon: "home"}]
     m.page.visible = true
     if m.region <> "views" then m.region = "page"
-    if m.top.isInFocusChain() then focusRegion()     ' never takes focus from the rail or a sheet
+    focusIfOurs()
 end sub
 
 sub onEmptyPressed(event as object)
@@ -252,7 +254,7 @@ sub showPageState(result as object)
     m.page.buttons = [{id: "retry", text: "Try again now", icon: "refresh"}]
     m.page.visible = true
     m.region = "page"
-    if m.top.isInFocusChain() then m.page.active = true
+    focusIfOurs()
 end sub
 
 ' The views beside the name, with the one shown underlined.
@@ -473,6 +475,9 @@ sub loadList()
     showEmpty(false)
     m.generation = m.generation + 1
     m.items = []
+    m.artless = {}
+    m.filling = false
+    m.jumpTarget = invalid
     m.cursor = invalid
     m.asking = true
     m.total = invalid
@@ -521,6 +526,8 @@ sub onPage(event as object)
         if ctx.first = true then gridSays("error", "Couldn't load these titles", whyFailed(result), "Try again")
         return
     end if
+    ' a jump past what has been read: the places between stand empty until the grid comes near them
+    if ctx.from <> invalid then addBlanks(ctx.from - m.items.count())
     page = result.data
     if page.groups <> invalid
         ' one kind of a search: the page is that kind's group, whose first page carries the count
@@ -537,21 +544,10 @@ sub onPage(event as object)
         if m.grid.content = invalid then m.grid.content = createObject("roSGNode", "ContentNode")
         m.grid.content.removeChildrenIndex(m.grid.content.getChildCount(), 0)
     end if
-    copies = []
-    if m.list <> invalid then copies = copyNames(fresh, m.libraryNames)
-    batch = []
-    for i = 0 to fresh.count() - 1
-        item = fresh[i]
-        card = cardOf(item, "")
-        if m.list <> invalid and copies[i] <> "" then card.sub = copies[i]
-        node = createObject("roSGNode", "ContentNode")
-        node.addFields(card)
-        batch.push(node)
-        ' a collection or an artist with no picture of its own borrows one from what it holds
-        if card.art = "" and (item.kind = "collection" or item.kind = "artist") then askArt(m.items.count() + i, item)
-    end for
+    batch = cardNodes(fresh, m.items.count())
     if batch.count() > 0 then m.grid.content.appendChildren(batch)
     m.items.append(fresh)
+    if ctx.first = true then readNear(0) else readNear(m.grid.itemFocused)
     if ctx.first <> true and m.jumpTarget <> invalid
         if m.cursor = invalid and m.jumpTarget >= m.items.count() then m.jumpTarget = m.items.count() - 1
         landJump()
@@ -568,9 +564,98 @@ sub onPage(event as object)
         end if
         if m.items.count() > 0 then m.grid.jumpToItem = 0
         if m.items.count() = 0 then askEmpty()
-        focusRegion()
+        focusIfOurs()
         if m.top.view <> invalid then drawViewHead()     ' its mosaic and Play, which the page opens on
     end if
+end sub
+
+' The titles of a page as cards for the grid, from place `at` on.
+function cardNodes(items as object, at as integer) as object
+    copies = []
+    if m.list <> invalid then copies = copyNames(items, m.libraryNames)
+    batch = []
+    for i = 0 to items.count() - 1
+        item = items[i]
+        card = cardOf(item, "")
+        if m.list <> invalid and copies[i] <> "" then card.sub = copies[i]
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
+        ' a collection or an artist with no picture of its own borrows one from what it holds
+        if card.art = "" and (item.kind = "collection" or item.kind = "artist") then m.artless[(at + i).toStr()] = true
+    end for
+    return batch
+end function
+
+' Places at the end of the list for titles not read yet, all made at once.
+sub addBlanks(count as integer)
+    if count <= 0 then return
+    from = m.grid.content.getChildCount()
+    m.grid.content.createChildren(count, "BlankCard")
+    if gridShape() = "gridSquare"
+        for i = from to from + count - 1
+            m.grid.content.getChild(i).artHeight = 200
+        end for
+    end if
+    for i = 1 to count
+        m.items.push(invalid)
+    end for
+end sub
+
+' The places on screen and a row or two beyond, about the card in focus: [first, last].
+function placesNear(at as integer) as object
+    columns = m.grid.numColumns
+    if at < 0 then at = 0
+    row = int(at / columns)
+    first = (row - 2) * columns
+    if first < 0 then first = 0
+    last = (row + 4) * columns - 1
+    if last > m.items.count() - 1 then last = m.items.count() - 1
+    return [first, last]
+end function
+
+' What the cards near `at` still need: their titles, where a jump passed over them, and the pictures
+' they borrow. Asked for as they come near, so a jump or a long library costs only what is looked at.
+sub readNear(at as integer)
+    near = placesNear(at)
+    if not m.filling
+        for i = near[0] to near[1]
+            if m.items[i] = invalid
+                m.filling = true
+                start = i - i mod 60
+                api("GET", listPath() + "&limit=60&at=" + start.toStr(), invalid, "onPlacesRead", {generation: m.generation, at: start})
+                exit for
+            end if
+        end for
+    end if
+    if m.artless.count() = 0 then return
+    for i = near[0] to near[1]
+        if m.artless[i.toStr()] = true and m.items[i] <> invalid
+            m.artless.delete(i.toStr())
+            askArt(i, m.items[i])
+        end if
+    end for
+end sub
+
+' Titles for places a jump passed over: each takes its own place, and nothing moves.
+sub onPlacesRead(event as object)
+    result = event.getData()
+    ctx = event.getRoSGNode().ctx
+    if ctx.generation <> m.generation then return
+    m.filling = false
+    if not result.ok or result.data.items = invalid then return      ' asked for again as focus moves
+    fresh = withoutReading(result.data.items)
+    nodes = cardNodes(fresh, ctx.at)
+    filled = false
+    for i = 0 to fresh.count() - 1
+        at = ctx.at + i
+        if at < m.items.count() and m.items[at] = invalid
+            m.items[at] = fresh[i]
+            m.grid.content.replaceChild(nodes[i], at)
+            filled = true
+        end if
+    end for
+    if filled then readNear(m.grid.itemFocused)
 end sub
 
 ' Music and audiobooks are square covers (an artist too); films and shows are posters.
@@ -631,7 +716,7 @@ sub onArtFound(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
     if ctx.generation <> m.generation or not result.ok or result.data.items = invalid or result.data.items.count() = 0 then return
-    if ctx.at >= m.items.count() then return
+    if ctx.at >= m.items.count() or m.items[ctx.at] = invalid then return
     items = result.data.items
     found = {art: pick(items[0].images, ["poster", "cover"]), tiles: [], total: 0}
     if result.data.total <> invalid then found.total = result.data.total
@@ -656,7 +741,7 @@ sub gridSays(kind as string, title as string, reason as string, action as string
     m.gridState.action = action
     m.gridState.visible = true
     if action = "" and m.region = "grid" then m.region = "tools"
-    focusRegion()
+    focusIfOurs()
 end sub
 
 ' The grid's row pressed: Try again after a failed read, or Clear all when the filters leave nothing.
@@ -673,6 +758,7 @@ end sub
 
 sub onCardFocused(event as object)
     at = event.getData()
+    readNear(at)
     ' the grid keeps going: the next page is asked for about three rows before the end
     if m.cursor <> invalid and not m.asking and at >= m.items.count() - 21
         m.asking = true
@@ -694,8 +780,15 @@ end sub
 
 sub onCardSelected(event as object)
     at = event.getData()
-    if at >= 0 and at < m.items.count() then m.top.open = {item: m.items[at], play: false}
+    item = itemAt(at)
+    if item <> invalid then m.top.open = {item: item, play: false}
 end sub
+
+' The title at a place in the grid, or invalid for a card standing in for one not read yet.
+function itemAt(at as integer) as dynamic
+    if at < 0 or at >= m.items.count() then return invalid
+    return m.items[at]
+end function
 
 ' --- Save view: Roku's keyboard for the name, then the view is kept as the profile's saved view
 
@@ -774,6 +867,12 @@ sub focusRegion()
         m.tools.setFocus(true)
     end if
     paint()
+end sub
+
+' After an answer: where focus belongs has changed, but only a page that has focus takes it there
+' (kit/PageFocus.brs). Otherwise m.region keeps it for the next onActive.
+sub focusIfOurs()
+    if pageHasFocus() then focusRegion() else paint()
 end sub
 
 sub onActive()
@@ -892,17 +991,33 @@ sub jumpTo(position as integer)
     landJump()
 end sub
 
-' The jump lands once its card has arrived; until then the list reads on from where it has got to.
+' The jump lands once the list reaches its card. A target past what has been read is read at its own
+' place, from two rows above it, and the titles between are left until the grid comes near them.
 sub landJump()
     if m.jumpTarget = invalid then return
     if m.jumpTarget < m.items.count()
-        m.grid.jumpToItem = m.jumpTarget
+        at = m.jumpTarget
         m.jumpTarget = invalid
+        m.grid.jumpToItem = at
         m.region = "grid"
-        focusRegion()
+        readNear(at)
+        focusIfOurs()
     else if not m.asking
+        columns = m.grid.numColumns
+        from = m.jumpTarget - m.jumpTarget mod columns - columns * 2
+        if from > 50000 then from = 50000        ' as deep as the server reads by place; from there, by cursor
+        ctx = {generation: m.generation, first: false}
+        path = listPath() + "&limit=60&at="
+        if from > m.items.count()
+            path = path + from.toStr()
+            ctx.from = from
+        else if m.items.count() >= 50000 and m.cursor <> invalid
+            path = listPath() + "&limit=60&cursor=" + m.cursor
+        else
+            path = path + m.items.count().toStr()
+        end if
         m.asking = true
-        api("GET", listPath() + "&limit=200&at=" + m.items.count().toStr(), invalid, "onPage", {generation: m.generation, first: false})
+        api("GET", path, invalid, "onPage", ctx)
     end if
 end sub
 
@@ -1111,7 +1226,8 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     ' * on a card in the grid: the title's menu (kit/CardMenu.brs)
     if press and key = "options" and m.region = "grid" and m.list = invalid and m.grid.visible and m.items.count() > 0
-        m.top.menu = cardMenu(m.items[m.grid.itemFocused], [], [])
+        item = itemAt(m.grid.itemFocused)
+        if item <> invalid then m.top.menu = cardMenu(item, [], [])
         return true
     end if
     if press and key = "up" and m.region = "page" and m.empty = true and m.detail.views.count() > 1
@@ -1297,8 +1413,10 @@ sub drawViewHead()
     l = frames().list
     covers = []
     for each item in m.items
-        picture = pick(item.images, ["poster", "cover", "thumb"])
-        if picture <> "" and covers.count() < 4 then covers.push(imageUrl(picture, l.cover / 2, l.cover / 2))
+        if covers.count() = 4 then exit for
+        picture = ""
+        if item <> invalid then picture = pick(item.images, ["poster", "cover", "thumb"])
+        if picture <> "" then covers.push(imageUrl(picture, l.cover / 2, l.cover / 2))
     end for
     m.top.findNode("viewCover").covers = covers
     strong = m.top.findNode("viewStrong")
@@ -1327,12 +1445,12 @@ sub drawViewHead()
         actions.buttons = buttons
         m.viewOpening = false
         m.region = "head"
-        if m.top.isInFocusChain() then focusRegion()
+        focusIfOurs()
     else
         actions.buttons = buttons
         if buttons.count() = 0 and m.region = "head"
             m.region = "tools"
-            if m.top.isInFocusChain() then focusRegion()
+            focusIfOurs()
         end if
     end if
 end sub
@@ -1374,11 +1492,15 @@ sub onViewAction(event as object)
         m.top.menu = {eyebrow: "Saved view", title: m.top.view.title, rows: [row], hints: [{keys: ["OK"], text: "Choose"}, {keys: ["Back"], text: "Close"}]}
     end if
     if (which = "play" or which = "shuffle") and m.items.count() > 0
-        first = m.items[0]
+        titles = []
+        for each item in m.items
+            if item <> invalid then titles.push(item)
+        end for
+        first = titles[0]
         queue = {source: {homeRow: {id: "view:" + m.top.view.id}}}
         if which = "shuffle"
             ' the server plays startAt first and shuffles the rest, so the first is picked here
-            first = m.items[rnd(m.items.count()) - 1]
+            first = titles[rnd(titles.count()) - 1]
             queue.shuffle = true
             queue.startAt = first.id
         end if

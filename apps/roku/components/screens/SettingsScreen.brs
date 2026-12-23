@@ -112,10 +112,10 @@ sub onAccountListCheck(event as object)
     end if
 end sub
 
+' The new refresh token is already kept (ApiTask keepAccountSignIn), so leaving this page loses nothing.
 sub onAccountRenewed(event as object)
     result = event.getData()
     if not result.ok or result.data = invalid or result.data.accessToken = invalid then return     ' the kept list stays
-    if result.data.refreshToken <> invalid then storeWrite({porticoRefresh: result.data.refreshToken})
     api("GET", "/v1/servers?signature=rsa", invalid, "onAccountServers", {accountId: storeRead("porticoAccountId")}, true, "", services(), "", result.data.accessToken)
 end sub
 
@@ -565,7 +565,7 @@ sub onLicencesDone()
 end sub
 
 ' Send app log: a report to the server's owner, with this app's log only when the box is ticked.
-' The box starts off every time and is never remembered (the app-log rules, 12 Nov).
+' The box starts off every time and is never remembered: sending the log is a choice made for each report.
 sub reportSheet()
     words = "Off"
     if m.asking.include then words = "On"
@@ -583,7 +583,7 @@ sub reportChosen(chosen as string, a as object)
     end if
     m.asking = invalid
     body = {kind: "problem", message: "Sent from Settings on this TV.", context: {app: "Portico for Roku", version: createObject("roAppInfo").getVersion(), screen: "Settings"}}
-    if a.include then body.log = m.global.appLog.join(chr(10))
+    if a.include then body.log = appLogText()
     if m.reportKey = invalid or m.reportKeyInclude <> a.include
         m.reportKey = createObject("roDeviceInfo").getRandomUUID()
         m.reportKeyInclude = a.include

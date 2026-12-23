@@ -1,6 +1,5 @@
-' The app's own log (the app-log rules of 12 Nov): a ring of
-' recent lines kept in memory, sent only with a report the viewer chooses to send, its box off
-' every time. A line is time, level, area and a short message: the app and system versions, the
+' The app's own log: a ring of recent lines kept in memory, sent only with a report the viewer chooses
+' to send, its box off every time. A line is time, level, area and a short message: the app and system versions, the
 ' screens opened, playback facts by id, and network failures as status, code and request id.
 ' Everything is cleaned as it is written, so nothing below can ever be in the ring:
 '   passwords, PINs, two-step, recovery, setup, pairing, move and invitation codes, join links,
@@ -46,25 +45,57 @@ function appLogLine(at as string, level as string, area as string, message as st
     return at + " " + level + " " + area + " " + appLogClean(message)
 end function
 
-' The ring with a line added at its end, its oldest lines dropped to keep it within `most` characters.
-function appLogKeep(lines as object, line as string, most as integer) as object
-    out = []
-    out.append(lines)
-    out.push(line)
-    total = 0
-    for each kept in out
-        total = total + len(kept) + 1
-    end for
-    while total > most and out.count() > 1
-        total = total - len(out[0]) - 1
-        out.shift()
-    end while
-    return out
+' The ring is kept in blocks, so that a line costs the same however long the app has run: m.global
+' .appLogOpen is the text of the block being written, and each full block is a node under m.global
+' .appLogBlocks, moved once and never copied again. A full ring drops its oldest block whole.
+function appLogBlockSize() as integer
+    return 8192
 end function
 
-' Adds a line from anywhere in the app (the ring is m.global.appLog, about 256 KB).
-sub logApp(level as string, area as string, message as string)
-    if m.global = invalid or not m.global.hasField("appLog") then return
-    now = createObject("roDateTime")
-    m.global.appLog = appLogKeep(m.global.appLog, appLogLine(now.toISOString(), level, area, message), 262144)
+' With the block being written, about 256 KB.
+function appLogMostBlocks() as integer
+    return 31
+end function
+
+' Gives the app its log, empty (the scene, once), or starts it again: it goes with a sign-in.
+sub startAppLog()
+    if not m.global.hasField("appLogOpen")
+        m.global.addFields({appLogOpen: ""})
+        m.global.addField("appLogBlocks", "node", false)
+    end if
+    m.global.appLogOpen = ""
+    m.global.appLogBlocks = createObject("roSGNode", "ContentNode")
 end sub
+
+' `open` with a line at its end. Once that is a full block it goes to `blocks`, and an empty one is begun.
+function appLogKeep(open as string, line as string, blocks as object) as string
+    open = open + line + chr(10)
+    if len(open) < appLogBlockSize() then return open
+    block = blocks.createChild("ContentNode")
+    block.description = open
+    while blocks.getChildCount() > appLogMostBlocks()
+        blocks.removeChildIndex(0)
+    end while
+    return ""
+end function
+
+' Adds a line from anywhere in the app.
+sub logApp(level as string, area as string, message as string)
+    if m.global = invalid or not m.global.hasField("appLogOpen") then return
+    now = createObject("roDateTime")
+    m.global.appLogOpen = appLogKeep(m.global.appLogOpen, appLogLine(now.toISOString(), level, area, message), m.global.appLogBlocks)
+end sub
+
+' The whole log, oldest line first, for a report the viewer sends.
+function appLogText() as string
+    if m.global = invalid or not m.global.hasField("appLogOpen") then return ""
+    parts = []
+    blocks = m.global.appLogBlocks
+    for i = 0 to blocks.getChildCount() - 1
+        parts.push(blocks.getChild(i).description)
+    end for
+    parts.push(m.global.appLogOpen)
+    text = parts.join("")
+    if right(text, 1) = chr(10) then text = left(text, len(text) - 1)
+    return text
+end function

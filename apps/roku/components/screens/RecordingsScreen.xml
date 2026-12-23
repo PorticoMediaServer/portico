@@ -19,6 +19,7 @@
   <script type="text/brightscript" uri="pkg:/source/Present.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Live.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/kit/PageFocus.brs"/>
   <children>
     <Label id="pageTitle" text="Recordings"/>
     <Group id="box">
