@@ -8,6 +8,7 @@ export type PlatformIconName =
   | 'lg'
   | 'samsung'
   | 'fire-tv'
+  | 'desktop'
   | 'web';
 
 export type DownloadItem = {
@@ -24,27 +25,35 @@ export type DownloadGroup = {
   items: DownloadItem[];
 };
 
-// The latest published release on the monorepo. Internal 0.0.x builds are unsealed, so their
-// file names end in -UNSEALED-NOT-FOR-USE (matching scripts/package-release.sh and
-// .github/workflows/release.yml); drop the suffix here once v0.1.0 ships sealed server builds.
-const serverRelease = 'https://github.com/PorticoMediaServer/portico/releases/latest/download';
-const unsealed = '-UNSEALED-NOT-FOR-USE';
+// Published releases on the monorepo. Clicking any installer resolves the latest release asset
+// directly from GitHub Releases.
+const releaseBase = 'https://github.com/PorticoMediaServer/portico/releases/latest/download';
 
 export const downloadGroups: DownloadGroup[] = [
   {
     title: 'Portico Server',
     description: 'Install it on the computer that holds your media, or one that can reach it over the network.',
     items: [
-      { name: 'Windows x64', detail: 'Windows 10 and 11 · unsigned installer', icon: 'windows', action: 'Download', href: `${serverRelease}/Portico-Media-Server-Windows-x64-Setup${unsealed}.exe` },
-      { name: 'Windows ARM64', detail: 'Windows 11 on ARM · unsigned installer', icon: 'windows', action: 'Coming soon' },
-      { name: 'macOS', detail: 'Apple silicon · unsigned DMG', icon: 'apple', action: 'Download', href: `${serverRelease}/Portico-Media-Server-macOS-arm64${unsealed}.dmg` },
-      { name: 'Linux archive (x64)', detail: 'Distribution-neutral · tar.gz', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.tar.gz` },
-      { name: 'Linux archive (ARM64)', detail: 'Distribution-neutral · tar.gz', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.tar.gz` },
-      { name: 'Debian and Ubuntu (x64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.deb` },
-      { name: 'Debian and Ubuntu (ARM64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.deb` },
-      { name: 'Fedora and RPM Linux (x64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.rpm` },
-      { name: 'Fedora and RPM Linux (ARM64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.rpm` },
+      { name: 'Windows x64', detail: 'Windows 10 and 11 · Installer (.exe)', icon: 'windows', action: 'Download', href: `${releaseBase}/Portico-Media-Server-Windows-x64-Setup.exe` },
+      { name: 'Windows ARM64', detail: 'Windows 11 on ARM', icon: 'windows', action: 'Coming soon' },
+      { name: 'macOS', detail: 'Apple silicon · Disk image (.dmg)', icon: 'apple', action: 'Download', href: `${releaseBase}/Portico-Media-Server-macOS-arm64.dmg` },
+      { name: 'Linux archive (x64)', detail: 'Distribution-neutral · tar.gz', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-media-server-linux-x64.tar.gz` },
+      { name: 'Linux archive (ARM64)', detail: 'Distribution-neutral · tar.gz', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-media-server-linux-arm64.tar.gz` },
+      { name: 'Debian and Ubuntu (x64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-media-server-linux-x64.deb` },
+      { name: 'Debian and Ubuntu (ARM64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-media-server-linux-arm64.deb` },
+      { name: 'Fedora and RPM Linux (x64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-media-server-linux-x64.rpm` },
+      { name: 'Fedora and RPM Linux (ARM64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-media-server-linux-arm64.rpm` },
       { name: 'Docker', detail: 'Multi-architecture image · amd64 and arm64', icon: 'docker', action: 'Download', href: 'https://github.com/PorticoMediaServer/portico/pkgs/container/portico-server' }
+    ]
+  },
+  {
+    title: 'Portico Desktop',
+    description: 'Dedicated player app for Windows, macOS, and Linux with bundled hardware-accelerated playback.',
+    items: [
+      { name: 'Windows x64', detail: 'Windows 10 and 11 · Installer (.exe)', icon: 'windows', action: 'Download', href: `${releaseBase}/Portico-Desktop-Windows-x64.exe` },
+      { name: 'macOS', detail: 'Apple silicon · Disk image (.dmg)', icon: 'apple', action: 'Download', href: `${releaseBase}/Portico-Desktop-macOS-arm64.dmg` },
+      { name: 'Debian and Ubuntu (x64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-desktop-linux-x64.deb` },
+      { name: 'Fedora and RPM Linux (x64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${releaseBase}/portico-desktop-linux-x64.rpm` }
     ]
   },
   {

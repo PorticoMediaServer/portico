@@ -1,32 +1,31 @@
 ---
 title: Report a security issue
-description: How to report a security problem privately without publishing a live vulnerability or secret.
-category: security
-order: 5
+description: How to report a vulnerability in Portico Server, Portico apps, or Portico Services privately.
+category: administration
+order: 4
 audience: Everyone
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
-## Send it privately
+If you discover a security vulnerability in Portico Server, a Portico app, `getportico.tv`, or Portico Services, please report it privately rather than opening a public GitHub issue.
 
-Email security reports to [admin@getportico.tv](mailto:admin@getportico.tv). Don't open a public issue that contains any of these:
+## How to reach us
 
-- An unpatched vulnerability
-- Account data
-- A token or private key
-- A server route
-- Personal media information
+Email **[admin@getportico.tv](mailto:admin@getportico.tv)** with the subject line starting with `[Security]`.
 
 ## What to include
 
-- The affected Portico component and its version
-- What you expected and what happened
-- The fewest steps that reproduce the problem
-- The security impact
-- Whether you tested against a server, a hosted account, a client or the documentation site
+A concise report helps us reproduce and fix the issue quickly:
 
-## Test safely
+- The affected component and version (for example, `Portico Server 0.1.x`, `Portico Web`, or `iOS app`)
+- Clear step-by-step reproduction instructions or a minimal proof of concept
+- Expected vs actual security impact (such as authentication bypass, scope escalation, path traversal, or secret exposure)
+- Any suggested fix or patch, if you have one
 
-Use a test account and non-sensitive media wherever you can. Remove secrets from logs and screenshots before you attach them.
+## What to leave out
 
-Don't access another person's server, account or data while testing.
+Please do **not** send real user passwords, active API keys, private TLS keys, complete diagnostic archives containing private media lists, or unrelated personal data.
+
+## Coordinated disclosure
+
+We will acknowledge your report, investigate and verify the issue, prepare a fix, and coordinate disclosure once a patched release is ready. For non-security bugs, use [Reporting bugs & issues](/docs/developers/reporting-issues/).

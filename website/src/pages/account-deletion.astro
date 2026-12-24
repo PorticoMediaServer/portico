@@ -1,0 +1,46 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Account deletion"
+  description="How to delete your Portico Account, what Portico Services remove immediately and within 30 days, and what stays on independently operated Portico Servers."
+>
+  <article class="legal-page">
+    <h1>Delete your Portico Account</h1>
+    <p class="legal-lead">
+      You can delete your Portico Account at any time from the Portico apps or on the web. When you do, your account details and active sessions are cleared right away, and nothing remains in Portico Services past 30 days.
+    </p>
+
+    <h2>Delete from a Portico app or the web</h2>
+    <ul>
+      <li><strong>On iPhone, iPad, or Android:</strong> Open <strong>Settings → Account → Delete account</strong> and confirm.</li>
+      <li><strong>On the web:</strong> Sign in at <a href="https://web.getportico.tv">web.getportico.tv</a>, open <strong>Account settings</strong>, and choose <strong>Delete account</strong>.</li>
+      <li><strong>Can’t sign in?</strong> Email <a href="mailto:admin@getportico.tv">admin@getportico.tv</a> from the email address on your account. We’ll verify ownership and process your deletion request.</li>
+    </ul>
+
+    <h2>If your account owns a linked server</h2>
+    <p>
+      To avoid stranding a live server, you can’t delete a Portico Account while it still owns a linked Portico Server. Open <strong>Settings → Server → Sign-in</strong> on that server first and either transfer ownership to another account, unlink the server, or switch it to direct server sign-in. Once no linked servers remain under your ownership, account deletion completes immediately.
+    </p>
+
+    <h2>What Portico Services delete</h2>
+    <ul>
+      <li><strong>Cleared immediately:</strong> Your email address, username, display name, password hash, active sessions, two-step sign-in setup, and Google or Apple sign-in links (Apple sign-in tokens are revoked).</li>
+      <li><strong>Removed within 30 days:</strong> The anonymous account ID held briefly to deliver departure notices to servers you joined, any stored profile pictures, routine operational logs, and rolling encrypted disaster-recovery backups.</li>
+    </ul>
+    <p>
+      For full retention details, see our <a href="/privacy/#retention">Privacy Policy</a>.
+    </p>
+
+    <h2>What stays on self-hosted Portico Servers</h2>
+    <p>
+      Portico Servers run on hardware controlled by their owners, not by Portico. When you delete your Portico Account, Portico Services send a departure notice so servers you joined disable your membership — but Portico can’t reach into someone else’s hardware to erase local profiles, watch history, or media files. Contact the owner of any server you joined if you’d like local profile data removed.
+    </p>
+
+    <h2>Using a server directly without a Portico Account</h2>
+    <p>
+      If you only sign in directly to a self-hosted Portico Server and never created a Portico Account, Portico Services don’t hold any account data for you. Ask your server’s owner to remove your account directly on that server.
+    </p>
+  </article>
+</BaseLayout>
