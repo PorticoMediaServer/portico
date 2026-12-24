@@ -231,8 +231,10 @@ func TestTuningAfterADisallowedProgrammeNeverReachesBackIntoIt(t *testing.T) {
 	hls := &fakeLiveHLS{}
 
 	ownerTuned := tuneTo(t, s, owner, channel.id)
-	// The segment begun at base-2s is not yet due to end at base+1s, so it holds both programmes.
-	clock.Set(base.Add(-2 * time.Second))
+	// Wait for the tuner to hold a TV-MA segment at base-10s before advancing the fake clock to
+	// base-2s; otherwise a slow runner starts the first segment at base-2s and base+5s never
+	// spans the 8-second initial live buffer window.
+	channel.change(t, s, ownerTuned, tagMA, func() { clock.Set(base.Add(-2 * time.Second)) })
 	channel.change(t, s, ownerTuned, tagG, func() { clock.Set(base.Add(time.Second)) })
 
 	s.LiveHLSWith(hls)
