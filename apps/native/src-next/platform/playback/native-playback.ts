@@ -192,8 +192,9 @@ export class NativePlayback {
     this.disposed = true;
     this.host.preparingStarts?.dispose();
     for (const off of this.offs.splice(0)) off();
+    // The stop of the session closing now is sent after this, so what was last heard outlives the controller.
+    this.release();
     this.controller.dispose();
-    this.stops.clear();
     this.engine.dispose();
     this.endedListeners.clear();
     this.changedListeners.clear();
@@ -433,13 +434,20 @@ export class NativePlayback {
     });
   }
 
+  /** The server moved past this session: it is owed no stop and its place is no longer this device's to say. */
   private dropped(id: string): void {
+    this.released(id);
+    this.positions.delete(id);
+    this.stops.delete(id);
+  }
+
+  /** The session is no longer this path's to play, but its stop may still be on the way (the cleanup that sends it waits
+   * for storage first). The final place and its receipt are kept for that stop, which removes them once it is sent. */
+  private released(id: string): void {
     this.host.preparingStarts?.forget(id);
     this.registrations.changed(id);
     this.known.delete(id);
-    this.positions.delete(id);
-    this.stops.delete(id);
-    if (this.controller.getSnapshot().session?.id === id) { this.controller.detach(); this.attached = ''; this.lastState = undefined; }
+    if (this.controller.getSnapshot().session?.id === id) this.release();
     this.sessionsChanged();
   }
 
@@ -496,7 +504,7 @@ export class NativePlayback {
         return playback;
       },
       retire(id: string) { self.retired.add(id); if (self.retired.size > 64) self.retired.delete(self.retired.values().next().value!); self.dropped(id); },
-      forget(id: string) { self.dropped(id); },
+      forget(id: string) { self.released(id); },
       selectionRegistration(id: string, adopted?: PlaybackSession) {
         if (adopted) {const own = self.selectionAdoptions.get(adopted); return own?.id === id ? own.registration : undefined;}
         return self.known.has(id) ? undefined : self.captureSelectionRegistration(id);
@@ -549,7 +557,7 @@ export class NativePlayback {
       // The engine could not play the presentation: the server is told, and re-plans the same
       // session another way where the picture was. The queue and its place are untouched.
       reportPlayerFailure(sessionId: string, code: PlayerFailureCode, detail: string, positionSeconds: number, generation?: number) {
-        // SIM-17: the one shared engine-failure adaptation; native keeps its own ports.
+        // The one shared engine-failure adaptation; native keeps its own ports.
         return playerFailureCommand({current: () => self.controller.getSnapshot().session?.id,
           change: (failure, positionMs) => self.controller.change({failure, positionMs}), retain: session => self.keep(session),
           changed: session => {for (const listener of self.changedListeners) listener(session);}, playback: session => toPlaybackSession(session, 0)},
