@@ -32,12 +32,13 @@ git clone https://github.com/<your-github-user>/apps.git truenas-apps-fork
 cd truenas-apps-fork
 git checkout -b add-portico
 
-cp -r /path/to/portico/packaging/truenas/truenas-apps ix-dev/community/portico
+python3 /path/to/portico/scripts/generate-distribution-manifests.py truenas \
+  --output-dir ix-dev/community/portico \
+  --version 0.1.0 \
+  --digest "sha256:<digest>"
 ```
 
-Update `ix-dev/community/portico/ix_values.yaml` so `images.image.tag` pins the published digest (for example, `"0.1.0@sha256:<digest>"`).
-
-Check `/library/` in `truenas/apps` for the latest `2.x.x` library version. If a version newer than `2.3.23` exists, update `lib_version` in `ix-dev/community/portico/app.yaml` and clear `lib_version_hash: ""` (the next step regenerates the hash automatically).
+The helper copies `packaging/truenas/truenas-apps/` cleanly into `ix-dev/community/portico/`, pins `images.image.tag` in `ix_values.yaml` to `"0.1.0@sha256:<digest>"`, and updates `app_version` in `app.yaml` (pass `--lib-version <ver>` as well if a newer `2.x.x` library exists in `truenas/apps`, which clears `lib_version_hash` so `generate_metadata.py` regenerates it).
 
 ### 3. Run Official `truenas/apps` Validation & Rendering Locally
 

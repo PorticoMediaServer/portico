@@ -114,6 +114,17 @@ These Ed25519 release signatures are separate from Windows Authenticode, Apple n
 Passing the release tests doesn't prove a build works on physical Apple or Android devices, or with a particular GPU.
 
 
+## Package manager and NAS catalog distribution
+
+After publishing a sealed release (`>= 0.1.0`), `scripts/generate-distribution-manifests.py` generates release-ready manifests directly from the published `SHA256SUMS` file and GHCR image digest:
+
+- **Homebrew Cask** (`packaging/homebrew/`): `Casks/portico.rb` and `Casks/portico-server.rb` for `PorticoMediaServer/homebrew-tap`.
+- **Windows `winget`** (`packaging/winget/`): Schema 1.6.0 multi-file YAML sets for `Portico.Desktop` and `Portico.Server` (`microsoft/winget-pkgs`).
+- **Flathub / Flatpak** (`packaging/flatpak/`): `tv.getportico.Desktop.yml`, AppStream 1.0 `tv.getportico.Desktop.metainfo.xml`, and `tv.getportico.Desktop.desktop`.
+- **Unraid Community Applications & TrueNAS SCALE**: `unraid` stages `PorticoMediaServer/unraid-templates`, and `truenas` stages a digest-pinned `ix-dev/community/portico/` tree for `truenas/apps`.
+
+See [packaging/DISTRIBUTION.md](packaging/DISTRIBUTION.md) for exact commands and validation checks.
+
 ## API compatibility evidence
 
 Before the first stable 1.0 tag, complete the [actual-tool qualification matrix](docs/integration-qualification.md). Freeze
