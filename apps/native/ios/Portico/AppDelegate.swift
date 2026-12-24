@@ -120,7 +120,81 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 }
 
+/// The app's one root view controller, and what the system asks about the status bar.
+///
+/// It answers for everything drawn in the window. React Native Screens would otherwise pass the question to the stack
+/// screen on top, which knows nothing of the open book or the video player drawn over it.
+final class PorticoRootViewController: UIViewController {
+  private var style = UIStatusBarStyle.lightContent
+  private var hidden = false
+  private var change = UIStatusBarAnimation.none
+
+  override var preferredStatusBarStyle: UIStatusBarStyle { style }
+  override var prefersStatusBarHidden: Bool { hidden }
+  override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { change }
+  override var childForStatusBarStyle: UIViewController? { nil }
+  override var childForStatusBarHidden: UIViewController? { nil }
+
+  func showStatusBar(style: UIStatusBarStyle, animated: Bool) {
+    self.style = style
+    refresh(animated: animated)
+  }
+
+  func setStatusBar(hidden: Bool, animation: UIStatusBarAnimation) {
+    self.hidden = hidden
+    change = animation
+    refresh(animated: animation != .none)
+  }
+
+  private func refresh(animated: Bool) {
+    UIView.animate(withDuration: animated ? 0.25 : 0) { self.setNeedsStatusBarAppearanceUpdate() }
+  }
+}
+
+/// React Native's `StatusBar`, answered by the root view controller.
+///
+/// React Native sets the status bar through `UIApplication`. UIKit ignores those deprecated setters in an app built with
+/// the iOS 27 SDK, without an error, and then guesses the icons' colour from the picture under them: they stayed white
+/// over a book switched to a light page until something else made the system look again. Only a view controller is
+/// listened to, which needs `UIViewControllerBasedStatusBarAppearance` in Info.plist; React Native's own module refuses
+/// to work with that key on, so this one takes its place.
+final class PorticoStatusBarManager: RCTStatusBarManager {
+  override class func moduleName() -> String! { "StatusBarManager" }
+
+  @objc(setStyle:animated:) func setStyle(_ style: String, animated: Bool) {
+    let next: UIStatusBarStyle = switch style {
+    case "light-content": .lightContent
+    case "dark-content": .darkContent
+    default: .default
+    }
+    withRoot { $0.showStatusBar(style: next, animated: animated) }
+  }
+
+  @objc(setHidden:withAnimation:) func setHidden(_ hidden: Bool, withAnimation animation: String) {
+    let next: UIStatusBarAnimation = switch animation {
+    case "fade": .fade
+    case "slide": .slide
+    default: .none
+    }
+    withRoot { $0.setStatusBar(hidden: hidden, animation: next) }
+  }
+
+  private func withRoot(_ apply: @escaping (PorticoRootViewController) -> Void) {
+    DispatchQueue.main.async {
+      let window = (UIApplication.shared.delegate as? AppDelegate)?.window
+      if let root = window?.rootViewController as? PorticoRootViewController { apply(root) }
+    }
+  }
+}
+
 class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
+  override func createRootViewController() -> UIViewController { PorticoRootViewController() }
+
+  /// The modules this app answers itself; React Native supplies every other one.
+  @objc(getModuleClassFromName:) func moduleClass(named name: UnsafePointer<CChar>) -> AnyClass? {
+    String(cString: name) == "StatusBarManager" ? PorticoStatusBarManager.self : nil
+  }
+
   override func sourceURL(for bridge: RCTBridge) -> URL? {
     self.bundleURL()
   }

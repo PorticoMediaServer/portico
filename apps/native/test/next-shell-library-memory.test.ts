@@ -148,3 +148,44 @@ test('tapping Libraries while viewing a remembered library navigates to the Libr
     assert.deepEqual(scrolled, [{kind: 'library', libraryId: 'movies'}]);
   } finally {await act(async () => {await page.unmount(); await rootHost.unmount();}); navigation.dispose();}
 });
+
+test('Libraries opens from a title page before the tab was ever visited, unless another page opens while the choice is read', async () => {
+  const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'actual'};
+  const title = (id: string) => titleRoute({id, libraryId: 'movies', kind: 'movie', title: id} as any);
+  /** Home with a title page pushed over it; `remembered` is what the device answers, and when. */
+  const open = async (remembered: () => Promise<string | undefined>) => {
+    const navigation = new NativeShellNavigation(authority, () => authority, undefined, {tabStacks: true});
+    const libraries = [{id: 'movies', name: 'Films', kind: 'movie'}, {id: 'shows', name: 'TV Shows', kind: 'tv'}];
+    let snapshot: any = {authority, libraries, account: {actions: []}, profile: {}, hasLiveTV: false, homeVisible: true, selectionActive: false};
+    // As the assembly publishes it: a pushed page is on top, so the shell's own page is not the one shown.
+    const sync = () => {const now = navigation.getSnapshot(); snapshot = {...snapshot, destination: now.destination, contentVisible: now.route.kind === 'shell'};};
+    navigation.open(title('one'), authority); sync();
+    const stacks = {subscribe: navigation.subscribe, getSnapshot: () => navigation.tabStacks(), renderRoute: () => null, commitNativePop: () => false, reselectTab() {},
+      selectTab: (destination: any, anyRoot?: boolean) => {navigation.selectTab(destination, authority, anyRoot); sync();}};
+    const runtime = {getSnapshot: () => snapshot, subscribe: () => () => {}, reportError(error: unknown) {throw error;}, stacks,
+      memory: {read: remembered, remember: async () => {}}, onDestination() {}, renderRoutes() {}, renderSelection() {}, renderDestination() {}, scrollToTop() {}};
+    const {NativeShell} = await loadShell(createTheme({width: 390, isTV: false}), createFocusRegistry());
+    let root: any, tree: any;
+    const rootHost = createFabricHookHost(() => {root = NativeShell({runtime});}); await rootHost.mount();
+    const session = nodes(root).find(node => node.type?.name === 'TouchShell');
+    const page = createFabricHookHost(() => {tree = session.type({runtime, snapshot});}); await act(() => page.mount());
+    assert.equal(snapshot.contentVisible, false);
+    return {navigation, sync, shown: () => snapshot.destination, active: () => navigation.tabStacks().active,
+      tap: () => act(() => nodes(tree).find(node => node.type === 'PhoneTabBar').props.onSelect('libraries')),
+      close: async () => {await act(async () => {await page.unmount(); await rootHost.unmount();}); navigation.dispose();}};
+  };
+  const ready = await open(async () => 'movies');
+  try {
+    await ready.tap();
+    assert.equal(ready.active(), 'libraries');
+    assert.deepEqual(ready.shown(), {kind: 'library', libraryId: 'movies'});
+  } finally {await ready.close();}
+  const answers: ((id: string) => void)[] = [], slow = await open(() => new Promise(resolve => {answers.push(resolve);}));
+  try {
+    await slow.tap();
+    assert.equal(slow.active(), 'home', 'the remembered library is still being read');
+    slow.navigation.open(title('two'), authority); slow.sync();
+    await act(async () => {for (const answer of answers) answer('movies');});
+    assert.equal(slow.active(), 'home', 'a page opened since the tap is not taken away');
+  } finally {await slow.close();}
+});
