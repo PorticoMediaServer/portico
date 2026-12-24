@@ -33,10 +33,19 @@ export function useLayerCovered(): boolean {return useContext(LayerCovered);}
  * (`tv-page-modal`). The platform already keeps D-pad focus out of them; this keeps controls inert and
  * preferred-focus requests quiet, so nothing under the page claims focus in its own window. Blocking natively under a `Modal` would move tvOS
  * focus. It adds no view. */
-export function CoveredSignal({covered, children}: {covered: boolean; children: React.ReactNode}) {
+export function CoveredSignal({covered, resting, children}: {covered: boolean; children: React.ReactNode;
+  /** Android TV: the layer directly inside holds no page yet (see `Resting`). */
+  resting?: boolean}) {
   const outer = useContext(Covered);
-  return <Covered.Provider value={covered || outer}>{children}</Covered.Provider>;
+  return <Covered.Provider value={covered || outer}>{resting === undefined ? children : <Resting.Provider value={resting}>{children}</Resting.Provider>}</Covered.Provider>;
 }
+/** Whether the next covered layer inside is only waiting for a page, with nothing in it to keep focus out of. Android TV
+ * hides such a layer instead of blocking it. Android runs a focus request before the views that are still to be inserted,
+ * so a page's Play can take focus while its page is in no window yet. Inserting the page then tells every parent where
+ * focus is, but a parent that blocks its descendants stops that there, and it is unblocked only after the insertion. The
+ * window was left with no focus of its own while Play stayed marked as focused, and the next control that could take
+ * focus (Search, as the side rail opened) was given it. */
+const Resting = createContext(false);
 
 /** A page `Modal` drawn from inside the shell's layers (the in-app Switch profile page, from its route) is its own window
  * over all of them: while it is held the shell marks its layers covered, and that must not reach the page itself. */
@@ -49,8 +58,10 @@ export function CoveredLayer({covered, children, style, testID, hostRef}: {cover
   hostRef?: React.Ref<View>}) {
   const {isTV} = useTheme();
   const outer = useContext(Covered), outerLayer = useContext(LayerCovered), inside = covered || outer, layer = covered || outerLayer;
+  const resting = useContext(Resting) && covered;
   const hidden = {accessibilityElementsHidden: covered, importantForAccessibility: covered ? 'no-hide-descendants' as const : 'auto' as const};
-  const content = <Covered.Provider value={inside}><LayerCovered.Provider value={layer}>{children}</LayerCovered.Provider></Covered.Provider>;
+  const content = <Covered.Provider value={inside}><LayerCovered.Provider value={layer}><Resting.Provider value={false}>{children}</Resting.Provider></LayerCovered.Provider></Covered.Provider>;
   if (!isTV) return <View ref={hostRef} style={style} testID={testID} pointerEvents={covered ? 'none' : 'auto'} {...hidden}>{content}</View>;
-  return <TVFocusGuideView ref={hostRef as never} style={style} testID={testID} focusable={!covered} autoFocus {...hidden}>{content}</TVFocusGuideView>;
+  // Hidden, not only empty: Android offers a guide as a place to move to even when nothing in it can take focus.
+  return <TVFocusGuideView ref={hostRef as never} style={style} testID={testID} enabled={!resting} focusable={!covered || resting} autoFocus {...hidden}>{content}</TVFocusGuideView>;
 }

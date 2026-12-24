@@ -44,6 +44,12 @@ export function tvRouteLayerCovered(topLayer: string | undefined, pageInRouteLay
   return !topLayer?.startsWith('route:') && !(topLayer === 'page' && pageInRouteLayer);
 }
 
+/** Whether the route layer only waits for a page to be pushed: on Android TV it is then hidden instead of blocked, so
+ * that focus a pushed page takes as it is inserted reaches the window (`CoveredLayer`). */
+export function tvRouteLayerResting(topLayer: string | undefined, pageInRouteLayer: boolean, os: string | undefined): boolean {
+  return os === 'android' && topLayer === 'page' && !pageInRouteLayer;
+}
+
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
   const chromeHidden = useSyncExternalStore(subscribeNativeScreenChrome, nativeScreenChromeHidden);
@@ -671,7 +677,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
       </View>}
       <TVRouteBackdropTransparentContext.Provider value={routeUsesStage}>
-        <CoveredSignal covered={pageModalOpen}><PageRailScope rail={routeRail ? ids.rail : undefined}>{runtime.renderRoutes({covered: tvRouteLayerCovered(topLayer, pageInRouteLayer.current), hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</PageRailScope></CoveredSignal>
+        <CoveredSignal covered={pageModalOpen} resting={tvRouteLayerResting(topLayer, pageInRouteLayer.current, Platform?.OS)}><PageRailScope rail={routeRail ? ids.rail : undefined}>{runtime.renderRoutes({covered: tvRouteLayerCovered(topLayer, pageInRouteLayer.current), hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</PageRailScope></CoveredSignal>
       </TVRouteBackdropTransparentContext.Provider>
       <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
         hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>

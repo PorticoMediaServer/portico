@@ -92,6 +92,8 @@ function controlBelow(registry: FocusRegistry): FocusHost | undefined {
     }
     return true;
   };
+  const loose = registry.looseFocus();
+  if (loose) return loose;
   for (const at of visited.get(registry) ?? []) {
     const host = open(at.regionId) ? registry.child(at) ?? registry.entryTarget(at.regionId) : undefined;
     if (host) return host;

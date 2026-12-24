@@ -448,7 +448,14 @@ export function createFocusRegistry() {
   // The last control that asked for itself as its page's start (preferredFocus), with a counter, so the layer stack
   // can tell a page that names its own start from one that does not.
   let preferred: Readonly<{host: FocusHost; seq: number}> | undefined, preferredSeq = 0;
+  // The control outside every region that focus was last on (the buttons of an account page), until a region of the page
+  // under the mini player takes focus or the control goes.
+  let loose: FocusHost | undefined;
   return {
+    /** Focus arrived on a control no region holds. */
+    noteLoose(host: FocusHost | null) {loose = host ?? undefined;},
+    dropLoose(host: FocusHost | null) {if (loose === host) loose = undefined;},
+    looseFocus: (): FocusHost | undefined => loose,
     /** A control's own start ask (useFocusTarget's preferred). */
     notePreferred(host: FocusHost) {preferred = {host, seq: ++preferredSeq};},
     /** The latest start ask, and the counter to compare later asks against. */
@@ -623,6 +630,7 @@ export function createFocusRegistry() {
     flushStructure,
     didFocus(address: FocusAddress) {
       const previous = active?.regionId;
+      if (address.regionId !== TV_MINI_PLAYER_REGION) loose = undefined;
       epoch++; const r = region(address.regionId);
       const previousCell = lastFocus?.regionId === address.regionId && r.children.has(lastFocus.childId) ? cellOf(r, lastFocus.childId) : undefined;
       r.navigate = undefined;

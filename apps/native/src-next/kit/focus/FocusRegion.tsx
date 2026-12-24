@@ -348,6 +348,10 @@ function resolveTargetEdgeState(
             cursor = nextId;
           }
         }
+        // tvOS: a shut region to the side is still the edge's target (up and down, the walk above finds the next open
+        // one). Its guide refuses focus while shut and takes it again by itself. An edge dropped here while a page comes
+        // back, before the control has heard that it holds focus, was never put back: Left into the side rail stayed dead.
+        if (!resolved && platformOS() === 'ios' && (direction === 'left' || direction === 'right')) resolved = activeRegistry.host(target);
         const handle = nativeHandle(resolved);
         if (handle != null) edgeProps[key[direction]] = handle;
         else if (!isKepler && leaves && selfHandle != null && config.orientation === 'horizontal' && (direction === 'up' || direction === 'down')) {
@@ -398,10 +402,9 @@ function resolveTargetEdgeState(
 
 const edgeKeys = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
 /** tvOS keeps one native guide per edge for as long as a control holds focus. An edge taken away and given back in that
- * time leaves a guide that is no longer on screen and is never put back, so that direction stays dead until focus moves
- * (Left into the side rail after Back, once the rail had closed to focus while the page came back). So the control with
- * focus never loses an edge it was given: a card that is no longer first in its row aims at the one now before it, and an
- * edge whose region is shut for the moment goes on aiming at that region, which takes focus again by itself. */
+ * time leaves a guide that is no longer on screen and is never put back, so that direction stays dead until focus moves.
+ * So the control with focus never loses an edge it was given: a card that is no longer first in its row aims at the
+ * one now before it. An edge whose region is shut keeps aiming at that region (`resolveTargetEdgeState`). */
 function steadyEdges(registry: FocusRegistry, address: FocusAddress, next: TargetEdgeProps, sent: TargetEdgeProps): TargetEdgeProps {
   const at = registry.capture();
   if (at?.regionId !== address.regionId || at.childId !== address.childId) return next;
@@ -510,6 +513,12 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     const registrationOwner = owner.current;
     return () => {activeRegistry.attach(address, null, registrationOwner, undefined, undefined, {batch: true});};
   }, [activeRegistry, cell, childId, disabled, entityId, native, regionId]);
+  // A control outside every region that leaves or stops taking focus is no place to go back to.
+  useLayoutEffect(() => {
+    if (!activeRegistry || regionId || disabled) return;
+    const host = native.current;
+    return () => activeRegistry.dropLoose(host);
+  }, [activeRegistry, disabled, native, regionId]);
   const preferredActive = wanted && !disabled && !preferredBlocked;
   const sentEdges = useRef<TargetEdgeProps>({});
   const edgeProps = activeRegistry && regionId && childId && platformOS() === 'ios'
@@ -524,7 +533,7 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   }
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
   return {ref: setRef, testID: stableTestID, waiting: item?.waiting ?? false, preferred: preferredActive, ...edgeProps,
-    onFocus: () => {if (address && !disabled) activeRegistry.didFocus(address); within?.(true, native.current);},
+    onFocus: () => {if (!disabled) {if (address) activeRegistry.didFocus(address); else activeRegistry.noteLoose(native.current);} within?.(true, native.current);},
     onBlur: () => {if (address) activeRegistry.didBlur(address); within?.(false, native.current);},
   };
 }
