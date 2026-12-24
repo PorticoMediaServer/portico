@@ -48,6 +48,10 @@
 		A60900000000000000000003 /* PorticoNetworkBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = A60900000000000000000004 /* PorticoNetworkBridge.m */; };
 		B83956C1361284A1D39FCC18 /* PorticoSystemMedia.m in Sources */ = {isa = PBXBuildFile; fileRef = B7023956C1361284A1D39FCC /* PorticoSystemMedia.m */; };
 		B8D323CC79103ABDE5034C83 /* PorticoIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B752D323CC79103ABDE5034C /* PorticoIntents.swift */; };
+		C4A100000000000000000001 /* PorticoCarPlayCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A100000000000000000002 /* PorticoCarPlayCatalog.swift */; };
+		C4A100000000000000000003 /* PorticoCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A100000000000000000004 /* PorticoCarPlaySceneDelegate.swift */; };
+		C4A100000000000000000005 /* PorticoCarAudioBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C4A100000000000000000006 /* PorticoCarAudioBridge.m */; };
+		C4A100000000000000000007 /* CarPlay.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C4A100000000000000000008 /* CarPlay.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		B8FD5150E6B9B324188541AF /* PorticoURLRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E2FD5150E6B9B324188541 /* PorticoURLRoutes.swift */; };
 		B8FDD8857E9E1BF4BA79276F /* PorticoActivity.m in Sources */ = {isa = PBXBuildFile; fileRef = B772FDD8857E9E1BF4BA7927 /* PorticoActivity.m */; };
 		CA57000000000000000000A1 /* PorticoCast.m in Sources */ = {isa = PBXBuildFile; fileRef = CA57000000000000000000A2 /* PorticoCast.m */; };
@@ -110,6 +114,11 @@
 		A60900000000000000000004 /* PorticoNetworkBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ../Native/PorticoNetworkBridge.m; sourceTree = "<group>"; };
 		B7023956C1361284A1D39FCC /* PorticoSystemMedia.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PorticoSystemMedia.m; path = ../Native/PorticoSystemMedia.m; sourceTree = "<group>"; };
 		B752D323CC79103ABDE5034C /* PorticoIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PorticoIntents.swift; path = Portico/PorticoIntents.swift; sourceTree = "<group>"; };
+		C4A100000000000000000002 /* PorticoCarPlayCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PorticoCarPlayCatalog.swift; path = Portico/PorticoCarPlayCatalog.swift; sourceTree = "<group>"; };
+		C4A100000000000000000004 /* PorticoCarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PorticoCarPlaySceneDelegate.swift; path = Portico/PorticoCarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		C4A100000000000000000006 /* PorticoCarAudioBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PorticoCarAudioBridge.m; path = Portico/PorticoCarAudioBridge.m; sourceTree = "<group>"; };
+		C4A100000000000000000008 /* CarPlay.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CarPlay.framework; path = System/Library/Frameworks/CarPlay.framework; sourceTree = SDKROOT; };
+		C4A100000000000000000009 /* Portico-CarPlay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "Portico-CarPlay.entitlements"; path = "Portico/Portico-CarPlay.entitlements"; sourceTree = "<group>"; };
 		B772FDD8857E9E1BF4BA7927 /* PorticoActivity.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PorticoActivity.m; path = ../Native/PorticoActivity.m; sourceTree = "<group>"; };
 		B7E2FD5150E6B9B324188541 /* PorticoURLRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PorticoURLRoutes.swift; path = ../tvos/Portico/PorticoURLRoutes.swift; sourceTree = "<group>"; };
 		CA57000000000000000000A2 /* PorticoCast.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ../Native/PorticoCast.m; sourceTree = "<group>"; };
@@ -140,6 +149,7 @@
 				0C80B921A6F3F58F76C31292 /* libPods-Portico.a in Frameworks */,
 				A6B0000000000000000003A2 /* PorticoSubtitleEngine in Frameworks */,
 				A58600000000000000000001 /* UniformTypeIdentifiers.framework in Frameworks */,
+				C4A100000000000000000007 /* CarPlay.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -151,6 +161,10 @@
 			children = (
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
+				C4A100000000000000000002 /* PorticoCarPlayCatalog.swift */,
+				C4A100000000000000000004 /* PorticoCarPlaySceneDelegate.swift */,
+				C4A100000000000000000006 /* PorticoCarAudioBridge.m */,
+				C4A100000000000000000009 /* Portico-CarPlay.entitlements */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
@@ -167,6 +181,7 @@
 				A59F00000000000000000002 /* AVKit.framework */,
 				A5A000000000000000000002 /* ImageIO.framework */,
 				A58600000000000000000002 /* UniformTypeIdentifiers.framework */,
+				C4A100000000000000000008 /* CarPlay.framework */,
 				5DCACB8F33CDC322A6C60F78 /* libPods-Portico.a */,
 			);
 			name = Frameworks;
@@ -454,6 +469,9 @@
 				A60900000000000000000001 /* PorticoNetwork.swift in Sources */,
 				A6F900000000000000000001 /* PorticoReadingByteStream.swift in Sources */,
 				B8D323CC79103ABDE5034C83 /* PorticoIntents.swift in Sources */,
+				C4A100000000000000000001 /* PorticoCarPlayCatalog.swift in Sources */,
+				C4A100000000000000000003 /* PorticoCarPlaySceneDelegate.swift in Sources */,
+				C4A100000000000000000005 /* PorticoCarAudioBridge.m in Sources */,
 				B8FDD8857E9E1BF4BA79276F /* PorticoActivity.m in Sources */,
 				A6F100000000000000000001 /* PorticoHaptics.m in Sources */,
 				A6FF00000000000000000001 /* PorticoFullWindow.m in Sources */,
@@ -510,7 +528,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = Portico/Keychain.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(PORTICO_CARPLAY_ENTITLEMENTS_$(PORTICO_ENABLE_CARPLAY_ENTITLEMENT))";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Portico/Info.plist;
@@ -527,6 +545,9 @@
 					"-ObjC",
 					"-lc++",
 				);
+				PORTICO_CARPLAY_ENTITLEMENTS_0 = Portico/Keychain.entitlements;
+				PORTICO_CARPLAY_ENTITLEMENTS_1 = "Portico/Portico-CarPlay.entitlements";
+				PORTICO_ENABLE_CARPLAY_ENTITLEMENT = 0;
 				PRODUCT_BUNDLE_IDENTIFIER = tv.getportico.app;
 				PRODUCT_NAME = Portico;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Native/Portico-Bridging-Header.h";
@@ -544,7 +565,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = Portico/Keychain.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(PORTICO_CARPLAY_ENTITLEMENTS_$(PORTICO_ENABLE_CARPLAY_ENTITLEMENT))";
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = Portico/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
@@ -560,6 +581,9 @@
 					"-ObjC",
 					"-lc++",
 				);
+				PORTICO_CARPLAY_ENTITLEMENTS_0 = Portico/Keychain.entitlements;
+				PORTICO_CARPLAY_ENTITLEMENTS_1 = "Portico/Portico-CarPlay.entitlements";
+				PORTICO_ENABLE_CARPLAY_ENTITLEMENT = 0;
 				PRODUCT_BUNDLE_IDENTIFIER = tv.getportico.app;
 				PRODUCT_NAME = Portico;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Native/Portico-Bridging-Header.h";

@@ -18,7 +18,7 @@ RCT_EXPORT_MODULE()
 #if DEBUG
  [PorticoAudioRender runConformanceIfRequested];
 #endif
- _controller=[PorticoPlaybackController new];PorticoPlaybackController.shared=_controller;_session=[[PorticoListeningSessionOwner alloc]initWithController:_controller render:[PorticoListeningDecodeRender new]];
+ _controller=[PorticoPlaybackController new];PorticoPlaybackController.shared=_controller;_session=[[PorticoListeningSessionOwner alloc]initWithController:_controller render:[PorticoListeningDecodeRender new]];PorticoListeningSessionOwner.shared=_session;
  __weak PorticoPlaybackModule *weakSelf=self;_session.onUserMutation=^(NSDictionary *status){if(!weakSelf.invalidated)[weakSelf sendEventWithName:@"PorticoUserMutationStatus" body:status];};_session.onSnapshot=^(NSDictionary *snapshot){if(!weakSelf.invalidated)[weakSelf sendEventWithName:@"PorticoListeningSnapshot" body:snapshot];};_controller.onFact=^(NSDictionary *fact){if(!weakSelf.invalidated){[weakSelf.session fact:fact];[weakSelf sendEventWithName:@"PorticoPlaybackFact" body:fact];}};_controller.onPictureInPicture=^(NSDictionary *change){if(!weakSelf.invalidated)[weakSelf sendEventWithName:@"PorticoPictureInPicture" body:change];};}return self;}
 - (NSArray<NSString *> *)supportedEvents{return @[@"PorticoPlaybackFact",@"PorticoListeningSnapshot",@"PorticoPictureInPicture",@"PorticoUserMutationStatus"];}
 /** What this engine is and does, in the terms both player engines use (ENGINE-CONTRACT.md), so
@@ -38,8 +38,8 @@ RCT_REMAP_METHOD(setAudioSampleRateMatching,setAudioSampleRateMatching:(NSString
 RCT_REMAP_METHOD(setAudioEqualizer,setAudioEqualizer:(NSDictionary *)settings resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){NSError *error=nil;if(!self.invalidated&&[settings isKindOfClass:NSDictionary.class]&&[PorticoAudioProcessing.shared setEqualizer:settings error:&error])resolve([PorticoAudioProcessing.shared snapshot]);else reject(@"audio_processing",@"audio_processing",error);}
 RCT_REMAP_METHOD(resetAudioEqualizer,resetAudioEqualizerWithResolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){NSError *error=nil;if(!self.invalidated&&[PorticoAudioProcessing.shared resetEqualizer:&error])resolve([PorticoAudioProcessing.shared snapshot]);else reject(@"audio_processing",@"audio_processing",error);}
 RCT_REMAP_METHOD(listeningSessionUpdated,listeningSessionUpdated:(NSString *)owner sessionId:(NSString *)sessionId resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){if(!self.invalidated&&[self v1:owner]&&[sessionId isKindOfClass:NSString.class]&&[self.session sessionUpdated:sessionId owner:owner])resolve(@YES);else reject(@"listening_stale",@"listening_stale",nil);}
-// INT T9: another viewer (sign-out, a profile or server switch) never reads this viewer's cached audio.
-RCT_REMAP_METHOD(purgeAudioCache,purgeAudioCacheWithResolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){[PorticoAudioRender purgeCache];resolve(@YES);}
+// Another viewer (sign-out, a profile or server switch) never reads this viewer's cached audio.
+RCT_REMAP_METHOD(purgeAudioCache,purgeAudioCacheWithResolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){[PorticoAudioRender purgeCache];[NSNotificationCenter.defaultCenter postNotificationName:PorticoCarAudioCatalogPurgeNotification object:nil];resolve(@YES);}
 RCT_REMAP_METHOD(listeningAdvance,listeningAdvance:(NSString *)owner reason:(NSString *)reason entryId:(NSString *)entryId startSeconds:(NSNumber *)startSeconds resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){if(!self.invalidated&&[self v1:owner]&&[self.session advance:reason entry:[entryId isKindOfClass:NSString.class]?entryId:nil start:[startSeconds isKindOfClass:NSNumber.class]?startSeconds:nil owner:owner])resolve(@YES);else reject(@"listening_stale",@"listening_stale",nil);}
 RCT_REMAP_METHOD(listeningRoute,listeningRoute:(NSString *)owner route:(NSDictionary *)route resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){if(!self.invalidated&&([self v1:owner]&&[self.session route:route owner:owner]))resolve(@YES);else reject(@"listening_route",@"listening_route",nil);}
 RCT_REMAP_METHOD(listeningAction,listeningAction:(NSString *)owner action:(NSString *)action value:(NSNumber *)value resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){if(!self.invalidated&&([self v1:owner]&&[self.session action:action value:value owner:owner]))resolve(@YES);else reject(@"listening_stale",@"listening_stale",nil);}
@@ -63,8 +63,8 @@ RCT_EXPORT_METHOD(testClampNext){[_controller testClampNext];}
  self.invalidated=YES;
  PorticoPlaybackController *controller=_controller;
  PorticoListeningSessionOwner *session=_session;
- if(NSThread.isMainThread){[session invalidate];[controller invalidate];}
- else dispatch_async(dispatch_get_main_queue(), ^{[session invalidate];[controller invalidate];});
+ if(NSThread.isMainThread){if(PorticoListeningSessionOwner.shared==session)PorticoListeningSessionOwner.shared=nil;[session invalidate];[controller invalidate];}
+ else dispatch_async(dispatch_get_main_queue(), ^{if(PorticoListeningSessionOwner.shared==session)PorticoListeningSessionOwner.shared=nil;[session invalidate];[controller invalidate];});
  [super invalidate];
 }
 @end
