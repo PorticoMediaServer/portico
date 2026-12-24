@@ -1,38 +1,46 @@
 ---
 title: Client architecture
-description: What Portico clients share, and what each platform handles natively.
+description: Build fast, native Portico clients using declarative capabilities, capability-bearing URLs, SSE invalidation, and offline batch sync.
 category: developers
-order: 2
+order: 4
 audience: Developers
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
-Portico's web and React Native clients share TypeScript packages for API access and product behaviour. Each platform supplies its own app shell and media integration.
+Portico's `/v1` API is built so independent TV, mobile, desktop, CLI, and web clients can deliver first-class playback without reverse-engineering private rules or sniffing `User-Agent` strings.
 
-## Shared packages
+## 1. Discover & authenticate
 
-The server repository owns the canonical packages:
+1. Check `GET /v1/system` (public) for server name, `apiMajor`, `capabilities`, and supported `signInMethods`.
+2. On LAN, discover servers automatically via DNS-SD (`_portico._tcp.local.`).
+3. Sign users in with **device codes** (`POST /v1/auth/codes` — works identically on both local and Portico Accounts servers) or local password sign-in (`POST /v1/auth/sign-in`). See [Authentication architecture](/docs/developers/authentication/).
+4. If the account has multiple profiles or a profile PIN, select the active profile via `POST /v1/profiles/{id}/select`. Store the profile's `accessMarker` in your local cache key so caches clear cleanly if permissions change.
 
-- `packages/contracts` defines route helpers and API types.
-- `packages/client-core` contains connection verification, identity and session services, preferences, library and search models, and playback services.
-- `packages/i18n` contains the English message catalogue and localized strings.
+## 2. Declare device playback capabilities
 
-The native repository copies these shared packages through `scripts/shared-packages.mjs`. Change shared behaviour at its canonical source rather than patch a copied package independently.
+Instead of maintaining fragile server-side app profiles, send a declarative capability document once per device (or when settings/hardware change):
 
-Generated API models and route helpers are part of this structure. Authentication, retry handling and product services also include hand-written code; an OpenAPI-generated transport alone doesn't implement the full app.
+- `PUT /v1/devices/{id}/capabilities` — list supported containers, video codecs, audio codecs, HDR profiles, subtitle formats, and max resolution/bitrate.
+- `GET /v1/items/{id}/playback-options` — preview how each version of a title will play (Direct Play, Direct Stream, or Transcode) before pressing play.
+- `POST /v1/playback/sessions` (with an `Idempotency-Key`) — start a playback session and receive ready-to-play stream URLs, sidecar WebVTT subtitles, chapters, and skip markers.
 
-## Shared behaviour
+If a player hits a runtime decode error, report it with `PATCH /v1/playback/sessions/{id}` so the server automatically falls back to a compatible stream.
 
-Web and native clients use shared services for authentication, server discovery, route verification, request and error handling, library vocabulary, playback intent, search scope and view models. The shared settings structure supplies page names and available controls; capabilities, permissions and platform support determine what appears.
+## 3. Use capability-bearing media & artwork URLs directly
 
-Portico Web uses React with browser navigation and browser media constraints. The native apps use React Native alongside platform code for playback, secure storage and operating-system integration. A television also needs predictable remote focus; a phone needs touch navigation and mobile lifecycle handling.
+Never construct image or media URLs by hand, and never append bearer tokens to media URLs:
 
-## Identity and playback
+- **Media:** `/v1/media/{grant}/...` URLs carry short-lived unauthenticated grants so `AVPlayer`, `ExoPlayer`, `mpv`, and HTML `<video>` work out of the box.
+- **Artwork:** `/v1/images/{id}?w=&h=` URLs are content-addressed and immutable — cache them aggressively without auth headers.
 
-Keep Portico Account sessions separate from server sessions. Verify a server connection before sending its credentials. Server account sign-in and scoped integration credentials also work without a Portico Account.
+## 4. Stay live with thin SSE invalidation
 
-Playback starts, queues and session controls use the server's `/v1` API. Playback services negotiate delivery with the server; a platform player handles the chosen media. Don't assume that sharing an API makes every device support the same codecs, subtitles or offline behaviour.
+Open a single `GET /v1/events` Server-Sent Events stream with `Last-Event-ID` (or `?cursor=`). Events are intentionally thin invalidation hints (`topic`, `op`, `id`, `libraryId`):
 
-## Keep transport objects at the adapter
+- When you receive a `change` event, re-fetch only the affected screen or row.
+- When you receive a `resync` event (after large imports, restarts, or stale cursors), invalidate your cached views and reload visible data.
+- When you receive an `access` event, clear cached catalog entries because the profile's permissions changed.
 
-Screens should use stable view models. Keep wire models, protected resource URLs and endpoint construction in transport and service adapters. Preserve opaque IDs and revisions exactly as the API returns them.
+## 5. Sync offline state safely
+
+For offline mobile downloads or flaky connections, batch progress updates, watched marks, and ratings through `POST /v1/items/state:batch`. Send relative `madeAgoMs` offsets and idempotent `playId` values so skewed device clocks never overwrite newer progress from another screen.
