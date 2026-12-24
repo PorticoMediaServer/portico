@@ -790,7 +790,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     ' Hold OK on a server this TV is signed in to: Forget asks first
     if key = "options" and m.stops[m.row].act.origin <> invalid
         m.forgetting = m.stops[m.row].act
-        m.confirm.model = {title: "Forget " + m.forgetting.name + " on this TV?", body: "This TV stops listing it and forgets its sign-in there. You can sign in to it again from Use a local server or your Portico Account.", verb: "Forget"}
+        m.confirm.model = {title: "Forget " + m.forgetting.name + " on this TV?", body: "This TV stops listing it and forgets its sign-in there. You can sign in to it again with Sign in directly to a server or your Portico Account.", verb: "Forget"}
     end if
     return true
 end function

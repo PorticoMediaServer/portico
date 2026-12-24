@@ -202,7 +202,7 @@ function colours() as object
 end function
 
 function frames() as object
-    return {gutter: 200, signIn: {markX: 120, markY: 72, pageX: 120, noteY: 760, cardX: 1060, cardY: 212, activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
+    return {gutter: 200, signIn: {markX: 120, markY: 72, pageX: 120, noteY: 760, codeNoticeY: 0, cardX: 1060, cardY: 212, activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
         chooserEyebrowY: 200, chooserTitleY: 236, chooserBodyY: 336, rowsY: 412, rowsHeight: 376, chooserButtonsY: 828,
         chooserWaitEyebrowY: 396, chooserWaitTitleY: 432, chooserWaitRowY: 552, chooserCountY: 924, chooserHelpY: 960}}
 end function

@@ -249,10 +249,10 @@ sub main()
     answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec4", code: "7777-8888", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=7777-8888", pollAfterMs: 5000}})
     check("expired code fetches fresh code and clears previous decline note", m.nodes.card.code = "7777-8888" and m.nodes.codeNote.text = "")
 
-    ' Direct QR sign-in parity: secondary action is "Use a local server", inline loading/error+retry inside QrCard, Back at root bubbles false
+    ' Direct QR sign-in parity: secondary action is "Sign in directly to a server", inline loading/error+retry inside QrCard, Back at root bubbles false
     fresh()
     start()
-    check("QR code screen exposes Sign in on this TV and Use a local server (no Back button)", m.nodes.codeButtons.buttons.count() = 2 and m.nodes.codeButtons.buttons[0].id = "onTV" and m.nodes.codeButtons.buttons[1].id = "local" and m.nodes.codeButtons.buttons[1].text = "Use a local server")
+    check("QR code screen exposes Sign in on this TV and Sign in directly to a server (no Back button)", m.nodes.codeButtons.buttons.count() = 2 and m.nodes.codeButtons.buttons[0].id = "onTV" and m.nodes.codeButtons.buttons[0].text = "Sign in on this TV" and m.nodes.codeButtons.buttons[1].id = "local" and m.nodes.codeButtons.buttons[1].text = "Sign in directly to a server")
     check("while requesting a TV code, QrCard shows inline loading state", m.nodes.card.loading = true and m.nodes.card.errorTitle = "" and instr(1, m.nodes.card.status, "Preparing") > 0)
     check("Back on root QR code screen returns false (never bounces to bare front door)", onKeyEvent("back", true) = false and m.stage = "code" and m.top.leave = "")
     answer(lastSent(), {ok: false, status: 503, error: {code: "unavailable", message: "Unavailable"}})
@@ -262,7 +262,22 @@ sub main()
     answer(lastSent(), {ok: true, status: 200, data: {id: "tv_ok", code: "WXYZ-1234", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=WXYZ-1234", pollAfterMs: 5000}})
     check("successful retry clears card error/loading, shows QR code, and restores 2 standard buttons", m.nodes.card.loading = false and m.nodes.card.errorTitle = "" and m.nodes.card.code = "WXYZ-1234" and m.nodes.codeButtons.buttons.count() = 2 and m.nodes.codeButtons.buttons[1].id = "local")
     onButton(joinEvent("local"))
-    check("pressing Use a local server leaves AccountPages with local", m.top.leave = "local")
+    check("pressing Sign in directly to a server leaves AccountPages with local", m.top.leave = "local")
+
+    check("the code page is titled Activate Portico on this TV", instr(1, readAsciiFile("pkg:/components/screens/AccountPages.xml"), "text=""Activate Portico on this TV""") > 0)
+
+    ' why the code page shows (a sign-out, or a server that turned out to use Portico Accounts) is a banner; what goes wrong is not
+    fresh()
+    start()
+    check("with nothing to say there is no banner", m.nodes.codeNoticePlate.visible = false and m.nodes.codeNote.text = "")
+    fresh()
+    m.top.notice = "Cabin uses Portico Accounts. Sign in with yours to continue."
+    start()
+    check("a reason given before the page opens shows as a banner", m.stage = "code" and m.nodes.codeNoticePlate.visible = true and m.nodes.codeNoticeIcon.visible = true and m.nodes.codeNote.text = m.top.notice)
+    answer(lastSent(), {ok: true, status: 200, data: {id: "tv_n", code: "AAAA-BBBB", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "q", pollAfterMs: 5000}})
+    check("and stays once the code is there", m.nodes.codeNoticePlate.visible = true and m.nodes.codeNote.text = m.top.notice)
+    onSignedInHere({getData: function() as object : return {ok: false, status: 401} : end function, getRoSGNode: function() as object : return {ctx: m.ctx} : end function, ctx: {step: m.step}})
+    check("a sign-in that failed takes its place without the banner", m.nodes.codeNoticePlate.visible = false and instr(1, m.nodes.codeNote.text, "That didn’t work.") = 1)
 
     ' Back from server chooser returns directly to QR code screen (never bare front door)
     fresh()
@@ -362,11 +377,11 @@ function api(method as string, path as string, body as dynamic, callback as stri
 end function
 
 function colours() as object
-    return {accent: "0x409FD4FF", text: "0xEDF5FAFF", accentStrong: "", danger: "", textTertiary: "", textSecondary: "0xBDCCD6FF"}
+    return {accent: "0x409FD4FF", raised: "", text: "0xEDF5FAFF", accentStrong: "", danger: "", textTertiary: "", textSecondary: "0xBDCCD6FF"}
 end function
 
 function frames() as object
-    return {gutter: 200, signIn: {markX: 120, markY: 72, pageX: 120, noteY: 760, cardX: 1060, cardY: 212, activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
+    return {gutter: 200, signIn: {markX: 120, markY: 72, pageX: 120, noteY: 760, codeNoticeY: 744, cardX: 1060, cardY: 212, activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
         chooserEyebrowY: 200, chooserTitleY: 236, chooserBodyY: 336, rowsY: 412, rowsHeight: 376, chooserButtonsY: 828,
         chooserWaitEyebrowY: 396, chooserWaitTitleY: 432, chooserWaitRowY: 552, chooserCountY: 924, chooserHelpY: 960}}
 end function
