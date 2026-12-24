@@ -52,13 +52,15 @@ test('TV Storage reads measurements and notification retention without any gener
 });
 
 
-test('TV General uses per-area documents and shows the running version without a configuration request', async () => {
-  const documents = {general: {name: 'Home server', backgroundSpeed: 'normal', updateCheck: 'automatic', heavyWork: {hours: 'any'}}, storage: {warnPercent: 10, majorPercent: 5}, notices: {serverNoticesTo: 'owner'}};
+test('TV General uses per-area documents and shows the running version, release channel, and auto-install status', async () => {
+  const documents = {general: {name: 'Home server', backgroundSpeed: 'normal', updateCheck: 'automatic', updateChannel: 'nightly', autoInstall: true, heavyWork: {hours: 'any'}}, storage: {warnPercent: 10, majorPercent: 5}, notices: {serverNoticesTo: 'owner'}};
   const responses = Object.fromEntries(Object.entries(documents).map(([name, values]) => [`/v1/admin/settings/${name}`, {name, etag: '"3"', values, defaults: values}]));
-  const f = fixture({...responses, '/v1/admin/updates': {version: '0.1-test'}}, {'/v1/admin/settings/remote-access': {advertisedInterface: '', interfaces: [], certificateWarningDays: 14}});
+  const f = fixture({...responses, '/v1/admin/updates': {version: '0.1-test', canSelfUpdate: true, channel: 'nightly'}}, {'/v1/admin/settings/remote-access': {advertisedInterface: '', interfaces: [], certificateWarningDays: 14}});
   const result = await f.read('general');
   assert.equal(result.facts.find(row => row.id === 'general.name')!.value, 'Home server');
   assert.equal(result.facts.find(row => row.id === 'general.version')!.value, '0.1-test');
+  assert.equal(result.facts.find(row => row.id === 'general.updateChannel')!.value, defaultI18n.t('server.updates.channelNightly'));
+  assert.equal(result.facts.find(row => row.id === 'general.autoInstall')!.value, defaultI18n.t('next.settings.on'));
   assert.ok(f.reads.includes('/v1/admin/settings/general'));
 });
 

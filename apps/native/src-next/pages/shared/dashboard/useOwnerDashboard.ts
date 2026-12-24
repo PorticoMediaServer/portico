@@ -131,7 +131,7 @@ export function useOwnerDashboard({controller, ports, runtime, inline = false}: 
     streams: entries, streamTotals: totals, expanded: expanded && compact, allStreams: allEntries, allError: all.error,
     onShowAll: () => setExpanded(true), onShowFewer: () => setExpanded(false), onRetryAll: () => setAllRevision(value => value + 1),
     people: totals.streams ? ownerPeopleLine(totals, t) : t('next.shell.streams', {count: 0}), alerts, jobs,
-    update, onCheckUpdate: () => {void updates?.check();},
+    update, onCheckUpdate: () => {void updates?.check();}, onInstallUpdate: () => {void updates?.install();},
     onReleaseNotes: () => {const url = update?.notesURL; if (url && controller.lifetime.current()) void Linking.openURL(url).catch(error => {if (controller.lifetime.current()) runtime.reportError(error);});},
     telemetry: telemetry.reading, telemetryError: telemetry.error, healthWindow, healthNote: ownerIsNewServer(health.uptimeSeconds) ? t('next.dashboard.healthLater') : undefined,
     summary: statistics.summary, statisticsError: statistics.error, viewingPeriod,

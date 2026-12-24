@@ -54,9 +54,13 @@
   .backupNow .backupProgress { flex-basis: 100%; max-width: none; }
 }
 
-/* General › Updates: the build this server runs and the pressed check. */
+/* General › Updates: the build this server runs, release channel, auto-install, and check/install actions. */
+.updatesGroup { border-top: 1px solid var(--color-line-soft); }
 .updatesValue { font-size: var(--type-row-subtitle-size); color: var(--color-text-secondary); }
+.updatesError { font-size: var(--type-row-subtitle-size); color: var(--color-danger); }
 .updatesAction { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.updatesProgress { display: block; width: 120px; height: 4px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--color-text) 10%, transparent); }
+.updatesProgress i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent-strong); }
 
 /* General › Tools: the two owner actions and the message composer. */
 .generalTool { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }

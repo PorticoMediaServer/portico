@@ -4,8 +4,9 @@ import {hardwareSelectionChoices} from '@core/presentation/hardware-selection.ts
 import type {SettingsController} from '../controller';
 import {createServerSettingsSurfaces} from '../server';
 import {GeneralPause} from '../server/GeneralPause';
+import {updatePlatformHintKey} from '@core/server-admin/server-updates.ts';
 import {SettingsUpdatesSource} from '../server/updates-source';
-import {UpdatesCheckNow, UpdatesCurrent} from '../server/GeneralUpdates';
+import {UpdatesCurrent, UpdatesSettingsRows} from '../server/GeneralUpdates';
 import {GeneralMessage, GeneralRestart} from '../server/GeneralTools';
 import {SettingsHardwareSource} from '../hardware/hardware-source';
 import {HardwareDevices, TestHardware, TranscodeFolder} from '../hardware/HardwareRows';
@@ -42,8 +43,8 @@ export function createServerGeneralStreamingSection(
 
   return {
     subscribe: listener => {
-      const offHardware = hardware?.subscribe(listener), offServer = server?.subscribe(listener);
-      return () => {offHardware?.(); offServer?.();};
+      const offHardware = hardware?.subscribe(listener), offServer = server?.subscribe(listener), offUpdates = updates?.subscribe(listener);
+      return () => {offHardware?.(); offServer?.(); offUpdates?.();};
     },
     getSnapshot: (section, source) => {
       if (section.scope === 'server' && section.id === 'storage' && server) return server.pageSnapshot(source.getSnapshot(section));
@@ -64,6 +65,18 @@ export function createServerGeneralStreamingSection(
       if (generalActionRows.has(row.id)) return {present: generalActions && current() && ctrl.sectionVisible(selected.section)};
       // General › Advanced › Server ID: this server's id, read-only, for support.
       if (row.id === 'general.serverId') return {present: generalActions && current() && ctrl.sectionVisible(selected.section), displayValue: viewer.serverId, readOnly: true};
+      if (row.id === 'general.version' && updates) {
+        const state = source.rowState(row, selected), report = updates.getSnapshot().report;
+        if (!state.present) return state;
+        const help = report?.canSelfUpdate === false
+          ? defaultI18n.t(updatePlatformHintKey(report.install) ?? 'server.updates.hintUnsupported')
+          : '';
+        return {...state, help};
+      }
+      if (row.id === 'general.checkNow' && updates) {
+        const state = source.rowState(row, selected);
+        return state.present ? {...state, bare: true} : state;
+      }
       if (row.id === 'streaming.hardware') {
         const state = source.rowState(row, selected), devices = hardware?.getSnapshot().hardware?.devices ?? [];
         return state.present ? {...state, choices: hardwareSelectionChoices(devices, state.value, defaultI18n.t)} : state;
@@ -76,7 +89,20 @@ export function createServerGeneralStreamingSection(
     },
     special: (row, state, rowContext, _openPanel, ctrl) => {
       if (row.id === 'general.version' && updates) return <UpdatesCurrent source={updates} />;
-      if (row.id === 'general.checkNow' && updates) return <UpdatesCheckNow source={updates} label={defaultI18n.t(row.control.label ?? row.label)} disabled={state.disabled === true} />;
+      if (row.id === 'general.checkNow' && updates) {
+        const checkMode = ctrl.rowState(settingsRowIndex.get('general.updateChecks')!.row, rowContext).value;
+        return <UpdatesSettingsRows
+          source={updates}
+          api={api}
+          isCurrent={current}
+          reportError={reportActionError}
+          onSettingsChanged={() => {void ctrl.ownerSettingsChanged().catch(reportActionError);}}
+          updateCheck={typeof checkMode === 'string' ? checkMode : undefined}
+          rowLabel={defaultI18n.t(row.label)}
+          checkLabel={defaultI18n.t(row.control.label ?? row.label)}
+          disabled={state.disabled === true}
+        />;
+      }
       if (row.id === 'general.pauseBackground' && generalActions) return <GeneralPause api={api} isCurrent={current} reportError={reportActionError} label={defaultI18n.t(row.control.label ?? row.label)} />;
       if (generalActionRows.has(row.id) && generalActions) {
         const label = defaultI18n.t(row.control.label ?? row.label);

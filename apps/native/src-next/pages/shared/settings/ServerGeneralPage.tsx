@@ -7,6 +7,7 @@ import {OverlayFootRow} from '../../../kit/overlays/surface';
 import {SettingsRow} from '../../../kit/shell';
 import {DetailsPanel, StateView} from '../../../kit/states';
 import {NativeAdvancedSection} from '../../../kit/settings/AdvancedSection';
+import {GeneralUpdateRows} from '../../../kit/settings/GeneralUpdateRows';
 import {ServerBroadcastSheet} from './ServerBroadcastSheet';
 import {NativeSettingControl} from '../../../kit/settings/SettingControl';
 import type {NativeSettingsLivePorts} from '../../../screens/settings-live/ports';
@@ -27,11 +28,43 @@ export function ServerGeneralPage({ports, runtime, retry, ...frame}: Frame & {
         {general.updates && <SettingsRow first={first} label={t(row.label)} value={general.updates.version} description={general.versionFacts}/>}
         {general.updateError !== undefined && <StateView variant="inline" {...runtime.error(general.updateError.cause, () => general.loadUpdates(general.updateError?.check), 'server-console')}/>}
       </React.Fragment> : null;
-      // Actions are rows: the spec's label (and help) with its button at the end (settings spec `action`), not bare
-      // full-width buttons inside the card.
-      case 'general.checkNow': return <SettingsRow key={row.id} first={first} label={t(row.label)} control={<Button testID="server-general-check"
-        size="small" variant="glass" loading={general.checking} disabled={!general.enabled(row)}
-        onPress={() => general.loadUpdates(true)}>{row.control.label ? t(row.control.label) : t('server.updates.check')}</Button>}/>;
+      // Actions are rows: the spec's label (and help) with its controls at the end, preceded by
+      // Release channel and Install updates automatically when the general document is loaded.
+      case 'general.checkNow': {
+        const updateChecks = general.value('general.updateChecks');
+        const selfUpdateBlocked = general.updates?.canSelfUpdate === false;
+        const showInstall = general.installing || (general.updates?.newer === true && general.updates.canSelfUpdate === true);
+        const statusDescription = general.installing && general.applyStatus
+          ? general.applyStatus
+          : general.installFailed
+            ? (general.updates?.apply?.phase === 'failed' && general.updates.apply.error
+              ? general.updates.apply.error
+              : t('server.updates.failed'))
+            : undefined;
+        return <GeneralUpdateRows
+          key={row.id}
+          t={t}
+          first={first}
+          showChannel={general.hasSetting('general.updateChannel')}
+          channel={String(general.value('general.updateChannel') ?? 'stable')}
+          channelDisabled={general.saving || general.installing || updateChecks !== 'auto'}
+          onChannelChange={next => general.changeId('general.updateChannel', next)}
+          showAutoInstall={general.hasSetting('general.autoInstall')}
+          autoInstall={selfUpdateBlocked ? false : general.value('general.autoInstall') === true}
+          autoInstallDisabled={general.saving || general.installing || updateChecks === 'never' || selfUpdateBlocked}
+          autoInstallHint={general.autoInstallHint}
+          onAutoInstallChange={checked => general.changeId('general.autoInstall', checked)}
+          checkRowLabel={t(row.label)}
+          checkButtonLabel={row.control.label ? t(row.control.label) : t('server.updates.check')}
+          statusDescription={statusDescription}
+          showInstall={showInstall}
+          installing={general.installing}
+          checking={general.checking}
+          checkDisabled={!general.enabled(row)}
+          onInstall={general.installUpdate}
+          onCheck={() => general.loadUpdates(true)}
+        />;
+      }
       case 'general.pauseBackground': return <SettingsRow key={row.id} first={first} label={t(row.label)} description={row.help ? t(row.help) : undefined}
         control={<Button testID="server-general-pause" size="small" variant="glass" loading={general.busy} onPress={general.pause}>
           {t(general.paused ? 'server.background.resume' : row.control.label ?? 'settings.server.pauseBackground')}</Button>}/>;
