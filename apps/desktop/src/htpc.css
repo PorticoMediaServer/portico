@@ -1,0 +1,311 @@
+/* Portico Desktop 10-foot / HTPC visual mode, Aperture focus ring, and quick menu overlay. */
+
+/* Scoped strictly under body[data-portico-htpc="1"] so normal desktop browsing stays untouched. */
+body[data-portico-htpc="1"] {
+  font-size: 112.5%;
+  line-height: 1.45;
+  scroll-behavior: smooth;
+}
+
+body[data-portico-htpc="1"] :focus-visible,
+body[data-portico-htpc="1"] [data-portico-htpc-focus="1"]:focus {
+  outline: 3px solid var(--color-focus, #d5efff) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(92, 179, 226, 0.34) !important;
+  border-radius: var(--radius-control, 8px);
+  transition: outline-offset 120ms ease, box-shadow 120ms ease;
+}
+
+body[data-portico-htpc="1"][data-portico-htpc-cursor-hidden="1"],
+body[data-portico-htpc="1"][data-portico-htpc-cursor-hidden="1"] * {
+  cursor: none !important;
+}
+
+/* Compact Desktop HTPC / Audio Passthrough trigger pill (bottom-left, symmetric to updater). */
+.portico-htpc-host {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: var(--layer-notice, 60);
+  font-family: var(--font, Manrope, system-ui, sans-serif);
+  color: var(--color-text, #edf5fa);
+  pointer-events: auto;
+}
+
+.portico-htpc-host[hidden] {
+  display: none;
+}
+
+.portico-htpc-pill-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.portico-htpc-pill-btn {
+  appearance: none;
+  border: 1px solid var(--color-line, #28404f);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-overlay-surface-translucent, #132634f5);
+  color: var(--color-text-secondary, #bdccd6);
+  font: 600 12.5px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 8px 14px;
+  cursor: pointer;
+  backdrop-filter: blur(var(--glass-blur, 20px));
+  box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.65);
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.portico-htpc-pill-btn.is-active {
+  border-color: var(--color-accent-strong, #5cb3e2);
+  color: var(--color-text, #edf5fa);
+  background: rgba(21, 55, 73, 0.94);
+}
+
+.portico-htpc-pill-btn:hover,
+.portico-htpc-pill-btn:focus-visible {
+  color: var(--color-text, #edf5fa);
+  border-color: var(--color-accent-strong, #5cb3e2);
+  outline: none;
+}
+
+/* Full Aperture HTPC & Audio Quick Menu modal (accessible via pill, F10, or controller Start). */
+.portico-htpc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal, 80);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--color-scrim, rgba(7, 16, 24, 0.86));
+  backdrop-filter: blur(10px);
+}
+
+.portico-htpc-menu {
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: var(--radius-overlay, 16px);
+  border: 1px solid var(--color-line, #28404f);
+  background: var(--color-overlay-surface-translucent, #132634f5);
+  backdrop-filter: blur(var(--glass-blur, 20px));
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(237, 245, 250, 0.08);
+}
+
+.portico-htpc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.portico-htpc-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.portico-htpc-title {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-htpc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill, 999px);
+  background: rgba(92, 179, 226, 0.2);
+  color: var(--color-accent-strong, #5cb3e2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.portico-htpc-close {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-tertiary, #96a9b5);
+  font: 600 20px/1 var(--font, Manrope, system-ui, sans-serif);
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.portico-htpc-close:hover,
+.portico-htpc-close:focus-visible {
+  color: var(--color-text, #edf5fa);
+  background: rgba(237, 245, 250, 0.1);
+}
+
+.portico-htpc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portico-htpc-row {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control, 10px);
+  border: 1px solid var(--color-line-soft, #1c3341);
+  background: var(--color-panel, #0b1822);
+  color: var(--color-text, #edf5fa);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.portico-htpc-row.is-on {
+  border-color: rgba(92, 179, 226, 0.45);
+  background: rgba(21, 55, 73, 0.45);
+}
+
+.portico-htpc-row:hover,
+.portico-htpc-row:focus-visible {
+  border-color: var(--color-accent-strong, #5cb3e2);
+  background: var(--color-raised-high, #162c3a);
+}
+
+.portico-htpc-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.portico-htpc-row-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-htpc-row-detail {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-text-secondary, #bdccd6);
+}
+
+.portico-htpc-state {
+  flex: none;
+  min-width: 44px;
+  text-align: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-raised, #10212d);
+  color: var(--color-text-tertiary, #96a9b5);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.portico-htpc-state.is-on {
+  background: var(--color-accent-strong, #5cb3e2);
+  color: var(--color-action-ink, #03121c);
+}
+
+.portico-htpc-codecs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portico-htpc-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary, #96a9b5);
+}
+
+.portico-htpc-codecs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.portico-htpc-codec {
+  appearance: none;
+  border: 1px solid var(--color-line, #28404f);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-panel, #0b1822);
+  color: var(--color-text-secondary, #bdccd6);
+  font: 700 12.5px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.portico-htpc-codec.is-active {
+  border-color: var(--color-accent-strong, #5cb3e2);
+  background: rgba(92, 179, 226, 0.22);
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-htpc-codec:hover,
+.portico-htpc-codec:focus-visible {
+  border-color: var(--color-focus, #d5efff);
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-htpc-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-text-tertiary, #96a9b5);
+}
+
+.portico-htpc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.portico-htpc-secondary,
+.portico-htpc-danger {
+  appearance: none;
+  border-radius: var(--radius-control, 8px);
+  font: 700 13px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 9px 14px;
+  cursor: pointer;
+}
+
+.portico-htpc-secondary {
+  border: 1px solid var(--color-line-strong, #3b5668);
+  background: transparent;
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-htpc-secondary:hover,
+.portico-htpc-secondary:focus-visible {
+  border-color: var(--color-accent-strong, #5cb3e2);
+  background: rgba(237, 245, 250, 0.08);
+}
+
+.portico-htpc-danger {
+  border: 1px solid rgba(243, 139, 136, 0.45);
+  background: rgba(243, 139, 136, 0.14);
+  color: var(--color-danger-text, #f9b1b1);
+}
+
+.portico-htpc-danger:hover,
+.portico-htpc-danger:focus-visible {
+  border-color: var(--color-danger, #f38b88);
+  background: rgba(243, 139, 136, 0.24);
+}

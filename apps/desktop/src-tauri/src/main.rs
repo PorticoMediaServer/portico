@@ -12,6 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 mod crash;
 mod disk;
 mod downloads;
+mod htpc;
 mod mpv;
 mod services;
 mod updater;
@@ -427,6 +428,7 @@ impl OfflinePlayTracker {
 type Player<'a> = tauri::State<'a, Arc<mpv::Mpv>>;
 type PlayTracker<'a> = tauri::State<'a, Arc<OfflinePlayTracker>>;
 type UpdaterState<'a> = tauri::State<'a, Arc<updater::Updater>>;
+type HtpcState<'a> = tauri::State<'a, Arc<htpc::HtpcStore>>;
 
 /// mpv's IPC answers block, so each command runs off the window's thread.
 async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -872,8 +874,66 @@ fn app_earlier_failure(earlier: tauri::State<'_, crash::Earlier>) -> Option<u64>
 }
 
 #[tauri::command]
-fn mpv_audio_options() -> mpv::AudioOptions {
-    mpv::audio_options()
+fn mpv_audio_options(htpc: HtpcState<'_>) -> mpv::AudioOptions {
+    htpc.audio_options()
+}
+
+#[tauri::command]
+fn desktop_htpc_get_prefs(htpc: HtpcState<'_>) -> htpc::HtpcPrefs {
+    htpc.prefs()
+}
+
+#[tauri::command]
+async fn desktop_htpc_set_prefs(
+    app: tauri::AppHandle,
+    htpc: HtpcState<'_>,
+    player: Player<'_>,
+    patch: htpc::HtpcPrefsPatch,
+) -> Result<htpc::HtpcPrefs, String> {
+    let store = htpc.inner().clone();
+    let mpv = player.inner().clone();
+    let (previous, next) = tauri::async_runtime::spawn_blocking(move || {
+        let (prev, updated) = store.set_prefs(patch)?;
+        let _ = mpv.set_audio_options(updated.to_audio_options());
+        Ok::<_, String>((prev, updated))
+    })
+    .await
+    .map_err(|_| "htpc_unavailable".to_string())??;
+
+    if previous.htpc_mode != next.htpc_mode
+        && let Some(window) = app.get_webview_window("main")
+    {
+        if next.htpc_mode && next.start_fullscreen {
+            let _ = window.set_fullscreen(true);
+        } else if !next.htpc_mode {
+            let _ = window.set_fullscreen(false);
+        }
+    }
+    Ok(next)
+}
+
+#[tauri::command]
+fn desktop_window_set_fullscreen(app: tauri::AppHandle, fullscreen: bool) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "window_unavailable".to_string())?;
+    window
+        .set_fullscreen(fullscreen)
+        .map_err(|_| "window_unavailable".to_string())?;
+    Ok(window.is_fullscreen().unwrap_or(fullscreen))
+}
+
+#[tauri::command]
+fn desktop_window_get_fullscreen(app: tauri::AppHandle) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "window_unavailable".to_string())?;
+    window.is_fullscreen().map_err(|_| "window_unavailable".to_string())
+}
+
+#[tauri::command]
+fn desktop_app_quit(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -980,6 +1040,11 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         desktop_updates_set_prefs,
         desktop_updates_check,
         desktop_updates_install,
+        desktop_htpc_get_prefs,
+        desktop_htpc_set_prefs,
+        desktop_window_set_fullscreen,
+        desktop_window_get_fullscreen,
+        desktop_app_quit,
     ])
 }
 
@@ -1022,6 +1087,11 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         desktop_updates_set_prefs,
         desktop_updates_check,
         desktop_updates_install,
+        desktop_htpc_get_prefs,
+        desktop_htpc_set_prefs,
+        desktop_window_set_fullscreen,
+        desktop_window_get_fullscreen,
+        desktop_app_quit,
     ])
 }
 
@@ -1190,12 +1260,21 @@ fn main() {
             app.manage(held);
             app.manage(crash::Earlier::set_aside(&failures));
             app.manage(downloads::Downloads::open(root));
+            let htpc_store = Arc::new(htpc::HtpcStore::open(data.clone()));
+            let _ = app
+                .state::<Arc<mpv::Mpv>>()
+                .set_audio_options(htpc_store.audio_options());
+            let start_fullscreen = htpc_store.should_start_fullscreen();
+            app.manage(htpc_store);
             let version = app.package_info().version.to_string();
             let cache = app.path().app_cache_dir().unwrap_or_else(|_| data.join("cache"));
             app.manage(Arc::new(updater::Updater::new(version, data, cache)));
             #[cfg(target_os = "macos")]
             app.set_menu(build_macos_menu(app.handle())?)?;
-            create_main_window(app.handle())?;
+            let window = create_main_window(app.handle())?;
+            if start_fullscreen {
+                let _ = window.set_fullscreen(true);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
