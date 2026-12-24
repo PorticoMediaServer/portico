@@ -1931,6 +1931,7 @@ html:not(.has-js) .playground-panel[hidden] {
    ========================================================================== */
 
 .page-hero {
+  margin-top: 0;
   padding-top: clamp(48px, 6vw, 92px);
 }
 
