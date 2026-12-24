@@ -9,6 +9,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/auth"
 	"github.com/PorticoMediaServer/portico/server/internal/compat"
 	"github.com/PorticoMediaServer/portico/server/internal/dlna"
+	"github.com/PorticoMediaServer/portico/server/internal/opds"
 	"github.com/PorticoMediaServer/portico/server/internal/secrets"
 	"github.com/PorticoMediaServer/portico/server/internal/webhooks"
 )
@@ -25,6 +26,8 @@ type toolsArea struct {
 	compatKey []byte
 	// dlna is the DLNA server the remote access settings switch. See dlna.go.
 	dlna *dlna.Server
+	// opds serves the OPDS 1.2 Atom XML catalog for books and comics readers. See opds.go.
+	opds *opds.Server
 	// toolNotices bounds the notices each key sends. See tool_notices.go.
 	toolNotices toolNotices
 }
@@ -43,6 +46,7 @@ func (s *Server) startTools(ctx context.Context) error {
 	s.integrationRoutes()
 	s.mcpRoutes()
 	s.dlnaRoutes()
+	s.opdsRoutes()
 	box, err := secrets.Open(s.dataDir)
 	if err != nil {
 		return err
@@ -62,6 +66,13 @@ func (s *Server) serveTools(w http.ResponseWriter, r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, dlna.Prefix) {
 		allowPauses(w)
 		s.dlna.ServeHTTP(w, r)
+		return true
+	}
+	if r.URL.Path == opds.Prefix || strings.HasPrefix(r.URL.Path, opds.Prefix+"/") {
+		if strings.HasSuffix(r.URL.Path, "/download") {
+			allowPauses(w)
+		}
+		s.opds.ServeHTTP(w, r)
 		return true
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
