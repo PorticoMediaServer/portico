@@ -10,34 +10,44 @@ sub init()
         m.top.findNode(id).translation = [f.pageX, lines[id]]
     end for
     m.top.findNode("server").translation = [f.pageX - 3, f.titleY]     ' 3 left: the capital's own margin
-    ' Use a local server, at the gutter
+    ' Sign in directly to a server: the fields from pageX, the servers found on this network from cardX
     m.top.findNode("localMark").translation = [f.markX, f.markY]
-    lines = {localTitle: [f.localTitleY, "authTitle", c.text], localBody: [f.localBodyY, "authBody", c.textSecondary],
-        nearbyLabel: [f.nearbyLabelY, "groupLabel", c.textSecondary], elsewhereLabel: [f.elsewhereLabelY, "groupLabel", c.textSecondary],
-        localNote: [f.localNoteY, "body", c.danger]}
+    lines = {localTitle: [f.pageX, f.localTitleY, "authTitle", c.text], localBody: [f.pageX, f.localBodyY, "authBody", c.textSecondary],
+        nearbyLabel: [f.cardX, f.nearbyLabelY, "groupLabel", c.textTertiary], localNote: [f.pageX, f.localNoteY, "body", c.danger]}
     for each id in lines
         label = m.top.findNode(id)
-        label.translation = [frames().gutter, lines[id][0]]
-        setType(label, lines[id][1], lines[id][2])
+        label.translation = [lines[id][0], lines[id][1]]
+        setType(label, lines[id][2], lines[id][3])
     end for
-    m.top.findNode("nearbyRows").translation = [frames().gutter, f.nearbyRowsY]
+    fields = localFields()
+    for i = 0 to fields.count() - 1
+        field = m.top.findNode(fields[i] + "Field")
+        field.translation = [f.pageX, f.localFieldsY + i * f.localFieldPitch]
+        field.fieldWidth = f.fieldWidth
+    end for
+    m.nearbyWidth = frames().rightEdge - f.cardX
+    m.top.findNode("nearbyRows").translation = [f.cardX, f.nearbyRowsY]
     nearbyCard = m.top.findNode("nearbyCard")
     if c.raised <> invalid then nearbyCard.blendColor = c.raised
-    nearbyCard.width = 900
+    nearbyCard.width = m.nearbyWidth
     nearbyCard.height = 88
-    nearbyCard.translation = [frames().gutter, f.nearbyRowsY]
-    m.top.findNode("nearbyEmpty").translation = [frames().gutter, f.nearbyRowsY]
+    nearbyCard.translation = [f.cardX, f.nearbyRowsY]
+    m.top.findNode("nearbyEmpty").translation = [f.cardX, f.nearbyRowsY]
     nearbySpinner = m.top.findNode("nearbySpinner")
     nearbySpinner.translation = [28, 30]
     if c.accent <> invalid then nearbySpinner.blendColor = c.accent else nearbySpinner.blendColor = c.accentStrong
     nearbyStatus = m.top.findNode("nearbyStatus")
     nearbyStatus.translation = [72, 0]
+    nearbyStatus.width = m.nearbyWidth - 100
     setType(nearbyStatus, "body", c.textSecondary)
-    m.top.findNode("localButtons").translation = [frames().gutter, f.localButtonsY]
-    m.top.findNode("localButtons").buttons = [{id: "type", text: "Type an address", icon: ""}]
-    m.top.findNode("localButtons").observeField("pressed", "onTypeAddress")
+    m.localButtons = m.top.findNode("localButtons")
+    m.localButtons.translation = [f.pageX, f.localButtonsY]
+    m.localButtons.observeField("pressed", "onLocalButton")
+    m.nearbyButtons = m.top.findNode("nearbyButtons")
+    m.nearbyButtons.buttons = [{id: "search", text: "Search again", icon: "refresh"}]
+    m.nearbyButtons.observeField("pressed", "onSearchAgain")
     localPress = m.top.findNode("localPress")
-    localPress.translation = [frames().gutter, f.pressY]
+    localPress.translation = [f.pageX, f.pressY]
     localPress.hints = [{before: "Press", keys: ["Back"], text: "to go back."}]
     m.top.findNode("press").hints = [{before: "Press", keys: ["Back"], text: "to change the server address."}]
     m.code = m.top.findNode("code")
@@ -72,12 +82,18 @@ sub init()
     m.codeButtons.observeField("pressed", "onCodeButton")
     m.factorPad.observeField("entered", "onFactor")
     m.poll.observeField("fire", "onPoll")
-    m.typed = ""
-    m.expectedId = ""      ' a found server's id, which its /v1/system must name
+    ' what the direct sign-in page's fields hold; the password is dropped whenever that page is left
+    m.address = ""
+    m.username = ""
+    m.password = ""
+    m.picked = invalid     ' the found server the address came from: {id, origin, shown}
+    m.localAt = "address"  ' what has focus there: a field, "buttons", "nearby" (a found server) or "search"
     m.nearby = []
     m.listed = []          ' the found servers drawn, in their order
-    m.nearbyAt = -1        ' the found server in focus, or -1 for Type an address
+    m.nearbyAt = 0         ' the found server in focus
     m.step = 0
+    m.attempt = 0
+    m.busy = ""            ' what the page is asking a server for now: "password", "code", or "" for nothing
     ' Open directly on the QR code sign-in screen (no bare front-door screen)
     showAccount()
 end sub
@@ -86,7 +102,7 @@ sub onNotice()
     if m.account <> invalid and m.top.notice <> invalid
         m.account.notice = m.top.notice
     end if
-    if m.top.address <> "" and m.typed = "" then m.typed = m.top.address
+    if m.top.address <> "" and m.address = "" then m.address = m.top.address
 end sub
 
 sub onActive()
@@ -96,7 +112,7 @@ sub onActive()
     else if m.stage = "factor"
         m.factorPad.active = true
     else if m.stage = "local"
-        paintNearby()
+        paintLocal()
     else
         m.account.active = true
     end if
@@ -124,6 +140,7 @@ sub go(stage as string)
     end if
     if stage <> "account" then cleanupAccount()
     if stage <> "local"
+        forgetPassword()
         stopDiscovery()
         spin = m.top.findNode("nearbySpin")
         if spin <> invalid then spin.control = "stop"
@@ -132,6 +149,7 @@ sub go(stage as string)
 end sub
 
 sub onCleanup()
+    forgetPassword()
     stopDiscovery()
     spin = m.top.findNode("nearbySpin")
     if spin <> invalid then spin.control = "stop"
@@ -168,7 +186,31 @@ function late(event as object) as boolean
     return event.getRoSGNode().ctx.step <> m.step
 end function
 
-' --- Roku's keyboard, for an address, a name or a password ---------------------------------
+' The direct sign-in page stays up while it asks a server, so its own requests are also counted by
+' attempt: changing a field, or pressing the other button, drops the answer to what was asked
+' before without dropping the checks of the servers found on this network.
+function outdated(event as object) as boolean
+    return late(event) or event.getRoSGNode().ctx.attempt <> m.attempt
+end function
+
+sub cancelAttempt()
+    m.attempt = m.attempt + 1
+    m.busy = ""
+end sub
+
+' --- Roku's keyboard, for the direct sign-in page's fields ----------------------------------
+
+sub editField(id as string)
+    cancelAttempt()        ' what is being asked would no longer match the page
+    localSays("")
+    if id = "address"
+        typeIn("Server address", "The address of your Portico server, such as 192.168.1.20 or media.example.com.", m.address, false, id)
+    else if id = "username"
+        typeIn("Username", "Your username on this server.", m.username, false, id)
+    else
+        typeIn("Password", "Your password on this server.", m.password, true, id)
+    end if
+end sub
 
 sub typeIn(title as string, message as string, text as string, secret as boolean, after as string)
     dialog = keyboardDialog(title, message, text, secret)
@@ -179,23 +221,26 @@ sub typeIn(title as string, message as string, text as string, secret as boolean
     m.top.getScene().dialog = dialog
 end sub
 
+' What was typed goes into its field, and focus on to the next thing to fill in or press.
 sub onAnswered()
     dialog = m.dialog
     if dialog = invalid then return
-    text = dialog.text
-    ok = (dialog.buttonSelected = 0)
     after = m.after
     m.after = ""
-    dialog.close = true
-    if not ok then return
-    if after = "address"
-        tryAddress(text)
-    else if after = "username"
-        m.username = text.trim()
-        if m.username <> "" then typeIn("Password", "The password for " + m.username + " on " + m.system.name + ".", "", true, "password")
-    else if after = "password"
-        signInWithPassword(text)
+    if dialog.buttonSelected = 0
+        if after = "address"
+            m.address = dialog.text.trim()
+            if m.address <> "" then m.localAt = "username"
+        else if after = "username"
+            m.username = dialog.text.trim()
+            if m.username <> "" then m.localAt = "password"
+        else if after = "password"
+            m.password = dialog.text
+            if m.password <> "" then m.localAt = "buttons"
+        end if
+        drawFields()
     end if
+    dialog.close = true
 end sub
 
 sub onAskClosed(event as object)
@@ -205,11 +250,14 @@ sub onAskClosed(event as object)
     onActive()
 end sub
 
-' --- direct QR sign-in (AccountPages) and Use a local server --------------------------------
+' --- direct QR sign-in (AccountPages) and Sign in directly to a server ----------------------
 
-sub showAccount()
+' `notice` is why the Portico Account page shows now; without one it keeps why sign-in is showing at all.
+sub showAccount(notice = "" as string)
     go("account")
     if m.account <> invalid
+        if notice = "" and m.top.notice <> invalid then notice = m.top.notice
+        m.account.notice = notice
         if type(m.account) = "roSGNode" or type(m.account) = "Node"
             m.account.callFunc("start")
         else if m.account.callFunc <> invalid
@@ -218,7 +266,7 @@ sub showAccount()
     end if
 end sub
 
-' "Use a local server" leaves AccountPages into the local server flow.
+' "Sign in directly to a server" leaves AccountPages for the direct sign-in page.
 sub onAccountLeft(event as object)
     if event.getData() = "local"
         showLocal()
@@ -227,9 +275,11 @@ sub onAccountLeft(event as object)
     end if
 end sub
 
+' From Switch server, to add another server: the one in use is not offered as the address again.
 sub askAddress()
+    m.address = ""
+    m.picked = invalid
     showLocal()
-    onTypeAddress()
 end sub
 
 sub openAccount(serverId as string)
@@ -248,12 +298,22 @@ sub onAccountSignedIn(event as object)
     m.top.signedIn = event.getData()
 end sub
 
-' --- Use a local server: servers found on this network, then a typed address ---------------------
+' --- Sign in directly to a server: address, username and password, and the servers on this network ---
 
-sub showLocal()
+function localFields() as object
+    return ["address", "username", "password"]
+end function
+
+' `why` says what went wrong on a page after this one, and `at` is where focus starts.
+sub showLocal(why = "" as string, at = "" as string)
+    if at = "" and m.address = "" then at = "address"
+    if at = "" then at = "username"
+    m.localAt = at
+    m.nearbyAt = 0
+    cancelAttempt()
+    drawFields()
+    localSays(why, true)
     go("local")
-    m.localNote.text = ""
-    m.nearbyAt = -1
     ' servers found earlier stay listed while this page is open (Back to it asks again)
     if m.nearby = invalid then m.nearby = []
     kept = []
@@ -261,9 +321,109 @@ sub showLocal()
         if entry.origin <> "" then kept.push(entry)
     end for
     m.nearby = kept
+    searchNearby()
+end sub
+
+sub drawFields()
+    m.top.findNode("addressField").text = m.address
+    m.top.findNode("usernameField").text = m.username
+    m.top.findNode("passwordField").text = string(len(m.password), "•")
+    ' a code needs only the server's address; emptied first so that the row starts on Sign in again
+    m.localButtons.buttons = []
+    m.localButtons.buttons = [{id: "signIn", text: "Sign in", icon: ""}, {id: "code", text: "Use a code from another device", icon: "", disabled: (m.address = "")}, {id: "back", text: "Back", icon: ""}]
+end sub
+
+sub localSays(text as string, isError = false as boolean)
+    c = colours()
+    if isError then m.localNote.color = c.danger else m.localNote.color = c.textSecondary
+    m.localNote.text = text
+end sub
+
+sub forgetPassword()
+    m.password = ""
+    m.top.findNode("passwordField").text = ""
+end sub
+
+' Focus goes where m.localAt says, unless Roku's keyboard is up: it closes back to here.
+sub paintLocal()
+    if m.localAt = "nearby" and m.listed.count() = 0 then m.localAt = "search"
+    for each id in localFields()
+        m.top.findNode(id + "Field").on = (m.localAt = id)
+    end for
+    for i = 0 to m.nearbyRows.getChildCount() - 1
+        m.nearbyRows.getChild(i).on = (m.localAt = "nearby" and i = m.nearbyAt)
+    end for
+    if m.stage <> "local" or m.dialog <> invalid then return
+    if m.localAt = "buttons"
+        m.localButtons.active = true
+    else if m.localAt = "search"
+        m.nearbyButtons.active = true
+    else
+        m.top.findNode("localStop").setFocus(true)
+    end if
+end sub
+
+sub focusLocal(at as string)
+    m.localAt = at
+    paintLocal()
+end sub
+
+' Up and Down stay in their column; Right and Left cross between the fields and the found servers.
+sub moveLocal(key as string)
+    column = ["address", "username", "password", "buttons"]
+    row = -1
+    for i = 0 to column.count() - 1
+        if column[i] = m.localAt then row = i
+    end for
+    if row >= 0
+        if key = "up" and row > 0 then focusLocal(column[row - 1])
+        if key = "down" and row < column.count() - 1 then focusLocal(column[row + 1])
+        if key = "right"
+            m.localFrom = m.localAt
+            m.nearbyAt = 0
+            focusLocal("nearby")      ' or Search again while nothing is listed
+        end if
+        return
+    end if
+    if key = "left"
+        if m.localFrom = invalid then m.localFrom = "address"
+        focusLocal(m.localFrom)
+    else if key = "up" and m.localAt = "search"
+        if m.listed.count() = 0 then return
+        m.nearbyAt = m.listed.count() - 1
+        focusLocal("nearby")
+    else if key = "up" and m.localAt = "nearby" and m.nearbyAt > 0
+        m.nearbyAt = m.nearbyAt - 1
+        paintLocal()
+    else if key = "down" and m.localAt = "nearby"
+        if m.nearbyAt < m.listed.count() - 1 then m.nearbyAt = m.nearbyAt + 1 else m.localAt = "search"
+        paintLocal()
+    end if
+end sub
+
+sub pressLocal()
+    if m.localAt = "nearby"
+        openNearby(m.listed[m.nearbyAt])
+    else if m.localAt <> "buttons" and m.localAt <> "search"
+        editField(m.localAt)
+    end if
+end sub
+
+sub onLocalButton(event as object)
+    which = event.getData()
+    if which = "back"
+        showAccount()
+    else if which = "code"
+        askServer("code")
+    else
+        askServer("password")
+    end if
+end sub
+
+' Asks the network again, beginning with the server this TV last signed in to, held to the id it had then.
+sub searchNearby()
     m.nearbyStatusText = "Looking on this network…"
     drawNearby()
-    ' the server this TV last signed in to is asked first, held to the id it had then
     lastOrigin = storeRead("origin")
     lastId = storeRead("serverId")
     if lastOrigin <> "" and lastId <> "" and nearbyIndex(lastId) < 0
@@ -271,6 +431,11 @@ sub showLocal()
         checkNearby(m.nearby.count() - 1)
     end if
     discover()
+end sub
+
+sub onSearchAgain()
+    m.nearby = []
+    searchNearby()
 end sub
 
 ' One round of asking the network (DiscoveryTask); another starts when a round ends with nothing listed.
@@ -335,40 +500,50 @@ sub checkNearby(index as integer)
     entry = m.nearby[index]
     candidates = dedupeAddresses(entry.candidates)
     if candidates.count() = 0 then return      ' it did not answer as itself at its address: not listed
-    ask("GET", "/v1/system", invalid, "onNearbySystem", "", candidates[0], {index: index, probeAddresses: candidates, expectedServerId: entry.id, timeoutMs: 3500})
+    ask("GET", "/v1/system", invalid, "onNearbySystem", "", candidates[0], {probeAddresses: candidates, expectedServerId: entry.id, timeoutMs: 3500})
 end sub
 
 sub onNearbySystem(event as object)
     if late(event) then return
     ctx = event.getRoSGNode().ctx
     result = event.getData()
-    entry = m.nearby[ctx.index]
+    ' found by id: Search again may have started the list over since this was asked
+    index = nearbyIndex(ctx.expectedServerId)
+    if index < 0 then return
+    entry = m.nearby[index]
     if result.ok and result.data <> invalid and result.data.id = entry.id
         winner = ctx.origin
         if result.origin <> invalid and result.origin <> "" then winner = result.origin
         entry.origin = winner
         entry.name = result.data.name
         entry.setupRequired = (result.data.setupRequired = true)
+        entry.portico = (signInKind(result.data) = "portico")
         drawNearby()
     end if
 end sub
 
 sub drawNearby()
     f = frames().signIn
+    ' a server listed above the one in focus must not move focus to another server
+    keptId = ""
+    if m.nearbyAt < m.listed.count() then keptId = m.listed[m.nearbyAt].id
+    m.nearbyAt = 0
     m.nearbyRows.removeChildrenIndex(m.nearbyRows.getChildCount(), 0)
     m.listed = []
     y = 0
     for each entry in m.nearby
-        if entry.origin <> "" and m.listed.count() < 4      ' four rows fit above Somewhere else
+        if entry.origin <> "" and m.listed.count() < 4      ' four rows fit above Search again
             row = m.nearbyRows.createChild("ListRow")
-            row.rowWidth = 900
+            row.rowWidth = m.nearbyWidth
             help = entry.ip
             if entry.last = true then help = "Last used on this TV"
+            if entry.portico = true then help = "Uses Portico Accounts"
             if entry.setupRequired then help = "Nobody has set it up yet"
             row.model = {label: entry.name, help: help, scope: "", value: "", control: "", switchOn: false, icon: "server", danger: false}
             row.translation = [0, y]
             row.separator = (y > 0)
             y = y + row.rowHeight
+            if entry.id = keptId then m.nearbyAt = m.listed.count()
             m.listed.push(entry)
         end if
     end for
@@ -385,84 +560,105 @@ sub drawNearby()
     else
         m.top.findNode("nearbySpin").control = "stop"
     end if
-    elsewhereY = f.nearbyRowsY + cardH + 48
-    if elsewhereY > f.elsewhereLabelY then elsewhereY = f.elsewhereLabelY
-    m.top.findNode("elsewhereLabel").translation = [frames().gutter, elsewhereY]
-    m.top.findNode("localButtons").translation = [frames().gutter, elsewhereY + 40]
-    m.top.findNode("localNote").translation = [frames().gutter, elsewhereY + 140]
-    paintNearby()
+    m.nearbyButtons.translation = [f.cardX, f.nearbyRowsY + cardH + 32]
+    paintLocal()
 end sub
 
-' Focus starts on Type an address; servers that turn up appear above it and never take the focus.
-sub paintNearby()
-    for i = 0 to m.nearbyRows.getChildCount() - 1
-        m.nearbyRows.getChild(i).on = (i = m.nearbyAt)
-    end for
-    if m.nearbyAt >= 0 then m.top.findNode("nearbyStop").setFocus(true) else m.top.findNode("localButtons").active = true
-end sub
-
-' A found server goes on exactly as a typed address does, held to the id it announced.
+' A found server fills the address in, held to the id it announced until the address is changed.
 sub openNearby(entry as object)
-    m.localNote.color = colours().danger
+    cancelAttempt()
     if entry.setupRequired
-        m.localNote.text = "Nobody has set up " + entry.name + " yet. Set it up from a phone or a computer, then come back here."
+        localSays("Nobody has set up " + entry.name + " yet. Set it up from a phone or a computer, then come back here.", true)
         return
     end if
-    m.expectedId = entry.id
-    m.candidates = [entry.origin]
-    m.localNote.color = colours().textSecondary
-    m.localNote.text = "Looking for the server…"
-    tryNext()
+    localSays("")
+    m.address = addressShown(entry.origin)
+    m.picked = {id: entry.id, origin: entry.origin, shown: m.address}
+    drawFields()
+    focusLocal("username")
 end sub
 
-sub onTypeAddress()
-    m.localNote.text = ""
-    typeIn("Server address", "The address of your Portico server, such as 192.168.1.20 or media.example.com.", m.typed, false, "address")
-end sub
+' --- asking the server how it signs people in, always before anything is sent to it ------------------
 
-sub tryAddress(typed as string)
-    m.typed = typed
-    m.expectedId = ""
-    m.candidates = addressCandidates(typed)
-    if m.candidates.count() = 0
-        m.localNote.text = "Enter a server address."
-        return
+' `what` is what follows once the server has said: "password" signs in with the username and
+' password on the page, "code" shows a code to approve on another device.
+sub askServer(what as string)
+    if m.busy = what then return      ' already asking
+    cancelAttempt()
+    candidates = []
+    expectedId = ""
+    if m.picked <> invalid and m.picked.shown = m.address
+        candidates = [m.picked.origin]
+        expectedId = m.picked.id
+    else
+        candidates = dedupeAddresses(addressCandidates(m.address))
     end if
-    m.localNote.color = colours().textSecondary
-    m.localNote.text = "Looking for the server…"
-    tryNext()
-end sub
-
-sub tryNext()
-    candidates = dedupeAddresses(m.candidates)
+    missing = ""
     if candidates.count() = 0
-        m.localNote.color = colours().danger
-        m.localNote.text = "No Portico server answered at that address. Check the address, and that this TV is on the same network as the server."
+        missing = "address"
+        localSays("Enter a server address.", true)
+    else if what = "password" and m.username = ""
+        missing = "username"
+        localSays("Enter your username.", true)
+    else if what = "password" and m.password = ""
+        missing = "password"
+        localSays("Enter your password.", true)
+    end if
+    if missing <> ""
+        focusLocal(missing)
         return
     end if
-    m.origin = candidates[0]
-    m.step = m.step + 1
-    ask("GET", "/v1/system", invalid, "onSystem", "", candidates[0], {probeAddresses: candidates, expectedServerId: m.expectedId, timeoutMs: 3500})
+    m.busy = what
+    localSays("Looking for the server…")
+    ask("GET", "/v1/system", invalid, "onSystem", "", candidates[0], {attempt: m.attempt, probeAddresses: candidates, expectedServerId: expectedId, timeoutMs: 3500})
 end sub
+
+' "portico" for a server whose people sign in with a Portico Account, "local" for one that takes a
+' username and password itself, or "" when it names no way in that this app knows. Anything that
+' points to Portico Accounts wins, since a password must never go to such a server.
+function signInKind(system as object) as string
+    if system.signIn <> invalid and system.signIn = "portico" then return "portico"
+    kind = ""
+    if system.signIn <> invalid and system.signIn = "local" then kind = "local"
+    if system.signInMethods <> invalid
+        for each method in system.signInMethods
+            if method = "portico" then return "portico"
+            if method = "password" then kind = "local"
+        end for
+    end if
+    return kind
+end function
 
 sub onSystem(event as object)
+    if outdated(event) then return
     result = event.getData()
-    if late(event) then return
+    ctx = event.getRoSGNode().ctx
+    what = m.busy
+    m.busy = ""
     ' a found server must answer as the server that announced itself
-    if not result.ok or result.data = invalid or result.data.id = invalid or (m.expectedId <> "" and result.data.id <> m.expectedId)
-        m.localNote.color = colours().danger
-        m.localNote.text = "No Portico server answered at that address. Check the address, and that this TV is on the same network as the server."
+    if not result.ok or result.data = invalid or result.data.id = invalid or (ctx.expectedServerId <> "" and result.data.id <> ctx.expectedServerId)
+        localSays("No Portico server answered at that address. Check the address, and that this TV is on the same network as the server.", true)
         return
     end if
+    m.origin = ctx.origin
     if result.origin <> invalid and result.origin <> "" then m.origin = result.origin
     m.system = result.data
-    m.localNote.color = colours().danger
     if m.system.setupRequired = true
-        m.localNote.text = m.system.name + " has not been set up yet. Set it up from a phone or a computer, then come back here."
+        localSays(m.system.name + " has not been set up yet. Set it up from a phone or a computer, then come back here.", true)
         return
     end if
-    m.localNote.text = ""
-    showCode()
+    if what = "code"
+        showCode()
+        return
+    end if
+    kind = signInKind(m.system)
+    if kind = "portico"
+        showAccount(m.system.name + " uses Portico Accounts. Sign in with yours to continue.")
+    else if kind = "local"
+        signInWithPassword()
+    else
+        localSays(m.system.name + " did not say how to sign in. Update Portico on this TV, then try again.", true)
+    end if
 end sub
 
 ' --- the code a phone or computer approves ---------------------------------------------------
@@ -481,11 +677,11 @@ sub showCode()
     m.card.code = ""
     m.card.link = ""
     m.codeNote.text = ""
-    buttons = []
-    for each method in m.system.signInMethods
-        if method = "password" then buttons.push({id: "password", text: "Use a password instead", icon: ""})
-    end for
-    m.codeButtons.buttons = buttons
+    if signInKind(m.system) = "local"
+        m.codeButtons.buttons = [{id: "password", text: "Use a password instead", icon: ""}]
+    else
+        m.codeButtons.buttons = [{id: "back", text: "Back", icon: ""}]
+    end if
     go("code")
     newCode()
 end sub
@@ -556,26 +752,29 @@ sub onRedeem(event as object)
     end if
 end sub
 
-sub onCodeButton(event as object)
-    if event.getData() = "password"
-        m.codeNote.text = ""
-        typeIn("Username", "Your username on " + m.system.name + ".", "", false, "username")
-    else
-        showLocal()
-    end if
+' Either button goes back to the direct sign-in page, where the password is typed.
+sub onCodeButton()
+    showLocal()
 end sub
 
 ' --- a password, and the two-step code after it ---------------------------------------------
 
-sub signInWithPassword(password as string)
-    ask("POST", "/v1/auth/sign-in", {username: m.username, password: password, device: thisDevice()}, "onPasswordAnswer")
+sub signInWithPassword()
+    m.busy = "password"
+    localSays("Signing in to " + m.system.name + "…")
+    ask("POST", "/v1/auth/sign-in", {username: m.username, password: m.password, device: thisDevice()}, "onPasswordAnswer", "", "", {attempt: m.attempt})
 end sub
 
 sub onPasswordAnswer(event as object)
+    if outdated(event) then return
     result = event.getData()
-    if late(event) then return
+    m.busy = ""
     if not result.ok
-        m.codeNote.text = result.error.message
+        localSays(result.error.message, true)
+        if result.status = 401      ' the username or password was wrong: the password is typed again
+            forgetPassword()
+            focusLocal("password")
+        end if
         return
     end if
     if result.data.challenge <> invalid
@@ -600,22 +799,26 @@ sub onFactorAnswer(event as object)
         m.factorPad.wrong = true
     else
         ' The waiting sign-in ran out or ended (or the server is out of reach): no code can work
-        ' now, so back to the code screen with the reason.
-        go("code")
-        m.codeNote.text = result.error.message
-        newCode()
+        ' now, so back to the password with the reason.
+        showLocal(result.error.message, "password")
     end if
 end sub
 
 ' The sign-in is kept under the address its own request was sent to.
 sub finish(event as object, signIn as object)
+    byCode = (m.stage = "code")
     onCleanup()
     if signIn.session = invalid then return
     if signIn.session.twoStepSetupRequired = true
         ' The server refuses everything from this sign-in until two-step sign-in is set up, and a
         ' television cannot set it up: say so here rather than fail at the next screen.
+        why = "Set up two-step sign-in for this account on a phone or computer, then sign in here again."
+        if not byCode
+            showLocal(why, "password")
+            return
+        end if
         go("code")
-        m.codeNote.text = "Set up two-step sign-in for this account on a phone or computer, then sign in here again."
+        m.codeNote.text = why
         newCode()
         return
     end if
@@ -629,32 +832,20 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if key = "back"
         if m.stage = "code"
-            showLocal()      ' the step before: Use a local server
+            showLocal()
             return true
         else if m.stage = "local"
             showAccount()    ' back to the root QR code sign-in screen
             return true
         else if m.stage = "factor"
-            go("code")
-            newCode()
+            showLocal("", "password")
             return true
         end if
         return false   ' Back on the root QR screen leaves the app (or cancels Switch server in MainScene)
     end if
     if m.stage = "local"
-        count = m.nearbyRows.getChildCount()
-        if key = "up" and m.nearbyAt = -1 and count > 0
-            m.nearbyAt = count - 1
-        else if key = "up" and m.nearbyAt > 0
-            m.nearbyAt = m.nearbyAt - 1
-        else if key = "down" and m.nearbyAt >= 0
-            m.nearbyAt = m.nearbyAt + 1
-            if m.nearbyAt >= count then m.nearbyAt = -1
-        else if key = "OK" and m.nearbyAt >= 0
-            openNearby(m.listed[m.nearbyAt])
-            return true
-        end if
-        paintNearby()
+        if key = "OK" then pressLocal() else moveLocal(key)
+        return key = "OK" or key = "right" or key = "left" or key = "up" or key = "down"
     end if
     ' nothing lies to the left of these pages: the edge stops
     return key = "left" or key = "up" or key = "down"

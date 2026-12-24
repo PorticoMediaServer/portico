@@ -37,11 +37,11 @@ sub main()
     onPreferences(ev({ok: false, status: 0, error: {code: "unreachable"}}))
     check("offline Settings shows PageState with Try again now and Switch server buttons", m.state.visible = true and m.state.buttons.count() = 2 and m.state.buttons[0].id = "retry" and m.state.buttons[1].id = "servers" and m.state.buttons[1].text = "Switch server")
 
-    ' 2. Pressing Switch server opens the Switch server page with current unreachable server, account servers, local servers, and Use a local server
+    ' 2. Pressing Switch server opens the Switch server page with current unreachable server, account servers, local servers, and Sign in directly to a server
     onStatePressed(ev("servers"))
     check("pressing Switch server hides PageState and opens servers page in rows region", m.state.visible = false and m.spec[m.page].id = "servers" and m.region = "rows" and m.stops.count() >= 4)
 
-    ' Check the drawn Switch server rows include Down Server (unreachable), Cloud Server, Backup Server, and Use a local server
+    ' Check the drawn Switch server rows include Down Server (unreachable), Cloud Server, Backup Server, and Sign in directly to a server
     hasDown = false
     hasCloud = false
     hasBackup = false
@@ -51,9 +51,15 @@ sub main()
         if lbl = "Down Server" and st.node.model.help = "Server unreachable" then hasDown = true
         if lbl = "Cloud Server" then hasCloud = true
         if lbl = "Backup Server" then hasBackup = true
-        if lbl = "Use a local server" then hasAdd = true
+        if lbl = "Sign in directly to a server" then hasAdd = true
     end for
-    check("offline Switch server lists unreachable current server, account servers, remembered local servers, and Use a local server", hasDown and hasCloud and hasBackup and hasAdd)
+    check("offline Switch server lists unreachable current server, account servers, remembered local servers, and Sign in directly to a server", hasDown and hasCloud and hasBackup and hasAdd)
+
+    headings = ""
+    for each section in m.spec[m.page].sections
+        headings = headings + section.title + "|"
+    end for
+    check("servers signed in to directly are listed as Direct servers", instr(1, headings, "|Direct servers|") > 0 and instr(1, headings, "Local servers") = 0)
 
     ' 3. Selecting a remembered local server emits server|<origin> to MainScene
     for each st in m.stops

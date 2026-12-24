@@ -23,6 +23,10 @@ sub init()
         m.top.findNode(id).translation = [f.pageX, lines[id]]
     end for
     m.card.translation = [f.cardX, f.cardY]
+    m.top.findNode("codeNoticePlate").translation = [f.pageX, f.codeNoticeY]
+    m.top.findNode("codeNoticePlate").blendColor = c.raised
+    m.top.findNode("codeNoticeIcon").translation = [f.pageX + 30, f.codeNoticeY + 39]
+    m.top.findNode("codeNoticeIcon").blendColor = c.accentStrong
     ' the whole width up to the card, so it keeps to one line as auth-01 draws it; if it must wrap,
     ' its lines sit as close as the mock-up's (Roku's own gap between 72 px lines is loose)
     setType(m.top.findNode("codeTitle"), "authTitle", c.text)
@@ -36,7 +40,7 @@ sub init()
         "default": {fontUri: "pkg:/fonts/manrope-400.ttf", fontSize: body[1], color: "#" + mid(c.textSecondary, 3)},
         "b": {fontUri: "pkg:/fonts/manrope-700.ttf", fontSize: body[1], color: "#" + mid(c.text, 3)}
     }
-    ' Sign in on this TV + Use a local server (no bare front-door screen)
+    ' Sign in on this TV + Sign in directly to a server (no bare front-door screen)
     m.codeButtonsRetry = invalid
     setCodeButtons(false)
     m.codeButtons.observeField("pressed", "onButton")
@@ -64,7 +68,7 @@ sub init()
     setType(m.top.findNode("listBody"), "authBody", c.textSecondary)
     ' the rows show inside their room above the buttons, with space for the focus ring
     m.top.findNode("window").clippingRect = [-60, -40, 1220, f.rowsHeight + 80]
-    m.listButtons.buttons = [{id: "refresh", text: "Refresh servers", icon: "refresh"}, {id: "local", text: "Use a local server", icon: ""}]
+    m.listButtons.buttons = [{id: "refresh", text: "Refresh servers", icon: "refresh"}, {id: "local", text: "Sign in directly to a server", icon: ""}]
     m.listButtons.observeField("pressed", "onButton")
     m.page.observeField("pressed", "onButton")
     m.joinPages = m.top.findNode("joinPages")
@@ -176,16 +180,37 @@ sub setCodeButtons(canRetry as boolean)
     m.codeButtonsRetry = canRetry
     if canRetry
         m.codeButtons.buttons = []
-        m.codeButtons.buttons = [{id: "retry", text: "Try again", icon: ""}, {id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]
+        m.codeButtons.buttons = [{id: "retry", text: "Try again", icon: ""}, {id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Sign in directly to a server", icon: ""}]
     else
-        m.codeButtons.buttons = [{id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Use a local server", icon: ""}]
+        m.codeButtons.buttons = [{id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "local", text: "Sign in directly to a server", icon: ""}]
     end if
 end sub
 
 sub onNotice()
-    if m.stage = "code" and m.pendingCodeNote = "" and m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
+    if m.stage = "code" and m.pendingCodeNote = "" and m.top.notice <> invalid and m.top.notice <> "" then showCodeNote()
+end sub
+
+' The line under the code page's buttons: what went wrong, in the danger colour, or else why sign-in
+' is showing (m.top.notice), as a banner.
+sub showCodeNote(wrong = "" as string)
+    c = colours()
+    f = frames().signIn
+    text = wrong
+    if text = "" and m.top.notice <> invalid then text = m.top.notice
+    banner = (wrong = "" and text <> "")
+    m.top.findNode("codeNoticePlate").visible = banner
+    m.top.findNode("codeNoticeIcon").visible = banner
+    m.codeNote.text = text
+    if banner
+        m.codeNote.color = c.text
+        m.codeNote.translation = [f.pageX + 80, f.codeNoticeY]
+        m.codeNote.width = 790
+        m.codeNote.height = 106
+    else
+        m.codeNote.color = c.danger
+        m.codeNote.translation = [f.pageX, f.noteY]
+        m.codeNote.width = 820
+        m.codeNote.height = 0
     end if
 end sub
 
@@ -193,13 +218,6 @@ sub showCode()
     go("code")
     m.top.findNode("codeHow").text = "Scan the QR code, or visit <b>web.getportico.tv/tv</b> and enter the code. Sign in with Google, Apple, or your Portico Account in the browser."
     m.pendingCodeNote = ""
-    if m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    else
-        m.codeNote.color = colours().danger
-        m.codeNote.text = ""
-    end if
     newCode()
 end sub
 
@@ -209,16 +227,7 @@ sub newCode(note = "" as string)
     m.poll.control = "stop"
     m.tv = invalid
     m.pendingCodeNote = note
-    if note <> ""
-        m.codeNote.color = colours().danger
-        m.codeNote.text = note
-    else if m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    else
-        m.codeNote.color = colours().danger
-        m.codeNote.text = ""
-    end if
+    showCodeNote(note)
     setCodeButtons(false)
     m.card.code = ""
     m.card.link = ""
@@ -248,15 +257,7 @@ sub onCode(event as object)
     m.card.errorTitle = ""
     m.card.errorBody = ""
     setCodeButtons(false)
-    if m.pendingCodeNote <> ""
-        m.codeNote.color = colours().danger
-        m.codeNote.text = m.pendingCodeNote
-    else if m.top.notice <> invalid and m.top.notice <> ""
-        m.codeNote.color = colours().textSecondary
-        m.codeNote.text = m.top.notice
-    else
-        m.codeNote.text = ""
-    end if
+    showCodeNote(m.pendingCodeNote)
     m.pendingCodeNote = ""
     m.tv = {id: result.data.id, code: result.data.code, secret: m.secret}
     m.card.code = result.data.code
@@ -324,9 +325,9 @@ sub onSignedInHere(event as object)
         m.challengeId = result.data.twoStep.challengeId
         typeIn("Two-step code", "The code from your authenticator app for your Portico Account.", "", false, "twoStep")
     else if result.status = 0 or result.status >= 500
-        m.codeNote.text = "Portico Accounts aren’t answering right now. Try again in a moment."
+        showCodeNote("Portico Accounts aren’t answering right now. Try again in a moment.")
     else
-        m.codeNote.text = "That didn’t work. Check your username or email and the password, then try again."
+        showCodeNote("That didn’t work. Check your username or email and the password, then try again.")
     end if
 end sub
 
@@ -922,7 +923,7 @@ sub showState(kind as string, why = "" as string, retryAfter = 0 as integer)
         setPage("warning", "Your servers couldn’t be loaded", "Check your connection, then try again.", [["refresh", "Try again"]])
         if retryAfter > 0 then countDown(retryAfter)
     else if kind = "update"
-        setPage("warning", "Update Portico to continue", why, [["local", "Use a local server"]])
+        setPage("warning", "Update Portico to continue", why, [["local", "Sign in directly to a server"]])
     end if
     m.page.active = true
 end sub
@@ -1031,7 +1032,7 @@ sub onButton(event as object)
         newCode(m.pendingCodeNote)
     else if which = "onTV"
         m.pendingCodeNote = ""
-        m.codeNote.text = ""
+        showCodeNote()
         typeIn("Username or email", "The username or email of your Portico Account.", "", false, "login")
     else if which = "local"
         leave("local")

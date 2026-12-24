@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Signing in on a television: opens directly on the Portico Account QR code screen (AccountPages),
- with "Use a local server" as a secondary action leading to LAN discovery / typed address, a local
- server's device code + QR card, or a password typed with Roku's keyboard.
+ with "Sign in directly to a server" as its other way in: one page with the server's address, a
+ username and a password beside the servers found on this network, and from it a server's own
+ device code + QR card or its two-step code.
  Every part is placed from frames().signIn in init. -->
 <component name="SignInScreen" extends="Group">
   <interface>
@@ -12,7 +13,7 @@
     <field id="notice" type="string" onChange="onNotice"/>
     <!-- The address of the server last used, offered again in the address box. -->
     <field id="address" type="string" onChange="onNotice"/>
-    <!-- From Switch server: straight to a local server's address, or to one of the Portico Account's servers by its id. -->
+    <!-- From Switch server: straight to the direct sign-in page, or to one of the Portico Account's servers by its id. -->
     <function name="askAddress"/>
     <function name="openAccount"/>
     <!-- Set true when the scene leaves SignInScreen so background tasks and timers stop cleanly. -->
@@ -26,27 +27,32 @@
   <script type="text/brightscript" uri="pkg:/source/Address.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Dialog.brs"/>
   <children>
-    <!-- Holds focus for a found server's row: the page cannot take focus back from its own Type an address button. -->
-    <Group id="nearbyStop" focusable="true"/>
-    <!-- Use a local server: the servers that answered on this network, then a typed address -->
+    <!-- Holds focus for a field or a found server's row: the page cannot take focus back from its own
+         button rows while it is already in the focus chain. -->
+    <Group id="localStop" focusable="true"/>
+    <!-- Sign in directly to a server: address, username and password on the left; on the right the
+         servers that answered on this network, any of which fills the address in -->
     <Group id="local" visible="false">
       <Poster id="localMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>
-      <Label id="localTitle" text="Use a local server"/>
-      <Label id="localBody" text="Servers on this Wi‑Fi turn up by themselves. Anywhere else, type its address."/>
+      <Label id="localTitle" text="Sign in directly to a server"/>
+      <Label id="localBody" text="Type your server’s address, or pick one found on this network."/>
+      <Field id="addressField" label="Server address" placeholder="192.168.1.20 or media.example.com"/>
+      <Field id="usernameField" label="Username"/>
+      <Field id="passwordField" label="Password"/>
+      <ButtonRow id="localButtons" passRight="true"/>
+      <Label id="localNote" width="860" wrap="true" maxLines="3"/>
+      <KeyHints id="localPress" small="true"/>
       <Label id="nearbyLabel" text="On this network"/>
       <Poster id="nearbyCard" uri="pkg:/images/round-14.9.png"/>
       <Group id="nearbyEmpty">
         <Poster id="nearbySpinner" uri="pkg:/images/i-spinner-64.png" width="28" height="28" scaleRotateCenter="[14,14]"/>
-        <Label id="nearbyStatus" width="800" height="88" vertAlign="center"/>
+        <Label id="nearbyStatus" height="88" vertAlign="center" wrap="true" maxLines="2"/>
       </Group>
       <Animation id="nearbySpin" duration="1" repeat="true" easeFunction="linear">
         <FloatFieldInterpolator key="[0, 1]" keyValue="[0, -6.2832]" fieldToInterp="nearbySpinner.rotation"/>
       </Animation>
       <Group id="nearbyRows"/>
-      <Label id="elsewhereLabel" text="Somewhere else"/>
-      <ButtonRow id="localButtons"/>
-      <Label id="localNote" width="1400" wrap="true" maxLines="2"/>
-      <KeyHints id="localPress" small="true"/>
+      <ButtonRow id="nearbyButtons"/>
     </Group>
     <Group id="code" visible="false">
       <Poster id="codeMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>

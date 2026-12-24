@@ -1,4 +1,4 @@
-' Finding Portico servers on this network (Use a local server): a server that has "Find this server
+' Finding Portico servers on this network (Sign in directly to a server): a server that has "Find this server
 ' at home" on answers multicast DNS for _portico._tcp.local (server/internal/discovery) with
 ' its address, port and a TXT record "v=1", "id=<server id>", "fp=<fingerprint>", never its name.
 ' An answer is only a hint: the app asks the server itself (/v1/system) and goes on only when it

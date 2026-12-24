@@ -165,11 +165,14 @@ function frames() as object
         ' face, title, name, boxes and note lines, the number pad's corner, the key hints' line
         signIn: {pageX: 120, eyebrowY: 354, titleY: 385, bodyY: 494, buttonsY: 656, cardX: 1060, cardY: 212,
             markX: 120, markY: 72, whoTitleBottom: 391, facesY: 470, facePitch: 296, whoNoteY: 860,
-            pinX: 240, pinWidth: 640, pinFaceY: 238, pinTitleY: 462, pinNameY: 540, boxesY: 619, pinRememberY: 790, pinNoteY: 860, keysX: 1176, keysY: 219, hintsY: 988, factorBodyY: 512, factorBoxesY: 640, factorTitleY: 420, noteY: 760, pressY: 976, localTitleY: 127, localBodyY: 229, nearbyLabelY: 300, nearbyRowsY: 340, elsewhereLabelY: 700, localButtonsY: 740, localNoteY: 840,
+            pinX: 240, pinWidth: 640, pinFaceY: 238, pinTitleY: 462, pinNameY: 540, boxesY: 619, pinRememberY: 790, pinNoteY: 860, keysX: 1176, keysY: 219, hintsY: 988, factorBodyY: 512, factorBoxesY: 640, factorTitleY: 420, noteY: 760, pressY: 976,
+            ' signing in directly to a server: the header, three fields `localFieldPitch` apart, the buttons and
+            ' the note under them; beside them, from `cardX`, the servers found on this network
+            localTitleY: 127, localBodyY: 229, localFieldsY: 290, localFieldPitch: 128, localButtonsY: 690, localNoteY: 790, nearbyLabelY: 290, nearbyRowsY: 320,
             ' a Portico Account's code page: its title's bottom line, steps, buttons and terms;
             ' the server chooser at `pageX`: "Signed in as", title, words, the
             ' rows' room from `rowsY`, the buttons under it, and the vertically balanced loading state
-            activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
+            activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, codeNoticeY: 744, termsY: 937,
             chooserEyebrowY: 200, chooserTitleY: 236, chooserBodyY: 336, rowsY: 412, rowsHeight: 376, chooserButtonsY: 828,
             chooserWaitEyebrowY: 396, chooserWaitTitleY: 432, chooserWaitRowY: 552,
             ' under the chooser's buttons when every server is away: the countdown and the help line
