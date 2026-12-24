@@ -574,6 +574,18 @@ with paths) scans each library folder the paths are in; `/Library/Refresh` scans
 UPnP addresses outside `/v1`, to the home networks only, never through a proxy, and serves
 original files with no sign-in.
 
+The OPDS 1.2 Atom XML catalog is mounted outside `/v1` at `/opds` for dedicated e-ink and comic
+readers (KOReader, Panels, Moon+ Reader, PocketBook). Requests authenticate with HTTP Basic Auth
+(local account username and password, app password, or an API key / personal access token in either
+field), `Authorization: Bearer`, or `X-Portico-Key`; unauthenticated requests answer `401` with
+`WWW-Authenticate: Basic realm="Portico OPDS"`. Every feed and download enforces the authenticated
+profile's library access, content rating limits, blocked labels, account limits, and download
+permission. Routes: `GET /opds` (navigation root), `GET /opds/opensearch.xml`,
+`GET /opds/libraries/{id}` (paginated acquisition feed with By Author and By Series navigation
+facets at `/authors` and `/series`), `GET /opds/recent`, `GET /opds/search?q=`,
+`GET /opds/items/{id}/cover`, and `GET /opds/items/{id}/download` (with `Content-Disposition`,
+`ETag`, and HTTP `Range` support).
+
 ## Console API (about 180)
 
 Listed route by route with each console panel's definition. Resources:
