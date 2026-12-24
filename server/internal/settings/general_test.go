@@ -59,3 +59,49 @@ func TestGeneralUpdateAddressRejectsForbiddenAndPrivateTargets(t *testing.T) {
 		t.Fatalf("valid public UpdateAddress was rejected: %v", err)
 	}
 }
+
+func TestGeneralUpdateChannelAndAutoInstallDefaultsAndValidation(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	// Legacy stored document without updateChannel or autoInstall must open cleanly with defaults.
+	legacy := `{"name":"Home","backgroundSpeed":"normal","updateCheck":"automatic","heavyWork":{"hours":"any"}}`
+	if _, err := d.SaveSettingDocument(ctx, 0, "general", legacy, -1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	st, damaged, err := Open(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(damaged) != 0 {
+		t.Fatalf("legacy general document was marked damaged: %v", damaged)
+	}
+	got := General.Get(st)
+	if got.UpdateChannel != UpdateChannelStable || got.AutoInstall {
+		t.Fatalf("legacy defaults wrong: channel=%q autoInstall=%v", got.UpdateChannel, got.AutoInstall)
+	}
+
+	// Direct Check with omitted UpdateChannel normalizes to stable.
+	checked, err := General.Check(GeneralSettings{Name: "Portico", UpdateCheck: UpdatesAutomatic, HeavyWork: HeavyWorkSettings{Hours: HeavyAnyTime}})
+	if err != nil || checked.UpdateChannel != UpdateChannelStable {
+		t.Fatalf("Check normalization failed: checked=%+v err=%v", checked, err)
+	}
+
+	// Reject unknown channels.
+	if _, err := st.Write(ctx, 0, "general", json.RawMessage(`{"updateChannel":"canary"}`), -1, time.Now()); err == nil {
+		t.Fatal("expected unknown updateChannel to be rejected")
+	}
+
+	// Accept nightly and autoInstall=true.
+	if _, err := st.Write(ctx, 0, "general", json.RawMessage(`{"updateChannel":"nightly","autoInstall":true}`), -1, time.Now()); err != nil {
+		t.Fatalf("valid updateChannel/autoInstall rejected: %v", err)
+	}
+	got = General.Get(st)
+	if got.UpdateChannel != UpdateChannelNightly || !got.AutoInstall {
+		t.Fatalf("expected nightly + autoInstall=true, got %+v", got)
+	}
+}

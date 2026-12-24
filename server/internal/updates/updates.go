@@ -1,14 +1,17 @@
-// Package updates tells the owner when a newer Portico is out, and how to update this kind of
-// install. It never installs anything. It looks once a day (Settings › General: Automatically,
-// Never, or at the owner's own address) and when the owner asks.
+// Package updates checks for newer Portico releases on the configured channel (stable or
+// nightly) and can cryptographically verify and apply in-place server updates on supported
+// installations.
 package updates
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -23,25 +26,58 @@ import (
 	"github.com/PorticoMediaServer/portico/server/internal/settings"
 )
 
-// DefaultAddress is where releases are published: the project's latest release on GitHub.
-const DefaultAddress = "https://api.github.com/repos/PorticoMediaServer/portico/releases/latest"
+const (
+	// DefaultAddress is GitHub's latest stable release endpoint.
+	DefaultAddress = "https://api.github.com/repos/PorticoMediaServer/portico/releases/latest"
+	// DefaultNightlyAddress lists recent GitHub releases so nightly/prerelease builds are found.
+	DefaultNightlyAddress = "https://api.github.com/repos/PorticoMediaServer/portico/releases?per_page=20"
+)
 
 const (
-	checkEvery = 24 * time.Hour
-	// firstCheckAfter keeps the first check away from the start.
+	checkEvery      = 24 * time.Hour
 	firstCheckAfter = time.Hour
+	idlePollEvery   = 5 * time.Minute
+	maxFeedBytes    = 2 << 20
 )
+
+// Apply phases reported in ApplyStatus.Phase.
+const (
+	ApplyIdle        = "idle"
+	ApplyDownloading = "downloading"
+	ApplyVerifying   = "verifying"
+	ApplyInstalling  = "installing"
+	ApplyRestarting  = "restarting"
+	ApplyFailed      = "failed"
+)
+
+type releaseAsset struct {
+	Name        string `json:"name"`
+	DownloadURL string `json:"browser_download_url"`
+}
 
 // Release is the newest release as last found.
 type Release struct {
-	Version     string    `json:"version"`
-	Name        string    `json:"name,omitempty"`
-	Notes       string    `json:"notes,omitempty"`
-	URL         string    `json:"url,omitempty"`
-	PublishedAt time.Time `json:"publishedAt,omitzero"`
+	Version     string         `json:"version"`
+	Name        string         `json:"name,omitempty"`
+	Notes       string         `json:"notes,omitempty"`
+	URL         string         `json:"url,omitempty"`
+	PublishedAt time.Time      `json:"publishedAt,omitzero"`
+	assets      []releaseAsset `json:"-"`
 }
 
-// State is what the owner's page shows.
+// ApplyStatus describes the progress or outcome of an in-place server update.
+type ApplyStatus struct {
+	// Phase is idle, downloading, verifying, installing, restarting, or failed.
+	Phase string `json:"phase"`
+	// Progress is download completion from 0 to 100 while downloading.
+	Progress int `json:"progress,omitempty"`
+	// TargetVersion is the release version being installed or last attempted.
+	TargetVersion string `json:"targetVersion,omitempty"`
+	// Error explains why the last update attempt failed.
+	Error string `json:"error,omitempty"`
+}
+
+// State is what the owner's updates page shows.
 type State struct {
 	Version string `json:"version"`
 	// Newest is the newest release found, absent before the first check.
@@ -51,21 +87,48 @@ type State struct {
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 	// Error says why the last check failed.
 	Error string `json:"error,omitempty"`
-	// Install is this kind of install, for the page to say how to update it: docker,
-	// systemd, windows, macos or binary.
+	// Install is this kind of install: docker, systemd, windows, macos or binary.
 	Install string `json:"install"`
+	// Channel is the configured update channel: stable or nightly.
+	Channel string `json:"channel"`
+	// CanSelfUpdate reports whether this installation can verify and install updates in place.
+	CanSelfUpdate bool `json:"canSelfUpdate"`
+	// Apply reports the current in-place update state.
+	Apply ApplyStatus `json:"apply"`
 }
 
-// Checker finds the newest release.
+// Checker finds newer releases and applies verified updates on supported installs.
 type Checker struct {
-	Settings *settings.Settings
-	Version  string
-	Client   *http.Client
-	Guard    *dialguard.Guard
-	Now      func() time.Time
+	Settings   *settings.Settings
+	Version    string
+	DataDir    string
+	Client     *http.Client
+	Guard      *dialguard.Guard
+	Now        func() time.Time
+	PublicKey  ed25519.PublicKey
+	IsIdle     func() bool
+	OnRestart  func()
+	OnShutdown func()
+	Log        *slog.Logger
 
-	mu    sync.Mutex
-	state State
+	// Internal hooks for tests.
+	firstCheckDelay time.Duration
+	checkInterval   time.Duration
+	idleInterval    time.Duration
+	restartDelay    time.Duration
+	installDir      string
+	execPath        string
+	installKindFn   func() string
+	canSelfUpdateFn func() bool
+	targetOS        string
+	targetArch      string
+	applyFn         func(ctx context.Context, artifactPath, stagingDir string) (restartKind, error)
+
+	mu                sync.Mutex
+	state             State
+	lastStandIn       bool
+	autoFailedVersion string
+	applyWG           sync.WaitGroup
 }
 
 // ListensOn records Portico's own TCP listen port so custom update checks never call Portico itself.
@@ -87,6 +150,14 @@ func (c *Checker) ListensOn(port int) {
 // addresses (including IPv6-transition-embedded IPv4 encodings), and Portico's own
 // port are all refused, including across redirects, and environment proxies are disabled.
 func NewSafeClient(guard *dialguard.Guard) *http.Client {
+	return newSafeHTTPClient(guard, 30*time.Second, false)
+}
+
+func newDownloadClient(guard *dialguard.Guard, httpsOnly bool) *http.Client {
+	return newSafeHTTPClient(guard, 0, httpsOnly)
+}
+
+func newSafeHTTPClient(guard *dialguard.Guard, timeout time.Duration, httpsOnly bool) *http.Client {
 	if guard == nil {
 		guard = &dialguard.Guard{}
 	}
@@ -99,14 +170,21 @@ func NewSafeClient(guard *dialguard.Guard) *http.Client {
 				return checkUpdateDial(guard, address)
 			},
 		}).DialContext,
-		ForceAttemptHTTP2: true,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ForceAttemptHTTP2:     true,
 	}
 	return &http.Client{
 		Transport: transport,
-		Timeout:   30 * time.Second,
+		Timeout:   timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many redirects")
+			}
+			if httpsOnly {
+				if req.URL.Scheme != "https" {
+					return errors.New("unsupported redirect scheme")
+				}
+				return nil
 			}
 			if req.URL.Scheme != "https" && req.URL.Scheme != "http" {
 				return errors.New("unsupported redirect scheme")
@@ -120,7 +198,51 @@ func checkUpdateDial(guard *dialguard.Guard, address string) error {
 	return guard.CheckPublicDial(address)
 }
 
-// address is where to look, "" for Never, and whether it came from the test stand-in env var.
+func (c *Checker) channel() string {
+	ch := settings.General.Get(c.Settings).UpdateChannel
+	if ch == settings.UpdateChannelNightly {
+		return settings.UpdateChannelNightly
+	}
+	return settings.UpdateChannelStable
+}
+
+func (c *Checker) currentInstallKind() string {
+	if c.installKindFn != nil {
+		return c.installKindFn()
+	}
+	return installKind()
+}
+
+func (c *Checker) canSelfUpdate() bool {
+	if c.canSelfUpdateFn != nil {
+		return c.canSelfUpdateFn()
+	}
+	kind := c.currentInstallKind()
+	if kind == "docker" || kind == "systemd" {
+		return false
+	}
+	if c.installDir != "" {
+		return dirWritable(c.installDir)
+	}
+	execPath := c.execPath
+	if execPath == "" {
+		var err error
+		execPath, err = os.Executable()
+		if err != nil {
+			return false
+		}
+	}
+	return platformCanSelfUpdate(kind, execPath)
+}
+
+func (c *Checker) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// address returns the feed URL to query, "" for Never, and whether it is a test stand-in.
 func (c *Checker) address() (string, bool) {
 	g := settings.General.Get(c.Settings)
 	switch g.UpdateCheck {
@@ -130,7 +252,10 @@ func (c *Checker) address() (string, bool) {
 		return g.UpdateAddress, false
 	}
 	if origin := os.Getenv("PORTICO_UPDATES_ORIGIN"); origin != "" {
-		return origin, true // a stand-in, for testing a server without reaching the real one
+		return origin, true
+	}
+	if c.channel() == settings.UpdateChannelNightly {
+		return DefaultNightlyAddress, false
 	}
 	return DefaultAddress, false
 }
@@ -138,9 +263,20 @@ func (c *Checker) address() (string, bool) {
 // State is what is known now.
 func (c *Checker) State() State {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	out := c.state
-	out.Version, out.Install = c.Version, installKind()
+	if out.Newest != nil {
+		cp := *out.Newest
+		cp.assets = nil
+		out.Newest = &cp
+	}
+	c.mu.Unlock()
+	if out.Apply.Phase == "" {
+		out.Apply.Phase = ApplyIdle
+	}
+	out.Version = c.Version
+	out.Install = c.currentInstallKind()
+	out.Channel = c.channel()
+	out.CanSelfUpdate = c.canSelfUpdate()
 	return out
 }
 
@@ -150,20 +286,37 @@ func (c *Checker) Check(ctx context.Context) State {
 	if address == "" {
 		return c.State()
 	}
-	release, err := c.fetch(ctx, address, standIn)
-	now := c.Now().UTC()
+	channel := c.channel()
+	release, err := c.fetch(ctx, address, standIn, channel)
+	now := c.now().UTC()
 	c.mu.Lock()
 	c.state.CheckedAt, c.state.Error = &now, ""
 	if err != nil {
 		c.state.Error = err.Error()
 	} else {
-		c.state.Newest, c.state.Newer = &release, newer(release.Version, c.Version)
+		c.state.Newest = &release
+		c.state.Newer = newer(release.Version, c.Version)
+		c.lastStandIn = standIn
+		if c.autoFailedVersion != "" && c.autoFailedVersion != release.Version {
+			c.autoFailedVersion = ""
+		}
 	}
 	c.mu.Unlock()
 	return c.State()
 }
 
-func (c *Checker) fetch(ctx context.Context, address string, standIn bool) (Release, error) {
+type githubRelease struct {
+	Tag        string         `json:"tag_name"`
+	Name       string         `json:"name"`
+	Body       string         `json:"body"`
+	URL        string         `json:"html_url"`
+	Published  time.Time      `json:"published_at"`
+	Draft      bool           `json:"draft"`
+	Prerelease bool           `json:"prerelease"`
+	Assets     []releaseAsset `json:"assets"`
+}
+
+func (c *Checker) fetch(ctx context.Context, address string, standIn bool, channel string) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -191,36 +344,141 @@ func (c *Checker) fetch(ctx context.Context, address string, standIn bool) (Rele
 	if resp.StatusCode != http.StatusOK {
 		return Release{}, fmt.Errorf("the update address answered %d", resp.StatusCode)
 	}
-	var published struct {
-		Tag       string    `json:"tag_name"`
-		Name      string    `json:"name"`
-		Body      string    `json:"body"`
-		URL       string    `json:"html_url"`
-		Published time.Time `json:"published_at"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&published); err != nil || published.Tag == "" {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes))
+	if err != nil {
 		return Release{}, errors.New("the update address did not answer with a release")
 	}
-	notes := published.Body
+	return selectRelease(body, channel)
+}
+
+func selectRelease(body []byte, channel string) (Release, error) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return Release{}, errors.New("the update address did not answer with a release")
+	}
+	var list []githubRelease
+	if trimmed[0] == '[' {
+		if err := json.Unmarshal(trimmed, &list); err != nil {
+			return Release{}, errors.New("the update address did not answer with a release")
+		}
+	} else {
+		var single githubRelease
+		if err := json.Unmarshal(trimmed, &single); err != nil || single.Tag == "" {
+			return Release{}, errors.New("the update address did not answer with a release")
+		}
+		list = []githubRelease{single}
+	}
+
+	allowPre := channel == settings.UpdateChannelNightly
+	var (
+		best    githubRelease
+		bestVer semver
+		found   bool
+	)
+	for _, rel := range list {
+		if rel.Draft || rel.Tag == "" {
+			continue
+		}
+		v, ok := parse(rel.Tag)
+		if !ok || isDevBuild(v) || isInternalBuild(v) {
+			continue
+		}
+		if hasUnsealedAsset(rel.Assets) {
+			continue
+		}
+		if !allowPre && (rel.Prerelease || len(v.pre) > 0) {
+			continue
+		}
+		if !found || compareSemver(v, bestVer) > 0 {
+			best, bestVer, found = rel, v, true
+		}
+	}
+	if !found {
+		return Release{}, errors.New("the update address did not answer with a release")
+	}
+	notes := best.Body
 	if len(notes) > 20_000 {
 		notes = notes[:20_000]
 	}
-	return Release{Version: published.Tag, Name: published.Name, Notes: notes, URL: published.URL, PublishedAt: published.Published}, nil
+	assets := make([]releaseAsset, len(best.Assets))
+	copy(assets, best.Assets)
+	return Release{
+		Version:     best.Tag,
+		Name:        best.Name,
+		Notes:       notes,
+		URL:         best.URL,
+		PublishedAt: best.Published,
+		assets:      assets,
+	}, nil
 }
 
-// Run checks once a day until ctx ends.
+func hasUnsealedAsset(assets []releaseAsset) bool {
+	for _, a := range assets {
+		if strings.Contains(a.Name, "UNSEALED-NOT-FOR-USE") {
+			return true
+		}
+	}
+	return false
+}
+
+// Run checks once a day until ctx ends, and initiates idle-gated automatic installs
+// when enabled in general settings.
 func (c *Checker) Run(ctx context.Context) {
-	timer := time.NewTimer(firstCheckAfter)
-	defer timer.Stop()
+	first := c.firstCheckDelay
+	if first <= 0 {
+		first = firstCheckAfter
+	}
+	every := c.checkInterval
+	if every <= 0 {
+		every = checkEvery
+	}
+	idleEvery := c.idleInterval
+	if idleEvery <= 0 {
+		idleEvery = idlePollEvery
+	}
+	checkTimer := time.NewTimer(first)
+	defer checkTimer.Stop()
+	idleTicker := time.NewTicker(idleEvery)
+	defer idleTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
+		case <-checkTimer.C:
 			c.Check(ctx)
-			timer.Reset(checkEvery)
+			c.maybeAutoInstall(ctx)
+			checkTimer.Reset(every)
+		case <-idleTicker.C:
+			c.maybeAutoInstall(ctx)
 		}
 	}
+}
+
+func (c *Checker) isIdle() bool {
+	if c.IsIdle == nil {
+		return true
+	}
+	return c.IsIdle()
+}
+
+func (c *Checker) maybeAutoInstall(ctx context.Context) {
+	g := settings.General.Get(c.Settings)
+	if !g.AutoInstall || g.UpdateCheck == settings.UpdatesNever {
+		return
+	}
+	if !c.canSelfUpdate() {
+		return
+	}
+	c.mu.Lock()
+	newest := c.state.Newest
+	canTry := c.state.Newer && newest != nil &&
+		!isApplyRunning(c.state.Apply.Phase) &&
+		(c.autoFailedVersion == "" || c.autoFailedVersion != newest.Version)
+	c.mu.Unlock()
+	if !canTry || !c.isIdle() {
+		return
+	}
+	_, _ = c.startInstall(ctx, true)
 }
 
 type semver struct {
@@ -238,37 +496,57 @@ func isDevBuild(v semver) bool {
 	return len(v.pre) > 0 && strings.EqualFold(v.pre[0], "dev")
 }
 
+// isInternalBuild reports whether v is a 0.0.x internal unsealed build.
+func isInternalBuild(v semver) bool {
+	return v.core[0] == 0 && v.core[1] == 0
+}
+
+// compareSemver returns -1, 0, or 1 using SemVer 2.0.0 precedence.
+func compareSemver(a, b semver) int {
+	for i := range a.core {
+		if a.core[i] != b.core[i] {
+			if a.core[i] > b.core[i] {
+				return 1
+			}
+			return -1
+		}
+	}
+	if len(a.pre) == 0 && len(b.pre) == 0 {
+		return 0
+	}
+	if len(a.pre) == 0 {
+		return 1
+	}
+	if len(b.pre) == 0 {
+		return -1
+	}
+	limit := min(len(a.pre), len(b.pre))
+	for i := range limit {
+		if a.pre[i] == b.pre[i] {
+			continue
+		}
+		return comparePrereleaseIdent(a.pre[i], b.pre[i])
+	}
+	switch {
+	case len(a.pre) > len(b.pre):
+		return 1
+	case len(a.pre) < len(b.pre):
+		return -1
+	default:
+		return 0
+	}
+}
+
 // newer says release is a later version than current using SemVer 2.0.0 ordering,
 // including prerelease identifiers (e.g. v0.1.0-alpha.1 < v0.1.0-alpha.2 < v0.1.0-beta.1 < v0.1.0).
-// A build that is not a release (a development build) is never told a release is newer.
+// A development build is never told a release is newer, and 0.0.x internal builds are never offered.
 func newer(release, current string) bool {
 	r, ok1 := parse(release)
 	c, ok2 := parse(current)
-	if !ok1 || !ok2 || isDevBuild(c) || isDevBuild(r) {
+	if !ok1 || !ok2 || isDevBuild(c) || isDevBuild(r) || isInternalBuild(r) {
 		return false
 	}
-	for i := range r.core {
-		if r.core[i] != c.core[i] {
-			return r.core[i] > c.core[i]
-		}
-	}
-	if len(r.pre) == 0 && len(c.pre) == 0 {
-		return false
-	}
-	if len(r.pre) == 0 {
-		return true
-	}
-	if len(c.pre) == 0 {
-		return false
-	}
-	limit := min(len(r.pre), len(c.pre))
-	for i := range limit {
-		if r.pre[i] == c.pre[i] {
-			continue
-		}
-		return comparePrereleaseIdent(r.pre[i], c.pre[i]) > 0
-	}
-	return len(r.pre) > len(c.pre)
+	return compareSemver(r, c) > 0
 }
 
 func isASCIIUint(s string) bool {

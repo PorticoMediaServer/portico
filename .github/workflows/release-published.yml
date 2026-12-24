@@ -4,8 +4,9 @@ name: Release published
 # Ed25519-signed release-manifest.sig against trust/release-public-key.bin on
 # main before writing build-provenance attestations (public, in the Sigstore
 # log) or pushing the container image the draft carries (an OCI archive) to
-# GHCR. Other releases (lane D's FFmpeg engine releases, any prerelease) are
-# skipped.
+# GHCR. Sealed prereleases (e.g. -nightly.N, -beta.N, -rc.N) are attested and
+# pushed to :$version and :nightly without ever overwriting :latest. Other
+# releases (lane D's FFmpeg engine releases) are skipped.
 
 on:
   release:
@@ -16,7 +17,7 @@ permissions:
 
 jobs:
   attest:
-    if: startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -31,25 +32,36 @@ jobs:
           sparse-checkout: |
             trust/release-public-key.bin
             scripts/seal-release-artifacts.py
+            scripts/release-version.py
             scripts/requirements-release.txt
       - name: Verification tools
         run: |
           python3 -m pip install --user --only-binary=:all: -q -r scripts/requirements-release.txt
-      - name: Verify release-manifest.sig and SHA256SUMS
+      - id: verify
+        name: Verify release-manifest.sig and SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           set -euo pipefail
+          version="${TAG#v}"
           commit_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" -q .sha)"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
           python3 scripts/seal-release-artifacts.py assets --public-key trust/release-public-key.bin --source "$commit_sha" --verify
           (cd assets && sha256sum -c SHA256SUMS)
+          if [ "$PRERELEASE" = true ] && ! python3 scripts/release-version.py check-sealed --version "$version" --manifest assets/release-manifest.json; then
+            echo "skipping attestations for unsealed prerelease $TAG" >&2
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45
+        if: steps.verify.outputs.eligible == 'true'
         with: {subject-path: 'assets/*'}
 
   image:
-    if: startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -63,6 +75,7 @@ jobs:
           sparse-checkout: |
             trust/release-public-key.bin
             scripts/seal-release-artifacts.py
+            scripts/release-version.py
             scripts/requirements-release.txt
       - name: Verification tools
         run: |
@@ -71,6 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           set -euo pipefail
           version="${TAG#v}"
@@ -79,6 +93,10 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
           python3 scripts/seal-release-artifacts.py assets --public-key trust/release-public-key.bin --source "$commit_sha" --verify
           (cd assets && sha256sum -c SHA256SUMS)
+          if [ "$PRERELEASE" = true ] && ! python3 scripts/release-version.py check-sealed --version "$version" --manifest assets/release-manifest.json; then
+            echo "skipping GHCR push for unsealed prerelease $TAG" >&2
+            exit 0
+          fi
           shopt -s nullglob
           archives=(assets/portico-server-image*.oci.tar)
           if [ "${#archives[@]}" -ne 1 ]; then
@@ -90,56 +108,15 @@ jobs:
           printf '%s' "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           skopeo copy --all "oci-archive:$archive" "docker://ghcr.io/porticomediaserver/portico-server:$version"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" > "$RUNNER_TEMP/releases.json"
-          should_update_latest="$(python3 - "$version" "$archive" assets/release-manifest.json "$RUNNER_TEMP/releases.json" <<'PY'
-          import json, re, sys
-
-          version, archive, manifest_path, releases_path = sys.argv[1:5]
-          stable_re = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
-          m = stable_re.match(version)
-          if not m:
-              print('skip:prerelease-version', file=sys.stderr)
-              print('false')
-              raise SystemExit(0)
-          current = tuple(int(g) for g in m.groups())
-          if current[:2] == (0, 0) or 'UNSEALED-NOT-FOR-USE' in archive:
-              print('skip:internal-or-unsealed-image', file=sys.stderr)
-              print('false')
-              raise SystemExit(0)
-          manifest = json.loads(open(manifest_path, encoding='utf-8').read())
-          linux_builds = [b for b in manifest.get('serverBuilds', []) if str(b.get('target', '')).startswith('linux-')]
-          if linux_builds and any((b.get('sealed') is not True) or b.get('developmentEngine') for b in linux_builds):
-              print('skip:unsealed-linux-server-build', file=sys.stderr)
-              print('false')
-              raise SystemExit(0)
-          pages = json.loads(open(releases_path, encoding='utf-8').read())
-          releases = [item for page in pages for item in (page if isinstance(page, list) else [page])]
-          highest = current
-          for rel in releases:
-              if rel.get('draft') or rel.get('prerelease'):
-                  continue
-              tag = str(rel.get('tag_name', ''))
-              if not tag.startswith('v'):
-                  continue
-              rm = stable_re.match(tag[1:])
-              if not rm:
-                  continue
-              ver = tuple(int(g) for g in rm.groups())
-              if ver[:2] == (0, 0):
-                  continue
-              if ver > highest:
-                  highest = ver
-          if current < highest:
-              print(f'skip:older-than-{highest[0]}.{highest[1]}.{highest[2]}', file=sys.stderr)
-              print('false')
-          else:
-              print('true')
-          PY
-          )"
-          if [ "$should_update_latest" = true ]; then
-            skopeo copy --all "docker://ghcr.io/porticomediaserver/portico-server:$version" "docker://ghcr.io/porticomediaserver/portico-server:latest"
-            echo "updated ghcr.io/porticomediaserver/portico-server:latest -> $version"
+          moving_tags="$(python3 scripts/release-version.py ghcr-tags --version "$version" --archive "$archive" --manifest assets/release-manifest.json --releases "$RUNNER_TEMP/releases.json")"
+          if [ -n "$moving_tags" ]; then
+            while IFS= read -r moving_tag; do
+              [ -n "$moving_tag" ] || continue
+              skopeo copy --all "docker://ghcr.io/porticomediaserver/portico-server:$version" "docker://ghcr.io/porticomediaserver/portico-server:$moving_tag"
+              echo "updated ghcr.io/porticomediaserver/portico-server:$moving_tag -> $version"
+            done <<< "$moving_tags"
           else
-            echo "skipped updating :latest for $version"
+            echo "skipped updating moving tags (:latest/:nightly) for $version"
           fi
           # GHCR has no API to change a package's visibility. The first push creates the package;
           # make it public once in its settings (Package settings > Change visibility).

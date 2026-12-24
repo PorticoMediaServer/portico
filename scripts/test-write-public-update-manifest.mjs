@@ -26,7 +26,7 @@ test('sealed 0.1.0 manifest has signed=true, clean filenames, and no dead window
     assert.equal(manifest.version, '0.1.0');
     assert.equal(manifest.tag, 'v0.1.0');
     assert.equal(manifest.signed, true);
-    assert.equal(manifest.automaticInstallationAllowed, false);
+    assert.equal(manifest.automaticInstallationAllowed, true);
     assert.equal('warning' in manifest, false);
     assert.deepEqual(manifest.channels, {
       stable: [{version: '0.1.0', channel: 'stable', url: 'https://github.com/PorticoMediaServer/portico/releases/tag/v0.1.0'}],
@@ -52,8 +52,23 @@ test('sealed prerelease uses beta channel and signed=true', () => {
     const manifest = run(['0.1.0-beta.1', 'PorticoMediaServer/portico', 'sealed'], dir);
     assert.equal(manifest.channel, 'beta');
     assert.equal(manifest.signed, true);
+    assert.equal(manifest.automaticInstallationAllowed, true);
     assert.equal(manifest.channels.beta.length, 1);
     assert.equal(manifest.channels.beta[0].version, '0.1.0-beta.1');
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('sealed nightly prerelease uses nightly channel, signed=true, and automaticInstallationAllowed=true', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'portico-update-manifest-'));
+  try {
+    const manifest = run(['0.1.0-nightly.1', 'PorticoMediaServer/portico', 'sealed'], dir);
+    assert.equal(manifest.channel, 'nightly');
+    assert.equal(manifest.signed, true);
+    assert.equal(manifest.automaticInstallationAllowed, true);
+    assert.equal(manifest.channels.nightly.length, 1);
+    assert.equal(manifest.channels.nightly[0].version, '0.1.0-nightly.1');
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }
@@ -64,6 +79,7 @@ test('unsealed 0.0.x manifest lists no channel builds, signed=false, and UNSEALE
   try {
     const manifest = run(['0.0.2', 'PorticoMediaServer/portico', 'unsealed'], dir);
     assert.equal(manifest.signed, false);
+    assert.equal(manifest.automaticInstallationAllowed, false);
     assert.deepEqual(manifest.channels, {stable: []});
     assert.match(manifest.warning, /NOT FOR USE/);
     assert.equal(manifest.assets.windowsX64.name, 'Portico-Media-Server-Windows-x64-Setup-UNSEALED-NOT-FOR-USE.exe');

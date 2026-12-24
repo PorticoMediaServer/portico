@@ -88,6 +88,7 @@ var sensitiveRoutes = map[string]func(*http.Request) bool{
 	"POST /v1/admin/portico/link":                      nil,
 	"POST /v1/admin/portico/link/finish":               nil,
 	"POST /v1/admin/restart":                           nil,
+	"POST /v1/admin/updates/install":                   nil,
 	"DELETE /v1/admin/libraries/{id}":                  nil,
 	"DELETE /v1/admin/items/{id}":                      nil,
 	"DELETE /v1/admin/versions/{id}":                   nil,

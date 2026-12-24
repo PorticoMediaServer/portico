@@ -18,9 +18,14 @@ type GeneralSettings struct {
 	BackgroundSpeed string `json:"backgroundSpeed"`
 	// UpdateCheck is how the server looks for a new version, once a day and on Check now:
 	// "automatic" (Portico's releases), "never", or "address" (UpdateAddress, the owner's own).
-	// It only ever tells the owner; nothing is installed.
 	UpdateCheck   string `json:"updateCheck"`
 	UpdateAddress string `json:"updateAddress,omitempty"`
+	// UpdateChannel chooses which release stream automatic checks follow: "stable" or "nightly".
+	UpdateChannel string `json:"updateChannel,omitempty"`
+	// AutoInstall automatically downloads, verifies, and installs newer sealed releases when
+	// the server is idle (no active playback, live TV viewings, or DVR recordings) and the
+	// installation supports in-place self-updating.
+	AutoInstall bool `json:"autoInstall"`
 	// HeavyWork is when heavy background work runs: see HeavyWorkSettings.
 	HeavyWork HeavyWorkSettings `json:"heavyWork"`
 }
@@ -32,9 +37,20 @@ const (
 	UpdatesOwnAddress = "address"
 )
 
+// The values of UpdateChannel.
+const (
+	UpdateChannelStable  = "stable"
+	UpdateChannelNightly = "nightly"
+)
+
 // General is the general settings document.
-var General = Define("general", GeneralSettings{Name: "Portico", BackgroundSpeed: "normal", UpdateCheck: UpdatesAutomatic,
-	HeavyWork: HeavyWorkSettings{Hours: HeavyAnyTime}}, func(g *GeneralSettings) error {
+var General = Define("general", GeneralSettings{
+	Name:            "Portico",
+	BackgroundSpeed: "normal",
+	UpdateCheck:     UpdatesAutomatic,
+	UpdateChannel:   UpdateChannelStable,
+	HeavyWork:       HeavyWorkSettings{Hours: HeavyAnyTime},
+}, func(g *GeneralSettings) error {
 	g.Name = strings.TrimSpace(g.Name)
 	switch g.BackgroundSpeed {
 	case "":
@@ -75,6 +91,13 @@ var General = Define("general", GeneralSettings{Name: "Portico", BackgroundSpeed
 		g.UpdateAddress = u.String()
 	default:
 		return &Invalid{Field: "updateCheck", Message: "Choose Automatically, Never, or your own address."}
+	}
+	switch g.UpdateChannel {
+	case "":
+		g.UpdateChannel = UpdateChannelStable
+	case UpdateChannelStable, UpdateChannelNightly:
+	default:
+		return &Invalid{Field: "updateChannel", Message: "Choose Stable or Nightly."}
 	}
 	return g.HeavyWork.check()
 })

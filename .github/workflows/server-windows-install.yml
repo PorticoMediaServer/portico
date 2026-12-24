@@ -31,8 +31,6 @@ jobs:
       run:
         shell: pwsh
     env:
-      # Where the installer puts the program by default: a path with spaces in it.
-      INSTALL: C:\Program Files\Portico Media Server
       RUN_KEY: HKCU:\Software\Microsoft\Windows\CurrentVersion\Run
     steps:
       - run: git config --global core.longpaths true
@@ -41,6 +39,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with: {go-version-file: server/go.mod, cache-dependency-path: server/go.sum}
+      - name: Configure per-user install path
+        run: |
+          "INSTALL=$env:LOCALAPPDATA\Programs\Portico Media Server" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build the server as the release does on Windows, with no console of its own
         working-directory: server
         run: |
@@ -101,16 +102,18 @@ jobs:
         run: |
           . "$env:RUNNER_TEMP\steps.ps1"
           Setup "$env:RUNNER_TEMP\Setup.exe"
-      - name: No service; started at sign-in from the Run key; a firewall rule and Start menu entries
+      - name: No service; started at sign-in from the Run key; HKCU uninstall and Start menu entries
         run: |
           sc.exe query PorticoMediaServer
           if (-not $LASTEXITCODE) { throw "the earlier install's service is still there" }
           $run = (Get-ItemProperty $env:RUN_KEY).'Portico Media Server'
           "Run: $run"
           if ($run -ne "`"$env:INSTALL\portico-server.exe`"") { throw "the Run key does not start the installed program from a quoted path" }
-          netsh.exe advfirewall firewall show rule name="Portico Media Server"
-          if ($LASTEXITCODE) { throw "no firewall rule" }
-          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Portico Media Server"
+          $installDir = (Get-ItemProperty 'HKCU:\Software\Portico Media Server').InstallDir
+          if ($installDir -ne $env:INSTALL) { throw "HKCU InstallDir mismatch: $installDir" }
+          $uninstall = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Portico Media Server').UninstallString
+          if ($uninstall -ne "`"$env:INSTALL\Uninstall.exe`"") { throw "HKCU UninstallString mismatch: $uninstall" }
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Portico Media Server"
           foreach ($entry in 'Portico Media Server.url', 'Start Portico Media Server.lnk') { if (-not (Test-Path "$menu\$entry")) { throw "no Start menu entry $entry" } }
           # PE subsystem 2 is a Windows program, which Windows starts with no console window.
           $bytes = [IO.File]::ReadAllBytes("$env:INSTALL\portico-server.exe")
@@ -166,8 +169,8 @@ jobs:
           Stopped
           if (Get-Process portico-server -ErrorAction SilentlyContinue) { throw "a Portico process is still running" }
           if ((Get-ItemProperty $env:RUN_KEY).'Portico Media Server') { throw "the Run key still starts it" }
-          netsh.exe advfirewall firewall show rule name="Portico Media Server" | Out-Null
-          if (-not $LASTEXITCODE) { throw "the firewall rule is still there" }
+          if (Test-Path 'HKCU:\Software\Portico Media Server') { throw "HKCU install key is still there" }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Portico Media Server') { throw "HKCU uninstall key is still there" }
           foreach ($menu in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Portico Media Server", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Portico Media Server") {
             if (Test-Path $menu) { throw "the Start menu entries are still there ($menu)" }
           }

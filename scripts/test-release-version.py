@@ -18,7 +18,7 @@ class Version(unittest.TestCase):
         for good in (
             '0.0.0', '0.0.1', '0.0.12',
             '0.1.0', '0.1.1', '1.0.0', '2.10.3',
-            '0.1.0-alpha.1', '0.1.0-beta.1', '0.1.0-rc.1', '1.0.0-rc.12',
+            '0.1.0-alpha.1', '0.1.0-beta.1', '0.1.0-nightly.1', '0.1.0-rc.1', '1.0.0-rc.12',
         ):
             self.assertEqual(RV['check_version'](good, []), good)
         for bad in (
@@ -36,9 +36,13 @@ class Version(unittest.TestCase):
         for sealed in ('0.1.0', '0.1.1', '1.0.0'):
             self.assertTrue(RV['is_sealed'](sealed), sealed)
             self.assertFalse(RV['is_prerelease'](sealed), sealed)
-        for pre in ('0.1.0-beta.1', '0.1.0-rc.1', '1.0.0-alpha.2'):
+        for pre in ('0.1.0-nightly.1', '0.1.0-beta.1', '0.1.0-rc.1', '1.0.0-alpha.2'):
             self.assertTrue(RV['is_sealed'](pre), pre)
             self.assertTrue(RV['is_prerelease'](pre), pre)
+        self.assertEqual(RV['release_channel']('0.1.0'), 'stable')
+        self.assertEqual(RV['release_channel']('0.1.0-nightly.1'), 'nightly')
+        self.assertEqual(RV['release_channel']('0.1.0-beta.1'), 'beta')
+        self.assertEqual(RV['release_channel']('0.1.0-rc.1'), 'beta')
 
     def test_higher_than_every_existing_release_tag(self):
         existing = ['v0.0.1', 'v0.0.3-rc.1', 'apikit/v0.1.1', 'ffmpeg-8.1.3-jellyfin-portico.3', 'sonic-1.20.1-mtt-1']
@@ -106,20 +110,86 @@ class BuildNumber(unittest.TestCase):
 
         self.assertEqual(
             run_cli('identity', '--proof', '--commit', side),
-            {'version': '0.0.0', 'tag': 'v0.0.0', 'build': '3', 'sealed': 'false', 'prerelease': 'false'},
+            {'version': '0.0.0', 'tag': 'v0.0.0', 'build': '3', 'sealed': 'false', 'prerelease': 'false', 'channel': 'stable'},
         )
         self.assertEqual(
             run_cli('identity', '--version', '0.0.2', '--commit', main, '--existing', 'v0.0.1'),
-            {'version': '0.0.2', 'tag': 'v0.0.2', 'build': '3', 'sealed': 'false', 'prerelease': 'false'},
+            {'version': '0.0.2', 'tag': 'v0.0.2', 'build': '3', 'sealed': 'false', 'prerelease': 'false', 'channel': 'stable'},
+        )
+        self.assertEqual(
+            run_cli('identity', '--version', '0.1.0-nightly.1', '--commit', main, '--existing', 'v0.0.1'),
+            {'version': '0.1.0-nightly.1', 'tag': 'v0.1.0-nightly.1', 'build': '3', 'sealed': 'true', 'prerelease': 'true', 'channel': 'nightly'},
         )
         self.assertEqual(
             run_cli('identity', '--version', '0.1.0-beta.1', '--commit', main, '--existing', 'v0.0.1'),
-            {'version': '0.1.0-beta.1', 'tag': 'v0.1.0-beta.1', 'build': '3', 'sealed': 'true', 'prerelease': 'true'},
+            {'version': '0.1.0-beta.1', 'tag': 'v0.1.0-beta.1', 'build': '3', 'sealed': 'true', 'prerelease': 'true', 'channel': 'beta'},
         )
         self.assertEqual(
             run_cli('identity', '--version', '0.1.0', '--commit', main, '--existing', 'v0.0.1,v0.1.0-rc.1'),
-            {'version': '0.1.0', 'tag': 'v0.1.0', 'build': '3', 'sealed': 'true', 'prerelease': 'false'},
+            {'version': '0.1.0', 'tag': 'v0.1.0', 'build': '3', 'sealed': 'true', 'prerelease': 'false', 'channel': 'stable'},
         )
+
+
+class GHCRTags(unittest.TestCase):
+    SEALED_MANIFEST = {
+        'schema': 1,
+        'serverBuilds': [
+            {'target': 'linux-amd64', 'sealed': True, 'developmentEngine': False},
+            {'target': 'linux-arm64', 'sealed': True, 'developmentEngine': False},
+        ],
+    }
+
+    def test_stable_updates_latest_when_highest_stable(self):
+        releases = [
+            {'tag_name': 'v0.1.0-nightly.5', 'draft': False, 'prerelease': True},
+            {'tag_name': 'v0.2.0-nightly.1', 'draft': False, 'prerelease': True},
+            {'tag_name': 'v0.1.0', 'draft': False, 'prerelease': False},
+        ]
+        self.assertEqual(
+            RV['ghcr_tags']('0.1.0', 'assets/portico-server-image.oci.tar', self.SEALED_MANIFEST, releases),
+            ['latest'],
+        )
+        releases.append({'tag_name': 'v0.2.0', 'draft': False, 'prerelease': False})
+        self.assertEqual(
+            RV['ghcr_tags']('0.1.0', 'assets/portico-server-image.oci.tar', self.SEALED_MANIFEST, releases),
+            [],
+        )
+
+    def test_nightly_updates_nightly_never_latest(self):
+        releases = [
+            {'tag_name': 'v0.1.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'v0.1.1-nightly.1', 'draft': False, 'prerelease': True},
+        ]
+        self.assertEqual(
+            RV['ghcr_tags']('0.1.1-nightly.2', 'assets/portico-server-image.oci.tar', self.SEALED_MANIFEST, releases),
+            ['nightly'],
+        )
+        # Older nightly must not downgrade :nightly when a higher stable or nightly exists.
+        self.assertEqual(
+            RV['ghcr_tags']('0.1.0-nightly.9', 'assets/portico-server-image.oci.tar', self.SEALED_MANIFEST, releases),
+            [],
+        )
+
+    def test_unsealed_and_internal_never_update_latest_or_nightly(self):
+        unsealed_manifest = {
+            'schema': 1,
+            'serverBuilds': [
+                {'target': 'linux-amd64', 'sealed': False, 'developmentEngine': False},
+            ],
+        }
+        dev_manifest = {
+            'schema': 1,
+            'serverBuilds': [
+                {'target': 'linux-amd64', 'sealed': True, 'developmentEngine': True},
+            ],
+        }
+        self.assertEqual(RV['ghcr_tags']('0.0.3', 'assets/portico-server-image.oci.tar', self.SEALED_MANIFEST, []), [])
+        self.assertEqual(
+            RV['ghcr_tags']('0.1.0-nightly.1', 'assets/portico-server-image-UNSEALED-NOT-FOR-USE.oci.tar', self.SEALED_MANIFEST, []),
+            [],
+        )
+        self.assertEqual(RV['ghcr_tags']('0.1.0', 'assets/portico-server-image.oci.tar', unsealed_manifest, []), [])
+        self.assertEqual(RV['ghcr_tags']('0.1.0-nightly.1', 'assets/portico-server-image.oci.tar', dev_manifest, []), [])
 
 
 class Stamp(unittest.TestCase):

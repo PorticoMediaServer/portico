@@ -38,6 +38,8 @@ var processSpawns = map[string]string{
 	"internal/remote/rclone_new.go:rcloneTool": "rclone config providers and rclone obscure, input on stdin, while the owner makes a new remote; no media",
 
 	"internal/remote/rclone_folder.go:checkRemote": "rclone lsjson --stat on a source's own folder and sign-in before it is served, options in its environment; no media",
+	"internal/updates/apply_windows.go:launchWindowsInstaller": "launches the Ed25519- and SHA-256-verified Portico Windows installer detached for in-place server updates; no media",
+	"internal/updates/apply_darwin.go:expandMacOSPkg":          "runs pkgutil --expand-full on the Ed25519- and SHA-256-verified Portico macOS package for in-place app updates; no media",
 }
 
 type spawn struct{ file, function string }

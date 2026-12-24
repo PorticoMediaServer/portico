@@ -664,6 +664,31 @@
         ],
         "type": "object"
       },
+      "ApplyStatus": {
+        "description": "ApplyStatus describes the progress or outcome of an in-place server update.",
+        "properties": {
+          "error": {
+            "description": "Error explains why the last update attempt failed.",
+            "type": "string"
+          },
+          "phase": {
+            "description": "Phase is idle, downloading, verifying, installing, restarting, or failed.",
+            "type": "string"
+          },
+          "progress": {
+            "description": "Progress is download completion from 0 to 100 while downloading.",
+            "type": "integer"
+          },
+          "targetVersion": {
+            "description": "TargetVersion is the release version being installed or last attempted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
       "ArtworkChoice": {
         "description": "ArtworkChoice uses a picture for a role, which locks it, or unlocks the role.",
         "properties": {
@@ -16625,8 +16650,20 @@
         "type": "object"
       },
       "State": {
-        "description": "State is what the owner's page shows.",
+        "description": "State is what the owner's updates page shows.",
         "properties": {
+          "apply": {
+            "$ref": "#/components/schemas/ApplyStatus",
+            "description": "Apply reports the current in-place update state."
+          },
+          "canSelfUpdate": {
+            "description": "CanSelfUpdate reports whether this installation can verify and install updates in place.",
+            "type": "boolean"
+          },
+          "channel": {
+            "description": "Channel is the configured update channel: stable or nightly.",
+            "type": "string"
+          },
           "checkedAt": {
             "format": "date-time",
             "type": "string"
@@ -16636,7 +16673,7 @@
             "type": "string"
           },
           "install": {
-            "description": "Install is this kind of install, for the page to say how to update it: docker, systemd, windows, macos or binary.",
+            "description": "Install is this kind of install: docker, systemd, windows, macos or binary.",
             "type": "string"
           },
           "newer": {
@@ -16654,7 +16691,10 @@
         "required": [
           "version",
           "newer",
-          "install"
+          "install",
+          "channel",
+          "canSelfUpdate",
+          "apply"
         ],
         "type": "object"
       },
@@ -27047,6 +27087,43 @@
           }
         },
         "summary": "Create or run admin updates check",
+        "tags": [
+          "Console API",
+          "Clients",
+          "Admin"
+        ],
+        "x-access": "owner",
+        "x-audience": "Clients",
+        "x-scope": "admin",
+        "x-tier": "Console API"
+      }
+    },
+    "/v1/admin/updates/install": {
+      "post": {
+        "operationId": "post_v1_admin_updates_install",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A refusal"
+          }
+        },
+        "summary": "Create or run admin updates install",
         "tags": [
           "Console API",
           "Clients",

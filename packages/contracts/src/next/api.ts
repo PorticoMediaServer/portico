@@ -182,6 +182,13 @@ export interface AnnotationResults {
   results: AnnotationResult[];
 }
 
+export interface ApplyStatus {
+  phase: string;
+  progress?: number;
+  targetVersion?: string;
+  error?: string;
+}
+
 export interface ArtworkChoice {
   imageId?: string;
   unlock?: boolean;
@@ -4650,6 +4657,9 @@ export interface State {
   checkedAt?: string;
   error?: string;
   install: string;
+  channel: string;
+  canSelfUpdate: boolean;
+  apply: ApplyStatus;
 }
 
 export interface StateBatch {
@@ -5313,6 +5323,7 @@ export interface Routes {
   'GET /v1/admin/statistics': {access: 'owner'; request: undefined; response: Statistics};
   'GET /v1/admin/updates': {access: 'owner'; request: undefined; response: State};
   'POST /v1/admin/updates/check': {access: 'owner'; request: undefined; response: State};
+  'POST /v1/admin/updates/install': {access: 'owner'; request: undefined; response: State};
   'GET /v1/admin/storage/cache': {access: 'owner'; request: undefined; response: StorageCacheReport};
   'POST /v1/admin/storage/cache/empty': {access: 'owner'; request: undefined; response: StorageCacheReport};
   'GET /v1/admin/storage': {access: 'owner'; request: undefined; response: Storage};
