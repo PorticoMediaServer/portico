@@ -27,7 +27,7 @@ type TVCodeFlowParams = {
   account: MutableRefObject<NativePorticoSignIn | undefined>;
   preparedAuthSource: MutableRefObject<NativePorticoSignIn | undefined>;
   directoryRef: MutableRefObject<() => Promise<void>>;
-  inspectRef: MutableRefObject<(origin?: string) => Promise<NativeServerSignIn | undefined>>;
+  inspectRef: MutableRefObject<(origin?: string, direct?: boolean) => Promise<NativeServerSignIn | undefined>>;
   consume: (result: EntryResult) => void;
   setStage: Dispatch<SetStateAction<NativeAccountEntryStage>>;
   setBusy: Dispatch<SetStateAction<boolean>>;

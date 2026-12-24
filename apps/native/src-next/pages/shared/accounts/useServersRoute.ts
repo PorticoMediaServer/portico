@@ -38,7 +38,7 @@ export type ServersRouteProps = {
   onSetupComplete?: (serverId: string) => void;
 };
 
-/** Every saved server plus the signed-in Portico Account's hosted servers, Sign out and Forget, Use a local server, Link a TV
+/** Every saved server plus the signed-in Portico Account's hosted servers, Sign out and Forget, Sign in directly to a server, Link a TV
  * and Sign out of Portico Account: the panel shown, each action and its guard. Moved from ServersRoute as it was; the page only draws. */
 export function useServersRoute(props: ServersRouteProps) {
   const {context, fallbackDownloads, initialPanel = 'servers', connectServer, embedded = false, openPanel, onBack, onComplete} = props;
@@ -133,7 +133,7 @@ export function useServersRoute(props: ServersRouteProps) {
   const run = async (work: () => Promise<void>) => {if (busyRef.current || busy || context && !context.current()) return; busyRef.current = true; setBusy(true); setError(undefined);
     try {await work();} catch (failure) {if (alive.current) setError(failure);} finally {busyRef.current = false; if (alive.current) setBusy(false);}
   };
-  // A route opened directly on a sub-panel (Use a local server, Link a TV, Sign out of Portico Account or
+  // A route opened directly on a sub-panel (Sign in directly to a server, Link a TV, Sign out of Portico Account or
   // connecting to a hosted server) returns to its caller on Back/close instead of dropping into Switch server.
   const leaveOnClose = initialPanel !== 'servers';
   const close = () => {

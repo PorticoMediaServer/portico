@@ -73,7 +73,7 @@ function CodePresenter(props: TVCodePresenterProps) {
     eyebrow={props.mode === 'local' ? t('accounts.signIn.to') : undefined} body={props.body}>
     {props.status}
     <FocusRegion id={id} entry={entry} order={order} enabled={!props.busy} style={{flexDirection: 'row', flexWrap: 'wrap', gap: 20}}>
-      <Button focusId="credentials" variant={hasRecoveryAction ? 'glass' : 'primary'} disabled={props.busy || props.credentialsDisabled} onPress={props.onTypeCredentials} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t(props.mode === 'portico' ? props.onLocal ? 'accounts.signIn.porticoOnTV' : 'accounts.signIn.onTV' : 'quickConnect.usePassword')}</Button>
+      <Button focusId="credentials" variant={hasRecoveryAction ? 'glass' : 'primary'} disabled={props.busy || props.credentialsDisabled} onPress={props.onTypeCredentials} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t(props.mode === 'portico' ? 'accounts.signIn.onTV' : 'quickConnect.usePassword')}</Button>
       {props.onRetry && <Button focusId="retry-approval" variant="primary" focusableWhenDisabled disabled={retryDisabled} onPress={props.onRetry} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('action.tryAgain')}</Button>}
       {props.onNewCode && <Button focusId="new-code" variant={props.onRetry ? 'glass' : 'primary'} disabled={props.busy} onPress={props.onNewCode} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('activation.getNewCode')}</Button>}
       {props.mode === 'portico' && props.onLocal && <Button focusId="local" variant="glass" disabled={props.busy} onPress={props.onLocal} style={{height: 72, paddingHorizontal: 38, borderRadius: 14}}>{t('accounts.signIn.local')}</Button>}

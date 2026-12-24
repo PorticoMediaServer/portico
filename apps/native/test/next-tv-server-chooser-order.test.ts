@@ -10,10 +10,10 @@ const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : 
 const region = (tree: any, id: string) => nodes(tree).find((node: any) => node.type === 'FocusRegion' && node.props.id === id);
 
 /** The real chooser under a TV theme. TV directional focus is native and geometric. Connect24 draws
- * Refresh servers and Use a local server side by side, so the row stays, and Refresh's Down is
- * pointed at Use a local server (the caption's order); Up returns to the server rows. The harness
- * mounts no native views, so a node handle stands in for Use a local server's. */
-test('the TV server chooser keeps its actions in a row, Down goes Refresh servers, Use a local server, then Link a TV, and Up returns to the servers', async () => {
+ * Refresh servers and Sign in directly to a server side by side, so the row stays, and Refresh's Down is
+ * pointed at Sign in directly to a server (the caption's order); Up returns to the server rows. The harness
+ * mounts no native views, so a node handle stands in for Sign in directly to a server's. */
+test('the TV server chooser keeps its actions in a row, Down goes Refresh servers, Sign in directly to a server, then Link a TV, and Up returns to the servers', async () => {
   const entries: any[] = [];
   const react = {...React, default: React}, regionType = 'FocusRegion';
   const hook = await screenModule(new URL('../src-next/pages/shared/accounts/useTVServerChooser.ts', import.meta.url), {
@@ -55,12 +55,12 @@ test('the TV server chooser keeps its actions in a row, Down goes Refresh server
       {regionId: 'accounts.chooser.rows', childId: 'server:office'}], 'focus still enters the first offered server row');
     assert.deepEqual(actions.props.order, ['refresh', 'add']);
     const buttons = React.Children.toArray(actions.props.children).filter((child: any) => child?.type === 'Button') as any[];
-    assert.deepEqual(buttons.map((child: any) => child.props.focusId), ['refresh', 'add'], 'Refresh servers comes before Use a local server');
+    assert.deepEqual(buttons.map((child: any) => child.props.focusId), ['refresh', 'add'], 'Refresh servers comes before Sign in directly to a server');
     assert.deepEqual(buttons.map((child: any) => child.props.children),
       [defaultI18n.t('accounts.servers.refresh'), defaultI18n.t('accounts.signIn.local')]);
-    assert.ok(buttons[1].props.ref, 'Use a local server is the target Refresh points at');
-    assert.equal(buttons[0].props.nextFocusDown, 42, 'Down from Refresh servers goes to Use a local server');
-    assert.equal(buttons[1].props.nextFocusDown, undefined, 'Down from Use a local server is left to the screen (Link a TV)');
+    assert.ok(buttons[1].props.ref, 'Sign in directly to a server is the target Refresh points at');
+    assert.equal(buttons[0].props.nextFocusDown, 42, 'Down from Refresh servers goes to Sign in directly to a server');
+    assert.equal(buttons[1].props.nextFocusDown, undefined, 'Down from Sign in directly to a server is left to the screen (Link a TV)');
     assert.deepEqual(actions.props.edges, {up: 'accounts.chooser.rows'}, 'Up from the actions returns to the server rows');
     assert.deepEqual(rows.props.edges, {down: 'accounts.chooser.actions'}, 'the last server row still reaches the actions');
     // Link a TV is the caller's footer, drawn immediately after the stack: Down from the last action reaches it.

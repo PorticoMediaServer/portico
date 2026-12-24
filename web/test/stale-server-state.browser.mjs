@@ -109,14 +109,14 @@ async function run(engine) {
     await page.getByLabel('Password', {exact: true}).waitFor({timeout: 30000});
     assert.equal(new URL(page.url()).pathname, '/sign-in', `${engine}: straight to sign-in`);
     const text = await page.locator('body').innerText();
-    assert.doesNotMatch(text, /couldn.t confirm|Forget |Something didn.t load|Use a local server/, `${engine}: no identity page, chooser or failure`);
+    assert.doesNotMatch(text, /couldn.t confirm|Forget |Something didn.t load|Sign in directly to a server/, `${engine}: no identity page, chooser or failure`);
     assert.doesNotMatch(text, /Try again in 0:00/, `${engine}: no zero countdown`);
     // The stale record is gone: another load goes to the same sign-in.
     await page.goto(server.origin + '/');
     await page.getByLabel('Password', {exact: true}).waitFor({timeout: 30000});
     assert.equal(await page.getByRole('button', {name: /^Forget /}).count(), 0);
 
-    // 4. The "Use a local server" form on a server's own page starts with this page's address.
+    // 4. The "Sign in directly to a server" form on a server's own page starts with this page's address.
     await page.goto(server.origin + '/servers?local=true');
     const address = page.getByLabel('Server address');
     await address.waitFor({timeout: 30000});

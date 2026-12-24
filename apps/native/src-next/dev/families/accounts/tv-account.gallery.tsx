@@ -62,7 +62,7 @@ const offlineRows = [
 ];
 const T = 'next.shell.native.accountGallery' as const;
 const galleries: readonly Gallery[] = [
-  // The TV's first screen: the activation code, Sign in with a Portico Account focused.
+  // The TV's first screen: the activation code, Sign in on this TV focused.
   {id: 'tv-account-activate', title: T, platforms: ['tv'], render: () => <Whole><TVCodePresenter mode="portico" body={t('accounts.consent.portico')} busy={false}
     verificationUri="https://web.getportico.tv/tv" verificationUriComplete="https://web.getportico.tv/tv#code=7KQM-4TXP" userCode="7KQM-4TXP"
     onTypeCredentials={noop} onBack={noop} onLocal={noop}/></Whole>},

@@ -47,7 +47,7 @@ test('frame 6a renders the authored list from the saved rows, with no invented c
   assert.equal((html.match(/>Owner</g) ?? []).length, 1);
   assert.match(html, /Refresh servers/);
   assert.match(html, /Use a different Portico Account/);
-  assert.match(html, /Use a local server/);
+  assert.match(html, /Sign in directly to a server/);
   assert.doesNotMatch(html, /Current server|<input|<form|<a\b/);
   assert.match(html, /data-mweb-server-chooser/);
 });
@@ -237,14 +237,14 @@ test('a computer with no saved server starts with the Portico Account sign-in be
   const html = render({rows: [], onAccount: noop});
   assert.match(html, /data-state="start"/);
   assert.match(html, /Sign in with a Portico Account/);
-  assert.match(html, /Use a local server/);
+  assert.match(html, /Sign in directly to a server/);
   assert.doesNotMatch(html, /<input|Refresh servers/);
 });
 
 test('an account with no servers can still be changed or left for a local server', () => {
   const html = render({rows: [], accountEmpty: true});
   assert.match(html, /Use a different Portico Account/);
-  assert.match(html, /Use a local server/);
+  assert.match(html, /Sign in directly to a server/);
   assert.doesNotMatch(html, /Sign in with a Portico Account/);
 });
 

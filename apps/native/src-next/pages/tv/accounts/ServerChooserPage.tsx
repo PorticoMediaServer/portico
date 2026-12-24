@@ -36,8 +36,8 @@ type ChooserProps = {
   footer?: React.ReactNode | ((bind: (id: string) => (view: View | null) => void) => React.ReactNode);
 };
 /** Focus starts on the first server row; Down moves server to server, then Refresh
- * servers and Use a local server, then the footer's Sign out of Portico Account. The two actions sit side by side,
- * so Down from Refresh is pointed at Use a local server; Up from
+ * servers and Sign in directly to a server, then the footer's Sign out of Portico Account. The two actions sit side by side,
+ * so Down from Refresh is pointed at Sign in directly to a server; Up from
  * either returns to the server rows. A server's Sign out (only while its sign-in is live) and Forget sit right
  * of its row (Right reaches them, Left returns) and are not on the vertical path. Back is the remote key. A pending switch,
  * sign-out or refresh detaches every control, so the chooser asks for that start again when the
@@ -89,7 +89,7 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
       focusId={serverId} disabled={busy || !selectable} preferredFocus={!embedded && selectable && value.id === preferred}
       // Up from the first offered server reaches the connected row (when selectable) or its Sign out / Forget;
       // Down from the connected row reaches the first offered server or Refresh servers;
-      // Down from the last server reaches certificates' Refresh, else Refresh servers (by position it could hit Use a local server).
+      // Down from the last server reaches certificates' Refresh, else Refresh servers (by position it could hit Sign in directly to a server).
       nextFocusUp={rowUp}
       nextFocusDown={rowDown}
       nextFocusRight={selectable ? handle(rowRight) : undefined}
@@ -118,13 +118,13 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
   const refresh = <Button ref={bindRefresh} focusId="refresh" variant="glass" preferredFocus={!embedded && !preferred}
     icon="i-refresh" disabled={busy} loading={refreshing} nextFocusUp={actionsUp} nextFocusRight={addHandle}
     onPress={onRefresh} nextFocusDown={addHandle}>{t('accounts.servers.refresh')}</Button>;
-  // Left from Use a local server goes to Refresh servers beside it (and never past it to Settings' list);
+  // Left from Sign in directly to a server goes to Refresh servers beside it (and never past it to Settings' list);
   // Down reaches Sign out of Portico Account when the footer binds it.
   const add = <Button ref={bindAdd} focusId="add" variant="glass" disabled={busy} nextFocusLeft={refreshHandle}
     nextFocusUp={actionsUp} nextFocusDown={handles['sign-out-portico']} onPress={onAdd}>{t('accounts.signIn.local')}</Button>;
   if (embedded) {
     // In Settings every control is a stop of this one region, as This device's rows are: Right from the list enters the
-    // first server (Refresh servers when there is none). Down runs server to server, then Refresh and Use a local server;
+    // first server (Refresh servers when there is none). Down runs server to server, then Refresh and Sign in directly to a server;
     // Sign out and Forget sit right of their row; the certificates' Refresh and Sign out of Portico Account are named by the moves above.
     return <TVSettingsChooserRegion id={TV_SERVER_SETTINGS_REGION} entry={preferred ? `server:${preferred}` : 'refresh'}
       order={[...serverOrder, 'refresh', 'add']} orientation="vertical" enabled={!busy}>

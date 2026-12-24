@@ -92,7 +92,6 @@ test('the phone sign-in picker offers the account recovery, keeps its own operat
   try {
     await act(() => tree.props.onLocal());
     await act(() => tree.props.onAddressChange('https://verified.example'));
-    await act(() => tree.props.onContinue());
     await act(() => {tree.props.onUsernameChange('person'); tree.props.onPasswordChange('test password');});
     await act(() => tree.props.onSignIn());
     await act(() => parts(tree).find(n => n.type === 'Picker').props.onSelect(profile.id));
@@ -143,7 +142,6 @@ test('the phone sign-in picker offers the account recovery, keeps its own operat
     await act(() => {[...back.listeners][0]!();}); // reset the sign-in operation
     await act(() => tree.props.onLocal());
     await act(() => tree.props.onAddressChange('https://successor.example'));
-    await act(() => tree.props.onContinue());
     await act(() => {tree.props.onUsernameChange('person'); tree.props.onPasswordChange('test password');});
     await act(() => tree.props.onSignIn());
     await act(() => parts(tree).find(n => n.type === 'Picker').props.onSelect(profile.id));
@@ -221,7 +219,6 @@ for (const tv of [false, true]) test(`a wrong profile PIN uses its own error and
   try {
     await act(() => tree.props.onLocal());
     await act(() => tree.props.onAddressChange('https://verified.example'));
-    await act(() => tree.props.onContinue());
     await act(() => {tree.props.onUsernameChange('person'); tree.props.onPasswordChange('test password');});
     await act(() => tree.props.onSignIn());
     const select = parts(tree).find(n => n.type === 'Picker').props.onSelect;

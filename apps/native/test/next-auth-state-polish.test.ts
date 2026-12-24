@@ -230,7 +230,7 @@ test('Choose a server routes through AccountForm on phone and puts Sign out of P
       '../../../../kit/accounts/AccountEntryParts': {
         AccountEntryEndedNotice: 'AccountEntryEndedNotice', AccountEntryFields: 'AccountEntryFields',
         AccountEntryLegal: 'AccountEntryLegal', AccountEntryPasswordToggle: 'AccountEntryPasswordToggle',
-        AccountEntryStep: 'AccountEntryStep',
+        AccountEntryStep: 'AccountEntryStep', AccountEntryNotice: 'AccountEntryNotice',
       },
       '../../../../kit/accounts/AccountForm': {AccountForm: 'AccountForm'}, '../../../../kit/accounts/AccountAvatar': {AccountAvatar: 'AccountAvatar'},
       '../../../../pages/shared/accounts/entry/entry-helpers': {setupElsewhereRefusal: () => false},
@@ -255,7 +255,7 @@ test('Choose a server routes through AccountForm on phone and puts Sign out of P
       servers: [{id: 'srv-1', name: 'Home Server', baseUrl: 'https://home.test', publicKey: 'pk', policyRevision: 1, role: 'owner', online: true}],
       target: undefined, directoryList: 'ready', tvDevice: isTV, allDirectoryOffline: false, hostedWaiting: false,
       backAction: {id: 'back', label: 'Back', onPress() {}},
-      connectDirectory() {},
+      connectDirectory() {}, setUsername() {}, setPassword() {}, setAddress() {}, directFlow: {notice: undefined, active: () => false},
     };
     const kit = primitives.createEntryPrimitives(view);
     const tree = dirStage.renderEntryDirectoryStage({view, props: {onComplete() {}}, kit});

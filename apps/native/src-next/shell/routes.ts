@@ -7,7 +7,7 @@ import {sameAuthority, selectedTab, type ShellAuthority, type ShellDestination} 
 
 /** Descriptors are requests to the registered phase owner, never synthesized screen content. */
 export type NativeContinueWatchingOffer = Readonly<{itemId: string; revision: number}>;
-/** Where Switch server opens: Link a TV, or (from a TV's Switch server Settings page) Use a local server, Sign out of
+/** Where Switch server opens: Link a TV, or (from a TV's Switch server Settings page) Sign in directly to a server, Sign out of
  * Portico Account, or connecting to a hosted Portico server. */
 export type NativeServersPanel = 'consent-kind' | 'add' | 'sign-out-account' | 'connect-hosted';
 export type NativeShellRoute = Readonly<

@@ -52,7 +52,7 @@ export async function checkAccountSurfaces(page, origin) {
 
   await open('4b');
   assert.equal(await page.locator('input').count(), 0, 'a Portico server never offers a password field');
-  await page.getByRole('button', {name: 'Continue to Portico Account', exact: true}).click();
+  await page.getByRole('button', {name: 'Continue with Portico Account', exact: true}).click();
   assert.deepEqual(await action(), {kind: 'portico'});
   const pending = await page.evaluate(async () => {
     const {secureBrowserPending} = await import('/src/platform/secure-pending.ts');

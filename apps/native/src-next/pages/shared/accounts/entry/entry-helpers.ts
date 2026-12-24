@@ -34,7 +34,7 @@ export function isProviderOffered(
 }
 
 export function isPasswordInvalid(stage: NativeAccountEntryStage, stageError: unknown): boolean {
-  return stage === 'local' && (stageError as {code?: string} | undefined)?.code === 'local_credentials_invalid';
+  return (stage === 'local' || stage === 'address') && (stageError as {code?: string} | undefined)?.code === 'local_credentials_invalid';
 }
 
 export function computeTVNoCodeState(

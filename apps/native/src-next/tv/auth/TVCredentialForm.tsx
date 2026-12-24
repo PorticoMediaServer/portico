@@ -1,9 +1,10 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {findNodeHandle, Platform, TVFocusGuideView, View} from 'react-native';
+import React, {useMemo, useRef, useState} from 'react';
+import {findNodeHandle, TVFocusGuideView, View} from 'react-native';
 import {tvAccountSpec} from '@portico/design';
 import {defaultI18n, type MessageId} from '../../../../../packages/i18n/src';
 import {Button, TextField} from '../../kit/controls';
 import {FocusProvider, FocusRegion, useFocusRegistry} from '../../kit/focus';
+import {useKeyboardMove} from '../../kit/focus/useKeyboardMove';
 import {useDestinationEntryFocus} from '../../screens/destinations/useEntryFocus';
 import {useTVBusyEntryRevision} from './entry-revision';
 import {TVAccountFields, TVAuthLayout} from '../../kit/frames/TVAuthLayout';
@@ -48,25 +49,8 @@ function CredentialForm(props: TVCredentialFormProps) {
   // The wide fields sit over [Continue, Back] so Down from Password geometrically aligns closer to Back.
   // Aim both nextFocusDown (Android TV / Vega) and an autoFocus TVFocusGuideView (tvOS) at Continue while enabled.
   const actionAim = useMemo(() => submitHost && submitReady ? [submitHost] : [], [submitHost, submitReady]);
-  const busyRef = useRef(busy); busyRef.current = busy;
-  const focusTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const clearFocusTimer = useCallback(() => {
-    if (focusTimer.current !== undefined) {clearTimeout(focusTimer.current); focusTimer.current = undefined;}
-  }, []);
-  useEffect(() => {if (busy) clearFocusTimer();}, [busy, clearFocusTimer]);
-  useEffect(() => clearFocusTimer, [clearFocusTimer]);
-  const moveFocus = useCallback((childId: 'password' | 'submit') => {
-    clearFocusTimer();
-    registry.focus({regionId: id, childId});
-    // On tvOS, the modal keyboard finishes dismissing asynchronously after onSubmitEditing, which
-    // can overwrite a synchronous focus move back to Username. Re-assert once dismissal settles if needed.
-    if (Platform?.OS === 'ios') {
-      focusTimer.current = setTimeout(() => {
-        focusTimer.current = undefined;
-        if (!busyRef.current && registry.capture?.()?.childId !== childId) registry.focus({regionId: id, childId});
-      }, 250);
-    }
-  }, [clearFocusTimer, id, registry]);
+  const keyboard = useKeyboardMove(registry, busy), clearFocusTimer = keyboard.cancel;
+  const moveFocus = (childId: 'password' | 'submit') => keyboard.move({regionId: id, childId});
   const t = defaultI18n.t, submit = () => {if (!busy && username && password) props.onSubmit();};
   const actionStyle = {flexDirection: 'row', gap: tvAccountSpec.actionGap} as const;
   const actionButtons = <>

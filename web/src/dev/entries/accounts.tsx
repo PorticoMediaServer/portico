@@ -52,6 +52,8 @@ function Specimen() {
     onPassword={() => record('password')} onPorticoPassword={(_password, code) => record('portico-password', {code})} onPorticoRetry={() => record('retry')}
     onPorticoElsewhere={() => record('elsewhere')} onSetPassword={() => record('set-password')} onCode={() => record('code')} onPIN={() => record('pin')}
     onClose={() => record('close')} onOpen={() => record('open')} />;
+  if (frame === '4b-moving') return <PorticoServerSignIn serverName="Portico demo" moving moveDays={5} onContinue={() => record('portico')} onRecovery={() => record('recovery')}
+    onOldPassword={() => record('old-password')} onMoveCode={() => record('move-code')} />;
   if (frame === '4b') return <PorticoServerSignIn serverName="Portico demo" onContinue={() => record('portico')} onRecovery={() => record('recovery')} onMoveCode={() => record('move-code')} />;
   return <LocalServerSignIn serverName="Portico demo" initialUsername="nana_r" remembered={remembered}
     onSignIn={(username, password) => record('sign-in', {username, password})} onForgotPassword={() => record('forgot-password')} onJoin={() => record('join')} />;

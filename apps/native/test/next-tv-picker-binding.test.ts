@@ -112,7 +112,7 @@ test('TV entry Forgot PIN keeps the same account operation and returns to the sa
     await act(() => tree.props.onLocal());
     assert.equal(menuCalls.at(-1), 'enable', 'a non-root entry retains Menu delivery');
     await act(() => tree.props.onAddressChange('https://verified.example'));
-    await act(() => tree.props.onContinue());
+    await act(() => tree.props.onCode());
     assert.equal(tree.type, 'Code');
     const codeStatus = tree.props.status, statusChildren = React.Children.toArray(codeStatus.props.children);
     assert.equal(statusChildren.some(child => typeof child === 'string'), false, 'the TV code status never hands a bare string to a View');

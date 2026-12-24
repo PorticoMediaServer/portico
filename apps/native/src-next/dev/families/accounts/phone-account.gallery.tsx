@@ -49,12 +49,13 @@ const nearby = (long: boolean): readonly FoundServer[] => [
   {origin: 'https://192.168.1.20:32500', name: long ? fixture['next.controls.native.fixture.longServerName'] : 'Portico demo', host: '192.168.1.20', setupRequired: false},
   {origin: 'https://192.168.1.34:32500', name: 'New Portico server', host: '192.168.1.34', setupRequired: true},
 ];
-function Find({found = nearby(false), address = '', searching = false, failed = false, error = false}: {
-  found?: readonly FoundServer[]; address?: string; searching?: boolean; failed?: boolean; error?: boolean;
+function Find({found = nearby(false), address = '', username = '', password = '', searching = false, failed = false, error = false}: {
+  found?: readonly FoundServer[]; address?: string; username?: string; password?: string; searching?: boolean; failed?: boolean; error?: boolean;
 }) {
-  const [value, setValue] = useState(address);
-  return <Whole><PhoneFindServer busy={false} error={error ? wrong() : undefined} address={value} onAddressChange={setValue} found={found} searching={searching} failed={failed}
-    localNetworkNote onContinue={noop} onChoose={noop} onSearchAgain={noop} onPortico={noop} onInvitation={noop} onBack={noop}/></Whole>;
+  const [value, setValue] = useState(address), [name, setName] = useState(username), [secret, setSecret] = useState(password);
+  return <Whole><PhoneFindServer busy={false} error={error ? wrong() : undefined} passwordInvalid={error} address={value} onAddressChange={setValue}
+    username={name} onUsernameChange={setName} password={secret} onPasswordChange={setSecret} found={found} searching={searching} failed={failed}
+    localNetworkNote onSignIn={noop} onCode={noop} onForgot={noop} onChoose={setValue} onSearchAgain={noop} onPortico={noop} onInvitation={noop} onBack={noop}/></Whole>;
 }
 
 /** A move client held at its code or new-sign-in step, for the frame only: it never reads, previews or redeems. */

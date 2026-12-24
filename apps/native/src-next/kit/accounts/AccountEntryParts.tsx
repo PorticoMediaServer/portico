@@ -1,8 +1,9 @@
 import React, {Children, Fragment, isValidElement, type ReactNode} from 'react';
 import {Image, Text, View} from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import {rowSpec, tvAccountSpec} from '@portico/design';
+import {feedbackSpec, rowSpec, tvAccountSpec} from '@portico/design';
 import {Button, Focusable} from '../controls';
+import {colorAlpha} from '../controls/control-model';
 import {Icon} from '../Icon';
 import {TVAccountFields} from '../frames/TVAuthLayout';
 import {textLines, useTheme} from '../theme';
@@ -31,6 +32,18 @@ export function AccountEntryLegal({onOpenLink}: {onOpenLink: (url: string) => vo
 export function AccountEntryEndedNotice({children}: {children: string}) {
   const theme = useTheme();
   return <Text accessibilityRole="alert" style={[theme.type.caption, {color: theme.colors.text, marginBottom: 16}]}>{children}</Text>;
+}
+
+/** Why a sign-in page opened, said above its choices: nothing went wrong, so it is the notice box in its own tone, not an error. */
+export function AccountEntryNotice({children}: {children: string}) {
+  const theme = useTheme(), box = feedbackSpec.notice, tone = box.tones.info, colour = theme.colors[tone.color as 'accent'];
+  return <View testID="accounts-entry-notice" accessibilityRole="alert" accessibilityLiveRegion="polite"
+    style={{flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: box.gap[theme.column], padding: box.padding[theme.column],
+      borderRadius: box.radius[theme.column], borderWidth: 1, backgroundColor: colorAlpha(colour, tone.tintAlpha), borderColor: colorAlpha(colour, tone.borderAlpha),
+      marginBottom: theme.spec.field.error.blockGap[theme.column]}}>
+    <Icon name="i-info" size={theme.isTV ? 28 : 20} color={theme.colors.accentStrong}/>
+    <Text style={[theme.type[box.text], {color: theme.colors.text, flexShrink: 1, minWidth: 0}]}>{children}</Text>
+  </View>;
 }
 
 /** Show or hide the password typed into the field it sits in. */
@@ -133,21 +146,10 @@ export function AccountEntryActions({children, tight = false}: {children: ReactN
   return <View style={{alignSelf: tight ? 'stretch' : undefined, gap: tight ? 8 : 12}}>{children}</View>;
 }
 
-/** A TV's "servers on this network" block under the address field. */
-export function AccountEntryNearby({children}: {children: ReactNode}) {
-  return <View style={{alignSelf: 'stretch', gap: 10, marginTop: 18}}>{children}</View>;
-}
-
-/** A line in that block: a `hint` (its heading, Loading, an address) or a `notice` (nothing found, or the search failed). */
-export function AccountEntryNearbyLine({children, kind = 'hint', alert = false}: {children: string; kind?: 'hint' | 'notice'; alert?: boolean}) {
-  const theme = useTheme(), tv = theme.isTV;
-  const type = tv ? kind === 'hint' ? theme.type.accountHint : theme.type.accountLede : theme.type.caption;
-  return <Text accessibilityRole={alert ? 'alert' : undefined} style={[type, {color: tv && kind === 'hint' ? theme.colors.textTertiary : theme.colors.textSecondary}]}>{children}</Text>;
-}
-
-/** A server found on this network: its button, then its address. */
-export function AccountEntryNearbyServer({children, host}: {children: ReactNode; host: string}) {
-  return <View style={{gap: 4}}>{children}<AccountEntryNearbyLine>{host}</AccountEntryNearbyLine></View>;
+/** The small heading over a group of quieter ways in ("Signed in here before?"). */
+export function AccountEntryGroupLabel({children}: {children: string}) {
+  const theme = useTheme();
+  return <Text accessibilityRole="header" style={[theme.type.captionStrong, {color: theme.colors.textTertiary, textAlign: 'center', marginTop: 8}]}>{children}</Text>;
 }
 
 /** A TV code screen's quiet line when the other device declined or the code failed. */

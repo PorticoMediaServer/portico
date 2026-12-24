@@ -110,15 +110,9 @@ async function fixture(initialStage: 'welcome' | 'address' = 'welcome', options:
     omitObserver: async () => {observed = false; await host.rerender();}};
 }
 
-const providerFields = (tree: any) => parts(tree).filter((node: any) => node.type === 'Field');
 async function atServer(f: Awaited<ReturnType<typeof fixture>>) {
-  // Phone and tablet draw Find your server; TV keeps its address form.
-  if (f.tree().props.onAddressChange) {
-    await act(() => f.tree().props.onAddressChange('https://public.example'));
-    await act(() => f.tree().props.onContinue()); return;
-  }
-  await act(() => providerFields(f.tree())[0]!.props.onChangeText('https://public.example'));
-  await act(() => f.tree().props.primaryAction.onPress());
+  await act(() => {f.tree().props.onAddressChange('https://public.example'); f.tree().props.onUsernameChange('member'); f.tree().props.onPasswordChange('old password');});
+  await act(() => f.tree().props.onSignIn());
 }
 const label = (node: any) => [node.props.children].flat().join('');
 

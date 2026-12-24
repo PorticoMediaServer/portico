@@ -54,7 +54,7 @@ export function SettingsSheet({profile, shortcuts, children, ...surface}: Omit<B
 /** A settings list's section label ("Account"): phone-app `.sec`, 13.5/700 with 22 pt above it and 8 below. `first` drops the
  * space above when nothing sits over it. */
 /** A group's heading. `inset` lines it up with what it heads (20 under a settings card's rounded edge); `busy` puts the
- * small spinner before it while that group is still being found (Find your server's On this network). */
+ * small spinner before it while that group is still being found (the direct sign-in form's On this network). */
 export function SettingsSectionLabel({label, first = false, inset = 20, busy = false}: {label: string; first?: boolean; inset?: number; busy?: boolean}) {
   const theme = useTheme();
   const text = <Text accessibilityRole="header" style={[shellType(theme.isTV ? 20 : 13.5, 700), {color: theme.colors.textTertiary, flexShrink: 1}]}>{label}</Text>;

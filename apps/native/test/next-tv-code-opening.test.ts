@@ -201,7 +201,7 @@ async function accountEntry(f: Awaited<ReturnType<typeof fixture>>, prepare: () 
       } else {
         await act(() => {tree.props.onLocal();});
         await act(() => {tree.props.onAddressChange('https://local.example');});
-        await act(() => {tree.props.onContinue();});
+        await act(() => {tree.props.onCode();});
       }
       assert.equal(tree.type, 'Code');
     }};
@@ -317,7 +317,7 @@ for (const kind of ['local', 'portico'] as const) {
         await act(() => {entry.tree().props.onLocal();});
         await act(() => {entry.tree().props.onAddressChange('https://local.example');});
         activeHold = f.holdNext();
-        await act(() => {entry.tree().props.onContinue();});
+        await act(() => {entry.tree().props.onCode();});
         assert.equal(entry.tree().type, 'Code');
       } else {
         await entry.enter('portico');
@@ -359,9 +359,9 @@ for (const kind of ['local', 'portico'] as const) {
       const old = entry.tree().props, hold = f.holdNext(); old.onNewCode(); old.onNewCode(); await settle();
       assert.equal(target.cancels, expectedCancels);
       await act(() => {assert.equal([...entry.back][0](), true);});
-      assert.equal(entry.tree().type, 'Code', 'hardware Back leaves the pending original synchronously on the direct QR screen');
+      assert.equal(entry.tree().type, kind === 'portico' ? 'Code' : 'FindServer', 'hardware Back leaves the pending original synchronously, for the screen the code was asked from');
       assert.equal(entry.tree().props.onNewCode, undefined, 'retired pending code is cleared immediately');
-      if (kind === 'portico') await entry.enter('local');
+      if (kind === 'portico') await entry.enter('local'); else await act(() => {entry.tree().props.onCode();});
       t.mock.timers.tick(0); await settle();
       const successor = entry.tree().props;
       hold.reject(new Error('late original cancellation')); await settle();

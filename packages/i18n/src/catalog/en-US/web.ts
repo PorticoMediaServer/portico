@@ -651,7 +651,7 @@ export const webMessages = {
   'web.chooser.signedInAs': 'Signed in as {name}',
   'web.chooser.refresh': 'Refresh servers',
   'web.chooser.differentAccount': 'Use a different Portico Account',
-  'web.chooser.localServer': 'Use a local server',
+  'web.chooser.localServer': 'Sign in directly to a server',
   'web.chooser.yourServers': 'Your servers',
   'web.chooser.offlineWhy': 'Your Portico Account is signed in',
   'web.chooser.connectingToServer': 'Connecting to your server…',

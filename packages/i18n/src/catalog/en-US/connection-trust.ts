@@ -4,6 +4,8 @@
  */
 export const connectionTrustMessages = {
   'connection.discovery.find': 'Find a server on this Wi-Fi',
+  'connection.discovery.searching': 'Looking for servers…',
+  'connection.discovery.searchAgain': 'Search again',
   'connection.discovery.empty': 'No servers found on this network. Enter the server’s address, or check that it is running on the same Wi-Fi.',
   'connection.discovery.failed': 'Couldn’t search this network. Try again, or enter the server’s address.',
 
