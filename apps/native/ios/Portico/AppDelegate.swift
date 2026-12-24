@@ -93,6 +93,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     PorticoLink.open(route)
     return true
   }
+  func application(
+    _ application: UIApplication,
+    configurationForConnecting connectingSceneSession: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    if connectingSceneSession.role.rawValue == "CPTemplateApplicationSceneSessionRoleApplication" {
+      return UISceneConfiguration(name: "PorticoCarPlay", sessionRole: connectingSceneSession.role)
+    }
+    return UISceneConfiguration(name: "Portico", sessionRole: connectingSceneSession.role)
+  }
+
   func connect(_ scene: UIWindowScene, options: UIScene.ConnectionOptions) -> UIWindow {
     let window = UIWindow(windowScene: scene)
     PorticoBootPrepareWindow(window)

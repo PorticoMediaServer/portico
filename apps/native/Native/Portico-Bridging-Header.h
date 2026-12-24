@@ -6,3 +6,5 @@
 #import "PorticoServerTrust.h"
 #import "PorticoDownloadOwner.h"
 #import "PorticoReadingStreamDriver.h"
+#import "PorticoListeningOwner.h"
+#import "PorticoAudioSurfaceCoordinator.h"

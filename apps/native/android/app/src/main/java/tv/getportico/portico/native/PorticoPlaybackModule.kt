@@ -188,9 +188,14 @@ class PorticoPlaybackModule(context: ReactApplicationContext) : PorticoEventModu
     }
   }
 
-  /** Another viewer (sign-out, a profile or server switch) never reads this viewer's cached audio. The player keeps no cache on disk. */
+  /** Another viewer (sign-out, a profile or server switch) never reads this viewer's cached audio. */
   @ReactMethod
-  fun purgeAudioCache(promise: Promise) = promise.resolve(true)
+  fun purgeAudioCache(promise: Promise) {
+    val app = reactApplicationContext.applicationContext
+    PorticoCarAudioCatalog.clear(app)
+    main.post { PorticoCarOfflinePlayer.shared(app).stop() }
+    promise.resolve(true)
+  }
 
   @ReactMethod
   fun listeningAdvance(owner: String?, reason: String?, entryId: String?, startSeconds: Double?, promise: Promise) {

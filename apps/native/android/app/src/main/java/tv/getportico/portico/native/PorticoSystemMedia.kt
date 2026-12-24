@@ -229,6 +229,13 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     command("pause", "route")
   }
 
+  /** Requests playback of an online audio item chosen in Android Auto while the bridge is running. */
+  internal fun requestCarPlayback(itemId: String): Boolean {
+    if (invalidated || itemId.isEmpty()) return false
+    sendCommand(mapOf("command" to "playItem", "itemId" to itemId, "reason" to "auto"))
+    return true
+  }
+
   /** The Media3 player that currently owns the video session. */
   private fun defaultActivePlayer(): Player? = PorticoPlaybackController.shared?.player
 

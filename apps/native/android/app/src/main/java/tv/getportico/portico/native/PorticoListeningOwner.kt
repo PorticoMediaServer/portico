@@ -1450,6 +1450,22 @@ internal class PorticoListeningOwner(
     if(timer != null && timer["choice"] == "book" && clean.containsKey("bookId") && clean["bookId"] != timer["bookId"]) finishPolicyTimer()
     loadArtwork(value["posterUrl"])
     applyPreferredRate()
+    val itemId = clean["itemId"] as? String
+    val title = clean["title"] as? String
+    if (!itemId.isNullOrEmpty() && !title.isNullOrEmpty()) {
+      val positionMs = Math.round((num(controller.listeningSnapshot()["positionSeconds"]) ?: 0.0) * 1000)
+      PorticoCarAudioCatalog.recordRecent(
+          context = context,
+          itemId = itemId,
+          title = title,
+          subtitle = (clean["artist"] as? String) ?: "",
+          album = (clean["album"] as? String) ?: "",
+          spoken = kind() == "audiobook_file",
+          durationMs = Math.round((if (audible != null) audibleDuration else duration) * 1000),
+          positionMs = positionMs,
+          rate = rate.toFloat(),
+      )
+    }
     onSystemChange?.invoke()
   }
 
@@ -1526,6 +1542,9 @@ internal class PorticoListeningOwner(
     action(resolved, amount, owner)
   }
 
+  /** The item ID of the currently heard audio session, if active. */
+  internal fun currentItemId(): String? = if (activeOwner == null || terminal) null else heard()["itemId"] as? String
+
   override fun systemState(): SystemState? {
     if (activeOwner == null || terminal) return null
     val engine = controller.listeningSnapshot()
@@ -1533,7 +1552,8 @@ internal class PorticoListeningOwner(
     val playing = allowed() && intent == "playing"
     return SystemState(heard["id"] as String, (metadata?.get("title") as? String) ?: "Portico Audio", (metadata?.get("artist") as? String) ?: "", (metadata?.get("album") as? String) ?: "", artwork,
         Math.round((if (audible != null) audibleDuration else duration) * 1000), Math.round((num(engine["positionSeconds"]) ?: 0.0) * 1000), playing,
-        playing && engine["ready"] != true, ended, rate.toFloat(), queue != null, Math.round(skipBackSeconds * 1000), Math.round(skipForwardSeconds * 1000))
+        playing && engine["ready"] != true, ended, rate.toFloat(), queue != null, Math.round(skipBackSeconds * 1000), Math.round(skipForwardSeconds * 1000),
+        spoken = kind() == "audiobook_file")
   }
 
   private fun routeName(): String {

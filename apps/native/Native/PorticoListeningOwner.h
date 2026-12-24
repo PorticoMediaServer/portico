@@ -18,17 +18,31 @@ NS_ASSUME_NONNULL_BEGIN
 - (double)durationSeconds:(NSDictionary *)presentation;
 @end
 
-/** The Playback v1 listening owner (plan §9.3 C3): one v1 audio session and its queue. It reports
+/** Posted on the main queue when listening session metadata, playback state, or retirement changes. */
+FOUNDATION_EXPORT NSNotificationName const PorticoListeningStateDidChangeNotification;
+/** Posted on the main queue when audio caches should be purged (sign-out, profile or server switch). */
+FOUNDATION_EXPORT NSNotificationName const PorticoCarAudioCatalogPurgeNotification;
+
+/** The Playback v1 listening owner: one v1 audio session and its queue. It reports
  * the timeline (holding the lease), pauses and resumes with PATCH, moves the queue with
  * `:advance`, and makes gapless and crossfade edges with `:prepare-next`/`:commit-next`, all while
  * JS sleeps. Main-queue confined. */
 @interface PorticoListeningSessionOwner : NSObject
+@property(class,nonatomic,weak,nullable) PorticoListeningSessionOwner *shared;
 @property(nonatomic,copy,nullable) void (^onUserMutation)(NSDictionary *status);
 - (nullable NSDictionary *)stopDisposition;
 - (BOOL)consumeStop:(NSString *)key error:(NSError **)error;
 @property(nonatomic,copy,nullable) void (^onSnapshot)(NSDictionary *snapshot);
 - (instancetype)initWithController:(PorticoPlaybackController *)controller render:(id<PorticoListeningRenderBinding>)render;
 - (nullable NSString *)activeOwner;
+@property(nonatomic,copy,readonly,nullable) NSDictionary *currentMetadata;
+@property(nonatomic,copy,readonly,nullable) NSString *currentItemId;
+@property(nonatomic,readonly) double currentDurationSeconds;
+@property(nonatomic,readonly) double currentPositionSeconds;
+@property(nonatomic,readonly) double currentPlaybackRate;
+@property(nonatomic,readonly) BOOL isAudiobookActive;
+@property(nonatomic,readonly) BOOL isPlaying;
+- (BOOL)performRemoteAction:(NSString *)action value:(nullable NSNumber *)value;
 - (BOOL)adopt:(NSDictionary *)context error:(NSError **)error;
 - (BOOL)route:(NSDictionary *)route owner:(NSString *)owner;
 - (BOOL)action:(NSString *)action value:(nullable NSNumber *)value owner:(NSString *)owner;

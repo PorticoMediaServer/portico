@@ -143,6 +143,10 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  return isfinite(frames)&&isfinite(rate)&&rate>0&&frames>0?frames/rate:0;
 }
 @end
+static __weak PorticoListeningSessionOwner *PorticoListeningSharedOwner = nil;
+NSNotificationName const PorticoListeningStateDidChangeNotification = @"PorticoListeningStateDidChangeNotification";
+NSNotificationName const PorticoCarAudioCatalogPurgeNotification = @"PorticoCarAudioCatalogPurgeNotification";
+
 @implementation PorticoListeningSessionOwner {
  PorticoPlaybackController *_controller;
  id<PorticoListeningRenderBinding> _render;
@@ -195,7 +199,29 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  }
  return self;
 }
++ (PorticoListeningSessionOwner *)shared { return PorticoListeningSharedOwner; }
++ (void)setShared:(PorticoListeningSessionOwner *)shared { PorticoListeningSharedOwner = shared; }
 - (NSString *)activeOwner { return _owner; }
+- (NSDictionary *)currentMetadata { return (_owner && !_terminal) ? [_metadata copy] : nil; }
+- (NSString *)currentItemId {
+ if (!_owner || _terminal) return nil;
+ id item = [self heard][@"itemId"];
+ return [item isKindOfClass:NSString.class] ? [item copy] : nil;
+}
+- (double)currentDurationSeconds { return (_owner && !_terminal) ? (_audible ? _audibleDuration : _duration) : 0; }
+- (double)currentPositionSeconds {
+ if (!_owner || _terminal) return 0;
+ double pos = [[_controller listeningSnapshot][@"positionSeconds"] doubleValue];
+ return isfinite(pos) && pos > 0 ? pos : 0;
+}
+- (double)currentPlaybackRate { return (_owner && !_terminal) ? _rate : 1.0; }
+- (BOOL)isAudiobookActive { return (_owner && !_terminal) && [[self kind] isEqual:@"audiobook_file"]; }
+- (BOOL)isPlaying { return (_owner && !_terminal) && [self allowed] && [_intent isEqual:@"playing"]; }
+- (BOOL)performRemoteAction:(NSString *)action value:(NSNumber *)value {
+ if (!_owner || _terminal || !Text(action)) return NO;
+ [self remote:action value:value owner:_owner];
+ return YES;
+}
 
 #pragma mark Adoption
 
@@ -1041,6 +1067,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  NSDictionary *engine=[_controller listeningSnapshot];
  NSMutableDictionary *info=[@{MPMediaItemPropertyTitle:_metadata[@"title"]?:@"",MPMediaItemPropertyArtist:_metadata[@"artist"]?:@"",MPMediaItemPropertyAlbumTitle:_metadata[@"album"]?:@"",MPMediaItemPropertyPlaybackDuration:@(_audible?_audibleDuration:_duration),MPNowPlayingInfoPropertyElapsedPlaybackTime:engine[@"positionSeconds"]?:@0,MPNowPlayingInfoPropertyPlaybackRate:engine[@"effectiveRate"]?:@0,MPNowPlayingInfoPropertyDefaultPlaybackRate:@1,MPNowPlayingInfoPropertyMediaType:@(MPNowPlayingInfoMediaTypeAudio)} mutableCopy];
  if(_artwork)info[MPMediaItemPropertyArtwork]=_artwork;[PorticoAudioSurfaceCoordinator.shared publishNowPlaying:info surface:PorticoAudioSurfaceMusic];
+ [NSNotificationCenter.defaultCenter postNotificationName:PorticoListeningStateDidChangeNotification object:self];
 }
 - (void)loadCurrentMetadata {
  [_metadataRequest cancel];_metadataRequest=nil;
@@ -1222,6 +1249,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  if(stopEntry)[self sendStop:stopEntry token:token origin:origin ready:ready];
  // A video that has started, or a new listening session, keeps the audio session.
  [PorticoAudioSurfaceCoordinator.shared musicEnded];
+ [NSNotificationCenter.defaultCenter postNotificationName:PorticoListeningStateDidChangeNotification object:self];
 }
 - (void)invalidate {if(_owner)[self retire:_owner stop:YES];_invalidated=YES;self.onSnapshot=nil;[NSNotificationCenter.defaultCenter removeObserver:self];}
 - (void)dealloc {[_timer invalidate];[_request cancel];[_artworkRequest cancel];[_metadataRequest cancel];[_albumRequest cancel];[NSNotificationCenter.defaultCenter removeObserver:self];}

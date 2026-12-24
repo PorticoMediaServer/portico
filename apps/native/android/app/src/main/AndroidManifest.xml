@@ -48,6 +48,8 @@
 
       <!-- Portico Account origin; empty means production (the JavaScript default). -->
       <meta-data android:name="PorticoHostedURL" android:value="${porticoHostedUrl}" />
+      <!-- Android Auto media app capability descriptor for Music and Audiobooks. -->
+      <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
 
       <!-- The window is drawn edge to edge (React Native's edgeToEdgeEnabled), so it is never resized
          for the keyboard; adjustResize stays because without it Android before 11 sends no keyboard
@@ -104,13 +106,15 @@
             <data android:pathPrefix="/s/" />
         </intent-filter>
       </activity>
-        <!-- The media session for music and audiobooks: the lock screen, the notification, headsets, cars. -->
+        <!-- The media library service for music and audiobooks: lock screen, notification, headsets, and Android Auto. -->
         <service
             android:name=".native.PorticoListeningService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
         <!-- Keeps the process alive while a download runs; the offline player for a downloaded file. -->

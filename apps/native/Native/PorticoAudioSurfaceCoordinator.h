@@ -52,14 +52,14 @@ FOUNDATION_EXPORT NSNotificationName const PorticoAudioSurfaceChanged;
 - (BOOL)routeChangeIsOwn:(NSNotification *)note;
 
 #pragma mark Remote commands
-- (void)addCommand:(MPRemoteCommand *)command surface:(PorticoAudioSurface)surface handler:(MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event))handler;
+- (void)addCommand:(MPRemoteCommand *)command surface:(PorticoAudioSurface)surface handler:(MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event))handler NS_SWIFT_NAME(addCommand(_:surface:handler:));
 /** This surface does not offer the command. It stays enabled while another surface does. */
 - (void)omitCommand:(MPRemoteCommand *)command;
 - (BOOL)hasCommandsForSurface:(PorticoAudioSurface)surface;
-- (void)removeCommandsForSurface:(PorticoAudioSurface)surface;
+- (void)removeCommandsForSurface:(PorticoAudioSurface)surface NS_SWIFT_NAME(removeCommands(for:));
 
 #pragma mark Now Playing
-- (void)publishNowPlaying:(NSDictionary<NSString *, id> *)info surface:(PorticoAudioSurface)surface;
+- (void)publishNowPlaying:(NSDictionary<NSString *, id> *)info surface:(PorticoAudioSurface)surface NS_SWIFT_NAME(publishNowPlaying(_:surface:));
 /** Clears only what this surface published last. */
-- (void)clearNowPlayingForSurface:(PorticoAudioSurface)surface;
+- (void)clearNowPlayingForSurface:(PorticoAudioSurface)surface NS_SWIFT_NAME(clearNowPlaying(for:));
 @end
