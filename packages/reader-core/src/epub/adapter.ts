@@ -521,13 +521,15 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
     doc.addEventListener('pointerdown',event=>{
       const target=event.target as Element|null;
       if(!event.isPrimary||target?.nodeType===1&&target.closest('a[href],button,input,textarea,select,[contenteditable="true"]')){down=null;return;}
-      if(event.button===0)down={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),edge:event.pointerType==='touch'&&onScreen(event.clientX).x<=READER_EDGE};
+      if(event.button===0)down={id:event.pointerId,x:event.screenX,y:event.screenY,at:performance.now(),edge:event.pointerType==='touch'&&onScreen(event.clientX).x<=READER_EDGE};
     },opts);
     doc.addEventListener('pointercancel',()=>{down=null;},opts);
     doc.addEventListener('pointerup',event=>{
       const start=down;down=null;
       if(!start||start.id!==event.pointerId||doc.defaultView?.getSelection()?.toString())return;
-      const dx=event.clientX-start.x,dy=event.clientY-start.y,elapsed=performance.now()-start.at;
+      // Distance is measured on the screen. A dragged page takes its iframe along under the finger, so clientX barely
+      // changes and a quick swipe would pass for a tap where it ended: on the left, the zone that turns back.
+      const dx=event.screenX-start.x,dy=event.screenY-start.y,elapsed=performance.now()-start.at;
       // One physical gesture emits one intent. A preceding activity wake would
       // turn a centre tap's toggle into an unconditional hide.
       // Touch dragging is already handled and committed by this paginator. A

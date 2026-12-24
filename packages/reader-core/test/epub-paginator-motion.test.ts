@@ -8,6 +8,7 @@ import {ReaderError, throwIfAborted} from '../src/errors.ts';
 import {watchReaderMotion} from '../src/motion-policy.ts';
 import {createPageTurnAnimation, dragVelocity, pageGesture, sampleDrag} from '../src/epub/page-motion.ts';
 import {chapterAt, findFragmentNode} from '../src/epub/chapter.ts';
+import {READER_EDGE, surfacePoint} from '../src/epub/surface-point.ts';
 
 /** Execute the production paginator's real private turn/touch/scroll/cleanup
  * methods. Fixture-only seeding supplies measured DOM geometry and a visible
@@ -19,7 +20,7 @@ function fixture({rtl = false, reduced = false, offset = 100, sections = 1, scre
     style: any = {setProperty() {}};attributes = new Map<string, string>();ownerDocument: any;
     scrollLeft = 100;scrollTop = 0;width = 100;height = 100;children: any[] = [];
     constructor() {super();this.ownerDocument = document;}
-    getBoundingClientRect() {return {width: this.width, height: this.height};}
+    getBoundingClientRect() {return {left: 0, top: 0, width: this.width, height: this.height};}
     attachShadow() {const nodes = new Map<string, Node>();return {innerHTML: '', prepend() {}, getElementById(id: string) {let node = nodes.get(id);if (!node) {node = new Node();nodes.set(id, node);}return node;}};}
     hasAttribute(name: string) {return this.attributes.has(name);}
     getAttribute(name: string) {return this.attributes.get(name);}
@@ -120,6 +121,13 @@ for (const rtl of [false, true]) test(`a fast ${rtl ? 'RTL' : 'LTR'} swipe whose
   f.touch('touchstart', 50, 0);
   for (const [at, distance] of [[16, 12], [32, 40], [48, 80], [50, 76]]) f.touch('touchmove', 50 + away * distance, at);
   f.touch('touchend', 50 + away * 76, 52);
+  for (let at = 0; at <= 3200; at += 16) await f.step(at);
+  assert.equal(f.paginator.__fixtureRead().offset, rtl ? -300 : 300);assert.equal(f.turns, 1);f.paginator.destroy();
+});
+
+for (const rtl of [false, true]) test(`a fast ${rtl ? 'RTL' : 'LTR'} swipe counts the distance to where the finger lifted, past the last move reported`, async () => {
+  const f = fixture({rtl, offset: 200}), away = rtl ? 1 : -1;
+  f.touch('touchstart', 50, 0);f.touch('touchmove', 50 + away * 18, 60);f.touch('touchend', 50 + away * 42, 200);
   for (let at = 0; at <= 3200; at += 16) await f.step(at);
   assert.equal(f.paginator.__fixtureRead().offset, rtl ? -300 : 300);assert.equal(f.turns, 1);f.paginator.destroy();
 });
@@ -311,4 +319,46 @@ test('a contents entry without a fragment never stops the place from being recor
   assert.equal(places.length, 1);assert.equal(places[0].cfi, 'epubcfi(/6/2!/4)');
   await view.navigate({kind: 'location', location: {format: 'epub', cfi, progression: 0, chapter: 'Chapter 1'}}, life.signal);
   assert.deepEqual({...went.at(-1)}, {index: 0, anchor: 0});view.dispose();
+});
+
+/** A chapter on screen under the production adapter and paginator. Its iframe moves with the page a finger drags, so a
+ * finger's clientX there is where it is on screen less how far the page has come. */
+async function chapterUnderFinger(rtl = false) {
+  const f = fixture({rtl, offset: 200}), inputs: any[] = [];
+  const source = stripTypeScriptTypes(readFileSync(new URL('../src/epub/adapter.ts', import.meta.url), 'utf8')).replace(/^import .*?;\s*$/gm, '').replace(/^export /gm, '');
+  const create = f.document.createElement;
+  f.document.createElement = (name: string) => name === 'foliate-paginator' ? f.paginator : create();
+  f.paginator.open = () => {};f.paginator.render = () => {};f.paginator.setStyles = () => {};f.paginator.goTo = async () => {};
+  const dragged = () => Number(/translate3d\((-?[\d.]+)px/.exec(f.view.style.transform ?? '')?.[1] ?? 0);
+  const page: any = Object.assign(new EventTarget(), {documentElement: {}, defaultView: {getSelection: () => null, frameElement: {setAttribute() {}, getBoundingClientRect: () => ({left: dragged(), x: dragged(), y: 0})}}});
+  Object.assign(f.context, {chapterAt, findFragmentNode, abortScope, ReaderError, throwIfAborted, watchReaderMotion, READER_EDGE, surfacePoint, performance: {now: () => clock},
+    applyBookStyleAttributes() {}, metadataLanguage: () => 'en', URL: {createObjectURL: () => 'blob:fixture', revokeObjectURL() {}},
+    epubDisplay: () => ({background: '', top: 0, bottom: 0, flow: 'paginated', gap: 0, columns: 1, maxInlineSize: 100, css: ''}), joinIndir: () => 'epubcfi(/fixture)', fromRange: () => '/fixture'});
+  runInNewContext(source + '\nglobalThis.__mountEpub=mountEpub;', f.context);
+  let clock = 0;const life = new AbortController();
+  const view = await f.context.__mountEpub({sections: [{id: 'one', cfi: '/one', size: 1}], metadata: {}}, {container: create(), preferences: {layout: 'pages'}, viewport: {width: 100, height: 100},
+    signal: life.signal, onLocation() {}, onSelection() {}, onSurfaceInput(input: any) {inputs.push({...input});}}, {fonts: {literata: {}, manrope: {}}}, new Map(), life.signal, () => {}, new Set());
+  f.paginator.dispatchEvent(new CustomEvent('load', {detail: {doc: page, index: 0}}));
+  const point = (kind: string, x: number, at: number) => {
+    clock = at;page.dispatchEvent(Object.assign(new Event(kind), {pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, clientX: x - dragged(), clientY: 20, screenX: x, screenY: 20}));
+  };
+  return {...f, inputs, dispose: () => view.dispose(),
+    /** The browser reports a lifted finger as a pointer before it reports it as a touch. */
+    async swipe(from: number, to: number, ms: number) {
+      point('pointerdown', from, 0);f.touch('touchstart', from, 0);
+      for (const part of [.25, .5, .75, 1]) f.touch('touchmove', from + (to - from) * part, ms * part);
+      point('pointerup', to, ms + 2);f.touch('touchend', to, ms + 2);
+      for (let at = 0; at <= 3200; at += 16) await f.step(at);
+    }};
+}
+
+for (const rtl of [false, true]) for (const [from, to] of [[85, 25], [25, 85]]) test(`a quick ${rtl ? 'RTL' : 'LTR'} swipe to the ${to < from ? 'left' : 'right'} is a page turn, never also a tap where it ended`, async () => {
+  const f = await chapterUnderFinger(rtl);await f.swipe(from, to, 200);
+  assert.deepEqual(f.inputs, [{kind: 'turned'}]);
+  assert.equal(f.paginator.__fixtureRead().offset, 200 + (to < from ? 100 : -100) - (rtl ? 400 : 0));f.dispose();
+});
+
+test('a touch that stays where it landed is still a tap there', async () => {
+  const f = await chapterUnderFinger();await f.swipe(80, 78, 100);
+  assert.deepEqual(f.inputs, [{kind: 'tap', fraction: .78}]);f.dispose();
 });

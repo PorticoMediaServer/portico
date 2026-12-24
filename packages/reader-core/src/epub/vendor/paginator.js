@@ -979,6 +979,11 @@ export class Paginator extends HTMLElement {
     }
     #finishPorticoGesture(event) {
         const state = this.#touchState
+        if (this.#gestureCurrent(state) && state.dragging) {
+            // The finger can lift well past the last move reported, and that distance is part of the swipe.
+            const touch = Array.from(event.changedTouches).find(value => value.identifier === state.identifier)
+            if (touch && (touch.screenX !== state.x || touch.screenY !== state.y)) this.#trackDrag(state, touch, event.timeStamp)
+        }
         this.#touchScrolled = false
         if (!this.#gestureCurrent(state) || !state.dragging) return
         if (this.#reductionHandoff) {state.release = event;return}
@@ -1081,6 +1086,24 @@ export class Paginator extends HTMLElement {
             vx: 0, xy: 0,
         }
     }
+    // Portico: takes the drag to where the finger is now; false until the touch is a drag along the pages.
+    #trackDrag(state, touch, at) {
+        sampleDrag(state.samples, at, this.#vertical ? touch.screenY : touch.screenX)
+        const totalX = touch.screenX - state.startX, totalY = touch.screenY - state.startY
+        const primary = this.#vertical ? totalY : totalX, cross = this.#vertical ? totalX : totalY
+        if (!state.dragging && (Math.abs(primary) <= 10 || Math.abs(primary) <= Math.abs(cross) * 1.5)) return false
+        state.dragging = true;this.#touchScrolled = true
+        this.#gestureVelocity = dragVelocity(state.samples)
+        state.x = touch.screenX;state.y = touch.screenY;state.t = at
+        const logical = primary * (this.#rtl ? -1 : 1)
+        const permitted = logical > 0 ? !this.atStart : !this.atEnd
+        if (!permitted) this.#gestureVelocity = 0
+        this.#gestureDisplacement = permitted ? Math.max(-this.size, Math.min(this.size, primary)) : 0
+        if (this.hasAttribute('reduced-motion') || this.#reductionHandoff) return true
+        this.#gestureTranslation = this.#gestureDisplacement
+        state.view.style.transform = this.#vertical ? `translate3d(0, ${this.#gestureTranslation}px, 0)` : `translate3d(${this.#gestureTranslation}px, 0, 0)`
+        return true
+    }
     #onTouchMove(e) {
         if (this.hasAttribute('portico-motion') && this.scrolled) {this.#onPull(e, false);return}
         if (this.hasAttribute('portico-motion')) {
@@ -1092,20 +1115,7 @@ export class Paginator extends HTMLElement {
             }
             const touch = Array.from(e.changedTouches).find(value => value.identifier === state.identifier)
             if (!touch) return
-            sampleDrag(state.samples, e.timeStamp, this.#vertical ? touch.screenY : touch.screenX)
-            const totalX = touch.screenX - state.startX, totalY = touch.screenY - state.startY
-            const primary = this.#vertical ? totalY : totalX, cross = this.#vertical ? totalX : totalY
-            if (!state.dragging && (Math.abs(primary) <= 10 || Math.abs(primary) <= Math.abs(cross) * 1.5)) return
-            state.dragging = true;e.preventDefault();this.#touchScrolled = true
-            this.#gestureVelocity = dragVelocity(state.samples)
-            state.x = touch.screenX;state.y = touch.screenY;state.t = e.timeStamp
-            const logical = primary * (this.#rtl ? -1 : 1)
-            const permitted = logical > 0 ? !this.atStart : !this.atEnd
-            if (!permitted) this.#gestureVelocity = 0
-            this.#gestureDisplacement = permitted ? Math.max(-this.size, Math.min(this.size, primary)) : 0
-            if (this.hasAttribute('reduced-motion') || this.#reductionHandoff) return
-            this.#gestureTranslation = this.#gestureDisplacement
-            state.view.style.transform = this.#vertical ? `translate3d(0, ${this.#gestureTranslation}px, 0)` : `translate3d(${this.#gestureTranslation}px, 0, 0)`
+            if (this.#trackDrag(state, touch, e.timeStamp)) e.preventDefault()
             return
         }
         const state = this.#touchState
