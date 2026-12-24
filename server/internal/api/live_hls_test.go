@@ -75,7 +75,7 @@ func TestAChannelTheDeviceCannotPlayIsServedAsHLS(t *testing.T) {
 	hls.mu.Lock()
 	asked := append([]live.Conversion{}, hls.started...)
 	hls.mu.Unlock()
-	if len(asked) != 1 || asked[0].SessionID != session.ID || asked[0].Network != playback.NetworkCellular || asked[0].Input == nil {
+	if len(asked) != 1 || asked[0].SessionID != session.ID || asked[0].Network != playback.NetworkCellular || asked[0].Input.Input == nil {
 		t.Fatalf("the engine was asked %+v", asked)
 	}
 	w := serve(s, newRequest("GET", p.URL, "", nil))

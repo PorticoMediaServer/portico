@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,6 +58,12 @@ func (f *fakeLiveHLS) lastConversion() live.Conversion {
 	return f.started[len(f.started)-1]
 }
 
+func (f *fakeLiveHLS) conversions() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.started)
+}
+
 func (f *fakeLiveHLS) lastAt() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -95,64 +99,8 @@ func TestLiveRewindRatingClampAndRokuChannelWindow(t *testing.T) {
 	}
 	owner, _ = s.tokens.Access(ownerClaims, clock.Now(), clock.Now().Add(time.Hour))
 
-	// Tagged MPEG-TS stream: writes 0xAA payload during TV-MA (base-5m..base), 0xBB during TV-G (base..base+5m).
-	var payloadTag atomic.Uint32
-	payloadTag.Store(0xAA)
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/playlist.m3u":
-			fmt.Fprintf(w, "#EXTM3U\n#EXTINF:-1 tvg-id=\"mix.example\" tvg-chno=\"1\",Mixed Channel\nhttp://%s/stream.ts\n", r.Host)
-		case "/guide.xml":
-			fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><tv><channel id="mix.example"><display-name>Mixed Channel</display-name></channel></tv>`)
-		case "/stream.ts":
-			for r.Context().Err() == nil {
-				pkt := bytes.Repeat([]byte{byte(payloadTag.Load())}, 188)
-				pkt[0] = 0x47
-				if _, err := w.Write(pkt); err != nil {
-					return
-				}
-				w.(http.Flusher).Flush()
-				time.Sleep(2 * time.Millisecond)
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer provider.Close()
-	// Close tuners BEFORE provider.Close() so provider's active stream connections terminate cleanly.
-	defer s.tuners.Close()
-	s.sources.AllowLoopbackForTest()
-
-	src := addSource(t, s, owner, LiveSourceSave{
-		Kind:   "playlist",
-		Name:   new("Mixed"),
-		Config: &live.LiveSourceConfig{PlaylistURL: provider.URL + "/playlist.m3u", GuideURL: provider.URL + "/guide.xml"},
-	})
-	srcRow, err := s.db.LiveSource(context.Background(), src.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ageMA, ageG := 17, 0
-	if err := s.db.ReplaceSourceGuide(context.Background(), srcRow.ID, func(add func(db.GuideProgramme) error) error {
-		for _, p := range []db.GuideProgramme{
-			{GuideKey: "mix.example", StartsAt: base.Add(-5 * time.Minute), EndsAt: base, ProgrammeKey: "ma-1", Title: "Adult Movie", Rating: "TV-MA", RatingAge: &ageMA},
-			{GuideKey: "mix.example", StartsAt: base, EndsAt: base.Add(5 * time.Minute), ProgrammeKey: "g-1", Title: "Cartoons", Rating: "TV-G", RatingAge: &ageG},
-			{GuideKey: "mix.example", StartsAt: base.Add(5 * time.Minute), EndsAt: base.Add(10 * time.Minute), ProgrammeKey: "ma-2", Title: "Late Adult", Rating: "TV-MA", RatingAge: &ageMA},
-		} {
-			if err := add(p); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	channels := get[Page[LiveChannel]](t, s, owner, "/v1/live/channels").Items
-	if len(channels) != 1 {
-		t.Fatalf("expected 1 channel, got %d", len(channels))
-	}
-	chID := channels[0].ID
+	channel := newTaggedChannel(t, s, owner, base)
+	chID := channel.id
 
 	// Owner tunes during TV-MA (base-2m) so the shared rewind buffer accumulates TV-MA (0xAA) segments.
 	var ownerSess PlaybackSession
@@ -164,9 +112,8 @@ func TestLiveRewindRatingClampAndRokuChannelWindow(t *testing.T) {
 		t.Fatalf("owner TV-MA read failed: %d (%d bytes)", w.Code, w.Body.Len())
 	}
 
-	// Move clock to base+5s (TV-G now airing) and switch stream payload to 0xBB.
-	clock.Set(base.Add(5 * time.Second))
-	payloadTag.Store(0xBB)
+	// TV-G starts: the source changes to 0xBB and the clock moves to base+5s, as one step.
+	channel.change(t, s, ownerSess, tagG, func() { clock.Set(base.Add(5 * time.Second)) })
 	// Wait until the tuner rolls a new segment at >= base+5s carrying 0xBB bytes.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -219,8 +166,8 @@ func TestLiveRewindRatingClampAndRokuChannelWindow(t *testing.T) {
 			t.Fatalf("kid TS ?at=%s returned only %d bytes", at.Format(time.RFC3339), len(raw))
 		}
 		for i := 0; i+188 <= len(raw); i += 188 {
-			if raw[i+1] == 0xAA {
-				t.Fatalf("TV-MA packet leaked to kid for ?at=%s", at.Format(time.RFC3339))
+			if raw[i+1] != tagG {
+				t.Fatalf("TV-MA packet leaked to kid for ?at=%s: tag %#x", at.Format(time.RFC3339), raw[i+1])
 			}
 		}
 	}

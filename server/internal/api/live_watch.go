@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -60,26 +59,12 @@ func (s *Server) liveHLSEngine() LiveHLS {
 	return nil
 }
 
-func (s *Server) setLiveFloor(viewingID string, started time.Time) {
-	s.liveFloorsMu.Lock()
-	if s.liveFloors == nil {
-		s.liveFloors = map[string]time.Time{}
-	}
-	s.liveFloors[viewingID] = started
-	s.liveFloorsMu.Unlock()
-}
-
-func (s *Server) liveFloor(viewingID string) (time.Time, bool) {
-	s.liveFloorsMu.Lock()
-	started, ok := s.liveFloors[viewingID]
-	s.liveFloorsMu.Unlock()
-	return started, ok
-}
-
-func (s *Server) clearLiveFloor(viewingID string) {
-	s.liveFloorsMu.Lock()
-	delete(s.liveFloors, viewingID)
-	s.liveFloorsMu.Unlock()
+// readBeforeFloor says the viewing was allowed to read further back than its viewer now is:
+// a limit was tightened, the guide changed, or a programme they may not see has come and
+// gone. What it is reading, or already made, may hold that programme, so it has to end; the
+// viewer can tune again from the new floor.
+func readBeforeFloor(v live.Viewing, bounds liveRewindBounds) bool {
+	return !v.Floor.IsZero() && bounds.DisallowedEnded.After(v.Floor)
 }
 
 // clampRokuChannelWindow prevents mediaengine.StartLive from enabling Roku's full-buffer
@@ -128,22 +113,22 @@ func isRokuCapabilities(raw json.RawMessage) bool {
 // liveStreamAllowed re-verifies session revocation, API key revocation, home-only /
 // viewing-hours rules, owner-only away policy, active user/profile Live TV access, and
 // current programme rating permissions before serving any live stream bytes or HLS files.
-func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindBounds, time.Time, time.Time, error) {
+func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindBounds, time.Time, error) {
 	if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
-		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+		return liveRewindBounds{}, time.Time{}, err
 	}
 	if v.SignInID != 0 && s.db.TokenRefused(v.SignInID, v.Stamp) {
 		s.viewings.Stop(v.ID, v.UserID)
-		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrUnauthorized()
+		return liveRewindBounds{}, time.Time{}, ErrUnauthorized()
 	}
 	if v.KeyID != 0 {
 		ok, err := s.db.KeyActive(r.Context(), v.KeyID, s.now())
 		if err != nil {
-			return liveRewindBounds{}, time.Time{}, time.Time{}, err
+			return liveRewindBounds{}, time.Time{}, err
 		}
 		if !ok {
 			s.viewings.Stop(v.ID, v.UserID)
-			return liveRewindBounds{}, time.Time{}, time.Time{}, ErrUnauthorized()
+			return liveRewindBounds{}, time.Time{}, ErrUnauthorized()
 		}
 	}
 	if err := s.db.AccountOpen(r.Context(), v.UserID, s.fromHome(r), s.now()); err != nil {
@@ -152,24 +137,24 @@ func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindB
 		if accountRefused(err) {
 			s.viewings.Stop(v.ID, v.UserID)
 		}
-		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+		return liveRewindBounds{}, time.Time{}, err
 	}
 	view := db.Viewer{UserID: v.UserID, ProfileID: v.ProfileID}
 	lv, err := s.db.ViewerLive(r.Context(), view)
 	if err != nil {
-		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+		return liveRewindBounds{}, time.Time{}, err
 	}
 	if !lv.LiveTV {
 		s.viewings.Stop(v.ID, v.UserID)
-		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrUnauthorized()
+		return liveRewindBounds{}, time.Time{}, ErrUnauthorized()
 	}
 	ch, err := s.db.LiveChannelByID(r.Context(), view, v.ChannelID)
 	if errors.Is(err, db.ErrNotFound) {
 		s.viewings.Stop(v.ID, v.UserID)
-		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
+		return liveRewindBounds{}, time.Time{}, ErrNotFound()
 	}
 	if err != nil {
-		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+		return liveRewindBounds{}, time.Time{}, err
 	}
 	var oldest, now time.Time
 	if v.Input != nil {
@@ -180,68 +165,17 @@ func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindB
 	}
 	bounds, err := s.liveRewindBounds(r.Context(), view, lv, ch, oldest, now)
 	if err != nil {
-		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+		return liveRewindBounds{}, time.Time{}, err
 	}
 	if !bounds.Allowed {
 		s.viewings.Stop(v.ID, v.UserID)
-		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
+		return liveRewindBounds{}, time.Time{}, ErrNotFound()
 	}
-	if v.Play != nil && !bounds.DisallowedEnded.IsZero() {
-		if started, ok := s.liveFloor(v.ID); ok && bounds.DisallowedEnded.After(started) {
-			s.viewings.Stop(v.ID, v.UserID)
-			return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
-		}
+	if readBeforeFloor(v, bounds) {
+		s.viewings.Stop(v.ID, v.UserID)
+		return liveRewindBounds{}, time.Time{}, ErrNotFound()
 	}
-	return bounds, oldest, now, nil
-}
-
-// resolveLiveSafeStart finds the earliest readable segment start timestamp >= floor so a
-// segment straddling the end of a disallowed programme never leaks pre-floor bytes.
-func (s *Server) resolveLiveSafeStart(ctx context.Context, in *live.Input, at, floor, now time.Time) (time.Time, bool) {
-	probe := func(target time.Time) (time.Time, bool) {
-		pctx, pcancel := context.WithCancel(ctx)
-		defer pcancel()
-		var got time.Time
-		var seen bool
-		_ = live.ViewingInput{Input: in}.ReadFrom(pctx, target, io.Discard, func(segStart time.Time) {
-			got, seen = segStart, true
-			pcancel()
-		})
-		return got, seen
-	}
-	target := at
-	if target.IsZero() {
-		target = now
-	}
-	if target.Before(floor) {
-		target = floor
-	}
-	got, seen := probe(target)
-	if !seen {
-		return time.Time{}, false
-	}
-	if !got.Before(floor) {
-		return target, true
-	}
-	// The segment holding target started before floor. Check whether live already has a
-	// segment starting at or after floor; if so, locate the earliest one via binary search.
-	liveStart, ok := probe(time.Time{})
-	if !ok || liveStart.Before(floor) {
-		return time.Time{}, false
-	}
-	lo, hi := target, liveStart
-	for range 12 {
-		if hi.Sub(lo) <= 100*time.Millisecond {
-			break
-		}
-		mid := lo.Add(hi.Sub(lo) / 2)
-		if seg, ok := probe(mid); ok && !seg.Before(floor) {
-			hi = mid
-		} else {
-			lo = mid
-		}
-	}
-	return hi, true
+	return bounds, now, nil
 }
 
 // liveBoundaryWriter re-checks programme rating transitions on an open MPEG-TS stream so
@@ -262,7 +196,7 @@ func (w *liveBoundaryWriter) Write(p []byte) (int, error) {
 		return 0, context.Canceled
 	}
 	if !w.next.IsZero() && !w.s.now().Before(w.next) {
-		bounds, _, _, err := w.s.liveStreamAllowed(w.r, w.v)
+		bounds, _, err := w.s.liveStreamAllowed(w.r, w.v)
 		if err != nil {
 			w.closed = true
 			w.cancel()
@@ -320,7 +254,7 @@ func (s *Server) liveStreamRoute() {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
-		bounds, oldest, now, err := s.liveStreamAllowed(r, v)
+		bounds, now, err := s.liveStreamAllowed(r, v)
 		if err != nil {
 			s.writeError(w, r, err)
 			return
@@ -339,9 +273,12 @@ func (s *Server) liveStreamRoute() {
 			if clamped.Before(bounds.Floor) {
 				clamped = bounds.Floor
 			}
-			if bounds.Floor.After(oldest) && v.Input != nil {
-				if safeAt, ok := s.resolveLiveSafeStart(r.Context(), v.Input, clamped, bounds.Floor, now); ok && safeAt.After(clamped) {
-					clamped = safeAt
+			// Name the moment the conversion can really start from, so asking for the oldest
+			// one plays what is already made instead of converting it again.
+			if !bounds.DisallowedEnded.IsZero() {
+				in := live.ViewingInput{Input: v.Input, Floor: bounds.DisallowedEnded}
+				if first, ok := in.Earliest(); ok && first.After(clamped) {
+					clamped = first
 				}
 			}
 			if !clamped.Equal(at) {
@@ -366,12 +303,11 @@ func (s *Server) liveStreamRoute() {
 			return
 		}
 		allowPauses(w)
-		bounds, oldest, now, err := s.liveStreamAllowed(r, v)
+		bounds, now, err := s.liveStreamAllowed(r, v)
 		if err != nil {
 			s.writeError(w, r, err)
 			return
 		}
-		in := v.Input
 		var at time.Time
 		if text := r.URL.Query().Get("at"); text != "" {
 			var err error
@@ -388,16 +324,6 @@ func (s *Server) liveStreamRoute() {
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		if bounds.Floor.After(oldest) {
-			safeAt, ok := s.resolveLiveSafeStart(ctx, in, at, bounds.Floor, now)
-			if !ok {
-				// No segment starting at or after the rating floor exists yet; wait briefly or stop.
-				w.Header().Set("Content-Type", "video/mp2t")
-				w.Header().Set("Cache-Control", "no-store")
-				return
-			}
-			at = safeAt
-		}
 		w.Header().Set("Content-Type", "video/mp2t")
 		w.Header().Set("Cache-Control", "no-store")
 		watchDone := make(chan struct{})
@@ -414,7 +340,7 @@ func (s *Server) liveStreamRoute() {
 				if !nextDisallowed.IsZero() {
 					wait := nextDisallowed.Sub(s.now())
 					if wait <= 0 {
-						if updated, _, _, err := s.liveStreamAllowed(r, v); err != nil {
+						if updated, _, err := s.liveStreamAllowed(r, v); err != nil {
 							cancel()
 							return
 						} else {
@@ -436,7 +362,7 @@ func (s *Server) liveStreamRoute() {
 					cancel()
 					return
 				case <-boundary:
-					if updated, _, _, err := s.liveStreamAllowed(r, v); err != nil {
+					if updated, _, err := s.liveStreamAllowed(r, v); err != nil {
 						cancel()
 						return
 					} else {
@@ -451,7 +377,7 @@ func (s *Server) liveStreamRoute() {
 			}
 		}()
 		gw := &liveBoundaryWriter{ResponseWriter: w, s: s, r: r, v: v, next: bounds.NextDisallowed, cancel: cancel}
-		live.ViewingInput{Input: in}.ReadFrom(ctx, at, gw, nil)
+		live.ViewingInput{Input: v.Input, Floor: bounds.DisallowedEnded}.ReadFrom(ctx, at, gw, nil)
 	})
 }
 
@@ -555,26 +481,29 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 	v := s.viewings.StartWithAuth(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, caller.Stamp, caller.KeyID, ch.PublicID, in, use, held)
 	s.viewings.SetNetwork(v.ID, liveNetwork(asked, c.AtHome))
 	v.Network = liveNetwork(asked, c.AtHome)
+	// The kept stretch may still hold a programme this viewer may not see. What they may read
+	// starts after it, and that is recorded before anything is read for them.
+	lv, err := s.db.ViewerLive(ctx, c.Viewer)
+	if err != nil {
+		s.viewings.Stop(v.ID, c.Viewer.UserID)
+		return PlaybackSession{}, err
+	}
+	oldest, now := in.Window()
+	bounds, err := s.liveRewindBounds(ctx, c.Viewer, lv, ch, oldest, now)
+	if err != nil {
+		s.viewings.Stop(v.ID, c.Viewer.UserID)
+		return PlaybackSession{}, err
+	}
+	if !bounds.Allowed {
+		s.viewings.Stop(v.ID, c.Viewer.UserID)
+		return PlaybackSession{}, ErrNotFound()
+	}
+	s.viewings.SetFloor(v.ID, bounds.Floor)
+	v.Floor = bounds.Floor
 	if hls := s.liveHLSEngine(); hls != nil {
-		// Re-evaluate the contiguous rating-allowed rewind window before starting HLS so Roku
-		// ChannelWindow never exposes historical bytes from a disallowed programme.
-		lv, err := s.db.ViewerLive(ctx, c.Viewer)
-		if err != nil {
-			s.viewings.Stop(v.ID, c.Viewer.UserID)
-			return PlaybackSession{}, err
-		}
-		oldest, now := in.Window()
-		bounds, err := s.liveRewindBounds(ctx, c.Viewer, lv, ch, oldest, now)
-		if err != nil {
-			s.viewings.Stop(v.ID, c.Viewer.UserID)
-			return PlaybackSession{}, err
-		}
-		if !bounds.Allowed {
-			s.viewings.Stop(v.ID, c.Viewer.UserID)
-			return PlaybackSession{}, ErrNotFound()
-		}
 		// The same planner as a title's decides how this device plays the channel.
-		conversion := live.Conversion{SessionID: v.ID, Input: in, Network: liveNetwork(asked, c.AtHome)}
+		conversion := live.Conversion{SessionID: v.ID, Input: live.ViewingInput{Input: in, Floor: bounds.DisallowedEnded},
+			Network: liveNetwork(asked, c.AtHome)}
 		if device.PublicID != "" {
 			if doc, _, err := s.db.DeviceCapabilities(ctx, c.Viewer.UserID, device.PublicID); err == nil {
 				conversion.Capabilities = json.RawMessage(doc)
@@ -583,11 +512,8 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 				return PlaybackSession{}, err
 			}
 		}
-		startedFloor := now
 		if bounds.Floor.After(oldest) {
 			conversion.Capabilities = clampRokuChannelWindow(conversion.Capabilities)
-		} else if isRokuCapabilities(conversion.Capabilities) {
-			startedFloor = oldest
 		}
 		prefs, err := s.db.Preferences(ctx, c.Viewer.ProfileID, device.ID)
 		if err == nil {
@@ -602,14 +528,12 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 			s.viewings.Stop(v.ID, c.Viewer.UserID)
 			return PlaybackSession{}, playbackError(err)
 		}
-		s.setLiveFloor(v.ID, startedFloor)
 		updated, ok := s.viewings.SetPlay(v.ID, play)
 		if !ok {
 			// The viewing ended while its channel was being measured (the device started
 			// again, or the session was stopped): its Ended came before there was anything to
 			// stop, so what was just made is stopped here, or it would hold its place against
 			// the owner's limit on conversions until a restart.
-			s.clearLiveFloor(v.ID)
 			if play != nil {
 				hls.StopLive(v.ID)
 			}

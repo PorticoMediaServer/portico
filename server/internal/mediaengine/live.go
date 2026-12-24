@@ -31,7 +31,7 @@ type measuredInput struct {
 // source's codecs (nil, nothing started); otherwise HLS made for it, repackaged when the
 // codecs fit and converted when not, held to the owner's limits like any conversion.
 func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, error) {
-	facts, err := e.measureLive(ctx, r.Input)
+	facts, err := e.measureLive(ctx, r.Input.Input)
 	if err != nil {
 		return nil, err
 	}
@@ -68,9 +68,9 @@ func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, 
 	// A Roku seeks only inside the playlist it is given (apps/roku PlayerScreen.brs, the live window
 	// gate), so it gets the channel's retained stretch from its first playlist. Only when nothing is
 	// converted: repackaging the stretch takes seconds, converting it could hold the first picture for
-	// minutes (DEFERRED 322). A converted channel starts at the tune point, with rewind from there.
+	// minutes. A converted channel starts at the tune point, with rewind from there.
 	window := request.Device != nil && request.Device.Client.Family == "roku" && plan.VideoAction == "copy" && plan.AudioAction == "copy"
-	err = current.streams.StartLive(ctx, streaming.LiveRequest{SessionID: r.SessionID, Plan: plan, Input: live.ViewingInput{Input: r.Input},
+	err = current.streams.StartLive(ctx, streaming.LiveRequest{SessionID: r.SessionID, Plan: plan, Input: r.Input,
 		ChannelWindow: window})
 	if err != nil {
 		return nil, mapStreamStartError(err)

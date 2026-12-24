@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,10 +30,6 @@ type liveTVArea struct {
 	// liveHLS makes HLS of a channel for a device that cannot play its MPEG-TS as it is (the
 	// media engine); nil plays every channel as the source sends it.
 	liveHLS atomic.Pointer[liveHLSHolder]
-	// liveFloors tracks the earliest buffer timestamp each HLS viewing was started with so a
-	// restriction tightening that raises the rating floor invalidates pre-floor HLS playlists.
-	liveFloorsMu sync.Mutex
-	liveFloors   map[string]time.Time
 	// recorder records Live TV; dvrOptions are the owner's current settings. See dvr.go.
 	recorder *dvr.Service
 	dvrNow   atomic.Pointer[dvr.Options]
@@ -62,7 +57,6 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 	s.db.WatchSessions(s.viewings.SignInsChanged)
 	// However a viewing ends, the HLS made for its device stops with it.
 	s.viewings.Ended = func(id string) {
-		s.clearLiveFloor(id)
 		if hls := s.liveHLSEngine(); hls != nil {
 			hls.StopLive(id)
 		}
