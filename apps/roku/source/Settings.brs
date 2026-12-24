@@ -87,7 +87,11 @@ function settingsPages() as object
             ]}
         ]},
         {id: "device", title: "This device", icon: "tvDevice", intro: "", sections: [
-            {title: "", rows: [{type: "info", id: "deviceName", label: "Device name"}]},
+            {title: "", rows: [
+                {type: "info", id: "deviceName", label: "Device name"},
+                {key: "devices.playFromOtherDevices", type: "switch", label: "Play from other devices", scope: "This device", help: "Phones and computers can start playback here."}
+            ]},
+            {title: "Allowed devices", rows: [{type: "info", id: "allowedDevices"}]},
             {title: "About Portico", note: "Terms of Use, Privacy Policy, and account deletion: getportico.tv/terms, getportico.tv/privacy, and getportico.tv/account-deletion/. Manage your Portico Account at web.getportico.tv/account. Metadata and artwork are provided by TMDB and other providers configured on your server. Recommendation tags and similar titles in part from the Portico Title Dataset (CC BY-SA 4.0), built from Wikipedia and Wikidata.", rows: [
                 {type: "info", id: "appVersion", label: "App version"},
                 {type: "info", id: "server", label: "Server"},

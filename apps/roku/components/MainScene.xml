@@ -31,6 +31,10 @@
     <Sheet id="sheet" visible="false"/>
     <!-- The Watch Together group this profile is in: the room page and the player share it. -->
     <TogetherRoom id="together"/>
+    <!-- Companion Fling & remote playback receiver host (direct to Portico Server). -->
+    <ReceiverHost id="receiver"/>
+    <!-- Non-blocking prompt when an untrusted device asks to play on or control this TV. -->
+    <ReceiverPrompt id="receiverPrompt" visible="false"/>
     <!-- Signing out asks first, wherever it was chosen (the rail's profile menu, later Settings too). -->
     <Confirm id="confirm" visible="false"/>
     <!-- A Live TV reminder coming due, over whatever is showing (two minutes before its programme). -->

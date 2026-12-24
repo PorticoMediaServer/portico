@@ -133,6 +133,8 @@ function frames() as object
         ' the time row and the button row sit on their own lines; everything runs from `left` to `right`.
         ' Over it: the waiting spinner's line, how far below a page notice Playback failed sits, the foot of the prompts at the lower right, where captions go while the overlay is up (from `captionsX` in from both sides and `captionsTop` down, ending `captionsGap` above what they must clear), and the Finished page's lines.
         player: {left: 96, right: 1824, top: 80, liveTextX: 184, barY: 828, timeY: 862, buttonsY: 912, waitY: 470, noticeDrop: 40, promptBottom: 796, scrubWidth: 320, scrubHeight: 180, scrubGap: 44, scrubPad: 8, scrubFooter: 42, captionsX: 192, captionsTop: 210, captionsGap: 28, finished: {top: 84, titleY: 120, metaY: 326, buttonsY: 372, rateY: 474, rowY: 578}}
+        ' Floating prompt when an untrusted device asks to play on or control this TV.
+        receiverPrompt: {right: 1824, bottom: 984, width: 820, pad: 36}
         ' Recordings (from Live TV): the list's sections from `listY`, `width` wide, a section's heading
         ' `headingGap` above its card and `sectionGap` after it; the row in focus is kept above `bottom`.
         recordings: {listY: 216, width: 1300, headingGap: 64, sectionGap: 48, bottom: 1024}

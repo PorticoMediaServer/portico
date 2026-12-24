@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Companion Fling & remote playback receiver controller owned by MainScene.
+     Registers this Roku with PUT /v1/receivers/current, processes incoming play/control
+     requests (auto-allowing remembered devices or prompting the viewer), and dispatches
+     remote playback commands to the active player. -->
+<component name="ReceiverHost" extends="Node">
+  <interface>
+    <!-- {active: boolean, enabled: boolean, serverKey: string, deregister: boolean}. -->
+    <field id="config" type="assocarray" alwaysNotify="true" onChange="onConfig"/>
+    <!-- True while EventsTask has a live SSE stream; false triggers fallback polling. -->
+    <field id="eventsConnected" type="boolean" value="false" onChange="onEventsConnected"/>
+    <!-- Change/resync events from EventsTask. -->
+    <field id="serverEvent" type="assocarray" alwaysNotify="true" onChange="onServerEvent"/>
+    <!-- Live snapshot from PlayerScreen or AudioScreen: {sessionId, itemId, state, failed}. -->
+    <field id="playerState" type="assocarray" onChange="onPlayerState"/>
+    <!-- Decision from ReceiverPrompt: {requestId, decision: "allow"|"always"|"decline"}. -->
+    <field id="promptAnswer" type="assocarray" alwaysNotify="true" onChange="onPromptAnswer"/>
+    <!-- Set by MainScene when a fling item fails to load before a player opens. -->
+    <field id="failedRequest" type="string" alwaysNotify="true" onChange="onFailedRequest"/>
+    <!-- Sender signInId or deviceId forgotten in Settings: re-registers to clear server memory. -->
+    <field id="forgetSender" type="string" alwaysNotify="true" onChange="onForgetSender"/>
+    <!-- Current phase: "off", "opening", "waiting", "starting", "turned-off", "error". -->
+    <field id="phase" type="string" value="off"/>
+    <!-- Untrusted incoming request currently awaiting user choice, or {} when none. -->
+    <field id="asking" type="assocarray"/>
+    <!-- Accepted play request for MainScene to start: {requestId, itemId, positionMs, audioTrackId, subtitleTrackId, hasSubtitlePick, queueId}. -->
+    <field id="playRequest" type="assocarray" alwaysNotify="true"/>
+    <!-- Remote command for the active player: {sessionId, id, state, toggle, stop, serverEnded, seekMs, skip, audioTrackId, subtitleTrackId, hasSubtitlePick}. -->
+    <field id="remoteCommand" type="assocarray" alwaysNotify="true"/>
+  </interface>
+  <script type="text/brightscript" uri="ReceiverHost.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Api.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Store.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Receiver.brs"/>
+  <children>
+    <Timer id="renewTimer" duration="60" repeat="false"/>
+    <Timer id="pollTimer" duration="4" repeat="true"/>
+    <Timer id="startTimeoutTimer" duration="120" repeat="false"/>
+  </children>
+</component>

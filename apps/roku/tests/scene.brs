@@ -458,6 +458,47 @@ sub main()
     onPlayerClosed({getRoSGNode: function() as object : return m.node : end function, node: player})
     check("a player closed by Back opens nothing", m.screens.getChildCount() = 1 and m.screen.isSameNode(home) and home.saving = false)
 
+    ' Companion Fling & remote playback receiver wiring on MainScene
+    m.receiver = {config: invalid, eventsConnected: false, serverEvent: invalid, playerState: invalid, promptAnswer: invalid, failedRequest: "", forgetSender: ""}
+    m.eventsTask = {session: invalid, enabled: false}
+    m.receiverPrompt = {visible: false, request: {}}
+    m.global.playFromOtherDevices = true
+    m.entered = true
+    m.playFromOtherDevices = true
+    m.store.serverid = "srv_first"
+    onLooks(answered({ok: true, data: {effective: {"appearance.showBackdrops": true, "devices.playFromOtherDevices": true}}}))
+    check("onLooks enables ReceiverHost and EventsTask when playFromOtherDevices is on", m.receiver.config.active = true and m.receiver.config.enabled = true and m.eventsTask.enabled = true)
+
+    onLooks(answered({ok: true, data: {effective: {"appearance.showBackdrops": true, "devices.playFromOtherDevices": false}}}))
+    check("onLooks disables ReceiverHost and EventsTask when playFromOtherDevices is off", m.receiver.config.enabled = false and m.eventsTask.enabled = false)
+
+    ' Re-enable via m.global.playFromOtherDevices observer
+    m.global.playFromOtherDevices = true
+    onPlayFromOtherDevicesChanged()
+    check("playFromOtherDevices toggle re-enables ReceiverHost", m.receiver.config.active = true and m.receiver.config.enabled = true)
+
+    ' Incoming fling playRequest fetches item and launches PlayerScreen with handoff
+    m.sent = []
+    onReceiverPlayRequest({data: {requestId: "rcq_s1", itemId: "mv_77", positionMs: 30000, audioTrackId: "aud_1", subtitleTrackId: "sub_2", hasSubtitlePick: true, queueId: "q_3"}, getData: function() as object : return m.data : end function})
+    check("onReceiverPlayRequest fetches flung item metadata", m.sent.count() = 1 and m.sent[0].path = "/v1/items/mv_77")
+    onReceiverItem({data: {ok: true, data: {id: "mv_77", kind: "movie", title: "Flung Film"}}, node: {ctx: m.sent[0].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("onReceiverItem launches PlayerScreen with handoff metadata", m.screen.subtype() = "PlayerScreen" and m.screen.item.id = "mv_77" and m.screen.handoff.requestId = "rcq_s1" and m.screen.handoff.positionMs = 30000)
+
+    ' Remote command forwards to active PlayerScreen and never crashes when player closes
+    m.screen.remoteCommand = invalid
+    onReceiverCommand({data: {sessionId: "pbs_77", id: "cmd_1", state: "paused"}, getData: function() as object : return m.data : end function})
+    check("onReceiverCommand forwards command to active PlayerScreen", m.screen.remoteCommand <> invalid and m.screen.remoteCommand.id = "cmd_1")
+    pop()
+    onReceiverCommand({data: {sessionId: "pbs_77", id: "cmd_2", state: "playing"}, getData: function() as object : return m.data : end function})
+    check("onReceiverCommand safely ignores commands when PlayerScreen is closed", m.screen.subtype() <> "PlayerScreen")
+
+    ' Failed item fetch reports failedRequest to ReceiverHost
+    m.sent = []
+    m.receiver.failedRequest = ""
+    onReceiverPlayRequest({data: {requestId: "rcq_bad", itemId: "mv_404", positionMs: 0}, getData: function() as object : return m.data : end function})
+    onReceiverItem({data: {ok: false, status: 404}, node: {ctx: m.sent[0].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("failed flung item fetch reports failedRequest to ReceiverHost", m.receiver.failedRequest = "rcq_bad")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -482,7 +523,7 @@ function makeNode(kind as string) as object
         uid: rnd(2000000000),
         isSameNode: function(other as object) as boolean : return other.uid = m.uid : end function,
         subtype: function() as string : return m._kind : end function,
-        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" or f = "ready" or f = "goHome" or (f = "saving" and m._kind = "HomeScreen") : end function,
+        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" or f = "ready" or f = "goHome" or f = "remoteCommand" or f = "playbackState" or (f = "saving" and m._kind = "HomeScreen") : end function,
         observeField: sub(f as string, cb as string) : m.observed[f] = cb : end sub,
         unobserveField: sub(f as string) : m.unobserved.push(f) : end sub,
         callFunc: sub(name as string) : m.calledFuncs.push(name) : end sub
@@ -529,6 +570,10 @@ end function
 
 function addressShown(origin as string) as string
     return origin
+end function
+
+function appearanceLooks(values as object) as object
+    return {showBackdrops: (values["appearance.showBackdrops"] <> false), reduceMotion: (values["appearance.motion"] = "reduce")}
 end function
 
 function faceColour(name as dynamic) as string

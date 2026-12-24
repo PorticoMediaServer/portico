@@ -22,6 +22,10 @@
     <field id="open" type="assocarray" alwaysNotify="true"/>
     <!-- From a song's menu: {item, placement} puts the song next or at the end of what is playing. -->
     <field id="enqueue" type="assocarray" alwaysNotify="true" onChange="onEnqueue"/>
+    <!-- Live playback state reported to ReceiverHost: {sessionId, itemId, state, failed, requestId}. -->
+    <field id="playbackState" type="assocarray"/>
+    <!-- Remote command from another device for the active audio session. -->
+    <field id="remoteCommand" type="assocarray" alwaysNotify="true" onChange="onRemoteCommand"/>
   </interface>
   <script type="text/brightscript" uri="AudioScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>

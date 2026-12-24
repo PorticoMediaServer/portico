@@ -75,6 +75,8 @@ sub init()
     m.ended = false
     m.failed = false     ' the Playback failed page is up
     m.startAsked = false ' this player has begun a play (onActive begins only the first)
+    m.handoffApplied = false
+    m.handoffRequestId = ""
     m.fetchingEndedId = invalid
     m.sheetOpen = false  ' a side sheet is open over the picture: keep m.controls hidden
     m.restarts = 0       ' consecutive 404 session restarts since playback last ran
@@ -603,6 +605,18 @@ sub onCloseNow()
     releasePlayerResources()
     m.fetchingEndedId = invalid
     m.session = invalid
+    publishPlaybackState("ended", false)
+end sub
+
+sub publishPlaybackState(state as string, failed = false as boolean)
+    if m.top = invalid then return
+    sid = ""
+    if m.session <> invalid and m.session.id <> invalid then sid = m.session.id
+    iid = ""
+    if m.top.item <> invalid and m.top.item.id <> invalid then iid = m.top.item.id
+    reqId = ""
+    if m.handoffRequestId <> invalid then reqId = m.handoffRequestId
+    m.top.playbackState = {sessionId: sid, itemId: iid, state: state, failed: failed, requestId: reqId}
 end sub
 
 function nextSeq(name as string) as integer
@@ -682,10 +696,18 @@ sub start()
         room = m.group.room
         m.resumeAt = int(groupPlaceMs(room.clock, (UpTime(0) - room.receivedAt) * 1000))
     end if
+    handoff = invalid
+    if m.handoffApplied <> true and m.top <> invalid and m.top.handoff <> invalid and type(m.top.handoff) = "roAssociativeArray"
+        handoff = m.top.handoff
+        if handoff.requestId <> invalid and handoff.requestId <> "" then m.handoffRequestId = handoff.requestId
+    end if
     if not m.queueAsked
         ' every play is a queue on the server, so what comes next is known
         m.queueAsked = true
         body = m.top.queue
+        if (body = invalid or body.source = invalid) and handoff <> invalid and handoff.queueId <> invalid and handoff.queueId <> ""
+            body = {source: {queue: handoff.queueId}}
+        end if
         if body = invalid or body.source = invalid then body = queueBody(item)
         api("POST", "/v1/queues", body, "onQueue", {seq: nextSeq("queueCreate")})
         return
@@ -696,6 +718,24 @@ sub start()
     if m.queue <> invalid and m.queue.current <> invalid then body = {queue: {queueId: m.queue.id, entryId: m.queue.current.entryId}}
     if m.top.startOver then body.startPositionMs = 0
     if m.resumeAt <> invalid then body.startPositionMs = m.resumeAt
+    if handoff <> invalid
+        if handoff.positionMs <> invalid and handoff.positionMs >= 0 and m.resumeAt = invalid and m.top.startOver <> true
+            body.startPositionMs = handoff.positionMs
+        end if
+        if handoff.audioTrackId <> invalid and handoff.audioTrackId <> ""
+            body.audio = {trackId: handoff.audioTrackId}
+        end if
+        if handoff.hasSubtitlePick = true
+            if handoff.subtitleTrackId = invalid or handoff.subtitleTrackId = ""
+                body.subtitles = {trackId: invalid}
+            else
+                body.subtitles = {trackId: handoff.subtitleTrackId}
+            end if
+        end if
+        if handoff.requestId <> invalid and handoff.requestId <> ""
+            body.requestId = handoff.requestId
+        end if
+    end if
     ' a title page's Play a different version names the file to play, this once
     if item.versionId <> invalid then body.versionId = item.versionId
     ' one start is one request however often it is asked again while the stream gets ready (202)
@@ -1009,6 +1049,11 @@ sub onMenuChosen(event as object)
     else
         return
     end if
+    applyTrackChange(change, kind = "sub:", isQuality)
+end sub
+
+sub applyTrackChange(change as object, isSubtitles as boolean, isQuality = false as boolean)
+    if m.ended = true or m.failed = true or m.session = invalid then return
     at = reportedPosition()
     if isQuality and m.duration <> invalid and m.duration > 4 and at > m.duration - 2 then at = m.duration - 2
     m.last = at
@@ -1023,7 +1068,73 @@ sub onMenuChosen(event as object)
         if m.video <> invalid then m.video.control = "stop"
         busy("Getting ready…")
     end if
-    api("PATCH", "/v1/playback/sessions/" + m.session.id, change, "onChanged", {at: at, subtitles: kind = "sub:", quality: isQuality, sessionId: m.session.id, seq: nextSeq("change")})
+    api("PATCH", "/v1/playback/sessions/" + m.session.id, change, "onChanged", {at: at, subtitles: isSubtitles, quality: isQuality, sessionId: m.session.id, seq: nextSeq("change")})
+end sub
+
+' Executes a remote playback command delivered by another device for the active session.
+' Commands for a closed player or a stale session id are safely ignored.
+sub onRemoteCommand()
+    if m.ended = true or m.failed = true or m.session = invalid or m.session.id = invalid then return
+    cmd = m.top.remoteCommand
+    if cmd = invalid or type(cmd) <> "roAssociativeArray" then return
+    if cmd.sessionId <> invalid and cmd.sessionId <> "" and cmd.sessionId <> m.session.id then return
+
+    if cmd.stop = true or cmd.state = "stopped"
+        leave(cmd.serverEnded <> true)
+        return
+    end if
+
+    if cmd.toggle = true
+        togglePause()
+    else if cmd.state = "playing"
+        if m.video <> invalid and m.video.state = "paused" then togglePause()
+    else if cmd.state = "paused"
+        if m.video <> invalid and (m.video.state = "playing" or m.video.state = "buffering") then togglePause()
+    end if
+
+    if cmd.seekMs <> invalid and m.live <> true
+        target = cmd.seekMs / 1000.0
+        if target < 0 then target = 0.0
+        if m.duration <> invalid and m.duration > 4 and target > m.duration - 2 then target = m.duration - 2
+        cancelScrub()
+        seekTo(target)
+        if m.seekInFlight <> true then sendProgress()
+        raise()
+    end if
+
+    if cmd.skip = "next"
+        if m.next <> invalid then advance("next")
+        return
+    else if cmd.skip = "previous"
+        if m.queue <> invalid and m.queue.current <> invalid and m.queue.current.position > 0
+            advance("previous")
+        else if m.live <> true
+            cancelScrub()
+            seekTo(0.0)
+            if m.seekInFlight <> true then sendProgress()
+            raise()
+        end if
+        return
+    end if
+
+    if m.live <> true
+        trackChange = {}
+        isSub = false
+        if cmd.audioTrackId <> invalid and cmd.audioTrackId <> ""
+            trackChange.audio = {trackId: cmd.audioTrackId}
+        end if
+        if cmd.hasSubtitlePick = true
+            isSub = true
+            if cmd.subtitleTrackId = invalid or cmd.subtitleTrackId = ""
+                trackChange.subtitles = {trackId: invalid}
+            else
+                trackChange.subtitles = {trackId: cmd.subtitleTrackId}
+            end if
+        end if
+        if trackChange.count() > 0
+            applyTrackChange(trackChange, isSub, false)
+        end if
+    end if
 end sub
 
 function isSameQuality(current as dynamic, target as dynamic) as boolean
@@ -1471,10 +1582,12 @@ sub onSession(event as object)
         return
     end if
     m.session = result.data
+    m.handoffApplied = true
     m.startKey = invalid
     m.escalatedNetwork = false
     m.playedMs = 0
     m.clock.mark()
+    publishPlaybackState("loading", false)
     load(m.session.presentation)
     if m.session.lease <> invalid and m.session.lease.reportEveryMs <> invalid then m.report.duration = m.session.lease.reportEveryMs / 1000
     m.report.control = "start"
@@ -2057,6 +2170,7 @@ sub leave(tell as boolean, opens = invalid as dynamic)
     releasePlayerResources()
     m.fetchingEndedId = invalid
     m.session = invalid
+    publishPlaybackState("ended", false)
     m.top.opensNext = opens
     m.top.stopReply = m.stopReply      ' Home is right only once the server has this place
     m.top.closed = true
@@ -2118,6 +2232,7 @@ sub onVideoState()
             m.hide.control = "stop"
             m.hide.control = "start"
         end if
+        publishPlaybackState("playing", false)
         paint()
     else if state = "buffering"
         if m.loading = true then busy("Getting ready…") else busy("Catching up…")
@@ -2125,6 +2240,7 @@ sub onVideoState()
         paint()
     else
         stopStall()
+        if state = "paused" then publishPlaybackState("paused", false)
         paint()
     end if
 end sub
@@ -2176,6 +2292,7 @@ sub fail(message as string, title = "Playback failed" as string)
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}]
     m.notice.visible = true
     m.notice.active = true
+    publishPlaybackState("failed", true)
     if m.top.ready <> true then m.top.ready = true
 end sub
 
@@ -3016,6 +3133,8 @@ sub fresh()
     m.promptKey = ""
     m.startKey = invalid
     m.fetchingEndedId = invalid
+    m.handoffApplied = true
+    m.handoffRequestId = ""
     resetTrickplay()
 end sub
 
