@@ -617,6 +617,8 @@ const modalWatchers = new Set<() => void>();
 const liveMembers = new Set<Member>();
 const recentMembers: Member[] = [];
 const frontClaimers = new Set<() => boolean>();
+/** Told of each control that comes into reach. */
+const arrivals = new Set<() => void>();
 let openModals = 0;
 let landedAt = -Infinity;
 /** How many keys had been pressed when focus was last brought back without one. */
@@ -846,6 +848,7 @@ export function resetFocusRecoveryState(): void {
   liveMembers.clear();
   recentMembers.length = 0;
   frontClaimers.clear();
+  settling?.();
   askedFor = undefined;
   openModals = 0;
   landedAt = -Infinity;
@@ -887,6 +890,7 @@ export function useGuides(): {join(member: Member): () => void; detached(member:
     join(member) {
       member.live = true;
       liveMembers.add(member);
+      for (const arrival of [...arrivals]) arrival();
       for (let around = scope; around; around = around.parent) around.add(member);
       return () => {
         member.live = false;
@@ -993,6 +997,48 @@ type GuideNode = React.ComponentRef<typeof Vega.TVFocusGuideView>;
 const HISTORY = 24;
 /** Bounded retries while a freshly shown screen or closing Modal settles native layout. Stops immediately once focus lands. */
 const FRONT_FOCUS_TRIES: readonly number[] = [0, 60, 180, 350, 600];
+
+let settling: (() => void) | undefined;
+
+/**
+ * Brings focus to the screen once a field has been typed into, where no front screen's guide is
+ * there to do it. The sign-in pages have none before anyone is signed in: they stand outside the
+ * shell, and their guides are given their destinations. Submitting an address from the keyboard
+ * disables every control and then draws another page, and nothing on that page asks for focus, so
+ * the first press of the remote would be spent on finding a control.
+ *
+ * The next page can be a server's answer away, so this waits for controls to come into reach. It
+ * ends as soon as a control has focus, or a screen with a guide of its own appears.
+ */
+export function settleFocusAfterTyping(): void {
+  settling?.();
+  let seeking: (() => void) | undefined, queued = false, over = false;
+  const stop = () => {
+    over = true;
+    seeking?.();
+    arrivals.delete(arrived);
+    watchers.delete(look);
+    if (settling === stop) settling = undefined;
+  };
+  const settled = () => keyboardHasBack() || (holderLive() && !isNativeFocusStale());
+  function look(): void {
+    if (over) return;
+    // A guide of the main window is not in front while a modal is up.
+    if (settled() || frontClaimers.size > 0 || openModals > 0) { stop(); return; }
+    if (seeking || !bestLiveMember()) return;
+    seeking = seekFocus(bestLiveMember, settled, FRONT_FOCUS_TRIES, () => { seeking = undefined; });
+  }
+  // The controls of a page arrive one by one in the same commit: the choice is made among them all.
+  function arrived(): void {
+    if (queued) return;
+    queued = true;
+    void Promise.resolve().then(() => { queued = false; look(); });
+  }
+  settling = stop;
+  arrivals.add(arrived);
+  watchers.add(look);
+  look();
+}
 
 /** Pure check for whether two imperative destination arrays are identical. */
 export function sameDestinations(a: readonly unknown[] | null, b: readonly unknown[]): boolean {

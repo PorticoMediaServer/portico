@@ -1,7 +1,7 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
-import {Unreachable, focusHolder, seekFocus, type Member} from './focus';
-import {takePreferred, typingEnded, typingStarted} from './typing';
+import {Unreachable, blurHostIfFocused, focusHolder, seekFocus, settleFocusAfterTyping, type Member} from './focus';
+import {afterTyping, takePreferred, typingEnded, typingStarted} from './typing';
 
 type SdkProps = React.ComponentProps<typeof Vega.TextInput> & {auxOptions?: string};
 type SdkInput = React.ComponentRef<typeof Vega.TextInput>;
@@ -54,13 +54,20 @@ const Typed = forwardRef<SdkInput, SdkProps>(function Typed({onFocus, onBlur, ..
     // press but does not always say so: without this, typing would go on and Back be lost to it.
     const back = Vega.BackHandler.addEventListener('hardwareBackPress', () => { input.current?.blur(); end(); return true; });
     // Before this input has focus, the keyboard that hides is that of the field before it.
-    const hidden = Vega.Keyboard.addListener('keyboardDidHide', () => { if (arrived.current) end(); });
+    // Closed with Back, the keyboard hides and leaves focus on this input, which is drawn as
+    // nothing: the next press would be spent on leaving it. Blurred, the field takes focus back.
+    const hidden = Vega.Keyboard.addListener('keyboardDidHide', () => {
+      if (!arrived.current) return;
+      end();
+      blurHostIfFocused(input.current);
+    });
     const never = setTimeout(() => { if (!arrived.current) end(); }, FOCUS_ARRIVES_MS);
     stop.current = () => {
       clearTimeout(never);
       back.remove();
       hidden.remove();
       typingEnded();
+      afterTyping(settleFocusAfterTyping);
       // A control that asked for focus under the keyboard has it now, as for `Summoned`.
       const to = takePreferred<Member>();
       if (to) handingOver = seekFocus(() => to, () => focusHolder() === to, [0, 100, 250, 500, 800], () => { handingOver = undefined; });

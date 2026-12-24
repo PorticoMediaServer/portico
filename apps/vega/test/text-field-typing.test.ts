@@ -12,7 +12,7 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 type Harness = Awaited<ReturnType<typeof createVegaFabricHarness>>;
 
 /** The television's focus: one view has it, and moving it blurs that one and focuses the next. */
-async function screen() {
+async function screen(guided = true) {
   let focused: number | undefined;
   /** What the app asked focus to go to, in order. */
   const asked: string[] = [];
@@ -33,7 +33,7 @@ async function screen() {
   });
   const {React} = h;
   const native = {
-    View: 'View', Text: 'Text', TextInput: h.TextInput, Platform: {OS: 'android'}, Keyboard: h.keyboard, useTVEventHandler: () => {},
+    View: 'View', Text: 'Text', TextInput: h.TextInput, Platform: {OS: 'kepler'}, Keyboard: h.keyboard, useTVEventHandler: () => {},
     StyleSheet: {create: (value: unknown) => value, flatten: (value: unknown) => Object.assign({}, ...[value].flat(9).filter(Boolean))},
   };
   const colors = new Proxy({}, {get: () => '#ffffff'}), type = new Proxy({}, {get: () => ({})});
@@ -48,9 +48,10 @@ async function screen() {
     '../theme': {useTheme: () => ({colors, type})},
     '../overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({interactive: true})},
   });
-  const show = async (field: object | null, result = false) => {
-    await h.render(React.createElement(h.TVFocusGuideView, {testID: 'page', focusable: true, autoFocus: true},
-      React.createElement(h.Pressable, {testID: 'button', focusable: true}),
+  // Before anyone is signed in, a page stands outside the shell and has no front screen's guide around it.
+  const show = async (field: object | null, result = false, button = true) => {
+    await h.render(React.createElement(guided ? h.TVFocusGuideView : React.Fragment, guided ? {testID: 'page', focusable: true, autoFocus: true} : null,
+      button && React.createElement(h.Pressable, {testID: 'button', focusable: true}),
       field && React.createElement(TVTextField, {testID: 'field', nativeID: 'input', value: 'dune', ...field}),
       result && React.createElement(h.Pressable, {testID: 'result', focusable: true, preferredFocus: true})));
     await h.drainFrames();
@@ -108,6 +109,62 @@ test('with nothing else asking, focus goes back to the field when the keyboard c
     await wait(100);
     assert.equal(s.focused, 'field');
     assert.equal(s.h.typing.isTyping(), false);
+  } finally {
+    await s.h.dispose();
+  }
+});
+
+test('with no guide around the page, Back still gives focus to the field and not to its hidden input', async () => {
+  const s = await screen(false);
+  try {
+    await s.show({});
+    await s.select();
+    // The system reports the keyboard hidden, and does not blur the input.
+    s.h.keyboard.hide();
+    await s.h.drainFrames();
+    await wait(100);
+    assert.equal(s.focused, 'field');
+    assert.deepEqual([...s.h.propsByTag.values()].filter(props => props.nativeID === 'input' && !props.autoFocus), []);
+    // The viewer moves on, and focus is not pulled back once the keyboard has given up Back.
+    await s.move(s.tag('button'));
+    await wait(900);
+    assert.equal(s.focused, 'button');
+  } finally {
+    await s.h.dispose();
+  }
+});
+
+test('with no guide around the page, a page that replaces a submitted form late gets focus', async () => {
+  const s = await screen(false);
+  try {
+    await s.show({onSubmitEditing: () => {}}, false, false);
+    await s.select();
+    s.input()[1].onSubmitEditing({nativeEvent: {text: 'dune'}});
+    await s.show({editable: false}, false, false); // the server is being asked: nothing can take focus
+    await s.move(undefined);
+    await wait(800);
+    assert.equal(s.focused, undefined);
+    await s.show(null);
+    await wait(50);
+    assert.equal(s.focused, 'button');
+  } finally {
+    await s.h.dispose();
+  }
+});
+
+test('focus the viewer or a page has placed after typing is left where it is', async () => {
+  const s = await screen(false);
+  try {
+    await s.show({onSubmitEditing: () => {}});
+    await s.select();
+    s.input()[1].onSubmitEditing({nativeEvent: {text: 'dune'}});
+    await s.move(s.tag('button'));
+    await wait(600);
+    s.asked.length = 0;
+    await s.show({}, false);
+    await s.move(undefined);
+    await wait(100);
+    assert.deepEqual(s.asked, [], 'the hand-over ended with that landing');
   } finally {
     await s.h.dispose();
   }
