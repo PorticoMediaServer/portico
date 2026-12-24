@@ -106,6 +106,7 @@ jobs:
         run: |
           sc.exe query PorticoMediaServer
           if (-not $LASTEXITCODE) { throw "the earlier install's service is still there" }
+          $global:LASTEXITCODE = 0
           $run = (Get-ItemProperty $env:RUN_KEY).'Portico Media Server'
           "Run: $run"
           if ($run -ne "`"$env:INSTALL\portico-server.exe`"") { throw "the Run key does not start the installed program from a quoted path" }
