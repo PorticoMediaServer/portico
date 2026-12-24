@@ -18,13 +18,24 @@ import {rememberedFor} from '../../../packages/client-core/src/remember-marker.t
 import {recordEarlierFailure} from '../../../web/src/platform/app-log.ts';
 import {installAppKeptDownloads} from '../../../web/src/platform/browser-download.ts';
 import {desktopInstallationIdentity, desktopSettingsPlatform, detectDesktopOs, withDesktopIdentity} from './desktop-platform.ts';
+import {createDesktopUpdater, isDomPlaybackActive} from './updater.ts';
+import {mountDesktopUpdaterBanner} from './updater-banner.ts';
+import './updater-banner.css';
 
 const desktop = detectDesktopOs();
 const appVersion = import.meta.env.VITE_APP_VERSION ?? '';
 
+let activeMpvPlayback = false;
+const playbackStateListeners = new Set<() => void>();
+const notifyPlaybackState = () => {
+  for (const listener of [...playbackStateListeners]) listener();
+};
+const isPlaybackActive = () => activeMpvPlayback || isDomPlaybackActive();
+const desktopUpdater = createDesktopUpdater(invoke, {isPlaybackActive});
+
 // Native Desktop installation identity & settings platform (installed before main.tsx boots).
 installPlatformInstallationProvider(() => desktopInstallationIdentity(appVersion, {system: desktop}));
-installSettingsPlatform(desktopSettingsPlatform(invoke, desktop.os));
+installSettingsPlatform(desktopSettingsPlatform(invoke, desktop.os, {updates: desktopUpdater}));
 
 const earlierFailure = await invoke<number | null>('app_earlier_failure').catch(() => null);
 if (earlierFailure !== null) recordEarlierFailure(earlierFailure);
@@ -42,7 +53,18 @@ installPlaybackEnvironment({
     // On Linux the web view decodes with whatever GStreamer plugins are installed, which can be none for H.264.
     return mpv ? withDesktopMpv(desktopDoc, {...mpvAudioOptions, webViewPlaysH264: browserPlaysH264()}) : desktopDoc;
   },
-  secondEngine: ({resolveUrl, currentTitle}) => new MpvPlayer(invoke, resolveUrl, currentTitle, mpvAudioOptions),
+  secondEngine: ({resolveUrl, currentTitle}) => {
+    const player = new MpvPlayer(invoke, resolveUrl, currentTitle, mpvAudioOptions);
+    player.onEvent(event => {
+      const state = event.observation.state;
+      const next = state === 'playing' || state === 'buffering' || state === 'loading';
+      if (next !== activeMpvPlayback) {
+        activeMpvPlayback = next;
+        notifyPlaybackState();
+      }
+    });
+    return player;
+  },
 });
 
 // Portico Account sign-in by a code approved in the browser; uses Rust opener so WKWebView/WebKitGTK never popup-blocks it.
@@ -108,3 +130,17 @@ installSavedDownloadsBinder(desktopDownloads(invoke, {
 installAppKeptDownloads(downloadReady);
 
 await import('../../../web/src/main.tsx');
+
+const {router} = await import('../../../web/src/router.tsx');
+mountDesktopUpdaterBanner(desktopUpdater, {
+  isPlaybackActive,
+  subscribeNavigation: listener => {
+    const offRouter = router.subscribe('onResolved', listener);
+    playbackStateListeners.add(listener);
+    return () => {
+      offRouter();
+      playbackStateListeners.delete(listener);
+    };
+  },
+});
+void desktopUpdater.start();

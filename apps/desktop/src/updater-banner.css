@@ -1,0 +1,229 @@
+/* Non-intrusive Aperture-styled Desktop update notification pill and banner. */
+.portico-desktop-update-host {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: var(--layer-notice, 60);
+  max-width: min(392px, calc(100vw - 40px));
+  font-family: var(--font, Manrope, system-ui, sans-serif);
+  color: var(--color-text, #edf5fa);
+  pointer-events: auto;
+}
+
+.portico-desktop-update-host[hidden] {
+  display: none;
+}
+
+.portico-desktop-update-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-overlay, 14px);
+  border: 1px solid var(--color-line, #28404f);
+  background: var(--color-overlay-surface-translucent, #132634f5);
+  backdrop-filter: blur(var(--glass-blur, 20px));
+  box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(237, 245, 250, 0.08);
+}
+
+.portico-desktop-update-card.is-compact {
+  min-width: 280px;
+}
+
+.portico-desktop-update-pill {
+  display: inline-flex;
+}
+
+.portico-desktop-update-pill-btn {
+  appearance: none;
+  border: 1px solid var(--color-line, #28404f);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-overlay-surface-translucent, #132634f5);
+  color: var(--color-text-secondary, #bdccd6);
+  font: 600 12.5px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 8px 14px;
+  cursor: pointer;
+  backdrop-filter: blur(var(--glass-blur, 20px));
+  box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.65);
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.portico-desktop-update-pill-btn:hover,
+.portico-desktop-update-pill-btn:focus-visible {
+  color: var(--color-text, #edf5fa);
+  border-color: var(--color-accent-strong, #5cb3e2);
+  outline: none;
+}
+
+.portico-desktop-update-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.portico-desktop-update-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.portico-desktop-update-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-desktop-update-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-small, 6px);
+  background: rgba(92, 179, 226, 0.18);
+  color: var(--color-accent-strong, #5cb3e2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.portico-desktop-update-detail {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--color-text-secondary, #bdccd6);
+  word-break: break-word;
+}
+
+.portico-desktop-update-progress {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-track-rest, #35505f);
+  overflow: hidden;
+}
+
+.portico-desktop-update-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent-strong, #5cb3e2);
+  transition: width 180ms ease-out;
+}
+
+.portico-desktop-update-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.portico-desktop-update-channels {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--color-line-soft, #1c3341);
+  background: var(--color-panel, #0b1822);
+}
+
+.portico-desktop-update-chip {
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-tertiary, #96a9b5);
+  font: 600 11.5px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 5px 9px;
+  cursor: pointer;
+}
+
+.portico-desktop-update-chip.is-active {
+  background: var(--color-raised-bright, #1d3848);
+  color: var(--color-text, #edf5fa);
+}
+
+.portico-desktop-update-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.portico-desktop-update-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.portico-desktop-update-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #bdccd6);
+  cursor: pointer;
+}
+
+.portico-desktop-update-toggle input {
+  accent-color: var(--color-accent-strong, #5cb3e2);
+}
+
+.portico-desktop-update-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.portico-desktop-update-primary {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-accent-strong, #5cb3e2);
+  color: var(--color-action-ink, #03121c);
+  font: 700 12.5px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 7px 13px;
+  cursor: pointer;
+}
+
+.portico-desktop-update-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.portico-desktop-update-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.portico-desktop-update-secondary {
+  appearance: none;
+  border: 1px solid var(--color-line-strong, #3b5668);
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--color-text-secondary, #bdccd6);
+  font: 600 12.5px/1.2 var(--font, Manrope, system-ui, sans-serif);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.portico-desktop-update-secondary:hover {
+  color: var(--color-text, #edf5fa);
+  border-color: var(--color-text-secondary, #bdccd6);
+}
+
+.portico-desktop-update-close {
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-tertiary, #96a9b5);
+  font: 600 17px/1 var(--font, Manrope, system-ui, sans-serif);
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.portico-desktop-update-close:hover {
+  color: var(--color-text, #edf5fa);
+  background: rgba(237, 245, 250, 0.08);
+}

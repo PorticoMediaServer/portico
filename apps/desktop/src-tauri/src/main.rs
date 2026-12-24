@@ -14,6 +14,7 @@ mod disk;
 mod downloads;
 mod mpv;
 mod services;
+mod updater;
 
 /// The app's own pages: Tauri serves the built web app at tauri://localhost (macOS, Linux) and
 /// http://tauri.localhost (Windows); a debug build may load the web app's dev server instead.
@@ -425,6 +426,7 @@ impl OfflinePlayTracker {
 
 type Player<'a> = tauri::State<'a, Arc<mpv::Mpv>>;
 type PlayTracker<'a> = tauri::State<'a, Arc<OfflinePlayTracker>>;
+type UpdaterState<'a> = tauri::State<'a, Arc<updater::Updater>>;
 
 /// mpv's IPC answers block, so each command runs off the window's thread.
 async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -886,6 +888,58 @@ async fn mpv_observe(player: Player<'_>) -> Result<mpv::Reading, String> {
     blocking(move || Ok(mpv.observe())).await
 }
 
+#[tauri::command]
+fn desktop_updates_get_state(updater: UpdaterState<'_>) -> updater::UpdateState {
+    updater.state()
+}
+
+#[tauri::command]
+async fn desktop_updates_set_prefs(
+    updater: UpdaterState<'_>,
+    patch: updater::UpdatePrefsPatch,
+) -> Result<updater::UpdateState, String> {
+    let updater = updater.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || updater.set_prefs(patch))
+        .await
+        .map_err(|_| "updater_unavailable".to_string())?
+}
+
+#[tauri::command]
+async fn desktop_updates_check(
+    updater: UpdaterState<'_>,
+    download_if_available: Option<bool>,
+) -> Result<updater::UpdateState, String> {
+    let updater = updater.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || updater.check(download_if_available))
+        .await
+        .map_err(|_| "updater_unavailable".to_string())?
+}
+
+#[tauri::command]
+async fn desktop_updates_install(
+    app: tauri::AppHandle,
+    updater: UpdaterState<'_>,
+) -> Result<updater::UpdateState, String> {
+    let updater = updater.inner().clone();
+    let (state, outcome) = tauri::async_runtime::spawn_blocking(move || updater.install())
+        .await
+        .map_err(|_| "updater_unavailable".to_string())??;
+    match outcome {
+        updater::InstallOutcome::Restarting => {
+            // Allow the IPC response to flush to the webview before tearing down the app so
+            // single-instance locks and file handles release cleanly for the installer helper.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                app.exit(0);
+            });
+        }
+        updater::InstallOutcome::OpenPath(path) => {
+            let _ = app.opener().open_path(path.to_string_lossy(), None::<&str>);
+        }
+    }
+    Ok(state)
+}
+
 #[cfg(debug_assertions)]
 fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
@@ -922,6 +976,10 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         downloads_set_metered,
         downloads_open_folder,
         downloads_choose_folder,
+        desktop_updates_get_state,
+        desktop_updates_set_prefs,
+        desktop_updates_check,
+        desktop_updates_install,
     ])
 }
 
@@ -960,6 +1018,10 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         downloads_set_metered,
         downloads_open_folder,
         downloads_choose_folder,
+        desktop_updates_get_state,
+        desktop_updates_set_prefs,
+        desktop_updates_check,
+        desktop_updates_install,
     ])
 }
 
@@ -1128,6 +1190,9 @@ fn main() {
             app.manage(held);
             app.manage(crash::Earlier::set_aside(&failures));
             app.manage(downloads::Downloads::open(root));
+            let version = app.package_info().version.to_string();
+            let cache = app.path().app_cache_dir().unwrap_or_else(|_| data.join("cache"));
+            app.manage(Arc::new(updater::Updater::new(version, data, cache)));
             #[cfg(target_os = "macos")]
             app.set_menu(build_macos_menu(app.handle())?)?;
             create_main_window(app.handle())?;

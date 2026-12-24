@@ -3,6 +3,7 @@ import type {CapabilityDocument} from '../../../packages/client-core/src/client-
 import type {SettingsValue} from '../../../packages/client-core/src/presentation/settings-spec.ts';
 import type {SettingsDevicePort, SettingsDownloadsPort, SettingsDownloadsSnapshot, SettingsPlatform} from '../../../web/src/platform/settings-platform.ts';
 import type {Invoke} from './mpv-player.ts';
+import type {DesktopUpdater} from './updater.ts';
 
 export type DesktopOs = 'windows' | 'macos' | 'linux';
 export type DesktopSystemInfo = Readonly<{os: DesktopOs; label: 'Windows' | 'macOS' | 'Linux'}>;
@@ -111,19 +112,26 @@ function readDesktopSettings(storage?: StorageLike): StoredSettings {
 export function desktopSettingsPlatform(
   invoke: Invoke,
   os: DesktopOs,
-  options: Readonly<{storage?: StorageLike; getIdentity?: () => InstallationIdentity | undefined}> = {},
+  options: Readonly<{storage?: StorageLike; getIdentity?: () => InstallationIdentity | undefined; updates?: DesktopUpdater}> = {},
 ): SettingsPlatform {
   const storage = options.storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   const getIdentity = options.getIdentity ?? installationIdentity;
+  const updates = options.updates;
   let state = readDesktopSettings(storage);
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of [...listeners]) listener(); };
+  updates?.subscribe(publish);
 
   const device: SettingsDevicePort = {
     subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot: () => {
       const identity = getIdentity();
-      const facts = identity ? {name: {value: identity.name, readOnly: true}, appVersion: identity.appVersion} : {};
+      const updatePhase = updates?.getSnapshot().state?.phase;
+      const updateFact = updatePhase === 'ready' ? 'ready' as const : updatePhase === 'up-to-date' ? 'up-to-date' as const : undefined;
+      const facts = {
+        ...(identity ? {name: {value: identity.name, readOnly: true}, appVersion: identity.appVersion} : {}),
+        ...(updateFact ? {update: updateFact} : {}),
+      };
       return {
         facts,
         document: {
@@ -133,6 +141,7 @@ export function desktopSettingsPlatform(
         },
       };
     },
+    ...(updates ? {restartToUpdate: async () => { await updates.install(); }} : {}),
     apply: async (expectedRevision, patch) => {
       if (String(state.revision) !== expectedRevision) throw new DOMException('Device settings changed', 'AbortError');
       const values: Record<string, SettingsValue> = {...state.values};
