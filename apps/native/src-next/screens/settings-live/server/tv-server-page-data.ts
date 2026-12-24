@@ -119,7 +119,16 @@ export async function readTVServerPage(page: TVReadOnlyPage, api: Api, current: 
   const rows = [...facts(id => configuration.fields.find(field => field.id === id)?.effective)];
   if (page === 'general') {
     const updates = await readServerUpdates(api, signal);
-    rows.splice(1, 0, {id: 'general.version', label: label('general.version'), value: updates.version}, {id: 'general.serverId', label: label('general.serverId'), value: serverId});
+    const channel = configuration.fields.find(field => field.id === 'general.updateChannel')?.effective === 'nightly'
+      ? t('server.updates.channelNightly') : t('server.updates.channelStable');
+    const autoInstall = configuration.fields.find(field => field.id === 'general.autoInstall')?.effective === true
+      ? t('next.settings.on') : t('next.settings.off');
+    rows.splice(1, 0,
+      {id: 'general.version', label: label('general.version'), value: updates.version},
+      {id: 'general.updateChannel', label: t('server.updates.channel'), value: channel},
+      ...(updates.canSelfUpdate === true ? [{id: 'general.autoInstall', label: t('server.updates.autoInstall'), value: autoInstall}] : []),
+      {id: 'general.serverId', label: label('general.serverId'), value: serverId},
+    );
   }
   return {facts: rows};
 }

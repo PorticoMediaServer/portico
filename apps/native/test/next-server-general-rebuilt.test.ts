@@ -124,3 +124,76 @@ test('General shows the rebuilt documents and saves a changed name with the revi
   assert.equal(scrolls.length, 2, 'the tablet has a scroll host for the index and another for the real General form');
   assert.ok(byTestId('general.name'), 'the General form still loads beside the index');
 });
+
+test('General renders release channel, auto-install toggle, and 1-click Install update when supported', async t => {
+  const localDocs: Record<string, {etag: string; values: Record<string, unknown>}> = {
+    general: {etag: '"1"', values: {name: 'Studio', backgroundSpeed: 'normal', updateCheck: 'automatic', updateChannel: 'stable', autoInstall: false, heavyWork: {hours: 'any'}}},
+    storage: {etag: '"0"', values: {warnPercent: 15, majorPercent: 8}},
+    notices: {etag: '"0"', values: {serverNoticesTo: 'owner', keepDays: 180}},
+  };
+  const saves: any[] = [];
+  let installRequests = 0;
+  const app = await standardHomeApp({
+    accountRole: 'owner', mountUI: false,
+    nativeResponse: async (request: any) => {
+      const named = /^\/v1\/admin\/settings\/(general|storage|notices)$/.exec(request.path);
+      if (named && request.method === 'GET') {
+        const doc = localDocs[named[1]!]!;
+        return {status: 200, headers: {ETag: doc.etag}, body: {name: named[1], values: doc.values, defaults: doc.values, etag: doc.etag}};
+      }
+      if (named && request.method === 'PUT') {
+        saves.push(request);
+        const doc = localDocs[named[1]!]!;
+        localDocs[named[1]!] = {etag: `"${Number(doc.etag.slice(1, -1)) + 1}"`, values: {...doc.values, ...request.body}};
+        return {status: 200, body: {}};
+      }
+      if (request.path === '/v1/admin/settings/remote-access' && request.method === 'GET') return {status: 200, headers: {ETag: '"4"'}, body: remoteAccess};
+      if (request.path === '/v1/admin/background/pause') return {status: 200, body: {}};
+      if (request.path === '/v1/admin/updates/install' && request.method === 'POST') {
+        installRequests++;
+        return {status: 202, body: {version: '1.0.0', newer: true, newest: {version: '1.1.0'}, install: 'macos', channel: localDocs.general.values.updateChannel, canSelfUpdate: true, apply: {phase: 'idle'}}};
+      }
+      if (request.path === '/v1/admin/updates') {
+        return {status: 200, body: {version: '1.0.0', newer: true, newest: {version: '1.1.0'}, install: 'macos', channel: localDocs.general.values.updateChannel, canSelfUpdate: true, apply: {phase: 'idle'}}};
+      }
+      return undefined;
+    },
+  });
+  const {restoreNativeShellRuntime} = await import('../src-next/shell/bootstrap');
+  const {createNativeShellBindings} = await import('../src-next/shell/assembly');
+  const {NativeScreenLifetime} = await import('../src-next/screens/settings-live/lifetime');
+  const {createNativeSettingsPorts} = await import('../src-next/screens/settings-live/settings-ports');
+  const {ThemeProvider} = await import('../src-next/kit/theme');
+  const {ServerGeneralPage} = await import('../src-next/pages/shared/settings/ServerGeneralPage');
+  const renderer = await fabricHost();
+  let captured: NativeShellBootstrapContext | undefined;
+  const runtime = await restoreNativeShellRuntime(context => {captured = context; return createNativeShellBindings(context);}, {onAuthorityEnded() {}});
+  assert.ok(runtime && captured);
+  const lifetime = new NativeScreenLifetime(captured);
+  const ports = createNativeSettingsPorts(captured, lifetime, () => {});
+  t.after(async () => {try {await renderer.unmount();} finally {try {await app.unmount();} finally {app.disposeLoader(); lifetime.dispose(); runtime.dispose();}}});
+  const settle = async () => {await renderer.settle(); await app.settle();};
+  const hosts = () => app.hosts() as any[];
+  const byTestId = (id: string) => hosts().find(host => host.props?.testID === id);
+  const pressable = (label: string) => hosts().find(host => host.name === 'Pressable' && app.nativeLabel(host) === label);
+
+  await renderer.render(React.createElement(ThemeProvider, {width: 390, children: React.createElement(ServerGeneralPage, {ports, runtime})}));
+  await settle();
+
+  assert.equal(byTestId('general.updateChannel')?.props.accessibilityValue?.text, 'Stable');
+  assert.ok(byTestId('general.autoInstall'), 'auto-install toggle is rendered');
+  assert.ok(byTestId('server-general-install'), 'Install update button is rendered when newer && canSelfUpdate');
+
+  // Toggle auto-install on and save.
+  byTestId('general.autoInstall').props.onPress({nativeEvent: {}, stopPropagation() {}});
+  await settle();
+  pressable('Save').props.onPress({nativeEvent: {}, stopPropagation() {}});
+  await settle();
+  assert.equal(saves.length, 1);
+  assert.deepEqual(saves[0].body, {autoInstall: true});
+
+  // Trigger 1-click install.
+  byTestId('server-general-install').props.onPress({nativeEvent: {}, stopPropagation() {}});
+  await settle();
+  assert.equal(installRequests, 1);
+});

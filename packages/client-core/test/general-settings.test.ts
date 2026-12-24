@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {OwnerGeneralSettings, readBackgroundPause, setBackgroundPause} from '../src/server-admin/general-settings.ts';
+import {
+ OwnerGeneralSettings,
+ readBackgroundPause,
+ readGeneralUpdatePreferences,
+ saveGeneralUpdatePreferences,
+ setBackgroundPause,
+} from '../src/server-admin/general-settings.ts';
 
 function fixture() {
  const reads: string[] = [], writes: any[] = [];
@@ -61,4 +67,23 @@ test('General custom update address and heavy hours use the actual server fields
  assert.equal(await readBackgroundPause(f.api), '2026-11-13T18:00:00Z');
  assert.equal(await setBackgroundPause(f.api, true), '2026-11-13T18:00:00Z');
  assert.equal(await setBackgroundPause(f.api, false), undefined);
+});
+
+test('General reads and saves updateChannel and autoInstall via OwnerGeneralSettings and standalone helpers', async () => {
+ const f = fixture(), source = new OwnerGeneralSettings(f.api);
+ await source.readConfiguration();
+ assert.equal(source.read('general.updateChannel')?.current, 'stable');
+ assert.equal(source.read('general.autoInstall')?.current, false);
+ await source.save('general.updateChannel', 'nightly');
+ assert.deepEqual(f.writes.at(-1).body, {updateChannel: 'nightly'});
+ await source.save('general.autoInstall', true);
+ assert.deepEqual(f.writes.at(-1).body, {autoInstall: true});
+ await assert.rejects(source.save('general.updateChannel', 'canary'));
+ await assert.rejects(source.save('general.autoInstall', 'yes'));
+
+ const prefs = await readGeneralUpdatePreferences(f.api);
+ assert.deepEqual(prefs, {etag: '"7"', updateCheck: 'automatic', updateChannel: 'nightly', autoInstall: true});
+ await saveGeneralUpdatePreferences(f.api, prefs.etag, {updateChannel: 'stable', autoInstall: false});
+ assert.deepEqual(f.writes.at(-1).headers, {'If-Match': '"7"'});
+ assert.deepEqual(f.writes.at(-1).body, {updateChannel: 'stable', autoInstall: false});
 });
