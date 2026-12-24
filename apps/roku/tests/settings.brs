@@ -71,6 +71,34 @@ sub main()
     onPreferences(ev({ok: false, status: 0, error: {code: "unreachable"}}))
     check("failed preferences while on Switch server keeps Switch server visible", m.state.visible = false and m.spec[m.page].id = "servers")
 
+    ' 5. This device page exposes Play from other devices switch and remembered Allowed devices with Forget action
+    m.global.playFromOtherDevices = true
+    m.store["serverid"] = "srv_dead"
+    m.store[lcase(receiverAllowedKey("srv_dead"))] = formatJson([{signInId: "si_phone", deviceId: "d_phone", name: "Phone"}])
+    onPreferences(ev({ok: true, data: {
+        effective: {"devices.playFromOtherDevices": false, "appearance.showBackdrops": true, "appearance.motion": "follow"},
+        effectiveSource: {},
+        registry: {fields: [{key: "devices.playFromOtherDevices", scopes: ["profile-device"]}]}
+    }}))
+    check("onPreferences syncs devices.playFromOtherDevices to m.global.playFromOtherDevices", m.global.playFromOtherDevices = false)
+
+    devIdx = pageIndex("device")
+    m.page = devIdx
+    m.region = "rows"
+    redraw()
+    hasPlayFromOther = false
+    forgetAct = invalid
+    for each st in m.stops
+        if st.node.model.label = "Play from other devices" then hasPlayFromOther = true
+        if st.node.model.label = "Phone" and st.node.model.value = "Forget" then forgetAct = st.act
+    end for
+    check("This device page shows Play from other devices toggle and remembered Allowed device row", hasPlayFromOther and forgetAct <> invalid)
+
+    act(forgetAct)
+    m.confirm.chosen = "confirm"
+    onConfirmed()
+    check("confirming Forget on allowed device removes it from registry and emits forgetReceiver", m.top.account = "forgetReceiver|si_phone" and loadAllowedSenders(storeRead(receiverAllowedKey("srv_dead"))).count() = 0)
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
 

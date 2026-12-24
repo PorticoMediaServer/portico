@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-lived server change feed listener (GET /v1/events) over plain HTTP LAN sockets.
+     For HTTPS origins where Roku roStreamSocket cannot terminate TLS, connected stays false
+     and ReceiverHost uses its fallback polling cadence. -->
+<component name="EventsTask" extends="Task">
+  <interface>
+    <!-- {origin, serverId, accessToken}. Synced from ApiTask via MainScene. -->
+    <field id="session" type="assocarray"/>
+    <!-- True while signed in with an active profile and receiver listening is needed. -->
+    <field id="enabled" type="boolean" value="false"/>
+    <!-- True while the SSE stream is open and delivering events/heartbeats. -->
+    <field id="connected" type="boolean" value="false"/>
+    <!-- {kind: "ready"|"change"|"resync", topic, op, id, cursor}. -->
+    <field id="event" type="assocarray" alwaysNotify="true"/>
+    <!-- Async log handoff to MainScene so this task thread never touches m.global. -->
+    <field id="logEntry" type="assocarray" alwaysNotify="true"/>
+  </interface>
+  <script type="text/brightscript" uri="EventsTask.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Receiver.brs"/>
+</component>

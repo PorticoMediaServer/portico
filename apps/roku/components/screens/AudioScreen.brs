@@ -481,6 +481,11 @@ sub onPlay()
     m.ask = ask
     m.initialStartOver = (ask.startOver = true)
     m.initialStartAtMs = ask.startAtMs
+    m.handoffRequestId = ""
+    if ask.requestId <> invalid then m.handoffRequestId = ask.requestId
+    m.handoffQueueId = ""
+    if ask.queueId <> invalid then m.handoffQueueId = ask.queueId
+    m.handoffSent = false
     m.author = ask.item.rootTitle     ' an entry of the queue does not carry a book's author
     m.chapters = []
     m.showLyrics = false
@@ -514,6 +519,9 @@ end sub
 sub createQueue()
     if m.ask = invalid then return
     body = m.ask.queue
+    if (body = invalid or body.source = invalid) and m.handoffQueueId <> invalid and m.handoffQueueId <> ""
+        body = {source: {queue: m.handoffQueueId}}
+    end if
     if body = invalid or body.source = invalid then body = queueBody(m.ask.item)
     m.queueWanted = true
     if m.queueKey = invalid then m.queueKey = createObject("roDeviceInfo").getRandomUUID()
@@ -568,6 +576,9 @@ sub startSession()
         body.startPositionMs = m.resumeAtMs
         m.resumeAtMs = invalid
     end if
+    if m.handoffSent <> true and m.handoffRequestId <> invalid and m.handoffRequestId <> ""
+        body.requestId = m.handoffRequestId
+    end if
     seq = nextSeq("session")
     api("POST", "/v1/playback/sessions", body, "onSession", {seq: seq, queueId: m.queue.id, entryId: m.queue.current.entryId}, false, m.startKey)
 end sub
@@ -605,10 +616,12 @@ sub onSession(event as object)
         return
     end if
     m.startKey = invalid
+    m.handoffSent = true
     m.initialStartOver = false
     m.initialStartAtMs = invalid
     showNoticeUi(false)
     m.session = result.data
+    publishAudioPlaybackState("loading", false)
     m.playedMs = 0
     m.lastPos = 0.0
     m.clock.mark()
@@ -763,6 +776,11 @@ sub onState()
         m.playedMs = m.playedMs + m.clock.totalMilliseconds()
     end if
     m.clockRunning = playing
+    if playing
+        publishAudioPlaybackState("playing", false)
+    else if state = "paused"
+        publishAudioPlaybackState("paused", false)
+    end if
     publish()
     if state = "finished"
         ' the end of the list: the queue moves on, or it is over
@@ -1185,6 +1203,52 @@ sub showNoticeUi(showing as boolean)
     m.notice.visible = showing
 end sub
 
+sub publishAudioPlaybackState(state as string, failed = false as boolean)
+    if m.top = invalid then return
+    sid = ""
+    if m.session <> invalid and m.session.id <> invalid then sid = m.session.id
+    iid = songId()
+    reqId = ""
+    if m.handoffRequestId <> invalid then reqId = m.handoffRequestId
+    m.top.playbackState = {sessionId: sid, itemId: iid, state: state, failed: failed, requestId: reqId}
+end sub
+
+sub onRemoteCommand()
+    if m.session = invalid or m.session.id = invalid then return
+    cmd = m.top.remoteCommand
+    if cmd = invalid or type(cmd) <> "roAssociativeArray" then return
+    if cmd.sessionId <> invalid and cmd.sessionId <> "" and cmd.sessionId <> m.session.id then return
+
+    if cmd.stop = true or cmd.state = "stopped"
+        if cmd.serverEnded = true then m.session = invalid
+        leave()
+        return
+    end if
+
+    if cmd.toggle = true
+        pressControl("play")
+    else if cmd.state = "playing"
+        if m.audio <> invalid and m.audio.state = "paused" then pressControl("play")
+    else if cmd.state = "paused"
+        if m.audio <> invalid and (m.audio.state = "playing" or m.audio.state = "buffering") then pressControl("play")
+    end if
+
+    if cmd.seekMs <> invalid and m.audio <> invalid
+        target = cmd.seekMs / 1000.0
+        if target < 0 then target = 0.0
+        m.audio.seek = target
+        m.lastPos = target
+        paintTime()
+        sendProgress()
+    end if
+
+    if cmd.skip = "next"
+        pressControl("next")
+    else if cmd.skip = "previous"
+        pressControl("previous")
+    end if
+end sub
+
 sub showError(message as string, title = "Playback failed" as string)
     m.top.findNode("report").control = "stop"
     m.top.findNode("again").control = "stop"
@@ -1195,6 +1259,7 @@ sub showError(message as string, title = "Playback failed" as string)
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}, {id: "close", text: "Close", icon: ""}]
     showNoticeUi(true)
     if m.top.visible then m.notice.active = true
+    publishAudioPlaybackState("failed", true)
     publish()          ' the card stops saying it plays
 end sub
 
@@ -1247,6 +1312,9 @@ sub leave()
     m.failedAdvance = invalid
     m.parked = false
     m.lastPos = 0.0
+    m.handoffRequestId = ""
+    m.handoffQueueId = ""
+    publishAudioPlaybackState("ended", false)
     m.top.now = {}
     m.top.closed = true
 end sub
@@ -1283,6 +1351,7 @@ sub park()
     m.prepared = invalid
     m.audio.control = "stop"
     m.parked = true
+    publishAudioPlaybackState("ended", false)
     publish()
     paint()
 end sub

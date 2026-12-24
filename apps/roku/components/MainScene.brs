@@ -1,7 +1,9 @@
 sub init()
     m.backdrop = m.top.findNode("backdrop")
     ' the Appearance settings this TV honours (source/Settings.brs appearanceLooks)
-    m.global.addFields({looks: {}})
+    m.global.addFields({looks: {}, playFromOtherDevices: true})
+    m.global.observeField("playFromOtherDevices", "onPlayFromOtherDevicesChanged")
+    m.playFromOtherDevices = true
     m.screens = m.top.findNode("screens")
     m.rail = m.top.findNode("rail")
     m.screen = invalid
@@ -10,11 +12,31 @@ sub init()
     m.task.observeField("signInEnded", "onSignInEnded")
     m.task.observeField("routeChanged", "onRouteChanged")
     m.task.observeField("logEntry", "onTaskLog")
+    m.task.observeField("session", "onTaskSession")
     ' the app's own log, a ring of recent lines (source/AppLog.brs)
     startAppLog()
     info = createObject("roDeviceInfo")
     logApp("info", "app", "Portico " + createObject("roAppInfo").getVersion() + " on Roku OS " + info.getOSVersion().major + "." + info.getOSVersion().minor + ", " + info.getModel())
     m.task.control = "run"
+    m.eventsTask = createObject("roSGNode", "EventsTask")
+    if m.eventsTask <> invalid
+        m.eventsTask.observeField("connected", "onEventsConnected")
+        m.eventsTask.observeField("event", "onServerEvent")
+        m.eventsTask.observeField("logEntry", "onTaskLog")
+        m.eventsTask.control = "run"
+    end if
+    m.receiver = m.top.findNode("receiver")
+    if m.receiver <> invalid
+        m.receiver.observeField("asking", "onReceiverAsking")
+        m.receiver.observeField("playRequest", "onReceiverPlayRequest")
+        m.receiver.observeField("remoteCommand", "onReceiverCommand")
+    end if
+    m.receiverPrompt = m.top.findNode("receiverPrompt")
+    if m.receiverPrompt <> invalid
+        m.receiverPrompt.observeField("chosen", "onReceiverPromptChosen")
+    end if
+    m.receiverPromptFrom = invalid
+    m.pendingHandoffSeq = 0
     ' the Watch Together group this profile is in, shared by the room page and the player
     m.global.addFields({together: m.top.findNode("together")})
     ' Roku's own dialogs (the keyboard) wear Portico's colours.
@@ -118,9 +140,12 @@ function isCurrentEpoch(event as object) as boolean
     return ctx.epoch = currentServerEpoch()
 end function
 
-sub resetServerState()
+sub resetServerState(deregisterReceiver = false as boolean)
     m.serverEpoch = currentServerEpoch() + 1
     m.entered = false
+    m.playFromOtherDevices = true
+    if m.pendingHandoffSeq = invalid then m.pendingHandoffSeq = 0
+    m.pendingHandoffSeq = m.pendingHandoffSeq + 1
     m.libraries = invalid
     m.hasLive = false
     m.role = ""
@@ -132,16 +157,21 @@ sub resetServerState()
     m.capsInFlight = false
     m.capsDirty = false
     if m.reminderSeq <> invalid then m.reminderSeq = m.reminderSeq + 1
+    if m.receiverPrompt <> invalid then m.receiverPrompt.request = {}
+    m.receiverPromptFrom = invalid
+    syncReceiver(deregisterReceiver)
     if m.global <> invalid
         if type(m.global) = "roSGNode" or type(m.global) = "Node"
             if m.global.hasField("libraryNames") then m.global.libraryNames = {}
             if m.global.hasField("looks") then m.global.looks = {}
+            if m.global.hasField("playFromOtherDevices") then m.global.playFromOtherDevices = true
             if m.global.hasField("serverCaps") then m.global.serverCaps = {loaded: false, list: []}
             if m.global.hasField("capsState") then m.global.capsState = {published: false, digest: ""}
             if m.global.hasField("together") and m.global.together <> invalid then m.global.together.ask = {do: "forget"}
         else
             if m.global.libraryNames <> invalid then m.global.libraryNames = {}
             if m.global.looks <> invalid then m.global.looks = {}
+            if m.global.playFromOtherDevices <> invalid then m.global.playFromOtherDevices = true
             if m.global.serverCaps <> invalid then m.global.serverCaps = {loaded: false, list: []}
             if m.global.capsState <> invalid then m.global.capsState = {published: false, digest: ""}
             if m.global.together <> invalid then m.global.together.ask = {do: "forget"}
@@ -243,7 +273,7 @@ sub teardownScreen(screen as dynamic)
     if screen = invalid then return
     if screen.hasField("cleanup") then screen.cleanup = true
     if screen.subtype() = "PlayerScreen" and screen.hasField("closeNow") then screen.closeNow = true
-    fields = ["art", "open", "quiet", "menu", "closed", "signedIn", "pressed", "chosen", "ready", "recovered", "goHome", "account"]
+    fields = ["art", "open", "quiet", "menu", "closed", "signedIn", "pressed", "chosen", "ready", "recovered", "goHome", "account", "playbackState"]
     if type(screen) = "roSGNode" or type(screen) = "Node"
         for each field in fields
             if screen.hasField(field) then screen.unobserveField(field)
@@ -466,6 +496,8 @@ end sub
 sub onSignOutAnswer()
     if m.confirm.chosen = "confirm"
         m.signOutFromMenu = false
+        m.entered = false
+        syncReceiver(true)
         ' the server is told this sign-in is over; the TV forgets it either way
         api("DELETE", "/v1/auth/session", invalid, "onSignedOut")
     else if m.signOutFromMenu = true
@@ -506,6 +538,7 @@ sub playAudio(ask as object)
         player.observeField("now", "onNowPlaying")
         player.observeField("menu", "onMenu")
         player.observeField("open", "onAudioOpen")
+        player.observeField("playbackState", "onPlayerPlaybackState")
         card = m.top.findNode("nowPlaying")
         card.observeField("command", "onCardCommand")
         card.observeField("dismissed", "onCardDismissed")
@@ -513,7 +546,7 @@ sub playAudio(ask as object)
     end if
     m.top.findNode("nowPlaying").visible = false
     coverPage()
-    player.play = {item: ask.item, queue: ask.queue, startOver: ask.startOver, startAtMs: ask.startAtMs}
+    player.play = {item: ask.item, queue: ask.queue, startOver: ask.startOver, startAtMs: ask.startAtMs, requestId: ask.requestId, queueId: ask.queueId}
     player.visible = true
     m.rail.visible = false
     resetRailShift()
@@ -663,7 +696,7 @@ sub onOpenAsk(ask as object)
         playAudio(ask)
         return
     end if
-    if ask.play = true and (kind = "movie" or kind = "episode" or kind = "channel")
+    if ask.play = true and (kind = "movie" or kind = "episode" or kind = "channel" or kind = "extra")
         ' a video sets the music aside (Roku plays one stream at a time); its card comes back, paused,
         ' when the video ends, as the other apps do
         music = m.top.findNode("audioPlayer")
@@ -676,7 +709,9 @@ sub onOpenAsk(ask as object)
         player = push("PlayerScreen")
         player.observeField("closed", "onPlayerClosed")
         player.observeField("ready", "signalLaunchComplete")
+        player.observeField("playbackState", "onPlayerPlaybackState")
         if ask.queue <> invalid then player.queue = ask.queue     ' a collection's Play all or Shuffle
+        if ask.handoff <> invalid then player.handoff = ask.handoff
         player.item = ask.item
         player.startOver = (ask.startOver = true)
         player.together = (ask.together = true)     ' played with the group: it follows the group's clock
@@ -846,6 +881,10 @@ sub showProfiles(profiles as object)
         showSignIn()
         return
     end if
+    if m.entered = true
+        m.entered = false
+        syncReceiver(true)
+    end if
     show("ProfilesScreen")
     m.screen.serverName = storeRead("serverName")
     m.screen.last = storeRead("profileId")
@@ -875,6 +914,7 @@ end sub
 sub useProfile(chosen as object)
     m.entered = false
     m.role = ""
+    syncReceiver(true)
     session = m.task.session
     session.accessToken = chosen.session.accessToken
     if chosen.session.refreshToken <> invalid
@@ -1030,7 +1070,11 @@ sub switchServer(origin as string)
     profileId = ""
     if target.profileId <> invalid then profileId = target.profileId
     addrs = normalizeCandidateAddresses(target.origin, target.addresses)
-    resetServerState()
+    if m.entered = true
+        m.entered = false
+        syncReceiver(true)
+    end if
+    resetServerState(false)
     storeWrite({origin: target.origin, addresses: formatJson(addrs), serverId: serverId, serverName: target.name, refreshToken: target.refreshToken, profileId: profileId, renewalId: ""})
     m.global.origin = target.origin
     m.task.session = {origin: target.origin, addresses: addrs, serverId: serverId, refreshToken: target.refreshToken, installationId: installationId()}
@@ -1193,6 +1237,7 @@ sub showHome(startUnreachable = false as boolean)
         api("GET", "/v1/libraries", invalid, "onLibraries", epochCtx())
         api("GET", "/v1/live/channels?limit=1", invalid, "onLive", epochCtx())
         api("GET", "/v1/me", invalid, "onRole", epochCtx())
+        syncReceiver(true)
     end if
     show("HomeScreen")
     m.screen.observeField("menu", "onMenu")
@@ -1378,7 +1423,143 @@ end sub
 sub onLooks(event as object)
     if not isCurrentEpoch(event) then return
     result = event.getData()
-    if result.ok then m.global.looks = appearanceLooks(result.data.effective)
+    if result.ok
+        m.global.looks = appearanceLooks(result.data.effective)
+        canReceive = (result.data.effective <> invalid and result.data.effective["devices.playFromOtherDevices"] <> false)
+        m.playFromOtherDevices = canReceive
+        if m.global <> invalid
+            if type(m.global) = "roSGNode" or type(m.global) = "Node"
+                if m.global.hasField("playFromOtherDevices") then m.global.playFromOtherDevices = canReceive
+            else if m.global.playFromOtherDevices <> invalid
+                m.global.playFromOtherDevices = canReceive
+            end if
+        end if
+        syncReceiver(true)
+    end if
+end sub
+
+' --- Companion Fling & remote playback receiver wiring -----------------------------------------
+
+sub onTaskSession(event as object)
+    if m.eventsTask <> invalid then m.eventsTask.session = event.getData()
+end sub
+
+sub onPlayFromOtherDevicesChanged()
+    if m.global = invalid then return
+    enabled = true
+    if type(m.global) = "roSGNode" or type(m.global) = "Node"
+        if m.global.hasField("playFromOtherDevices") then enabled = (m.global.playFromOtherDevices = true)
+    else if m.global.playFromOtherDevices <> invalid
+        enabled = (m.global.playFromOtherDevices = true)
+    end if
+    m.playFromOtherDevices = enabled
+    syncReceiver(true)
+end sub
+
+sub syncReceiver(deregister = true as boolean)
+    active = (m.entered = true)
+    enabled = (m.playFromOtherDevices <> false)
+    serverKey = storeRead("serverId")
+    if serverKey = "" then serverKey = storeRead("origin")
+    if m.eventsTask <> invalid
+        if m.task <> invalid and m.task.session <> invalid then m.eventsTask.session = m.task.session
+        m.eventsTask.enabled = (active and enabled)
+    end if
+    if m.receiver <> invalid
+        m.receiver.config = {active: active, enabled: enabled, serverKey: serverKey, deregister: deregister}
+    end if
+end sub
+
+sub onEventsConnected(event as object)
+    if m.receiver <> invalid then m.receiver.eventsConnected = (event.getData() = true)
+end sub
+
+sub onServerEvent(event as object)
+    if m.receiver <> invalid then m.receiver.serverEvent = event.getData()
+end sub
+
+sub onReceiverAsking(event as object)
+    if m.receiverPrompt = invalid then return
+    req = event.getData()
+    hasReq = (req <> invalid and type(req) = "roAssociativeArray" and req.id <> invalid and req.id <> "")
+    if hasReq
+        if not m.receiverPrompt.visible then m.receiverPromptFrom = focusedLeaf()
+        m.receiverPrompt.request = req
+    else
+        wasVisible = m.receiverPrompt.visible
+        m.receiverPrompt.request = {}
+        if wasVisible then restoreReceiverPromptFocus()
+    end if
+end sub
+
+sub onReceiverPromptChosen(event as object)
+    restoreReceiverPromptFocus()
+    if m.receiver <> invalid then m.receiver.promptAnswer = event.getData()
+end sub
+
+sub restoreReceiverPromptFocus()
+    prev = m.receiverPromptFrom
+    m.receiverPromptFrom = invalid
+    if prev <> invalid
+        prev.setFocus(true)
+    else if m.screen <> invalid
+        m.screen.active = true
+    end if
+end sub
+
+sub onReceiverPlayRequest(event as object)
+    req = event.getData()
+    if req = invalid or type(req) <> "roAssociativeArray" or req.itemId = invalid or req.itemId = "" then return
+    if m.pendingHandoffSeq = invalid then m.pendingHandoffSeq = 0
+    m.pendingHandoffSeq = m.pendingHandoffSeq + 1
+    api("GET", "/v1/items/" + req.itemId.encodeUriComponent(), invalid, "onReceiverItem", epochCtx({handoff: req, handoffSeq: m.pendingHandoffSeq}))
+end sub
+
+sub onReceiverItem(event as object)
+    if not isCurrentEpoch(event) then return
+    ctx = invalid
+    node = event.getRoSGNode()
+    if node <> invalid then ctx = node.ctx
+    if ctx = invalid or ctx.handoff = invalid then return
+    if ctx.handoffSeq <> invalid and ctx.handoffSeq <> m.pendingHandoffSeq then return
+    result = event.getData()
+    if result = invalid or result.ok <> true or result.data = invalid
+        if m.receiver <> invalid then m.receiver.failedRequest = ctx.handoff.requestId
+        return
+    end if
+    item = result.data
+    kind = ""
+    if item.kind <> invalid then kind = item.kind
+    if kind = "movie" or kind = "episode" or kind = "extra"
+        prepareDeepLinkOpen()
+        onOpenAsk({item: item, play: true, handoff: ctx.handoff})
+        return
+    else if kind = "track" or kind = "audiobook"
+        prepareDeepLinkOpen()
+        playAudio({item: item, play: true, startAtMs: ctx.handoff.positionMs, requestId: ctx.handoff.requestId, queueId: ctx.handoff.queueId})
+        return
+    end if
+    if m.receiver <> invalid then m.receiver.failedRequest = ctx.handoff.requestId
+end sub
+
+sub onPlayerPlaybackState(event as object)
+    if m.receiver <> invalid then m.receiver.playerState = event.getData()
+end sub
+
+sub onReceiverCommand(event as object)
+    cmd = event.getData()
+    if cmd = invalid or type(cmd) <> "roAssociativeArray" then return
+    if m.screen <> invalid and m.screen.subtype() = "PlayerScreen" and m.screen.hasField("remoteCommand")
+        m.screen.remoteCommand = cmd
+        return
+    end if
+    audio = invalid
+    if m.top <> invalid then audio = m.top.findNode("audioPlayer")
+    if audio <> invalid and (type(audio) = "roSGNode" or type(audio) = "Node") and audio.hasField("remoteCommand")
+        audio.remoteCommand = cmd
+    else if audio <> invalid and audio.remoteCommand <> invalid
+        audio.remoteCommand = cmd
+    end if
 end sub
 
 ' `art` is invalid for a page without art of its own (Watch Together's room): the plain backdrop.
@@ -1673,6 +1854,8 @@ sub onSettingsAsk(event as object)
         switchServer(mid(ask, 8))
     else if left(ask, 5) = "open|"
         signInElsewhere(mid(ask, 6))
+    else if left(ask, 15) = "forgetReceiver|"
+        if m.receiver <> invalid then m.receiver.forgetSender = mid(ask, 16)
     else if ask = "local"
         signInElsewhere("")
     else

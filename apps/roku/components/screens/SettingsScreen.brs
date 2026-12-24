@@ -214,6 +214,14 @@ sub took(snapshot as object)
         m.scopes[field.key] = field.scopes[0]
     end for
     m.global.looks = appearanceLooks(m.values)     ' Show backdrops and Reduce motion apply at once
+    if m.global <> invalid
+        canReceive = (m.values["devices.playFromOtherDevices"] <> false)
+        if type(m.global) = "roSGNode" or type(m.global) = "Node"
+            if m.global.hasField("playFromOtherDevices") then m.global.playFromOtherDevices = canReceive
+        else if m.global.playFromOtherDevices <> invalid
+            m.global.playFromOtherDevices = canReceive
+        end if
+    end if
     redraw()
 end sub
 
@@ -461,6 +469,20 @@ function accountRows(spec as object) as object
             if device.current = true then return [{label: spec.label, value: device.name, act: does}]
         end for
         return []
+    else if id = "allowedDevices"
+        serverKey = storeRead("serverId")
+        if serverKey = "" then serverKey = storeRead("origin")
+        if serverKey = "" then return []
+        allowed = loadAllowedSenders(storeRead(receiverAllowedKey(serverKey)))
+        if allowed.count() = 0 then return []
+        rows = []
+        for each entry in allowed
+            sid = receiverSenderId(entry)
+            label = entry.name
+            if label = "" then label = "Another device"
+            rows.push({label: label, help: "Allowed to play on this TV", value: "Forget", act: {kind: "action", id: "forgetAllowed", senderId: sid, name: label}})
+        end for
+        return rows
     else if id = "connected"
         name = storeRead("serverName")
         if m.me = invalid
@@ -842,6 +864,9 @@ sub act(a as object)
     else if a.id = "sendLog"
         m.asking = {kind: "report", include: false}     ' the log is off every time (the app-log rules)
         reportSheet()
+    else if a.id = "forgetAllowed" and a.senderId <> invalid and a.senderId <> ""
+        m.forgettingAllowed = a
+        m.confirm.model = {title: "Forget " + a.name + "?", body: "This TV will ask again before letting " + a.name + " play or control playback here.", verb: "Forget"}
     end if
     ' a row that only shows a fact does nothing
 end sub
@@ -987,7 +1012,23 @@ sub onConfirmed()
     paint()
     forgetting = m.forgetting
     m.forgetting = invalid
+    forgettingAllowed = m.forgettingAllowed
+    m.forgettingAllowed = invalid
     if m.confirm.chosen <> "confirm" then return
+    if forgettingAllowed <> invalid
+        m.top.account = "forgetReceiver|" + forgettingAllowed.senderId
+        serverKey = storeRead("serverId")
+        if serverKey = "" then serverKey = storeRead("origin")
+        if serverKey <> ""
+            key = receiverAllowedKey(serverKey)
+            updated = withoutAllowedSender(loadAllowedSenders(storeRead(key)), forgettingAllowed.senderId)
+            patch = {}
+            patch[key] = formatJson(updated)
+            storeWrite(patch)
+        end if
+        redraw()
+        return
+    end if
     if forgetting <> invalid
         storeWrite({servers: formatJson(withoutServer(rememberedServers(storeRead("servers")), forgetting.origin))})
         redraw()

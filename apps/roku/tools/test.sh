@@ -134,7 +134,7 @@ out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/pinpad.brs compone
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # SettingsScreen offline Switch server access.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/settings.brs components/screens/SettingsScreen.brs source/Theme.brs source/Settings.brs source/Servers.brs source/Address.brs 2>&1) || true
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/settings.brs components/screens/SettingsScreen.brs source/Theme.brs source/Settings.brs source/Servers.brs source/Address.brs source/Receiver.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Focus when a page's data arrives, and the row window long lists are drawn through.
@@ -167,5 +167,16 @@ echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # TogetherScreen: a page drawn before it is on the screen keeps listening to its group.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/togetherscreen.brs components/screens/TogetherScreen.brs source/Together.brs source/Present.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Companion Fling / Remote Control Receiver: registration, renewal, 409, deregistration, trust, prompt, SSE parser, commands.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/receiver.brs components/ReceiverHost.brs source/Receiver.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/receiver_prompt.brs components/kit/ReceiverPrompt.brs source/Theme.brs source/Receiver.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# PlayerScreen handoff start and remote playback commands (play/pause/toggle/seek/next/previous/audio/subtitles/stop/stale guards).
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/player_remote.brs components/screens/PlayerScreen.brs components/kit/Hold.brs source/Present.brs source/Live.brs source/Together.brs source/Queue.brs source/Theme.brs source/Trickplay.brs source/Capabilities.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Non-blocking floating prompt when an untrusted device asks to play on or control this TV.
+     Offers Allow, Always allow, and Decline without obscuring playback with a full-screen scrim. -->
+<component name="ReceiverPrompt" extends="Group">
+  <interface>
+    <!-- ReceiverRequest from ReceiverHost.asking, or {} to dismiss. -->
+    <field id="request" type="assocarray" onChange="onRequest"/>
+    <!-- {requestId, decision: "allow"|"always"|"decline"} when the viewer responds. -->
+    <field id="chosen" type="assocarray" alwaysNotify="true"/>
+  </interface>
+  <script type="text/brightscript" uri="ReceiverPrompt.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Receiver.brs"/>
+  <children>
+    <Poster id="panel" uri="pkg:/images/round-20.9.png"/>
+    <Label id="title" wrap="true" maxLines="2"/>
+    <Label id="body" wrap="true" maxLines="2"/>
+    <ButtonRow id="buttons"/>
+  </children>
+</component>
