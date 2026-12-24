@@ -67,6 +67,11 @@
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; margin-top: 22px; font-size: 15px; line-height: normal; font-weight: 700; }
 .links a, .links button { color: var(--color-accent-strong); text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; }
 .links [data-quiet] { color: var(--color-text-secondary); }
+/* The ways in for people who had their own sign-in here before the server moved: a quiet heading over its two links, one per line. */
+.moveGroup { margin-top: 26px; }
+.moveGroup > h2 { margin: 0; font-size: 13.5px; line-height: normal; font-weight: 700; letter-spacing: normal; color: var(--color-text-tertiary); }
+.moveGroup > .links { flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 12px; }
+.moveGroup + .links { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--color-line-soft); }
 .challengeHelp { margin: 12px 0 10px; color: var(--color-text-tertiary); font-size: 13px; line-height: 1.5; }
 .challengeHelp button { border: 0; padding: 0; background: none; color: var(--color-accent-strong); font: inherit; font-weight: 700; cursor: pointer; }
 .serverGroup > h3 { margin: 18px 4px 8px; font-size: 13.5px; font-weight: 700; color: var(--color-text-tertiary); }

@@ -16,22 +16,24 @@ const t = defaultI18n.t;
 
 /** Renders welcome, ended-sign-in, TV credentials/required-setup, account workspace, and account sign-out stages. */
 export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): React.ReactElement | null | undefined {
-  const {onBack, endedSignIn} = props;
+  const {onBack, endedSignIn, initialStage} = props;
   const {
     latestEndedHint, busyProvider, pendingAccountBusy, theme, stage, setStage, busy, setError, address, setAddress, username, setUsername,
     password, setPassword, setCode, server, endedTarget, tvKind, requiredSetup, setRequiredSetup,
     memberMoveRef, memberOperation, lifetime, operation, account, busyRef, stageRef, stageError,
     accountWorkspace, retireAccountWorkspace, accountScope, acting, run, reset, openInvitationEntry,
     back, tvDoor, consume, directory, portico, openPorticoCredentials, setProviderNotice, startAccount, signInWithPassword, accountSignedOut, tvDoorTried,
-    beginEndedMemberCode, inspect, action, tvDevice, openLegalLink, openEndedSignInPage, signedInAs, directoryList, backToServers,
+    beginEndedMemberCode, inspect, action, tvDevice, openLegalLink, openEndedSignInPage, signedInAs, directoryList, backToServers, directFlow,
   } = view;
-  const {avatar, field, fields, status, providerNoticeView, layout, tvReason} = kit;
+  const {avatar, field, fields, status, providerNoticeView, porticoServerNotice, layout, tvReason} = kit;
 
   if (tvDevice && stage === 'tv-required-setup' && requiredSetup) {
+    // From the direct sign-in form, signing in again means its username and password.
+    const signInAgain = () => {if (busy) return; if (directFlow.active()) {back(); return;} setRequiredSetup(undefined); setError(undefined); setStage('tv-credentials');};
     return <TVRequiredSetupHandoff serverName={requiredSetup.serverName}
       requirement={requiredSetup.requirement} url={new URL('/settings/profile', requiredSetup.serverOrigin).href} busy={busy}
       copy={{body: requiredSetup.requirement === 'password' ? 'next.auth.tv.requiredPasswordBody' : 'next.auth.tv.requiredTwoStepBody', reference: 'next.auth.tv.handoffHint'}}
-      onSignInAgain={() => {if (!busy) {setRequiredSetup(undefined); setError(undefined); setStage('tv-credentials');}}} onBack={back}/>;
+      onSignInAgain={signInAgain} onBack={back}/>;
   }
 
   if (tvDevice && stage === 'tv-credentials') {
@@ -90,7 +92,7 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
       setPassword(''); setCode(''); setError(undefined);
       stageRef.current = destination; setStage(destination);
       if (destination === 'servers') void run(directory);
-      if (destination === 'address') setAddress('');
+      if (destination === 'address') {setAddress(''); setUsername('');}
     };
     return <AccountWorkspacePage createSource={ticket.createSource!} username={ticket.username}
       onDone={() => leave('servers')} onJoin={() => leave('invitation-entry')} onFind={() => leave('address')} onSignOut={() => leave('account-sign-out')}/>;
@@ -105,7 +107,7 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
     };
     const retryCode = () => {tvDoorTried.current = true; void run(portico);};
     return <TVCodePresenter mode="portico" body={t('accounts.consent.portico')} busy={busy}
-      reason={reason}
+      reason={reason} status={porticoServerNotice}
       onTypeCredentials={() => {tvDoorTried.current = true; void run(openPorticoCredentials);}}
       onNewCode={reason ? retryCode : undefined}
       onBack={back}
@@ -113,13 +115,13 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
   }
 
   if (stage === 'welcome') {
-    return <SignInPage onBack={backToServers} busy={busy || pendingAccountBusy} busyProvider={busyProvider} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
+    return <SignInPage onBack={backToServers ?? (initialStage === 'address' ? back : undefined)} busy={busy || pendingAccountBusy} busyProvider={busyProvider} error={status ?? porticoServerNotice ?? providerNoticeView} onOpenLink={openLegalLink}
       passwordEnabled registration recovery username={username} password={password}
       onUsernameChange={value => {if (lifetime.current && stageRef.current === 'welcome') setUsername(value);}}
       onPasswordChange={value => {if (lifetime.current && stageRef.current === 'welcome') setPassword(value);}}
       onProvider={id => startAccount({kind: 'provider', id})} onContinue={() => {if (username && password) startAccount({kind: 'continue'});}}
       onForgot={() => startAccount({kind: 'forgot'})} onCreate={() => startAccount({kind: 'create'})}
-      onLocal={() => {if (lifetime.current && stageRef.current === 'welcome' && !busyRef.current && !acting.current) {setError(undefined); setProviderNotice(undefined); stageRef.current = 'address'; setStage('address');}}}/>;
+      onLocal={() => {if (lifetime.current && stageRef.current === 'welcome' && !busyRef.current && !acting.current) {setUsername(''); setPassword(''); setError(undefined); setProviderNotice(undefined); directFlow.setNotice(undefined); stageRef.current = 'address'; setStage('address');}}}/>;
   }
 
   if (stage === 'account-sign-out') {

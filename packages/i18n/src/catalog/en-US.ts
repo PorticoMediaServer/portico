@@ -1236,7 +1236,7 @@ const enUSCore = {
   'portico.landing.chooseAnother': 'Choose another server',
   'portico.failure.identity.title': 'Portico couldn’t confirm this is {server}',
   'portico.failure.identity.body': 'Nothing was sent to it. Try again, or ask its owner to check the server.',
-  'activation.title': 'Link this TV',
+  'activation.title': 'Activate Portico on this TV',
   'activation.codeRefreshes': 'This code refreshes automatically. Keep this screen open while you sign in.',
   'activation.declined': 'The sign-in was declined on the other device. Get a new code to try again.',
   'activation.declinedNewCode': 'The previous sign-in was declined. Scan or enter this new code to try again.',

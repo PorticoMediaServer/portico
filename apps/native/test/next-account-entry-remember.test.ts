@@ -101,7 +101,6 @@ async function entry(canRemember: boolean, api?: ProfileAPI) {
   await act(() => host.mount());
   await act(() => tree.props.onLocal());
   await act(() => tree.props.onAddressChange('https://verified.example'));
-  await act(() => tree.props.onContinue());
   await act(() => {tree.props.onUsernameChange('person'); tree.props.onPasswordChange('test password');});
   await act(() => tree.props.onSignIn());
   const remember = () => parts(tree).find(n => n.type === 'Remember');

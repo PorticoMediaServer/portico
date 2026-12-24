@@ -112,8 +112,6 @@ async function fixture(context: import('node:test').TestContext, initialStage: '
     local: async () => {
       if (tree.type === 'AccountSignIn') await act(() => tree.props.onLocal());
       await act(() => tree.props.onAddressChange('https://local.example'));
-      await act(() => tree.props.onContinue());
-      assert.equal(tree.type, 'PhoneServerSignIn'); assert.equal(tree.props.serverName, 'Local server');
     }};
 }
 
@@ -126,13 +124,12 @@ test('welcome, effect replay, local entry and Back never prepare or synchronize 
   await act(() => {f.host.replay(); f.host.rerender();});
   assert.equal(f.calls.prepare, 0); assert.equal(f.calls.constructed, 0); assert.equal(f.calls.synchronize, 0);
   await f.local(); await act(() => retainedPortico());
-  assert.equal(f.tree().props.serverName, 'Local server'); assert.equal(f.calls.prepare, 0);
-  const forgot = nodes(f.tree().props.links).find(node => node.type === 'Button' && node.props.children === 'auth.forgotPassword');
-  assert.ok(forgot, 'regular local sign-in exposes recovery');
-  await act(() => forgot.props.onPress()); assert.deepEqual(f.calls.links, ['https://local.example/sign-in']);
+  assert.equal(f.tree().type, 'PhoneFindServer'); assert.equal(f.calls.prepare, 0);
+  const forgot = f.tree().props.onForgot;
+  await act(() => forgot()); assert.deepEqual(f.calls.links, ['https://local.example/sign-in']);
   await act(() => f.tree().props.onBack());
-  assert.equal(f.tree().type, 'PhoneFindServer', 'Back from a server sign-in returns to Find your server');
-  await act(() => forgot.props.onPress()); assert.equal(f.calls.links.length, 1, 'the retired local form cannot launch recovery');
+  assert.equal(f.tree().type, 'AccountSignIn', 'Back from the direct sign-in form returns to the front door');
+  await act(() => forgot()); assert.equal(f.calls.links.length, 1, 'the retired local form cannot launch recovery');
   assert.equal(f.calls.prepare, 0); assert.equal(f.calls.synchronize, 0);
 });
 

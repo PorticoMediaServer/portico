@@ -41,7 +41,7 @@ const drawFrame = (frame: any) => {const canvas = frame.type(frame.props); retur
 const flatten = (value: any): any => Array.isArray(value) ? Object.assign({}, ...value.map(flatten)) : value;
 const nodes = (node: any): any[] => node?.type?.name === 'TVAccountActions' ? nodes(node.type(node.props)) : Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 
-test('the TV entry QR screen renders its wordmark, QR card, and Use a local server secondary action directly', async () => {
+test('the TV entry QR screen renders its wordmark, QR card, and Sign in directly to a server secondary action directly', async () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'require'), previousDev = Object.getOwnPropertyDescriptor(globalThis, '__DEV__');
   Object.defineProperty(globalThis, '__DEV__', {configurable: true, value: false});
   Object.defineProperty(globalThis, 'require', {configurable: true, value: (path: string) => {assert.equal(path, '../../../assets/wordmark.png'); return 'wordmark';}});
@@ -69,8 +69,8 @@ test('the TV entry QR screen renders its wordmark, QR card, and Use a local serv
     assert.equal(logo.props.ref, undefined, 'production preserves the original unforwarded Image ref');
     assert.equal(logo.props.source, 'wordmark'); assert.equal(logo.props.accessibilityLabel, defaultI18n.t('accounts.brand'));
     const buttons = all.filter(node => node.type === 'Button');
-    assert.deepEqual(buttons.map(node => node.props.children), [defaultI18n.t('accounts.signIn.porticoOnTV'), defaultI18n.t('accounts.signIn.local')]);
-    assert.equal(buttons.length, 2, 'root TV QR screen shows Sign in with a Portico Account and Use a local server (no Back button)');
+    assert.deepEqual(buttons.map(node => node.props.children), [defaultI18n.t('accounts.signIn.onTV'), defaultI18n.t('accounts.signIn.local')]);
+    assert.equal(buttons.length, 2, 'root TV QR screen shows Sign in with a Portico Account and Sign in directly to a server (no Back button)');
     assert.ok(buttons.every(node => node.props.loading === undefined), 'idle labels reserve no undrawn loading-glyph slot');
     assert.deepEqual(entries[0].address, {regionId: 'tv.auth.portico.code', childId: 'credentials'});
     buttons[0].props.onPress(); buttons[1].props.onPress(); assert.deepEqual(calls, ['portico', 'local']);

@@ -26,7 +26,7 @@ export function useTVServerChooser(snapshot: Snapshot | undefined, busy: boolean
   // Advance the entry ticket once the async server snapshot arrives so full-screen Switch server
   // moves focus from Refresh servers (or an empty loading view) onto the preferred server row.
   const loadedRevision = entryRevision * 2 + (snapshot ? 1 : 0);
-  // Down from Refresh servers goes to Use a local server beside it, not past it to the footer.
+  // Down from Refresh servers goes to Sign in directly to a server beside it, not past it to the footer.
   const [addHandle, bindAdd] = useNativeHandle();
   // Down from the last server goes to Refresh servers, the first of the two actions side by side under it.
   const [refreshHandle, bindRefresh] = useNativeHandle();

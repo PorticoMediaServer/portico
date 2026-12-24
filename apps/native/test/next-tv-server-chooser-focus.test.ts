@@ -12,7 +12,7 @@ const src = (path: string) => new URL(`../src-next/${path}`, import.meta.url);
  * Mounts the real TVServerChooserPage / TVServerSettingsPanel with the real FocusRegion,
  * Focusable, TVAccountRow, and useTVServerChooser against the fake native focus engine
  * (both Android TV and tvOS) using realistic 1920x1080 column geometry where the connected
- * server's Sign out / Forget sit at the far right while Refresh servers, Use a local server,
+ * server's Sign out / Forget sit at the far right while Refresh servers, Sign in directly to a server,
  * and Link a TV sit at the left.
  */
 async function mountChooserHarness(platform: 'android' | 'ios') {
@@ -180,24 +180,24 @@ test('BUG-011 & BUG-044: full-screen TVServerChooserPage with 0 other servers ke
       await h.engine.press('down');
       assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform}: Down from Forget returns to Refresh servers`);
 
-      // Right and Down from Refresh servers reach Use a local server; Left returns to Refresh servers.
+      // Right and Down from Refresh servers reach Sign in directly to a server; Left returns to Refresh servers.
       await h.engine.press('right');
-      assert.equal(focusIdOf(h.engine.focused), 'add', `${platform}: Right from Refresh servers reaches Use a local server`);
+      assert.equal(focusIdOf(h.engine.focused), 'add', `${platform}: Right from Refresh servers reaches Sign in directly to a server`);
       await h.engine.press('left');
-      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform}: Left from Use a local server returns to Refresh servers`);
+      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform}: Left from Sign in directly to a server returns to Refresh servers`);
       await h.engine.press('down');
-      assert.equal(focusIdOf(h.engine.focused), 'add', `${platform}: Down from Refresh servers reaches Use a local server`);
+      assert.equal(focusIdOf(h.engine.focused), 'add', `${platform}: Down from Refresh servers reaches Sign in directly to a server`);
 
-      // Up from Use a local server reaches connected server row.
+      // Up from Sign in directly to a server reaches connected server row.
       await h.engine.press('up');
-      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: Up from Use a local server reaches connected server`);
+      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: Up from Sign in directly to a server reaches connected server`);
       await h.engine.press('down');
       await h.engine.press('right');
       assert.equal(focusIdOf(h.engine.focused), 'add');
 
-      // Down from Use a local server reaches Link a TV, then Sign out of Portico Account, and Up returns cleanly.
+      // Down from Sign in directly to a server reaches Link a TV, then Sign out of Portico Account, and Up returns cleanly.
       await h.engine.press('down');
-      assert.equal(focusIdOf(h.engine.focused), 'link-tv', `${platform}: Down from Use a local server reaches Link a TV`);
+      assert.equal(focusIdOf(h.engine.focused), 'link-tv', `${platform}: Down from Sign in directly to a server reaches Link a TV`);
       await h.engine.press('down');
       assert.equal(focusIdOf(h.engine.focused), 'sign-out-portico', `${platform}: Down from Link a TV reaches Sign out of Portico Account`);
       await h.engine.press('up');
@@ -277,7 +277,7 @@ test('BUG-011: full-screen TVServerChooserPage with 2+ servers traverses connect
       await h.engine.press('left');
       assert.equal(focusIdOf(h.engine.focused), 'server:office');
 
-      // Down moves through offered servers -> Refresh servers -> Use a local server -> Link a TV -> Sign out of Portico Account.
+      // Down moves through offered servers -> Refresh servers -> Sign in directly to a server -> Link a TV -> Sign out of Portico Account.
       await h.engine.press('down');
       assert.equal(focusIdOf(h.engine.focused), 'server:studio');
       await h.engine.press('down');
@@ -350,14 +350,14 @@ test('BUG-011: embedded TVServerSettingsPanel preserves Left-to-Settings-list an
       await h.engine.press('down');
       assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform} embedded 0-other: Down from Sign out returns to Refresh servers`);
       await h.engine.press('down');
-      assert.equal(focusIdOf(h.engine.focused), 'add', `${platform} embedded 0-other: Down from Refresh reaches Use a local server`);
+      assert.equal(focusIdOf(h.engine.focused), 'add', `${platform} embedded 0-other: Down from Refresh reaches Sign in directly to a server`);
       await h.engine.press('down');
-      assert.equal(focusIdOf(h.engine.focused), 'link-tv', `${platform} embedded 0-other: Down from Use a local server reaches Link a TV`);
+      assert.equal(focusIdOf(h.engine.focused), 'link-tv', `${platform} embedded 0-other: Down from Sign in directly to a server reaches Link a TV`);
       await h.engine.press('up');
       await h.engine.press('right');
       assert.equal(focusIdOf(h.engine.focused), 'add');
       await h.engine.press('left');
-      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform} embedded 0-other: Left from Use a local server goes to Refresh, not Settings list`);
+      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform} embedded 0-other: Left from Sign in directly to a server goes to Refresh, not Settings list`);
       await h.engine.press('left');
       assert.equal(focusIdOf(h.engine.focused), 'settings-list-servers', `${platform} embedded 0-other: Left from Refresh returns to Settings list`);
 

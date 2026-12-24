@@ -12,7 +12,7 @@ export function renderEntryTVCodeStage({view, kit}: EntryStageContext): React.Re
     setStage, setAddress, setUsername, setPassword, busy, error, setError, server, tvState, tvKind, tvDeclined,
     busyRef, stageRef, back, tvDoor, noCodeNow, renderedTV, codeBack, tvDevice,
   } = view;
-  const {status, layout, tvReason} = kit;
+  const {status, layout, tvReason, porticoServerNotice} = kit;
   const openLocal = () => {
     if (renderedTV?.current() && !busyRef.current) {
       back(); setAddress(''); setUsername(''); setPassword(''); setError(undefined); stageRef.current = 'address'; setStage('address');
@@ -33,7 +33,7 @@ export function renderEntryTVCodeStage({view, kit}: EntryStageContext): React.Re
   // A Portico code that could not be created keeps the Activate composition: the card says why and the screen asks again
   // every 30 seconds through newCode, which refuses a second request while one is in flight.
   if (noCodeNow) {
-    return <TVCodePresenter mode="portico" body={consentBody} busy={busy} reason={tvReason() ?? t('activation.unreachable')}
+    return <TVCodePresenter mode="portico" body={consentBody} busy={busy} status={porticoServerNotice} reason={tvReason() ?? t('activation.unreachable')}
       onTypeCredentials={() => {void renderedTV?.credentials();}} onBack={codeBack} credentialsDisabled={!renderedTV?.canTypeCredentials()}
       onLocal={tvDoor ? openLocal : undefined}/>;
   }
@@ -48,7 +48,7 @@ export function renderEntryTVCodeStage({view, kit}: EntryStageContext): React.Re
       body={consentBody}
       verificationUri={tvState.verificationUri} verificationUriComplete={tvState.verificationUriComplete} userCode={tvState.userCode}
       refreshing={declinedNote && !tvState.userCode}
-      status={<>{status}{codeNote && <AccountEntryCodeNote>{codeNote}</AccountEntryCodeNote>}</>}
+      status={<>{tvKind === 'portico' && porticoServerNotice}{status}{codeNote && <AccountEntryCodeNote>{codeNote}</AccountEntryCodeNote>}</>}
       busy={busy} onTypeCredentials={() => {void renderedTV?.credentials();}} onBack={codeBack}
       onLocal={tvDoor ? openLocal : undefined}
       onNewCode={newCode} onRetry={retryApproval} retryAt={approval?.retryAt}

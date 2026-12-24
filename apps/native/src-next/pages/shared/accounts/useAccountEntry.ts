@@ -41,6 +41,7 @@ import {useInvitationFlow} from '../../../pages/shared/accounts/entry/useInvitat
 import {useMemberMove} from '../../../pages/shared/accounts/entry/useMemberMove';
 import {useDirectoryFlow} from '../../../pages/shared/accounts/entry/useDirectoryFlow';
 import {useTVCodeFlow} from '../../../pages/shared/accounts/entry/useTVCodeFlow';
+import {useDirectSignIn} from '../../../pages/shared/accounts/entry/useDirectSignIn';
 
 export type {AccountEntryProps, NativeAccountEntryStage, PINRecovery} from '../../../pages/shared/accounts/entry/entry-types';
 export {profileFace, setupElsewhereRefusal};
@@ -157,7 +158,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
 
   // TV activation code session & approval finalization.
   const directoryRef = useRef<() => Promise<void>>(async () => {});
-  const inspectRef = useRef<(origin?: string) => Promise<NativeServerSignIn | undefined>>(async () => undefined);
+  const inspectRef = useRef<(origin?: string, direct?: boolean) => Promise<NativeServerSignIn | undefined>>(async () => undefined);
   const tvFlow = useTVCodeFlow({
     stage, busy, stageError, address, lifetime, activeRef, busyRef, acting, stageRef,
     operation, account, preparedAuthSource, directoryRef, inspectRef, consume,
@@ -200,6 +201,15 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   } = directoryFlow;
   cancelDirectoryRef.current = cancelDirectory;
   directoryRef.current = directory;
+
+  // The person asked for a different Portico Account than the one still signed in here.
+  const leavingAccount = useRef(false);
+  // The one-screen direct sign-in: a server's address, username and password.
+  const directFlow = useDirectSignIn({
+    address, username, password, lifetime, stageRef, operation, account, preparedAuthSource, endedTarget, leavingAccount,
+    invitationIntent, inspectRef, startTV, directory, consume, setStage, setPassword,
+  });
+  const {clear: clearDirect} = directFlow;
 
   useLayoutEffect(() => {
     lifetime.current = true;
@@ -279,8 +289,8 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     setBusy(false); setPendingAccountBusy(false); setBusyProvider(undefined); setProviderLoading(undefined); pendingIntent.current = undefined;
     setAccountEnded(false); setPassword(''); setSetupPasswordConfirm(''); setCode('');
     setIdentityCode(''); setIdentityWrong(false); setIdentityAddress(''); identityOrigin.current = undefined;
-    setError(undefined); setStage(initialStage);
-  }, [initialStage, invitationIntent, memberFactorOperation, ownerResetIntent, resetDirectory, retireAccountWorkspace, retireInvitation, retireInvitationEntry, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery, retireTVOpening, stopMemberMove]);
+    clearDirect(); setError(undefined); setStage(initialStage);
+  }, [clearDirect, initialStage, invitationIntent, memberFactorOperation, ownerResetIntent, resetDirectory, retireAccountWorkspace, retireInvitation, retireInvitationEntry, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery, retireTVOpening, stopMemberMove]);
   resetRef.current = reset;
 
   const openAccountWorkspace = (scope: Readonly<{accountId: string; familyId: string}> | undefined, isCurrent: () => boolean) => {
@@ -299,11 +309,10 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     setStage('account-workspace');
   };
 
-  // The person asked for a different Portico Account than the one still signed in here.
-  const leavingAccount = useRef(false);
   /** Opens the Portico Account step. A session this device still holds goes straight to its servers, unless the person typed a
    * name and password, which are always checked, or asked for a different account. */
   const portico = async (intent?: AccountIntent) => {
+    directFlow.endIntent();
     const enteredStage = stage, enteredEpoch = invitationEpoch.current;
     const current = () => lifetime.current && stageRef.current === enteredStage && invitationEpoch.current === enteredEpoch;
     if (!current()) return;
@@ -331,7 +340,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   }, [stage, busy, options]);
   const startAccount = (intent: AccountIntent) => {
     if (!lifetime.current || stageRef.current !== 'welcome' || busyRef.current || acting.current) return;
-    setProviderNotice(undefined); pendingIntent.current = intent;
+    setProviderNotice(undefined); directFlow.setNotice(undefined); pendingIntent.current = intent;
     setPendingAccountBusy(true); setBusyProvider(intent.kind === 'provider' ? intent.id : undefined);
     void run(async () => {
       try {await portico(intent);}
@@ -418,14 +427,17 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     if (current()) {setPassword(''); setCode(''); setStage('portico');}
   };
 
-  const inspect = (origin = address) => inspectServerOrigin({
-    origin, lifetime, stageRef, operation, endedTarget, identityOrigin,
-    ownerResetIntent, ownerResetOpening: openings.ownerResetOpening,
-    invitationIntent, invitationOpening, invitationEntryOpening, invitationSwitch,
-    retireOwnerRecoveryContact, retireOwnerReset, retireRecovery, startTV,
-    setStage, setServer, setIdentityAddress, setIdentityCode, setIdentityWrong, setSetupAddress,
-    setName, setUsername, setPassword, setSetupPasswordConfirm, setCode, setResetLocation, setInvitationPreview,
-  });
+  const inspect = (origin = address, direct = false) => {
+    if (!direct) directFlow.endIntent();
+    return inspectServerOrigin({
+      origin, direct, onPortico: directFlow.leaveForPortico, lifetime, stageRef, operation, endedTarget, identityOrigin,
+      ownerResetIntent, ownerResetOpening: openings.ownerResetOpening,
+      invitationIntent, invitationOpening, invitationEntryOpening, invitationSwitch,
+      retireOwnerRecoveryContact, retireOwnerReset, retireRecovery, startTV,
+      setStage, setServer, setIdentityAddress, setIdentityCode, setIdentityWrong, setSetupAddress,
+      setName, setUsername, setPassword, setSetupPasswordConfirm, setCode, setResetLocation, setInvitationPreview,
+    });
+  };
   inspectRef.current = inspect;
 
   const confirmCode = async (value = identityCode) => {
@@ -433,7 +445,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     if (!lifetime.current) return;
     if (!matched) {setIdentityWrong(true); return;}
     const capturedOrigin = identityOrigin.current; if (!capturedOrigin) return;
-    setIdentityCode(''); setIdentityWrong(false); await inspect(capturedOrigin);
+    setIdentityCode(''); setIdentityWrong(false); await directFlow.resume(capturedOrigin);
   };
   const choose = async (id: string, enteredPin?: string) => {await operation.current!.chooseProfile(id, enteredPin, canRemember && remember); onComplete();};
   const submitTVFactor = async (value: string) => {
@@ -441,8 +453,16 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     else consume(await (operation.current!.directoryChallengePending() ? operation.current!.completeDirectorySecondFactor(value) : operation.current!.completeSecondFactor(value)));
   };
 
+  /** The direct sign-in form with what was typed, except the password. */
+  const backToDirectForm = () => {const kept = address; reset(); setAddress(kept); stageRef.current = 'address'; setStage('address');};
   const back = () => {
     afterEntry.clear();
+    if (directFlow.active()) {
+      if (stage === 'tv-credentials' && tvKind === 'local') {void run(() => directFlow.begin('code')); return;}
+      if (stage === 'tv' && tvKind === 'local' && adoptingTV.current) return;
+      if (stage === 'identity-code' || stage === 'uses-portico' || stage === 'setup-confirm' || stage === 'factor'
+        || stage === 'tv-required-setup' || stage === 'tv' && tvKind === 'local') {backToDirectForm(); return;}
+    }
     if (stage === 'tv') {if (!adoptingTV.current) reset(); return;}
     if (stage === 'invitation-entry') {
       const external = invitationEntryOpening.current?.external;
@@ -467,7 +487,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     if (stage === 'invitation-code' || stage === 'invitation-local' || stage === 'invitation-portico') {invitationIntent.current = undefined; retireInvitation(); cancelDirectory(); setPassword(''); setCode(''); setAddress(''); stageRef.current = 'address'; setStage('address'); return;}
     if (stage === 'owner-reset' || stage === 'owner-reset-code' || stage === 'owner-reset-done') {reset(); setCode(''); setResetLocation(undefined); setStage('address'); return;}
     if (stage === 'setup') {setError(undefined); setStage('setup-confirm'); return;}
-    if (stage === 'local' && !Platform.isTV) {const kept = address; reset(); setAddress(kept); stageRef.current = 'address'; setStage('address'); return;}
+    if (stage === 'local' && !Platform.isTV) {backToDirectForm(); return;}
     if (stage === 'member-move') {stopMemberMove(); setStage(server?.signIn === 'local' ? 'local' : 'uses-portico'); return;}
     if (stage === 'tv-move-handoff') {setStage('uses-portico'); return;}
     if (pinRecoveryRef.current) {retireRecovery(); setCode(''); return;}
@@ -549,7 +569,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     accountScope, acting, stillPIN, openPIN, run, reset, cancelDirectory, openAccountWorkspace,
     back, tvDoor, consume, directory, connectDirectory, chooseAnother, startTV, openPorticoCredentials, publishPreparedAccount, portico,
     intentRunner, providerNotice, setProviderNotice, startAccount, signInWithPassword, askSignOutFirst, accountSignedOut, differentAccount, tvDoorTried, noCodeNow,
-    requestReset, inspect, confirmCode, choose, submitTVFactor, action, renderedTV, codeBack, backAction, failure,
+    directFlow, requestReset, inspect, confirmCode, choose, submitTVFactor, action, renderedTV, codeBack, backAction, failure,
     passwordInvalid, directoryView: directoryFlow.directoryView, hostedWaiting: directoryFlow.hostedWaiting,
     offlineRows: directoryFlow.offlineRows, allDirectoryOffline: directoryFlow.allDirectoryOffline,
     setupTarget, refusal, signedInAs, rootEntry, backToServers, tvDevice, openLegalLink, openEndedSignInPage, openLocalSignInPage, providerOffered,

@@ -74,7 +74,7 @@ export const framesFixtureMessages = {
   'next.frames.fixture.findTuners': 'Find tuners on the network',
   'next.frames.fixture.findTunersMeta': 'HDHomeRun',
   'next.frames.fixture.cancel': 'Cancel',
-  'next.frames.fixture.localServer': 'Use a local server',
+  'next.frames.fixture.localServer': 'Sign in directly to a server',
   'next.frames.fixture.localLede': 'Servers on this Wi-Fi turn up by themselves. Anywhere else, type its address.',
   'next.frames.fixture.address': 'Server address',
   'next.frames.fixture.addressValue': 'https://media.example.net:32500',

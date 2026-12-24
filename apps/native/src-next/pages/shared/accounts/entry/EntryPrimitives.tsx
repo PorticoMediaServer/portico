@@ -5,7 +5,7 @@ import {StateLayout, type StateAction} from '../../../../kit/states';
 import {FormError, Switch, TextField} from '../../../../kit/controls';
 import {AccountAvatar} from '../../../../kit/accounts/AccountAvatar';
 import {PhonePINEntry} from '../../../../kit/accounts/PhonePINEntry';
-import {AccountEntryEndedNotice, AccountEntryFields, AccountEntryLegal, AccountEntryPasswordToggle, AccountEntryStep} from '../../../../kit/accounts/AccountEntryParts';
+import {AccountEntryEndedNotice, AccountEntryFields, AccountEntryLegal, AccountEntryNotice, AccountEntryPasswordToggle, AccountEntryStep} from '../../../../kit/accounts/AccountEntryParts';
 import {AccountForm} from '../../../../kit/accounts/AccountForm';
 import {setupElsewhereRefusal} from '../../../../pages/shared/accounts/entry/entry-helpers';
 import type {AccountEntryProps} from '../../../../pages/shared/accounts/entry/entry-types';
@@ -28,7 +28,7 @@ export function createEntryPrimitives(view: AccountEntryView) {
   const {
     theme, stage, busy, accountEnded, passwordShown, setPasswordShown, acceptTerms, setAcceptTerms,
     server, lifetime, stageRef, busyRef, acting, stageError, backAction, failure, passwordInvalid,
-    tvDevice, openLegalLink, providerNotice, signedInAs,
+    tvDevice, openLegalLink, providerNotice, signedInAs, directFlow,
   } = view;
 
   // Whose servers these are, beside the wordmark, from the first loading page to the server opening.
@@ -97,6 +97,11 @@ export function createEntryPrimitives(view: AccountEntryView) {
     ? <FormError placement="block">{t('accounts.provider.unavailable', {provider: t(providerNotice === 'apple' ? 'accounts.provider.apple' : 'accounts.provider.google')})}</FormError>
     : null;
 
+  // Why the Portico Account screen opened from the direct sign-in form. Someone already signed in is shown their servers.
+  const porticoServer = directFlow.notice;
+  const porticoServerNotice = porticoServer && porticoServer.signedIn === (stage === 'servers')
+    ? <AccountEntryNotice>{t(porticoServer.signedIn ? 'accounts.signIn.usesPortico' : 'accounts.signIn.usesPorticoNotice', {server: porticoServer.server})}</AccountEntryNotice> : undefined;
+
   // Phone and tablet share the compact form column.
   const FormLayout = theme.isTV ? TVAuthLayout : AccountForm;
   // Pickers and directory/recovery states keep their authored centred composition; Choose a server uses SignInFrame (AccountForm) on touch.
@@ -122,5 +127,5 @@ export function createEntryPrimitives(view: AccountEntryView) {
     : accountEnded ? t('web.signIn.error.accountEnded') : undefined;
 
   const errorBanner = (message: string) => <FormError placement="block">{message}</FormError>;
-  return {avatar, field, codeField, twoStepField, fields, ageTerms, status, errorBanner, providerNoticeView, FormLayout, EntryLayout, formStep, layout, legalFooter, tvReason};
+  return {avatar, field, codeField, twoStepField, fields, ageTerms, status, errorBanner, providerNoticeView, porticoServerNotice, FormLayout, EntryLayout, formStep, layout, legalFooter, tvReason};
 }

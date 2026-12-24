@@ -17,7 +17,7 @@ import {useServersRoute, type ServersRouteProps} from '../../../pages/shared/acc
 
 const t = defaultI18n.t;
 
-/** This app's servers: the chooser (phone, tablet and TV, or inside a TV's Settings), Use a local server, Link a TV (phone and tablet: a TV shows
+/** This app's servers: the chooser (phone, tablet and TV, or inside a TV's Settings), Sign in directly to a server, Link a TV (phone and tablet: a TV shows
  * a code, it never takes one), Sign out of Portico Account, and Sign out or Forget a server with its downloads choice. Every action and its guard is `useServersRoute`'s.
  * Also usable when no selected server can restore: retained servers remain reachable. */
 export function ServersRoutePage(props: ServersRouteProps) {

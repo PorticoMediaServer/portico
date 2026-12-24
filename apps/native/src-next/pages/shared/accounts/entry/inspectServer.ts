@@ -49,15 +49,21 @@ export type InspectServerParams = {
   setCode: Dispatch<SetStateAction<string>>;
   setResetLocation: Dispatch<SetStateAction<ResetFileLocation | undefined>>;
   setInvitationPreview: Dispatch<SetStateAction<PublicInvitation | undefined>>;
+  /** Asked from the direct sign-in form, which goes on by itself with a server that keeps its own accounts. */
+  direct: boolean;
+  /** The server uses Portico Accounts and takes no other sign-in. */
+  onPortico: (server: ServerSignIn) => Promise<void>;
 };
 
-/** Inspects a server address and transitions into identity-code, setup, invitation, owner-reset, uses-portico, or local sign-in. */
+/** Inspects a server address and transitions into identity-code, setup, invitation, owner-reset, uses-portico (while the
+ * server is moving to Portico Accounts), the Portico Account screen, or local sign-in. */
 export async function inspectServerOrigin({
   origin, lifetime, stageRef, operation, endedTarget, identityOrigin,
   ownerResetIntent, ownerResetOpening, invitationIntent, invitationOpening, invitationEntryOpening, invitationSwitch,
   retireOwnerRecoveryContact, retireOwnerReset, retireRecovery, startTV,
   setStage, setServer, setIdentityAddress, setIdentityCode, setIdentityWrong, setSetupAddress,
   setName, setUsername, setPassword, setSetupPasswordConfirm, setCode, setResetLocation, setInvitationPreview,
+  direct, onPortico,
 }: InspectServerParams): Promise<NativeServerSignIn | undefined> {
   const resetIntent = ownerResetIntent.current, invite = invitationIntent.current;
   retireOwnerRecoveryContact(); retireOwnerReset(); retireRecovery(); operation.current?.dispose();
@@ -84,6 +90,8 @@ export async function inspectServerOrigin({
     setSetupAddress(routeOrigin(inspected));
     setName(value.name); setUsername(''); setPassword(''); setSetupPasswordConfirm(''); setStage('setup-confirm'); return;
   }
+  // Setup and Portico Accounts take no typed password here, so it is dropped before anything else happens.
+  if (value.setupRequired || value.signIn === 'portico') setPassword('');
   if (value.setupRequired) throw Object.assign(new Error('native_setup_phone_required'), {code: SETUP_ELSEWHERE});
   if (value.signIn === 'portico') {
     if (invite?.publicPreview) {
@@ -115,7 +123,9 @@ export async function inspectServerOrigin({
       if (lifetime.current && operation.current === next && ownerResetOpening.current === ticket && ownerResetIntent.current === resetIntent && !ticket.controller.signal.aborted) {
         ownerResetIntent.current = undefined; setCode(''); setResetLocation(undefined); setStage('owner-reset');
       }
-    } else setStage('uses-portico');
+    // During the move people still bring their old sign-in or a migration code to this server.
+    } else if (value.move === 'to_portico') setStage('uses-portico');
+    else await onPortico(value);
     return;
   }
   await next.confirmLocal(await next.inspectLocalIdentity());
@@ -128,6 +138,6 @@ export async function inspectServerOrigin({
     invitationIntent.current = undefined; setInvitationPreview(preview); setCode(''); setPassword(''); setSetupPasswordConfirm(''); setUsername(''); setName('');
     stageRef.current = 'invitation-local'; setStage('invitation-local'); return;
   }
-  if (lifetime.current) {setServer(next.serverDescriptor()); if (Platform.isTV) await startTV('local'); else setStage('local');}
+  if (lifetime.current) {setServer(next.serverDescriptor()); if (direct) return next; if (Platform.isTV) await startTV('local'); else setStage('local');}
   return next;
 }

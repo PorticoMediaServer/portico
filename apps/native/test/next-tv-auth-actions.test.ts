@@ -6,7 +6,7 @@ import {hooks, screenModule} from './helpers/screen-harness.mjs';
 const nodes = (node: any): any[] => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
 
 // Android TV: a TV account form's actions sit under the start of its wide fields, so Down from a field landed on the button
-// nearest the field's middle ("Use a local server": Back, not Continue). The row is one autoFocus guide, so focus coming
+// nearest the field's middle ("Sign in directly to a server": Back, not Continue). The row is one autoFocus guide, so focus coming
 // in lands on its first action (Continue) or on the one last focused there.
 test('TV account forms: the actions are one autoFocus row, primary first, so Down from a field enters on Continue', async () => {
   const host = hooks();
@@ -22,7 +22,7 @@ test('TV account forms: the actions are one autoFocus row, primary first, so Dow
     '../states/StateActionButton': {StateActionButton: 'StateActionButton'}, '../focus': {FocusRegion: 'FocusRegion'},
   });
   const primary = {id: 'inspect', label: 'Continue', onPress() {}}, back = {id: 'back', label: 'Back', onPress() {}};
-  const draw = (primaryAction: any) => host.render(() => layout.TVAuthLayout({title: 'Use a local server', testID: 'accounts-entry', primaryAction, secondaryAction: back,
+  const draw = (primaryAction: any) => host.render(() => layout.TVAuthLayout({title: 'Sign in directly to a server', testID: 'accounts-entry', primaryAction, secondaryAction: back,
     beforeActions: 'FIELDS'}));
   const tree = draw(primary);
   const row = nodes(tree).find(node => node.type === 'TVFocusGuideView');

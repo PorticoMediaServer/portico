@@ -2,7 +2,7 @@ import React from 'react';
 import {moveOfferDays} from '../../../../../../../packages/client-core/src/sign-in';
 import {defaultI18n} from '../../../../../../../packages/i18n/src';
 import {Button, TextField} from '../../../../kit/controls';
-import {AccountEntryActions, AccountEntryAddress, AccountEntryDetails, AccountEntryLine} from '../../../../kit/accounts/AccountEntryParts';
+import {AccountEntryActions, AccountEntryAddress, AccountEntryDetails, AccountEntryGroupLabel, AccountEntryLine} from '../../../../kit/accounts/AccountEntryParts';
 import {PhoneAccountMoveNotice} from '../../../../kit/accounts/PhoneAccountMoveNotice';
 import {PhoneFindServer} from '../../../../kit/accounts/PhoneFindServer';
 import {PhoneOwnerReset} from '../../../../kit/accounts/PhoneOwnerReset';
@@ -28,7 +28,7 @@ export function renderEntryServerStage({view, props, kit}: EntryStageContext): R
     nearby, nearbyStatus, setNearbyRefresh, nearbySource, lifetime, operation, busyRef, stageRef,
     run, openInvitationEntry, back, consume, startTV, portico,
     beginMemberMove, beginMemberCode, createMoveAccount, differentMoveAccount,
-    inspect, confirmCode, action, backAction, passwordInvalid, setupTarget, tvDevice,
+    directFlow, confirmCode, action, backAction, passwordInvalid, setupTarget, tvDevice,
     openLocalSignInPage, localNetworkNote,
   } = view;
   const {field, fields, status, FormLayout, EntryLayout, formStep, layout} = kit;
@@ -59,14 +59,21 @@ export function renderEntryServerStage({view, props, kit}: EntryStageContext): R
     const here = () => lifetime.current && stageRef.current === 'address' && !busyRef.current;
     const found = nearby.map(value => ({origin: value.origin, name: value.server.name, host: new URL(value.origin).host, setupRequired: value.server.setupRequired === true}));
     const shared = {
-      busy, error: status, address, onAddressChange: setAddress, found, searching: nearbyStatus === 'loading', failed: nearbyStatus === 'failed',
-      onContinue: () => {if (address.trim()) void run(async () => {await inspect();});},
-      onChoose: (origin: string) => {if (!current() || busyRef.current) return; setAddress(origin); void run(async () => {await inspect(origin);});},
+      busy, error: status, passwordInvalid, address, onAddressChange: setAddress, username, onUsernameChange: setUsername, password, onPasswordChange: setPassword, found, searching: nearbyStatus === 'loading', failed: nearbyStatus === 'failed',
+      onSignIn: () => {if (here() && address.trim() && username.trim() && password) void run(() => directFlow.begin('sign-in'));},
+      onCode: () => {if (here() && address.trim()) void run(() => directFlow.begin('code'));},
+      // A server that is ready only fills the address in. A new one goes to its setup, which needs no account.
+      onChoose: (origin: string) => {
+        if (!current() || busyRef.current) return;
+        setAddress(origin); setError(undefined);
+        if (found.some(value => value.origin === origin && value.setupRequired)) void run(() => directFlow.begin('setup', origin));
+      },
       onSearchAgain: () => {if (!current() || busyRef.current) return; ticket!.active = false; setNearbyRefresh(value => value + 1);},
       onBack: () => {if (here()) back();},
     };
     if (theme.isTV) return <TVFindServerPage {...shared}/>;
     return <PhoneFindServer {...shared} localNetworkNote={localNetworkNote}
+      onForgot={() => {if (here() && address.trim()) void run(() => directFlow.begin('forgot'));}}
       onPortico={() => {if (here()) back();}} onInvitation={() => {if (here()) openInvitationEntry();}}/>;
   }
 
@@ -114,6 +121,7 @@ export function renderEntryServerStage({view, props, kit}: EntryStageContext): R
       undefined,
       action('portico', t('accounts.signIn.continuePortico'), portico),
       !tvDevice && <AccountEntryActions>
+        {server?.move === 'to_portico' && <AccountEntryGroupLabel>{t('accounts.move.signedInBefore')}</AccountEntryGroupLabel>}
         {moveDays !== undefined && <Button variant="link" disabled={busy} onPress={() => {void run(beginMemberMove);}}>{t('accounts.move.oldPasswordAction', {days: moveDays})}</Button>}
         {server?.move === 'to_portico' && <Button variant="link" disabled={busy} onPress={() => {void run(beginMemberCode);}}>{t('accounts.move.haveCode')}</Button>}
       </AccountEntryActions>,

@@ -553,7 +553,7 @@ const accountPages: readonly AuthoredPage[] = [
     ],
   },
   // connect-24: on a TV, Switch server is a Settings page (under More): the servers this device knows, by group, with
-  // Refresh and Use a local server.
+  // Refresh and Sign in directly to a server.
   {id: 'servers', title: 'settings.switchServer', icon: 'server', platforms: ['tv'],
     sections: [{id: 'servers', rows: [custom('servers', 'settings.switchServer')]}]},
 ];

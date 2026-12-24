@@ -130,7 +130,7 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
       passwordEnabled={!!authOptions?.password} registration={!!authOptions?.registration} recovery={authOptions?.recovery !== false}
       username={username} password={password} onUsernameChange={value => {if (current()) setUsername(value);}} onPasswordChange={value => {if (current()) setPassword(value);}}
       onProvider={onProvider} onContinue={onContinue} onForgot={onForgot} onCreate={onCreate}
-      onLocal={() => {if (!current() || busy) return; setPassword(''); setProviderNotice(undefined); setStage('address');}}/>;
+      onLocal={() => {if (!current() || busy) return; setUsername(''); setPassword(''); setProviderNotice(undefined); setStage('address');}}/>;
   }
 
   if (stage === 'portico') {
@@ -146,7 +146,7 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
         });}}>{t(value.id === 'google' ? 'auth.signInWithGoogle' : 'auth.signInWithApple')}</Button>)}
         {options?.registration && <Button variant="link" disabled={busy} onPress={() => {setPassword(''); setStage('register');}}>{t('auth.createAccount')}</Button>}
         {options?.recovery !== false && <Button variant="link" disabled={busy} onPress={() => {void run(requestReset);}}>{t('auth.forgotPassword')}</Button>}
-        <Button variant="link" disabled={busy} onPress={() => {setPassword(''); setStage('address');}}>{t('accounts.signIn.local')}</Button>
+        <Button variant="link" disabled={busy} onPress={() => {setUsername(''); setPassword(''); setStage('address');}}>{t('accounts.signIn.local')}</Button>
         <AccountEntryChoicesLegal onOpenLink={openLegalLink}/>
       </AccountEntryChoices>,
     );

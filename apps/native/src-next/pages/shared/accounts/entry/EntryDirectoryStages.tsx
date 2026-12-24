@@ -20,14 +20,14 @@ const t = defaultI18n.t;
 export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext): React.ReactElement | null | undefined {
   const {downloads} = props;
   const {
-    stage, setStage, busy, error, setError, setAddress, setPassword, setCode,
+    stage, setStage, busy, error, setError, setAddress, setUsername, setPassword, setCode,
     server, invitationIntent, servers, target, retryIn, directoryList,
     lifetime, directoryAttempt, retryDelay, operation, targetRef, busyRef, stageRef,
     downloadsOwner, downloadValue, accountScope, acting,
     run, cancelDirectory, openAccountWorkspace, openInvitationEntry, back, directory, connectDirectory, chooseAnother,
     inspect, differentAccount, signedInAs, rootEntry, directoryView, hostedWaiting, offlineRows, allDirectoryOffline, tvDevice, shareDownloadPage,
   } = view;
-  const {avatar, status, errorBanner, layout} = kit;
+  const {avatar, status, errorBanner, porticoServerNotice, layout} = kit;
 
   if (stage !== 'servers') return undefined;
 
@@ -85,7 +85,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
       username={nativeAccounts.accountCredentials().getSnapshot().session?.account.username}
       onSettings={() => openAccountWorkspace(scope, current)}
       onJoin={() => {if (current() && !busyRef.current) openInvitationEntry();}}
-      onFind={() => {if (!current() || busyRef.current) return; cancelDirectory(); setAddress(''); setPassword(''); setCode(''); stageRef.current = 'address'; setStage('address');}}
+      onFind={() => {if (!current() || busyRef.current) return; cancelDirectory(); setAddress(''); setUsername(''); setPassword(''); setCode(''); stageRef.current = 'address'; setStage('address');}}
       rows={offlineRows} scope={scope} revision={attempt} isCurrent={current} busy={busy} activeId={target?.id}
       retryIn={target ? retryIn : undefined} retryProgress={target ? (retryIn <= 0 ? 1 : 1 - retryIn / Math.max(retryDelay.current, 1)) : undefined}
       onRetry={id => {if (!current()) return; const row = captured.find(value => value.id === id); if (row) connectDirectory(row);}}
@@ -143,7 +143,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
     const EmptyDirectory = tvDevice ? TVNoServersPage : PhoneNoServersPage;
     return <EmptyDirectory {...(!tvDevice ? {onDownloads: !!capturedDownload && capturedDownload.source === downloads && capturedDownload.active && downloadValue?.available && downloads?.current() ? openDownloads : undefined,
       username: nativeAccounts.accountCredentials().getSnapshot().session?.account.username,
-      onSettings: () => openAccountWorkspace(scope, current)} : {})} isCurrent={current} notice={notice} busy={busy} error={notice ? undefined : status} onBack={() => {if (current()) back();}}
+      onSettings: () => openAccountWorkspace(scope, current)} : {})} isCurrent={current} notice={notice} busy={busy} error={notice ? undefined : status ?? porticoServerNotice} onBack={() => {if (current()) back();}}
       onJoin={(raw, origin) => {
         if (!current() || busyRef.current || acting.current) return;
         const link = NativeServerSignIn.parseInvitationEntry(raw, origin);
@@ -151,7 +151,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
         cancelDirectory(); invitationIntent.current = Object.freeze({...link}); setPassword(''); setCode(''); setAddress(link.server);
         stageRef.current = 'address'; setStage('address'); void run(async () => {await inspect(link.server);});
       }}
-      onFind={() => {if (!current() || busyRef.current) return; cancelDirectory(); setAddress(''); setPassword(''); setCode(''); stageRef.current = 'address'; setStage('address');}}
+      onFind={() => {if (!current() || busyRef.current) return; cancelDirectory(); setAddress(''); setUsername(''); setPassword(''); setCode(''); stageRef.current = 'address'; setStage('address');}}
       onRefresh={() => {if (current()) void run(directory);}}
       onShare={() => {if (!current() || busyRef.current) return; void run(async () => {if (!current()) return; await shareDownloadPage();});}}
       onSignOut={() => {if (current() && !busyRef.current) {stageRef.current = 'account-sign-out'; setStage('account-sign-out');}}}/>;
@@ -181,7 +181,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
   return layout(
     t('portico.landing.pickTitle'),
     servers.length ? root && signedInAs ? t('web.chooser.signedInAs', {name: signedInAs}) : t('accounts.session.portico') : t('web.hostedAccount.noServersBody'),
-    <><AccountEntryServerList>{rows.map(row => {
+    <>{porticoServerNotice}<AccountEntryServerList>{rows.map(row => {
       const value = servers.find(item => item.id === row.id)!;
       return <AccountEntryServerRow key={row.id} name={row.name} owner={row.owner ? t('accounts.settings.owner') : undefined}
         subtitle={row.subtitle ? t(row.subtitle.key, row.subtitle.values) : undefined} offline={row.offline} online={row.subtitle?.key === 'web.servers.online'} disabled={busy} preferredFocus={tvDevice && row.id === focusServerId && !busy}
@@ -193,7 +193,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
       {root && <>
         <Button testID="accounts-entry-different-account" variant="link" disabled={busy} onPress={leaveFor(differentAccount)}>{t('web.chooser.differentAccount')}</Button>
         <Button testID="accounts-entry-local-server" variant="link" disabled={busy} onPress={leaveFor(() => {
-          cancelDirectory(); setAddress(''); setPassword(''); setCode(''); stageRef.current = 'address'; setStage('address');
+          cancelDirectory(); setAddress(''); setUsername(''); setPassword(''); setCode(''); stageRef.current = 'address'; setStage('address');
         })}>{t('web.chooser.localServer')}</Button>
       </>}
     </AccountEntryActions>}</>,

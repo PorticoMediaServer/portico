@@ -11,7 +11,7 @@ import type {TextFieldProps} from './TextField';
 
 /** TV draws its own field. The native input only supplies the system keyboard after Select. */
 export const TVTextField = forwardRef<TextInput, TextFieldProps>(function TVTextField({
-  label, description, error, leadingIcon, iconSize, trailing, variant = 'field', containerStyle, fieldStyle,
+  label, description, error, invalid = false, leadingIcon, iconSize, trailing, variant = 'field', containerStyle, fieldStyle,
   appearance: _appearance, editable = true, focusable, style, onFocus, onBlur, accessibilityLabel, accessibilityState,
   placeholderTextColor, cursorColor, selectionColor, nativeID, multiline, focusId, focusRef, testID, autoFocus,
   nextFocusUp, nextFocusDown, nextFocusLeft, nextFocusRight, ...props
@@ -36,6 +36,7 @@ export const TVTextField = forwardRef<TextInput, TextFieldProps>(function TVText
     const id = setTimeout(() => input.current?.focus(), 200);
     return () => clearTimeout(id);
   }, [appleTV, editing, eligible]);
+  const flagged = !!error || invalid;
   const find = variant === 'find', search = variant === 'search', findSpec = fieldSpec.findTV;
   const height = find ? findSpec.height : search ? fieldSpec.search.height.tv : fieldSpec.height.tv;
   const suppliedRadius = StyleSheet.flatten(fieldStyle)?.borderRadius;
@@ -73,9 +74,9 @@ export const TVTextField = forwardRef<TextInput, TextFieldProps>(function TVText
       focusKind="field" focusRadius={radius} onPress={open} onAccessibilityTap={open} onFocus={event => {held.current = true; onFocus?.(event);}} onBlur={event => {held.current = false; onBlur?.(event);}}
       style={({focused}) => [{minHeight: height, borderRadius: radius, paddingHorizontal: find ? findSpec.paddingX : search ? fieldSpec.search.paddingX.tv : fieldSpec.paddingX.tv,
         flexDirection: 'row', alignItems: 'center', gap: find ? findSpec.gap : 10, opacity: editable ? 1 : .45}, fieldStyle,
-        find && !focused && !error ? {backgroundColor: colorAlpha(theme.colors.text, findSpec.fillAlpha), borderWidth: 0}
+        find && !focused && !flagged ? {backgroundColor: colorAlpha(theme.colors.text, findSpec.fillAlpha), borderWidth: 0}
           : {backgroundColor: focused ? theme.colors[fieldSpec.fill.focus] : colorAlpha(theme.colors[fieldSpec.tv.rest.background], fieldSpec.tv.rest.backgroundAlpha ?? 1),
-            borderWidth: fieldSpec.borderWidth.tv, borderColor: theme.colors[error ? fieldSpec.border.invalid : focused ? fieldSpec.border.focus : fieldSpec.border.rest]}]}>
+            borderWidth: fieldSpec.borderWidth.tv, borderColor: theme.colors[flagged ? fieldSpec.border.invalid : focused ? fieldSpec.border.focus : fieldSpec.border.rest]}]}>
       {leadingIcon && <Icon name={leadingIcon} size={iconSize ?? (find ? findSpec.icon : 30)} color={theme.colors.textTertiary}/>}
       {/* A typed value keeps its end in view (an address's last part, as typing it); the placeholder starts at its first
  word and takes a second line rather than being cut (tv-more). */}

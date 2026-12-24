@@ -209,29 +209,24 @@ def main():
         return "launched"
 
     def sign_in():
-        assert device.wait_text(r"Sign In To Portico|Sign in with Portico Account|Use a local server", 90), "the app drew no entry screen"
-        if not device.tap_where(lambda node: node["id"].endswith("accounts-welcome-local")) and not device.tap_where(
-                lambda node: re.search(r"use a local server|sign in directly to a server", node["text"] + node["desc"], re.I)):
-            raise AssertionError("the entry screen draws no local-server option")
-        assert device.wait_text(r"Server address|address", 30), "the server screen did not open"
-        fields = device.fields()
-        assert fields, "the server screen drew no address field"
-        device.tap(fields[0]["bounds"])
-        device.type_text(fixture["emulatorUrl"])
-        y = device.center(fields[0]["bounds"])[1]
-        below = device.buttons_below(y)
-        assert below, "no primary button below the address field"
-        device.tap(below[0]["bounds"])
-        assert device.wait_text(r"Username|Password", 60), "the local sign-in form did not open"
-        fields = device.fields()
-        assert len(fields) >= 2, f"the local form drew {len(fields)} fields"
-        for index, value in ((0, fixture["username"]), (1, fixture["password"])):
-            device.tap(fields[index]["bounds"])
+        assert device.wait_text(r"Sign In To Portico|Sign in with Portico Account|Sign in directly to a server", 90), "the app drew no entry screen"
+        if not device.tap_where(lambda node: node["id"].endswith("accounts-auth-local")) and not device.tap_where(
+                lambda node: re.search(r"sign in directly to a server", node["text"] + node["desc"], re.I)):
+            raise AssertionError("the entry screen draws no direct sign-in option")
+        # One screen: the server's address, a username and a password, then Sign in.
+        assert device.wait_text(r"Server address", 30), "the direct sign-in screen did not open"
+        def field(name):
+            return next((node for node in device.nodes() if node["id"].endswith(f"accounts-find-{name}")), None)
+        for name, value in (("address", fixture["emulatorUrl"]), ("username", fixture["username"]), ("password", fixture["password"])):
+            # Found again each time: the keyboard and the servers found on the network both move the fields.
+            target = field(name)
+            assert target, f"the direct sign-in screen drew no {name} field"
+            device.tap(target["bounds"])
             device.type_text(value)
-        device.shell("input", "keyevent", "111")  # Escape: close the keyboard so the button is in view.
-        password_y = device.center(device.fields()[1]["bounds"])[1] if len(device.fields()) >= 2 else 0
-        submit = next((node for node in device.nodes() if re.search(r"^(sign in|continue)$", node["text"], re.I)), None)
-        target = submit or (device.buttons_below(password_y) or [None])[0]
+            device.shell("input", "keyevent", "111")  # Escape: close the keyboard so the rest of the form is in view.
+        password = field("password")
+        target = next((node for node in device.nodes() if re.search(r"^sign in$", node["text"], re.I)), None) or (
+            (device.buttons_below(device.center(password["bounds"])[1]) or [None])[0] if password else None)
         assert target, "no sign-in button below the password field"
         device.tap(target["bounds"])
         text = device.wait_text(r"Who's watching|Main profile|" + HOME.pattern, 90)
