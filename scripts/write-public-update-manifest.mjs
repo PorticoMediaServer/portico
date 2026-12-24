@@ -30,7 +30,8 @@ const assets = {
   linuxX64Rpm: `portico-media-server-linux-x64${suffix}.rpm`,
   linuxArm64Rpm: `portico-media-server-linux-arm64${suffix}.rpm`,
 };
-const channel = version.includes('-') ? 'beta' : 'stable';
+const prerelease = version.includes('-') ? version.slice(version.indexOf('-') + 1).toLowerCase() : '';
+const channel = !prerelease ? 'stable' : prerelease.includes('nightly') ? 'nightly' : 'beta';
 const manifest = {
   schemaVersion: 1,
   channel,
@@ -38,7 +39,7 @@ const manifest = {
   tag,
   channels: {[channel]: unsealed ? [] : [{version, channel, url: `https://github.com/${repository}/releases/tag/${tag}`}]},
   signed: !unsealed,
-  automaticInstallationAllowed: false,
+  automaticInstallationAllowed: !unsealed,
   ...(unsealed ? {warning: 'Internal build, NOT FOR USE: unsealed. Never offered as an update.'} : {}),
   assets: Object.fromEntries(Object.entries(assets).map(([key, name]) => [key, {name, url: `${base}/${name}`}])),
 };

@@ -25,9 +25,14 @@ type consoleArea struct {
 	updates *updates.Checker
 	// backups makes and keeps the owner's backups. See backups.go.
 	backups *backup.Service
-	// restart is closed when the owner asks for a restart. See restore.go.
+	// restart is closed when the owner asks for a restart or an in-place update requests exec restart.
 	restart     chan struct{}
 	restartOnce sync.Once
+	// shutdown is closed when an external installer (e.g. Windows Setup.exe) takes over restarting.
+	shutdown     chan struct{}
+	shutdownOnce sync.Once
+	// updateCtx lives as long as the server so asynchronous update installs outlive the 202 request.
+	updateCtx context.Context
 	// serverLog is the server's log, for Messages. See logs.go.
 	serverLog *serverlog.Log
 	// folderLook is the last look at the folders the server writes to. See
@@ -43,6 +48,25 @@ func (s *Server) Settings() *settings.Settings { return s.settings }
 
 // Updates is the update checker service, for recording Portico's own listen port on its dial guard.
 func (s *Server) Updates() *updates.Checker { return s.updates }
+
+// ShutdownRequested is closed when an update hands off restart to an external installer.
+func (s *Server) ShutdownRequested() <-chan struct{} { return s.shutdown }
+
+func (s *Server) requestRestart()  { s.restartOnce.Do(func() { close(s.restart) }) }
+func (s *Server) requestShutdown() { s.shutdownOnce.Do(func() { close(s.shutdown) }) }
+
+func (s *Server) updateIdle() bool {
+	if len(s.playback.All()) > 0 {
+		return false
+	}
+	if s.viewings != nil && len(s.viewings.All()) > 0 {
+		return false
+	}
+	if s.recorder != nil && s.recorder.ActiveCount() > 0 {
+		return false
+	}
+	return true
+}
 
 // startConsole builds this area's services and registers its routes. New calls it first of
 // the newer areas: the settings documents it opens are what the others read.
@@ -66,8 +90,21 @@ func (s *Server) startConsole(ctx context.Context) error {
 	s.totals = &console.Totals{DB: s.db, Log: s.log, Now: func() time.Time { return s.now() }}
 	s.playback.CountInto(s.totals)
 	s.statisticsRoutes()
-	s.updates = &updates.Checker{Settings: s.settings, Version: s.version, Guard: &dialguard.Guard{}, Now: func() time.Time { return s.now() }}
-	// Once a day, whether a newer version is out. Nothing is installed.
+	s.restart = make(chan struct{})
+	s.shutdown = make(chan struct{})
+	s.updateCtx = ctx
+	s.updates = &updates.Checker{
+		Settings:   s.settings,
+		Version:    s.version,
+		DataDir:    s.dataDir,
+		Guard:      &dialguard.Guard{},
+		Now:        func() time.Time { return s.now() },
+		IsIdle:     s.updateIdle,
+		OnRestart:  s.requestRestart,
+		OnShutdown: s.requestShutdown,
+		Log:        s.log,
+	}
+	// Once a day, check the configured channel and apply idle-gated auto-updates when enabled.
 	s.goBackground(func() { s.updates.Run(ctx) })
 	s.updateRoutes()
 	s.storageRoutes(s.dataDir)
@@ -79,7 +116,6 @@ func (s *Server) startConsole(ctx context.Context) error {
 	s.goBackground(func() { s.backups.Run(ctx) })
 	s.goBackground(func() { <-ctx.Done(); s.backups.Wait() })
 	s.backupRoutes()
-	s.restart = make(chan struct{})
 	s.restoreRoutes()
 	s.logRoutes()
 	s.playHistoryRoutes()

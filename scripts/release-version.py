@@ -5,7 +5,7 @@ Every product in a Portico release shares one SemVer version chosen by the perso
 starts the release workflow:
   - 0.0.0: proof run (PR or branch dispatch), unsealed, never drafted.
   - 0.0.N: internal release, unsealed (UNSEALED-NOT-FOR-USE).
-  - >= 0.1.0 (e.g. 0.1.0, 0.1.1, 1.0.0, optional -beta.N / -rc.N prereleases):
+  - >= 0.1.0 (e.g. 0.1.0, 0.1.1, 1.0.0, optional -nightly.N / -beta.N / -rc.N prereleases):
     sealed public release.
 
 The build number is the release commit's position on main (`git rev-list --count`), the
@@ -73,6 +73,73 @@ def is_sealed(version):
 def is_prerelease(version):
     _, pre = parse_semver(version)
     return bool(pre)
+
+
+def release_channel(version):
+    _, pre = parse_semver(version)
+    if not pre:
+        return 'stable'
+    if any('nightly' in part.lower() for part in pre):
+        return 'nightly'
+    return 'beta'
+
+
+def is_manifest_sealed(manifest, linux_only=False):
+    builds = manifest.get('serverBuilds', [])
+    if linux_only:
+        builds = [b for b in builds if str(b.get('target', '')).startswith('linux-')]
+    if not builds:
+        return False
+    return all((b.get('sealed') is True) and not b.get('developmentEngine') for b in builds)
+
+
+def ghcr_tags(version, archive, manifest, releases):
+    """Return the moving GHCR tags ('latest' or 'nightly') this release should update."""
+    core, pre = parse_semver(version)
+    if core[:2] == (0, 0) or 'UNSEALED-NOT-FOR-USE' in archive:
+        return []
+    if not is_manifest_sealed(manifest, linux_only=True):
+        return []
+    current = sort_key(core, pre)
+    if not pre:
+        highest = current
+        for rel in releases:
+            if rel.get('draft') or rel.get('prerelease'):
+                continue
+            tag = str(rel.get('tag_name', ''))
+            if not tag.startswith('v'):
+                continue
+            m = SEMVER.match(tag[1:])
+            if not m or m.group(4):
+                continue
+            ver_core = tuple(int(m.group(i)) for i in (1, 2, 3))
+            if ver_core[:2] == (0, 0):
+                continue
+            key = sort_key(ver_core, ())
+            if key > highest:
+                highest = key
+        return ['latest'] if current >= highest else []
+
+    highest = current
+    for rel in releases:
+        if rel.get('draft'):
+            continue
+        tag = str(rel.get('tag_name', ''))
+        if not tag.startswith('v'):
+            continue
+        m = SEMVER.match(tag[1:])
+        if not m:
+            continue
+        ver_core = tuple(int(m.group(i)) for i in (1, 2, 3))
+        if ver_core[:2] == (0, 0):
+            continue
+        ver_pre = tuple(m.group(4).split('.')) if m.group(4) else ()
+        if any('UNSEALED-NOT-FOR-USE' in str(a.get('name', '')) for a in rel.get('assets', [])):
+            continue
+        key = sort_key(ver_core, ver_pre)
+        if key > highest:
+            highest = key
+    return ['nightly'] if current >= highest else []
 
 
 def check_version(version, existing):
@@ -152,11 +219,19 @@ def main(argv=None):
     stamping.add_argument('--version', required=True)
     stamping.add_argument('--build', required=True, type=int)
     stamping.add_argument('--product', required=True, choices=['vega', 'desktop', 'roku'])
+    sealed_check = sub.add_parser('check-sealed')
+    sealed_check.add_argument('--version', required=True)
+    sealed_check.add_argument('--manifest', required=True, type=pathlib.Path)
+    ghcr = sub.add_parser('ghcr-tags')
+    ghcr.add_argument('--version', required=True)
+    ghcr.add_argument('--archive', required=True)
+    ghcr.add_argument('--manifest', required=True, type=pathlib.Path)
+    ghcr.add_argument('--releases', required=True, type=pathlib.Path)
     args = parser.parse_args(argv)
     if args.command == 'identity':
         if args.proof:
             version, build = '0.0.0', build_number(args.commit, proof=True)
-            sealed, prerelease = False, False
+            sealed, prerelease, channel = False, False, 'stable'
         else:
             if not args.version:
                 fail('--version is required for a release')
@@ -164,13 +239,25 @@ def main(argv=None):
             build = build_number(args.commit, args.main_ref)
             sealed = is_sealed(version)
             prerelease = is_prerelease(version)
+            channel = release_channel(version)
         print(
             f'version={version}\n'
             f'tag=v{version}\n'
             f'build={build}\n'
             f'sealed={str(sealed).lower()}\n'
-            f'prerelease={str(prerelease).lower()}'
+            f'prerelease={str(prerelease).lower()}\n'
+            f'channel={channel}'
         )
+    elif args.command == 'check-sealed':
+        manifest = json.loads(args.manifest.read_text(encoding='utf-8'))
+        if not is_sealed(args.version) or not is_manifest_sealed(manifest):
+            fail(f'{args.version} is not a sealed release manifest')
+    elif args.command == 'ghcr-tags':
+        manifest = json.loads(args.manifest.read_text(encoding='utf-8'))
+        pages = json.loads(args.releases.read_text(encoding='utf-8'))
+        releases = [item for page in pages for item in (page if isinstance(page, list) else [page])]
+        for tag in ghcr_tags(args.version, args.archive, manifest, releases):
+            print(tag)
     else:
         parse_semver(args.version)
         print(stamp(args.product, args.version, args.build))

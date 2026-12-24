@@ -784,6 +784,13 @@ func (s *Service) Recording(id int64) bool {
 	return s.running[id] != nil
 }
 
+// ActiveCount returns the number of recordings currently being written.
+func (s *Service) ActiveCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.running)
+}
+
 // Layout is where a recording is written, so another tool reads it too: a folder per show
 // with season folders, and the date in the name where the guide gives no episode number. Each
 // airing has its own file: the name ends with when and on which channel it aired, worked out

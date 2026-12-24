@@ -77,7 +77,8 @@ func TestARememberedPINAndSensitiveSettings(t *testing.T) {
 		"a remote source":       {"DELETE", "/v1/admin/remote-sources/src_1", nil},
 		"linking the server":    {"POST", "/v1/admin/portico/link", map[string]any{}},
 		"an integration's key":  {"PUT", "/v1/admin/settings/integrations", map[string]any{}},
-		"restarting the server": {"POST", "/v1/admin/restart", nil},
+		"restarting the server":     {"POST", "/v1/admin/restart", nil},
+		"installing a server update": {"POST", "/v1/admin/updates/install", nil},
 		"removing a TV source":  {"DELETE", "/v1/admin/live/sources/src_1", nil},
 		"turning the check off": {"PATCH", "/v1/preferences", PreferencesEdit{Scope: "profile-server", DeviceClass: "web", Values: map[string]any{pinRecheckSetting: false}}},
 	} {

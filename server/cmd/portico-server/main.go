@@ -254,6 +254,8 @@ func run(log *slog.Logger) (err error) {
 	case <-handler.RestartRequested():
 		restart = true
 		log.Info("portico-server is restarting, as the owner asked")
+	case <-handler.ShutdownRequested():
+		log.Info("portico-server is stopping to complete an update")
 	}
 	// Let requests in flight finish, then close the database. The replies held open for every
 	// open app (the change feed) are ended first, or each stop would wait here its whole time.

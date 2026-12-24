@@ -4,7 +4,7 @@ name: Release
 # (pressing Publish on the draft) is a manual maintainer action; release-published.yml then pushes
 # the container image. See RELEASING.md.
 #
-#  - A dispatch on main with `version` >= 0.1.0 (e.g. 0.1.0, 0.1.0-beta.1, 1.0.0) is a sealed
+#  - A dispatch on main with `version` >= 0.1.0 (e.g. 0.1.0, 0.1.0-nightly.1, 0.1.0-beta.1, 1.0.0) is a sealed
 #    public release: server builds are sealed in `release-seal` (maintainer approval), signed where
 #    the secrets exist (including optional Azure Trusted Signing for Windows), then the final
 #    inventory is sealed in `release-seal` (maintainer approval), then the draft is created.
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version, e.g. 0.1.0 or 0.0.N (leave empty for a proof run on a branch)'
+        description: 'Release version, e.g. 0.1.0, 0.1.0-nightly.1, or 0.0.N (leave empty for a proof run on a branch)'
         required: false
       testflight:
         description: Also upload the signed iPhone/iPad and Apple TV builds to TestFlight
@@ -73,6 +73,7 @@ jobs:
       release: ${{ steps.id.outputs.release }}
       sealed: ${{ steps.id.outputs.sealed }}
       prerelease: ${{ steps.id.outputs.prerelease }}
+      channel: ${{ steps.id.outputs.channel }}
       version: ${{ steps.id.outputs.version }}
       tag: ${{ steps.id.outputs.tag }}
       build: ${{ steps.id.outputs.build }}
@@ -1486,7 +1487,7 @@ jobs:
             app_note=$([ "$APPLE_SIGNED" = true ] && echo 'App Store-signed .ipa files' || echo 'unsigned archives')
             dsk_win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Windows x64 installer (Authenticode-signed with Azure Artifact Signing)' || echo 'Windows x64 installer (unsigned — Azure Artifact Signing not configured for this run)')
             dsk_mac_note=$([ "$MAC_SIGNED" = true ] && echo 'macOS Apple Silicon DMG (signed with Developer ID and notarised)' || echo 'macOS Apple Silicon DMG (unsigned)')
-            latest_note=$([ "$PRERELEASE" = true ] && echo '' || echo ' and `:latest`')
+            channel_tag_note=$([ "$PRERELEASE" = true ] && echo ' and `:nightly`' || echo ' and `:latest`')
             cat > notes.md <<EOF
           Portico $VERSION (build $BUILD, commit $SHA).
 
@@ -1499,7 +1500,7 @@ jobs:
           - **Desktop:** $dsk_win_note, $dsk_mac_note, and Linux x64 \`.deb\`/\`.rpm\` packages. Corresponding GPL-2.0+ source archives for the pinned bundled \`mpv\` (+ MoltenVK on macOS) are attached.
           - **Roku:** deterministic release package (\`Portico-Roku.zip\`), ready for physical-Roku \`.pkg\` signing via \`apps/roku/tools/sign-pkg.py\`.
           - **Fire TV (Vega OS):** CI-verified (tests, typecheck, manifest/icon/licence validation, and production \`kepler\` JS bundle); \`.vpkg\` packages for Amazon Appstore submission (\`armv7\`) are built locally with the Vega SDK via \`scripts/package-vega.py build\`.
-          - **Container image:** attached as a multi-architecture OCI archive (\`portico-server-image.oci.tar\`, \`linux/amd64\` and \`linux/arm64\`); publishing this draft pushes \`ghcr.io/porticomediaserver/portico-server:$VERSION\`$latest_note.
+          - **Container image:** attached as a multi-architecture OCI archive (\`portico-server-image.oci.tar\`, \`linux/amd64\` and \`linux/arm64\`); publishing this draft pushes \`ghcr.io/porticomediaserver/portico-server:$VERSION\`$channel_tag_note.
           - **Verification:** \`SHA256SUMS\`, \`portico-release.spdx.json\`, and \`release-manifest.json\` / \`.sig\` (signed with the release key) cover every attached file.
           EOF
           else

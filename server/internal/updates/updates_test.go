@@ -175,7 +175,7 @@ func TestSafeClientBlocksLoopbackPrivateAndMetadataIPs(t *testing.T) {
 	}))
 	defer loopback.Close()
 	c := &Checker{Version: "v1.0.0", Guard: &dialguard.Guard{}, Now: time.Now}
-	if _, err := c.fetch(context.Background(), loopback.URL, false); err == nil || !strings.Contains(err.Error(), "not allowed") {
+	if _, err := c.fetch(context.Background(), loopback.URL, false, "stable"); err == nil || !strings.Contains(err.Error(), "not allowed") {
 		t.Fatalf("expected SSRF refusal on loopback custom URL, got %v", err)
 	}
 	if proxyHits.Load() != 0 {
