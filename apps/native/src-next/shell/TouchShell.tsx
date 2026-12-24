@@ -27,10 +27,11 @@ import {TouchStacks, nativeStackMotionTier, type NativeStackPage} from './TouchS
 import {ShellUnreachableLine} from './UnreachableLine';
 
 const noStacks = () => () => {};
-const topRoute = (stacks: NativeShellRuntime['stacks']): NativeShellRoute | undefined => {
+const topPage = (stacks: NativeShellRuntime['stacks']) => {
   const value = stacks?.getSnapshot();
-  return value?.stacks.find(stack => stack.tab === value.active)?.presentations.at(-1)?.route;
+  return value?.stacks.find(stack => stack.tab === value.active)?.presentations.at(-1);
 };
+const topRoute = (stacks: NativeShellRuntime['stacks']): NativeShellRoute | undefined => topPage(stacks)?.route;
 /** Pages that take the whole screen, without the tab bar or rail. */
 const immersiveRoute = (route: NativeShellRoute | undefined) => route?.kind === 'read' || route?.kind === 'channel' || route?.kind === 'profiles' || route?.kind === 'servers';
 
@@ -159,9 +160,12 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
     }
     // A visited Libraries tab comes back exactly as it was left.
     if (stacks?.getSnapshot().stacks.some(stack => stack.tab === 'libraries')) {navigate({kind: 'libraries'}, true); return;}
-    const mine = ++opening.current, from = runtime.getSnapshot().destination;
+    // The remembered library can take a moment to read. The choice stands while the page it was made on is still the one
+    // shown, and that page may be a pushed one (a title), which the tab bar stays under; a page opened since then drops it.
+    const shown = () => stacks ? topPage(stacks)?.occurrence : runtime.getSnapshot().contentVisible !== false;
+    const mine = ++opening.current, from = runtime.getSnapshot().destination, page = shown();
     const id = memoryReady ? remembered : await runtime.memory.read(snapshot.authority).catch(error => {runtime.reportError(error); return undefined;});
-    if (!current() || mine !== opening.current || runtime.getSnapshot().contentVisible === false || !sameDestination(from, runtime.getSnapshot().destination)) return;
+    if (!current() || mine !== opening.current || shown() !== page || !sameDestination(from, runtime.getSnapshot().destination)) return;
     navigate(librariesDestination(id, runtime.getSnapshot().libraries, false));
   };
   const initialTitleStyle = useAnimatedStyle(() => ({opacity: initialTitle?.value ?? 1}));
