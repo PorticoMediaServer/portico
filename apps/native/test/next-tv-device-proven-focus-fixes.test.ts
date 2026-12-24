@@ -259,7 +259,7 @@ test('useFocusTarget skips re-renders when sibling attachments do not change its
 });
 
 test('tvRouteLayerCovered keeps native-shell-routes uncovered on pushed routes and covers it over Search when player/listening opens', async () => {
-  const {tvRouteLayerCovered} = await screenModule(new URL('../src-next/shell/TVShell.tsx', import.meta.url), {
+  const {tvRouteLayerCovered, tvRouteLayerResting} = await screenModule(new URL('../src-next/shell/TVShell.tsx', import.meta.url), {
     react: {...React, default: React},
     'react-native': {Platform: {OS: 'android', isTV: true}, View: 'View', useWindowDimensions: () => ({width: 1920, height: 1080})},
     'react-native-reanimated': {default: {View: 'AnimatedView'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (v: number) => ({value: v}), withTiming: (v: number) => v},
@@ -295,6 +295,10 @@ test('tvRouteLayerCovered keeps native-shell-routes uncovered on pushed routes a
   assert.equal(tvRouteLayerCovered('listening', true), true);
   assert.equal(tvRouteLayerCovered(undefined, false), true);
   assert.equal(tvRouteLayerCovered(undefined, true), true);
+  // It only waits for a page under a page of the shell; Search is a page of its own in it.
+  for (const [top, search, os, resting] of [['page', false, 'android', true], ['page', true, 'android', false], ['route:occ-album', false, 'android', false],
+    ['player', false, 'android', false], ['page', false, 'ios', false], ['page', false, 'kepler', false]] as const)
+    assert.equal(tvRouteLayerResting(top, search, os), resting, `${top} ${os}`);
 });
 
 test('TV TitleFrame omits passive Tabs, starts focus on Play, wires Down from actions to Episodes first, and guards against pre-settle Cast focus pull', async () => {

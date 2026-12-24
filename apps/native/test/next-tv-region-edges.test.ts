@@ -19,7 +19,7 @@ async function page(platform: 'android' | 'tvos') {
   const covered = await screenModule(new URL('../src-next/kit/focus/CoveredLayer.tsx', import.meta.url), {react, 'react-native': engine.native, '../theme': themed});
   const props = new Map<string, Record<string, any>>();
   const spied = (type: any) => React.forwardRef(function Spied(own: any, ref: any) {if (own.testID) props.set(own.testID, own); return e(type, {...own, ref});});
-  const native = {...engine.native, Pressable: spied(engine.native.Pressable)};
+  const native = {...engine.native, Pressable: spied(engine.native.Pressable), TVFocusGuideView: spied(engine.native.TVFocusGuideView)};
   const regions = await screenModule(new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url), {
     react, 'react-native': native, '../theme': themed, './registry': registryModule, './cell-navigation': cellNav, './CoveredLayer': covered, './useHostRef': {useHostRef}});
   const focus = {...regions, ...covered, ...registryModule};
@@ -37,18 +37,23 @@ async function page(platform: 'android' | 'tvos') {
   const registry = registryModule.createFocusRegistry(), opened: boolean[] = [];
   const fence = {kind: 'direct', sessionId: 'session', generation: 1};
   const occupant = {mode: 'music', playback: {fence, kind: 'music', queue: null, positionSeconds: 1, playing: true, expanded: false}, presentation: {fence, identity: {title: 'Song', subtitle: []}, durationSeconds: 100}};
-  let railOpen = true, first = 'one';
+  let railOpen = true, first = 'one', account = false;
   const control = (id: string, style: object) => e(Focusable, {key: id, focusId: id, testID: id, onPress() {}, style: {width: 300, height: 200, ...style}});
-  const draw = () => e(focus.FocusProvider, {registry}, e(native.View, {style: {width: 1920, height: 1080}},
+  const card = () => e(native.View, {style: {position: 'absolute', left: 1400, top: 40, width: 440, height: 96}},
+    e(NowPlayingCard, {occupant, testID: 'mini', onAction() {}, onExpandedChange: (open: boolean) => opened.push(open)}));
+  /** An account page: its two buttons stand in no region of their own. */
+  const accountPage = () => e(focus.FocusProvider, {registry}, e(native.View, {style: {width: 1920, height: 1080}},
+    e(native.View, {key: 'account', style: {position: 'absolute', left: 700, top: 500, width: 500, height: 500}}, control('confirm', {}), control('cancel', {})), card()));
+  const draw = () => account ? accountPage() : e(focus.FocusProvider, {registry}, e(native.View, {style: {width: 1920, height: 1080}},
     e(focus.FocusRegion, {id: 'rail', enabled: railOpen, order: ['home'], orientation: 'vertical', style: {position: 'absolute', left: 0, top: 0, width: 160, height: 1080}}, control('home', {width: 120, height: 900})),
     e(focus.FocusRegion, {id: 'cards', order: first === 'one' ? ['one', 'two'] : ['two', 'one'], orientation: 'horizontal', edges: {left: 'rail', up: registryModule.TV_MINI_PLAYER_REGION, down: 'foot'}, stops: {up: true},
       style: {position: 'absolute', left: 200, top: 400, width: 700, height: 200, flexDirection: 'row'}}, ...(first === 'one' ? ['one', 'two'] : ['two', 'one']).map(id => control(id, {}))),
     e(focus.FocusRegion, {id: 'foot', order: ['customize'], edges: {up: 'cards'}, style: {position: 'absolute', left: 200, top: 800, width: 300, height: 200}}, control('customize', {})),
-    e(native.View, {style: {position: 'absolute', left: 1400, top: 40, width: 440, height: 96}},
-      e(NowPlayingCard, {occupant, testID: 'mini', onAction() {}, onExpandedChange: (open: boolean) => opened.push(open)}))));
+    card()));
   await engine.render(draw());
   const pill = registryModule.focusTestID('mini', JSON.stringify(['open']));
-  return {engine, registry, opened, pill, props: (id: string) => props.get(id)!, rail: async (open: boolean) => {railOpen = open; await engine.render(draw());}, reorder: async () => {first = 'two'; await engine.render(draw());}};
+  return {engine, registry, opened, pill, strip: registryModule.focusTestID('mini', JSON.stringify(['down'])), props: (id: string) => props.get(id)!, rail: async (open: boolean) => {railOpen = open; await engine.render(draw());}, reorder: async () => {first = 'two'; await engine.render(draw());},
+    account: async (open: boolean) => {account = open; await engine.render(draw());}};
 }
 
 for (const platform of ['android', 'tvos'] as const) test(`${platform}: Up from the first card reaches the mini player, which opens on OK only, and Down goes back to that card`, async () => {
@@ -77,6 +82,40 @@ test('tvOS: the card with focus keeps the way into the rail while the rail is sh
     await f.engine.press('left'); assert.equal(f.engine.focused, 'home');
     await f.engine.focus('one'); await f.reorder();
     assert.equal(f.props('one').nextFocusLeft, f.engine.tag('two'), 'no longer first: Left goes to the card now before it');
+  } finally {await f.engine.unmount();}
+});
+
+for (const platform of ['android', 'tvos'] as const) test(`${platform}: Down from the mini player goes back to a button that stands in no region`, async () => {
+  const f = await page(platform);
+  try {
+    await f.engine.focus('one');
+    await f.account(true);
+    for (const id of ['cancel', 'confirm']) {
+      await f.engine.focus(id); await f.engine.focus(f.pill);
+      // The model has no empty guides, so on tvOS the strip under the pill is read, not walked.
+      if (platform === 'tvos') {assert.equal(f.props(f.strip).destinations[0].tag, f.engine.tag(id)); continue;}
+      await f.engine.press('down');
+      assert.equal(f.engine.focused, id);
+    }
+    await f.account(false);
+    assert.equal(f.registry.looseFocus(), undefined, 'a button that is gone is not remembered');
+    await f.engine.focus('two'); await f.engine.focus(f.pill);
+    if (platform === 'tvos') {assert.equal(f.props(f.strip).destinations[0].tag, f.engine.tag('two')); return;}
+    await f.engine.press('down'); assert.equal(f.engine.focused, 'two');
+  } finally {await f.engine.unmount();}
+});
+
+test('tvOS: a card drawn while the rail is shut already points Left at it, so the way is there when the rail opens', async () => {
+  const f = await page('tvos');
+  try {
+    const left = f.props('one').nextFocusLeft;
+    assert.ok(left != null);
+    // The page comes back before any focus event has said that the card holds focus, and is drawn again while the rail is shut.
+    await f.rail(false); await f.rail(false);
+    assert.equal(f.registry.capture(), undefined);
+    assert.equal(f.props('one').nextFocusLeft, left);
+    await f.engine.focus('one'); await f.rail(true);
+    await f.engine.press('left'); assert.equal(f.engine.focused, 'home');
   } finally {await f.engine.unmount();}
 });
 
