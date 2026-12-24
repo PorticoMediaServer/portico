@@ -73,7 +73,7 @@ func (s *Server) liveFailure(r *http.Request, failure *playback.Failure) (Playba
 	}
 	conversion := live.Conversion{
 		SessionID:      v.ID,
-		Input:          v.Input,
+		Input:          live.ViewingInput{Input: v.Input},
 		Network:        network,
 		ExcludedRoutes: excluded,
 		FailureCode:    failure.Code,
@@ -91,7 +91,16 @@ func (s *Server) liveFailure(r *http.Request, failure *playback.Failure) (Playba
 	}
 	if v.Input != nil {
 		oldest, now := v.Input.Window()
-		if bounds, err := s.liveRewindBounds(ctx, viewer(r), lv, ch, oldest, now); err == nil && bounds.Floor.After(oldest) {
+		bounds, err := s.liveRewindBounds(ctx, viewer(r), lv, ch, oldest, now)
+		if err != nil {
+			return PlaybackSession{}, err
+		}
+		if !bounds.Allowed || readBeforeFloor(v, bounds) {
+			s.viewings.Stop(v.ID, c.UserID)
+			return PlaybackSession{}, ErrNotFound()
+		}
+		conversion.Input.Floor = bounds.DisallowedEnded
+		if bounds.Floor.After(oldest) {
 			conversion.Capabilities = clampRokuChannelWindow(conversion.Capabilities)
 		}
 	}

@@ -150,5 +150,14 @@ func (s *Server) liveViewingAllowed(ctx context.Context, view live.Viewing) (boo
 	if err != nil {
 		return false, err
 	}
-	return s.sourceProgrammeAllowed(ctx, v, lv, ch)
+	if allowed, err := s.sourceProgrammeAllowed(ctx, v, lv, ch); err != nil || !allowed || view.Input == nil {
+		return allowed, err
+	}
+	// The programme on now may be allowed while the viewing is rewound into one that is not.
+	oldest, now := view.Input.Window()
+	bounds, err := s.liveRewindBounds(ctx, v, lv, ch, oldest, now)
+	if err != nil {
+		return false, err
+	}
+	return !readBeforeFloor(view, bounds), nil
 }

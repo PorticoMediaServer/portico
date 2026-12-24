@@ -21,7 +21,7 @@ func TestADroppedRequestDoesNotEndALiveViewing(t *testing.T) {
 	view := s.viewings.All()[0]
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, _, err := s.liveStreamAllowed(newRequest("GET", started.Presentation.URL, "", nil).WithContext(gone), view); err == nil {
+	if _, _, err := s.liveStreamAllowed(newRequest("GET", started.Presentation.URL, "", nil).WithContext(gone), view); err == nil {
 		t.Fatal("a cancelled request was allowed")
 	}
 	if len(s.viewings.All()) != 1 {
@@ -31,7 +31,7 @@ func TestADroppedRequestDoesNotEndALiveViewing(t *testing.T) {
 	if code := status(t, s, "PATCH", "/v1/admin/members/"+max.ID, owner, MemberEdit{Disabled: &yes}); code != 200 {
 		t.Fatalf("turning the account off answered %d", code)
 	}
-	if _, _, _, err := s.liveStreamAllowed(newRequest("GET", started.Presentation.URL, "", nil), view); err == nil || len(s.viewings.All()) != 0 {
+	if _, _, err := s.liveStreamAllowed(newRequest("GET", started.Presentation.URL, "", nil), view); err == nil || len(s.viewings.All()) != 0 {
 		t.Fatalf("an account turned off keeps watching: %v", err)
 	}
 }

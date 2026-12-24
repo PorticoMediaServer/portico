@@ -49,6 +49,9 @@ type Viewing struct {
 	Generation int
 	// Network is local, remote, or cellular as negotiated at tune time.
 	Network string
+	// Floor is how far back this viewing was allowed to read when it began. A tighter limit
+	// that moves the allowed start past it ends the viewing.
+	Floor time.Time
 	// ExcludedRoutes are routes/strategies that already failed on this viewing.
 	ExcludedRoutes []string
 }
@@ -69,7 +72,9 @@ type Play struct {
 type Conversion struct {
 	// SessionID is the viewing the HLS belongs to.
 	SessionID string
-	Input     *Input
+	// Input is the channel as this viewer may read it: its floor holds for every run of the
+	// conversion, whether it starts, seeks or carries on after a failure.
+	Input ViewingInput
 	// Capabilities is the document the device last published; nil plans for a device that
 	// plays only the most widely supported formats.
 	Capabilities json.RawMessage
@@ -288,6 +293,15 @@ func (v *Viewings) SetNetwork(id, network string) {
 	defer v.mu.Unlock()
 	if w := v.byID[id]; w != nil {
 		w.Network = network
+	}
+}
+
+// SetFloor records how far back the viewing may read, before anything is read for it.
+func (v *Viewings) SetFloor(id string, floor time.Time) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if w := v.byID[id]; w != nil {
+		w.Floor = floor
 	}
 }
 
