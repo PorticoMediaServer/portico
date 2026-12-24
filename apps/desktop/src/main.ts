@@ -20,18 +20,32 @@ import {installAppKeptDownloads} from '../../../web/src/platform/browser-downloa
 import {desktopInstallationIdentity, desktopSettingsPlatform, detectDesktopOs, withDesktopIdentity} from './desktop-platform.ts';
 import {createDesktopUpdater, isDomPlaybackActive} from './updater.ts';
 import {mountDesktopUpdaterBanner} from './updater-banner.ts';
+import {createDesktopHtpcController, toDesktopMpvOptions} from './htpc.ts';
+import {mountDesktopHtpcRuntime} from './htpc-nav.ts';
 import './updater-banner.css';
+import './htpc.css';
 
 const desktop = detectDesktopOs();
 const appVersion = import.meta.env.VITE_APP_VERSION ?? '';
 
 let activeMpvPlayback = false;
+let activeMpvPlayer: MpvPlayer | null = null;
 const playbackStateListeners = new Set<() => void>();
 const notifyPlaybackState = () => {
   for (const listener of [...playbackStateListeners]) listener();
 };
 const isPlaybackActive = () => activeMpvPlayback || isDomPlaybackActive();
 const desktopUpdater = createDesktopUpdater(invoke, {isPlaybackActive});
+let mpvAudioOptions: DesktopMpvOptions = {};
+const desktopHtpc = createDesktopHtpcController(invoke, {
+  onAudioOptionsChange: next => {
+    mpvAudioOptions = next;
+    if (activeMpvPlayer) {
+      activeMpvPlayer.setAudioPassthrough(Boolean(next.passthrough));
+      activeMpvPlayer.setAudioExclusive(Boolean(next.audioExclusive));
+    }
+  },
+});
 
 // Native Desktop installation identity & settings platform (installed before main.tsx boots).
 installPlatformInstallationProvider(() => desktopInstallationIdentity(appVersion, {system: desktop}));
@@ -40,10 +54,10 @@ installSettingsPlatform(desktopSettingsPlatform(invoke, desktop.os, {updates: de
 const earlierFailure = await invoke<number | null>('app_earlier_failure').catch(() => null);
 if (earlierFailure !== null) recordEarlierFailure(earlierFailure);
 
-// V1 desktop audio passthrough (PORTICO_MPV_AUDIO_SPDIF) and exclusive output
-// (PORTICO_MPV_AUDIO_EXCLUSIVE) are configured via environment variables and propagated from Rust
-// so both server capability negotiation and MpvPlayer match mpv's launch flags.
-const mpvAudioOptions = await invoke<DesktopMpvOptions>('mpv_audio_options').catch((): DesktopMpvOptions => ({}));
+// Load persisted HTPC & HDMI audio passthrough preferences (seeded from launch flags/env vars)
+// before booting playback capabilities so server negotiation and MpvPlayer stay in sync.
+const initialHtpcPrefs = await desktopHtpc.start();
+mpvAudioOptions = toDesktopMpvOptions(initialHtpcPrefs);
 
 installPlaybackEnvironment({
   // mpv is declared only where it runs, so a computer without it keeps being sent what its web view plays.
@@ -55,6 +69,11 @@ installPlaybackEnvironment({
   },
   secondEngine: ({resolveUrl, currentTitle}) => {
     const player = new MpvPlayer(invoke, resolveUrl, currentTitle, mpvAudioOptions);
+    const htpcPrefs = desktopHtpc.getSnapshot().prefs;
+    if (htpcPrefs.htpcMode && htpcPrefs.startFullscreen) {
+      player.fullscreen = true;
+    }
+    activeMpvPlayer = player;
     player.onEvent(event => {
       const state = event.observation.state;
       const next = state === 'playing' || state === 'buffering' || state === 'loading';
@@ -132,15 +151,38 @@ installAppKeptDownloads(downloadReady);
 await import('../../../web/src/main.tsx');
 
 const {router} = await import('../../../web/src/router.tsx');
+const subscribeDesktopNavigation = (listener: () => void) => {
+  const offRouter = router.subscribe('onResolved', listener);
+  playbackStateListeners.add(listener);
+  return () => {
+    offRouter();
+    playbackStateListeners.delete(listener);
+  };
+};
+
 mountDesktopUpdaterBanner(desktopUpdater, {
   isPlaybackActive,
-  subscribeNavigation: listener => {
-    const offRouter = router.subscribe('onResolved', listener);
-    playbackStateListeners.add(listener);
-    return () => {
-      offRouter();
-      playbackStateListeners.delete(listener);
-    };
+  subscribeNavigation: subscribeDesktopNavigation,
+});
+mountDesktopHtpcRuntime(desktopHtpc, {
+  playback: {
+    isPlaybackActive,
+    togglePlayPause: () => {
+      if (!activeMpvPlayer || activeMpvPlayer.loaded === 0) return false;
+      const state = activeMpvPlayer.observe().state;
+      if (state === 'playing' || state === 'buffering') activeMpvPlayer.pause();
+      else activeMpvPlayer.play();
+      return true;
+    },
+    seekByMs: deltaMs => {
+      if (!activeMpvPlayer || activeMpvPlayer.loaded === 0) return false;
+      activeMpvPlayer.seek(Math.max(0, activeMpvPlayer.observe().positionMs + deltaMs));
+      return true;
+    },
   },
+  onBack: () => {
+    router.history.back();
+  },
+  subscribeNavigation: subscribeDesktopNavigation,
 });
 void desktopUpdater.start();

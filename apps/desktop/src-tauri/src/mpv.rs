@@ -224,7 +224,6 @@ impl Drop for Running {
 
 /// The one mpv this app drives, started on first use, and how many files it has been told to
 /// open: whoever follows one play stops once anything else is opened or the app quits.
-#[derive(Default)]
 pub struct Mpv {
     running: Mutex<Option<Running>>,
     opening: AtomicU64,
@@ -232,6 +231,21 @@ pub struct Mpv {
     final_reading: Mutex<Option<(u64, f64, bool)>>,
     /// mpv stopped by failing rather than by being closed, and nobody has been told yet.
     fell: AtomicBool,
+    /// Current audio passthrough & exclusive output settings applied on launch and live updates.
+    audio: Mutex<AudioOptions>,
+}
+
+impl Default for Mpv {
+    fn default() -> Self {
+        Self {
+            running: Mutex::new(None),
+            opening: AtomicU64::new(0),
+            wake: (Mutex::new(0), Condvar::new()),
+            final_reading: Mutex::new(None),
+            fell: AtomicBool::new(false),
+            audio: Mutex::new(audio_options()),
+        }
+    }
 }
 
 /// Whether mpv ended by failing. Its window closing ends it cleanly.
@@ -561,15 +575,45 @@ pub fn audio_options() -> AudioOptions {
     audio_options_from(spdif.as_deref(), exclusive.as_deref()).1
 }
 
+/// Explicit allowlist of HDMI/S/PDIF bitstream passthrough codecs accepted for `audio-spdif`.
+pub const ALLOWED_PASSTHROUGH_CODECS: &[&str] = &["ac3", "eac3", "dts", "dts-hd", "truehd"];
+
+/// Sanitizes and deduplicates an optional bitstream codec list against the explicit allowlist so
+/// arbitrary strings can never be injected into mpv arguments or properties.
+pub fn sanitize_passthrough_codecs<S: AsRef<str>>(raw: &[S]) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in raw {
+        let token = entry.as_ref().trim().to_ascii_lowercase();
+        if ALLOWED_PASSTHROUGH_CODECS.contains(&token.as_str()) && !out.contains(&token) {
+            out.push(token);
+        }
+    }
+    out
+}
+
 /// Validates an optional S/PDIF/HDMI bitstream passthrough codec list.
-fn sanitize_spdif_codecs(raw: &str) -> Option<String> {
-    const ALLOWED: &[&str] = &["ac3", "eac3", "dts", "dts-hd", "truehd"];
-    let codecs: Vec<String> = raw
-        .split(',')
-        .map(|token| token.trim().to_ascii_lowercase())
-        .filter(|token| ALLOWED.contains(&token.as_str()))
-        .collect();
+pub fn sanitize_spdif_codecs(raw: &str) -> Option<String> {
+    let tokens: Vec<&str> = raw.split(',').collect();
+    let codecs = sanitize_passthrough_codecs(&tokens);
     if codecs.is_empty() { None } else { Some(codecs.join(",")) }
+}
+
+/// Computes the sanitized `audio-spdif` value for `options` (empty when passthrough is disabled).
+pub fn audio_spdif_value(options: &AudioOptions) -> String {
+    if !options.passthrough {
+        return String::new();
+    }
+    sanitize_passthrough_codecs(&options.passthrough_codecs).join(",")
+}
+
+/// Builds the mpv JSON IPC `set_property` payloads for live passthrough and exclusive audio updates.
+pub fn audio_property_commands(options: &AudioOptions) -> [Value; 2] {
+    let spdif = audio_spdif_value(options);
+    let exclusive = if options.audio_exclusive { "yes" } else { "no" };
+    [
+        json!(["set_property", "audio-spdif", spdif]),
+        json!(["set_property", "audio-exclusive", exclusive]),
+    ]
 }
 
 impl Mpv {
@@ -580,7 +624,43 @@ impl Mpv {
         }
     }
 
+    fn current_audio_options(&self) -> AudioOptions {
+        self.audio
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|e| e.into_inner().clone())
+    }
+
+    /// Updates mpv's desired HDMI passthrough and exclusive audio configuration and pushes live
+    /// property updates immediately to any running mpv process.
+    pub fn set_audio_options(&self, options: AudioOptions) -> Result<(), String> {
+        let codecs = sanitize_passthrough_codecs(&options.passthrough_codecs);
+        let normalized = AudioOptions {
+            passthrough: options.passthrough && !codecs.is_empty(),
+            passthrough_codecs: if options.passthrough { codecs } else { Vec::new() },
+            audio_exclusive: options.audio_exclusive,
+        };
+        if let Ok(mut guard) = self.audio.lock() {
+            *guard = normalized.clone();
+        }
+        let commands = audio_property_commands(&normalized);
+        match self.with(false, &[], |running| {
+            for cmd in commands {
+                Self::request(running, cmd)?;
+            }
+            Ok(())
+        }) {
+            Err(error) if error == "mpv_closed" => Ok(()),
+            other => other,
+        }
+    }
+
+    #[cfg(test)]
     fn start_args(address: &str, extra: &[&str]) -> Vec<String> {
+        Self::start_args_with_audio(address, &audio_options(), extra)
+    }
+
+    fn start_args_with_audio(address: &str, audio: &AudioOptions, extra: &[&str]) -> Vec<String> {
         let mut args: Vec<String> = [
             "--idle=yes",
             "--force-window=no",
@@ -598,13 +678,11 @@ impl Mpv {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        let spdif_env = std::env::var("PORTICO_MPV_AUDIO_SPDIF").ok();
-        let exclusive_env = std::env::var("PORTICO_MPV_AUDIO_EXCLUSIVE").ok();
-        let (spdif_clean, options) = audio_options_from(spdif_env.as_deref(), exclusive_env.as_deref());
-        if let Some(clean) = spdif_clean {
-            args.push(format!("--audio-spdif={clean}"));
+        let spdif = audio_spdif_value(audio);
+        if !spdif.is_empty() {
+            args.push(format!("--audio-spdif={spdif}"));
         }
-        if options.audio_exclusive {
+        if audio.audio_exclusive {
             args.push("--audio-exclusive=yes".to_owned());
         }
         args.extend(extra.iter().map(|s| (*s).to_owned()));
@@ -660,10 +738,10 @@ impl Mpv {
         cmd.spawn()
     }
 
-    fn start(extra: &[&str]) -> Result<Running, String> {
+    fn start(audio: &AudioOptions, extra: &[&str]) -> Result<Running, String> {
         let (address, folder) = ipc_address()?;
         let mut cmd = command(&binary());
-        cmd.args(Self::start_args(&address, extra))
+        cmd.args(Self::start_args_with_audio(&address, audio, extra))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -789,7 +867,8 @@ impl Mpv {
                 if !start {
                     return Err("mpv_closed".into());
                 }
-                held.insert(Self::start(extra)?)
+                let audio = self.current_audio_options();
+                held.insert(Self::start(&audio, extra)?)
             }
         };
         let result = run(running);
@@ -1029,16 +1108,22 @@ impl Mpv {
             "fullscreen" => json!(["set_property", "fullscreen", value != 0.0]),
             "audio-spdif" => {
                 let codecs = if value != 0.0 {
-                    std::env::var("PORTICO_MPV_AUDIO_SPDIF")
-                        .ok()
-                        .and_then(|raw| sanitize_spdif_codecs(&raw))
-                        .unwrap_or_else(|| "ac3,eac3,dts,dts-hd,truehd".to_owned())
+                    let stored = self.current_audio_options();
+                    let from_stored = sanitize_passthrough_codecs(&stored.passthrough_codecs);
+                    if !from_stored.is_empty() {
+                        from_stored.join(",")
+                    } else {
+                        std::env::var("PORTICO_MPV_AUDIO_SPDIF")
+                            .ok()
+                            .and_then(|raw| sanitize_spdif_codecs(&raw))
+                            .unwrap_or_else(|| ALLOWED_PASSTHROUGH_CODECS.join(","))
+                    }
                 } else {
                     String::new()
                 };
                 json!(["set_property", "audio-spdif", codecs])
             }
-            "audio-exclusive" => json!(["set_property", "audio-exclusive", value != 0.0]),
+            "audio-exclusive" => json!(["set_property", "audio-exclusive", if value != 0.0 { "yes" } else { "no" }]),
             "stop" => json!(["stop"]),
             _ => return Err("invalid_command".into()),
         };
@@ -1310,6 +1395,73 @@ mod tests {
         assert_eq!(sanitize_spdif_codecs(""), None);
         assert_eq!(sanitize_spdif_codecs("ac3;rm -rf /"), None);
         assert_eq!(sanitize_spdif_codecs("unknown_codec"), None);
+        assert_eq!(
+            sanitize_passthrough_codecs(&["AC3", "ac3", "truehd", "dts-hd", "evil=1"]),
+            vec!["ac3", "truehd", "dts-hd"]
+        );
+    }
+
+    #[test]
+    fn start_args_and_property_commands_apply_passthrough_and_exclusive_audio() {
+        let disabled = AudioOptions {
+            passthrough: false,
+            passthrough_codecs: vec!["ac3".into(), "truehd".into()],
+            audio_exclusive: false,
+        };
+        let args_off = Mpv::start_args_with_audio("/tmp/mpv.sock", &disabled, &[]);
+        assert!(!args_off.iter().any(|a| a.starts_with("--audio-spdif")));
+        assert!(!args_off.iter().any(|a| a.starts_with("--audio-exclusive")));
+        assert_eq!(
+            audio_property_commands(&disabled),
+            [
+                json!(["set_property", "audio-spdif", ""]),
+                json!(["set_property", "audio-exclusive", "no"]),
+            ]
+        );
+
+        let enabled = AudioOptions {
+            passthrough: true,
+            passthrough_codecs: vec!["AC3".into(), "dts-hd".into(), "injected;bad".into(), "truehd".into()],
+            audio_exclusive: true,
+        };
+        let args_on = Mpv::start_args_with_audio("/tmp/mpv.sock", &enabled, &[]);
+        assert!(args_on.iter().any(|a| a == "--audio-spdif=ac3,dts-hd,truehd"));
+        assert!(args_on.iter().any(|a| a == "--audio-exclusive=yes"));
+        assert_eq!(
+            audio_property_commands(&enabled),
+            [
+                json!(["set_property", "audio-spdif", "ac3,dts-hd,truehd"]),
+                json!(["set_property", "audio-exclusive", "yes"]),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn set_audio_options_pushes_live_ipc_updates_to_running_mpv() {
+        let (mpv, asked, peer) = scripted(|request| done(request, Value::Null));
+        mpv.set_audio_options(AudioOptions {
+            passthrough: true,
+            passthrough_codecs: vec!["ac3".into(), "eac3".into(), "truehd".into(), "bad".into()],
+            audio_exclusive: true,
+        })
+        .unwrap();
+        mpv.set_audio_options(AudioOptions {
+            passthrough: false,
+            passthrough_codecs: vec!["ac3".into()],
+            audio_exclusive: false,
+        })
+        .unwrap();
+        mpv.quit();
+        let _ = peer.join();
+        let asked = asked.lock().unwrap();
+        assert_eq!(
+            asked[0],
+            json!(["set_property", "audio-spdif", "ac3,eac3,truehd"])
+        );
+        assert_eq!(asked[1], json!(["set_property", "audio-exclusive", "yes"]));
+        assert_eq!(asked[2], json!(["set_property", "audio-spdif", ""]));
+        assert_eq!(asked[3], json!(["set_property", "audio-exclusive", "no"]));
     }
 
     #[test]
