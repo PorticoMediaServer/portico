@@ -2572,6 +2572,7 @@ name = "portico-desktop"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "ring",
  "serde",
  "serde_json",
  "tauri",
@@ -2579,6 +2580,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "ureq",
+ "url",
  "windows-sys 0.61.2",
 ]
 
