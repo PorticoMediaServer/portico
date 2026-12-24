@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>tv.getportico.Desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Portico</name>
+  <summary>Desktop media client for Portico Media Server</summary>
+  <developer id="tv.getportico">
+    <name>Portico</name>
+  </developer>
+  <launchable type="desktop-id">tv.getportico.Desktop.desktop</launchable>
+  <description>
+    <p>Portico is the native desktop media client for Portico Media Server. Browse and play your self-hosted movies, shows, music, and books with hardware-accelerated mpv playback across Linux desktops and Steam Deck.</p>
+    <ul>
+      <li>Direct Play and hardware-accelerated video playback powered by mpv</li>
+      <li>Movies, TV shows, music libraries, and audiobooks in one interface</li>
+      <li>Full keyboard, mouse, and gamepad navigation for Linux desktops and Steam Deck</li>
+    </ul>
+  </description>
+  <url type="homepage">https://getportico.tv/</url>
+  <url type="bugtracker">https://github.com/PorticoMediaServer/portico/issues</url>
+  <url type="vcs-browser">https://github.com/PorticoMediaServer/portico</url>
+  <url type="help">https://github.com/PorticoMediaServer/portico/blob/main/INSTALLING.md</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#e8e3d9</color>
+    <color type="primary" scheme_preference="dark">#161618</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Portico home view and continue watching</caption>
+      <image>https://getportico.tv/media/portico-home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Title detail view with playback options</caption>
+      <image>https://getportico.tv/media/portico-detail.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Player</category>
+  </categories>
+  <keywords>
+    <keyword>media</keyword>
+    <keyword>movies</keyword>
+    <keyword>shows</keyword>
+    <keyword>music</keyword>
+    <keyword>books</keyword>
+    <keyword>streaming</keyword>
+    <keyword>mpv</keyword>
+  </keywords>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>gamepad</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-23">
+      <url type="details">https://github.com/PorticoMediaServer/portico/releases/tag/v0.1.0</url>
+    </release>
+  </releases>
+</component>

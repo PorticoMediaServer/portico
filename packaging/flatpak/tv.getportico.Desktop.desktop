@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Portico
+GenericName=Media Client
+Comment=Desktop media client for Portico Media Server
+Exec=portico-desktop %U
+Icon=tv.getportico.Desktop
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=media;movies;shows;music;books;streaming;portico;
+StartupNotify=true
+StartupWMClass=portico-desktop

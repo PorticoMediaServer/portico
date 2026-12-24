@@ -1,0 +1,29 @@
+# Created with scripts/generate-distribution-manifests.py
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Portico.Server
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Portico
+PublisherUrl: https://getportico.tv/
+PublisherSupportUrl: https://github.com/PorticoMediaServer/portico/issues
+Author: Justin Ehler
+PackageName: Portico Media Server
+PackageUrl: https://getportico.tv/
+License: MIT
+LicenseUrl: https://github.com/PorticoMediaServer/portico/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Justin Ehler
+CopyrightUrl: https://github.com/PorticoMediaServer/portico/blob/main/LICENSE
+ShortDescription: Self-hosted media server for movies, shows, music, and books
+Description: Portico Media Server is a free, self-hosted media server for organizing and streaming your personal movies, shows, music, and books.
+Moniker: portico-server
+Tags:
+- books
+- media-server
+- movies
+- music
+- self-hosted
+- streaming
+ReleaseNotesUrl: https://github.com/PorticoMediaServer/portico/releases/tag/v0.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

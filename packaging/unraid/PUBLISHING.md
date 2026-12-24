@@ -53,11 +53,20 @@ Repository layout:
 
 ```txt
 PorticoMediaServer/unraid-templates/
-├── LICENSE                # OSI-approved license (copy GPL-3.0 from main repo)
+├── LICENSE                # OSI-approved license (copy MIT from main repo)
 ├── README.md              # Brief description and links
 ├── ca_profile.xml         # Maintainer profile required by Community Applications
 └── templates/
     └── portico.xml        # Copy of packaging/unraid/portico.xml (with updated <Support> and <TemplateURL>)
+```
+
+You can stage this exact directory tree automatically from the main repository with:
+
+```sh
+python3 scripts/generate-distribution-manifests.py unraid \
+  --output-dir /path/to/unraid-templates \
+  --forum-thread-url https://forums.unraid.net/topic/123456-support-portico-media-server/ \
+  --forum-profile-url https://forums.unraid.net/profile/YOUR-UNRAID-FORUM-PROFILE/
 ```
 
 Create **`ca_profile.xml`** at the repository root:
