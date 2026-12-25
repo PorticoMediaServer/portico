@@ -86,14 +86,15 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 		vis = acc.visibleLeaf("i")
 	}
 	// A finished title played again is started again: its resume point is newer than the finish.
-	// Those rows are outside the in-progress index, so they are a read of their own, bounded by
-	// the window for every kind: an abandoned rewatch ends, and the show's next episode returns.
+	// Those rows are outside the in-progress index and have one of their own, so they are a read
+	// of their own, bounded by the window for every kind: an abandoned rewatch ends, and the
+	// show's next episode returns.
 	since := time.Now().Add(-continueWindow).UnixMilli()
 	started := []string{
 		` FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id
 		WHERE s.profile_id = @viewer_profile AND (s.last_played_at > @since OR i.kind = ` + fmt.Sprint(int(KindEpisode)) + `) AND s.played = 0
 		AND (s.position_ms > 0 OR s.position_text IS NOT NULL)`,
-		` FROM user_item_state s INDEXED BY user_item_state_recent CROSS JOIN items i ON i.id = s.item_id
+		` FROM user_item_state s INDEXED BY user_item_state_played_again CROSS JOIN items i ON i.id = s.item_id
 		WHERE s.profile_id = @viewer_profile AND s.last_played_at > @since AND ` + playedAgain("s"),
 	}
 	args := append(v.args(), sql.Named("since", since), sql.Named("limit", limit))

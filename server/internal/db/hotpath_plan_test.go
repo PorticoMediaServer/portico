@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -193,7 +194,7 @@ func TestHotPathQueryPlans(t *testing.T) {
 	defer conn.Close()
 	stmts := keptStatementsList(t, conn)
 
-	var foundLatest, foundDenseRatedTitle, foundSparseRatedTrack, foundContinue, foundGenreFacet, foundLiveLibFilter, foundGuideLookup, foundSharedPlay bool
+	var foundLatest, foundDenseRatedTitle, foundSparseRatedTrack, foundContinue, foundPlayedAgain, foundGenreFacet, foundLiveLibFilter, foundGuideLookup, foundSharedPlay bool
 	for _, s := range stmts {
 		switch {
 		case strings.HasPrefix(s, "SELECT i.id, i.last_child_added_at FROM items i ") && strings.Contains(s, "IS NOT NULL"):
@@ -210,17 +211,23 @@ func TestHotPathQueryPlans(t *testing.T) {
 			}
 		case strings.HasPrefix(s, "SELECT i.id, i.sort_title FROM items i INDEXED BY items_by_rating") && strings.Contains(s, fmt.Sprintf("i.library_id IN (%d)", musicLib.ID)):
 			foundSparseRatedTrack = true
-		case strings.Contains(s, "FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id") && strings.Contains(s, "s.position_ms > 0 OR s.position_text IS NOT NULL"):
-			foundContinue = true
-			// Titles started again after they were finished are outside the in-progress index,
-			// and are read from the plays inside the row's window instead.
-			index := "INDEX user_item_state_in_progress"
+		case strings.Contains(s, "FROM user_item_state s ") && strings.Contains(s, "CROSS JOIN items i ON i.id = s.item_id") &&
+			strings.Contains(s, "s.position_ms > 0 OR s.position_text IS NOT NULL"):
+			// Titles started again after they were finished are outside the in-progress index and
+			// have one of their own, so neither read walks the titles that are simply finished.
+			// The planner picks each index by itself: the hint only keeps it from changing its mind.
+			index, hint := "INDEX user_item_state_in_progress", ""
 			if strings.Contains(s, "s.played = 1") {
-				index = "INDEX user_item_state_recent"
+				foundPlayedAgain = true
+				index, hint = "INDEX user_item_state_played_again", "INDEXED BY user_item_state_played_again "
+			} else {
+				foundContinue = true
 			}
-			plan := hotPathExplainPlan(t, conn, s, sql.Named("viewer_profile", unres.ProfileID), sql.Named("since", int64(0)), sql.Named("limit", 40))
-			if !strings.Contains(plan, index) || strings.Contains(plan, "TEMP B-TREE") {
-				t.Errorf("ContinueWatching did not read in order from %s:\n%s\n%s", index, s, plan)
+			for _, query := range []string{s, strings.Replace(s, hint, "", 1)} {
+				plan := hotPathExplainPlan(t, conn, query, sql.Named("viewer_profile", unres.ProfileID), sql.Named("since", int64(0)), sql.Named("limit", 40))
+				if !strings.Contains(plan, index) || strings.Contains(plan, "TEMP B-TREE") {
+					t.Errorf("ContinueWatching did not read in order from %s:\n%s\n%s", index, query, plan)
+				}
 			}
 		case strings.Contains(s, "WITH c(tag, n) AS MATERIALIZED"):
 			foundGenreFacet = true
@@ -251,7 +258,7 @@ func TestHotPathQueryPlans(t *testing.T) {
 	conn.Close()
 	for name, ok := range map[string]bool{
 		"SortLatest": foundLatest, "dense rated SortTitle": foundDenseRatedTitle,
-		"sparse rated track": foundSparseRatedTrack, "ContinueWatching": foundContinue,
+		"sparse rated track": foundSparseRatedTrack, "ContinueWatching": foundContinue, "ContinueWatching played again": foundPlayedAgain,
 		"Facets/Genre": foundGenreFacet, "ReadLiveFilters": foundLiveLibFilter,
 		"LiveChannelsByGuideKeys": foundGuideLookup, "sharedPlay": foundSharedPlay,
 	} {
@@ -268,6 +275,111 @@ func TestHotPathQueryPlans(t *testing.T) {
 	_, hitsAfter, missesAfter := keptStats(t, d)
 	if queries := (hitsAfter - hitsBefore) + (missesAfter - missesBefore); queries > 8 {
 		t.Errorf("sparse Facets/Letter ran %d statements, want <= 8", queries)
+	}
+}
+
+// The index of titles being played again holds those and nothing else. A finished title, and
+// above all a finished book, which keeps the place that finished it, must stay out of it: Home
+// would otherwise read everything a profile has finished.
+func TestPlayedAgainIndexLeavesOutFinishedTitles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	v, err := d.CreateSeedProfile(ctx, SeedProfile{Name: "viewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, l := range []struct {
+		kind  string
+		item  ItemKind
+		names []string
+	}{
+		{LibraryMovies, KindMovie, []string{"Film finished", "Film started", "Film again", "Film finished twice"}},
+		{LibraryBooks, KindBook, []string{"Book finished", "Book marked", "Book started", "Book again", "Book finished twice"}},
+	} {
+		lib, err := d.CreateLibrary(ctx, l.kind, l.kind, "en", []string{t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := ImportBatch{LibraryID: lib.ID, PathID: lib.Paths[0].ID, Scan: 1, Dirs: []ImportDir{{}}}
+		for _, name := range l.names {
+			b.Items = append(b.Items, ImportItem{Kind: l.item, Title: name, Keys: []ItemKey{{Kind: KeyName, Key: name}}})
+		}
+		if _, err := d.Import(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+		page, err := d.Items(ctx, v, ItemQuery{Library: lib.PublicID, Kinds: []ItemKind{l.item}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range page.Items {
+			ids[item.Title] = item.PublicID
+		}
+	}
+
+	yes, position := true, int64(60_000)
+	place, end := `{"progression":0.4}`, `{"progression":1,"atEnd":true}`
+	watched, at := StateEdit{Watched: &yes}, StateEdit{PositionMS: &position}
+	reading, finishes := StateEdit{PositionText: &place}, StateEdit{PositionText: &end}
+	ago := time.Hour
+	for _, edit := range []struct {
+		title string
+		StateEdit
+	}{
+		{"Film finished", at}, {"Film finished", watched},
+		{"Film started", at},
+		{"Film again", watched}, {"Film again", at},
+		{"Film finished twice", watched}, {"Film finished twice", at}, {"Film finished twice", watched},
+		{"Book finished", reading}, {"Book finished", finishes},
+		{"Book marked", reading}, {"Book marked", watched},
+		{"Book started", reading},
+		{"Book again", finishes}, {"Book again", reading},
+		{"Book finished twice", finishes}, {"Book finished twice", reading}, {"Book finished twice", finishes},
+	} {
+		ago -= time.Minute
+		edit.Ago = ago
+		if _, _, err := d.SetState(ctx, v, ids[edit.title], edit.StateEdit); err != nil {
+			t.Fatalf("%s: %v", edit.title, err)
+		}
+	}
+	var kept int
+	if err := d.read.QueryRowContext(ctx, `SELECT count(*) FROM user_item_state WHERE played = 1 AND position_text IS NOT NULL`).Scan(&kept); err != nil || kept != 3 {
+		t.Fatalf("%d finished books keep a place, %v; want 3", kept, err)
+	}
+	// A query's own conditions would hide a row that should not be in the index, so ask ANALYZE:
+	// the first number it stores for an index is how many entries that index has.
+	for index, want := range map[string]string{"user_item_state_played_again": "2", "user_item_state_in_progress": "2"} {
+		var stat string
+		if _, err := d.writeConn.ExecContext(ctx, `ANALYZE `+index); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.writeConn.QueryRowContext(ctx, `SELECT stat FROM sqlite_stat1 WHERE idx = ?`, index).Scan(&stat); err != nil {
+			t.Fatal(err)
+		}
+		if entries, _, _ := strings.Cut(stat, " "); entries != want {
+			t.Errorf("%s holds %s titles, want %s", index, entries, want)
+		}
+	}
+	for _, row := range []struct {
+		read func(context.Context, Viewer) ([]Item, error)
+		want string
+	}{{d.ContinueWatching, "Film again, Film started"}, {d.ContinueReading, "Book again, Book started"}} {
+		items, err := row.read(ctx, v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, item := range items {
+			names = append(names, item.Title)
+		}
+		if got := strings.Join(names, ", "); got != row.want {
+			t.Errorf("in progress are %q, want %q", got, row.want)
+		}
 	}
 }
 
