@@ -9,7 +9,7 @@ through the protected queue, rebase only. `nightly.yml` runs the full inventory 
 | Job | What it runs |
 |---|---|
 | `planner` | `ci/plan.py`: picks the jobs and tests the changed paths need (below), and `ci/commit_bylines.py` (no AI authors or trailers) |
-| `hygiene` | `python3 -m unittest discover -s ci`, `ci/source_guard.py`, `ci/oss_hygiene.py`, `ci/secret-scan.sh`, the engineering ratchet (`ci/engineering_rules.py`, see [ENGINEERING-RULES.md](../docs/ENGINEERING-RULES.md)) and the client API ratchet (`ci/client_api_census.py`, see [client-api-ownership.md](../docs/client-api-ownership.md)) |
+| `hygiene` | Three parallel parts. `guards`: `ci/source_guard.py`, `ci/oss_hygiene.py` and `ci/secret-scan.sh`. `ci_tests`: every `ci/test_*.py` test through `ci/run_tests.py`. `ratchets`: the engineering ratchet (`ci/engineering_rules.py`, see [ENGINEERING-RULES.md](../docs/ENGINEERING-RULES.md)) and the client API ratchet (`ci/client_api_census.py`, see [client-api-ownership.md](../docs/client-api-ownership.md)) |
 | `server` | In `server`: `go build`, `go vet`, `go test ./...` with `CONTRACTS_CHECK=1` (generated contracts must be committed), and the comic-archive test with the official capability tags. Runs when `server/` or `merge.yml` changes, and for every queue group |
 | `go_build`, `go_vet_cross`, `go_tests` | The `apikit` module: build, cross-platform vet and duration-balanced test shards |
 | `js`, `js_static` | Tests per component (`web`, `packages`, `apps/native`, `apps/vega`, `website`) in duration-balanced shards; then types, lint, strings, design tokens, boundary checks and `scripts/check-no-external-fonts.mjs` against the built web bundle (`ci/run.py`) |
