@@ -13,6 +13,11 @@ jobs:
     # Report-only nightly/manual builds; deliberately outside ci/required.
     runs-on: macos-26
     timeout-minutes: 120
+    strategy:
+      # One platform failing to compile must not hide the other's result.
+      fail-fast: false
+      matrix:
+        platform: [ios, tvos]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       CI: '1'
@@ -55,26 +60,24 @@ jobs:
         with:
           path: |
             ~/Library/Caches/CocoaPods
-            apps/native/ios/Pods
-            apps/native/tvos/Pods
-          key: apple-pods-xcode26.6-${{ hashFiles('package-lock.json', 'apps/native/package-lock.json', 'apps/native/**/Podfile*', 'apps/native/**/*.podspec', 'apps/native/scripts/patch*', 'apps/native/scripts/patches/**') }}
+            apps/native/${{ matrix.platform }}/Pods
+          key: apple-pods-${{ matrix.platform }}-xcode26.6-${{ hashFiles('package-lock.json', 'apps/native/package-lock.json', 'apps/native/**/Podfile*', 'apps/native/**/*.podspec', 'apps/native/scripts/patch*', 'apps/native/scripts/patches/**') }}
       - name: Locked Pods
+        # Runs on a cache hit too: it also writes React Native's generated sources, which live outside Pods.
+        working-directory: apps/native/${{ matrix.platform }}
+        run: pod install --deployment
+      - name: Compile simulator Debug app
         run: |
-          (cd apps/native/ios && pod install --deployment)
-          (cd apps/native/tvos && pod install --deployment)
-      - name: Compile iOS and tvOS simulator Debug apps
-        run: |
+          platform='${{ matrix.platform }}'
           export NODE_BINARY="$(command -v node)"
-          for platform in ios tvos; do
-            if [ "$platform" = ios ]; then sdk=iphonesimulator; destination='generic/platform=iOS Simulator';
-            else sdk=appletvsimulator; destination='generic/platform=tvOS Simulator'; fi
-            started=$SECONDS
-            xcodebuild -quiet -workspace "apps/native/$platform/Portico.xcworkspace" \
-              -scheme Portico -configuration Debug -sdk "$sdk" -destination "$destination" \
-              -derivedDataPath "$RUNNER_TEMP/apple-derived/$platform" -jobs 3 \
-              ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- \
-              CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES DEVELOPMENT_TEAM= build
-            test -s "$RUNNER_TEMP/apple-derived/$platform/Build/Products/Debug-$sdk/Portico.app/main.jsbundle"
-            echo "$platform simulator Debug build: $((SECONDS-started)) seconds" >> "$GITHUB_STEP_SUMMARY"
-          done
+          if [ "$platform" = ios ]; then sdk=iphonesimulator; destination='generic/platform=iOS Simulator';
+          else sdk=appletvsimulator; destination='generic/platform=tvOS Simulator'; fi
+          started=$SECONDS
+          xcodebuild -quiet -workspace "apps/native/$platform/Portico.xcworkspace" \
+            -scheme Portico -configuration Debug -sdk "$sdk" -destination "$destination" \
+            -derivedDataPath "$RUNNER_TEMP/apple-derived/$platform" -jobs 3 \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES DEVELOPMENT_TEAM= build
+          test -s "$RUNNER_TEMP/apple-derived/$platform/Build/Products/Debug-$sdk/Portico.app/main.jsbundle"
+          echo "$platform simulator Debug build: $((SECONDS-started)) seconds" >> "$GITHUB_STEP_SUMMARY"
           du -sh "$RUNNER_TEMP/apple-derived"
