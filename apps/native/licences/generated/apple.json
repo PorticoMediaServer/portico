@@ -726,7 +726,7 @@
   "apps/native/licences/assets.json": "c342339c3d04dcc847df15902fe6e4fc3c8c9c69dab0380191dc9df67cf9a006",
   "apps/native/licences/js-ios.txt": "732323d1c53c215e1d701efa1f189714495842dc6fd21b156ee672ce99f4e5e2",
   "apps/native/licences/native-npm.json": "1ff9df1da7e45d202989911471fdee98917cfd573be5c1f7ac84ab3cc95d826a",
-  "apps/native/package-lock.json": "f46ef2ae844d7fc50db35bd24f092057021d775d9023be65cfc9e1d3c26e6e55",
+  "apps/native/package-lock.json": "5c9e16ac6e6c6f9a85fb9c513491dad5844f1ea4ac1ad4c3a8b05770dcb5d310",
   "apps/native/tvos/Podfile.lock": "1a641e4d2af32bc6e765642d2cd81714c3a1216cab5e6bf31838bd9a7c682a94",
   "LICENSE": "89846531ec8ef0f54a147d33fcab9be487220fc1d0344b6b0d9e2fe2113736a6",
   "packages/design/LICENSE-LUCIDE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",

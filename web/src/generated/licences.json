@@ -1141,9 +1141,9 @@
    "text": 11
   },
   {
-   "id": "npm:dompurify@3.4.17",
+   "id": "npm:dompurify@3.5.1",
    "name": "dompurify",
-   "version": "3.4.17",
+   "version": "3.5.1",
    "licence": "(MPL-2.0 OR Apache-2.0)",
    "group": "packages",
    "url": "https://github.com/cure53/DOMPurify",
@@ -1717,12 +1717,12 @@
    "text": 29
   },
   {
-   "id": "go:github.com/andybalholm/brotli@v1.2.2",
+   "id": "go:github.com/andybalholm/brotli@v1.3.0",
    "name": "github.com/andybalholm/brotli",
-   "version": "v1.2.2",
+   "version": "v1.3.0",
    "licence": "MIT",
    "group": "server",
-   "url": "https://pkg.go.dev/github.com/andybalholm/brotli@v1.2.2",
+   "url": "https://pkg.go.dev/github.com/andybalholm/brotli@v1.3.0",
    "text": 30,
    "copyright": [
     "Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors."
@@ -1810,12 +1810,12 @@
    "text": 35
   },
   {
-   "id": "go:github.com/klauspost/compress@v1.19.0",
+   "id": "go:github.com/klauspost/compress@v1.20.5",
    "name": "github.com/klauspost/compress",
-   "version": "v1.19.0",
+   "version": "v1.20.5",
    "licence": "BSD-3-Clause; some packages Apache-2.0",
    "group": "server",
-   "url": "https://pkg.go.dev/github.com/klauspost/compress@v1.19.0",
+   "url": "https://pkg.go.dev/github.com/klauspost/compress@v1.20.5",
    "text": 36,
    "copyright": [
     "Copyright (c) 2012 The Go Authors. All rights reserved.",
@@ -1964,7 +1964,7 @@
   {
    "id": "go:std",
    "name": "Go standard library",
-   "version": "1.26.10",
+   "version": "1.26.12",
    "licence": "BSD-3-Clause",
    "group": "server",
    "url": "https://go.dev",
@@ -1983,12 +1983,12 @@
    "text": 35
   },
   {
-   "id": "go:golang.org/x/crypto@v0.57.0",
+   "id": "go:golang.org/x/crypto@v0.60.0",
    "name": "golang.org/x/crypto",
-   "version": "v0.57.0",
+   "version": "v0.60.0",
    "licence": "BSD-3-Clause",
    "group": "server",
-   "url": "https://pkg.go.dev/golang.org/x/crypto@v0.57.0",
+   "url": "https://pkg.go.dev/golang.org/x/crypto@v0.60.0",
    "text": 43,
    "copyright": [
     "Copyright 2009 The Go Authors."
@@ -2007,36 +2007,36 @@
    ]
   },
   {
-   "id": "go:golang.org/x/net@v0.59.0",
+   "id": "go:golang.org/x/net@v0.64.0",
    "name": "golang.org/x/net",
-   "version": "v0.59.0",
+   "version": "v0.64.0",
    "licence": "BSD-3-Clause",
    "group": "server",
-   "url": "https://pkg.go.dev/golang.org/x/net@v0.59.0",
+   "url": "https://pkg.go.dev/golang.org/x/net@v0.64.0",
    "text": 43,
    "copyright": [
     "Copyright 2009 The Go Authors."
    ]
   },
   {
-   "id": "go:golang.org/x/sys@v0.48.0",
+   "id": "go:golang.org/x/sys@v0.50.0",
    "name": "golang.org/x/sys",
-   "version": "v0.48.0",
+   "version": "v0.50.0",
    "licence": "BSD-3-Clause",
    "group": "server",
-   "url": "https://pkg.go.dev/golang.org/x/sys@v0.48.0",
+   "url": "https://pkg.go.dev/golang.org/x/sys@v0.50.0",
    "text": 43,
    "copyright": [
     "Copyright 2009 The Go Authors."
    ]
   },
   {
-   "id": "go:golang.org/x/text@v0.43.0",
+   "id": "go:golang.org/x/text@v0.44.0",
    "name": "golang.org/x/text",
-   "version": "v0.43.0",
+   "version": "v0.44.0",
    "licence": "BSD-3-Clause",
    "group": "server",
-   "url": "https://pkg.go.dev/golang.org/x/text@v0.43.0",
+   "url": "https://pkg.go.dev/golang.org/x/text@v0.44.0",
    "text": 43,
    "copyright": [
     "Copyright 2009 The Go Authors."
@@ -2188,11 +2188,11 @@
  ],
  "inputs": {
   "LICENSE": "89846531ec8ef0f54a147d33fcab9be487220fc1d0344b6b0d9e2fe2113736a6",
-  "package-lock.json": "f615a586d00abf47fbbf0fbf428c9be480faf05939389a05c40e1b1506086bef",
+  "package-lock.json": "bb31d3a74c918240c0ad82f9c888cbe355db7cd29ab6d235a335073fd4d029c3",
   "packages/design/LICENSE-LUCIDE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
   "scripts/release-build-tags.py": "65546184284984e19f84b6cd2f7e2832de2a62fa588481a8e63e4c567e4f73ed",
-  "server/go.mod": "1e8ee184c3c9441428829e95ddd938bec59b5489bb854c89136f7804b78411e6",
-  "server/go.sum": "b1ad3bf4b8285af4d9daed26bcdaef3816bdb40431d326a1b21385133edc934d",
+  "server/go.mod": "cd08d0693e4aed9909581214dcc27a6dfdcf76c6f0ac28a57b90f69017e6c68f",
+  "server/go.sum": "533cbe5c754ab22cc0e3bab2cab86ed9accf875ae38b5f0aa54d59ff536fa6b4",
   "server/internal/mediaexec/fonts/LICENSE": "d75938dec098f06f0ac3c00853065d94f020be1c3c62ef1dc2975ba15b4d9b0e",
   "server/internal/mediaexec/fonts/NotoCJK-LICENSE": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
   "server/internal/mediaexec/fonts/NotoSansDevanagari-LICENSE": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",

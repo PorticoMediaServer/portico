@@ -10,7 +10,7 @@ The licence names below are an inventory, not a substitute for the licence texts
 
 | Module | Version | Licence |
 | --- | --- | --- |
-| github.com/andybalholm/brotli | v1.2.2 | MIT |
+| github.com/andybalholm/brotli | v1.3.0 | MIT |
 | github.com/bodgit/plumbing | v1.3.0 | BSD-3-Clause |
 | github.com/bodgit/sevenzip | v1.6.5 | BSD-3-Clause |
 | github.com/bodgit/windows | v1.0.1 | BSD-3-Clause |
@@ -18,7 +18,7 @@ The licence names below are an inventory, not a substitute for the licence texts
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 |
 | github.com/jolestar/go-commons-pool/v2 | v2.1.2 | Apache-2.0 |
-| github.com/klauspost/compress | v1.19.0 | BSD-3-Clause; some packages Apache-2.0 |
+| github.com/klauspost/compress | v1.20.5 | BSD-3-Clause; some packages Apache-2.0 |
 | github.com/klippa-app/go-pdfium | v1.21.4 | MIT; embeds PDFium as WebAssembly (below) |
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/ncruces/go-strftime | v1.0.0 | MIT |
@@ -32,11 +32,11 @@ The licence names below are an inventory, not a substitute for the licence texts
 | github.com/tetratelabs/wazero | v1.12.0 | Apache-2.0 |
 | github.com/ulikunitz/xz | v0.5.15 | BSD-3-Clause |
 | go4.org | v0.0.0-20260112195520-a5071408f32f | Apache-2.0 |
-| golang.org/x/crypto | v0.57.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
 | golang.org/x/image | v0.46.0 | BSD-3-Clause |
-| golang.org/x/net | v0.59.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.48.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | modernc.org/libc | v1.75.6 | BSD-3-Clause; ported code retains its source notices |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause |
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
@@ -67,7 +67,7 @@ The book and comic reader's dependencies are pinned in `packages/reader-core/pac
 | Mozilla Foundation PDF.js (`pdfjs-dist`) | [6.4.299](https://github.com/mozilla/pdf.js/tree/v6.4.299) | [Apache-2.0](third_party/reader/pdfjs-LICENSE) |
 | John Factotum Foliate.js | [78914aef4466eb960965702401634c2cb348e9b1](https://github.com/johnfactotum/foliate-js/tree/78914aef4466eb960965702401634c2cb348e9b1) | [MIT](third_party/reader/foliate-LICENSE) |
 | Gildas Lormeau zip.js | 2.24.0 | [BSD-3-Clause](third_party/reader/zipjs-LICENSE) |
-| Cure53 DOMPurify | 3.4.17 | [Apache-2.0](third_party/reader/dompurify-LICENSE), selected from the upstream Apache-2.0 OR MPL-2.0 choice |
+| Cure53 DOMPurify | 3.5.1 | [Apache-2.0](third_party/reader/dompurify-LICENSE), selected from the upstream Apache-2.0 OR MPL-2.0 choice |
 
 The Literata variable font is pinned to [google/fonts 4e5f06dbb274a27ebe71ed54ea706b3ee40eabd9](https://github.com/google/fonts/tree/4e5f06dbb274a27ebe71ed54ea706b3ee40eabd9/ofl/literata). Its unchanged [SIL Open Font License 1.1](packages/reader-core/assets/OFL.txt), metadata and source receipt are in `packages/reader-core/assets`, and the licence also ships as `licenses/reader/literata-OFL.txt`. The font's SHA-256 is `b41138c9373112f32abb589cc22e8674b06ed4048b0c513be922bdd26f274440`.
 

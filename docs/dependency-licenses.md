@@ -35,6 +35,9 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `@babel/template` | 7.29.7 | MIT |
 | `@babel/traverse` | 7.29.8 | MIT |
 | `@babel/types` | 7.29.8 | MIT |
+| `@emnapi/core` | 2.0.0-beta.2 | MIT |
+| `@emnapi/runtime` | 2.0.0-beta.2 | MIT |
+| `@emnapi/wasi-threads` | 2.2.0 | MIT |
 | `@floating-ui/core` | 1.8.0 | MIT |
 | `@floating-ui/dom` | 1.8.0 | MIT |
 | `@floating-ui/react-dom` | 2.1.9 | MIT |
@@ -56,10 +59,11 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `@napi-rs/canvas-linux-x64-musl` | 1.0.13 | MIT |
 | `@napi-rs/canvas-win32-arm64-msvc` | 1.0.13 | MIT |
 | `@napi-rs/canvas-win32-x64-msvc` | 1.0.13 | MIT |
+| `@napi-rs/wasm-runtime` | 1.2.6 | MIT |
 | `@noble/curves` | 2.4.0 | MIT |
 | `@noble/hashes` | 2.4.0 | MIT |
 | `@oxc-project/types` | 0.150.0 | MIT |
-| `@oxc-project/types` | 0.155.0 | MIT |
+| `@oxc-project/types` | 0.156.0 | MIT |
 | `@oxlint/binding-android-arm-eabi` | 1.86.0 | MIT |
 | `@oxlint/binding-android-arm64` | 1.86.0 | MIT |
 | `@oxlint/binding-darwin-arm64` | 1.86.0 | MIT |
@@ -139,44 +143,47 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `@radix-ui/react-use-size` | 1.1.4 | MIT |
 | `@radix-ui/react-visually-hidden` | 1.2.11 | MIT |
 | `@radix-ui/rect` | 1.1.3 | MIT |
-| `@rolldown/binding-android-arm-eabi` | 1.2.15 | MIT |
+| `@rolldown/binding-android-arm-eabi` | 1.2.19 | MIT |
 | `@rolldown/binding-android-arm-eabi` | 1.2.9 | MIT |
-| `@rolldown/binding-android-arm64` | 1.2.15 | MIT |
+| `@rolldown/binding-android-arm64` | 1.2.19 | MIT |
 | `@rolldown/binding-android-arm64` | 1.2.9 | MIT |
-| `@rolldown/binding-darwin-arm64` | 1.2.15 | MIT |
+| `@rolldown/binding-darwin-arm64` | 1.2.19 | MIT |
 | `@rolldown/binding-darwin-arm64` | 1.2.9 | MIT |
-| `@rolldown/binding-darwin-x64` | 1.2.15 | MIT |
+| `@rolldown/binding-darwin-x64` | 1.2.19 | MIT |
 | `@rolldown/binding-darwin-x64` | 1.2.9 | MIT |
-| `@rolldown/binding-freebsd-x64` | 1.2.15 | MIT |
+| `@rolldown/binding-freebsd-x64` | 1.2.19 | MIT |
 | `@rolldown/binding-freebsd-x64` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-arm-gnueabihf` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-arm-gnueabihf` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-arm-gnueabihf` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-arm64-gnu` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-arm64-gnu` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-arm64-gnu` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-arm64-musl` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-arm64-musl` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-arm64-musl` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-ppc64-gnu` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-ppc64-gnu` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-ppc64-gnu` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-s390x-gnu` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-s390x-gnu` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-s390x-gnu` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-x64-gnu` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-x64-gnu` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-x64-gnu` | 1.2.9 | MIT |
-| `@rolldown/binding-linux-x64-musl` | 1.2.15 | MIT |
+| `@rolldown/binding-linux-x64-musl` | 1.2.19 | MIT |
 | `@rolldown/binding-linux-x64-musl` | 1.2.9 | MIT |
-| `@rolldown/binding-openharmony-arm64` | 1.2.15 | MIT |
+| `@rolldown/binding-openharmony-arm64` | 1.2.19 | MIT |
 | `@rolldown/binding-openharmony-arm64` | 1.2.9 | MIT |
-| `@rolldown/binding-win32-arm64-msvc` | 1.2.15 | MIT |
+| `@rolldown/binding-wasm32-wasi` | 1.2.19 | MIT |
+| `@rolldown/binding-win32-arm64-msvc` | 1.2.19 | MIT |
 | `@rolldown/binding-win32-arm64-msvc` | 1.2.9 | MIT |
-| `@rolldown/binding-win32-x64-msvc` | 1.2.15 | MIT |
+| `@rolldown/binding-win32-x64-msvc` | 1.2.19 | MIT |
 | `@rolldown/binding-win32-x64-msvc` | 1.2.9 | MIT |
 | `@rolldown/pluginutils` | 1.0.0-rc.3 | MIT |
 | `@rolldown/pluginutils` | 1.0.1 | MIT |
+| `@rolldown/pluginutils` | 1.1.2 | MIT |
 | `@tanstack/history` | 1.162.4 | MIT |
 | `@tanstack/query-core` | 5.104.5 | MIT |
 | `@tanstack/react-router` | 1.170.36 | MIT |
 | `@tanstack/react-store` | 0.11.1 | MIT |
 | `@tanstack/router-core` | 1.171.30 | MIT |
 | `@tanstack/store` | 0.11.1 | MIT |
+| `@tybys/wasm-util` | 0.10.5 | MIT |
 | `@types/babel__core` | 7.20.5 | MIT |
 | `@types/babel__generator` | 7.27.0 | MIT |
 | `@types/babel__template` | 7.4.4 | MIT |
@@ -226,7 +233,7 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `detect-libc` | 2.1.2 | Apache-2.0 |
 | `detect-node-es` | 1.1.0 | MIT |
 | `dijkstrajs` | 1.0.3 | MIT |
-| `dompurify` | 3.4.17 | (MPL-2.0 OR Apache-2.0) |
+| `dompurify` | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | `electron-to-chromium` | 1.5.430 | ISC |
 | `emoji-regex` | 8.0.0 | MIT |
 | `escalade` | 3.2.0 | MIT |
@@ -269,7 +276,7 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `picocolors` | 1.1.1 | ISC |
 | `picomatch` | 4.0.7 | MIT |
 | `pngjs` | 5.0.0 | MIT |
-| `postcss` | 8.5.31 | MIT |
+| `postcss` | 8.5.35 | MIT |
 | `qrcode` | 1.5.4 | MIT |
 | `radix-ui` | 1.6.7 | MIT |
 | `react` | 19.2.8 | MIT |
@@ -280,14 +287,14 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `react-style-singleton` | 2.2.3 | MIT |
 | `require-directory` | 2.1.1 | MIT |
 | `require-main-filename` | 2.0.0 | ISC |
-| `rolldown` | 1.2.15 | MIT |
+| `rolldown` | 1.2.19 | MIT |
 | `rolldown` | 1.2.9 | MIT |
 | `scheduler` | 0.27.0 | MIT |
-| `semver` | 6.3.1 | ISC |
+| `semver` | 6.3.2 | ISC |
 | `seroval` | 1.7.6 | MIT |
 | `seroval-plugins` | 1.7.6 | MIT |
 | `set-blocking` | 2.0.0 | ISC |
-| `source-map-js` | 1.2.2 | BSD-3-Clause |
+| `source-map-js` | 1.3.0 | BSD-3-Clause |
 | `string-width` | 4.2.3 | MIT |
 | `strip-ansi` | 6.0.1 | MIT |
 | `tinyglobby` | 0.2.17 | MIT |
@@ -298,7 +305,7 @@ generated in-app licence inventories (`web/src/generated/licences.json`,
 | `use-callback-ref` | 1.3.3 | MIT |
 | `use-sidecar` | 1.1.3 | MIT |
 | `use-sync-external-store` | 1.7.0 | MIT |
-| `vite` | 8.3.5 | MIT |
+| `vite` | 8.3.8 | MIT |
 | `which-module` | 2.0.1 | ISC |
 | `wrap-ansi` | 6.2.0 | MIT |
 | `y18n` | 4.0.3 | ISC |
@@ -328,7 +335,7 @@ Packages pinned in `apps/native/package-lock.json` that are not in the root lock
 | `react-native-url-polyfill` | 4.0.0 | MIT |
 | `react-native-webview` | 16.0.0 | MIT |
 | `react-native-worklets` | 0.12.2 | MIT |
-| `semver` (native app) | 7.8.5 | ISC |
+| `semver` (native app) | 7.8.6 | ISC |
 
 ## Desktop app direct Rust crates (`apps/desktop/src-tauri/Cargo.toml`)
 

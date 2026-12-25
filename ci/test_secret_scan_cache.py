@@ -168,7 +168,7 @@ class SecretScanCache(unittest.TestCase):
                 '  if [[ ! -e "$FETCH_STATE/$1" ]]; then touch "$FETCH_STATE/$1"; echo transient; exit 1; fi',
                 'fi',
                 'case "${1:-}" in',
-                '  env) echo go1.26.10 ;;',
+                '  env) echo go1.26.12 ;;',
                 '  mod) printf \'{"Version":"v8.30.1","Sum":"h1:test-sum"}\\n\' ;;',
                 '  install)',
                 '    mkdir -p "$GOBIN"',
@@ -200,7 +200,7 @@ class SecretScanCache(unittest.TestCase):
             log = Path(directory) / 'go.log'
             stub(bin_dir, 'go', '#!/usr/bin/env bash\n'
                  'printf "%s\\n" "${1:-}" >> "$GO_LOG"\n'
-                 'if [[ "${1:-}" == env ]]; then echo go1.26.10; exit 0; fi\n'
+                 'if [[ "${1:-}" == env ]]; then echo go1.26.12; exit 0; fi\n'
                  'exit 1\n')
             stub(bin_dir, 'sleep', '#!/usr/bin/env bash\nexit 0\n')
             result = run_scan(bin_dir, {'GO_LOG': str(log)})
@@ -215,7 +215,7 @@ class SecretScanCache(unittest.TestCase):
             stub(bin_dir, 'go', '\n'.join([
                 '#!/usr/bin/env bash',
                 'case "${1:-}" in',
-                '  env) echo go1.26.10 ;;',
+                '  env) echo go1.26.12 ;;',
                 '  mod) printf \'{"Version":"v8.30.1","Sum":"h1:test-sum"}\\n\' ;;',
                 '  install)',
                 '    mkdir -p "$GOBIN"',
@@ -263,7 +263,7 @@ class SecretScanCache(unittest.TestCase):
             result = run_scan(bin_dir)
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn('using verified Go module fallback', result.stderr)
-            self.assertIn('go1.26.10', result.stderr)
+            self.assertIn('go1.26.12', result.stderr)
             self.assertIn('go1.25.7', result.stderr)
             self.assertNotIn('gitleaks module version', result.stderr)
 

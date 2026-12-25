@@ -2418,7 +2418,7 @@
   "apps/native/licences/assets.json": "c342339c3d04dcc847df15902fe6e4fc3c8c9c69dab0380191dc9df67cf9a006",
   "apps/native/licences/js-android.txt": "de5ee078997824217641fdd764911e62f6d6e08d92768c127d6b30265344eb8d",
   "apps/native/licences/native-npm.json": "1ff9df1da7e45d202989911471fdee98917cfd573be5c1f7ac84ab3cc95d826a",
-  "apps/native/package-lock.json": "f46ef2ae844d7fc50db35bd24f092057021d775d9023be65cfc9e1d3c26e6e55",
+  "apps/native/package-lock.json": "5c9e16ac6e6c6f9a85fb9c513491dad5844f1ea4ac1ad4c3a8b05770dcb5d310",
   "LICENSE": "89846531ec8ef0f54a147d33fcab9be487220fc1d0344b6b0d9e2fe2113736a6",
   "packages/design/LICENSE-LUCIDE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
   "third_party/media-engine/sources.lock.json": "2e6b64097082a25c44a7eb961e9880617c095e3f0c36d4a3c2097c2ea11c2986"
