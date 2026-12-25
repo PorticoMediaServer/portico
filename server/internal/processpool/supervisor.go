@@ -476,6 +476,16 @@ func (s *Supervisor) runAdmission(ctx context.Context, key string, cmd *exec.Cmd
 	if backgroundPool(p) && !s.backgroundNormal.Load() {
 		applyBackgroundPriority(cmd)
 	}
+	// Killing the process group is not enough on its own. A sandboxed tool runs in a
+	// session of its own and dies with bubblewrap's parent-death signal, which
+	// bubblewrap sets up only after it has started the tool: a kill that lands
+	// first leaves the tool running. Nobody reads its output any more, so it would
+	// block on a full pipe, and Wait, which also waits for its error output to end,
+	// would not return. Closing our end makes its next write fail instead.
+	abandon := func() {
+		killProcess(cmd)
+		_ = stdout.Close()
+	}
 	done := make(chan error, 1)
 	supervise.Go("storage.supervisor.wait", func() {
 		// The handoff is deferred so a contained panic still releases the slot and
@@ -487,7 +497,7 @@ func (s *Supervisor) runAdmission(ctx context.Context, key string, cmd *exec.Cmd
 				// A consumer panic (or Goexit) must not retire a live helper.
 				// Keep its capacity until the process is killed and reaped; the
 				// outer supervisor still records the original panic.
-				killProcess(cmd)
+				abandon()
 				waitErr = s.waitHelper(cmd)
 				readErr = errors.New("storage helper consumer ended before process wait")
 			}
@@ -501,7 +511,7 @@ func (s *Supervisor) runAdmission(ctx context.Context, key string, cmd *exec.Cmd
 		}()
 		readErr = consume(stdout)
 		if readErr != nil {
-			killProcess(cmd)
+			abandon()
 		}
 		waitErr = s.waitHelper(cmd)
 		waited = true
@@ -513,8 +523,7 @@ func (s *Supervisor) runAdmission(ctx context.Context, key string, cmd *exec.Cmd
 	case e := <-done:
 		return e
 	case <-ctx.Done():
-		killProcess(cmd)
-		_ = stdout.Close()
+		abandon()
 		return ctx.Err()
 	}
 	// A process stuck in an uninterruptible kernel operation retains its slot
