@@ -1,5 +1,5 @@
 import {throwSignalAborted as throwIfAborted} from '../abort.ts';
-import {releaseQuietlyAsync} from '@portico/client-core';
+import {releaseAll,releaseQuietly,releaseQuietlyAsync} from '@portico/client-core';
 import {abortScope,abortReason} from '../abort.ts';
 import {createNonceStyle} from '../style-nonce.ts';
 import type {ReaderDocument,ReaderFixedViewport,ReaderLocation,ReaderView} from '../ports.ts';
@@ -10,6 +10,9 @@ import {dragVelocity,pageGesture,sampleDrag,settleFrames,type DragSample} from '
 export type FixedPreferences={twoPages:boolean;firstPageAlone:boolean;comicFit:'auto'|'width'|'height';comicDirection:'file'|'ltr'|'rtl'|'vertical';pdfView:'automatic'|'spread'|'width'|'page'};
 export type PageSurface=Readonly<{width:number;height:number;mount(target:HTMLElement,scale:number,signal:AbortSignal):Promise<()=>void>;dispose():void}>;
 export type FixedPageLoader=(page:number,options:{width:number;signal:AbortSignal})=>Promise<PageSurface>;
+type LoadedPage=Readonly<{surface:PageSurface;width:number}>;
+type PageWaiter=Readonly<{resolve:(loaded:LoadedPage)=>void;reject:(error:unknown)=>void}>;
+type PageLoad=Readonly<{width:number;waiters:Set<PageWaiter>;controller:AbortController}>;
 type Zoom={kind:'scale';value:number}|{kind:'fit';value:'page'|'width'|'height'|'spread'};
 
 export type FixedPageViewportInput=Readonly<{
@@ -46,6 +49,8 @@ export function pagePixelBudget(deviceMemoryGb:number|undefined):number{
   if(deviceMemoryGb!==undefined&&deviceMemoryGb<=4)return 20_000_000;
   return deviceMemoryGb!==undefined&&deviceMemoryGb>=8?48_000_000:32_000_000;
 }
+/** Whether a page fetched at `width` would look soft at `requested`, so it is worth fetching again. */
+const tooNarrow=(width:number,requested:number)=>requested>width*1.25&&width<2048;
 const RETRY_FIRST_MS=1000,RETRY_MAX_MS=30_000;
 /** Where the reader is within a page, as fractions, so it survives the page being drawn at another size. */
 type HeldPlace=Readonly<{top:number;left?:number}>;
@@ -81,6 +86,43 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     if(!sameViewport(reportedViewport,next))options.onLocation(locate(next));};
   const surfacesByPage=new Map<number,PageSurface>();
   const surfaceWidths=new Map<number,number>();
+  const inflight=new Map<number,PageLoad>();
+  /** Runs one load and gives each caller still waiting its own handle on the page. A caller disposes of its
+   * handle as if it owned the page; the page itself goes with the last handle, or here if nobody waits. */
+  const runLoad=async(idx:number,entry:PageLoad)=>{
+    const settle=()=>{if(inflight.get(idx)===entry)inflight.delete(idx);const waiting=[...entry.waiters];entry.waiters.clear();return waiting;};
+    let surface:PageSurface;
+    try{surface=await load(idx,{width:entry.width,signal:entry.controller.signal});}
+    catch(error){for(const waiter of settle())waiter.reject(error);return;}
+    const {width,height}=surface,waiting=settle(),release=()=>releaseQuietly('page surface dispose',()=>surface.dispose());
+    let handles=waiting.length;if(!handles){release();return;}
+    for(const waiter of waiting){
+      let held=true;
+      waiter.resolve({width:entry.width,surface:{width,height,mount:(target,at,taskSignal)=>surface.mount(target,at,taskSignal),
+        dispose(){if(!held)return;held=false;if(--handles===0)release();}}});
+    }
+  };
+  /** One load per page however many callers want it: the look-ahead, a swipe and a turn share it, unless a
+   * caller needs a clearly wider picture. A caller that gives up only stops waiting; the load stops when nobody
+   * is left. The load is joined or started before this returns, so a turn can join before it stops the look-ahead. */
+  const requestPage=(idx:number,width:number,taskSignal:AbortSignal):Promise<LoadedPage>=>{
+    if(taskSignal.aborted)return Promise.reject(abortReason(taskSignal));
+    const running=inflight.get(idx),joined=running&&!tooNarrow(running.width,width)?running:undefined;
+    const entry:PageLoad=joined??{width,waiters:new Set(),controller:new AbortController()};
+    const loaded=new Promise<LoadedPage>((resolve,reject)=>{
+      const leave=()=>{
+        entry.waiters.delete(waiter);reject(abortReason(taskSignal));
+        if(entry.waiters.size)return;
+        if(inflight.get(idx)===entry)inflight.delete(idx);
+        entry.controller.abort(abortReason(taskSignal));
+      };
+      const waiter:PageWaiter={resolve(value){taskSignal.removeEventListener('abort',leave);resolve(value);},reject(error){taskSignal.removeEventListener('abort',leave);reject(error);}};
+      entry.waiters.add(waiter);taskSignal.addEventListener('abort',leave,{once:true});
+    });
+    if(!joined){inflight.set(idx,entry);void runLoad(idx,entry);return loaded;}
+    // Someone else's failed attempt is not this caller's answer: it asks once more on its own account.
+    return loaded.catch(error=>{if(taskSignal.aborted)throw error;return requestPage(idx,width,taskSignal);});
+  };
   let preloadAbort:AbortController|undefined;
   let activePages:readonly number[]=[];
   const lifetime=new AbortController(),scope=abortScope([lifetime.signal,options.signal]),signal=scope.signal;
@@ -155,10 +197,10 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
           if(surfacesByPage.has(idx))continue;
           // A page fetched now must not push out a nearer one.
           if(keptPixels()>=pixelBudget)break;
-          const surface=await load(idx,{width,signal:op});
+          const {surface,width:loadedWidth}=await requestPage(idx,width,op);
           if(closed||op.aborted||surfacesByPage.has(idx)){surface.dispose();continue;}
           if(surface.width>surface.height)doublePages.add(idx);
-          touchSurface(idx,surface,width);near.add(idx);
+          touchSurface(idx,surface,loadedWidth);near.add(idx);
           evictSurfaces(new Set([...keepSet(),...near]));
         }
       }catch{/* best-effort adjacent preload */}finally{task.dispose();if(preloadAbort===ctrl)preloadAbort=undefined;}
@@ -252,22 +294,24 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     fold?:{panes:Map<number,{clip:HTMLDivElement;scale:number}>;applied:number;fitted:number};
     flat?:{requested:number;fitted:number;width:number;geometry:typeof pageGeometry};
     verticalMounted?:{topSpacer:HTMLDivElement;bottomSpacer:HTMLDivElement;slots:Map<number,VerticalSlot>;minPage:number;maxPage:number}};
-  const discard=(built:Composed)=>{for(const release of built.releases.reverse())release();for(const entry of built.created.values())entry.surface.dispose();built.next.remove();};
+  const discard=(built:Composed)=>{releaseAll('page release',built.releases.reverse());for(const entry of built.created.values())entry.surface.dispose();built.next.remove();};
   /** Builds one spread, unattached. Its surfaces and mounts are released here on failure. */
   async function compose(at:number,operation:AbortSignal):Promise<Composed>{
     let layout=plan(at);
     const next=document.createElement('div'),releases:(()=>void)[]=[],created=new Map<number,{surface:PageSurface;width:number}>();
     const vertical=layout.direction==='vertical';
+    const joined=new Map<number,Promise<LoadedPage>>();
+    const needsLoad=(index:number,reqWidth:number)=>{const cachedWidth=surfaceWidths.get(index);
+      return !surfacesByPage.has(index)||cachedWidth!==undefined&&tooNarrow(cachedWidth,reqWidth);};
     const loadSurface=async(index:number,reqWidth:number)=>{
-      let surface=surfacesByPage.get(index);
-      const cachedWidth=surfaceWidths.get(index);
-      const needsHigherRes=surface&&cachedWidth!==undefined&&reqWidth>cachedWidth*1.25&&cachedWidth<2048;
-      if(!surface||needsHigherRes){
-        const loaded=await load(index,{width:reqWidth,signal:operation});
-        if(operation.aborted){loaded.dispose();throw abortReason(operation);}
-        if(loaded.width>loaded.height)doublePages.add(index);
-        created.set(index,{surface:loaded,width:reqWidth});
-        surface=loaded;
+      let surface=surfacesByPage.get(index);const joining=joined.get(index);
+      if(!surface||joining||needsLoad(index,reqWidth)){
+        joined.delete(index);
+        const loaded=await (joining??requestPage(index,reqWidth,operation));
+        if(operation.aborted){loaded.surface.dispose();throw abortReason(operation);}
+        surface=loaded.surface;
+        if(surface.width>surface.height)doublePages.add(index);
+        created.set(index,loaded);
       }else if(surface.width>surface.height){
         doublePages.add(index);
       }
@@ -276,6 +320,10 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     try{
       let visualPages:readonly number[]=vertical?Array.from({length:Math.min(pageCount-1,at+2)-Math.max(0,at-1)+1},(_,i)=>Math.max(0,at-1)+i):layout.visualPages;
       const reqWidth=requestWidthFor(layout.spread?2:1);
+      // Pages load in turn, but one already on its way is joined now: the caller stops the look-ahead next.
+      for(const index of visualPages)if(inflight.has(index)&&needsLoad(index,reqWidth)){
+        const loading=requestPage(index,reqWidth,operation);loading.catch(()=>{});joined.set(index,loading);
+      }
       const loadedByPage=new Map<number,PageSurface>();
       for(const index of visualPages){
         const surface=await loadSurface(index,reqWidth);
@@ -367,7 +415,11 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
         releases.push(await surface.mount(target,renderScale,operation));throwIfAborted(operation);
       }
       return {next,releases,created,visualPages,vertical,layout,flat:{requested,fitted,width,geometry:surfaces.length===1?{page:at,width:surfaces[0].width,height:surfaces[0].height,scale:requested,fittedScale:fitted}:undefined}};
-    }catch(error){for(const release of releases.reverse())release();for(const entry of created.values())entry.surface.dispose();throw error;}
+    }catch(error){
+      releaseAll('page release',releases.reverse());for(const entry of created.values())entry.surface.dispose();
+      for(const loading of joined.values())void loading.then(({surface})=>surface.dispose(),()=>{});
+      throw error;
+    }
   }
   async function syncVerticalWindow(at:number,taskSignal:AbortSignal):Promise<void>{
     const vs=verticalState;
@@ -386,11 +438,12 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     const mountPage=async(idx:number)=>{
       let surface=surfacesByPage.get(idx);
       if(!surface){
-        const loaded=await load(idx,{width:reqWidth,signal:taskSignal});
-        if(taskSignal.aborted||closed||verticalState!==vs){loaded.dispose();return;}
-        if(loaded.width>loaded.height)doublePages.add(idx);
-        touchSurface(idx,loaded,reqWidth);
-        surface=loaded;
+        const loaded=await requestPage(idx,reqWidth,taskSignal);
+        if(taskSignal.aborted||closed||verticalState!==vs){loaded.surface.dispose();return;}
+        // The look-ahead that shared this load may have kept the page first.
+        surface=surfacesByPage.get(idx);
+        if(surface)loaded.surface.dispose();
+        else{surface=loaded.surface;if(surface.width>surface.height)doublePages.add(idx);touchSurface(idx,surface,loaded.width);}
       }else touchSurface(idx,surface);
       if(closed||verticalState!==vs||vs.slots.has(idx))return;
       const renderScale=vs.requested*vs.width/surface.width,h=surface.height*renderScale,gap=vs.gaps.get(idx);
@@ -441,11 +494,14 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   async function render(at:number,taskSignal:AbortSignal,anchorOffset?:number,held?:HeldPlace):Promise<void>{
     if(closed)throw new Error('reader_closed');throwIfAborted(taskSignal);
     if(!Number.isInteger(at)||at<0||at>=pageCount)throw new Error('page_invalid');
-    pending?.abort();cancelPreload();const controller=new AbortController();pending=controller;const current=++version;
+    const controller=new AbortController(),superseded=pending;pending=controller;const current=++version;
     if(gesture?.released){gesture.claimed=true;clearTimeout(gesture.timer);}
     // The spread already showing beside a swipe is the one this turn lands on; anything else is stale.
-    const shown=peek?.at===at?peek:undefined;if(shown){shown.taken=true;peek=undefined;}else dropPeek();
+    const shown=peek?.at===at?peek:undefined;if(shown){shown.taken=true;peek=undefined;}
     const task=abortScope([signal,controller.signal,taskSignal]),operation=task.signal;
+    // This turn joins the loads it shares with the work it replaces before that work stops, so they carry on.
+    const composing=shown?undefined:compose(at,operation);
+    superseded?.abort();cancelPreload();if(!shown)dropPeek();
     rendering++;let built:Composed|undefined,swapped=false;
     try{
       if(shown){const stop=()=>shown.controller.abort();operation.addEventListener('abort',stop,{once:true});
@@ -453,7 +509,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
         if(built&&shown.restore)Object.assign(built.next.style,shown.restore);built?.next.removeAttribute('aria-hidden');
         throwIfAborted(operation);
       }
-      built??=await compose(at,operation);
+      built??=await (composing??compose(at,operation));
       if(closed||current!==version)throw abortReason(controller.signal);
       const {next,releases,created,visualPages,vertical,layout}=built;
       if(built.fold){swap(next,releases,turnFrom(at,false));swapped=true;foldPanes=built.fold.panes;page=at;scale=built.fold.applied;fittedScale=built.fold.fitted;verticalWidth=undefined;pageGeometry=undefined;}
