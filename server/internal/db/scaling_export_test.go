@@ -140,3 +140,21 @@ func Exec(t testing.TB, d *DB, query string, args ...any) {
 		t.Fatal(err)
 	}
 }
+
+// NewReader makes the reads go on with one new connection, which plans by the statistics as
+// they now stand: a connection reads those once, when it is first used.
+func NewReader(d *DB) {
+	d.read.SetMaxIdleConns(0)
+	d.read.SetMaxOpenConns(1)
+	d.read.SetMaxIdleConns(1)
+}
+
+// PublicID is the public id of the one item with a title.
+func PublicID(t testing.TB, d *DB, title string) string {
+	t.Helper()
+	var id string
+	if err := d.read.QueryRow(`SELECT public_id FROM items WHERE title = ?`, title).Scan(&id); err != nil {
+		t.Fatal(title, err)
+	}
+	return id
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -41,6 +42,38 @@ const segmentTop = `coalesce(g.public_id,p.public_id,i.public_id)`
 // library for every page, so a walk over 180,000 episodes cost half an hour of a processor.
 var segmentWalkJoins = strings.Replace(segmentJoins, " JOIN items i ON", " CROSS JOIN items i ON", 1)
 
+// segmentTitleItems are a title's versions, read from the title itself: everything under a show,
+// or the one item that is a title of its own. It takes the title's public id twice. The two
+// halves never share an item, and a season's or an episode's id finds nothing, as it does with
+// segmentTop. Filtered by segmentTop instead, one title cost a read of the whole library.
+// CROSS JOIN fixes the order the tables are read in, whatever the planner's statistics say.
+const segmentTitleItems = ` FROM (SELECT id FROM items WHERE root_id=(SELECT id FROM items WHERE public_id=?)
+ UNION ALL SELECT id FROM items WHERE public_id=? AND parent_id IS NULL AND root_id IS NULL) t
+ CROSS JOIN items i ON i.id=t.id CROSS JOIN libraries l ON l.id=i.library_id CROSS JOIN media m ON m.item_id=i.id`
+
+// segmentTitleJoins are segmentJoins for one title, without segment_analysis (segmentLookedUp).
+const segmentTitleJoins = segmentTitleItems + `
+ LEFT JOIN items p ON p.id=i.parent_id LEFT JOIN items g ON g.id=p.parent_id
+ CROSS JOIN media_parts mp ON mp.media_id=m.id AND mp.position=0 CROSS JOIN files f ON f.id=mp.file_id
+ CROSS JOIN directories dir ON dir.id=f.directory_id CROSS JOIN library_paths lp ON lp.id=dir.library_path_id `
+
+var segmentAnalysisColumn = regexp.MustCompile(`\ba\.(\w+)`)
+
+// segmentLookedUp makes a statement read each column of segment_analysis by the version's id,
+// NULL where it has none, instead of joining the table. Statistics taken when a library's first
+// pass had measured a file or two say the table has a row or two, and SQLite then reads all of
+// it for every version it is joined to. A lookup in one table by its key is never planned so.
+func segmentLookedUp(statement string) string {
+	return segmentAnalysisColumn.ReplaceAllString(statement, `(SELECT $1 FROM segment_analysis WHERE media_id=m.id)`)
+}
+
+// The + keeps SQLite from splitting the statement into one for each half of segmentTitleItems.
+var segmentTitleSQL = segmentLookedUp(segmentSQL(segmentTitleJoins, ` AND l.public_id=? AND m.id>? ORDER BY +m.id LIMIT ?`))
+
+var segmentNeighboursSQL = segmentLookedUp(segmentSQL(segmentTitleJoins, ` AND i.id<>(SELECT item_id FROM media WHERE id=?)
+ AND a.mode=? AND a.state IN ('complete','measured')
+ ORDER BY CASE WHEN ifnull(p.index_number,-1)=? THEN 0 ELSE 1 END,abs(ifnull(i.index_number,0)-?),m.id LIMIT 8`))
+
 // SegmentEntries pages by version ID, also when one show contains many episodes.
 func (d *DB) SegmentEntries(ctx context.Context, library, title string, after int64, limit int) ([]SegmentEntry, error) {
 	if limit < 1 || limit > 4096 {
@@ -49,14 +82,12 @@ func (d *DB) SegmentEntries(ctx context.Context, library, title string, after in
 	if title == "" {
 		return d.segmentWalk(ctx, ` AND l.public_id=? AND m.id>? ORDER BY m.id LIMIT ?`, library, after, limit)
 	}
-	return d.segmentEntries(ctx, ` AND l.public_id=? AND `+segmentTop+`=? AND m.id>? ORDER BY m.id LIMIT ?`,
-		library, title, after, limit)
+	return d.segmentRows(ctx, segmentTitleSQL, KindMovie, KindSeason, title, title, KindMovie, KindEpisode, library, after, limit)
 }
 
 func (d *DB) SegmentNeighbours(ctx context.Context, e SegmentEntry, mode string) ([]SegmentEntry, error) {
-	return d.segmentEntries(ctx, ` AND `+segmentTop+`=? AND i.id<>(SELECT item_id FROM media WHERE id=?) AND a.mode=? AND a.state IN ('complete','measured')
- ORDER BY CASE WHEN ifnull(p.index_number,-1)=? THEN 0 ELSE 1 END,abs(ifnull(i.index_number,0)-?),m.id LIMIT 8`,
-		e.TopID, e.MediaID, mode, e.Season, e.Number)
+	return d.segmentRows(ctx, segmentNeighboursSQL, KindMovie, KindSeason, e.TopID, e.TopID, KindMovie, KindEpisode,
+		e.MediaID, mode, e.Season, e.Number)
 }
 
 func (d *DB) segmentEntries(ctx context.Context, where string, args ...any) ([]SegmentEntry, error) {
@@ -69,13 +100,16 @@ func (d *DB) segmentWalk(ctx context.Context, where string, args ...any) ([]Segm
 }
 
 func (d *DB) segmentQuery(ctx context.Context, joins, where string, args ...any) ([]SegmentEntry, error) {
-	args = append([]any{KindMovie, KindSeason, KindMovie, KindEpisode}, args...)
+	return d.segmentRows(ctx, segmentSQL(joins, where), append([]any{KindMovie, KindSeason, KindMovie, KindEpisode}, args...)...)
+}
+
+func (d *DB) segmentRows(ctx context.Context, statement string, args ...any) ([]SegmentEntry, error) {
 	tx, err := d.read.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	return queryAll(ctx, tx, segmentSQL(joins, where), args, func(e *SegmentEntry) []any {
+	return queryAll(ctx, tx, statement, args, func(e *SegmentEntry) []any {
 		return []any{&e.MediaID, &e.FileID, &e.Size, &e.ModifiedNS, &e.DurationMS, &e.StartMS, &e.EndMS, &e.RemoteID, &e.ItemID, &e.Title, &e.Kind,
 			&e.TopID, &e.TopTitle, &e.LibraryID, &e.Root, &e.Relative, &e.Season, &e.Number, &e.Parts, &e.Video, &e.Audio, &e.Width, &e.Height, &e.HDR,
 			&e.Mode, &e.State, &e.Problem, &e.SourceKey, &e.Evidence, &e.Revision, &e.UpdatedAt, &e.VersionID, &e.VersionName}
