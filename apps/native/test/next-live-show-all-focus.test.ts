@@ -18,9 +18,20 @@ import {tvFocusKit} from './helpers/tv-focus-kit.mjs';
 import {GUIDE_RECOVERY_SETTLE_MS, guideFocusMoved, guideReentryNext, liveGuideEntry, livePageTakesFocus, type GuideReentry, type GuideReentryEvent} from '../src-next/screens/settings-live/tv-settings-focus.ts';
 
 const g = globalThis as any;
-g.requestAnimationFrame ??= (run: () => void) => setTimeout(run, 0);
-g.cancelAnimationFrame ??= (id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>);
-const frames = () => new Promise(resolve => setTimeout(resolve, 5));
+// Animation frames run when a test asks for them, never on the clock. The guide asks for its entry one frame after the
+// commit that draws its first row, and a slow commit asks for that frame late: a fixed wait can end before the frame runs.
+const queued = new Map<number, (time: number) => void>();
+let frameId = 0;
+g.requestAnimationFrame = (run: (time: number) => void) => {queued.set(++frameId, run); return frameId;};
+g.cancelAnimationFrame = (id: number) => {queued.delete(id);};
+/** Commits what is pending, then runs every frame it asked for and what those frames lead to, until nothing is left. */
+const frames = async (engine: {settle: () => Promise<void>}) => {
+  await engine.settle();
+  while (queued.size) {
+    for (const id of [...queued.keys()]) {const run = queued.get(id); queued.delete(id); run?.(performance.now());}
+    await engine.settle();
+  }
+};
 // Native recovery's landing is taken as the baseline this long after the target revision (the backstop's reference).
 const recovered = () => new Promise(resolve => setTimeout(resolve, GUIDE_RECOVERY_SETTLE_MS + 50));
 
@@ -106,7 +117,7 @@ for (const platform of ['android', 'tvos'] as const) {
     await engine.render(e(Live, {}));
     await engine.focus('show-all');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     assert.equal(engine.focused, 'row-0-now', `${platform}: the guide's entry (tv-focus 24)`);
     assert.equal(engine.log.filter((step: any) => step.to !== undefined).at(-1)?.why, 'request', `${platform}: a request, not the engine's recovery`);
     // Once in the guide, a later revision asks nothing: entry never pulls focus back.
@@ -121,7 +132,7 @@ for (const platform of ['android', 'tvos'] as const) {
     await engine.render(e(Live, {}));
     await engine.focus('show-all');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     assert.notEqual(engine.focused, 'row-0-now', `${platform}: recovery picked ${engine.focused}`);
     await engine.unmount();
   });
@@ -132,9 +143,9 @@ for (const platform of ['android', 'tvos'] as const) {
     await engine.render(e(Live, {}));
     await engine.focus('show-all');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     assert.notEqual(engine.focused, 'row-0-now', 'the rows are not there yet');
-    ctl.arrive(); await frames(); await engine.settle();
+    ctl.arrive(); await frames(engine);
     assert.equal(engine.focused, 'row-0-now');
     await engine.unmount();
   });
@@ -146,11 +157,11 @@ for (const platform of ['android', 'tvos'] as const) {
     await engine.render(e(Live, {}));
     await engine.focus('show-all');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     const landing = engine.focused;
     await recovered();
     assert.equal(engine.focused, landing, `${platform}: recovery landed on ${landing}`);
-    ctl.arrive(); await frames(); await engine.settle();
+    ctl.arrive(); await frames(engine);
     assert.equal(engine.focused, 'row-0-now');
     await engine.unmount();
   });
@@ -160,11 +171,11 @@ for (const platform of ['android', 'tvos'] as const) {
     await engine.render(e(Live, {}));
     await engine.focus('show-all');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     await engine.press('up');
     const placed = engine.focused, before = requests(engine);
     assert.ok(placed !== undefined && placed !== 'row-0-now');
-    ctl.arrive(); await frames(); await engine.settle();
+    ctl.arrive(); await frames(engine);
     assert.equal(engine.focused, placed, `${platform}: the rows arriving did not move focus`);
     assert.equal(requests(engine), before, 'no entry request was made');
     await engine.unmount();
@@ -176,13 +187,13 @@ for (const platform of ['android', 'tvos'] as const) {
     await engine.render(e(Live, {}));
     await engine.focus('show-all');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     assert.equal(engine.focused, 'row-0-now');
     await engine.press('right');
     await engine.press('down');
     const settled = engine.focused;
-    ctl.bump(); await frames(); await engine.settle();
-    ctl.bump(); await frames(); await engine.settle();
+    ctl.bump(); await frames(engine);
+    ctl.bump(); await frames(engine);
     // The rows are drawn again under the same ids: the cell that had focus gets it back, and the entry is not asked.
     assert.notEqual(settled, 'row-0-now');
     assert.equal(engine.focused, settled, `${platform}: focus returns to the cell it was on, not to the guide's entry`);
@@ -193,9 +204,9 @@ for (const platform of ['android', 'tvos'] as const) {
     await cancelled.engine.render(cancelled.e(cancelled.Live, {}));
     await cancelled.engine.focus('show-all');
     await cancelled.engine.press('select');
-    await frames(); await cancelled.engine.settle();
-    cancelled.ctl.bump(); await frames(); await cancelled.engine.settle();
-    cancelled.ctl.arrive(); await frames(); await cancelled.engine.settle();
+    await frames(cancelled.engine);
+    cancelled.ctl.bump(); await frames(cancelled.engine);
+    cancelled.ctl.arrive(); await frames(cancelled.engine);
     assert.equal(requests(cancelled.engine), 0, `${platform}: rows that arrive on a revision after the target are not asked`);
     assert.notEqual(cancelled.engine.focused, 'row-0-now');
     await cancelled.engine.unmount();
@@ -207,7 +218,7 @@ for (const platform of ['android', 'tvos'] as const) {
     await s.engine.render(s.e(s.Live, {}));
     await s.engine.focus('show-all');
     await s.engine.press('select');
-    await frames(); await s.engine.settle();
+    await frames(s.engine);
     return s;
   };
 
@@ -218,7 +229,7 @@ for (const platform of ['android', 'tvos'] as const) {
     const placed = engine.focused, before = requests(engine);
     await engine.press(platform === 'android' ? 'back' : 'menu');
     assert.equal(engine.log.filter((step: any) => step.why === 'back').at(-1)?.handled, false, 'the listener did not consume Back');
-    ctl.arrive(); await frames(); await engine.settle();
+    ctl.arrive(); await frames(engine);
     assert.equal(requests(engine), before, `${platform}: no entry request after Back`);
     assert.notEqual(engine.focused, 'row-0-now');
     assert.equal(engine.focused, placed);
@@ -231,7 +242,7 @@ for (const platform of ['android', 'tvos'] as const) {
       const s = await showAllLoading(), {engine, ctl} = s;
       const before = requests(engine);
       await engine.press(gesture);
-      ctl.arrive(); await frames(); await engine.settle();
+      ctl.arrive(); await frames(engine);
       assert.equal(requests(engine), before, `${platform}: no entry request after ${gesture}`);
       assert.notEqual(engine.focused, 'row-0-now');
       await engine.unmount();
@@ -242,14 +253,14 @@ for (const platform of ['android', 'tvos'] as const) {
     const s = await showAllLoading(), {engine, ctl} = s;
     await engine.focus('live-recordings');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     assert.ok(engine.has('recordings-guide'), 'the Recordings page is open');
     await engine.focus('recordings-guide');
     await engine.press('select');
-    await frames(); await engine.settle();
+    await frames(engine);
     assert.equal(engine.focused, 'live-recordings', 'the restore landed');
     const before = requests(engine);
-    ctl.arrive(); await frames(); await engine.settle();
+    ctl.arrive(); await frames(engine);
     assert.equal(requests(engine), before, `${platform}: no entry request after the return`);
     assert.equal(engine.focused, 'live-recordings', `${platform}: the restore won`);
     await engine.unmount();
@@ -260,7 +271,7 @@ for (const platform of ['android', 'tvos'] as const) {
     await recovered();
     await engine.focus('chip-all');
     const before = requests(engine);
-    ctl.arrive(); await frames(); await engine.settle();
+    ctl.arrive(); await frames(engine);
     assert.equal(requests(engine), before, `${platform}: no entry request`);
     assert.equal(engine.focused, 'chip-all');
     await engine.unmount();
@@ -278,10 +289,10 @@ for (const platform of ['android', 'tvos'] as const) {
       await engine.render(e(Live, {}));
       await engine.focus('show-all');
       await engine.press('select');
-      await frames(); await engine.settle();
-      hold(s); await frames(); await engine.settle();
+      await frames(engine);
+      hold(s); await frames(engine);
       const before = requests(engine);
-      ctl.arrive(); await frames(); await engine.settle();
+      ctl.arrive(); await frames(engine);
       assert.equal(requests(engine), before, `${platform}: ${name}: no request`);
       assert.notEqual(engine.focused, 'row-0-now');
       await engine.unmount();
