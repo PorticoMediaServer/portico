@@ -19,17 +19,20 @@ REST = 'rest'
 # Balanced by measured test time. Move a package here when it makes `rest` the slowest part.
 PINNED = {
     'engine': ['internal/mediaengine'],
-    'streaming': ['internal/streaming', 'internal/streaming/vod'],
+    'streaming': ['internal/streaming'],
     'api': ['internal/api', 'internal/db'],
     'media': ['internal/artwork', 'internal/audiofacts', 'internal/decoder', 'internal/mediaanalysis',
-              'internal/mediaexec', 'internal/mediafacts', 'internal/segments'],
+              'internal/mediaexec', 'internal/mediafacts', 'internal/segments', 'internal/streaming/vod'],
 }
 PARTS = [*PINNED, REST]
 
 
 def packages():
-    """Every package in the module. A failing `go list` raises instead of yielding a partial list."""
-    return subprocess.run(['go', 'list', './...'], cwd=ROOT / 'server', check=True,
+    """Every package in the module. A failing `go list` raises instead of yielding a partial list.
+
+    `-find` skips resolving imports, so listing needs no module downloads.
+    """
+    return subprocess.run(['go', 'list', '-find', './...'], cwd=ROOT / 'server', check=True,
                           stdout=subprocess.PIPE, text=True).stdout.split()
 
 
