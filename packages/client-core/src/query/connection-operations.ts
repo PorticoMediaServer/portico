@@ -5,6 +5,7 @@ import {serverNow} from '../server-clock.ts';
  * cancellation, parsers and recovery; they deliberately do not enter the viewer query cache. */
 import {routePath, routeBody, type RouteResponse} from '../../../contracts/src/routes.ts';
 import {routePath as hostedPath, routeBody as hostedBody, encodedRoutePath as hostedEncodedPath} from '../../../contracts/src/hosted/routes.ts';
+import type {Routes} from '../../../contracts/src/next/api.ts';
 import {servicesRoute} from '../../../contracts/src/services/routes.ts';
 import {routeOrigin, routeJSON} from '../route-identity.ts';
 import {clockOrigin, observeResponseClock} from '../server-clock.ts';
@@ -17,15 +18,20 @@ import {linkAbortSignals, throwIfAborted} from '../abort-lifetime.ts';
 export function readServerSystem(api: ViewerRequester, signal?: AbortSignal): Promise<unknown> {
   return callServer(api, 'GET /v1/system', {signal});
 }
+/** `GET /v1/me` and `GET /v1/profiles` as the server answered them; each reader still parses and checks what it needs. */
+export type DirectAccountAnswer = Readonly<{me: Routes['GET /v1/me']['response']; profiles: Routes['GET /v1/profiles']['response']}>;
 /** The signed-in account and its profiles, for `parseDirectSnapshot`. */
-export async function readDirectAccount(api: ViewerRequester, signal?: AbortSignal): Promise<unknown> {
+export async function readDirectAccount(api: ViewerRequester, signal?: AbortSignal): Promise<DirectAccountAnswer> {
   const [me, profiles] = await Promise.all([callServer(api, 'GET /v1/me', {signal}), callServer(api, 'GET /v1/profiles', {signal})]);
   return {me, profiles};
 }
 /** Who the server says this sign-in acts for now (`GET /v1/me`), in the shape a session keeps.
  * `known` supplies the server id, which the answer does not repeat. */
 export async function readViewerIdentity(api: ViewerRequester, known: Pick<Viewer, 'serverId'>, signal?: AbortSignal): Promise<{viewer: Viewer}> {
-  const me = await callServer(api, 'GET /v1/me', {signal});
+  return viewerIdentity(await callServer(api, 'GET /v1/me', {signal}), known);
+}
+/** `readViewerIdentity` for a `GET /v1/me` answer already in hand. */
+export function viewerIdentity(me: DirectAccountAnswer['me'], known: Pick<Viewer, 'serverId'>): {viewer: Viewer} {
   if (!me || typeof me !== 'object' || typeof me.role !== 'string' || typeof me.account?.id !== 'string') throw Object.assign(new Error('The server returned an unreadable account.'), {code: 'invalid_response'});
   return {viewer: {accountId: me.account.id, profileId: typeof me.profile?.id === 'string' ? me.profile.id : '', serverId: known.serverId, authority: 'local', role: me.role}};
 }

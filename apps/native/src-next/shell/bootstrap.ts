@@ -13,7 +13,6 @@ import {routePath} from '../../../../packages/contracts/src/routes';
 import {HomeService} from '../../../../packages/client-core/src/home-service';
 import {viewerQueryScope} from '../../../../packages/client-core/src/query/viewer-queries';
 import type {DirectSnapshot} from '../../../../packages/client-core/src/profile-management';
-import {IdentityClient} from '../../../../packages/client-core/src/identity-client';
 import type {PreferenceSnapshot} from '../../../../packages/client-core/src/preferences';
 import {parseLibraryList} from '../../../../packages/client-core/src/library-list';
 import {createRoleProbe} from './role-probe';
@@ -28,7 +27,7 @@ import type {HttpLocalApi, LocalSession, Library} from '../../../../packages/cli
 import {beginRestoreTrace, markRestore} from './restore-trace';
 import {noteHomeRead} from './home-read-log';
 import {trackNativeConnection} from '../platform/server-connections';
-import {NativeProfileGated, NativeProfileMoved, nativeProfileGated, renewalMovedProfile, type NativeConnected} from '../platform/session-lifecycle-native';
+import {NativeProfileGated, NativeProfileMoved, freshAccountAnswer, nativeProfileGated, renewalMovedProfile, type NativeConnected} from '../platform/session-lifecycle-native';
 import {nativeRememberedProfile, nativeSessionLifecycle} from '../platform/native-session-lifecycle';
 import {nativeManageGate, nativeManageRefused} from '../platform/manage-gate';
 import {beginNativeInstallation} from '../platform/installation';
@@ -43,7 +42,6 @@ import {nativeDeviceClass} from '../platform/device-platform';
 import {nativeSignInEnded, rememberNativeSignInHint, type NativeSignInHint, type NativeSignInEnded} from '../platform/sign-in-ended';
 import {nativeIdentityFailure, nativeRouteIdentityFailure, type NativeIdentityFailure, type NativeIdentityServer} from '../platform/identity-failure';
 import {profilePictureSource} from '../platform/profile-avatars';
-import {notOnThisServer} from '../../../../packages/client-core/src/query/server-api';
 import {nativeAmbientSource, type AmbientArtSource, type ArtworkSource, type ProfileOption} from '../kit/artwork';
 import {LastLibraryMemory} from './library-memory';
 import {createNativeShellPlaybackAdapter} from '../platform/playback';
@@ -64,7 +62,7 @@ import {nativeScreenServices} from '../screens/native-screen-services';
 import type {NativeShellRuntime, NativeShellSnapshot} from './runtime';
 import {NativeShellNavigation} from './routes';
 import {NativeWatchOutlet} from './watch-outlet';
-import {NativeShellBootstrapServices, nativeShellDirectViewer, nativeShellPermissionDenied} from './bootstrap-services';
+import {NativeShellBootstrapServices, nativeShellDirectViewer, nativeShellPermissionDenied, type NativeShellIdentity} from './bootstrap-services';
 import {createNativeShellAccountBinding} from './account-binding';
 import {homeActionDiagnostics} from '../platform/home-action-diagnostics';
 import {NativeReadOrder, NativeShellFreshness, nativeQueuedRefresh} from './freshness';
@@ -73,8 +71,6 @@ import {retainNativeDownloadsDevice} from '../screens/downloads/device';
 import {bindNativeTopShelf} from '../platform/top-shelf';
 import {bindNativeAppleActivity} from '../platform/apple-activity';
 import {readWatchlist} from '../../../../packages/client-core/src/saved';
-
-const noPictures = (error: unknown): [] => {if (notOnThisServer(error)) return []; throw error;};
 
 export type NativeRememberedProfile = Readonly<{
   /** True while this device opens the profile that is open now without asking. */
@@ -151,7 +147,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
   let session: LocalSession | undefined;
   let services: NativeShellBootstrapServices | undefined;
   let snapshot: NativeShellSnapshot | undefined, preferences: PreferenceSnapshot | undefined, account: DirectSnapshot | undefined;
-  let avatars: Awaited<ReturnType<IdentityClient['avatars']>> = [], libraries: readonly Library[] = [], librariesUnavailable = false;
+  let avatars: NativeShellIdentity['avatars'] = [], libraries: readonly Library[] = [], librariesUnavailable = false;
   let installationSettings: unknown;
   let originalExpiresAt: string | undefined;
   let signInHint: NativeSignInHint | undefined;
@@ -291,7 +287,6 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     const readers = services;
     home = readers.home;
     const documentService = home;
-    const identities = new IdentityClient(readers);
     markRestore('first-reads');
     // The feed's position before the first reads: what changes while they are on their way is
     // replayed as hints once the feed runs, instead of being missed until the next change.
@@ -308,11 +303,10 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     });
     await events.prime(signal.signal);
     assertCurrent();
-    const [librariesResult, initialAccount, initialAvatars, initialPreferences, server] = await Promise.all([
+    const [librariesResult, {account: initialAccount, avatars: initialAvatars}, initialPreferences, server] = await Promise.all([
       readLibraries(readers, signal.signal).then(value => value, error => tolerateLibraryDirectory(error, signal.signal)),
-      readers.readAccount(),
-      // The rebuilt server has no profile pictures yet: every profile shows its colour and initial.
-      identities.avatars(signal.signal).catch(noPictures),
+      // The connection has just read the account; asking again would only repeat its two requests.
+      readers.readIdentity(undefined, freshAccountAnswer(adopted)),
       readers.readPreferences(nativeDeviceClass, signal.signal),
       rememberNativeServerDisplay(local, {serverId: session.viewer.serverId,
         signal: signal.signal, isCurrent: () => alive && installation.current()}),
@@ -521,12 +515,13 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       const tickets = {libraries: readOrder.libraries.begin(), unread: readOrder.unread.begin(), guide: readOrder.guide.begin(), identity: readOrder.identity.begin()};
       signal.signal.addEventListener('abort', abortRound, {once: true});
       try {
-        const [selection, me, nextLibraries, nextFacts, nextAccount, nextAvatars] = await Promise.all([
-          readNativeSelectedViewer(), readViewerIdentity(readers, session!.viewer, round.signal),
+        const [selection, nextLibraries, nextFacts, me] = await Promise.all([
+          readNativeSelectedViewer(),
           readLibraries(readers, round.signal).then(value => value, error => tolerateLibraryDirectory(error, round.signal)), readers.read(round.signal),
-          readers.readAccount(round.signal), identities.avatars(round.signal).catch(noPictures),
+          readers.readIdentity(round.signal),
         ]);
         assertCurrent();
+        const {account: nextAccount, avatars: nextAvatars} = me;
         const nextProfile = nextAccount.profiles.find(value => value.id === authority.profileId);
         if (!selection || selection.serverUrl !== original.serverUrl || !sameViewer(selection.session, session!)
           || (['accountId', 'profileId', 'serverId', 'authority'] as const).some(key => me.viewer[key] !== session!.viewer[key])
@@ -597,11 +592,9 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       }),
       identity: guarded(async requestSignal => {
         const ticket = readOrder.identity.begin();
-        const [me, nextAccount, nextAvatars] = await Promise.all([
-          readViewerIdentity(readers, session!.viewer, requestSignal),
-          readers.readAccount(requestSignal), identities.avatars(requestSignal).catch(noPictures),
-        ]);
+        const me = await readers.readIdentity(requestSignal);
         await resourceCurrent(requestSignal);
+        const {account: nextAccount, avatars: nextAvatars} = me;
         const nextProfile = nextAccount.profiles.find(value => value.id === authority.profileId);
         if ((['accountId', 'profileId', 'serverId', 'authority'] as const).some(key => me.viewer[key] !== session!.viewer[key])
           || !nextProfile) {end(); return;}

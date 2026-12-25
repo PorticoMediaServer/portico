@@ -33,7 +33,9 @@ const flush = async () => {for (let i = 0; i < 8; i++) await new Promise(resolve
 
 type Options = {
   entries?: AppServerSession[]; selected?: string; displays?: boolean; prepare?: () => Promise<boolean>; hint?: object | undefined;
-  restore?: (signal: AbortSignal) => Promise<unknown>; account?: unknown; accountError?: unknown; remember?: boolean; mismatch?: boolean;
+  restore?: (signal: AbortSignal) => Promise<unknown>; account?: unknown;
+  /** The restore already read the account beside proving the sign-in. */
+  restoredAccount?: boolean; accountError?: unknown; remember?: boolean; mismatch?: boolean;
   assertCurrent?: () => Promise<void>; marker?: AppServerSession['remembered']; resumeError?: unknown;
   /** Ending the replaced family never settles (R-12: it must not hold up the pick). */
   revokeNever?: boolean;
@@ -112,9 +114,10 @@ async function fixture(options: Options = {}) {
     beginInstallation: (() => ({prepare: async () => ({saved: {viewer: {serverUrl: old().viewer.serverId === 'a' ? 'https://a.test' : '', session: old()}},
       connection: entry()!.connection, env: {storage: sessions.connectionStorage('a')}}), current: () => true, dispose: () => {log.push('installation.dispose');}})) as any,
     installationIdentity: (() => installation) as any,
-    restoreConnection: (async (_origin: string, _creds: unknown, _expected: unknown, _env: unknown, signal: AbortSignal) => {
+    restoreConnection: (async (_origin: string, _creds: unknown, _expected: unknown, _env: unknown, signal: AbortSignal, asked: unknown) => {
       if (options.restore) await options.restore(signal);
-      return {api: makeApi(), session: old()};
+      assert.deepEqual(asked, {account: true});
+      return {api: makeApi(), session: old(), ...(options.restoredAccount ? {account: {me: snapshot(true), profiles: {items: []}}} : {})};
     }) as any,
     restoreSession: (async () => ({api: makeApi(), session: old()})) as any,
     environment: (() => ({})) as any,
@@ -281,6 +284,25 @@ test('a published pick resolves even when ending the replaced family never finis
   assert.equal(result, 'resolved');
   assert.equal(fx.revokes.length, 1, 'the replaced family goes through the durable revocation queue');
   assert.equal(fx.issuedLogouts.length, 0, 'no direct logout on the path to Home');
+});
+
+test('connect uses the account the restore read, and hands the shell that answer only for the session it was given to', async () => {
+  const signal = new AbortController().signal;
+  const fx = await fixture({restoredAccount: true});
+  assert.equal((await fx.ports.connect('a', signal)).profiles.length, 2);
+  assert.deepEqual(fx.apis[0].requests, [], 'the account is not asked for again');
+  const held = fx.ports.adopt('a')!, readAt = held.answer!.readAt;
+  assert.equal(fx.loaded.freshAccountAnswer(held, readAt), held.answer!.account);
+  assert.equal(fx.loaded.freshAccountAnswer(held, readAt + fx.loaded.ACCOUNT_ANSWER_MAX_AGE_MS), held.answer!.account);
+  assert.equal(fx.loaded.freshAccountAnswer(held, readAt + fx.loaded.ACCOUNT_ANSWER_MAX_AGE_MS + 1), undefined, 'a connection that waited is read again');
+  assert.equal(fx.loaded.freshAccountAnswer(held, readAt - 1), undefined, 'a clock set back proves nothing');
+  assert.equal(fx.loaded.freshAccountAnswer({}), undefined);
+
+  // A remembered PIN answers with a new session: what the old one was told does not open the shell.
+  const resumed = await fixture({restoredAccount: true, marker: {profileId: 'p1', familyId: 'family-a', pinToken: 'pin-grant'}});
+  await resumed.ports.connect('a', signal);
+  assert.equal(resumed.ports.connection('a')?.session.accessToken, 'issued-token');
+  assert.equal(resumed.ports.connection('a')?.answer, undefined);
 });
 
 test('a checked non-PIN pick stores the choice without a server PIN grant', async () => {

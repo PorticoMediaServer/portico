@@ -1,4 +1,4 @@
-import {readDirectAccount} from '../../../../packages/client-core/src/query/connection-operations.ts';
+import {readDirectAccount, type DirectAccountAnswer} from '../../../../packages/client-core/src/query/connection-operations.ts';
 import {serverNow} from '../../../../packages/client-core/src/server-clock';
 import {ApiError, HttpLocalApi, type LocalSession} from '../../../../packages/client-core/src';
 import type {AppServerSession, AppSessionStorage, AppSessionStore} from '../../../../packages/client-core/src/app-sessions';
@@ -76,7 +76,19 @@ export type NativeConnected = Readonly<{
   selected: AppServerSession; server: NativeIdentityServer; hint?: NativeSignInHint;
   /** The account as `connect` read it: the picker's faces and art, and Forgot PIN's proof. */
   account: DirectSnapshot;
+  /** The server's answer behind `account`, for the shell to check and open with instead of asking again (`freshAccountAnswer`).
+   *  Absent when a remembered PIN replaced the session: the answer was given to the one before. */
+  answer?: Readonly<{account: DirectAccountAnswer; readAt: number}>;
 }>;
+/** How old an account answer may be and still open the shell. The usual hand-over is immediate; a connection can also
+ * wait behind a sign-in or a download, and the account may have changed by then. */
+export const ACCOUNT_ANSWER_MAX_AGE_MS = 10_000;
+/** The connection's account answer while it is fresh. Wall time, because a monotonic clock may stop while the device
+ * sleeps; a clock set back gives a negative age, which is not fresh. */
+export function freshAccountAnswer(held: Pick<NativeConnected, 'answer'>, now = Date.now()): DirectAccountAnswer | undefined {
+  const age = held.answer ? now - held.answer.readAt : -1;
+  return age >= 0 && age <= ACCOUNT_ANSWER_MAX_AGE_MS ? held.answer!.account : undefined;
+}
 export type NativeLifecyclePorts = LifecyclePorts & Readonly<{
   /** The live connection `connect` opened for this server, until it is released or the sign-in changes. */
   connection(serverId: string): NativeConnected | undefined;
@@ -217,7 +229,8 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       context = Object.freeze({server, ...(hint ? {hint} : {}), expiresAt: original.session.expiresAt});
       // A server-local session renews locally even while Portico Services is unreachable.
       const hostedCredentials = connection?.hosted?.origin === deps.hostedUrl ? () => deps.accounts.accountCredentials() : undefined;
-      const restored = await deps.restoreConnection(connection?.hosted?.origin ?? original.serverUrl, hostedCredentials, original.session, env, signal);
+      const restored = await deps.restoreConnection(connection?.hosted?.origin ?? original.serverUrl, hostedCredentials, original.session, env, signal, {account: true});
+      const readAt = Date.now();
       api = restored?.api; check();
       if (!restored || !sameViewer(original.session, restored.session)) throw Object.assign(new Error('native_viewer_changed'), {code: 'identity_mismatch'});
       const reread = await deps.readSelectedViewer(); check();
@@ -226,8 +239,8 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       const routeFailure = route ? nativeRouteIdentityFailure(route, server) : undefined;
       if (routeFailure) throw routeFailure;
 
-      const snapshot = parseDirectSnapshot(await readDirectAccount(restored.api, signal),
-        {authority: 'local', serverId, accountId: restored.session.viewer.accountId}, true); check();
+      const account = restored.account ?? await readDirectAccount(restored.api, signal);
+      const snapshot = parseDirectSnapshot(account, {authority: 'local', serverId, accountId: restored.session.viewer.accountId}, true); check();
       const profiles: readonly PickerProfile[] = Object.freeze(snapshot.profiles.map(value => Object.freeze({
         id: value.id, name: value.name, primary: value.primary, pinRequired: value.pinRequired})));
       // Whether management needs the main profile's PIN is the server's answer, never assumed from the profile.
@@ -258,7 +271,7 @@ export function createNativeLifecyclePorts(overrides: Pick<NativeLifecycleDeps, 
       check();
       // The last-seen PIN state is a cache for offline openings; failing to save it never fails the connection.
       if (held) await own(() => deps.sessions.setProfilePinRequired(serverId, restored.session.sessionFamilyId, held.pinRequired)).catch(() => {});
-      connected = Object.freeze({...proved, session});
+      connected = Object.freeze({...proved, session, ...(session === restored.session ? {answer: Object.freeze({account, readAt})} : {})});
       return Object.freeze({...facts, ...(!admitted ? {remembered: !!resumed} : {})});
     } catch (error) {
       if (api && connected?.api === api) throw error;

@@ -36,6 +36,7 @@ import {
   restoreNativeSession,
   type ConnectionEnvironment,
   type HostedConnectionSource,
+  type RestoreOptions,
 } from '../../../../packages/client-core/src/server-connections.ts';
 import {nativeAppSessions} from './app-session-storage';
 import {knownServerRoutes, type NewServerConnection} from '../../../../packages/client-core/src/app-sessions';
@@ -377,6 +378,7 @@ export async function restoreNativeConnection(
   expected: LocalSession,
   env = nativeServerEnvironment(expected.viewer.serverId),
   signal?: AbortSignal,
+  options?: RestoreOptions,
 ) {
   return restoreNativeSession(
     env,
@@ -386,6 +388,7 @@ export async function restoreNativeConnection(
         : undefined,
     expected,
     signal,
+    options,
   );
 }
 export async function forgetNativeConnection(session: LocalSession) {

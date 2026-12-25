@@ -3,7 +3,7 @@ import {callServer,serverPath} from './query/server-api.ts';
 /** Typed calls for the identity workstream on a direct server: profile limits and
  * devices, two-step sign-in. These functions add no state. */
 import {parseDevice,parseDevices,type Device} from './identity-devices.ts';
-import {parseProfileAvatar,profileAvatarFromProfile,parseTwoFactorState,type ProfileAvatar,type TwoFactorState} from './identity-restrictions.ts';
+import {parseProfileAvatar,profileAvatarFromProfile,profileAvatarsFromProfiles,parseTwoFactorState,type ProfileAvatar,type TwoFactorState} from './identity-restrictions.ts';
 import {RATING_LIMITS,readRestrictions,saveRestrictions,tagChoices,type ProfileRestrictions,type RatingSystem,type RestrictionChanges,type TagChoice} from './profile-restrictions.ts';
 
 export type IdentityApi={request<T>(path:string,method?:string,body?:unknown,signal?:AbortSignal):Promise<T>};
@@ -65,9 +65,7 @@ export class IdentityClient{
  /** Pictures already named by the account's profile list; absent pictures stay absent.
   * The rebuilt server gives a versioned URL, not the old upload receipt's metadata. */
  async avatars(signal?:AbortSignal):Promise<readonly ProfileAvatar[]>{
-  const raw=await callServer(this.api,'GET /v1/profiles',{signal});
-  if(!Array.isArray(raw?.items)||raw.items.length>64)throw new CodedError('invalid_response',unreadableServerResponse);
-  return Object.freeze(raw.items.flatMap((profile:unknown)=>{const avatar=profileAvatarFromProfile(profile);return avatar?[avatar]:[];}));
+  return profileAvatarsFromProfiles(await callServer(this.api,'GET /v1/profiles',{signal}));
  }
  /** The server sniffs, crops and re-encodes the picture itself; the type sent here is only a courtesy. */
  async uploadAvatar(profileId:string,picture:Blob|ArrayBuffer|Uint8Array,contentType:string):Promise<ProfileAvatar>{
