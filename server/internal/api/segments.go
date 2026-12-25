@@ -17,7 +17,10 @@ import (
 func (s *Server) startSegments(ctx context.Context) {
 	s.segments = &segments.Service{DB: s.db, Settings: s.settings, Tools: s.analysisTools, Remote: s.remote.Open, Now: s.now}
 	s.jobs.Register(s.segments.Kind())
-	s.jobs.Tidy("intro and credits detection", time.Minute, s.queuePendingSegments)
+	// Scans, library edits, the settings and the owner's own actions queue what they change at once.
+	// This finds what none of them queued, and what a run left when its library's choice changed
+	// under it. Counting every library's files is not cheap, so it is not done often.
+	s.jobs.Tidy("intro and credits detection", 15*time.Minute, s.queuePendingSegments)
 	settings.Segments.Watch(s.settings, func(settings.SegmentSettings) { s.goBackground(func() { _ = s.queuePendingSegments(ctx) }) })
 	Handle(s, "GET /v1/admin/segments", Owner, s.segmentStatus)
 	Handle(s, "GET /v1/admin/segments/titles", Owner, s.segmentTitles)
@@ -52,7 +55,7 @@ func (s *Server) queueSegmentLibrary(ctx context.Context, id string) error {
 	if mode == "off" {
 		return nil
 	}
-	c, _, err := s.db.SegmentCounts(ctx, id, "", s.segments.MeasurementMode(lib))
+	c, err := s.db.SegmentCounts(ctx, id, "", s.segments.MeasurementMode(lib))
 	if err != nil || c.Pending == 0 {
 		return err
 	}
@@ -74,6 +77,27 @@ func (s *Server) queuePendingSegments(ctx context.Context) error {
 	}
 	return nil
 }
+
+// segmentBacklogReads are the reads segmentBacklog chooses between.
+type segmentBacklogReads interface {
+	SegmentWaitingShows(ctx context.Context, library, mode string) (int, error)
+	SegmentFailures(ctx context.Context, library string) ([]db.SegmentEntry, error)
+}
+
+// segmentBacklog reads how many of a library's shows wait and which of its files could not be
+// measured. Each read goes through the whole library, so it is left out when the library's
+// counts already say that it would find nothing.
+func segmentBacklog(ctx context.Context, d segmentBacklogReads, library, mode string, c db.SegmentCounts) (shows int, failed []db.SegmentEntry, err error) {
+	if c.Pending > 0 {
+		if shows, err = d.SegmentWaitingShows(ctx, library, mode); err != nil {
+			return 0, nil, err
+		}
+	}
+	if c.Failed+c.Unsupported > 0 {
+		failed, err = d.SegmentFailures(ctx, library)
+	}
+	return shows, failed, err
+}
 func (s *Server) segmentStatus(r *http.Request, _ None) (SegmentDetectionStatus, error) {
 	out := SegmentDetectionStatus{Mode: settings.Segments.Get(s.settings).Mode, Libraries: []SegmentLibraryStatus{}, Failures: []SegmentReadFailure{}, CatchUpComplete: true}
 	libs, err := s.db.AllLibraries(r.Context())
@@ -92,7 +116,7 @@ func (s *Server) segmentStatus(r *http.Request, _ None) (SegmentDetectionStatus,
 		}
 		mode := s.segments.Mode(lib)
 		measuredMode := s.segments.MeasurementMode(lib)
-		c, _, err := s.db.SegmentCounts(r.Context(), lib.PublicID, "", measuredMode)
+		c, err := s.db.SegmentCounts(r.Context(), lib.PublicID, "", measuredMode)
 		if err != nil {
 			return out, err
 		}
@@ -109,15 +133,11 @@ func (s *Server) segmentStatus(r *http.Request, _ None) (SegmentDetectionStatus,
 		out.Files.Complete += c.Complete
 		out.Files.Failed += c.Failed
 		out.Files.Unsupported += c.Unsupported
-		n, err := s.db.SegmentWaitingShows(r.Context(), lib.PublicID, measuredMode)
+		shows, failed, err := segmentBacklog(r.Context(), s.db, lib.PublicID, measuredMode, c)
 		if err != nil {
 			return out, err
 		}
-		out.ShowsWaiting += n
-		failed, err := s.db.SegmentFailures(r.Context(), lib.PublicID)
-		if err != nil {
-			return out, err
-		}
+		out.ShowsWaiting += shows
 		for _, e := range failed {
 			if e.Mode != measuredMode || e.SourceKey != e.Key() {
 				continue
@@ -176,7 +196,11 @@ func (s *Server) segmentTitles(r *http.Request, _ None) (SegmentTitlePage, error
 		out.NextCursor = fmt.Sprint(titles[49].RowID)
 	}
 	for _, t := range titles {
-		c, m, err := s.db.SegmentCounts(r.Context(), lib.PublicID, t.ID, s.segments.MeasurementMode(lib))
+		c, err := s.db.SegmentCounts(r.Context(), lib.PublicID, t.ID, s.segments.MeasurementMode(lib))
+		if err != nil {
+			return out, err
+		}
+		m, err := s.db.SegmentTitleMarkerCounts(r.Context(), lib.PublicID, t.ID)
 		if err != nil {
 			return out, err
 		}

@@ -48,7 +48,7 @@ func showsBench(t *testing.T) (*Service, db.Library, func() error) {
 
 func (s *Service) states(t *testing.T, lib db.Library) (counts db.SegmentCounts, revisions map[int64]int64) {
 	t.Helper()
-	counts, _, err := s.DB.SegmentCounts(t.Context(), lib.PublicID, "", "standard")
+	counts, err := s.DB.SegmentCounts(t.Context(), lib.PublicID, "", "standard")
 	if err != nil {
 		t.Fatal(err)
 	}

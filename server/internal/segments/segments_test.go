@@ -54,7 +54,7 @@ func TestDetectionUsesSavedModeAndKeepsCompletedFiles(t *testing.T) {
 	if first == 0 {
 		t.Fatal("no file was measured")
 	}
-	counts, _, err := d.SegmentCounts(ctx, lib.PublicID, "", "standard")
+	counts, err := d.SegmentCounts(ctx, lib.PublicID, "", "standard")
 	if err != nil || counts.Pending != 0 || counts.Complete == 0 {
 		t.Fatal(counts, err)
 	}
@@ -138,7 +138,7 @@ func TestAFileThatFailsOnceIsReadAgain(t *testing.T) {
 	if err := s.Kind().Run(ctx, jobs.Work{Request: jobs.Request{Target: jobs.Target{Library: lib.PublicID}}, Progress: func(int64, int64) {}}); err != nil {
 		t.Fatal(err)
 	}
-	counts, _, err := d.SegmentCounts(ctx, lib.PublicID, "", "standard")
+	counts, err := d.SegmentCounts(ctx, lib.PublicID, "", "standard")
 	if err != nil || counts.Pending != 0 || counts.Failed != 1 || counts.Complete == 0 {
 		t.Fatal("files that failed once were not read again", counts, err)
 	}

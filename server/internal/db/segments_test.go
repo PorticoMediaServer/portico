@@ -80,9 +80,13 @@ func TestSegmentReviewKeepsOwnerDecisionsThroughDetection(t *testing.T) {
 	if len(markers) != 1 || markers[0].Dismissed || markers[0].StartMS != 3000 || markers[0].EndMS != 4000 {
 		t.Fatal("detection replaced an adjusted marker", markers)
 	}
-	c, m, err := l.d.SegmentCounts(ctx, e.LibraryID, e.TopID, "standard")
-	if err != nil || c.Complete == 0 || m.Approved != 1 || m.Automatic != 0 {
-		t.Fatal(c, m, err)
+	c, err := l.d.SegmentCounts(ctx, e.LibraryID, e.TopID, "standard")
+	if err != nil || c.Complete == 0 {
+		t.Fatal(c, err)
+	}
+	m, err := l.d.SegmentTitleMarkerCounts(ctx, e.LibraryID, e.TopID)
+	if err != nil || m != (db.SegmentMarkerCounts{Approved: 1}) {
+		t.Fatal(m, err)
 	}
 	e = fresh()
 	e.Size++
