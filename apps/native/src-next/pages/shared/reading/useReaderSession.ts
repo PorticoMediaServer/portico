@@ -101,6 +101,7 @@ export function useReaderSession({context, target, active, preferences, onBack, 
         const accepted = original;
         const session: Session = {manifest: bridge.manifest, signal: bridge.signal, headPDF: bridge.headPDF, readRange: bridge.readRange,
           readAsset: bridge.readAsset, page: bridge.page, progress: bridge.progress, saveProgress: bridge.saveProgress,
+          ...(bridge.readRangeEncoded ? {readRangeEncoded: bridge.readRangeEncoded} : {}),
           ...(bridge.openSequential ? {openSequential: bridge.openSequential} : {}), ...(bridge.annotations ? {annotations: bridge.annotations} : {}),
           ...(bridge.mutateAnnotation ? {mutateAnnotation: bridge.mutateAnnotation} : {}),
           close: async closeSignal => {if (authorityCurrent()) await accepted.close(closeSignal);}};

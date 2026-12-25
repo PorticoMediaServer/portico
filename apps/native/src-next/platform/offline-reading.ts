@@ -81,9 +81,27 @@ export async function parseOfflinePublication(raw: string, binding: PublicationB
   const initialProgress = validProgress({progress: doc.progress}, manifest);
   return Object.freeze({manifest, resources: Object.freeze(resources), initialProgress});
 }
+/** Canonical base64 by how many `=` end it. The last character before the padding carries bits that belong to no byte; they
+ * must be zero, or two different texts would stand for the same bytes. One character class at a time keeps this a single pass. */
+const canonicalBase64 = [/^[A-Za-z0-9+/]*$/, /^[A-Za-z0-9+/]*[AEIMQUYcgkosw048]=$/, /^[A-Za-z0-9+/]*[AQgw]==$/] as const;
+/** What the native reader answered for a read of `length` bytes, refused unless it is the one base64 text of that many bytes. */
+export function publicationChunk(value: unknown, length: number): string {
+  if (typeof value !== 'string' || value.length !== Math.ceil(length / 3) * 4 || !canonicalBase64[(3 - length % 3) % 3]!.test(value)) return fail();
+  return value;
+}
 function decodeChunk(value: unknown, length: number): Uint8Array {
-  if (typeof value !== 'string' || value.length !== Math.ceil(length / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) fail();
-  const raw = globalThis.atob(value); if (raw.length !== length) fail(); return Uint8Array.from(raw, char => char.charCodeAt(0));
+  const raw = globalThis.atob(publicationChunk(value, length)); if (raw.length !== length) fail(); return Uint8Array.from(raw, char => char.charCodeAt(0));
+}
+type PublicationChunk = Readonly<{text: string; length: number}>;
+function chunkBytes(chunks: readonly PublicationChunk[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0)); let offset = 0;
+  for (const {text, length} of chunks) {out.set(decodeChunk(text, length), offset); offset += length;}
+  return out;
+}
+/** Consecutive chunks as one base64 text. Three bytes are four characters, so the texts join as they are only while every
+ * chunk before the last is a multiple of three bytes; any other split is decoded, and the reader's bridge encodes the bytes. */
+export function joinPublicationChunks(chunks: readonly PublicationChunk[]): string | Uint8Array {
+  return chunks.slice(0, -1).every(chunk => chunk.length % 3 === 0) ? chunks.map(chunk => chunk.text).join('') : chunkBytes(chunks);
 }
 export async function openOfflineReadingSession(options: Readonly<{
   authority: NativeOfflinePublicationLease; id: string; owner: string; artifact: {sha256: string; bytes: number}; raw: string; binding: PublicationBinding; itemId: string;
@@ -162,14 +180,16 @@ export async function openDownloadedBook(options: Readonly<{
       size: options.bytes, metadata: {title: options.title}, wholeFile: true, canAnnotate: true});
     let notesRevision = 0;
     check(); if (await native.publicationOpen(handle, options.id, options.owner, options.digest) !== options.bytes) fail(); check();
+    const readChunks = (range: Readonly<{start: number; endExclusive: number}>, signal?: AbortSignal) => task(signal, async own => {
+      if (!integer(range.start, 0, options.bytes - 1) || !integer(range.endExclusive, range.start + 1, options.bytes) || range.endExclusive - range.start > 65536) fail('invalid_range');
+      const total = range.endExclusive - range.start, chunks: PublicationChunk[] = [];
+      for (let offset = 0; offset < total; offset += 49152) {check(signal); const length = Math.min(49152, total - offset); chunks.push({text: publicationChunk(await native.publicationRead(handle, own, range.start + offset, length), length), length});}
+      return chunks;
+    });
     const session: OfflineReadingSession = {manifest, signal: life.signal, close,
       headPDF: async signal => {check(signal); if (manifest.format !== 'pdf') fail('invalid_format');},
-      readRange: (range, signal) => task(signal, async own => {
-        if (!integer(range.start, 0, options.bytes - 1) || !integer(range.endExclusive, range.start + 1, options.bytes) || range.endExclusive - range.start > 65536) fail('invalid_range');
-        const out = new Uint8Array(range.endExclusive - range.start);
-        for (let offset = 0; offset < out.length; offset += 49152) {check(signal); const length = Math.min(49152, out.length - offset); out.set(decodeChunk(await native.publicationRead(handle, own, range.start + offset, length), length), offset);}
-        return out;
-      }),
+      readRange: async (range, signal) => chunkBytes(await readChunks(range, signal)),
+      readRangeEncoded: async (range, signal) => joinPublicationChunks(await readChunks(range, signal)),
       readAsset: async () => fail('invalid_format'),
       page: async () => fail('invalid_format'),
       progress: async signal => {check(signal); const value = await options.progress(manifest); check(signal); return value;},

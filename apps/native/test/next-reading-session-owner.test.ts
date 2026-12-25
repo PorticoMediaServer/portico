@@ -94,3 +94,15 @@ test('revocation while evicted cannot reopen the original occurrence', async () 
   live = true; assert.equal(owner.current(), false); assert.throws(() => owner.attach());
   await assert.rejects(async () => owner.ensure()); assert.equal(opens, 1); assert.equal(closes, 1);
 });
+
+test('a guest is offered base64 ranges only when its session has them, and a retired guest reads none', async () => {
+  const base = {manifest: {itemId: 'item', sourceId: 'source', revision: 'a'.repeat(64)}, signal: new AbortController().signal, progress: async () => ({progress: null}), close: async () => {},
+    headPDF: async () => ({}), readRange: async () => new Uint8Array(), readAsset: async () => new Uint8Array(), page: async () => ({}), saveProgress: async () => ({saved: false, progress: null})};
+  for (const session of [base, {...base, readRangeEncoded: async ({start, endExclusive}: {start: number; endExclusive: number}) => `${start}-${endExclusive}`}]) {
+    const owner = createReadingSessionOwner({current: () => true, subscribe: () => () => {}, acquire: async () => ({session: session as any, release() {}})});
+    await owner.ensure(); const guest = owner.attach(), read = guest.session.readRangeEncoded;
+    if (session === base) assert.equal(read, undefined);
+    else {assert.equal(await read!({start: 0, endExclusive: 3}), '0-3'); guest.release(); assert.throws(() => read!({start: 0, endExclusive: 3}), {code: 'cancelled'});}
+    await owner.dispose();
+  }
+});
