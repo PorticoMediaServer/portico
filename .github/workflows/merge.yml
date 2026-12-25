@@ -146,13 +146,13 @@ jobs:
     if: needs.planner.outputs.server == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The engine's real-media package alone takes nine minutes or more; beside the other
-    # packages on one 4-processor runner it met go test's ten-minute limit and the job's 15. It
-    # runs on a runner of its own, beside the rest.
+    # Real-media tests keep a 4-processor runner busy for minutes, so the packages are split by
+    # measured time across parallel runners. ci/server_shards.py owns the split: `rest` is every
+    # package no other part names, so a new package is always tested.
     strategy:
       fail-fast: false
       matrix:
-        part: [engine, rest]
+        part: [engine, streaming, api, media, rest]
     defaults:
       run:
         working-directory: server
@@ -200,12 +200,15 @@ jobs:
         if: matrix.part == 'rest'
       # CONTRACTS_CHECK: a change to a route or a shape fails here unless its generated contracts
       # (go run ./cmd/portico-contracts) are committed with it (TestContractsAreCurrent).
-      - run: go test $(go list ./... | grep -v '/internal/mediaengine$')
-        if: matrix.part == 'rest'
+      # The assignment is separate so that a failed package listing fails the step.
+      - name: Test the packages of this part
         env:
           CONTRACTS_CHECK: '1'
-      - run: go test -timeout 25m ./internal/mediaengine
-        if: matrix.part == 'engine'
+          PART: ${{ matrix.part }}
+          TEST_TIMEOUT: ${{ matrix.part == 'engine' && '25m' || '10m' }}
+        run: |
+          packages=$(python3 ../ci/server_shards.py "$PART")
+          go test -timeout "$TEST_TIMEOUT" $packages
       - name: Read CBR and CB7 with the official capability tags
         if: matrix.part == 'rest'
         run: go test -tags "$(python3 ../scripts/release-build-tags.py --capability)" ./internal/reading -run TestClassicComicsReadThroughTheBoundedWorker
