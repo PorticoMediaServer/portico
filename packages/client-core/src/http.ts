@@ -293,7 +293,7 @@ export class HttpLocalApi {
   private etagScopeKey(): string {
     const session = this.getOutboxSession();
     const viewerScope = session
-      ? `${session.viewer.serverId}|${session.viewer.authority}|${session.viewer.accountId}|${session.viewer.profileId}`
+      ? `${session.viewer.serverId}|${session.viewer.authority}|${session.viewer.accountId}|${session.viewer.profileId}|${session.viewer.role}`
       : `tok:${this.token}`;
     const delivery = this.deliveryHeaders();
     const deliveryKey = Object.keys(delivery).sort().map(k => `${k}=${delivery[k]}`).join('&');
@@ -309,7 +309,8 @@ export class HttpLocalApi {
       && prevViewer.serverId === nextViewer.serverId
       && prevViewer.authority === nextViewer.authority
       && prevViewer.accountId === nextViewer.accountId
-      && prevViewer.profileId === nextViewer.profileId;
+      && prevViewer.profileId === nextViewer.profileId
+      && prevViewer.role === nextViewer.role;
     if (!sameViewer) this.etagCache.clear();
     this.outboxSession = session ? {...session, viewer: {...session.viewer}} : undefined;
     this.retainingSessionETag = sameViewer;
@@ -812,17 +813,23 @@ export class HttpLocalApi {
         this.etagCache.delete(cacheKey);
       }
     }
-    const value = await this.readAnswered<T>(response, signal, announce);
+    const {value, bytes} = await this.readSized<T>(response, signal, announce);
     if (useETagCache && response.ok && response.status !== 204 && this.etagScopeKey() === scopeBefore) {
       const etag = response.headers.get('ETag');
-      const contentLength = Number(response.headers.get('Content-Length'));
-      const sizeBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : undefined;
-      if (etag) this.etagCache.set(cacheKey, etag, value, sizeBytes);
+      if (etag) this.etagCache.set(cacheKey, etag, value, bytes);
       else this.etagCache.delete(cacheKey);
     }
     return value;
   }
   private async readAnswered<T>(response: Response, signal?: AbortSignal, announce = true): Promise<T> {
+    return (await this.readSized<T>(response, signal, announce)).value;
+  }
+  /**
+   * The answer and what its JSON text takes in memory, at two bytes a character. The size comes from
+   * the decoded text because `Content-Length` can't give it: a compressed answer either has none or
+   * names the smaller compressed length. A minimal response with no `text()` reports no size.
+   */
+  private async readSized<T>(response: Response, signal?: AbortSignal, announce = true): Promise<{value: T; bytes?: number}> {
     if (!response.ok) {
       let data: any;
       try {
@@ -853,7 +860,10 @@ export class HttpLocalApi {
       if (announce || error.code !== 'profile_pin_manage') this.announceGate(error, response);
       throw error;
     }
-    return response.status === 204 ? (undefined as T) : response.json();
+    if (response.status === 204) return {value: undefined as T};
+    if (typeof response.text !== 'function') return {value: await (response as Response).json() as T};
+    const text = await response.text();
+    return {value: JSON.parse(text) as T, bytes: text.length * 2};
   }
   system() {
     return this.request<SystemInfo>(routePath("get_system"));
