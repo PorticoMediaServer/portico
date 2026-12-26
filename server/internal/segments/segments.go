@@ -180,7 +180,7 @@ func (s *Service) run(ctx context.Context, work jobs.Work) error {
 	if p.mode == "off" {
 		return nil
 	}
-	counts, _, err := s.DB.SegmentCounts(ctx, lib.PublicID, "", p.measured)
+	counts, err := s.DB.SegmentCounts(ctx, lib.PublicID, "", p.measured)
 	if err != nil {
 		return err
 	}
@@ -290,7 +290,7 @@ func (p *pass) compareIfMeasured(ctx context.Context, show string) error {
 	if p.counted[show] == 0 {
 		return nil
 	}
-	counts, _, err := p.s.DB.SegmentCounts(ctx, p.lib.PublicID, show, p.measured)
+	counts, err := p.s.DB.SegmentCounts(ctx, p.lib.PublicID, show, p.measured)
 	if err != nil || counts.Pending > counts.Measured {
 		return err
 	}

@@ -640,6 +640,7 @@ func (s *Server) editLibrary(r *http.Request, req LibraryEdit) (AdminLibrary, er
 		}
 	}
 	wasScrubReady := lib.Options.ScrubPreviews && lib.Options.Depth == db.DepthComplete
+	wasMeasured := s.segments.MeasurementMode(lib.Library)
 	added, removed, err := s.db.EditLibrary(r.Context(), lib.PublicID, edit)
 	if err != nil {
 		return AdminLibrary{}, libraryError(err)
@@ -659,6 +660,11 @@ func (s *Server) editLibrary(r *http.Request, req LibraryEdit) (AdminLibrary, er
 	}
 	if !wasScrubReady {
 		if err := s.queueScrubLibrary(r.Context(), lib.Library); err != nil {
+			return AdminLibrary{}, err
+		}
+	}
+	if s.segments.MeasurementMode(lib.Library) != wasMeasured {
+		if err := s.queueSegmentLibrary(r.Context(), lib.PublicID); err != nil {
 			return AdminLibrary{}, err
 		}
 	}
