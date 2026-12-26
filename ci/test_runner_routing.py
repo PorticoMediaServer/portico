@@ -41,3 +41,16 @@ class RunnerRouting(unittest.TestCase):
         folder=Path(__file__).resolve().parents[1]/'.github/workflows'
         for path in folder.glob('*.yml'):
             self.assertNotIn('portico-vps',path.read_text(),path.name)
+
+    def test_every_hygiene_check_belongs_to_a_declared_part(self):
+        # A step whose condition names no declared part is skipped everywhere, and the job still passes.
+        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/merge.yml').read_text()
+        job=re.search(r'^  hygiene:\n(.*?)(?=^  \w+:\n)',workflow,re.M|re.S)[1]
+        parts=re.search(r'^        part: \[(.+)\]$',job,re.M)[1].split(', ')
+        self.assertEqual(set(re.findall(r"matrix\.part [!=]= '(\w+)'",job)),set(parts))
+        steps=re.split(r'^      - ',job,flags=re.M)
+        for command,part in [('ci/source_guard.py','guards'),('ci/oss_hygiene.py','guards'),
+                             ('bash ci/secret-scan.sh','guards'),('ci/run_tests.py','ci_tests'),
+                             ('ci/engineering_rules.py','ratchets'),('ci/client_api_census.py','ratchets')]:
+            step,=[s for s in steps if 'python3 '+command in s or 'run: '+command in s]
+            self.assertIn(f"        if: matrix.part == '{part}'\n",step,command)
