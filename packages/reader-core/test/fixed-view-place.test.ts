@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountFixed, pagePixelBudget, type FixedPreferences} from '../src/pdf/fixed-view.ts';
+import {mountFixed, pagePixelBudget, type FixedPageLoader, type FixedPreferences} from '../src/pdf/fixed-view.ts';
 import type {ReaderLocation, ReaderViewport} from '../src/ports.ts';
 
 // A small document that lays its boxes out: enough for the view's own arithmetic (page offsets,
@@ -46,7 +46,7 @@ class Box {
 const settle = async () => {for (let i = 0; i < 30; i++) await new Promise(setImmediate);};
 type Size = Readonly<{width: number; height: number}>;
 
-async function open(t: {mock: any; after(fn: () => void): void}, pages: readonly Size[], options: Readonly<{preferences?: Partial<FixedPreferences>; viewport?: ReaderViewport; memory?: number; fail?: (page: number) => boolean; format?: 'pdf' | 'cbz'}> = {}) {
+async function open(t: {mock: any; after(fn: () => void): void}, pages: readonly Size[], options: Readonly<{preferences?: Partial<FixedPreferences>; viewport?: ReaderViewport; memory?: number; fail?: (page: number) => boolean; format?: 'pdf' | 'cbz'; load?: FixedPageLoader}> = {}) {
   const document: Record<string, unknown> = {documentElement: {dataset: {}}, defaultView: {devicePixelRatio: 1, navigator: {deviceMemory: options.memory}}, querySelector: () => null};
   document.createElement = () => new Box(document); document.head = new Box(document);
   const container = new Box(document), locations: ReaderLocation[] = [], swipes: string[] = [], loads: number[] = [], disposed: number[] = [];
@@ -54,8 +54,9 @@ async function open(t: {mock: any; after(fn: () => void): void}, pages: readonly
   globalThis.HTMLElement = Box as unknown as typeof HTMLElement;
   globalThis.requestAnimationFrame = () => 1; globalThis.cancelAnimationFrame = () => {};
   const viewport = options.viewport ?? {width: 800, height: 1000};
-  const view = await mountFixed(options.format ?? 'cbz', pages.length, 'ltr', async page => {
+  const view = await mountFixed(options.format ?? 'cbz', pages.length, 'ltr', async (page, request) => {
     loads.push(page);
+    if (options.load) return options.load(page, request);
     if (options.fail?.(page)) throw new Error('source_unavailable');
     return {...pages[page]!, async mount() {return () => {};}, dispose() {disposed.push(page);}};
   }, {
@@ -68,14 +69,15 @@ async function open(t: {mock: any; after(fn: () => void): void}, pages: readonly
   size(viewport); await settle();
   const signal = new AbortController().signal;
   let clock = 0;
-  return {view, host, swipes, locations, loads, disposed, signal,
+  const send = (type: string, x: number, y = 100) => {
+    for (const fn of host.listeners.get(type) ?? []) fn({type, pointerId: 1, pointerType: 'touch', button: 0, clientX: x, clientY: y, timeStamp: clock, target: {}});
+  };
+  return {send, view, host, swipes, locations, loads, disposed, signal,
     at: () => locations.at(-1)!,
     page: (page: number) => host.querySelector(`[data-reader-page="${page}"]`),
     /** One finger along `points` (x, or [x, y]), 16 ms apart; returns the page turns it asked for. */
     drag(points: readonly (number | readonly [number, number])[], pause = 0) {
-      const before = swipes.length, send = (type: string, x: number, y: number) => {
-        for (const fn of host.listeners.get(type) ?? []) fn({type, pointerId: 1, pointerType: 'touch', button: 0, clientX: x, clientY: y, timeStamp: clock, target: {}});
-      };
+      const before = swipes.length;
       const at = points.map(point => typeof point === 'number' ? [point, 100] as const : point);
       clock += 1000; send('pointerdown', ...at[0]!);
       for (const point of at.slice(1)) {clock += 16; send('pointermove', ...point);}
@@ -225,4 +227,145 @@ test('a page that fits turns on any swipe, and a zoomed one only pans', async t 
   assert.deepEqual(reader.drag([500, 460, 380]), ['left']);assert.deepEqual(reader.drag([500, 540, 620]), ['right']);
   await reader.view.setZoom!({kind: 'scale', value: 3}, reader.signal);reader.host.scrollLeft = 10_000;
   assert.deepEqual(reader.drag([500, 460, 380]), []);
+});
+
+/** Pages in `slow` load only when the test says so. Each surface fails the test if it is drawn after its release. */
+function slowPages(slow: readonly number[], size: Size = portrait) {
+  const calls: {page: number; width: number; signal: AbortSignal; released: number; mounts: number; finish(): Promise<void>; fail(): Promise<void>}[] = [];
+  const load: FixedPageLoader = (page, {width, signal}) => new Promise((resolve, reject) => {
+    const call = {page, width, signal, released: 0, mounts: 0,
+      async finish() {
+        resolve({...size, async mount() {assert.equal(call.released, 0, `page ${page} drawn after its release`); call.mounts++; return () => {};}, dispose() {call.released++;}});
+        await settle();
+      },
+      async fail() {reject(new Error('source_unavailable')); await settle();}};
+    calls.push(call);
+    if (!slow.includes(page)) void call.finish();
+  });
+  const of = (page: number) => calls.filter(call => call.page === page);
+  /** Closes the reader; every page that arrived has then been released exactly once. */
+  const allReleased = async (view: {dispose(): void | Promise<void>}) => {
+    await view.dispose(); await settle();
+    assert.deepEqual(calls.map(call => [call.page, call.released]), calls.map(call => [call.page, 1]));
+  };
+  return {load, of, allReleased};
+}
+const paged = {comicFit: 'page'} as const;
+const to = (page: number, count: number) => ({kind: 'location', location: {format: 'cbz', page, progression: page / (count - 1)}}) as const;
+
+test('turning to a page the look-ahead is still loading waits for that load instead of starting another', async t => {
+  const pages = slowPages([1]), reader = await open(t, same(8, portrait), {preferences: paged, load: pages.load});
+  assert.equal(pages.of(1).length, 1, 'the look-ahead asked for it');
+  const turn = reader.view.navigate({kind: 'next'}, reader.signal); await settle();
+  // Asking again while the turn is waiting still shares the one load.
+  const again = reader.view.navigate({kind: 'next'}, reader.signal); await assert.rejects(turn); await settle();
+  assert.equal(pages.of(1).length, 1); assert.equal(pages.of(1)[0]!.signal.aborted, false);
+  await pages.of(1)[0]!.finish(); await again;
+  assert.equal((reader.at() as {page: number}).page, 1); assert.equal(pages.of(1)[0]!.mounts, 1);
+  assert.equal(pages.of(1).length, 1);
+  await pages.allReleased(reader.view);
+});
+
+test('turning back to a spread joins the load of its second page as well', async t => {
+  const size = {width: 600, height: 800}, pages = slowPages([5], size);
+  const reader = await open(t, same(8, size), {viewport: {width: 1200, height: 800}, preferences: {twoPages: true}, load: pages.load});
+  await reader.view.navigate(to(6, 8), reader.signal); await settle();
+  assert.deepEqual([pages.of(5).length, pages.of(4).length], [1, 0], 'the look-ahead is on page 5 and has not reached page 4');
+  const turn = reader.view.navigate(to(4, 8), reader.signal); await settle();
+  assert.deepEqual([pages.of(5).length, pages.of(4).length], [1, 1]); assert.equal(pages.of(5)[0]!.signal.aborted, false);
+  await pages.of(5)[0]!.finish(); await turn;
+  assert.deepEqual(reader.at().spread, [4, 5]);
+  await pages.allReleased(reader.view);
+});
+
+test('a swipe and the look-ahead share one load, and either may let go of the page first', async t => {
+  const pages = slowPages([1]), reader = await open(t, same(8, portrait), {preferences: paged, load: pages.load});
+  const swipe = () => {reader.send('pointerdown', 500); reader.send('pointermove', 480); reader.send('pointermove', 450);};
+  swipe(); await settle();
+  assert.equal(pages.of(1).length, 1);
+  await pages.of(1)[0]!.finish();
+  assert.equal(pages.of(1)[0]!.mounts, 1, 'the neighbour shows beside the finger');
+  // The swipe springs back: its neighbour goes, but the look-ahead keeps the page for the next turn.
+  reader.send('pointercancel', 450); await settle();
+  assert.equal(pages.of(1)[0]!.released, 0);
+  swipe(); await settle();
+  await reader.view.navigate({kind: 'next'}, reader.signal); await settle();
+  assert.equal(pages.of(1).length, 1); assert.equal((reader.at() as {page: number}).page, 1);
+  await pages.allReleased(reader.view);
+});
+
+test('a swipe that turns takes over the shared page, and one given up early leaves the load to the look-ahead', async t => {
+  const pages = slowPages([1, 2]), reader = await open(t, same(8, portrait), {preferences: paged, load: pages.load});
+  reader.send('pointerdown', 500); reader.send('pointermove', 300);
+  await pages.of(1)[0]!.finish();
+  await reader.view.navigate({kind: 'next'}, reader.signal); await settle();
+  assert.equal(pages.of(1).length, 1); assert.equal(pages.of(1)[0]!.released, 0);
+  reader.send('pointerup', 300); await settle();
+  assert.equal(pages.of(2).length, 1);
+  reader.send('pointerdown', 500); reader.send('pointermove', 480); await settle();
+  reader.send('pointercancel', 480); await settle();
+  assert.equal(pages.of(2).length, 1); assert.equal(pages.of(2)[0]!.signal.aborted, false);
+  await pages.of(2)[0]!.finish();
+  await reader.view.navigate({kind: 'next'}, reader.signal);
+  assert.equal(pages.of(2).length, 1); assert.equal((reader.at() as {page: number}).page, 2);
+  await pages.allReleased(reader.view);
+});
+
+test('a clearly wider picture is loaded afresh and the narrow load stops; a slightly wider one shares it', async t => {
+  const slow: number[] = [], pages = slowPages(slow), reader = await open(t, same(1, portrait), {preferences: paged, load: pages.load});
+  slow.push(0);
+  const zoom = (value: number) => reader.view.setZoom!({kind: 'scale', value}, reader.signal);
+  const first = zoom(1.2); await settle();
+  assert.deepEqual(pages.of(0).map(call => call.width), [800, 1152]);
+  const near = zoom(1.3); await assert.rejects(first); await settle();
+  assert.equal(pages.of(0).length, 2); assert.equal(pages.of(0)[1]!.signal.aborted, false);
+  const far = zoom(4); await assert.rejects(near); await settle();
+  assert.deepEqual(pages.of(0).map(call => [call.width, call.signal.aborted]), [[800, false], [1152, true], [2048, false]]);
+  await pages.of(0)[2]!.finish(); await far; await pages.of(0)[1]!.finish();
+  assert.deepEqual(pages.of(0).map(call => [call.mounts, call.released]), [[1, 1], [0, 1], [1, 0]], 'only the widest is kept');
+  await pages.allReleased(reader.view);
+});
+
+test('a load nobody waits for any more is stopped, and a page that still arrives is released', async t => {
+  const pages = slowPages([1, 6]), reader = await open(t, same(8, portrait), {preferences: paged, load: pages.load});
+  const turn = reader.view.navigate({kind: 'next'}, reader.signal); await settle();
+  const away = reader.view.navigate(to(4, 8), reader.signal); await assert.rejects(turn); await away;
+  assert.equal(pages.of(1)[0]!.signal.aborted, true);
+  await pages.of(1)[0]!.finish();
+  assert.deepEqual([pages.of(1)[0]!.mounts, pages.of(1)[0]!.released], [0, 1]);
+  // Wanted again, it is loaded again rather than joined to the stopped load.
+  const back = reader.view.navigate(to(1, 8), reader.signal); await settle();
+  assert.equal(pages.of(1).length, 2); await pages.of(1)[1]!.finish(); await back;
+  // Closing stops a load that a look-ahead and a turn both wait for.
+  await reader.view.navigate(to(5, 8), reader.signal); await settle();
+  const last = reader.view.navigate({kind: 'next'}, reader.signal); await settle();
+  assert.equal(pages.of(6).length, 1);
+  const closing = assert.rejects(last); await reader.view.dispose(); await closing;
+  assert.equal(pages.of(6)[0]!.signal.aborted, true);
+  await pages.of(6)[0]!.finish();
+  await pages.allReleased(reader.view);
+});
+
+test('a turn does not fail with the look-ahead it joined: it asks once more itself', async t => {
+  const pages = slowPages([1]), reader = await open(t, same(8, portrait), {preferences: paged, load: pages.load});
+  const turn = reader.view.navigate({kind: 'next'}, reader.signal); await settle();
+  await pages.of(1)[0]!.fail();
+  assert.equal(pages.of(1).length, 2); await pages.of(1)[1]!.finish(); await turn;
+  assert.equal((reader.at() as {page: number}).page, 1);
+  const failing = slowPages([1]), other = await open(t, same(8, portrait), {preferences: paged, load: failing.load});
+  const lost = assert.rejects(other.view.navigate({kind: 'next'}, other.signal), /source_unavailable/); await settle();
+  await failing.of(1)[0]!.fail(); await failing.of(1)[1]!.fail(); await lost;
+  assert.equal(failing.of(1).length, 2, 'its own failure is the answer');
+});
+
+test('a column shares a page between its window and the look-ahead, and keeps one copy', async t => {
+  const pages = slowPages([3], {width: 800, height: 1000});
+  const reader = await open(t, same(12, {width: 800, height: 1000}), {preferences: {comicDirection: 'vertical'}, load: pages.load});
+  await reader.scroll(5000);
+  assert.equal(pages.of(3).length, 1, 'the look-ahead is on the page above the window');
+  await reader.scroll(4000);
+  assert.equal(pages.of(3).length, 1);
+  await pages.of(3)[0]!.finish();
+  assert.ok(reader.page(3)); assert.equal(pages.of(3).length, 1);
+  await pages.allReleased(reader.view);
 });
