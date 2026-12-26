@@ -6,7 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -409,27 +409,29 @@ func TestAViewersMediaJobYieldsToTheServerAndBackgroundToBoth(t *testing.T) {
 		want                int
 	}{{false, false, playbackNice}, {true, false, backgroundNice}, {false, true, own("self")}} {
 		cmd, err := Command(Job{Executable: ffmpeg, Background: c.background, Waiting: c.waiting,
-			Args: []string{"-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "nullsrc=s=16x16:d=3", "-f", "null", "-"}})
+			Args: []string{"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "nullsrc=s=16x16", "-f", "rawvideo", "-"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd.Stdout = nil
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		nice := -100
-		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline) && nice != c.want; time.Sleep(50 * time.Millisecond) {
-			stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", cmd.Process.Pid))
-			if err != nil {
-				break
-			}
-			fields := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
-			nice, _ = strconv.Atoi(fields[16])
-		}
+		// The shim sets the priority and then becomes the job, so the job's first output says the
+		// priority is final, however long a busy machine took to start it. The job never ends by
+		// itself: it waits on the full pipe until it is killed.
+		_, started := io.ReadFull(stdout, make([]byte, 1))
+		nice := own(strconv.Itoa(cmd.Process.Pid))
 		cmd.Process.Kill()
 		cmd.Wait()
+		if started != nil {
+			t.Fatalf("a job with Background %v, Waiting %v wrote nothing: %v", c.background, c.waiting, started)
+		}
 		if nice != c.want {
-			t.Errorf("a job with Background %v runs at nice %d, want %d", c.background, nice, c.want)
+			t.Errorf("a job with Background %v, Waiting %v runs at nice %d, want %d", c.background, c.waiting, nice, c.want)
 		}
 	}
 }

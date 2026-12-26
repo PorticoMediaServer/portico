@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {androidDeclaredProfile,androidProfile,appleDeclaredProfile,appleProfile,castDeclaredProfile,capabilityDocumentProblem,engineRendersSubtitle,fireTvDeclaredProfile,mpvEngine,probeWebProfile,rokuDeclaredProfile,tizenDeclaredProfile,vegaDeclaredProfile,webDeclaredProfile,webosDeclaredProfile,withMpvEngine,withViewerSettings,type WebProbeEnvironment} from '../src/client-profile.ts';
 
@@ -357,9 +357,24 @@ test('above-4K (8K) operating points require powerEfficient decode while smooth 
  }
 });
 
-test('a single slow decodingInfo timeout does not drop codecs or downgrade H.264 to 720p30',async()=>{
+/** Runs a probe on a clock the test moves, so a busy machine can neither spend the probe's budget before its first
+ * question nor fire the timeout a millisecond before the wall clock reaches the deadline. */
+const probeOnTestClock=async(t:TestContext,env:Parameters<typeof probeWebProfile>[0],budget:number)=>{
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ const probe=probeWebProfile({...env,probeTimeoutMs:budget});
+ // Every question answered so far is a promise job; all of them run before the next immediate.
+ await new Promise(resolve=>setImmediate(resolve));
+ let finished=false;
+ void probe.then(()=>{finished=true;},()=>{finished=true;});
+ t.mock.timers.tick(budget);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(finished,'overall deadline bounds hanging probes');
+ return probe;
+};
+
+test('a single slow decodingInfo timeout does not drop codecs or downgrade H.264 to 720p30',async t=>{
  let calls=0;
- const d=await probeWebProfile({
+ const d=await probeOnTestClock(t,{
   canPlayType:type=>/avc1\.64|hvc1|av01|vp09|mp4a\.40\.2/.test(type)?'probably':'',
   mediaSourceSupports:type=>/avc1\.64|hvc1|av01|vp09|mp4a\.40\.2/.test(type),
   decodingInfo:async q=>{
@@ -367,8 +382,7 @@ test('a single slow decodingInfo timeout does not drop codecs or downgrade H.264
    if(q.width===7680)return {supported:false,smooth:false,powerEfficient:false};
    return new Promise(()=>{});
   },
-  probeTimeoutMs:40,
- });
+ },40);
  assert.ok(calls>=2);
  for(const codec of ['h264','hevc','av1','vp9']){
   const entry=d.engines.native.video!.find(v=>v.codec===codec);
@@ -379,16 +393,13 @@ test('a single slow decodingInfo timeout does not drop codecs or downgrade H.264
  assert.equal(capabilityDocumentProblem(d),null);
 });
 
-test('hanging decodingInfo hits a single overall probe deadline and stops asking',async()=>{
+test('hanging decodingInfo hits a single overall probe deadline and stops asking',async t=>{
  let calls=0;
- const started=Date.now();
- const d=await probeWebProfile({
+ const d=await probeOnTestClock(t,{
   canPlayType:type=>/avc1\.64|hvc1|av01|vp09|mp4a/.test(type)?'probably':'',
   mediaSourceSupports:type=>/avc1\.64|hvc1|av01|vp09|mp4a/.test(type),
   decodingInfo:()=>{calls++;return new Promise(()=>{});},
-  probeTimeoutMs:40,
- });
- assert.ok(Date.now()-started<500,'overall deadline bounds hanging probes');
+ },40);
  assert.equal(calls,1,'stops asking after the deadline expires');
  assert.ok(d.engines.native.video!.some(v=>v.codec==='h264'));
  assert.equal(capabilityDocumentProblem(d),null);
