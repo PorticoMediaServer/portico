@@ -1,8 +1,12 @@
 name: Pull request labels
-# Labels pull requests by the files they change. Runs from the base branch and
-# never checks out or runs pull request code, so it is safe for forks.
+# Labels pull requests by the files they change. Never checks out or runs pull
+# request code.
+#
+# GitHub blocks pull_request_target on public repositories by default, so this uses
+# pull_request. That event gives fork pull requests a read-only token, which cannot
+# set labels, so the job skips them and maintainers label those by hand.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
@@ -12,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
