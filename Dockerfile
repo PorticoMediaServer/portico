@@ -52,7 +52,7 @@ RUN test -z "$(env | grep '^VITE_')" && test -z "$(find . -maxdepth 1 -name '.en
  && test -f /out/web/vendor/libass-wasm-4.2.4/subtitles-octopus-worker.js && test -d /out/web/vendor/subtitle-fonts-1
 RUN cp /out/portico-build.json /out/web/portico-build.json
 
-FROM golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af AS build
+FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 WORKDIR /src/server
 # Official Go build tags, from scripts/release-build-tags.py. The default is the
 # release argument for the same list; a CI guard (scripts/test-official-build-tags.py)
