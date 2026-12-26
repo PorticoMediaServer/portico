@@ -40,7 +40,7 @@ const {NativeShellBootstrapServices} = await screenModule(new URL('../src-next/s
   '../../../../packages/client-core/src/home-service': {HomeService: HomePort},
   '../../../../packages/client-core/src/notifications-next': notificationsNext,
   '../../../../packages/client-core/src/preferences-reader': preferences, '../../../../packages/client-core/src/query/server-api': serverApi, '../../../../packages/client-core/src/guide/directory': guide,
-  '../../../../packages/client-core/src/profile-management': {parseDirectSnapshot: unsupported}, '../../../../packages/contracts/src/routes': routes,
+  '../../../../packages/client-core/src/profile-management': {parseDirectSnapshot: unsupported}, '../../../../packages/client-core/src/identity-restrictions': {profileAvatarsFromProfiles: unsupported}, '../../../../packages/contracts/src/routes': routes,
 });
 
 type Resource = 'unread' | 'guide' | 'preferences' | 'home';

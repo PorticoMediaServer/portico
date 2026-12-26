@@ -29,6 +29,12 @@ export function profileAvatarFromProfile(raw:unknown,member?:string):ProfileAvat
  return Object.freeze({profileId:raw.id,url:member?url+(url.includes('?')?'&':'?')+'member='+encodeURIComponent(member):url});
 }
 
+/** The pictures a `GET /v1/profiles` answer names; a profile without one is left out. */
+export function profileAvatarsFromProfiles(raw:unknown):readonly ProfileAvatar[]{
+ if(!obj(raw)||!Array.isArray(raw.items)||raw.items.length>64)throw new CodedError('invalid_response',unreadableServerResponse);
+ return Object.freeze(raw.items.flatMap((profile:unknown)=>{const avatar=profileAvatarFromProfile(profile);return avatar?[avatar]:[];}));
+}
+
 export function parseProfileAvatar(raw:unknown):ProfileAvatar{
  if(!obj(raw))fail('avatar');only(raw,['profileId','version','updatedAt','sourceMime','url']);
  if(!id(raw.profileId)||!count(raw.version,1)||!instant(raw.updatedAt))fail('avatar fields');

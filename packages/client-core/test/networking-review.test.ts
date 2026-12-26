@@ -576,3 +576,62 @@ test('after a switch within the family the saved session names the new profile, 
   finally{result?.api.getRouteConnection()?.dispose();}
  }finally{first.connection.dispose();picked.connection.dispose();}
 });
+
+/** A restore whose `/v1/me` and `/v1/profiles` answers the test decides, by the token each request carried. */
+async function accountRead(answer:(path:string,token:string)=>number){
+ const store=storage(),initial=await ready(),saved={...session('token_saved'),refreshToken:'refresh_'+'a'.repeat(24)};
+ await rememberNativeSession(initial.api,saved,{storage:store});
+ const calls:string[]=[];
+ const json=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
+ const fetcher:typeof fetch=async(input,init)=>{
+  const path=new URL(String(input)).pathname,token=(new Headers(init?.headers).get('Authorization')??'').replace('Bearer ','');
+  if(isProofPath(input))return json(200,signed({kind:'portico.route-proof',version:'1',...pin,...proofQuestion(input,init)}));
+  if(path==='/v1/auth/refresh'){calls.push(path);return json(200,{...session('token_renewed','2'),refreshToken:'refresh_'+'b'.repeat(24)});}
+  calls.push(path+' '+token);
+  const status=answer(path,token);if(status!==200)return json(status,{error:{code:status===401?'unauthorized':'refused'}});
+  return json(200,path==='/v1/me'?me(saved.viewer):{items:[{id:'profile',name:token}]});
+ };
+ return {calls,dispose:()=>initial.connection.dispose(),restore:(options?:{account?:boolean},signal?:AbortSignal)=>restoreNativeSession({storage:store,fetcher},undefined,saved,signal,options)};
+}
+const named=(restored:Awaited<ReturnType<typeof restoreNativeSession>>)=>restored?.account?.profiles.items.map(profile=>profile.name);
+const withInstallation=async(t:{after(fn:()=>void):void})=>{
+ const {setInstallationIdentity}=await import('../src/installation.ts');
+ setInstallationIdentity({installationId:'inst_account_'+'x'.repeat(24),name:'Test',platform:'ios',app:'portico-apple',appVersion:'1.0.0'});t.after(()=>setInstallationIdentity(undefined));
+};
+
+test('a restore reads the profiles only when asked, beside the one read that proves the sign-in',async()=>{
+ for(const asked of [false,true]){
+  const h=await accountRead(()=>200);let restored:Awaited<ReturnType<typeof restoreNativeSession>>;
+  try{
+   restored=await h.restore(asked?{account:true}:undefined);
+   assert.deepEqual([...h.calls].sort(),asked?['/v1/me token_saved','/v1/profiles token_saved']:['/v1/me token_saved']);
+   assert.deepEqual(named(restored),asked?['token_saved']:undefined);assert.equal(restored?.account?.me.account.id,asked?'owner':undefined);
+  }finally{restored?.api.getRouteConnection()?.dispose();h.dispose();}
+ }
+});
+test('an expired token is renewed once and the account is what the renewed sign-in was told',async t=>{
+ await withInstallation(t);
+ // The old token's profiles are answered although its `/v1/me` is refused: that half must not survive the renewal.
+ const h=await accountRead((path,token)=>path==='/v1/me'&&token==='token_saved'?401:200);let restored:Awaited<ReturnType<typeof restoreNativeSession>>;
+ try{
+  restored=await h.restore({account:true});
+  assert.equal(restored?.session.accessToken,'token_renewed');assert.deepEqual(named(restored),['token_renewed']);
+  assert.deepEqual([...h.calls].sort(),['/v1/auth/refresh','/v1/me token_renewed','/v1/me token_saved','/v1/profiles token_renewed','/v1/profiles token_saved']);
+ }finally{restored?.api.getRouteConnection()?.dispose();h.dispose();}
+});
+test('failed profiles neither renew nor refuse a proved sign-in; the caller is left to read the account',async t=>{
+ await withInstallation(t);
+ for(const status of [401,403,404,500]){
+  const h=await accountRead(path=>path==='/v1/profiles'?status:200);let restored:Awaited<ReturnType<typeof restoreNativeSession>>;
+  try{restored=await h.restore({account:true});assert.equal(restored?.session.accessToken,'token_saved');assert.equal(restored?.account,undefined);assert.ok(!h.calls.includes('/v1/auth/refresh'));}
+  finally{restored?.api.getRouteConnection()?.dispose();h.dispose();}
+ }
+});
+test('a refused sign-in stays refused with the profiles answered beside it',async t=>{
+ await withInstallation(t);
+ for(const status of [401,403]){
+  const h=await accountRead(path=>path==='/v1/me'?status:200);
+  try{await assert.rejects(h.restore({account:true}),{code:'access_refused'});assert.equal(h.calls.filter(call=>call==='/v1/auth/refresh').length,status===401?1:0);}
+  finally{h.dispose();}
+ }
+});

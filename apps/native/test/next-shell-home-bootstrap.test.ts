@@ -9,6 +9,7 @@ import {nativeNetworkFetch} from '../src-next/platform/server-connections.ts';
 import {nativePlaybackSettings} from '../src-next/shell/playback-settings.ts';
 import {NativeShellBootstrapServices, nativeShellDirectViewer, nativeShellPermissionDenied} from '../src-next/shell/bootstrap-services.ts';
 import {createNativeShellAccountBinding} from '../src-next/shell/account-binding.ts';
+import type {DirectAccountAnswer} from '../../../packages/client-core/src/query/connection-operations.ts';
 import type {AppServerSession} from '../../../packages/client-core/src/app-sessions.ts';
 
 const origin = 'https://native-shell.test';
@@ -18,6 +19,11 @@ type Request = {id: string; url: URL; method: string; headers: Headers; body: st
 type Reply = {value: unknown; status?: number};
 const counts = (unread: number) => ({unread, read: 0, archived: 0, total: unread});
 const abortError = (error: unknown) => error instanceof Error && error.name === 'AbortError';
+/** What the connection read, as the lifecycle hands it to the shell. */
+const accountHeld = (account: {id?: string; role?: string; hostedAccountId?: string} = {}) => {
+  const described = {account: {id: 'account', username: 'owner', role: 'owner', ...account}, profiles: [{id: 'profile', name: 'Actual profile', primary: true, art: 'mint'}]};
+  return {me: accountAnswer('/v1/me', described), profiles: accountAnswer('/v1/profiles', described)} as {me: DirectAccountAnswer['me']; profiles: DirectAccountAnswer['profiles']};
+};
 test('permission classification accepts protocol codes without coercing arbitrary error values', () => {
   for (const code of ['unauthorized', 'forbidden', 'access_refused', 'identity_mismatch']) assert.equal(nativeShellPermissionDenied({code}), true);
   for (const status of [401, 403]) assert.equal(nativeShellPermissionDenied({status}), true);
@@ -244,16 +250,16 @@ test('a refresh cancellation never publishes late preferences and leaves the acc
 });
 
 test('direct account parsing preserves actual role and profiles, and refuses a changed membership', async t => {
-  const f = fixture(t), account = await f.services.readAccount();
+  const f = fixture(t), {account} = await f.services.readIdentity();
   assert.equal(account.account.role, viewer.role); assert.equal(account.profiles[0]?.name, 'Actual profile'); assert.equal(account.profiles[0]?.art, 'mint');
-  f.state.role = 'member'; await assert.rejects(f.services.readAccount(), {code: 'access_refused'}); assert.equal(f.state.ended, 1);
+  f.state.role = 'member'; await assert.rejects(f.services.readIdentity(), {code: 'access_refused'}); assert.equal(f.state.ended, 1);
 });
 
 for (const role of ['owner', 'admin', 'member'] as const) test(`the actual ${role} role is retained without an owner fallback`, async t => {
   const f = fixture(t, 'mobile', role);
-  assert.equal((await f.services.readAccount()).account.role, role);
+  assert.equal((await f.services.readIdentity()).account.account.role, role);
   f.state.disabled = true;
-  await assert.rejects(f.services.readAccount(), {code: 'access_refused'}); assert.equal(f.state.ended, 1);
+  await assert.rejects(f.services.readIdentity(), {code: 'access_refused'}); assert.equal(f.state.ended, 1);
 });
 
 for (const role of ['admin', 'member'] as const) test(`the ${role} badge is the profile's own inbox, read once: server notices come to it`, async t => {
@@ -265,10 +271,31 @@ for (const role of ['admin', 'member'] as const) test(`the ${role} badge is the 
 });
 
 test('an account answer for another account is refused, never adopted', async t => {
-  const f = fixture(t); await f.services.readAccount();
+  const f = fixture(t); await f.services.readIdentity();
   f.state.reply = async request => request.url.pathname === '/v1/me'
     ? {value: accountAnswer('/v1/me', {account: {id: 'other-account', username: 'other', role: 'owner'}, profiles: [{id: 'profile', name: 'Actual profile', primary: true}]})} : f.response(request);
-  await assert.rejects(f.services.readAccount(), {code: 'invalid_response'});
+  await assert.rejects(f.services.readIdentity(), {code: 'invalid_response'});
+});
+
+test('an account answer the connection already holds opens the shell without a request, pictures included', async t => {
+  const f = fixture(t), held = accountHeld();
+  held.profiles.items[0]!.avatar = '/v1/profiles/profile/avatar?v=abc';
+  const identity = await f.services.readIdentity(undefined, held);
+  assert.equal(identity.account.account.role, viewer.role); assert.deepEqual(identity.viewer, viewer);
+  assert.deepEqual(identity.avatars, [{profileId: 'profile', url: '/v1/profiles/profile/avatar?v=abc'}]);
+  assert.deepEqual(f.state.calls, []);
+});
+
+test('a held account answer passes the same authority checks as a new one', async t => {
+  const other = fixture(t);
+  await assert.rejects(other.services.readIdentity(undefined, accountHeld({id: 'other-account'})), {code: 'invalid_response'});
+  const demoted = fixture(t);
+  await assert.rejects(demoted.services.readIdentity(undefined, accountHeld({role: 'member'})), {code: 'access_refused'}); assert.equal(demoted.state.ended, 1);
+  const linked = fixture(t, 'mobile', 'owner', 'portico-account');
+  await assert.rejects(linked.services.readIdentity(undefined, accountHeld({hostedAccountId: 'another-portico-account'})), {code: 'access_refused'}); assert.equal(linked.state.ended, 1);
+  const retired = fixture(t); retired.state.current = false;
+  await assert.rejects(retired.services.readIdentity(undefined, accountHeld()), abortError);
+  for (const f of [other, demoted, linked, retired]) assert.deepEqual(f.state.calls, []);
 });
 
 test('an already-aborted restore cannot publish private service facts or start HTTP reads', async t => {

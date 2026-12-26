@@ -91,7 +91,6 @@ const bootModules: Record<string, Record<string, unknown>> = {
   '../../../../packages/client-core/src/audiobook-preferences': {audiobookPreferences: () => ({})},
   '../../../../packages/contracts/src/routes': {routePath: (name: string) => name},
   '../../../../packages/client-core/src/home-service': {HomeService: class {}},
-  '../../../../packages/client-core/src/identity-client': {IdentityClient: class {avatars = async () => []; }},
   '../../../../packages/client-core/src/library-list': {parseLibraryList: (value: unknown) => value},
   '../../../../packages/client-core/src/session-refresh': {LocalSessionRefresher: class {stop = noop; wake = noop;}},
   '../../../../packages/client-core/src/playback-v1/events': {EventsClient: class {onResync = subscribe; on = subscribe; onAny = subscribe; prime = async () => false;}},
@@ -141,7 +140,7 @@ const bootModules: Record<string, Record<string, unknown>> = {
   './watch-outlet': {NativeWatchOutlet: class {invalidate = noop; dispose = noop;}},
   './bootstrap-services': {NativeShellBootstrapServices: class {
     home = home; dispose = noop;
-    request = async () => ({items: []}); readAccount = async () => account;
+    request = async () => ({items: []}); readIdentity = async () => ({account, viewer: active.session.viewer, avatars: []});
     read = async () => ({preferences, unread: 0, hasLiveTV: false});
     readPreferences = async () => preferences; readUnread = async () => 0; readGuideAvailability = async () => false;
   }, nativeShellDirectViewer: noop, nativeShellPermissionDenied: () => false},

@@ -4,7 +4,7 @@ import type {RouteResponse as HostedRouteResponse} from "../../contracts/src/hos
 import {routePath as hostedRoutePath, encodedRoutePath as hostedEncodedRoutePath} from "../../contracts/src/hosted/routes.ts";
 import {servicesRoute} from "../../contracts/src/services/routes.ts";
 import {callServer} from './query/server-api.ts';
-import {readServerSystem,readViewerIdentity} from './query/connection-operations.ts';
+import {readServerSystem,viewerIdentity,type DirectAccountAnswer} from './query/connection-operations.ts';
 import {hostedGate} from './hosted-gate.ts';
 import {ApiError,HttpLocalApi,type HostedServer,type LocalSession} from './index.ts';
 import {credentialLock,installationIdentity} from './installation.ts';
@@ -239,11 +239,17 @@ export async function saveResumedProfile(api:HttpLocalApi,previous:LocalSession,
 /** Restore outcome: the server knows this sign-in but refuses it access (403, or 401 right after a
  * renewal). Not offline and not a reset: say so once, keep the credential, don't retry. */
 export const ACCESS_REFUSED='access_refused';
-export async function restoreNativeSession(env:ConnectionEnvironment,source?:(record:RememberedServer)=>HostedConnectionSource|undefined,expected?:LocalSession,signal?:AbortSignal):Promise<{api:HttpLocalApi;session:LocalSession}|undefined>{
- return restoreStoredSession(env,source,expected,signal);
+/** `account: true` also reads the account's profiles beside the `GET /v1/me` that proves the sign-in, for a
+ * caller that would otherwise ask for both again straight away. */
+export type RestoreOptions=Readonly<{account?:boolean}>;
+/** `account` is present only when it was asked for and both halves were answered to the sign-in returned here.
+ * Without it the caller reads the account itself, and meets that read's own failure. */
+export type RestoredSession={api:HttpLocalApi;session:LocalSession;account?:DirectAccountAnswer};
+export async function restoreNativeSession(env:ConnectionEnvironment,source?:(record:RememberedServer)=>HostedConnectionSource|undefined,expected?:LocalSession,signal?:AbortSignal,options?:RestoreOptions):Promise<RestoredSession|undefined>{
+ return restoreStoredSession(env,source,expected,signal,options);
 }
 function checkRestoreCancellation(signal:AbortSignal|undefined){if(signal?.aborted)throw new RouteError('cancelled','The session restore was cancelled.');}
-async function restoreStoredSession(env:ConnectionEnvironment,source:((record:RememberedServer)=>HostedConnectionSource|undefined)|undefined,expected:LocalSession|undefined,signal?:AbortSignal):Promise<{api:HttpLocalApi;session:LocalSession}|undefined>{
+async function restoreStoredSession(env:ConnectionEnvironment,source:((record:RememberedServer)=>HostedConnectionSource|undefined)|undefined,expected:LocalSession|undefined,signal?:AbortSignal,options?:RestoreOptions):Promise<RestoredSession|undefined>{
  const check=()=>checkRestoreCancellation(signal);check();
  try{
  const stored=await env.storage.read();check();
@@ -276,10 +282,15 @@ async function restoreStoredSession(env:ConnectionEnvironment,source:((record:Re
   // retried (each retry would rotate a refresh token for nothing). The credential stays.
   const refusedAccess=()=>new RouteError(ACCESS_REFUSED,'This profile no longer has access to this server.');
   const statusOf=(e:unknown)=>(e as {status?:unknown}|null)?.status;
+  let account:DirectAccountAnswer|undefined;
   const validateLiveScope=async()=>{
    const viewer=record.session.viewer;
+   // Only `GET /v1/me` decides whether this sign-in stands. The profiles travel beside it and are dropped
+   // when they fail, so their failure can neither renew a good sign-in nor be read as lost access.
+   const profiles=options?.account?callServer(api,'GET /v1/profiles',{signal}).catch(()=>undefined):undefined;
    // A sign-in that has not chosen a profile is the account's, and the server says so too.
-   const me=await readViewerIdentity(api,viewer,signal);check();
+   const answer=await callServer(api,'GET /v1/me',{signal});check();
+   const me=viewerIdentity(answer,viewer);
    for(const field of ['accountId','profileId'] as const)if(me.viewer[field]!==viewer[field])throw new RouteError('identity_mismatch','The saved viewer no longer matches this server session.');
    if(me.viewer.role!==viewer.role){
     // Restoration adopts current permissions.
@@ -288,6 +299,8 @@ async function restoreStoredSession(env:ConnectionEnvironment,source:((record:Re
     check();await env.storage.change(current=>{check();return sameSelection(current,record)&&current!.session.accessToken===record.session.accessToken?{...current!,session:{...current!.session,viewer:next.viewer}}:current;},check);check();
     record.session=next;
    }
+   const rows=await profiles;check();
+   account=rows===undefined?undefined:{me:answer,profiles:rows};
   };
   try{await validateLiveScope();check();}
   catch(e){
@@ -302,7 +315,7 @@ async function restoreStoredSession(env:ConnectionEnvironment,source:((record:Re
   }
   const selectedAfter=await env.storage.read();check();
   if(followSelection(selectedAfter,record))api.setAccessToken(record.session.accessToken);
-  attachPersistence(connection,env,record,hosted);bindSessionRoute(record.session.accessToken,connection);return {api,session:record.session};
+  attachPersistence(connection,env,record,hosted);bindSessionRoute(record.session.accessToken,connection);return {api,session:record.session,...(account?{account}:{})};
  }catch(e){connection.dispose();throw e;}
  }catch(e){check();throw e;}
 }

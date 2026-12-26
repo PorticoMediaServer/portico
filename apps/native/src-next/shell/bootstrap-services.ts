@@ -1,10 +1,11 @@
-import {readDirectAccount} from '../../../../packages/client-core/src/query/connection-operations.ts';
+import {readDirectAccount, viewerIdentity, type DirectAccountAnswer} from '../../../../packages/client-core/src/query/connection-operations.ts';
 import {HomeService, type HomeSnapshot} from '../../../../packages/client-core/src/home-service';
 import {readUnreadNotices} from '../../../../packages/client-core/src/notifications-next';
 import {PreferencesReader} from '../../../../packages/client-core/src/preferences-reader';
 import type {DeviceClass, PreferencePatch, PreferenceScope, PreferenceSnapshot} from '../../../../packages/client-core/src/preferences';
 import {fetchGuideSourceSummaries} from '../../../../packages/client-core/src/guide/directory';
 import {parseDirectSnapshot, type DirectSnapshot} from '../../../../packages/client-core/src/profile-management';
+import {profileAvatarsFromProfiles, type ProfileAvatar} from '../../../../packages/client-core/src/identity-restrictions';
 import {routePath} from '../../../../packages/contracts/src/routes';
 import {notOnThisServer} from '../../../../packages/client-core/src/query/server-api';
 import {createSharedReads} from './shared-read';
@@ -15,6 +16,8 @@ import type {NativeShellAccountBinding} from './account-binding';
 
 type Domain = 'preferences' | 'inbox' | 'guide' | 'home';
 type Facts = Readonly<{preferences: PreferenceSnapshot; unread: number; hasLiveTV: boolean}>;
+/** Everything one `GET /v1/me` and one `GET /v1/profiles` say: the account, who this sign-in acts for now, and the profile pictures. */
+export type NativeShellIdentity = Readonly<{account: DirectSnapshot; viewer: LocalSession['viewer']; avatars: readonly ProfileAvatar[]}>;
 type Options = {
   viewer: LocalSession['viewer']; deviceClass: Extract<DeviceClass, 'mobile' | 'tablet' | 'television'>;
   signal: AbortSignal; current: () => boolean; onAuthorityEnded: (cause?: unknown) => void;
@@ -161,12 +164,13 @@ export class NativeShellBootstrapServices {
     }
     this.assertCurrent();
   }
-  readAccount = async (signal?: AbortSignal) => {
+  /** `held`: an answer the connection already has. It passes every check a new one does. */
+  readIdentity = async (signal?: AbortSignal, held?: DirectAccountAnswer): Promise<NativeShellIdentity> => {
     if (signal?.aborted) throw cancelled();
     await this.assertAccountBinding();
     this.assertCurrent();
     const viewer = this.options.viewer;
-    const raw = await readDirectAccount(this, signal);
+    const answer = held ?? await readDirectAccount(this, signal), raw: unknown = answer;
     if (object(raw) && (typeof raw.serverId === 'string' && raw.serverId !== viewer.serverId
       || typeof raw.authority === 'string' && raw.authority !== viewer.authority
       || object(raw.account) && typeof raw.account.id === 'string' && raw.account.id !== viewer.accountId)) this.retire();
@@ -175,9 +179,9 @@ export class NativeShellBootstrapServices {
     this.assertCurrent();
     if (signal?.aborted) throw cancelled();
     if (account.account.disabled) this.retire();
-    // A non-primary profile's session is a member's, whatever the account's own role (/25).
+    // A non-primary profile's session is a member's, whatever the account's own role.
     if (profileSessionRole(account.account, viewer.profileId) !== viewer.role) this.retireForRole();
-    return account;
+    return Object.freeze({account, viewer: viewerIdentity(answer.me, viewer).viewer, avatars: profileAvatarsFromProfiles(answer.profiles)});
   };
   private async readInbox(): Promise<number> {
     if (this.inboxAbsent) return 0;
