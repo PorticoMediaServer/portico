@@ -12,9 +12,12 @@ export type WeakETagEntry<T = unknown> = Readonly<{
 }>;
 
 export const DEFAULT_ETAG_CACHE_MAX_ENTRIES = 64;
-export const DEFAULT_ETAG_CACHE_MAX_ENTRY_BYTES = 256 * 1024;
+/** Large enough for a big library's Home (512 Ki characters of JSON), at two bytes a character. */
+export const DEFAULT_ETAG_CACHE_MAX_ENTRY_BYTES = 1024 * 1024;
+/** What bounds the cache on a low-memory television: large entries push older ones out, never raise the total. */
 export const DEFAULT_ETAG_CACHE_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 
+/** Encodes the whole value to measure it, so callers that hold the JSON text pass its size instead. */
 function estimateValueBytes(value: unknown): number {
   try {
     const encoded = JSON.stringify(value);
