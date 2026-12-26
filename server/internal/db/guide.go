@@ -352,6 +352,9 @@ func (d *DB) ReplaceSourceGuide(ctx context.Context, sourceID int64, fill func(a
 
 	newGen := g.gen.Add(1)
 	defer func() { _ = clearStaging(context.WithoutCancel(ctx)) }()
+	// However this ends, what was read from a half-replaced guide is not kept: chunks already
+	// committed stay when a later one fails.
+	defer g.gen.Add(1)
 
 	// Promote staged rows into programmes in bounded chunks so WAL stays small and other
 	// guide writers (Library Channels, other sources) can interleave cleanly.
@@ -468,6 +471,5 @@ func (d *DB) ReplaceSourceGuide(ctx context.Context, sourceID int64, fill func(a
 			break
 		}
 	}
-	g.gen.Add(1)
 	return nil
 }
