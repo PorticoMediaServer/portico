@@ -620,6 +620,13 @@ CREATE INDEX items_by_latest ON items (library_id, kind, last_child_added_at, id
 CREATE INDEX user_item_state_in_progress ON user_item_state (profile_id, last_played_at, item_id)
   WHERE played = 0 AND (position_ms > 0 OR position_text IS NOT NULL);
 
+-- Finished titles a profile is playing again, in recency order: their resume point is newer
+-- than the finish. A finished book keeps the place that finished it, made at that same moment,
+-- so the times are compared here too, or every book read would be in this index.
+CREATE INDEX user_item_state_played_again ON user_item_state (profile_id, last_played_at, item_id)
+  WHERE played = 1 AND (position_ms > 0 OR position_text IS NOT NULL)
+    AND ifnull(position_at, 0) > ifnull(played_at, 0);
+
 -- Profiles that share their play activity with other server members: Popular rows read only
 -- those profiles instead of scanning every preference row.
 CREATE INDEX preferences_shared_activity ON preferences (profile_id)
