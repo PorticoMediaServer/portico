@@ -6,7 +6,11 @@ import {parsePreferenceSnapshot, type PreferenceSnapshot} from './preferences.ts
 import {decodeGetReadingSessionsSessionIdProgressResponse, decodePutReadingSessionsSessionIdProgressResponse} from '../../contracts/src/index.ts';
 
 /** Local trusted-app bridge only. No HTTP path, origin, credential or fetch port. */
-export type ReadingHostSession = Pick<ReadingSession, 'manifest' | 'signal' | 'headPDF' | 'readRange' | 'readAsset' | 'page' | 'progress' | 'saveProgress'> & Partial<Pick<ReadingSession, 'openSequential' | 'annotations' | 'mutateAnnotation'>>;
+export type ReadingHostSession = Pick<ReadingSession, 'manifest' | 'signal' | 'headPDF' | 'readRange' | 'readAsset' | 'page' | 'progress' | 'saveProgress'> & Partial<Pick<ReadingSession, 'openSequential' | 'annotations' | 'mutateAnnotation'>> & {
+  /** The same read as `readRange`, for a source that is handed base64 and has checked it: canonical text (one encoding of
+   * the bytes, padded only at its end) goes to the guest as it is, with no decode and encode here. Bytes are also accepted. */
+  readRangeEncoded?: (...args: Parameters<ReadingSession['readRange']>) => Promise<string | Uint8Array>;
+};
 export type ReadingHostTransport = Readonly<{send: (message: string) => void; subscribe: (listener: (message: string) => void) => () => void}>;
 export type ReadingHostContentsTarget = Readonly<{sourceId: string; sourceRevision: string; index: number}>;
 /** Window-local vertical hinge band from the real platform posture, when reported. */
@@ -15,6 +19,7 @@ type RecordValue = Record<string, unknown>;
 const record = (v: unknown): v is RecordValue => typeof v === 'object' && v !== null && !Array.isArray(v);
 const integer = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
 function fail(code = 'invalid_bridge'): never {throw new ReadingError(code);}
+/** A multiple of three, so base64 of a whole transfer cuts at every chunk boundary into the base64 of that chunk. */
 const CHUNK = 48 * 1024, CONTROL = 2 * 1024 * 1024;
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const encodeTable = new Uint8Array(64);
@@ -91,6 +96,8 @@ function decode(text: unknown, expected: number): Uint8Array {
   }
   return out;
 }
+const byteLength = (source: string | Uint8Array) => typeof source !== 'string' ? source.byteLength
+  : source.length / 4 * 3 - (source.endsWith('==') ? 2 : source.endsWith('=') ? 1 : 0);
 function packet(message: string, max: number): RecordValue {
   if (typeof message !== 'string' || message.length > max) fail();
   const value: unknown = JSON.parse(message);
@@ -145,7 +152,7 @@ export function createReadingHost({session, channel, preferences, initialProgres
   const capturedContentsTarget = contentsTarget(initialContentsTarget, manifest);
   let capturedCrease: ReadingHostCrease | undefined;
   try {capturedCrease = creaseOf(crease);} catch {capturedCrease = undefined;}
-  let started = false, active = true, last = 0, transfer: {id: number; bytes: Uint8Array; offset: number; timer: ReturnType<typeof setTimeout>} | undefined;
+  let started = false, active = true, last = 0, transfer: {id: number; source: string | Uint8Array; length: number; offset: number; timer: ReturnType<typeof setTimeout>} | undefined;
   type Sequential = {id: number; life: AbortController; reader?: Pick<ReadableStreamDefaultReader<Uint8Array>, 'read' | 'cancel' | 'releaseLock'>; total: number; pulling: boolean; timer?: ReturnType<typeof setTimeout>};
   let sequential: Sequential | undefined;
   /** A request's hold on the one binary transfer. `settled` comes once it and every read before it has let go. */
@@ -204,10 +211,11 @@ export function createReadingHost({session, channel, preferences, initialProgres
     try {await Promise.race([held.settled, cancelled]);} finally {signal.removeEventListener('abort', aborted);}
     check(); if (signal.aborted) fail('cancelled');
   };
-  const stage = (id: number, bytes: Uint8Array, metadata: RecordValue = {}) => {
-    if (transfer || bytes.byteLength > 32 * 1024 * 1024) fail('bridge_busy');
-    transfer = {id, bytes, offset: 0, timer: setTimeout(release, 30000)};
-    return {transfer: id, length: bytes.byteLength, ...metadata};
+  const stage = (id: number, source: string | Uint8Array, metadata: RecordValue = {}) => {
+    const length = byteLength(source);
+    if (transfer || length > 32 * 1024 * 1024) fail('bridge_busy');
+    transfer = {id, source, length, offset: 0, timer: setTimeout(release, 30000)};
+    return {transfer: id, length, ...metadata};
   };
   const receive = (message: string) => {
     let data: RecordValue;
@@ -255,7 +263,8 @@ export function createReadingHost({session, channel, preferences, initialProgres
         if (manifest.sequential) fail('invalid_format');
         if (!integer(args.start, 0, manifest.size - 1) || !integer(args.endExclusive, Number(args.start) + 1, manifest.size) || args.endExclusive - args.start > 65536) fail('invalid_range');
         if (transfer) fail('bridge_busy');
-        value = stage(id, await session.readRange({start: args.start, endExclusive: args.endExclusive}, request.signal));
+        const range = {start: args.start, endExclusive: args.endExclusive};
+        value = stage(id, session.readRangeEncoded ? await session.readRangeEncoded(range, request.signal) : await session.readRange(range, request.signal));
       } else if (method === 'asset') {
         if (typeof args.path !== 'string' || args.path.length > 4096 || transfer) fail('invalid_asset');
         value = stage(id, await session.readAsset(args.path, request.signal));
@@ -298,10 +307,10 @@ export function createReadingHost({session, channel, preferences, initialProgres
       } else if (method === 'chunk') {
         if (!transfer || args.transfer !== transfer.id || args.offset !== transfer.offset) fail();
         if (sequential) touchSequential(sequential);
-        const start = transfer.offset, end = Math.min(start + CHUNK, transfer.bytes.length);
-        value = {offset: start, bytes: encode(transfer.bytes.subarray(start, end))}; transfer.offset = end;
+        const {source, length, offset: start} = transfer, end = Math.min(start + CHUNK, length);
+        value = {offset: start, bytes: typeof source === 'string' ? source.slice(start / 3 * 4, Math.ceil(end / 3) * 4) : encode(source.subarray(start, end))}; transfer.offset = end;
         clearTimeout(transfer.timer);
-        if (end === transfer.bytes.length) release(); else transfer.timer = setTimeout(release, 30000);
+        if (end === length) release(); else transfer.timer = setTimeout(release, 30000);
       } else if (method === 'release') {if (transfer?.id === args.transfer) release(); value = null;}
       else if (method === 'progress') value = await session.progress(request.signal);
       else if (method === 'annotations') {
@@ -390,6 +399,8 @@ export function connectReadingHost(transport: ReadingHostTransport): Readonly<{r
         if (!record(part) || part.offset !== offset) fail();
         bytes.set(decode(part.bytes, size), offset); offset += size;
       }
+      // The host lets go of a transfer as it answers the last chunk. An empty one has no chunk, so it is still released below.
+      if (bytes.length > 0) transfer = undefined;
       return {bytes, metadata};
     } finally {if (transfer !== undefined && !life.signal.aborted) void call('release', {transfer}).catch(() => {}); unlock();}
   }

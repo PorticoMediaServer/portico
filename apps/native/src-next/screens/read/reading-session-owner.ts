@@ -88,6 +88,7 @@ export function createReadingSessionOwner(source: Source) {
       manifest: original.manifest, signal: original.signal,
       headPDF: (...args) => {check(); return original.headPDF(...args);},
       readRange: (...args) => {check(); return original.readRange(...args);},
+      ...(original.readRangeEncoded ? {readRangeEncoded: (...args: Parameters<NonNullable<ReadingHostSession['readRangeEncoded']>>) => {check(); return original.readRangeEncoded!(...args);}} : {}),
       readAsset: (...args) => {check(); return original.readAsset(...args);},
       page: (...args) => {check(); return original.page(...args);},
       ...(original.openSequential ? {openSequential: (...args: Parameters<NonNullable<ReadingHostSession['openSequential']>>) => {check(); return original.openSequential!(...args);}} : {}),

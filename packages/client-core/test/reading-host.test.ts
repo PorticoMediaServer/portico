@@ -164,3 +164,73 @@ test('a read beside one that is still wanted is refused, and a retired host answ
   request(102, 2); await nextTurn(); f.retire(); reads[0]!.end(); await nextTurn();
   assert.deepEqual(reads.map(read => read.index), [0], 'the waiting read does not start for a retired host');
 });
+
+const requestsOf = (messages: readonly string[], method: string) => messages.map(message => JSON.parse(message)).filter(message => message.kind === 'request' && message.method === method);
+/** A book read by range from a source that has bytes or, as a downloaded one does, checked base64. */
+function ranges(file: Uint8Array, encoded: boolean) {
+  const toHost: string[] = [], toGuest: string[] = [], life = new AbortController();
+  const manifest: ReadingManifest = Object.freeze({sessionId: 'session', sourceId: 'asset', itemId: 'item', revision: 'a'.repeat(64), size: file.length, format: 'cbz', metadata: {title: 'Actual title'}, wholeFile: true});
+  const facade: ReadingHostSession = {manifest, signal: life.signal, async headPDF() {}, async readRange({start, endExclusive}) {return file.slice(start, endExclusive);},
+    ...(encoded ? {async readRangeEncoded({start, endExclusive}: {start: number; endExclusive: number}) {return Buffer.from(file.subarray(start, endExclusive)).toString('base64');}} : {}),
+    async readAsset() {return new Uint8Array();}, async page() {throw new ReadingError('invalid_format');}, async progress() {return {progress: null};}, async saveProgress() {return {progress: null, saved: false};}};
+  let input: ((message: string) => void) | undefined, intercept: (message: string) => string = message => message;
+  const host = createReadingHost({session: facade, channel: 'captured_unique_channel', preferences: () => preferences, initialProgress: {progress: null}, current: () => true,
+    send(message) {toGuest.push(message); input?.(intercept(message));}, onBack() {}, onSettings() {}});
+  const connection = connectReadingHost({send(message) {toHost.push(message); host.receive(message);}, subscribe(listener) {input = listener; return () => {input = undefined;};}});
+  return {facade, host, connection, toHost, toGuest, alter: (change: typeof intercept) => {intercept = change;}};
+}
+const noise = (length: number) => {let x = 123456789; return Uint8Array.from({length}, () => {x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return x & 255;});};
+
+test('base64 a source has already checked reaches the guest as the same chunks and the same bytes as an encode of its bytes', async t => {
+  const file = noise(2_300_001), plain = ranges(file, false), encoded = ranges(file, true);
+  encoded.facade.readRange = async () => {throw new Error('the bytes are not asked for as well');};
+  const [a, b] = await Promise.all([plain.connection.ready, encoded.connection.ready]);
+  t.after(() => {for (const side of [plain, encoded]) {side.connection.dispose(); side.host.dispose();}});
+  // Every remainder of three on each side of a chunk boundary, then the whole file as a comic page is read.
+  const wanted = [1, 2, 3, 4, 5, 6, 49150, 49151, 49152, 49153, 49154, 49155, 65534, 65535, 65536].map(length => ({start: 7, endExclusive: 7 + length}));
+  for (let start = 0; start < file.length; start += 65536) wanted.push({start, endExclusive: Math.min(file.length, start + 65536)});
+  for (const range of wanted) {
+    const bytes = await b.session.readRange(range);
+    assert.deepEqual(bytes, await a.session.readRange(range)); assert.deepEqual(bytes, file.slice(range.start, range.endExclusive));
+  }
+  assert.deepEqual(encoded.toGuest, plain.toGuest, 'the guest cannot tell the two apart');
+});
+
+test('a source that could not join its base64 hands over bytes, and an empty read is empty', async t => {
+  const file = noise(50_000), f = ranges(file, true), guest = await f.connection.ready;
+  t.after(() => {f.connection.dispose(); f.host.dispose();});
+  f.facade.readRangeEncoded = async ({start, endExclusive}) => file.slice(start, endExclusive);
+  assert.deepEqual(await guest.session.readRange({start: 0, endExclusive: 50_000}), file);
+  f.facade.readRangeEncoded = async () => '';
+  assert.deepEqual(await guest.session.readRange({start: 0, endExclusive: 1}), new Uint8Array());
+  assert.equal(requestsOf(f.toHost, 'release').length, 1, 'an empty transfer has no last chunk, so only the release ends it');
+  f.facade.readRangeEncoded = async () => 'not*';
+  await assert.rejects(guest.session.readRange({start: 0, endExclusive: 3}), {code: 'invalid_bridge'});
+});
+
+test('a transfer read to its end sends no release, and the next read starts at once', async t => {
+  for (const encoded of [false, true]) {
+    const file = noise(200_000), f = ranges(file, encoded), guest = await f.connection.ready;
+    t.after(() => {f.connection.dispose(); f.host.dispose();});
+    for (let start = 0; start < file.length; start += 65536) await guest.session.readRange({start, endExclusive: Math.min(file.length, start + 65536)});
+    assert.equal(requestsOf(f.toHost, 'range').length, 4); assert.equal(requestsOf(f.toHost, 'release').length, 0);
+    assert.equal(f.toGuest.some(message => JSON.parse(message).error), false);
+  }
+});
+
+test('a transfer cut short, by a damaged chunk or by the reader leaving, is still released and leaves the bridge free', async t => {
+  const file = noise(65536), f = ranges(file, true), guest = await f.connection.ready;
+  t.after(() => {f.connection.dispose(); f.host.dispose();});
+  const range = {start: 0, endExclusive: 65536};
+  f.alter(message => {const data = JSON.parse(message); if (data.value?.offset === 0) data.value.bytes = '*' + data.value.bytes.slice(1); return JSON.stringify(data);});
+  await assert.rejects(guest.session.readRange(range), {code: 'invalid_bridge'});
+  const [failed] = requestsOf(f.toHost, 'range');
+  assert.deepEqual(requestsOf(f.toHost, 'release').map(message => message.args), [{transfer: failed.id}]);
+  const caller = new AbortController();
+  f.alter(message => {if (JSON.parse(message).value?.offset === 0) caller.abort(); return message;});
+  await assert.rejects(guest.session.readRange(range, caller.signal), {code: 'cancelled'});
+  assert.deepEqual(requestsOf(f.toHost, 'release').map(message => message.args.transfer), requestsOf(f.toHost, 'range').map(message => message.id));
+  f.alter(message => message);
+  assert.deepEqual(await guest.session.readRange(range), file);
+  assert.equal(requestsOf(f.toHost, 'release').length, 2);
+});
